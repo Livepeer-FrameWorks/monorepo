@@ -22,12 +22,12 @@ Agents authenticate with an EVM wallet signature. First-time wallets are auto-pr
 The server returns an EIP-4361-style message similar to:
 
 ```
-app.frameworks.network wants you to sign in with your Ethereum account:
+%APP_HOSTNAME% wants you to sign in with your Ethereum account:
 0x...
 
 Sign in to FrameWorks.
 
-URI: https://app.frameworks.network
+URI: %APP_URL%
 Version: 1
 Chain ID: 1
 Nonce: <server nonce>
@@ -157,7 +157,7 @@ either top up prepaid credit or link/verify email and activate Free.
 ## Security
 
 - Store private keys locally. Never send them to any API.
-- Only send wallet headers to `*.frameworks.network` domains.
+- Only send wallet headers to `*.%PLATFORM_DOMAIN%` domains.
 - Wallet signatures are verified server-side using `ecrecover` (EIP-191).
 - The server stores only a challenge hash and rejects expired or replayed challenges.
 - REST and MCP challenge/login calls share the public per-IP abuse limit; throttling returns 429, never 402.

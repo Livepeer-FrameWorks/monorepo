@@ -32,9 +32,28 @@ export interface ForedeckPublicConfig {
   turnstileSiteKey: string;
 }
 
+export interface LogbookPublicConfig {
+  docsUrl: string;
+  /**
+   * docsUrl without its path. Page addresses already start with the base path,
+   * which is compiled in at build time.
+   */
+  docsOrigin: string;
+  appUrl: string;
+  marketingUrl: string;
+  gatewayUrl: string;
+  graphqlWsUrl: string;
+  ingestUrl: string;
+  playUrl: string;
+  edgeUrl: string;
+  /** Empty when the cluster runs without Turnstile. */
+  turnstileSiteKey: string;
+}
+
 export interface PublicConfigByApp {
   chartroom: ChartroomPublicConfig;
   foredeck: ForedeckPublicConfig;
+  logbook: LogbookPublicConfig;
 }
 
 export type PublicConfigApp = keyof PublicConfigByApp;
@@ -62,6 +81,18 @@ const FIELDS: { [App in PublicConfigApp]: readonly (keyof PublicConfigByApp[App]
     "formsUrl",
     "contactEmail",
     "abuseEmail",
+    "turnstileSiteKey",
+  ],
+  logbook: [
+    "docsUrl",
+    "docsOrigin",
+    "appUrl",
+    "marketingUrl",
+    "gatewayUrl",
+    "graphqlWsUrl",
+    "ingestUrl",
+    "playUrl",
+    "edgeUrl",
     "turnstileSiteKey",
   ],
 };
@@ -109,5 +140,23 @@ export const FOREDECK_PLACEHOLDERS: ForedeckPublicConfig = {
   formsUrl: "https://forms.runtime-config.invalid",
   contactEmail: "contact@runtime-config.invalid",
   abuseEmail: "abuse@runtime-config.invalid",
+  turnstileSiteKey: "",
+};
+
+/**
+ * What Logbook is built with: its HTML, sitemap, feed and llms-full.txt. The
+ * container replaces these when it starts. A page may print the bare hostname
+ * of one, for example in an RTMP or SRT address.
+ */
+export const LOGBOOK_PLACEHOLDERS: LogbookPublicConfig = {
+  docsUrl: "https://docs.runtime-config.invalid",
+  docsOrigin: "https://docs-origin.runtime-config.invalid",
+  appUrl: "https://app.runtime-config.invalid",
+  marketingUrl: "https://marketing.runtime-config.invalid",
+  gatewayUrl: "https://gateway.runtime-config.invalid",
+  graphqlWsUrl: "wss://gateway.runtime-config.invalid/graphql/ws",
+  ingestUrl: "https://ingest.runtime-config.invalid",
+  playUrl: "https://play.runtime-config.invalid",
+  edgeUrl: "https://edge.runtime-config.invalid",
   turnstileSiteKey: "",
 };

@@ -1,6 +1,7 @@
 ---
 import { Image } from "astro:assets";
 import { LinkButton } from "@astrojs/starlight/components";
+import { publicConfig } from "../lib/public-config";
 
 // Hardcoded constant from Starlight internals
 const PAGE_TITLE_ID = "_top";
@@ -32,13 +33,11 @@ if (image) {
 
 // Custom helper to handle subpath prefixing
 const BASE_URL = import.meta.env.BASE_URL;
-const WEBAPP_URL = import.meta.env.VITE_APP_URL;
-const MARKETING_URL = import.meta.env.VITE_MARKETING_SITE_URL;
 
 function withBase(href) {
   if (!href) return href;
-  if (href === "WEBAPP_URL") return WEBAPP_URL;
-  if (href === "MARKETING_URL") return MARKETING_URL;
+  if (href === "WEBAPP_URL") return publicConfig.appUrl;
+  if (href === "MARKETING_URL") return publicConfig.marketingUrl;
   if (href.startsWith("http")) return href;
   const base = BASE_URL.endsWith("/") ? BASE_URL : BASE_URL + "/";
   const relativeHref = href.startsWith("/") ? href.slice(1) : href;

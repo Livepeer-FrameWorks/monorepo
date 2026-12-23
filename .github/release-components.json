@@ -221,7 +221,6 @@
     {
       "name": "logbook",
       "context": "website_docs",
-      "env_prefix": "VITE",
       "build_dir": "dist",
       "extra_hash_paths": [
         "patches",
@@ -231,7 +230,9 @@
         "sdk_go/examples",
         "sdk_python/examples",
         "pkg/graphql/public/catalog.json",
-        "scripts/copy-agent-files.sh"
+        "scripts/copy-agent-files.sh",
+        "scripts/render-public-runtime-config.mjs",
+        "scripts/check-deployment-hosts.mjs"
       ]
     }
   ]

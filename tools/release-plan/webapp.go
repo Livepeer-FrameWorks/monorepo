@@ -34,7 +34,7 @@ type WebappHashInputs struct {
 //   - <context>/Dockerfile if present.
 //   - For chartroom (the GraphQL-codegen consumer): pkg/graphql/schema.graphql,
 //     pkg/graphql/operations/**/*.gql, and the webapp's houdini.config.*.
-//   - Webapp's entry in release-components.json (env_prefix, build_dir).
+//   - Webapp's entry in release-components.json (build_dir, extra_hash_paths).
 //   - Node toolchain version (.nvmrc or package.json engines).
 //   - Workflow salt.
 func ComputeWebappSourceHash(inputs WebappHashInputs) (string, []string, error) {
@@ -140,7 +140,7 @@ func ComputeWebappSourceHash(inputs WebappHashInputs) (string, []string, error) 
 		}
 	}
 
-	// 5. release-components entry (env_prefix, build_dir, extra hash paths).
+	// 5. release-components entry (build_dir, extra hash paths).
 	entryJSON, err := json.Marshal(inputs.Webapp)
 	if err != nil {
 		return "", nil, err

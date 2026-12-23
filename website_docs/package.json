@@ -4,11 +4,11 @@
   "type": "module",
   "version": "0.1.0",
   "scripts": {
-    "predev": "../scripts/copy-agent-files.sh public",
+    "predev": "../scripts/copy-agent-files.sh public && node scripts/write-llms-full.mjs",
     "dev": "astro dev",
     "start": "astro dev",
-    "prebuild": "../scripts/copy-agent-files.sh public",
-    "build": "astro build && node scripts/check-seo-output.mjs",
+    "prebuild": "../scripts/copy-agent-files.sh public && node scripts/write-llms-full.mjs",
+    "build": "astro build && node scripts/build-search-index.mjs && node scripts/check-build-output.mjs",
     "preview": "astro preview",
     "astro": "astro",
     "check:links": "node scripts/check-internal-links.mjs",
@@ -39,6 +39,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.2.0",
+    "pagefind": "^1.5.0",
     "prettier": "^3.8.3",
     "prettier-plugin-astro": "^0.14.1",
     "typescript-eslint": "^8.58.2",

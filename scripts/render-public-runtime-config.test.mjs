@@ -7,7 +7,11 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 
-import { FOREDECK_PLACEHOLDERS, readRuntimeSite } from "../packages/site-config/public-config.ts";
+import {
+  FOREDECK_PLACEHOLDERS,
+  LOGBOOK_PLACEHOLDERS,
+  readRuntimeSite,
+} from "../packages/site-config/public-config.ts";
 import { renderClientDir, renderRuntimeConfig } from "./render-public-runtime-config.mjs";
 
 const repo = fileURLToPath(new URL("..", import.meta.url));
@@ -142,6 +146,24 @@ test("Foredeck gets this cluster's addresses in the shape its accessor reads", (
   });
 });
 
+test("Logbook gets this cluster's addresses in the shape its accessor reads", () => {
+  const { BASEMAP_PROVIDER: _provider, BASEMAP_STYLE: _style, ...env } = staging;
+  const runtime = evaluate(renderRuntimeConfig("logbook", env));
+  assert.equal(runtime.version, 1);
+  assert.deepEqual(readRuntimeSite(runtime, "logbook"), {
+    docsUrl: "https://logbook.staging.example.net",
+    docsOrigin: "https://logbook.staging.example.net",
+    appUrl: "https://chartroom.staging.example.net",
+    marketingUrl: "https://staging.example.net",
+    gatewayUrl: "https://bridge.staging.example.net",
+    graphqlWsUrl: "wss://bridge.staging.example.net/graphql/ws",
+    ingestUrl: "https://edge-ingest.staging.example.net",
+    playUrl: "https://foghorn.staging.example.net",
+    edgeUrl: "https://edge-egress.staging.example.net",
+    turnstileSiteKey: "auth-key",
+  });
+});
+
 test("a cluster without Turnstile renders an empty site key", () => {
   const { TURNSTILE_AUTH_SITE_KEY: _key, ...env } = staging;
   const runtime = evaluate(renderRuntimeConfig("chartroom", env));
@@ -167,6 +189,16 @@ test("names every missing address instead of falling back", () => {
       "DOCS_PUBLIC_URL",
       "FORMS_PUBLIC_URL",
       "FROM_EMAIL",
+      "ABUSE_EMAIL",
+    ],
+    logbook: [
+      "GATEWAY_PUBLIC_URL",
+      "WEBAPP_PUBLIC_URL",
+      "MARKETING_PUBLIC_URL",
+      "DOCS_PUBLIC_URL",
+      "STREAMING_INGEST_URL",
+      "STREAMING_PLAY_URL",
+      "STREAMING_EDGE_URL",
       "ABUSE_EMAIL",
     ],
   })) {
@@ -213,7 +245,7 @@ test("refuses values that are not a plain http(s) address or mailbox", () => {
 });
 
 test("refuses an unknown app", () => {
-  assert.throws(() => renderRuntimeConfig("logbook", staging), /chartroom or foredeck/);
+  assert.throws(() => renderRuntimeConfig("steward", staging), /chartroom, foredeck or logbook/);
 });
 
 async function clientDir(t, files) {
@@ -280,6 +312,56 @@ test("compressed copies of a rewritten file do not outlive it", async (t) => {
   });
   await renderClientDir("chartroom", dir, staging);
   assert.deepEqual((await readdir(dir)).sort(), ["llms.txt", "mist.svg.br", "runtime-config.js"]);
+});
+
+const docsPage = (site) =>
+  `<link rel="canonical" href="${site.docsOrigin}/guide/"/><a href="${site.appUrl}/support">x</a>` +
+  `<a href="${site.marketingUrl}/terms">t</a><code>${site.gatewayUrl}/mcp ${site.graphqlWsUrl}</code>` +
+  `<code>rtmp://${new URL(site.ingestUrl).hostname}:1935/live ${site.ingestUrl}/webrtc</code>` +
+  `<code>${site.playUrl}/play ${site.edgeUrl}/hls acme.cdn.${new URL(site.marketingUrl).hostname}</code>`;
+
+test("Logbook's pages and full-text export name this cluster and keep the prose", async (t) => {
+  const prose = "Empty uses `https://frameworks.network/security`.";
+  const dir = await clientDir(t, {
+    "index.html": docsPage(LOGBOOK_PLACEHOLDERS) + prose,
+    "sitemap-0.xml": `<loc>${LOGBOOK_PLACEHOLDERS.docsOrigin}/guide/</loc>`,
+    "llms-full.txt": `${LOGBOOK_PLACEHOLDERS.docsUrl}/guide/ ${docsPage(LOGBOOK_PLACEHOLDERS)} ${prose}`,
+    "robots.txt": "Sitemap: https://logbook.frameworks.network/sitemap-index.xml\n",
+    "pagefind/fragment/en_abc.pf_fragment": "compressed",
+  });
+  await renderClientDir("logbook", dir, staging);
+  const read = (name) => readFile(join(dir, name), "utf8");
+  const site = readRuntimeSite(evaluate(await read("runtime-config.js")), "logbook");
+  assert.equal(await read("index.html"), docsPage(site) + prose);
+  assert.equal(
+    await read("sitemap-0.xml"),
+    "<loc>https://logbook.staging.example.net/guide/</loc>"
+  );
+  assert.equal(await read("llms-full.txt"), `${site.docsUrl}/guide/ ${docsPage(site)} ${prose}`);
+  assert.equal(
+    await read("robots.txt"),
+    "Sitemap: https://logbook.staging.example.net/sitemap-index.xml\n"
+  );
+  assert.equal(await read("pagefind/fragment/en_abc.pf_fragment"), "compressed");
+});
+
+test("a Logbook built for a base path is rendered below it", async (t) => {
+  const dir = await clientDir(t, {
+    "docs/index.html": `<link rel="canonical" href="${LOGBOOK_PLACEHOLDERS.docsOrigin}/docs/"/>`,
+    "docs/llms-full.txt": `${LOGBOOK_PLACEHOLDERS.docsUrl}/guide`,
+  });
+  const local = { ...staging, DOCS_PUBLIC_URL: "http://localhost:18090/docs" };
+  await renderClientDir("logbook", dir, local);
+  assert.equal(
+    await readFile(join(dir, "docs/index.html"), "utf8"),
+    '<link rel="canonical" href="http://localhost:18090/docs/"/>'
+  );
+  assert.equal(
+    await readFile(join(dir, "docs/llms-full.txt"), "utf8"),
+    "http://localhost:18090/docs/guide"
+  );
+  await readFile(join(dir, "docs/runtime-config.js"), "utf8");
+  await assert.rejects(renderClientDir("logbook", dir, staging), /DOCS_PUBLIC_URL/);
 });
 
 const agentFiles = {

@@ -231,7 +231,7 @@ no account, API key or browser credentials, and browser clients can send it to
 `/graphql` from any origin without cookies.
 
 ```bash
-curl --fail "https://bridge.frameworks.network/graphql" \
+curl --fail "%GATEWAY_URL%/graphql" \
   -H "Content-Type: application/json" \
   --data '{"query":"{ networkSummary(window: LAST_7D) { window { name start end interval } live { streams viewers } totals { viewerHours egressBytes streamHours } } }"}'
 ```
@@ -283,7 +283,7 @@ other browser credentials. The `GetLivepeerNetwork` operation in the
 [GraphQL reference](/builders/api-schema/platform/) selects every field.
 
 ```bash
-curl --fail "https://bridge.frameworks.network/graphql" \
+curl --fail "%GATEWAY_URL%/graphql" \
   -H "Content-Type: application/json" \
   --data '{"query":"query($r: String) { livepeerNetwork(resource: $r, region: \"eu-west\", interval: FIVE_MINUTES) { historyStatus inventory { resources { id uri active economics { totalStake rewardCutPpm feeSharePpm } } } history { summaries { kind resourceId ip region samples successes failures p95Ms } } } }","variables":{"r":"0xYOUR_ORCHESTRATOR_ADDRESS"}}'
 ```

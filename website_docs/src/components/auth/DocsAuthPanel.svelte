@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { Turnstile } from "svelte-turnstile";
-  import { MARKETING_SITE_URL, TERMS_VERSION } from "@frameworks/site-config";
+  import { TERMS_VERSION } from "@frameworks/site-config";
   import type { BotProtectionData } from "../../lib/auth";
+  import { publicConfig } from "../../lib/public-config";
 
   type LoginHandler = (
     email: string,
@@ -30,17 +31,10 @@
   let displayName = $state("");
   let acceptedTerms = $state(false);
   let error = $state("");
-  const marketingSiteUrl = (import.meta.env.VITE_MARKETING_SITE_URL || MARKETING_SITE_URL).replace(
-    /\/$/,
-    ""
-  );
   let submitting = $state(false);
 
   // Bot protection
-  const turnstileSiteKey =
-    import.meta.env.PUBLIC_TURNSTILE_AUTH_SITE_KEY ||
-    import.meta.env.VITE_TURNSTILE_AUTH_SITE_KEY ||
-    "";
+  const { turnstileSiteKey } = publicConfig;
   const defaultHumanCheck = turnstileSiteKey ? "robot" : "human";
 
   let phoneNumber = $state("");
@@ -217,11 +211,11 @@
       <input type="checkbox" bind:checked={acceptedTerms} />
       <span>
         I agree to the
-        <a href={`${marketingSiteUrl}/terms`} target="_blank" rel="noopener noreferrer"
+        <a href={`${publicConfig.marketingUrl}/terms`} target="_blank" rel="noopener noreferrer"
           >Terms of Service</a
         >
         and
-        <a href={`${marketingSiteUrl}/aup`} target="_blank" rel="noopener noreferrer"
+        <a href={`${publicConfig.marketingUrl}/aup`} target="_blank" rel="noopener noreferrer"
           >Acceptable Use Policy</a
         >
       </span>

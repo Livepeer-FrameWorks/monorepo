@@ -1,5 +1,6 @@
 ---
 import DefaultHead from "@astrojs/starlight/components/Head.astro";
+import { publicConfig } from "../lib/public-config";
 
 const route = Astro.locals.starlightRoute;
 const { data } = route.entry;
@@ -82,11 +83,11 @@ const articleJsonLd = isBlogPost
       ...(lastUpdated ? { dateModified: lastUpdated } : {}),
       ...(imageUrl ? { image: [imageUrl] } : {}),
       mainEntityOfPage: canonicalUrl,
-      author: { "@type": "Organization", name: "FrameWorks", url: "https://frameworks.network/" },
+      author: { "@type": "Organization", name: "FrameWorks", url: `${publicConfig.marketingUrl}/` },
       publisher: {
         "@type": "Organization",
         name: "FrameWorks",
-        url: "https://frameworks.network/",
+        url: `${publicConfig.marketingUrl}/`,
         ...(logoUrl ? { logo: { "@type": "ImageObject", url: logoUrl } } : {}),
       },
       ...(Array.isArray(data.tags) ? { keywords: data.tags.join(", ") } : {}),

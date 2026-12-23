@@ -21,7 +21,7 @@ After deploying Gateway/Commodore changes, also verify that public wallet
 onboarding is not behind an authentication or payment wall:
 
 ```bash
-frameworks crypto smoke --base-url https://bridge.frameworks.network --output json
+frameworks crypto smoke --base-url %GATEWAY_URL% --output json
 ```
 
 The smoke command checks published wallet/x402 metadata and issues an expiring

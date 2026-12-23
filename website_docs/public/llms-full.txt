@@ -1,11 +1,11 @@
 # FrameWorks full documentation
 
-> Every page from https://logbook.frameworks.network/ concatenated. See llms.txt for the curated index.
+> Every page from https://docs.runtime-config.invalid/ concatenated. See llms.txt for the curated index.
 
 
 ---
 # MCP Reference
-https://logbook.frameworks.network/agents/mcp
+https://docs.runtime-config.invalid/agents/mcp
 
 FrameWorks exposes an MCP (Model Context Protocol) server for AI agent integration. Connect your AI tools to create streams, manage recordings, check billing, and query analytics.
 
@@ -18,7 +18,7 @@ FrameWorks exposes an MCP (Model Context Protocol) server for AI agent integrati
 ## Endpoint
 
 ```
-http://localhost:18000/mcp
+https://gateway.runtime-config.invalid/mcp
 ```
 
 Discovery metadata: `/.well-known/mcp.json`
@@ -42,7 +42,7 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) o
 {
   "mcpServers": {
     "frameworks": {
-      "url": "http://localhost:18000/mcp",
+      "url": "https://gateway.runtime-config.invalid/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_API_TOKEN"
       }
@@ -56,7 +56,7 @@ Restart Claude Desktop after saving.
 ### Claude Code CLI
 
 ```bash
-claude mcp add --transport http frameworks http://localhost:18000/mcp
+claude mcp add --transport http frameworks https://gateway.runtime-config.invalid/mcp
 ```
 
 ### Other Clients
@@ -718,7 +718,7 @@ Access past support conversations to find previous solutions:
 
 ---
 # Agent Access
-https://logbook.frameworks.network/agents/overview
+https://docs.runtime-config.invalid/agents/overview
 
 Autonomous agents can create streams, record video, query analytics, and pay per-use without a human signup. FrameWorks exposes the same platform via MCP tools, GraphQL, and HTTP, with wallet-based identity and x402 micropayments so an agent can self-onboard, get challenged for payment on a billable call, top up via `submit_payment`, then retry.
 
@@ -754,26 +754,26 @@ FrameWorks publishes metadata following the [Agent Skills](https://agentskills.i
 
 | URL                                                                                           | Standard     | Purpose                                                                 |
 | --------------------------------------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------- |
-| [`/.well-known/mcp.json`](http://localhost:18000/.well-known/mcp.json)                                 | MCP          | Server discovery: endpoint, transports, auth schemes, public operations |
-| [`/.well-known/did.json`](http://localhost:18000/.well-known/did.json)                                 | W3C DID      | Decentralized identity and service endpoints                            |
-| [`/.well-known/oauth-protected-resource`](http://localhost:18000/.well-known/oauth-protected-resource) | RFC 9728     | OAuth resource metadata with wallet and x402 extensions                 |
-| [`/.well-known/security.txt`](http://localhost:18000/.well-known/security.txt)                         | RFC 9116     | Security contact and advisories                                         |
-| [`/skill.json`](https://frameworks.network/skill.json)                                                   | Agent Skills | Machine-readable skill metadata (name, auth, endpoints, keywords)       |
-| [`/SKILL.md`](https://frameworks.network/SKILL.md)                                                       | Agent Skills | Human/LLM-readable quick-start guide                                    |
-| [`/llms.txt`](https://frameworks.network/llms.txt)                                                       | Emerging     | LLM-friendly documentation index                                        |
+| [`/.well-known/mcp.json`](https://gateway.runtime-config.invalid/.well-known/mcp.json)                                 | MCP          | Server discovery: endpoint, transports, auth schemes, public operations |
+| [`/.well-known/did.json`](https://gateway.runtime-config.invalid/.well-known/did.json)                                 | W3C DID      | Decentralized identity and service endpoints                            |
+| [`/.well-known/oauth-protected-resource`](https://gateway.runtime-config.invalid/.well-known/oauth-protected-resource) | RFC 9728     | OAuth resource metadata with wallet and x402 extensions                 |
+| [`/.well-known/security.txt`](https://gateway.runtime-config.invalid/.well-known/security.txt)                         | RFC 9116     | Security contact and advisories                                         |
+| [`/skill.json`](https://marketing.runtime-config.invalid/skill.json)                                                   | Agent Skills | Machine-readable skill metadata (name, auth, endpoints, keywords)       |
+| [`/SKILL.md`](https://marketing.runtime-config.invalid/SKILL.md)                                                       | Agent Skills | Human/LLM-readable quick-start guide                                    |
+| [`/llms.txt`](https://marketing.runtime-config.invalid/llms.txt)                                                       | Emerging     | LLM-friendly documentation index                                        |
 | `/robots.txt`                                                                                 | Standard     | Crawler directives (allows AI bots)                                     |
 
 ### skill.json
 
 The primary machine-readable entry point. Compatible with [OpenClaw](https://docs.openclaw.ai/tools/skills), Claude Code, Cursor, Gemini CLI, and other Agent Skills consumers.
 
-> **Live file:** [`https://frameworks.network/skill.json`](https://frameworks.network/skill.json)
+> **Live file:** [`https://marketing.runtime-config.invalid/skill.json`](https://marketing.runtime-config.invalid/skill.json)
 
 ### MCP Discovery
 
 Agents that speak MCP can use `/.well-known/mcp.json` directly for full server discovery — endpoint, transports, auth schemes, public operations, and capabilities.
 
-> **Live file:** [`http://localhost:18000/.well-known/mcp.json`](http://localhost:18000/.well-known/mcp.json)
+> **Live file:** [`https://gateway.runtime-config.invalid/.well-known/mcp.json`](https://gateway.runtime-config.invalid/.well-known/mcp.json)
 
 ### Local Skill Installation
 
@@ -782,18 +782,18 @@ Install as a local skill for coding agents:
 ```bash
 # Claude Code
 mkdir -p ~/.claude/skills/frameworks-network
-curl -o ~/.claude/skills/frameworks-network/SKILL.md https://frameworks.network/SKILL.md
+curl -o ~/.claude/skills/frameworks-network/SKILL.md https://marketing.runtime-config.invalid/SKILL.md
 
 # OpenClaw (via ClawHub)
 clawhub install frameworks-network
 
 # OpenClaw (manual)
 mkdir -p ~/.openclaw/skills/frameworks-network
-curl -o ~/.openclaw/skills/frameworks-network/SKILL.md https://frameworks.network/SKILL.md
+curl -o ~/.openclaw/skills/frameworks-network/SKILL.md https://marketing.runtime-config.invalid/SKILL.md
 
 # Gemini CLI / Cursor / other Agent Skills consumers
 mkdir -p ./skills/frameworks-network
-curl -o ./skills/frameworks-network/SKILL.md https://frameworks.network/SKILL.md
+curl -o ./skills/frameworks-network/SKILL.md https://marketing.runtime-config.invalid/SKILL.md
 ```
 
 Once installed, the agent can activate the skill on demand to connect to and operate FrameWorks.
@@ -831,7 +831,7 @@ See the full [MCP Reference](/agents/mcp) for the current tools, resources, and 
 
 ---
 # Payments
-https://logbook.frameworks.network/agents/payments
+https://docs.runtime-config.invalid/agents/payments
 
 Agents need positive available prepaid balance—the settled balance minus active reservations—before starting rated work such as ingest, clips, DVR recording, VOD processing, or model-backed execution. Account reads, billing, developer credentials, stream configuration, cleanup, and payment recovery remain available at zero balance. Two funding methods are available: **x402-compatible confirmed top-ups** and **crypto deposits** (on-chain transfer).
 
@@ -1116,7 +1116,7 @@ The rest of the authenticated platform remains usable at €0. Top up proactivel
 
 ---
 # Skipper — AI Video Consultant
-https://logbook.frameworks.network/agents/skipper
+https://docs.runtime-config.invalid/agents/skipper
 
 Skipper is the platform's AI video streaming consultant. Ask it about live streaming architecture, codecs, encoding, CDN behavior, protocols, deploying your own media servers, or troubleshoot a specific stream. Source-backed answers include citations, and unsourced or inferred sections are tagged separately.
 
@@ -1210,14 +1210,14 @@ Operators can improve retrieval quality with [cross-encoder reranking, query rew
 
 ---
 # Wallet Authentication
-https://logbook.frameworks.network/agents/wallet-auth
+https://docs.runtime-config.invalid/agents/wallet-auth
 
 Agents authenticate with an EVM wallet signature. First-time wallets are auto-provisioned with a prepaid tenant.
 
 ## How It Works
 
 1. Agent creates or loads an EVM wallet.
-2. Agent requests a challenge from `POST http://localhost:18000/auth/wallet-challenge` or the public MCP tool `request_wallet_challenge` with its address and chain ID.
+2. Agent requests a challenge from `POST https://gateway.runtime-config.invalid/auth/wallet-challenge` or the public MCP tool `request_wallet_challenge` with its address and chain ID.
 3. Agent signs the returned message verbatim using EIP-191 `personal_sign`.
 4. Agent exchanges it once through `POST /auth/wallet-login`, GraphQL `walletLogin`, or MCP wallet headers.
 5. Server atomically consumes the challenge and creates a prepaid tenant if this is a new wallet.
@@ -1227,12 +1227,12 @@ Agents authenticate with an EVM wallet signature. First-time wallets are auto-pr
 The server returns an EIP-4361-style message similar to:
 
 ```
-app.frameworks.network wants you to sign in with your Ethereum account:
+app.runtime-config.invalid wants you to sign in with your Ethereum account:
 0x...
 
 Sign in to FrameWorks.
 
-URI: https://app.frameworks.network
+URI: https://app.runtime-config.invalid
 Version: 1
 Chain ID: 1
 Nonce: <server nonce>
@@ -1254,7 +1254,7 @@ import { privateKeyToAccount } from "viem/accounts";
 const account = privateKeyToAccount("0x...");
 const client = createWalletClient({ account, transport: http() });
 
-const challenge = await fetch("http://localhost:18000/auth/wallet-challenge", {
+const challenge = await fetch("https://gateway.runtime-config.invalid/auth/wallet-challenge", {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ address: account.address, chain_id: 1 }),
@@ -1273,7 +1273,7 @@ import requests
 
 wallet = Account.from_key(os.environ["FRAMEWORKS_WALLET_PRIVKEY"])
 challenge = requests.post(
-    "http://localhost:18000/auth/wallet-challenge",
+    "https://gateway.runtime-config.invalid/auth/wallet-challenge",
     json={"address": wallet.address, "chain_id": 1},
 ).json()
 
@@ -1321,7 +1321,7 @@ If you prefer a traditional token flow:
 {
   "mcpServers": {
     "frameworks": {
-      "url": "http://localhost:18000/mcp",
+      "url": "https://gateway.runtime-config.invalid/mcp",
       "headers": {
         "Authorization": "Bearer YOUR_API_TOKEN"
       }
@@ -1362,7 +1362,7 @@ either top up prepaid credit or link/verify email and activate Free.
 ## Security
 
 - Store private keys locally. Never send them to any API.
-- Only send wallet headers to `*.frameworks.network` domains.
+- Only send wallet headers to `*.marketing.runtime-config.invalid` domains.
 - Wallet signatures are verified server-side using `ecrecover` (EIP-191).
 - The server stores only a challenge hash and rejects expired or replayed challenges.
 - REST and MCP challenge/login calls share the public per-IP abuse limit; throttling returns 429, never 402.
@@ -1372,7 +1372,7 @@ either top up prepaid credit or link/verify email and activate Free.
 
 ---
 # An AI Agent Walks Into a Streaming Platform
-https://logbook.frameworks.network/blog/agent-native-access
+https://docs.runtime-config.invalid/blog/agent-native-access
 
 Most video platforms assume a person is at the keyboard. Signup wants an email address and a click on a verification link, billing wants a card, and when something goes wrong the answer is a support ticket. An AI agent can do none of those things. It can hold a wallet, sign messages, call an API, and read structured errors.
 
@@ -1417,7 +1417,7 @@ The [agents overview](/agents/overview) is the place to start. [Wallet authentic
 
 ---
 # What Seven AI Agents Found in Our Streaming Platform
-https://logbook.frameworks.network/blog/agentic-audit-pipeline
+https://docs.runtime-config.invalid/blog/agentic-audit-pipeline
 
 Live video systems collect awkward edge cases. A viewer connects from a location that sits on the wrong side of a geofence boundary. A DVR recording starts at the same moment a stream is shutting down. Two usage events for the same tenant arrive close enough together that billing code has to prove it is actually idempotent. None of those cases are hard to understand on their own. The failures come from these cases interacting across services.
 
@@ -1465,7 +1465,7 @@ Next up is lightweight automation: track when each subsystem was last audited, w
 
 ---
 # DVR, Clips, and VOD: What Happens After the Live Edge
-https://logbook.frameworks.network/blog/dvr-clips-vod-pipeline
+https://docs.runtime-config.invalid/blog/dvr-clips-vod-pipeline
 
 A live stream, at the edge, is a ring buffer. MistServer keeps a bounded window of segments on disk, old ones fall off the back, and when the stream ends the buffer eventually stops mattering. Everything that outlives the broadcast (the seekable archive, the highlight clip, the replay a viewer opens next week) has to be copied out of that buffer before it disappears.
 
@@ -1518,7 +1518,7 @@ Docs: [DVR chapters](/builders/dvr-chapters), [clips](/builders/clips), [recordi
 
 ---
 # Federation: Serving a Stream From a Cluster That Doesn't Have It
-https://logbook.frameworks.network/blog/federation-went-live
+https://docs.runtime-config.invalid/blog/federation-went-live
 
 A FrameWorks stream is pushed into exactly one cluster. Viewers show up wherever they are. For a long time those two facts forced an awkward choice whenever a viewer's best edge lived in a cluster that had never seen the stream: send the viewer somewhere worse, or copy the stream somewhere it might not be needed.
 
@@ -1577,7 +1577,7 @@ For the operator's view of peering, artifact routing across clusters and billing
 
 ---
 # FrameWorks 0.3.0
-https://logbook.frameworks.network/blog/frameworks-0-3-0
+https://docs.runtime-config.invalid/blog/frameworks-0-3-0
 
 FrameWorks 0.3.0 is out. Until this release, running a FrameWorks platform meant answering many everyday questions from private dashboards and a database console. 0.3.0 gives operators and tenants a supported view of what is happening, keeps viewers watching through control-plane blips, lets you say where your streams may run, and puts guardrails around what AI agents can do. Operators upgrading self-hosted edges should read the note at the end first.
 
@@ -1614,7 +1614,7 @@ If you run edge nodes yourself, redeploy them with the 0.3.0 edge image after th
 
 ---
 # Going Multi-Region: Local Latency, One Bill
-https://logbook.frameworks.network/blog/going-multi-region
+https://docs.runtime-config.invalid/blog/going-multi-region
 
 A viewer in Virginia opens a stream. In a single-region platform hosted in Europe, the routing decision, the session bookkeeping and the event traffic for that viewer all cross the Atlantic before the first frame arrives.
 
@@ -1669,7 +1669,7 @@ The operator's view, including how regions and mirror links are declared, is in 
 
 ---
 # Viewers Keep Watching When the Control Plane Blips
-https://logbook.frameworks.network/blog/live-playback-control-blips
+https://docs.runtime-config.invalid/blog/live-playback-control-blips
 
 Picture a stream in the middle of a broadcast. The encoder is pushing, the edge nodes are serving video, and people are watching. Then the control plane becomes unreachable for a few seconds: a deploy, a database failover, a network partition between regions. Nothing about the media changed. What matters is what happens to the people already watching, and to the people who press play during those seconds.
 
@@ -1708,7 +1708,7 @@ The [architecture overview](/operators/architecture#multi-cluster-topology) desc
 
 ---
 # Incidents: One Failure, One Thing to Work On
-https://logbook.frameworks.network/blog/lookout-incidents
+https://docs.runtime-config.invalid/blog/lookout-incidents
 
 A server in one of your clusters loses power. It was running five services, and every one of them stops answering health checks at the same moment. Each produces its own "service unreachable" alert. Handled as plain notifications, that is five near-identical messages at once, the same messages again every few hours while the machine stays down, and no shared place to record that someone is already on it.
 
@@ -1753,7 +1753,7 @@ Start with the [incidents API guide](/builders/incidents). Operators deploying i
 
 ---
 # Keep Your Original, Choose Your Playback Quality
-https://logbook.frameworks.network/blog/originals-and-ladder-choice
+https://docs.runtime-config.invalid/blog/originals-and-ladder-choice
 
 You upload a finished film, publish it, and come back weeks later to make a shorter cut. The copy that viewers watch is useful for playback, but you need the file you uploaded: its source quality, its original container, and the exact bytes your editor exported. Until now, FrameWorks processed that upload into playback renditions and removed the source file after the processed output reached storage.
 
@@ -1788,7 +1788,7 @@ The [original upload guide](/builders/recordings#original-uploads) explains rete
 
 ---
 # Our Production Topology Is Public on Purpose
-https://logbook.frameworks.network/blog/public-gitops
+https://docs.runtime-config.invalid/blog/public-gitops
 
 Last week we merged our private gitops repo into the public one. The commit message is one line: "merge gitops-private for deployment transparency." Since then, the [FrameWorks gitops repo](https://github.com/Livepeer-FrameWorks/gitops) has contained our actual production deployment: every service, database, message broker, cache, and host-to-role mapping, in plaintext, for anyone to read.
 
@@ -1823,11 +1823,11 @@ FrameWorks infrastructure operators start from the [deployment guide](/operators
 
 ---
 # See What Our Network Is Doing, Live and Over Time
-https://logbook.frameworks.network/blog/public-network-insights
+https://docs.runtime-config.invalid/blog/public-network-insights
 
 Until now, our public network page answered one question well: where is the infrastructure. You could see our clusters on a map, how they peer, and, on a separate tab, the Livepeer orchestrators we measure. What it could not tell you was how busy any of it is. How many streams are live right now? How many hours did people watch this week? How much of the transcoding ran on Livepeer, and which orchestrators did that work?
 
-The [network page](https://frameworks.network/network) now answers those questions on one map, with live counters and history for the whole platform.
+The [network page](https://marketing.runtime-config.invalid/network) now answers those questions on one map, with live counters and history for the whole platform.
 
 ## One map, with the numbers next to it
 
@@ -1860,7 +1860,7 @@ The same data is in our public GraphQL API, as the `networkSummary` and `livepee
 
 ---
 # Restreams Send the Original Video Wherever It Fits
-https://logbook.frameworks.network/blog/restream-video-selection
+https://docs.runtime-config.invalid/blog/restream-video-selection
 
 A broadcaster publishes one high-bitrate 1080p60 H.264 stream to FrameWorks and restreams it to two
 places: YouTube and Kick. YouTube takes the stream as it is. Kick documents a hard ceiling of 8 Mbps
@@ -1915,7 +1915,7 @@ setting, and how to turn off the live video ladder for a stream.
 
 ---
 # SDKs for TypeScript, Go, and Python
-https://logbook.frameworks.network/blog/sdks-typescript-go-python
+https://docs.runtime-config.invalid/blog/sdks-typescript-go-python
 
 Until now, a FrameWorks integration outside the browser started with a GraphQL client of your
 choice and a copy of the schema. The player and StreamCrafter packages covered playback and
@@ -2007,11 +2007,11 @@ languages, the full list of error types, and the version table.
 
 ---
 # A Plain View of What FrameWorks Does Today
-https://logbook.frameworks.network/blog/showcase-what-ships-today
+https://docs.runtime-config.invalid/blog/showcase-what-ships-today
 
 An event team has a product launch in six weeks. They need a presenter on camera with slides beside them, the stream on their own site and on YouTube, and a recording afterwards. Later in the year, they would like to switch between remote guests from a control room. They open a video platform's website to find out which of those things they can do today. Most feature pages make that hard to answer, because a shipped feature and a planned one read the same.
 
-Ours had that problem too. We have replaced the guesswork with a [showcase page](https://frameworks.network/showcase) that sorts FrameWorks into three groups: shipping today, up next, and further out.
+Ours had that problem too. We have replaced the guesswork with a [showcase page](https://marketing.runtime-config.invalid/showcase) that sorts FrameWorks into three groups: shipping today, up next, and further out.
 
 ## What you can use today
 
@@ -2041,12 +2041,12 @@ If you need something from these groups sooner, tell us. It changes what we buil
 
 Whichever group your project falls into, you work directly with the video engineers who have built MistServer for more than 15 years. That help covers your whole media pipeline, including the encoders and contribution before FrameWorks and the players and delivery after it. If a trial needs more usage than a plan allows, or a project needs different pricing, ask.
 
-The [showcase page](https://frameworks.network/showcase) has the full list, and the [Go Live guide](/builders/go-live-browser) walks through a first broadcast from the browser.
+The [showcase page](https://marketing.runtime-config.invalid/showcase) has the full list, and the [Go Live guide](/builders/go-live-browser) walks through a first broadcast from the browser.
 
 
 ---
 # Skipper: An AI Video Consultant With Real Diagnostics
-https://logbook.frameworks.network/blog/skipper-launch
+https://docs.runtime-config.invalid/blog/skipper-launch
 
 A question we see often, in some form, is "my viewers keep buffering, what's wrong?" No docs page answers that. Answering it means looking at the stream (rebuffer ratio, packet loss, which edges the viewers landed on, whether the encoder is keeping up) as well as the documentation.
 
@@ -2098,7 +2098,7 @@ The [Skipper guide](/agents/skipper) covers where to find it, what it can do, an
 
 ---
 # Trusting an Edge Node on Hardware We Don't Own
-https://logbook.frameworks.network/blog/sovereign-mesh-pki
+https://docs.runtime-config.invalid/blog/sovereign-mesh-pki
 
 With [bring-your-own-compute](/hybrid/edge-nodes), the machine that delivers your viewers' video may sit in your rack, a colocation cage, or a rented server we have never logged into. That machine still has to talk to the FrameWorks control plane, and the control plane has to believe it is the edge it claims to be. The obvious shortcuts each carry a risk. A secret baked into every edge image leaks the first time one box is compromised. Handing every edge our internal certificate root turns the anchor for service-to-service traffic into a file anyone with a VM can copy. A hosted mesh coordinator puts our network topology and the power to add peers in someone else's hands.
 
@@ -2139,7 +2139,7 @@ Operators can find the setup details in [mesh networking](/operators/mesh-bootst
 
 ---
 # StreamCrafter Adds a Producer Panel to Browser Broadcasts
-https://logbook.frameworks.network/blog/streamcrafter-browser-production
+https://docs.runtime-config.invalid/blog/streamcrafter-browser-production
 
 Until this release, going live from the FrameWorks dashboard meant one camera, an optional screen share and a layout picker. That works for a stand-up or a quick demo. It stops working when someone wants a title card before the show starts, a logo in the corner, a second camera, or a clip played in the middle. For those, people went back to OBS, and the browser studio was not the tool they produced the show in.
 
@@ -2171,12 +2171,12 @@ StreamCrafter is in beta, and its SDK will change a lot. Cloud production, which
 
 ## Try it
 
-You can publish to any WHIP endpoint from [the stream test page](https://frameworks.network/stream-test) without an account, and play the result back on the same page. The [showcase page](https://frameworks.network/showcase) shows where StreamCrafter and cloud production stand, and the [Go Live guide](/builders/go-live-browser) walks through a first broadcast from the dashboard.
+You can publish to any WHIP endpoint from [the stream test page](https://marketing.runtime-config.invalid/stream-test) without an account, and play the result back on the same page. The [showcase page](https://marketing.runtime-config.invalid/showcase) shows where StreamCrafter and cloud production stand, and the [Go Live guide](/builders/go-live-browser) walks through a first broadcast from the dashboard.
 
 
 ---
 # Moving From Livepeer Studio: Webhooks, Playback Gates, and URL Import
-https://logbook.frameworks.network/blog/studio-parity
+https://docs.runtime-config.invalid/blog/studio-parity
 
 Teams moving from Livepeer Studio told us two things take the longest to port: VOD and webhooks. We read
 Studio's source (it is open) and went through every webhook event, payload field, and playback-policy
@@ -2253,7 +2253,7 @@ covers webhook policies and allowed origins.
 
 ---
 # Webhooks and a Public Event Catalog
-https://logbook.frameworks.network/blog/webhooks-and-public-events
+https://docs.runtime-config.invalid/blog/webhooks-and-public-events
 
 Until now, a FrameWorks integration that needed to react to a stream going live or a clip becoming
 ready had two options: keep a GraphQL subscription open, or poll. Neither works well for a
@@ -2345,7 +2345,7 @@ lists every event type, when it fires, and its payload fields. Agents connected 
 
 ---
 # Welcome to the FrameWorks Blog
-https://logbook.frameworks.network/blog/welcome
+https://docs.runtime-config.invalid/blog/welcome
 
 Most streaming platforms keep their architecture behind closed doors. You get API docs, a dashboard, and a support email. How the ingest pipeline actually works, how viewer routing decisions are made, how billing enforcement interacts with stream lifecycle: that stays internal.
 
@@ -2358,7 +2358,7 @@ We publish when something ships or when a design decision needs explaining.
 
 ---
 # Your Stream, Your Edge: Media Placement Policy
-https://logbook.frameworks.network/blog/your-stream-your-edge
+https://docs.runtime-config.invalid/blog/your-stream-your-edge
 
 When a broadcaster goes live in Europe and someone opens the stream in the United States, that viewer should be served from a healthy US edge. Until this release, the answer depended partly on which part of the platform happened to receive the viewer's request: arrive at a European coordinator, and "nearby" was measured from Europe.
 
@@ -2407,7 +2407,7 @@ The [media placement guide](/builders/media-placement) covers writing, reviewing
 
 ---
 # Account Security
-https://logbook.frameworks.network/builders/account-security
+https://docs.runtime-config.invalid/builders/account-security
 
 ## Signed-in sessions
 
@@ -2507,14 +2507,14 @@ missing device, revoke those separately under **Developer → Credentials**.
 
 ---
 # Analytics API
-https://logbook.frameworks.network/builders/analytics-api
+https://docs.runtime-config.invalid/builders/analytics-api
 
 The webapp's `/analytics`, `/analytics/audience`, `/analytics/usage`, and `/streams/:id/analytics` pages are all built on the same GraphQL surface you can query directly. This page maps each view to the operations that drive it so you can replicate or extend them in your own dashboards.
 
 <Aside type="note">
   GraphQL analytics queries are tenant-scoped via the JWT — you don't need to pass a tenant ID, and
   you can't query across tenants. Bounded time ranges and pagination are enforced server-side; see
-  field definitions in the [GraphQL playground](https://chartroom.frameworks.network/developer/playground).
+  field definitions in the [GraphQL playground](https://app.runtime-config.invalid/developer/playground).
 </Aside>
 
 <Aside type="note" title="Cluster data is scoped by intent">
@@ -2733,7 +2733,7 @@ no account, API key or browser credentials, and browser clients can send it to
 `/graphql` from any origin without cookies.
 
 ```bash
-curl --fail "https://bridge.frameworks.network/graphql" \
+curl --fail "https://gateway.runtime-config.invalid/graphql" \
   -H "Content-Type: application/json" \
   --data '{"query":"{ networkSummary(window: LAST_7D) { window { name start end interval } live { streams viewers } totals { viewerHours egressBytes streamHours } } }"}'
 ```
@@ -2785,7 +2785,7 @@ other browser credentials. The `GetLivepeerNetwork` operation in the
 [GraphQL reference](/builders/api-schema/platform/) selects every field.
 
 ```bash
-curl --fail "https://bridge.frameworks.network/graphql" \
+curl --fail "https://gateway.runtime-config.invalid/graphql" \
   -H "Content-Type: application/json" \
   --data '{"query":"query($r: String) { livepeerNetwork(resource: $r, region: \"eu-west\", interval: FIVE_MINUTES) { historyStatus inventory { resources { id uri active economics { totalStake rewardCutPpm feeSharePpm } } } history { summaries { kind resourceId ip region samples successes failures p95Ms } } } }","variables":{"r":"0xYOUR_ORCHESTRATOR_ADDRESS"}}'
 ```
@@ -2922,13 +2922,13 @@ Agents call analytics through diagnostic tools rather than direct GraphQL — se
 
 ## Related
 
-- [GraphQL playground](https://chartroom.frameworks.network/developer/playground) — try these queries against your own tenant
+- [GraphQL playground](https://app.runtime-config.invalid/developer/playground) — try these queries against your own tenant
 - [Platform capabilities](/platform/feature-matrix) — where analytics is exposed
 
 
 ---
 # API Reference
-https://logbook.frameworks.network/builders/api-reference
+https://docs.runtime-config.invalid/builders/api-reference
 
 GraphQL API for stream management, key rotation, analytics, and all platform operations.
 
@@ -2942,13 +2942,13 @@ GraphQL API for stream management, key rotation, analytics, and all platform ope
 All API interactions are performed through a single GraphQL endpoint. This allows you to fetch exactly the data you need in a single request.
 
 ```
-http://localhost:18000/graphql
+https://gateway.runtime-config.invalid/graphql
 ```
 
 Subscriptions use WebSocket:
 
 ```
-ws://localhost:18000/graphql/ws
+wss://gateway.runtime-config.invalid/graphql/ws
 ```
 
 All operations go through this single endpoint. Queries read data, mutations change it.
@@ -3416,7 +3416,7 @@ pull stream, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
       "message": "Verify your account (add a card with no charge, or top up) to enable public playback.",
       "extensions": {
         "code": "ACCOUNT_VERIFICATION_REQUIRED",
-        "verify_url": "https://app.frameworks.network/account/verify"
+        "verify_url": "https://app.runtime-config.invalid/account/verify"
       }
     }
   ]
@@ -3535,7 +3535,7 @@ The examples below show the general pattern for calling the API from common lang
 **curl:**
 
 ```bash
-curl -X POST http://localhost:18000/graphql \
+curl -X POST https://gateway.runtime-config.invalid/graphql \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer YOUR_TOKEN" \
   -d '{"query": "{ streamsConnection(page: { first: 5 }) { edges { node { id name playbackId } } } }"}'
@@ -3546,7 +3546,7 @@ curl -X POST http://localhost:18000/graphql \
 ```javascript
 import { GraphQLClient, gql } from "graphql-request";
 
-const client = new GraphQLClient("http://localhost:18000/graphql", {
+const client = new GraphQLClient("https://gateway.runtime-config.invalid/graphql", {
   headers: { Authorization: "Bearer YOUR_TOKEN" },
 });
 
@@ -3571,7 +3571,7 @@ const data = await client.request(gql`
 import httpx
 
 resp = httpx.post(
-    "http://localhost:18000/graphql",
+    "https://gateway.runtime-config.invalid/graphql",
     headers={"Authorization": "Bearer YOUR_TOKEN"},
     json={"query": "{ streamsConnection(page: { first: 5 }) { edges { node { id name playbackId } } } }"},
 )
@@ -3584,7 +3584,7 @@ print(resp.json()["data"])
 body, _ := json.Marshal(map[string]string{
     "query": `{ streamsConnection(page: { first: 5 }) { edges { node { id name playbackId } } } }`,
 })
-req, _ := http.NewRequest("POST", "http://localhost:18000/graphql", bytes.NewReader(body))
+req, _ := http.NewRequest("POST", "https://gateway.runtime-config.invalid/graphql", bytes.NewReader(body))
 req.Header.Set("Content-Type", "application/json")
 req.Header.Set("Authorization", "Bearer YOUR_TOKEN")
 resp, _ := http.DefaultClient.Do(req)
@@ -3622,7 +3622,7 @@ Or use the dashboard's **API Explorer** (Developer → Playground) which shows d
 
 ---
 # Access and playback
-https://logbook.frameworks.network/builders/api-schema/access
+https://docs.runtime-config.invalid/builders/api-schema/access
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -4257,7 +4257,7 @@ One playback format a viewer endpoint serves, described by the platform&#39;s fo
 
 ---
 # Account and tenant
-https://logbook.frameworks.network/builders/api-schema/account
+https://docs.runtime-config.invalid/builders/api-schema/account
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -4893,7 +4893,7 @@ Successful wallet login response containing JWT and user info.
 
 ---
 # Analytics types A–R
-https://logbook.frameworks.network/builders/api-schema/analytics-types-a-r
+https://docs.runtime-config.invalid/builders/api-schema/analytics-types-a-r
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Analytics](/builders/api-schema/analytics/)
 
@@ -5838,7 +5838,7 @@ Pre-aggregated routing efficiency summary (replaces client-side aggregation of r
 
 ---
 # Analytics types S–V
-https://logbook.frameworks.network/builders/api-schema/analytics-types-s-v
+https://docs.runtime-config.invalid/builders/api-schema/analytics-types-s-v
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Analytics](/builders/api-schema/analytics/)
 
@@ -6556,7 +6556,7 @@ One point of the VOD retention curve: a fixed-width timeline bucket with its wat
 
 ---
 # Analytics
-https://logbook.frameworks.network/builders/api-schema/analytics
+https://docs.runtime-config.invalid/builders/api-schema/analytics
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -6642,7 +6642,7 @@ analytics: Analytics!
 
 ---
 # Billing and usage types
-https://logbook.frameworks.network/builders/api-schema/billing-types
+https://docs.runtime-config.invalid/builders/api-schema/billing-types
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Billing and usage](/builders/api-schema/billing/)
 
@@ -7575,7 +7575,7 @@ Result from submitting an x402 payment for settlement.
 
 ---
 # Billing and usage
-https://logbook.frameworks.network/builders/api-schema/billing
+https://docs.runtime-config.invalid/builders/api-schema/billing
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -8264,7 +8264,7 @@ updateBillingDetails(
 
 ---
 # Clusters and infrastructure types
-https://logbook.frameworks.network/builders/api-schema/clusters-types
+https://docs.runtime-config.invalid/builders/api-schema/clusters-types
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Clusters and infrastructure](/builders/api-schema/clusters/)
 
@@ -8880,7 +8880,7 @@ Input for updating cluster marketplace settings.
 
 ---
 # Clusters and infrastructure
-https://logbook.frameworks.network/builders/api-schema/clusters
+https://docs.runtime-config.invalid/builders/api-schema/clusters
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -9824,7 +9824,7 @@ updateClusterMarketplace(
 
 ---
 # Incidents
-https://logbook.frameworks.network/builders/api-schema/incidents
+https://docs.runtime-config.invalid/builders/api-schema/incidents
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -10030,7 +10030,7 @@ resolveIncident(
 
 ---
 # GraphQL schema reference
-https://logbook.frameworks.network/builders/api-schema/
+https://docs.runtime-config.invalid/builders/api-schema/
 
 Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/public/schema.public.graphql) by `make generate-graphql-reference`. This reference covers GraphQL fields available to tenant and public clients. Operator-only and service-token-only fields, marked `@internal` in `pkg/graphql/schema.graphql`, are not part of the public schema. A field can still require a token, a role, ownership, or a product capability; read its description and the [authentication guide](/builders/api-reference/#authentication).
 
@@ -10064,7 +10064,7 @@ Generated from the public schema [`pkg/graphql/public/schema.public.graphql`](ht
 
 ---
 # Live subscriptions
-https://logbook.frameworks.network/builders/api-schema/live
+https://docs.runtime-config.invalid/builders/api-schema/live
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -11071,7 +11071,7 @@ Payload of a PublicEvent: one member per public event type. Fields of the same n
 
 ---
 # Media and storage types
-https://logbook.frameworks.network/builders/api-schema/media-types
+https://docs.runtime-config.invalid/builders/api-schema/media-types
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Media and storage](/builders/api-schema/media/)
 
@@ -12142,7 +12142,7 @@ A part S3 has already received for an in-flight multipart upload (returned by Li
 
 ---
 # Media and storage
-https://logbook.frameworks.network/builders/api-schema/media
+https://docs.runtime-config.invalid/builders/api-schema/media
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -13002,7 +13002,7 @@ updateMediaRetention(
 
 ---
 # Platform
-https://logbook.frameworks.network/builders/api-schema/platform
+https://docs.runtime-config.invalid/builders/api-schema/platform
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -13757,7 +13757,7 @@ Tenant-wide gates.
 
 ---
 # Shared types A–S
-https://logbook.frameworks.network/builders/api-schema/shared-types-a-s
+https://docs.runtime-config.invalid/builders/api-schema/shared-types-a-s
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Shared types](/builders/api-schema/shared/)
 
@@ -14949,7 +14949,7 @@ Live stream status.
 
 ---
 # Shared types T–V
-https://logbook.frameworks.network/builders/api-schema/shared-types-t-v
+https://docs.runtime-config.invalid/builders/api-schema/shared-types-t-v
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/) · Types of [Shared types](/builders/api-schema/shared/)
 
@@ -15052,7 +15052,7 @@ Metadata of the byte-identical retained upload.
 
 ---
 # Shared types
-https://logbook.frameworks.network/builders/api-schema/shared
+https://docs.runtime-config.invalid/builders/api-schema/shared
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -15066,7 +15066,7 @@ Types that root fields of two or more domains reach: scalars, errors, pagination
 
 ---
 # Skipper
-https://logbook.frameworks.network/builders/api-schema/skipper
+https://docs.runtime-config.invalid/builders/api-schema/skipper
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -15321,7 +15321,7 @@ updateSkipperConversation(
 
 ---
 # Streams
-https://logbook.frameworks.network/builders/api-schema/streams
+https://docs.runtime-config.invalid/builders/api-schema/streams
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -15997,7 +15997,7 @@ Input for updating an existing stream. All fields are optional - only provided f
 
 ---
 # Support conversations
-https://logbook.frameworks.network/builders/api-schema/support
+https://docs.runtime-config.invalid/builders/api-schema/support
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -16200,7 +16200,7 @@ Input for sending a message.
 
 ---
 # Webhooks
-https://logbook.frameworks.network/builders/api-schema/webhooks
+https://docs.runtime-config.invalid/builders/api-schema/webhooks
 
 [GraphQL schema reference](/builders/api-schema/) · [API guide](/builders/api-reference/) · [SDKs](/builders/sdks/)
 
@@ -16772,7 +16772,7 @@ The result of a test delivery.
 
 ---
 # Billing & Pricing
-https://logbook.frameworks.network/builders/billing
+https://docs.runtime-config.invalid/builders/billing
 
 Paid plans are rated from metered usage. Prepaid balances are deducted as usage is reported; postpaid invoices are drafted for the active billing period. API request rate limits still apply for abuse protection.
 
@@ -16958,7 +16958,7 @@ V2V transformations, and server-side composition) is in the pipeline. These jobs
 meter-based billing path as delivered minutes and storage, with product-shaped meters added per job
 or marketplace offer.
 
-To talk about early access, [contact us](https://frameworks.network/contact). Standard live
+To talk about early access, [contact us](https://marketing.runtime-config.invalid/contact). Standard live
 transcoding remains included in delivered-minute pricing.
 
 ## Billing Models
@@ -16998,7 +16998,7 @@ mandate otherwise. The grace email links straight to it.
 ## Trials and arrangements
 
 A trial, a custom base fee or invoice billing is an arrangement FrameWorks sets up on your account.
-[Contact us](https://frameworks.network/contact) to ask for one. An arrangement can:
+[Contact us](https://marketing.runtime-config.invalid/contact) to ask for one. An arrangement can:
 
 - replace the plan's monthly base fee, for example with €0 during a trial
 - waive usage charges, while usage is still metered and shown on each invoice at €0
@@ -17194,7 +17194,7 @@ Usage is attributed per cluster: the analytics pipeline tags every event with `c
 
 ---
 # Clips
-https://logbook.frameworks.network/builders/clips
+https://docs.runtime-config.invalid/builders/clips
 
 There are two ways to get a time range out of a stream:
 
@@ -17379,8 +17379,8 @@ A ready clip plays at the same URLs as any other content, or through the
 [player](/builders/playback) with its `playbackId`:
 
 ```
-http://localhost:18008/play/{clipPlaybackId}/hls/index.m3u8
-http://localhost:18008/play/{clipPlaybackId}.mp4
+https://play.runtime-config.invalid/play/{clipPlaybackId}/hls/index.m3u8
+https://play.runtime-config.invalid/play/{clipPlaybackId}.mp4
 ```
 
 For a custom player, `resolveViewerEndpoint(contentId: "<clip playback id>")` returns the edge
@@ -17462,10 +17462,10 @@ saved to your account.
 
 ```bash
 # The last 60 seconds of a live stream, as a download
-curl -L -o last-minute.mp4 "http://localhost:18008/play/{playbackId}.mp4?startunix=-60&dl=1"
+curl -L -o last-minute.mp4 "https://play.runtime-config.invalid/play/{playbackId}.mp4?startunix=-60&dl=1"
 
 # A fixed wall-clock range from the DVR window, delivered as fast as possible
-curl -L -o keynote.mkv "http://localhost:18008/play/{dvrPlaybackId}.mkv?startunix=1706000000&stopunix=1706000060&rate=0"
+curl -L -o keynote.mkv "https://play.runtime-config.invalid/play/{dvrPlaybackId}.mkv?startunix=1706000000&stopunix=1706000060&rate=0"
 ```
 
 `/play` validates these parameters and passes them on to the edge it redirects to. Other query
@@ -17517,7 +17517,7 @@ How far back you can reach depends on the playback ID:
 
 ---
 # DVR Chapters
-https://logbook.frameworks.network/builders/dvr-chapters
+https://docs.runtime-config.invalid/builders/dvr-chapters
 
 Chapters are how a recording is saved: they turn one continuous recording into smaller playback windows that stay replayable after the broadcast ends, while the live rewind window only serves viewers during the broadcast. Each chapter is finalized as a canonical `.mkv` VOD artifact with a matching `.dtsh` seek index and fresh poster/sprite thumbnails for the chapter timeline. Chapters use the standard VOD playback path, and their processing pass uses the lifecycle-specific `dvr_finalize` process snapshot resolved by Commodore.
 
@@ -17690,7 +17690,7 @@ Either failure emits one `recording.chapter_failed` [event](/builders/events) on
 
 ---
 # Encoder Setup
-https://logbook.frameworks.network/builders/encoder-setup
+https://docs.runtime-config.invalid/builders/encoder-setup
 
 Configure your encoder for FrameWorks. Covers OBS Studio, FFmpeg, RTMP/E-RTMP, SRT, WHIP, and HTTP Matroska (MKV).
 
@@ -17708,7 +17708,7 @@ OBS is free and works on Windows, Mac, and Linux. [Download it here](https://obs
 1. In OBS Studio, navigate to **Settings**, then select the **Stream** tab.
 2. Configure the following:
    - **Service:** Custom
-   - **Server:** `rtmp://localhost:1935/live`
+   - **Server:** `rtmp://ingest.runtime-config.invalid:1935/live`
    - **Stream Key:** From your stream's **Stream Key** card in the dashboard
 
 FrameWorks accepts Enhanced RTMP (E-RTMP) on the same ingest endpoint. If your encoder exposes
@@ -17761,7 +17761,7 @@ ffmpeg -re -i input.mp4 \
   -c:v libx264 -preset veryfast -b:v 4500k -maxrate 4500k -bufsize 9000k \
   -g 60 -keyint_min 60 \
   -c:a aac -b:a 160k -ar 48000 \
-  -f flv "rtmp://localhost:1935/live/{stream-key}"
+  -f flv "rtmp://ingest.runtime-config.invalid:1935/live/{stream-key}"
 ```
 
 From a webcam:
@@ -17770,7 +17770,7 @@ From a webcam:
 ffmpeg -f v4l2 -i /dev/video0 -f alsa -i default \
   -c:v libx264 -preset ultrafast -b:v 2500k \
   -c:a aac -b:a 128k \
-  -f flv "rtmp://localhost:1935/live/{stream-key}"
+  -f flv "rtmp://ingest.runtime-config.invalid:1935/live/{stream-key}"
 ```
 
 ## SRT (Alternative Protocol)
@@ -17778,7 +17778,7 @@ ffmpeg -f v4l2 -i /dev/video0 -f alsa -i default \
 SRT (Secure Reliable Transport) offers improved performance over RTMP, especially on unstable or high-latency networks, by ensuring secure and reliable stream delivery. Use this URL format:
 
 ```
-srt://localhost:8889?streamid={stream-key}&latency=200&mode=caller
+srt://ingest.runtime-config.invalid:8889?streamid={stream-key}&latency=200&mode=caller
 ```
 
 In OBS: **Settings → Stream → Service → Custom**, then paste the SRT URL in Server.
@@ -17791,7 +17791,7 @@ If you’re self‑hosting, make sure the SRT port is exposed on your ingest end
 ffmpeg -re -i input.mp4 \
   -c:v libx264 -preset veryfast -b:v 4500k \
   -c:a aac -b:a 160k \
-  -f mpegts "srt://localhost:8889?streamid={stream-key}&latency=200&mode=caller"
+  -f mpegts "srt://ingest.runtime-config.invalid:8889?streamid={stream-key}&latency=200&mode=caller"
 ```
 
 ## WHIP (WebRTC)
@@ -17799,18 +17799,18 @@ ffmpeg -re -i input.mp4 \
 WHIP (WebRTC-HTTP Ingestion Protocol) provides a modern approach for browser-based ingestion, enabling real-time streaming with sub-second latency directly from your web browser or compatible software. The dashboard shows your specific WHIP URL on the stream details page.
 
 ```
-http://localhost:8080/webrtc/{stream-key}
+https://ingest.runtime-config.invalid/webrtc/{stream-key}
 ```
 
 If you’re self‑hosting behind a proxy, make sure the WHIP path is reachable on your ingest endpoint.
 
 ### Load-aware WHIP URL
 
-`http://localhost:8080` is a geo-DNS name: it resolves to the nearest healthy ingest node, but does not
+`https://ingest.runtime-config.invalid` is a geo-DNS name: it resolves to the nearest healthy ingest node, but does not
 account for how loaded that node is. Foghorn's ingest front door adds load awareness to WHIP:
 
 ```
-http://localhost:18008/ingest/{stream-key}
+https://play.runtime-config.invalid/ingest/{stream-key}
 ```
 
 Publishing a WHIP `POST` there returns a `307 Temporary Redirect` to the selected node's WHIP URL.
@@ -17822,11 +17822,11 @@ The same path answers `GET` with JSON, which is useful in setup scripts that nee
 URL for a protocol that cannot follow redirects:
 
 ```bash
-curl http://localhost:18008/ingest/{stream-key}
+curl https://play.runtime-config.invalid/ingest/{stream-key}
 ```
 
 RTMP, SRT and HTTP MKV pushes do not follow this redirect, so those protocols use either the geo-DNS
-`localhost` name above or the `rtmpUrl` / `srtUrl` / `mkvUrl` from that JSON response.
+`ingest.runtime-config.invalid` name above or the `rtmpUrl` / `srtUrl` / `mkvUrl` from that JSON response.
 
 ## HTTP Matroska (MKV)
 
@@ -17834,7 +17834,7 @@ A tool that writes Matroska or WebM can publish over plain HTTP by streaming the
 stream key's `.mkv` path with a chunked `PUT` or `POST`:
 
 ```
-http://localhost:8080/{stream-key}.mkv
+https://ingest.runtime-config.invalid/{stream-key}.mkv
 ```
 
 **FFmpeg piped into curl:**
@@ -17844,7 +17844,7 @@ ffmpeg -re -i input.mp4 \
   -c:v libx264 -preset veryfast -b:v 4500k -g 60 \
   -c:a aac -b:a 160k \
   -f matroska -live 1 - |
-  curl -sS --fail -H 'Content-Type: video/x-matroska' -T - "http://localhost:8080/{stream-key}.mkv"
+  curl -sS --fail -H 'Content-Type: video/x-matroska' -T - "https://ingest.runtime-config.invalid/{stream-key}.mkv"
 ```
 
 The request stays open for as long as the stream is live; closing it ends the session. Matroska
@@ -17855,7 +17855,7 @@ For a specific edge that runs MistServer's Matroska output, ask the front door w
 `?protocol=mkv` and use the `mkvUrl` from the JSON response:
 
 ```bash
-curl 'http://localhost:18008/ingest/{stream-key}?protocol=mkv'
+curl 'https://play.runtime-config.invalid/ingest/{stream-key}?protocol=mkv'
 ```
 
 ## Choosing the Right Bitrate
@@ -17999,7 +17999,7 @@ See [Troubleshooting](/builders/troubleshooting) for common issues like connecti
 
 ---
 # Events
-https://logbook.frameworks.network/builders/events
+https://docs.runtime-config.invalid/builders/events
 
 FrameWorks records a public event whenever something in your account changes state: a stream goes
 live, a clip becomes ready, an upload fails processing, an invoice is issued. The service that owns
@@ -18283,7 +18283,7 @@ example `suspensionReason: reason`.
 
 ---
 # Go Live from Your Browser
-https://logbook.frameworks.network/builders/go-live-browser
+https://docs.runtime-config.invalid/builders/go-live-browser
 
 StreamCrafter is the live studio in your dashboard. It captures your cameras and screen in a browser tab, mixes them there, and sends the result to FrameWorks. You don't need OBS or any other software.
 
@@ -18400,7 +18400,7 @@ Click **Stop Streaming**. Your multistream destinations stop with it.
 
 ---
 # Incidents
-https://logbook.frameworks.network/builders/incidents
+https://docs.runtime-config.invalid/builders/incidents
 
 FrameWorks turns platform alerts for a tenant-owned cluster into a tenant incident. An incident
 collects the active alerts, current status, assignment, notes, resolution, and a chronological
@@ -18516,7 +18516,7 @@ visibility. Which alert rules are enabled is an operator decision. See
 
 ---
 # StreamCrafter — Advanced
-https://logbook.frameworks.network/builders/ingest-advanced
+https://docs.runtime-config.invalid/builders/ingest-advanced
 
 ## WebCodecs Encoder
 
@@ -18722,7 +18722,7 @@ For custom UIs that need to resolve a WHIP URL before initializing:
 import { IngestClient } from "@livepeer-frameworks/streamcrafter-core";
 
 const client = new IngestClient({
-  gatewayUrl: "http://localhost:18000/graphql",
+  gatewayUrl: "https://gateway.runtime-config.invalid/graphql",
   streamKey: "my-stream-key",
 });
 const endpoints = await client.resolve();
@@ -18885,7 +18885,7 @@ a key typed into a field alone.
 
 ---
 # StreamCrafter — Compositor
-https://logbook.frameworks.network/builders/ingest-compositor
+https://docs.runtime-config.invalid/builders/ingest-compositor
 
 The compositor enables multi-source layout control — arrange cameras, screen share, and media files into layouts with scenes and layers, and put logos and text above them. It runs in the browser.
 
@@ -19312,7 +19312,7 @@ The compositor overlay shows layout icons and scaling mode buttons. Click a layo
 
 ---
 # StreamCrafter — React
-https://logbook.frameworks.network/builders/ingest-react
+https://docs.runtime-config.invalid/builders/ingest-react
 
 <Aside type="caution" title="Beta: the SDK will change a lot">
   StreamCrafter is in beta, and its packages are on 0.x. Expect breaking changes in minor releases
@@ -19339,7 +19339,7 @@ The `<StreamCrafter />` component is fully self-contained with video preview, co
 **Direct WHIP Mode:**
 
 ```tsx
-<StreamCrafter whipUrl="http://localhost:8080/webrtc/stream-key" initialProfile="broadcast" />
+<StreamCrafter whipUrl="https://ingest.runtime-config.invalid/webrtc/stream-key" initialProfile="broadcast" />
 ```
 
 **Gateway Resolution Mode:**
@@ -19351,7 +19351,7 @@ import "@livepeer-frameworks/streamcrafter-react/streamcrafter.css";
 function BroadcastPage() {
   return (
     <StreamCrafter
-      gatewayUrl="http://localhost:18000/graphql"
+      gatewayUrl="https://gateway.runtime-config.invalid/graphql"
       streamKey="<YOUR_STREAM_KEY>"
       initialProfile="broadcast"
       onStateChange={(state) => console.log(state)}
@@ -19399,7 +19399,7 @@ connection health pill are always part of the drop-in UI.
 
 ```tsx
 // Simple single-camera studio without the producer panel
-<StreamCrafter whipUrl="http://localhost:8080/webrtc/stream-key" showProducerPanel={false} />
+<StreamCrafter whipUrl="https://ingest.runtime-config.invalid/webrtc/stream-key" showProducerPanel={false} />
 ```
 
 The context menu's **Copy WHIP URL** copies the full URL, which contains the stream key. **Copy
@@ -19420,7 +19420,7 @@ import {
 } from "@livepeer-frameworks/streamcrafter-react";
 import "@livepeer-frameworks/streamcrafter-react/streamcrafter.css";
 
-const whipUrl = "http://localhost:8080/webrtc/my-key";
+const whipUrl = "https://ingest.runtime-config.invalid/webrtc/my-key";
 
 function CustomStudio() {
   return (
@@ -19506,7 +19506,7 @@ function FullyCustomBroadcaster() {
     qualityProfile,
     setQualityProfile,
   } = useStreamCrafterV2({
-    whipUrl: "http://localhost:8080/webrtc/key",
+    whipUrl: "https://ingest.runtime-config.invalid/webrtc/key",
     profile: "broadcast",
     reconnection: { enabled: true },
   });
@@ -19584,7 +19584,7 @@ The controller from `getController()` sets the noise gate, EQ and de-esser with
 
 ---
 # StreamCrafter — Svelte
-https://logbook.frameworks.network/builders/ingest-svelte
+https://docs.runtime-config.invalid/builders/ingest-svelte
 
 <Aside type="caution" title="Beta: the SDK will change a lot">
   StreamCrafter is in beta, and its packages are on 0.x. Expect breaking changes in minor releases
@@ -19618,13 +19618,13 @@ The `<StreamCrafter />` component is fully self-contained.
   import "@livepeer-frameworks/streamcrafter-svelte/streamcrafter.css";
 </script>
 
-<StreamCrafter whipUrl="http://localhost:8080/webrtc/stream-key" initialProfile="broadcast" />
+<StreamCrafter whipUrl="https://ingest.runtime-config.invalid/webrtc/stream-key" initialProfile="broadcast" />
 ```
 
 **Gateway Resolution Mode:**
 
 ```svelte
-<StreamCrafter gatewayUrl="http://localhost:18000/graphql" streamKey="abc-123" initialProfile="broadcast" />
+<StreamCrafter gatewayUrl="https://gateway.runtime-config.invalid/graphql" streamKey="abc-123" initialProfile="broadcast" />
 ```
 
 Gateway resolution calls the public `resolveIngestEndpoint` GraphQL field from the publisher's
@@ -19666,7 +19666,7 @@ connection health pill are always part of the drop-in UI.
 
 ```svelte
 <!-- Simple single-camera studio without the producer panel -->
-<StreamCrafter whipUrl="http://localhost:8080/webrtc/stream-key" showProducerPanel={false} />
+<StreamCrafter whipUrl="https://ingest.runtime-config.invalid/webrtc/stream-key" showProducerPanel={false} />
 ```
 
 The context menu's **Copy WHIP URL** copies the full URL, which contains the stream key. **Copy
@@ -19688,7 +19688,7 @@ Pass a `children` snippet to replace the default UI with sub-components:
   } from "@livepeer-frameworks/streamcrafter-svelte";
   import "@livepeer-frameworks/streamcrafter-svelte/streamcrafter.css";
 
-  const whipUrl = "http://localhost:8080/webrtc/my-key";
+  const whipUrl = "https://ingest.runtime-config.invalid/webrtc/my-key";
 </script>
 
 <StreamCrafter {whipUrl}>
@@ -19745,7 +19745,7 @@ For complete UI control, use `createStreamCrafterContextV2`:
 
   onMount(() => {
     crafter.initialize({
-      whipUrl: "http://localhost:8080/webrtc/key",
+      whipUrl: "https://ingest.runtime-config.invalid/webrtc/key",
       profile: "broadcast",
       reconnection: { enabled: true },
     });
@@ -19816,7 +19816,7 @@ The controller from `getController()` sets the noise gate, EQ and de-esser with
 
 ---
 # StreamCrafter — Vanilla JS
-https://logbook.frameworks.network/builders/ingest-vanilla
+https://docs.runtime-config.invalid/builders/ingest-vanilla
 
 <Aside type="caution" title="Beta: the SDK will change a lot">
   StreamCrafter is in beta, and its packages are on 0.x. Expect breaking changes in minor releases
@@ -19848,7 +19848,7 @@ import "@livepeer-frameworks/streamcrafter-core/streamcrafter.css";
 
 const studio = createStreamCrafter({
   target: "#studio-container",
-  whipUrl: "http://localhost:8080/webrtc/stream-key",
+  whipUrl: "https://ingest.runtime-config.invalid/webrtc/stream-key",
   profile: "broadcast",
   debug: true,
 });
@@ -19881,7 +19881,7 @@ resolve a WHIP URL from a stream key through the Gateway's `resolveIngestEndpoin
 import { IngestClient, createStreamCrafter } from "@livepeer-frameworks/streamcrafter-core";
 
 const client = new IngestClient({
-  gatewayUrl: "http://localhost:18000/graphql",
+  gatewayUrl: "https://gateway.runtime-config.invalid/graphql",
   streamKey: "<YOUR_STREAM_KEY>",
 });
 const endpoints = await client.resolve();
@@ -20033,7 +20033,7 @@ elements:
 
 ```ts
 const studio = createStreamCrafter({
-  whipUrl: "http://localhost:8080/webrtc/key",
+  whipUrl: "https://ingest.runtime-config.invalid/webrtc/key",
   profile: "broadcast",
 });
 
@@ -20063,7 +20063,7 @@ const stats = await studio.stats;
 
 ---
 # StreamCrafter — Web Components
-https://logbook.frameworks.network/builders/ingest-wc
+https://docs.runtime-config.invalid/builders/ingest-wc
 
 <Aside type="caution" title="Beta: the SDK will change a lot">
   StreamCrafter is in beta, and its packages are on 0.x. Expect breaking changes in minor releases
@@ -20098,7 +20098,7 @@ Shadow DOM encapsulates all CSS — host page styles won't break controls.
 
 ```html
 <fw-streamcrafter
-  whip-url="http://localhost:8080/webrtc/your-stream-key"
+  whip-url="https://ingest.runtime-config.invalid/webrtc/your-stream-key"
   initial-profile="broadcast"
 ></fw-streamcrafter>
 ```
@@ -20107,7 +20107,7 @@ Shadow DOM encapsulates all CSS — host page styles won't break controls.
 
 ```html
 <fw-streamcrafter
-  gateway-url="http://localhost:18000/graphql"
+  gateway-url="https://gateway.runtime-config.invalid/graphql"
   stream-key="<YOUR_STREAM_KEY>"
   initial-profile="broadcast"
 ></fw-streamcrafter>
@@ -20143,7 +20143,7 @@ Set `controls="false"` to hide the built-in UI. The element still manages the st
 ```html
 <fw-streamcrafter
   id="studio"
-  whip-url="http://localhost:8080/webrtc/key"
+  whip-url="https://ingest.runtime-config.invalid/webrtc/key"
   controls="false"
 ></fw-streamcrafter>
 
@@ -20358,7 +20358,7 @@ studio.addEventListener("fw-sc-layout-change", (e) => {
 import "@livepeer-frameworks/streamcrafter-wc/define";
 import { ref } from "vue";
 
-const whipUrl = ref("http://localhost:8080/webrtc/my-key");
+const whipUrl = ref("https://ingest.runtime-config.invalid/webrtc/my-key");
 </script>
 ```
 
@@ -20383,7 +20383,7 @@ export class AppModule {}
 
 ---
 # StreamCrafter ingest overview
-https://logbook.frameworks.network/builders/ingest
+https://docs.runtime-config.invalid/builders/ingest
 
 Browser-based broadcasting: cameras, screen share, media files, scenes and overlays, mixed in the browser. No encoder software needed.
 
@@ -20430,7 +20430,7 @@ Not sure which package to use? See the [Integration Guide](/builders/integration
 Pass the WHIP endpoint shown in the dashboard:
 
 ```tsx
-<StreamCrafter whipUrl="http://localhost:8080/webrtc/your-stream-key" initialProfile="broadcast" />
+<StreamCrafter whipUrl="https://ingest.runtime-config.invalid/webrtc/your-stream-key" initialProfile="broadcast" />
 ```
 
 ### Gateway resolution mode
@@ -20442,7 +20442,7 @@ import { StreamCrafter } from "@livepeer-frameworks/streamcrafter-react";
 import "@livepeer-frameworks/streamcrafter-react/streamcrafter.css";
 
 <StreamCrafter
-  gatewayUrl="http://localhost:18000/graphql"
+  gatewayUrl="https://gateway.runtime-config.invalid/graphql"
   streamKey="<YOUR_STREAM_KEY>"
   initialProfile="broadcast"
 />;
@@ -20483,7 +20483,7 @@ picks up sound.
 Your WHIP ingest URL is shown in the FrameWorks dashboard under **Ingest URLs**:
 
 ```
-WHIP: http://localhost:8080/webrtc/your-stream-key
+WHIP: https://ingest.runtime-config.invalid/webrtc/your-stream-key
 ```
 
 FrameWorks uses MistServer's `/webrtc/{streamKey}` path for WHIP ingest. The dashboard URL points at
@@ -20693,7 +20693,7 @@ StreamCrafter publishes no minimum browser versions. What runs depends on the br
 
 ---
 # Choosing Your Integration
-https://logbook.frameworks.network/builders/integration-guide
+https://docs.runtime-config.invalid/builders/integration-guide
 
 Both the **Player** (playback) and **StreamCrafter** (ingest) offer four integration levels. This guide helps you choose the right one.
 
@@ -20907,7 +20907,7 @@ function LiveDashboard() {
 
 ---
 # Media placement preview
-https://logbook.frameworks.network/builders/media-placement
+https://docs.runtime-config.invalid/builders/media-placement
 
 ## Availability
 
@@ -21268,7 +21268,7 @@ copy locations, schedule processing jobs, or proactively replicate a stream.
 
 ---
 # Multistreaming
-https://logbook.frameworks.network/builders/multistreaming
+https://docs.runtime-config.invalid/builders/multistreaming
 
 Multistreaming lets you push a single live broadcast to multiple external platforms at once. When your stream goes live, FrameWorks automatically pushes to every enabled target — no third-party restreaming service required.
 
@@ -21489,7 +21489,7 @@ Keep this in mind when:
 
 ---
 # Playback Access Control
-https://logbook.frameworks.network/builders/playback-access-control
+https://docs.runtime-config.invalid/builders/playback-access-control
 
 By default, anyone with a stream's `playbackId` can watch it. To restrict
 playback to authenticated viewers (paid content, NFT-gated streams,
@@ -22124,7 +22124,7 @@ The webapp exposes both flows under the **Playback Auth** tab on a stream's deta
 
 ---
 # Player — Advanced
-https://logbook.frameworks.network/builders/playback-advanced
+https://docs.runtime-config.invalid/builders/playback-advanced
 
 ## Custom Skins (Whitelabeling)
 
@@ -22789,13 +22789,13 @@ stream-state client reconnects on its own. Set `contentId` to the Mist stream na
 name gets the `Could not retrieve stream` reply, so the player shows no live status.
 
 To see which protocol, player and Mist status a URL ends up with, paste it into the
-[stream test](https://frameworks.network/stream-test). Its diagnostics panel shows the stream
+[stream test](https://marketing.runtime-config.invalid/stream-test). Its diagnostics panel shows the stream
 state the player polled and an event log.
 
 
 ---
 # Player — React
-https://logbook.frameworks.network/builders/playback-react
+https://docs.runtime-config.invalid/builders/playback-react
 
 ## Installation
 
@@ -23046,7 +23046,7 @@ void setDevModeOptions({ forceType: "whep" });
 
 ---
 # Player — Svelte
-https://logbook.frameworks.network/builders/playback-svelte
+https://docs.runtime-config.invalid/builders/playback-svelte
 
 ## Installation
 
@@ -23273,7 +23273,7 @@ The context object from `getContext("fw-player-controller")` provides:
 
 ---
 # Player — Theming & Customization
-https://logbook.frameworks.network/builders/playback-theming
+https://docs.runtime-config.invalid/builders/playback-theming
 
 ## Preset Themes
 
@@ -23575,7 +23575,7 @@ const studio = createStreamCrafter({
 
 ---
 # Player — Vanilla JS
-https://logbook.frameworks.network/builders/playback-vanilla
+https://docs.runtime-config.invalid/builders/playback-vanilla
 
 ## Installation
 
@@ -23833,7 +23833,7 @@ if (player.capabilities.qualitySelection) player.selectQuality(player.getQualiti
 
 ---
 # Player — Web Components
-https://logbook.frameworks.network/builders/playback-wc
+https://docs.runtime-config.invalid/builders/playback-wc
 
 ## Installation
 
@@ -24049,7 +24049,7 @@ export class AppModule {}
 
 ---
 # Player playback overview
-https://logbook.frameworks.network/builders/playback
+https://docs.runtime-config.invalid/builders/playback
 
 Playback options: drop-in components across React, Svelte, and Web Components, or direct URLs for every [playback format](#playback-formats) the edge serves: adaptive HLS, LL-HLS and DASH, WebRTC/WHEP, progressive containers and audio, WebSocket outputs, images, subtitles, and direct RTMP/RTSP/SRT/DTSC when exposed.
 
@@ -24101,9 +24101,9 @@ format's name:
 
 ```bash
 # Example URLs through Foghorn
-http://localhost:18008/play/{playback-id}/hls/index.m3u8
-http://localhost:18008/play/{playback-id}/whep
-http://localhost:18008/play/{playback-id}.mp4
+https://play.runtime-config.invalid/play/{playback-id}/hls/index.m3u8
+https://play.runtime-config.invalid/play/{playback-id}/whep
+https://play.runtime-config.invalid/play/{playback-id}.mp4
 ```
 
 `/play` only accepts `GET`. For WHEP, request `/play/{id}/whep` to get a 307 redirect to the edge's
@@ -24176,16 +24176,16 @@ request.
 
 ```bash
 # Play in VLC
-vlc http://localhost:18008/play/abc123def/hls/index.m3u8
+vlc https://play.runtime-config.invalid/play/abc123def/hls/index.m3u8
 
 # Embed in HTML (Safari, iOS)
-<video src="http://localhost:18008/play/abc123def/hls/index.m3u8" controls></video>
+<video src="https://play.runtime-config.invalid/play/abc123def/hls/index.m3u8" controls></video>
 
 # Record with ffmpeg
-ffmpeg -i http://localhost:18008/play/abc123def/hls/index.m3u8 -c copy output.mp4
+ffmpeg -i https://play.runtime-config.invalid/play/abc123def/hls/index.m3u8 -c copy output.mp4
 
 # Download the last 60 seconds as an MP4
-curl -L -o last-minute.mp4 "http://localhost:18008/play/abc123def.mp4?startunix=-60&dl=1"
+curl -L -o last-minute.mp4 "https://play.runtime-config.invalid/play/abc123def.mp4?startunix=-60&dl=1"
 ```
 
 `/play` passes a fixed set of query parameters on to the edge it redirects to: the time-range
@@ -24200,7 +24200,7 @@ in both 307 redirects and JSON resolver responses. The separate `tkn` parameter 
 the playback session. A standard HLS player can follow the redirect directly:
 
 ```text
-http://localhost:18008/play/<playbackId>/hls/index.m3u8?jwt=<viewer-token>
+https://play.runtime-config.invalid/play/<playbackId>/hls/index.m3u8?jwt=<viewer-token>
 ```
 
 Credentials supplied through a header or cookie stay out of returned URLs. Clients using
@@ -24225,7 +24225,7 @@ are ready.
 ### JSON Response (Custom Players)
 
 ```bash
-curl http://localhost:18008/play/{view-key}
+curl https://play.runtime-config.invalid/play/{view-key}
 ```
 
 Returns the primary and fallback edge nodes with every output they expose. Field names are
@@ -24235,10 +24235,10 @@ camelCase, and each output URL points directly at the edge node's MistServer, no
 {
   "primary": {
     "nodeId": "edge-7",
-    "baseUrl": "http://localhost:8080/",
+    "baseUrl": "https://edge.runtime-config.invalid/",
     "outputs": {
-      "HLS": {"protocol": "HLS", "url": "http://localhost:8080/hls/{stream}/index.m3u8"},
-      "WHEP": {"protocol": "WHEP", "url": "http://localhost:8080/whep/{stream}"}
+      "HLS": {"protocol": "HLS", "url": "https://edge.runtime-config.invalid/hls/{stream}/index.m3u8"},
+      "WHEP": {"protocol": "WHEP", "url": "https://edge.runtime-config.invalid/whep/{stream}"}
     }
   },
   "fallbacks": [...]
@@ -24338,7 +24338,7 @@ Gateway resolution returns the right Foghorn-backed edge endpoints for that view
 <video id="video" controls></video>
 <script>
   const video = document.getElementById("video");
-  const hlsUrl = "http://localhost:18008/play/{playback-id}/hls/index.m3u8";
+  const hlsUrl = "https://play.runtime-config.invalid/play/{playback-id}/hls/index.m3u8";
   if (Hls.isSupported()) {
     const hls = new Hls();
     hls.loadSource(hlsUrl);
@@ -24355,13 +24355,13 @@ Gateway resolution returns the right Foghorn-backed edge endpoints for that view
 <link href="https://vjs.zencdn.net/8.0.4/video-js.css" rel="stylesheet" />
 <script src="https://vjs.zencdn.net/8.0.4/video.min.js"></script>
 <video-js id="my-video" class="video-js" controls data-setup="{}">
-  <source src="http://localhost:18008/play/{playback-id}/hls/index.m3u8" type="application/x-mpegURL" />
+  <source src="https://play.runtime-config.invalid/play/{playback-id}/hls/index.m3u8" type="application/x-mpegURL" />
 </video-js>
 ```
 
 ## Troubleshooting
 
-To check a playback ID or URL outside your app, open the [stream test](https://frameworks.network/stream-test). It plays a playback ID, a media or WHEP URL, or a MistServer stream in the FrameWorks player, and its diagnostics panel shows the protocol the player picked and an event log.
+To check a playback ID or URL outside your app, open the [stream test](https://marketing.runtime-config.invalid/stream-test). It plays a playback ID, a media or WHEP URL, or a MistServer stream in the FrameWorks player, and its diagnostics panel shows the protocol the player picked and an event log.
 
 ### Stream Not Found
 
@@ -24384,7 +24384,7 @@ To check a playback ID or URL outside your app, open the [stream test](https://f
 
 ---
 # Pull-input Streams
-https://logbook.frameworks.network/builders/pull-streams
+https://docs.runtime-config.invalid/builders/pull-streams
 
 A normal stream is **push-in**: your encoder opens RTMP/E-RTMP, SRT, WHIP, or HTTP MKV to FrameWorks and
 uploads media. A **pull-input stream** is the inverse: FrameWorks stores an upstream URL, then a
@@ -24738,7 +24738,7 @@ For a lower-level service map, see the architecture note in
 
 ---
 # Quick Start
-https://logbook.frameworks.network/builders/quick-start
+https://docs.runtime-config.invalid/builders/quick-start
 
 Create a stream, send it video from OBS, and open the playback URL.
 
@@ -24758,7 +24758,7 @@ flowchart LR
 
 ## 1. Create an Account
 
-Head to [https://chartroom.frameworks.network](https://chartroom.frameworks.network) and sign up with email and password or an EVM wallet.
+Head to [https://app.runtime-config.invalid](https://app.runtime-config.invalid) and sign up with email and password or an EVM wallet.
 
 ## 2. Create a Stream
 
@@ -24789,7 +24789,7 @@ Open OBS Studio (or your preferred streaming software). For the quickest setup, 
 
 1. Go to **Settings** → **Stream**.
 2. Set **Service:** `Custom`.
-3. For **Server:** Enter `rtmp://localhost:1935/live` (you can also copy the RTMP/E-RTMP URL from the **Ingest** tab).
+3. For **Server:** Enter `rtmp://ingest.runtime-config.invalid:1935/live` (you can also copy the RTMP/E-RTMP URL from the **Ingest** tab).
 4. For **Stream Key:** Paste the stream key you copied from your FrameWorks dashboard.
 
 Once configured, hit **Start Streaming** in OBS.
@@ -24812,7 +24812,7 @@ The **Playback Info** card shows your Playback ID. For protocol URLs and embed c
 
 ---
 # Recordings, Clips & VOD
-https://logbook.frameworks.network/builders/recordings
+https://docs.runtime-config.invalid/builders/recordings
 
 Always-on venues, sports, conferences, classrooms, public meetings, monitoring feeds: anywhere the live moment and the long archive both matter. A stream that records broadcasts keeps one recording running per broadcast for as long as the stream is live, and saves it as chapters you can replay after the broadcast ends. You find chapters by listing a UTC time range and replay each one by its playback ID. This page covers recordings, clips from the buffer, and direct VOD uploads.
 
@@ -24981,9 +24981,9 @@ recording's saved `dvrRecording(id:) { chapters }` to play a specific one.
 DVR playback URLs follow the same `/play/{playbackId}` pattern:
 
 ```
-HLS:    http://localhost:18008/play/{dvrPlaybackId}/hls/index.m3u8
-DASH:   http://localhost:18008/play/{dvrPlaybackId}/cmaf/index.mpd
-MP4:    http://localhost:18008/play/{dvrPlaybackId}.mp4
+HLS:    https://play.runtime-config.invalid/play/{dvrPlaybackId}/hls/index.m3u8
+DASH:   https://play.runtime-config.invalid/play/{dvrPlaybackId}/cmaf/index.mpd
+MP4:    https://play.runtime-config.invalid/play/{dvrPlaybackId}.mp4
 ```
 
 With the Player SDK, use `contentType="dvr"` for the live rewind window. The player enables seeking, skip, and speed controls within the active window:
@@ -25455,7 +25455,7 @@ mutation AbortUpload {
 
 ---
 # SDKs
-https://logbook.frameworks.network/builders/sdks
+https://docs.runtime-config.invalid/builders/sdks
 
 FrameWorks publishes SDKs for TypeScript, Go, and Python. All three are generated from the public
 GraphQL schema and the same operation documents, share one version, and pass the same conformance
@@ -25738,7 +25738,7 @@ Webhook parsing returns an event type the SDK does not know as a raw event.
 
 ---
 # Storage & retention
-https://logbook.frameworks.network/builders/storage-and-retention
+https://docs.runtime-config.invalid/builders/storage-and-retention
 
 Storage is one of the larger billing line items for live-streaming workloads, especially when you use the 24/7 DVR model. FrameWorks lets you run DVR continuously and control cost with retention defaults and per-asset overrides: completed assets expire on a tenant default, and individual DVR / clip / VOD assets can be kept longer or shorter.
 
@@ -26003,7 +26003,7 @@ original. See [original upload access](/builders/recordings#original-uploads).
 
 ---
 # Streams
-https://logbook.frameworks.network/builders/streams
+https://docs.runtime-config.invalid/builders/streams
 
 A stream is the live object you broadcast into and viewers watch. It owns three things you will use
 in most integrations:
@@ -26032,7 +26032,7 @@ can also declare managed local sources for loops, playlists, and site-local work
 Most builders start with push streams. Pull-input streams are useful for cameras, venue feeds, and
 upstream origins that cannot push into FrameWorks. See [Pull-input streams](/builders/pull-streams)
 for supported source schemes, private-source rules, and lifecycle visibility. Note that **RTMP and
-FLV-over-HTTP pull are not supported today** — [open a ticket](https://chartroom.frameworks.network/support) if you need them.
+FLV-over-HTTP pull are not supported today** — [open a ticket](https://app.runtime-config.invalid/support) if you need them.
 
 Experimental media-engine discovery exists locally today. On the
 [roadmap](/roadmap#device-discovery-and-contribution-inputs): packaging that into FrameWorks Edge,
@@ -26107,7 +26107,7 @@ live stream:
   segment archive.
 
 The live ring is configurable — private deployments often want a longer window — but every extra
-second costs cluster RAM, so the default stays tight. [Open an in-app ticket](https://chartroom.frameworks.network/support)
+second costs cluster RAM, so the default stays tight. [Open an in-app ticket](https://app.runtime-config.invalid/support)
 if your deployment needs a non-default size.
 
 Practical consequences:
@@ -26163,8 +26163,8 @@ import { Player } from "@livepeer-frameworks/player-react";
 ```
 
 ```bash
-http://localhost:18008/play/<PLAYBACK_ID>/hls/index.m3u8
-http://localhost:18008/play/<PLAYBACK_ID>/webrtc
+https://play.runtime-config.invalid/play/<PLAYBACK_ID>/hls/index.m3u8
+https://play.runtime-config.invalid/play/<PLAYBACK_ID>/webrtc
 ```
 
 See [Playback & Embedding](/builders/playback) for protocols, players, and custom source
@@ -26226,7 +26226,7 @@ are stopped through `updateStream` with `pullSource.enabled: false`. See the
 
 ---
 # Thumbnails & Previews
-https://logbook.frameworks.network/builders/thumbnails-and-previews
+https://docs.runtime-config.invalid/builders/thumbnails-and-previews
 
 FrameWorks generates preview assets for streams, DVR recordings, clips, and VOD: a single-frame **poster** and a **sprite sheet** with synchronized VTT cues. Both are served by **Chandler**, the regional static-asset cache, and are exposed in playback metadata so your own app can use the same assets as the FrameWorks player.
 
@@ -26409,7 +26409,7 @@ For each timestamp, draw the matching tile from the sprite using a CSS `backgrou
 
 ---
 # Troubleshooting
-https://logbook.frameworks.network/builders/troubleshooting
+https://docs.runtime-config.invalid/builders/troubleshooting
 
 Common problems related to connection, playback, encoding, and API usage.
 
@@ -26423,7 +26423,7 @@ The encoder can't reach our servers.
 
 **Check these first:**
 
-1. **RTMP/E-RTMP URL:** Verify it is exactly `rtmp://localhost:1935/live`.
+1. **RTMP/E-RTMP URL:** Verify it is exactly `rtmp://ingest.runtime-config.invalid:1935/live`.
 2. **Stream Key:** Ensure you've copied the active key from the **Stream Key** card on your dashboard.
 3. **Port 1935:** Some corporate or school networks block RTMP/E-RTMP. Try a different network (like a mobile hotspot) or use SRT.
 4. **Service Status:** Check our Discord community or **Support → Messages** for any ongoing maintenance or outages.
@@ -26449,7 +26449,7 @@ This typically indicates network instability or packet loss between your locatio
 
 ## Playback Problems
 
-To rule out your own player or page, paste the playback ID or URL into the [stream test](https://frameworks.network/stream-test). It plays the stream in the FrameWorks player and shows the protocol, the stream state and an event log. Its publish tab sends your camera to a WHIP URL, which checks ingest without an encoder.
+To rule out your own player or page, paste the playback ID or URL into the [stream test](https://marketing.runtime-config.invalid/stream-test). It plays the stream in the FrameWorks player and shows the protocol, the stream state and an event log. Its publish tab sends your camera to a WHIP URL, which checks ingest without an encoder.
 
 ### Viewers see "Stream not found"
 
@@ -26627,7 +26627,7 @@ Something broke on our end.
 
 ---
 # Wallet & on-chain identity
-https://logbook.frameworks.network/builders/wallet-and-crypto
+https://docs.runtime-config.invalid/builders/wallet-and-crypto
 
 FrameWorks supports wallet-based identity and on-chain payments alongside traditional email login and card / Mollie billing. This page covers the GraphQL surface; for the agent-facing flows see [agents/wallet-auth](/agents/wallet-auth) and [agents/payments](/agents/payments).
 
@@ -26818,7 +26818,7 @@ later usage only consumes that already-invoiced balance.
 
 ---
 # Webhooks
-https://logbook.frameworks.network/builders/webhooks
+https://docs.runtime-config.invalid/builders/webhooks
 
 A webhook endpoint is an HTTPS URL that FrameWorks sends your account's public events to. Every
 event in the [event catalog](/builders/events) can be delivered: streams going live, clips and
@@ -27336,7 +27336,7 @@ confirmation string in the call.
 
 ---
 # Connecting to the Network
-https://logbook.frameworks.network/hybrid/connecting
+https://docs.runtime-config.invalid/hybrid/connecting
 
 Connecting your edge node is the last setup step. Enrollment registers the node with its cluster's Foghorn and gives it a node identity, so it can receive traffic and report telemetry.
 
@@ -27520,7 +27520,7 @@ rtmp://stream.yourdomain.com:1935/live/{stream-key}
 Or use the network's default ingest and let Foghorn route:
 
 ```
-rtmp://localhost:1935/live/{stream-key}
+rtmp://ingest.runtime-config.invalid:1935/live/{stream-key}
 ```
 
 Both work. Direct ingest means lower latency to your node; network ingest means Foghorn picks the best ingest point.
@@ -27588,7 +27588,7 @@ Your node is connected. Learn how to [manage it day-to-day](/hybrid/node-cli).
 
 ---
 # Running Edge Nodes
-https://logbook.frameworks.network/hybrid/edge-nodes
+https://docs.runtime-config.invalid/hybrid/edge-nodes
 
 An edge node pairs MistServer with Helmsman to connect your hardware to the FrameWorks control plane.
 
@@ -27837,7 +27837,7 @@ Your edge node is running. Next: [Connect to the network](/hybrid/connecting).
 
 ---
 # Node CLI
-https://logbook.frameworks.network/hybrid/node-cli
+https://docs.runtime-config.invalid/hybrid/node-cli
 
 The FrameWorks CLI provides commands for monitoring status, viewing logs, and managing the lifecycle of your edge services.
 
@@ -28162,7 +28162,7 @@ fi
 
 ---
 # Node mode
-https://logbook.frameworks.network/hybrid/node-mode
+https://docs.runtime-config.invalid/hybrid/node-mode
 
 Node mode is the operator switch for taking an edge node out of routing while keeping the node enrolled and observable. Use it before maintenance, kernel tuning, local network work, or hardware moves.
 
@@ -28247,7 +28247,7 @@ See also: [Node CLI](/hybrid/node-cli) and [Running edge nodes](/hybrid/edge-nod
 
 ---
 # Selfhosters
-https://logbook.frameworks.network/hybrid/overview
+https://docs.runtime-config.invalid/hybrid/overview
 
 <Aside type="note" title="Production readiness">
   Tenant-owned edge clusters, enrollment tokens, and node mode ship across the dashboard, API, and
@@ -28336,7 +28336,7 @@ Platform operators (FrameWorks, or you if you self-host the entire stack) should
 
 ---
 # FrameWorks Network
-https://logbook.frameworks.network/
+https://docs.runtime-config.invalid/
 
 ## NPM Packages
 
@@ -29021,7 +29021,7 @@ https://logbook.frameworks.network/
 
 ---
 # Migrate from Bunny Stream
-https://logbook.frameworks.network/migrate/bunny-stream
+https://docs.runtime-config.invalid/migrate/bunny-stream
 
 [Bunny Stream](https://bunny.net/stream/) and FrameWorks overlap on VOD basics (transcode, store, deliver HLS/DASH/MP4, sign URLs, embed a player). Bunny Stream is VOD-first and FrameWorks is live-first, so an endpoint-by-endpoint swap won't cover everything.
 
@@ -29167,7 +29167,7 @@ For everything else above, your Bunny account stays your Bunny account; FrameWor
 
 ### 1. Create a FrameWorks account
 
-Sign up at [https://chartroom.frameworks.network](https://chartroom.frameworks.network) — email + password, or sign in with an EVM wallet if you'd rather skip email entirely.
+Sign up at [https://app.runtime-config.invalid](https://app.runtime-config.invalid) — email + password, or sign in with an EVM wallet if you'd rather skip email entirely.
 
 ### 2. Decide your shape
 
@@ -29199,7 +29199,7 @@ mutation {
 
 PUT each part to its presigned URL, then call `completeVodUpload` with the returned ETags. Poll `vodUploadStatus` for the upload's state, or subscribe to `tenantEvents` with `types: ["upload.ready", "upload.failed"]` to learn when processing finishes.
 
-If the video is still reachable on Bunny, skip the upload and let FrameWorks pull it with `importVodAsset`, passing the video's public MP4 URL. The server must support HTTP range requests, and a URL without a `.mp4`, `.mov`, `.mkv`, `.webm`, `.ts`, `.m2ts`, or `.mts` extension needs `filename`. See [Import a video from a URL](/builders/recordings#import-a-video-from-a-url). The mutation imports one video per call; there is no one-shot import of a whole Bunny library. For a sizeable library, [open an in-app ticket](https://chartroom.frameworks.network/support) or message us in [Discord](https://discord.gg/9J6haUjdAq) so we can scope the migration.
+If the video is still reachable on Bunny, skip the upload and let FrameWorks pull it with `importVodAsset`, passing the video's public MP4 URL. The server must support HTTP range requests, and a URL without a `.mp4`, `.mov`, `.mkv`, `.webm`, `.ts`, `.m2ts`, or `.mts` extension needs `filename`. See [Import a video from a URL](/builders/recordings#import-a-video-from-a-url). The mutation imports one video per call; there is no one-shot import of a whole Bunny library. For a sizeable library, [open an in-app ticket](https://app.runtime-config.invalid/support) or message us in [Discord](https://discord.gg/9J6haUjdAq) so we can scope the migration.
 
 ### 4. (Live customers) Repoint your encoder
 
@@ -29230,7 +29230,7 @@ If you were using Bunny's iframe embed:
 -   allowfullscreen>
 - </iframe>
 + <script src="https://cdn.jsdelivr.net/npm/@livepeer-frameworks/player-wc/dist/fw-player.iife.js"></script>
-+ <fw-player content-id="{playbackId}" content-type="vod" gateway-url="http://localhost:18000/graphql"></fw-player>
++ <fw-player content-id="{playbackId}" content-type="vod" gateway-url="https://gateway.runtime-config.invalid/graphql"></fw-player>
 ```
 
 The player also ships as:
@@ -29253,12 +29253,12 @@ Codegen against the schema gives you typed queries and mutations:
 
 ```bash
 pnpm dlx graphql-codegen \
-  --schema http://localhost:18000/graphql \
+  --schema https://gateway.runtime-config.invalid/graphql \
   --documents 'src/**/*.graphql' \
   --generates ./src/gql/generated.ts:typescript,typescript-operations
 ```
 
-The schema lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql); the playground is at [`http://localhost:18000/graphql/playground`](http://localhost:18000/graphql/playground).
+The schema lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql); the playground is at [`https://gateway.runtime-config.invalid/graphql/playground`](https://gateway.runtime-config.invalid/graphql/playground).
 
 ### 7. Translate access control
 
@@ -29321,7 +29321,7 @@ Run a low-traffic test through both platforms in parallel for a day. Watch the F
 - **Multistream targets** — Twitch, YouTube, Facebook, Kick, X, and custom RTMP/RTMPS/SRT — see [Multistreaming](/builders/multistreaming).
 - **Cross-cluster federation** — one viewer pool routed across clusters; the closer edge wins automatically.
 - **Managed hybrid edges** — run MistServer and Helmsman edge capacity on your hardware while FrameWorks operates Foghorn, federation, Livepeer, Chandler, storage, DNS/TLS, and the control plane.
-- **Agent-first surface** — MCP server at [`/.well-known/mcp.json`](http://localhost:18000/.well-known/mcp.json), wallet auth (EIP-191), gasless USDC payments via x402 (EIP-3009). See [Agent Access](/agents/overview).
+- **Agent-first surface** — MCP server at [`/.well-known/mcp.json`](https://gateway.runtime-config.invalid/.well-known/mcp.json), wallet auth (EIP-191), gasless USDC payments via x402 (EIP-3009). See [Agent Access](/agents/overview).
 - **Skipper** — an in-product AI consultant for API discovery and diagnostics. Reach it from the dashboard, the docs (`⌘J`), or MCP.
 - **Player packages** for React, Svelte, Web Components, and vanilla JS.
 
@@ -29372,7 +29372,7 @@ the up-next items are available today.
 ### Not planned
 
 - **Bulk library import.** `importVodAsset` covers `POST /fetch` one video at a time; there is no
-  one-shot Bunny library importer. [Open an in-app ticket](https://chartroom.frameworks.network/support) for sizeable
+  one-shot Bunny library importer. [Open an in-app ticket](https://app.runtime-config.invalid/support) for sizeable
   libraries so we can scope the move.
 - **VOD metadata edits.** Title and description are set on `createVodUpload`; there is no
   `updateVodAsset` mutation.
@@ -29388,7 +29388,7 @@ the up-next items are available today.
 - **Marketplace primitives ship; the vetted public marketplace program is on the [roadmap](/roadmap).**
   Validate operator vetting, pricing, approval flow, and support boundaries before relying on
   third-party clusters for production traffic.
-- **GraphQL learning curve.** If you've never written a query, the [docs playground](http://localhost:18000/graphql/playground) is the quickest way to inspect available fields. Skipper can also draft queries.
+- **GraphQL learning curve.** If you've never written a query, the [docs playground](https://gateway.runtime-config.invalid/graphql/playground) is the quickest way to inspect available fields. Skipper can also draft queries.
 - **Subscriptions are connection-oriented.** Polling fallback is fine if a long-lived connection is awkward in your stack.
 - **The embed swap is not API-compatible.** `<iframe>` becomes `<fw-player>`; Player.js consumers can move to `@livepeer-frameworks/player-core`'s control API, but it's a port, not a drop-in.
 - **Per-region storage was a knob; now it's cluster placement.** We don't replicate to "5 of 9" zones the same way Bunny does.
@@ -29409,7 +29409,7 @@ the up-next items are available today.
 
 ---
 # Migrate from Castr
-https://logbook.frameworks.network/migrate/castr
+https://docs.runtime-config.invalid/migrate/castr
 
 [Castr](https://castr.com) and FrameWorks overlap on the core of a live event: send one encoder feed in, restream it to social platforms, embed a player on your own site, and keep a recording. Most of that move happens in the dashboard.
 
@@ -29447,7 +29447,7 @@ The Castr dashboard groups a stream's settings into tabs: Destinations, Analytic
 | Source Setup → Webcam                                         | **Go Live** in the sidebar ([StreamCrafter](/builders/go-live-browser))                                                                                                                                                                                                                                                                                  |
 | Source Setup → Pull: HTTP, TS over HTTP, HLS, RTSP, RTMP, SRT | Choose **Pull** at creation: RTSP, SRT, RIST, HLS, DTSC, TS, MKV/WebM, TS over UDP. **RTMP pull is not supported.** For live TS over HTTP, use HLS or `tsudp://`. Castr's `hls://`, `hlss://`, `rtsp2://`, and `tshttp://` prefixes aren't FrameWorks schemes: write `https://.../*.m3u8` or `rtsp://`. See [Pull-input streams](/builders/pull-streams) |
 | Source Setup → Linked (another Castr stream as input)         | Not planned                                                                                                                                                                                                                                                                                                                                              |
-| `-1` constant ingest addresses per region                     | Use the ingest URL shown in the dashboard. Paid tenants also get `edge-ingest.{tenant}.cdn.frameworks.network`                                                                                                                                                                                                                                           |
+| `-1` constant ingest addresses per region                     | Use the ingest URL shown in the dashboard. Paid tenants also get `edge-ingest.{tenant}.cdn.marketing.runtime-config.invalid`                                                                                                                                                                                                                                            |
 | Backup tab, failover ingest, VOD backup                       | Not available today. Backup inputs that take over when a primary source drops are [up next](/roadmap#composition-and-ssai)                                                                                                                                                                                                                               |
 
 ### Destinations
@@ -29525,7 +29525,7 @@ Then sort each item into one of three groups: it moves, it changes shape, or it 
 
 ### 2. Create your account and first stream
 
-Sign up at [https://chartroom.frameworks.network](https://chartroom.frameworks.network). The Free tier covers 3 concurrent live streams and 200 concurrent viewers, which is enough to rehearse.
+Sign up at [https://app.runtime-config.invalid](https://app.runtime-config.invalid). The Free tier covers 3 concurrent live streams and 200 concurrent viewers, which is enough to rehearse.
 
 1. Open **Content → Streams** and click **Create Stream**.
 2. Give it a name.
@@ -29542,7 +29542,7 @@ Your encoder settings keep the same shape. Only the addresses change. Use the va
 **SRT.** Castr's format, `srt://cg.castr.io:9998?pkt_size=1316&streamid=#!::r=012345678,m=publish`, does not carry over. Replace the whole string:
 
 ```
-srt://localhost:8889?streamid={stream-key}&latency=200&mode=caller
+srt://ingest.runtime-config.invalid:8889?streamid={stream-key}&latency=200&mode=caller
 ```
 
 **RTMPS.** FrameWorks has no RTMPS listener. If your link has to be encrypted, move that encoder to SRT or WHIP. If it doesn't, plain RTMP works.
@@ -29594,7 +29594,7 @@ Save anything you want to keep from Castr's temporary recordings first, since th
 
 For each video, download it from the Content Library and upload it to **Library**. If your files also sit on your own storage, **Library → Import from URL** can fetch them, one video at a time, from a public URL on a server that supports range requests.
 
-FrameWorks content sits at account level, without Castr's library folders. Playback IDs are new, so embeds need updating. For a large library, [open an in-app ticket](https://chartroom.frameworks.network/support) and we'll scope it with you.
+FrameWorks content sits at account level, without Castr's library folders. Playback IDs are new, so embeds need updating. For a large library, [open an in-app ticket](https://app.runtime-config.invalid/support) and we'll scope it with you.
 
 ### 8. Run it in parallel
 
@@ -29709,7 +29709,7 @@ You work directly with the video engineers who have built MistServer for more th
 
 ---
 # Migrate from Flussonic Media Server
-https://logbook.frameworks.network/migrate/flussonic
+https://docs.runtime-config.invalid/migrate/flussonic
 
 Flussonic Media Server (FMS) is a media server you install and run yourself. Its documentation
 covers ingest, transcoding, DVR, restreaming, and an IPTV/OTT service chain from headend to
@@ -29781,7 +29781,7 @@ of those workloads should stay where they are.
 
 ```bash
 ffmpeg -i "udp://239.0.0.1:1234" -c copy \
-  -f mpegts "srt://localhost:8889?streamid={stream-key}&latency=200&mode=caller"
+  -f mpegts "srt://ingest.runtime-config.invalid:8889?streamid={stream-key}&latency=200&mode=caller"
 ```
 
 On a full self-host, operator-declared managed streams run regardless of viewers, with file,
@@ -30148,7 +30148,7 @@ us your inventory from step 1 and we will tell you which streams fit and which s
 
 ---
 # Migrate from any video API
-https://logbook.frameworks.network/migrate/generic
+https://docs.runtime-config.invalid/migrate/generic
 
 Use this guide when FrameWorks does not have a dedicated migration page for your current platform.
 Most live-video APIs share the same shape: RTMP or WHIP in, HLS/WebRTC out, REST API on the side,
@@ -30160,7 +30160,7 @@ map the source-specific differences with you.
 
 ## The seven moves
 
-1. **Account and first stream.** Sign up at [https://chartroom.frameworks.network](https://chartroom.frameworks.network) or wallet-sign in. Create a stream via the dashboard or `createStream(input)`. You get a `streamKey` (secret) and a `playbackId` (public).
+1. **Account and first stream.** Sign up at [https://app.runtime-config.invalid](https://app.runtime-config.invalid) or wallet-sign in. Create a stream via the dashboard or `createStream(input)`. You get a `streamKey` (secret) and a `playbackId` (public).
 2. **Repoint your encoder.** RTMP, E-RTMP, WHIP, and SRT are supported on the ingest side. There is no RTMPS ingest; use SRT or WHIP when the link must be encrypted. Your URL changes; the protocol doesn't.
 3. **Swap the player.** Use `@livepeer-frameworks/player-react`, `-svelte`, `-wc`, or `-core` depending on your stack. See [Player (Playback)](/builders/playback).
 4. **Rewire the API integration.** This is where most of the work is — see below.
@@ -30181,7 +30181,7 @@ Keep your current provider live while you test, so a problem on either side neve
 
 ### REST → GraphQL
 
-Most live-video platforms expose a resource-oriented REST API. FrameWorks is GraphQL-first: a single `/graphql` endpoint with queries, mutations, and subscriptions. The schema lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql) and you can browse it interactively at [`http://localhost:18000/graphql/playground`](http://localhost:18000/graphql/playground).
+Most live-video platforms expose a resource-oriented REST API. FrameWorks is GraphQL-first: a single `/graphql` endpoint with queries, mutations, and subscriptions. The schema lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql) and you can browse it interactively at [`https://gateway.runtime-config.invalid/graphql/playground`](https://gateway.runtime-config.invalid/graphql/playground).
 
 If you've never written a GraphQL client, use a codegen tool:
 
@@ -30289,7 +30289,7 @@ These gaps apply whatever the source platform:
 - RTMP and FLV-over-HTTP pull sources. Our MistServer build has no RTMP/FLV pull module —
   RTSP, SRT, RIST, HLS, DTSC, and MPEG-TS over UDP (incl. multicast) are all supported, but
   a `pull: { source: "rtmp://…" }` or `https://.../*.flv` upstream won't work. If RTMP pull is on
-  your critical path, [open a ticket](https://chartroom.frameworks.network/support) and we'll prioritize it.
+  your critical path, [open a ticket](https://app.runtime-config.invalid/support) and we'll prioritize it.
 - C2PA / creator-ID provenance signing on transcode. Not exposed as a public FrameWorks API today.
 - SDKs beyond TypeScript, Go, and Python. Those three [ship](/builders/sdks); for other languages,
   use GraphQL codegen against the public schema and a Standard Webhooks library.
@@ -30328,13 +30328,13 @@ point you at the closest existing path or scope a platform-specific guide.
 
 ---
 # Migrate to FrameWorks
-https://logbook.frameworks.network/migrate/
+https://docs.runtime-config.invalid/migrate/
 
 This section holds the FrameWorks **migration program**: dedicated guides for the platforms we see most often, a generic guide for the rest, and 1:1 help when your case doesn't fit a guide.
 
 ## Why teams move
 
-- **One branded URL across every operator you use.** Paid tenants get `{tenant}.cdn.frameworks.network` plus per-service aliases (`edge-ingest.{tenant}.cdn.frameworks.network`, `foghorn.{tenant}.cdn.frameworks.network`, ...) that geo-balance across every cluster you subscribe to — your own self-hosted nodes, FrameWorks platform clusters, and any third-party marketplace clusters.
+- **One branded URL across every operator you use.** Paid tenants get `{tenant}.cdn.marketing.runtime-config.invalid` plus per-service aliases (`edge-ingest.{tenant}.cdn.marketing.runtime-config.invalid`, `foghorn.{tenant}.cdn.marketing.runtime-config.invalid`, ...) that geo-balance across every cluster you subscribe to — your own self-hosted nodes, FrameWorks platform clusters, and any third-party marketplace clusters.
 - **Always-on DVR without arbitrary rollover.** Run long-lived live channels, keep one continuous archive, and replay historical windows through finalized chapter artifacts.
 - **API and agent parity.** The dashboard, GraphQL API, and MCP tools expose the same platform controls, so human operators and autonomous agents can use the same workflows.
 - **Hybrid edge options.** Use managed regions, your own edge clusters, or both, while keeping routing, analytics, and playback access control in one control plane.
@@ -30457,7 +30457,7 @@ A few things differ from most peers, so we surface them once here instead of rep
 
 ---
 # Migrate from Livepeer Studio
-https://logbook.frameworks.network/migrate/livepeer-studio
+https://docs.runtime-config.invalid/migrate/livepeer-studio
 
 [Livepeer Studio](https://livepeer.studio) and FrameWorks overlap on live streaming basics, but the API shape and a few access-control features differ enough that a straight endpoint swap is not enough.
 
@@ -30673,7 +30673,7 @@ phrase. See the [scope table](/builders/api-reference#token-scopes).
 
 ### 1. Create a FrameWorks account and a stream
 
-Sign up at [https://chartroom.frameworks.network](https://chartroom.frameworks.network) — email + password, or sign in with an EVM wallet if you'd rather skip email entirely. Then:
+Sign up at [https://app.runtime-config.invalid](https://app.runtime-config.invalid) — email + password, or sign in with an EVM wallet if you'd rather skip email entirely. Then:
 
 ```graphql
 mutation CreateStream {
@@ -30703,7 +30703,7 @@ If your existing integration uses the older `@livepeer/react` package:
 - import { Player } from "@livepeer/react";
 - <Player playbackId={playbackId} />
 + import { Player } from "@livepeer-frameworks/player-react";
-+ <Player contentType="live" contentId={playbackId} options={{ gatewayUrl: "http://localhost:18000/graphql" }} />
++ <Player contentType="live" contentId={playbackId} options={{ gatewayUrl: "https://gateway.runtime-config.invalid/graphql" }} />
 ```
 
 The player also ships as:
@@ -30727,12 +30727,12 @@ Codegen against the schema gives you typed queries:
 ```bash
 # example with graphql-codegen
 pnpm dlx graphql-codegen \
-  --schema http://localhost:18000/graphql \
+  --schema https://gateway.runtime-config.invalid/graphql \
   --documents 'src/**/*.graphql' \
   --generates ./src/gql/generated.ts:typescript,typescript-operations
 ```
 
-If you want to read the schema directly, it lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql) on GitHub, and the playground is at [`http://localhost:18000/graphql/playground`](http://localhost:18000/graphql/playground).
+If you want to read the schema directly, it lives at [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql) on GitHub, and the playground is at [`https://gateway.runtime-config.invalid/graphql/playground`](https://gateway.runtime-config.invalid/graphql/playground).
 
 ### 5. Point your webhook receiver at FrameWorks
 
@@ -30820,7 +30820,7 @@ If you use Studio signing keys, `playbackPolicy: { type: "jwt" }`, `Livepeer-Jwt
   set one recording's policy with `dvrRecordingId`. See
   [Recordings, chapters and clips](/builders/playback-access-control#recordings-chapters-and-clips).
 
-Note that signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge available via [in-app ticket](https://chartroom.frameworks.network/support) if you have a large library of pre-signed JWTs to roll over.
+Note that signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge available via [in-app ticket](https://app.runtime-config.invalid/support) if you have a large library of pre-signed JWTs to roll over.
 
 ### 7. Re-attach multistream targets
 
@@ -30862,7 +30862,7 @@ Run a low-traffic test stream through both platforms in parallel for a day. Watc
 - **Sprite-sheet seek previews** — a 10×10 grid plus a WebVTT cue file, generated for every recording, ready for hover-scrub UIs.
 - **Managed hybrid edges.** Run MistServer and Helmsman edge capacity on your hardware while FrameWorks operates Foghorn, federation, Livepeer, Chandler, storage, DNS/TLS, and the control plane.
 - **Cross-cluster federation** — one viewer pool routed across clusters; the closer edge wins automatically.
-- **Agent-first surface.** MCP server at [`/.well-known/mcp.json`](http://localhost:18000/.well-known/mcp.json), wallet auth (EIP-191), and gasless USDC payments via x402 (EIP-3009). See [Agent Access](/agents/overview).
+- **Agent-first surface.** MCP server at [`/.well-known/mcp.json`](https://gateway.runtime-config.invalid/.well-known/mcp.json), wallet auth (EIP-191), and gasless USDC payments via x402 (EIP-3009). See [Agent Access](/agents/overview).
 - **Skipper** — an in-product AI consultant for API discovery and diagnostics. Reach it from the dashboard, the docs (`⌘J`), or MCP.
 - **Player packages** for React, Svelte, Web Components, and vanilla JS.
 
@@ -30888,14 +30888,14 @@ the up-next items are available today.
   boundary yet.
 - **Studio library importer** — `importVodAsset` imports one video per call from a public
   http(s) URL, such as a Studio asset's download URL, but there is no one-shot import of a whole
-  Studio library. `ipfs://` and `ar://` URLs are not accepted; pass a public gateway's https link. If you have a sizeable library, [open an in-app ticket](https://chartroom.frameworks.network/support) or
+  Studio library. `ipfs://` and `ar://` URLs are not accepted; pass a public gateway's https link. If you have a sizeable library, [open an in-app ticket](https://app.runtime-config.invalid/support) or
   message us in [Discord](https://discord.gg/9J6haUjdAq) so we can scope the migration.
 - **Creator metadata** — Studio's `creatorId` and `userTags` have no FrameWorks field yet; keep that
   mapping in your own records, keyed by stream ID or artifact ID.
 - **Per-stream transcode profiles** — FrameWorks uses a fixed rendition ladder per billing tier;
   Studio's `profiles[]` on a stream or asset has no equivalent yet.
 - **Picking one specific rendition per multistream target** — Studio lets you pick which rendition goes to each push target. On FrameWorks, each target's [`videoChoice`](/builders/multistreaming#video-track-choice) selects the original video or a processed rendition, and FrameWorks picks a compatible one.
-- **RTMP and FLV-over-HTTP pull sources** — our MistServer build has no RTMP/FLV pull module, so a `pull: { source: "rtmp://…" }` or a Studio-style `https://.../*.flv` upstream won't work. Everything else Mist documents (RTSP, SRT, RIST, HLS, DTSC, MPEG-TS over UDP including multicast) does. If RTMP pull is a critical requirement, [contact support](https://chartroom.frameworks.network/support) before planning your migration — there is no committed timeline yet.
+- **RTMP and FLV-over-HTTP pull sources** — our MistServer build has no RTMP/FLV pull module, so a `pull: { source: "rtmp://…" }` or a Studio-style `https://.../*.flv` upstream won't work. Everything else Mist documents (RTSP, SRT, RIST, HLS, DTSC, MPEG-TS over UDP including multicast) does. If RTMP pull is a critical requirement, [contact support](https://app.runtime-config.invalid/support) before planning your migration — there is no committed timeline yet.
 
 ## Beta and tricky bits
 
@@ -30907,7 +30907,7 @@ the up-next items are available today.
 - **Marketplace primitives ship; the vetted public marketplace program is on the [roadmap](/roadmap).**
   Validate operator vetting, pricing, approval flow, and support boundaries before relying on
   third-party clusters for production traffic.
-- **GraphQL learning curve.** If you've never written a query, the [docs playground](http://localhost:18000/graphql/playground) is the quickest way to inspect available fields. Skipper can also draft queries.
+- **GraphQL learning curve.** If you've never written a query, the [docs playground](https://gateway.runtime-config.invalid/graphql/playground) is the quickest way to inspect available fields. Skipper can also draft queries.
 - **Webhook bodies render 64-bit integers as strings.** `sizeBytes`, `durationMs`, and money amounts arrive as `"7340032"`, not `7340032`; parse them explicitly.
 - **The player swap is not API-compatible.** Props and theming differ — budget a few hours to walk through [Player (Playback)](/builders/playback) examples.
 - **Stream keys, playback IDs, and asset IDs are not transferable.** Reissue stream keys and update embeds.
@@ -30928,7 +30928,7 @@ the up-next items are available today.
 
 ---
 # Migrate from MistServer
-https://logbook.frameworks.network/migrate/mistserver
+https://docs.runtime-config.invalid/migrate/mistserver
 
 If you run MistServer today, you already run real media infrastructure. FrameWorks is not a drop-in replacement for every standalone MistServer workflow. It is a managed control plane and network layer around the same media-engine family, with MistServer at the edge and GraphQL, federation, analytics, billing, playback access control, and support tooling above it.
 
@@ -30976,17 +30976,17 @@ A paid tenant gets one hostname namespace that routes across its own nodes, Fram
 **After (FrameWorks paid tier):** your tenant gets a single branded hostname under our shared geo-routed DNS:
 
 ```
-acme.cdn.frameworks.network
-foghorn.acme.cdn.frameworks.network        # HTTP playback (HLS, DASH, WHEP)
-edge-ingest.acme.cdn.frameworks.network    # RTMP / SRT / WHIP push
-edge-egress.acme.cdn.frameworks.network    # direct egress (SRT pull, etc.)
+acme.cdn.marketing.runtime-config.invalid
+foghorn.acme.cdn.marketing.runtime-config.invalid        # HTTP playback (HLS, DASH, WHEP)
+edge-ingest.acme.cdn.marketing.runtime-config.invalid    # RTMP / SRT / WHIP push
+edge-egress.acme.cdn.marketing.runtime-config.invalid    # direct egress (SRT pull, etc.)
 ```
 
 A single per-tenant TLS cert covers the whole namespace. The DNS smart record geo-routes viewers and streamers to the closest healthy edge across every cluster you subscribe to — your own self-hosted Mist nodes (running as a FrameWorks edge), any FrameWorks platform-official clusters you've enabled for burst coverage, and any third-party marketplace clusters you've added for regions you don't operate.
 
-Bring your existing infrastructure in as a `tenant_private` cluster, optionally subscribe to one or two platform-official regions for failover or burst, and your `acme.cdn.frameworks.network` URL transparently spans all of it. When you add a new region (your own or via marketplace), DNS picks it up automatically — no client-side reconfiguration, no certificate juggling, no GeoDNS to operate.
+Bring your existing infrastructure in as a `tenant_private` cluster, optionally subscribe to one or two platform-official regions for failover or burst, and your `acme.cdn.marketing.runtime-config.invalid` URL transparently spans all of it. When you add a new region (your own or via marketplace), DNS picks it up automatically — no client-side reconfiguration, no certificate juggling, no GeoDNS to operate.
 
-For free / unbranded use, FrameWorks also exposes global root entrypoints (`edge-ingest.frameworks.network`, `foghorn.frameworks.network`, etc.) that geo-route across platform-official capacity only. See [DNS architecture](/operators/dns) for the full URL tier model.
+For free / unbranded use, FrameWorks also exposes global root entrypoints (`ingest.runtime-config.invalid`, `play.runtime-config.invalid`, etc.) that geo-route across platform-official capacity only. See [DNS architecture](/operators/dns) for the full URL tier model.
 
 ### Hybrid reach
 
@@ -31164,7 +31164,7 @@ See [Playback Access Control](/builders/playback-access-control).
 <Aside type="caution">
   If a MistServer feature you depend on is not in these tables - exec input, multiview, SCTE-35
   insertion, custom variables, JWT-on-ingest, or trigger scripts - treat that as a migration
-  blocker. Open an [in-app ticket](https://chartroom.frameworks.network/support), ask in [Discord](https://discord.gg/9J6haUjdAq), or [stay on
+  blocker. Open an [in-app ticket](https://app.runtime-config.invalid/support), ask in [Discord](https://discord.gg/9J6haUjdAq), or [stay on
   raw MistServer](https://mistserver.com/) for that workload.
 </Aside>
 
@@ -31274,7 +31274,7 @@ Use this path when you want to stop running the media engine and accept the mana
 
 ---
 # Migrate from Mux
-https://logbook.frameworks.network/migrate/mux
+https://docs.runtime-config.invalid/migrate/mux
 
 [Mux](https://www.mux.com) pairs a video API with the Mux Data QoE product. Mux and FrameWorks
 overlap on the live-streaming basics, but the API shape, the playback codec/protocol surface,
@@ -31411,7 +31411,7 @@ FrameWorks delivers the events below as [webhooks](/builders/webhooks) and over 
 | `video.upload.created` / `.asset_created` / `.errored` / `.cancelled`                  | `upload.created` / `upload.completed` / `upload.failed` / `upload.aborted`                            |
 | `video.live_stream.simulcast_target.starting` / `.broadcasting` / `.errored` / `.idle` | `multistream.status_changed`                                                                          |
 | `video.asset.track.*` (subtitles/captions ready)                                       | Live captions / transcription not GA on FrameWorks                                                    |
-| Mux CLI webhook forwarding for local dev                                               | Subscribe to `tenantEvents` on `ws://localhost:18000/graphql/ws` from your dev machine, or expose a public HTTPS URL |
+| Mux CLI webhook forwarding for local dev                                               | Subscribe to `tenantEvents` on `wss://gateway.runtime-config.invalid/graphql/ws` from your dev machine, or expose a public HTTPS URL |
 
 Webhook endpoints must be public HTTPS URLs; FrameWorks refuses private and loopback addresses.
 For local development, subscribe to `tenantEvents` or use a tunnel that gives you a public URL.
@@ -31420,7 +31420,7 @@ For local development, subscribe to `tenantEvents` or use a tunnel that gives yo
 
 ### 1. Create a FrameWorks account and a stream
 
-Sign up at [https://chartroom.frameworks.network](https://chartroom.frameworks.network) — email + password, or sign in with an EVM wallet if you'd
+Sign up at [https://app.runtime-config.invalid](https://app.runtime-config.invalid) — email + password, or sign in with an EVM wallet if you'd
 rather skip email entirely. Then:
 
 ```graphql
@@ -31459,7 +31459,7 @@ If you were using `@mux/mux-player-react`:
 - import MuxPlayer from "@mux/mux-player-react";
 - <MuxPlayer playbackId={playbackId} streamType="on-demand" />
 + import { Player } from "@livepeer-frameworks/player-react";
-+ <Player contentType="vod" contentId={playbackId} options={{ gatewayUrl: "http://localhost:18000/graphql" }} />
++ <Player contentType="vod" contentId={playbackId} options={{ gatewayUrl: "https://gateway.runtime-config.invalid/graphql" }} />
 ```
 
 The player also ships as:
@@ -31493,7 +31493,7 @@ Codegen against the schema gives you typed queries:
 ```bash
 # example with graphql-codegen
 pnpm dlx graphql-codegen \
-  --schema http://localhost:18000/graphql \
+  --schema https://gateway.runtime-config.invalid/graphql \
   --documents 'src/**/*.graphql' \
   --generates ./src/gql/generated.ts:typescript,typescript-operations
 ```
@@ -31501,7 +31501,7 @@ pnpm dlx graphql-codegen \
 If you want to read the schema directly, it lives at
 [`pkg/graphql/schema.graphql`](https://github.com/Livepeer-FrameWorks/monorepo/blob/master/pkg/graphql/schema.graphql)
 on GitHub, and the playground is at
-[`http://localhost:18000/graphql/playground`](http://localhost:18000/graphql/playground).
+[`https://gateway.runtime-config.invalid/graphql/playground`](https://gateway.runtime-config.invalid/graphql/playground).
 
 Mux's REST shape is the closer of the two big migrations to translate (Studio's REST is more
 ad-hoc); most Mux endpoints have a one-to-one GraphQL operation in the
@@ -31580,7 +31580,7 @@ referrer/UA gating, FrameWorks ships an equivalent surface — see
   does not report it yet, so treat a missing value as unknown.
 
 Signing keys do not transfer between platforms — reissue on FrameWorks. Migration concierge
-available via [in-app ticket](https://chartroom.frameworks.network/support) if you have a large library of pre-signed
+available via [in-app ticket](https://app.runtime-config.invalid/support) if you have a large library of pre-signed
 JWTs to roll over.
 
 ### 7. Re-attach simulcast targets
@@ -31642,7 +31642,7 @@ over once you trust the numbers.
 - **Cross-cluster federation** — one viewer pool routed across clusters; the closer edge
   wins automatically.
 - **Agent-first surface.** MCP server at
-  [`/.well-known/mcp.json`](http://localhost:18000/.well-known/mcp.json), wallet auth (EIP-191), and
+  [`/.well-known/mcp.json`](https://gateway.runtime-config.invalid/.well-known/mcp.json), wallet auth (EIP-191), and
   gasless USDC payments via x402 (EIP-3009). See [Agent Access](/agents/overview).
 - **Skipper** — an in-product AI consultant for API discovery and diagnostics. Reach it from
   the dashboard, the docs (`⌘J`), or MCP.
@@ -31707,7 +31707,7 @@ shows relative order, not dates. None of the up-next items are available today.
   as the auth boundary across HLS / LL-HLS / DASH / WHEP / MP4 — no per-asset-type token swap
   in your client.
 - **GraphQL learning curve.** If you've never written a query, the
-  [docs playground](http://localhost:18000/graphql/playground) is the quickest way to inspect available
+  [docs playground](https://gateway.runtime-config.invalid/graphql/playground) is the quickest way to inspect available
   fields. Skipper can also draft queries.
 - **Webhook bodies render 64-bit integers as strings.** `sizeBytes`, `durationMs`, and money
   amounts arrive as `"7340032"`, not `7340032`; parse them explicitly.
@@ -31733,7 +31733,7 @@ shows relative order, not dates. None of the up-next items are available today.
 
 ---
 # Handling abuse reports
-https://logbook.frameworks.network/operators/abuse-reports
+https://docs.runtime-config.invalid/operators/abuse-reports
 
 Use this page when a hosting provider, rights holder or viewer reports a stream: pirated sports,
 animal cruelty, or anything else your terms forbid. A provider that receives repeated reports can
@@ -31898,7 +31898,7 @@ Review the list with `frameworks admin blocklist list` and remove a mistaken ent
 
 ---
 # Alerting and Incidents
-https://logbook.frameworks.network/operators/alerting
+https://docs.runtime-config.invalid/operators/alerting
 
 vmalert evaluates the rules in `pkg/grafana/rules/` (`frameworks.yml` for platform services,
 `infrastructure.yml` for hosts and data stores) and sends firing and resolved alerts to
@@ -32320,7 +32320,7 @@ that cell until it is confirmed again. Check the replica's connection to Quarter
 
 ---
 # Ansible-driven provisioning
-https://logbook.frameworks.network/operators/ansible-provisioning
+https://docs.runtime-config.invalid/operators/ansible-provisioning
 
 The CLI provisions, validates, and updates infrastructure by invoking
 `ansible-playbook` under the hood via the `apenella/go-ansible` v2 library.
@@ -32441,7 +32441,7 @@ role output.
 
 ---
 # Architecture Overview
-https://logbook.frameworks.network/operators/architecture
+https://docs.runtime-config.invalid/operators/architecture
 
 ## Overview
 
@@ -32918,7 +32918,7 @@ See [Mesh Networking](/operators/mesh-bootstrap) for bootstrap and runtime detai
 
 ---
 # Backup and Restore
-https://logbook.frameworks.network/operators/backup-restore
+https://docs.runtime-config.invalid/operators/backup-restore
 
 `frameworks cluster backup create` dumps the data a cluster cannot rebuild. `frameworks cluster restore`
 puts it back. Both run from the operator machine: the CLI starts the dump and load tools on the database
@@ -33095,7 +33095,7 @@ fresh restore can be attempted.
 
 ---
 # Billing financial evidence
-https://logbook.frameworks.network/operators/billing-financials
+https://docs.runtime-config.invalid/operators/billing-financials
 
 Purser issues documents for the configured seller. DDVTech B.V.'s hosted-service
 documents are DDVTech's sales records. Stripe and Mollie collect payments; their
@@ -33285,7 +33285,7 @@ account or recording policy still controls expiry.
 
 ---
 # Chatwoot Setup
-https://logbook.frameworks.network/operators/chatwoot-setup
+https://docs.runtime-config.invalid/operators/chatwoot-setup
 
 Chatwoot provides the support chat backend for FrameWorks. Deckhand integrates with Chatwoot to enable customer messaging from the webapp.
 
@@ -33389,7 +33389,7 @@ container. For the Ansible Docker stack, use
 
 ---
 # Operator CLI Reference
-https://logbook.frameworks.network/operators/cli-reference
+https://docs.runtime-config.invalid/operators/cli-reference
 
 The FrameWorks CLI provisions, upgrades, and inspects clusters and edge nodes. Provisioning uses Ansible for some infrastructure tasks, while most commands run direct SSH or API calls.
 
@@ -39381,7 +39381,7 @@ frameworks crypto sweep release --batch-id <uuid> --reason "expired offline cere
 
 ---
 # ClickHouse Schema Migrations
-https://logbook.frameworks.network/operators/clickhouse-migrations
+https://docs.runtime-config.invalid/operators/clickhouse-migrations
 
 <Aside type="caution" title="Rolling deploy safety">
   Apply expand-compatible migrations **before** deploying service versions that depend on new
@@ -39671,7 +39671,7 @@ outside the migration path.
 
 ---
 # Cluster Manifest Reference
-https://logbook.frameworks.network/operators/cluster-manifest
+https://docs.runtime-config.invalid/operators/cluster-manifest
 
 The cluster manifest is the YAML file the CLI reads to provision hosts, services, and interfaces.
 
@@ -40393,6 +40393,40 @@ If `navigator` is enabled in a production manifest, the shared `env_files` must 
 - `NAVIGATOR_INTERNAL_CA_INTERMEDIATE_CERT_PEM_B64`
 - `NAVIGATOR_INTERNAL_CA_INTERMEDIATE_KEY_PEM_B64`
 
+### Web app addresses
+
+The Chartroom, Foredeck and Logbook images hold no addresses of any deployment. Each container reads its
+cluster's from its environment when it starts and stops with a message naming the variable when one
+is missing or malformed. The CLI writes them to the app's env file on every provision and upgrade,
+and checks them before it changes anything. Addresses you leave out come from `root_domain`:
+
+| Variable                               | Used by             | Default                             |
+| -------------------------------------- | ------------------- | ----------------------------------- |
+| `GATEWAY_PUBLIC_URL`                   | all three           | `https://bridge.<root_domain>`      |
+| `WEBAPP_PUBLIC_URL`                    | all three           | `https://chartroom.<root_domain>`   |
+| `MARKETING_PUBLIC_URL`                 | all three           | `https://<root_domain>`             |
+| `DOCS_PUBLIC_URL`                      | all three           | `https://logbook.<root_domain>`     |
+| `ABUSE_EMAIL`                          | all three           | `abuse@<root_domain>`               |
+| `STREAMING_INGEST_URL`                 | Chartroom, Logbook  | `https://edge-ingest.<root_domain>` |
+| `STREAMING_PLAY_URL`                   | Chartroom, Logbook  | `https://foghorn.<root_domain>`     |
+| `STREAMING_EDGE_URL`                   | Chartroom, Logbook  | `https://edge-egress.<root_domain>` |
+| `TURNSTILE_AUTH_SITE_KEY`              | Chartroom, Logbook  | empty, Turnstile is off             |
+| `FORMS_PUBLIC_URL`                     | Foredeck            | `https://steward.<root_domain>`     |
+| `FROM_EMAIL`                           | Foredeck            | none, required                      |
+| `TURNSTILE_FORMS_SITE_KEY`             | Foredeck            | empty, Turnstile is off             |
+| `BASEMAP_PROVIDER` and `BASEMAP_STYLE` | Chartroom, Foredeck | none, required                      |
+| `CARTO_BASEMAP_BROWSER_KEY`            | Chartroom, Foredeck | required for `carto`/`dark-matter`  |
+
+Set the ones you want to change in the shared `env_files`. Foredeck publishes `ABUSE_EMAIL` as the
+address for abuse and copyright notices, so make sure someone reads that mailbox. The released
+Chartroom and Logbook images serve the root of their host: `WEBAPP_PUBLIC_URL` and `DOCS_PUBLIC_URL`
+cannot have a path.
+
+Your Logbook shows your cluster's addresses in its guides and samples. The CLI, configuration and
+GraphQL reference pages are generated from the software and keep its defaults and examples, some of
+which name the hosted platform. Addresses in search excerpts are shown as `example.com`; the page
+itself has yours.
+
 ---
 
 ## Edge Manifest
@@ -40532,7 +40566,7 @@ The CLI fetches `clusters/<cluster>/cluster.yaml` from the repo, along with all 
 
 ---
 # Configuration Reference
-https://logbook.frameworks.network/operators/configuration-reference
+https://docs.runtime-config.invalid/operators/configuration-reference
 
 {/* Generated by scripts/configref from each service's internal/appconfig package and pkg/config/blocks.go. Do not edit; run `make generate-config-reference`. */}
 
@@ -41893,7 +41927,7 @@ Read by `api_forms/cmd/steward`.
 
 ---
 # Crypto payments & custody
-https://logbook.frameworks.network/operators/crypto-payments
+https://docs.runtime-config.invalid/operators/crypto-payments
 
 Crypto stays available when its independent readiness gates are healthy. New
 direct deposits and x402 can be stopped separately without disabling receipt
@@ -41911,7 +41945,7 @@ After deploying Gateway/Commodore changes, also verify that public wallet
 onboarding is not behind an authentication or payment wall:
 
 ```bash
-frameworks crypto smoke --base-url https://bridge.frameworks.network --output json
+frameworks crypto smoke --base-url https://gateway.runtime-config.invalid --output json
 ```
 
 The smoke command checks published wallet/x402 metadata and issues an expiring
@@ -42098,7 +42132,7 @@ procedures, use the repository runbooks `docs/operations/sweep-ceremony.md` and
 
 ---
 # Data Architecture
-https://logbook.frameworks.network/operators/data-models
+https://docs.runtime-config.invalid/operators/data-models
 
 <Aside type="tip" title="Schema Source of Truth">
   This page explains data ownership and storage boundaries. Exact table, column, index, and
@@ -42277,7 +42311,7 @@ cleanup in the same transaction.
 
 ---
 # Manual Deployment
-https://logbook.frameworks.network/operators/deployment-manual
+https://docs.runtime-config.invalid/operators/deployment-manual
 
 <Aside type="caution" title="Not An Install Procedure">
   The maintained install path is `frameworks cluster provision` for platform-managed clusters and
@@ -42433,7 +42467,7 @@ this reference from drifting away from the current release.
 
 ---
 # Deployment Overview
-https://logbook.frameworks.network/operators/deployment
+https://docs.runtime-config.invalid/operators/deployment
 
 <Aside type="caution" title="Full-stack deployment">
   This guide describes how to deploy and operate the entire FrameWorks stack: control plane,
@@ -42789,7 +42823,7 @@ For monitoring, operations, and CLI commands, see [CLI Reference](/operators/cli
 
 ---
 # DNS and Cluster Routing
-https://logbook.frameworks.network/operators/dns
+https://docs.runtime-config.invalid/operators/dns
 
 Navigator reconciles public DNS and certificates from Quartermaster inventory.
 This page owns both root service DNS and media-cluster routing; avoid keeping a
@@ -43235,7 +43269,7 @@ NAVIGATOR_ACME_CA_ORDER="letsencrypt,google-trust" # override only
 
 ---
 # 24/7 DVR — Operations
-https://logbook.frameworks.network/operators/dvr
+https://docs.runtime-config.invalid/operators/dvr
 
 ## What you're operating
 
@@ -43441,7 +43475,7 @@ The retention job picks up the new value on its next tick (default hourly).
 
 ---
 # External Services
-https://logbook.frameworks.network/operators/external-services
+https://docs.runtime-config.invalid/operators/external-services
 
 External service credentials required by a full FrameWorks deployment today, whether operated by FrameWorks or self-hosted. Architecture work may reduce this surface with native Ceph-backed storage and operator-run Anycast DNS.
 
@@ -44076,7 +44110,7 @@ breakers do not stop observation or reconciliation of money already submitted.
 
 ---
 # Listmonk Setup
-https://logbook.frameworks.network/operators/listmonk-setup
+https://docs.runtime-config.invalid/operators/listmonk-setup
 
 Listmonk provides the newsletter and mailing-list backend used by FrameWorks
 forms and account flows. Provisioning starts the container, creates the
@@ -44178,7 +44212,7 @@ console access.
 
 ---
 # Media placement controls
-https://logbook.frameworks.network/operators/media-placement
+https://docs.runtime-config.invalid/operators/media-placement
 
 ## Availability
 
@@ -44341,7 +44375,7 @@ This does not remove records already retained by older deployments.
 
 ---
 # Media Storage & Playback Paths
-https://logbook.frameworks.network/operators/media-storage
+https://docs.runtime-config.invalid/operators/media-storage
 
 This page is for operators sizing storage, debugging playback, or
 deciding how much S3 egress to budget. It explains the three storage
@@ -44687,7 +44721,7 @@ recorded local backend after a size check and does not create playback usage.
 
 ---
 # Mesh Networking
-https://logbook.frameworks.network/operators/mesh-bootstrap
+https://docs.runtime-config.invalid/operators/mesh-bootstrap
 
 FrameWorks backend hosts use a WireGuard mesh managed by Privateer. Operators
 generate GitOps-owned identity, then the CLI renders host config during
@@ -44929,7 +44963,7 @@ new peer entry.
 
 ---
 # Multi-Cluster Operations
-https://logbook.frameworks.network/operators/multi-cluster
+https://docs.runtime-config.invalid/operators/multi-cluster
 
 ## What Is a Cluster?
 
@@ -44986,7 +45020,7 @@ frameworks admin clusters create \
   --cluster-id eu-prod \
   --cluster-name "EU Production" \
   --cluster-type edge \
-  --base-url eu.frameworks.network \
+  --base-url eu.marketing.runtime-config.invalid \
   --foghorn-count 2 \
   --deployment-model shared
 ```
@@ -45253,7 +45287,7 @@ ClickHouse tables partition by `cluster_id`, enabling per-cluster dashboards for
 
 ---
 # Livepeer network observations
-https://logbook.frameworks.network/operators/network-observations
+https://docs.runtime-config.invalid/operators/network-observations
 
 The public Livepeer tab at `/network?view=livepeer` and the public `livepeerNetwork` GraphQL query combine Livepeer
 discovery with real gateway transcoding observations. Unknown coverage remains unknown; regional
@@ -45558,7 +45592,7 @@ settings in the configuration reference.
 
 ---
 # Operations Reference
-https://logbook.frameworks.network/operators/operations
+https://docs.runtime-config.invalid/operators/operations
 
 <Aside type="note" title="Deployment First">
   This page covers post-deployment operations. For initial deployment, start with the [CLI
@@ -45730,7 +45764,7 @@ than into this page.
 
 ---
 # PostgreSQL Schema Migrations
-https://logbook.frameworks.network/operators/postgres-migrations
+https://docs.runtime-config.invalid/operators/postgres-migrations
 
 <Aside type="caution" title="Rolling deploy safety">
   Apply expand-compatible migrations **before** deploying service versions that depend on new
@@ -46056,7 +46090,7 @@ was changed outside the migration path.
 
 ---
 # Prerequisites
-https://logbook.frameworks.network/operators/prerequisites
+https://docs.runtime-config.invalid/operators/prerequisites
 
 Check these hardware, network, and access requirements before running the CLI.
 
@@ -46278,7 +46312,7 @@ See [CLI Reference](/operators/cli-reference) for the grouped operator command o
 
 ---
 # Release Lifecycle
-https://logbook.frameworks.network/operators/release-lifecycle
+https://docs.runtime-config.invalid/operators/release-lifecycle
 
 FrameWorks ships as tagged platform releases. This page explains which channel a tag belongs to, what each channel promises, and which upgrades are supported. For the upgrade procedure itself, see [Running Cluster Upgrades](/operators/running-upgrades/).
 
@@ -46346,7 +46380,7 @@ The release catalog embedded in the CLI is the authority for which upgrades are 
 
 ---
 # Running Cluster Upgrades
-https://logbook.frameworks.network/operators/running-upgrades
+https://docs.runtime-config.invalid/operators/running-upgrades
 
 Use `frameworks cluster release apply` to move a running cluster to a new platform release. It runs
 the schema phases, platform service upgrades, and gates of a release as one ordered, resumable
@@ -47380,7 +47414,7 @@ Incompatible schema changes are handled there by recreating volumes and reseedin
 
 ---
 # Self-hosted edge hardening rollout
-https://logbook.frameworks.network/operators/selfhosted-edge-rollout
+https://docs.runtime-config.invalid/operators/selfhosted-edge-rollout
 
 This runbook applies to self-hosted edges attached to a platform: the edge owner operates MistServer, Helmsman, Caddy, and the edge host; the platform operator runs Foghorn, federation, Livepeer, Chandler, object storage, DNS/TLS, analytics, billing, and the control plane. On the hosted platform that operator is FrameWorks. If you self-host the entire stack, you are the platform operator and follow the same release order for your own platform.
 
@@ -47505,7 +47539,7 @@ controller can move between cells.
 
 ---
 # Skipper Setup
-https://logbook.frameworks.network/operators/skipper
+https://docs.runtime-config.invalid/operators/skipper
 
 Skipper requires three things: an **LLM** for chat, an **embedding model** for the knowledge base, and **PostgreSQL with pgvector**. Optionally, add a web search provider for live lookups beyond the knowledge base.
 
@@ -48356,7 +48390,7 @@ The first observation for each signal type saves a baseline instead of posting �
 
 ---
 # Test and trial accounts
-https://logbook.frameworks.network/operators/trial-accounts
+https://docs.runtime-config.invalid/operators/trial-accounts
 
 A trial is an operator billing arrangement (a grant) on an existing tenant. The tenant signs up
 normally, or you declare it in bootstrap, and a platform operator sets the arrangement. Every
@@ -48903,7 +48937,7 @@ Polled Mollie callbacks blocked with `evidence_conflict` cannot use `retry-webho
 
 ---
 # YugabyteDB Physical Layout
-https://logbook.frameworks.network/operators/yugabyte-layout
+https://docs.runtime-config.invalid/operators/yugabyte-layout
 
 <Aside type="caution" title="A short window per database">
   Services keep running during a relayout. For the length of `cutover` they cannot reach the
@@ -49190,9 +49224,9 @@ for all of them.
 
 ---
 # Platform capabilities
-https://logbook.frameworks.network/platform/feature-matrix
+https://docs.runtime-config.invalid/platform/feature-matrix
 
-FrameWorks capabilities are available through the GraphQL API, MCP tools, dashboard, CLI, and documented operator workflows. This matrix shows what is usable now, what is expanding, and what remains planned. For a shorter tour of the product, see the [showcase](https://frameworks.network/showcase).
+FrameWorks capabilities are available through the GraphQL API, MCP tools, dashboard, CLI, and documented operator workflows. This matrix shows what is usable now, what is expanding, and what remains planned. For a shorter tour of the product, see the [showcase](https://marketing.runtime-config.invalid/showcase).
 
 ## Why teams pick FrameWorks
 
@@ -49374,9 +49408,9 @@ The [Roadmap](/roadmap) carries sequencing and detail for planned work; this mat
 
 ---
 # Platform capability inventory
-https://logbook.frameworks.network/platform/platform-capabilities
+https://docs.runtime-config.invalid/platform/platform-capabilities
 
-This broader inventory includes the [product capability matrix](/platform/feature-matrix) and the infrastructure, trust, and orchestration capabilities behind it. Rows marked *(platform)* are operated capabilities, not customer-facing features. For a shorter tour of the product, see the [showcase](https://frameworks.network/showcase).
+This broader inventory includes the [product capability matrix](/platform/feature-matrix) and the infrastructure, trust, and orchestration capabilities behind it. Rows marked *(platform)* are operated capabilities, not customer-facing features. For a shorter tour of the product, see the [showcase](https://marketing.runtime-config.invalid/showcase).
 
 ### Streaming
 
@@ -49536,9 +49570,9 @@ Product-facing sequencing lives on the [Roadmap](/roadmap); this inventory is re
 
 ---
 # Roadmap
-https://logbook.frameworks.network/roadmap
+https://docs.runtime-config.invalid/roadmap
 
-The [Platform capabilities](/platform/feature-matrix) page is the source of truth for what you can use today. This roadmap groups the work ahead by the same product areas, so each section here lines up with a section of the capability matrix. For a shorter tour of the product, see the [showcase](https://frameworks.network/showcase).
+The [Platform capabilities](/platform/feature-matrix) page is the source of truth for what you can use today. This roadmap groups the work ahead by the same product areas, so each section here lines up with a section of the capability matrix. For a shorter tour of the product, see the [showcase](https://marketing.runtime-config.invalid/showcase).
 
 <Aside type="note" title="How to read this page">
 

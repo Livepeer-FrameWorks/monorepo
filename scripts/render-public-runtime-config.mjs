@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Runs when a Chartroom or Foredeck container starts. A released image holds no
+// Runs when a Chartroom, Foredeck or Logbook container starts. A released image holds no
 // deployment's addresses, so this writes the cluster's own, from the container
 // environment, to the browser-visible runtime-config.js and into the files
 // that are served without JavaScript: prerendered HTML, the sitemap, the agent
@@ -19,6 +19,7 @@ import {
 } from "../packages/site-config/index.ts";
 import {
   FOREDECK_PLACEHOLDERS,
+  LOGBOOK_PLACEHOLDERS,
   PLACEHOLDER_DOMAIN,
 } from "../packages/site-config/public-config.ts";
 
@@ -74,11 +75,21 @@ const REQUIRED = {
     FROM_EMAIL: mailbox,
     ABUSE_EMAIL: mailbox,
   },
+  logbook: {
+    GATEWAY_PUBLIC_URL: publicURL,
+    WEBAPP_PUBLIC_URL: publicURL,
+    MARKETING_PUBLIC_URL: publicURL,
+    DOCS_PUBLIC_URL: publicURL,
+    STREAMING_INGEST_URL: publicURL,
+    STREAMING_PLAY_URL: publicURL,
+    STREAMING_EDGE_URL: publicURL,
+    ABUSE_EMAIL: mailbox,
+  },
 };
 
 function readAddresses(app, env) {
   const required = REQUIRED[app];
-  if (!required) throw new Error(`the app must be chartroom or foredeck, not ${app}`);
+  if (!required) throw new Error(`the app must be chartroom, foredeck or logbook, not ${app}`);
   const values = {};
   const problems = [];
   for (const [key, read] of Object.entries(required)) {
@@ -100,7 +111,7 @@ function readAddresses(app, env) {
   return values;
 }
 
-// The members of ChartroomPublicConfig and ForedeckPublicConfig
+// The members of the app's entry in PublicConfigByApp
 // (packages/site-config/public-config.ts).
 function siteConfig(app, addresses, env) {
   const gateway = addresses.GATEWAY_PUBLIC_URL;
@@ -116,6 +127,20 @@ function siteConfig(app, addresses, env) {
       edgeUrl: addresses.STREAMING_EDGE_URL,
       marketingUrl: addresses.MARKETING_PUBLIC_URL,
       docsUrl: addresses.DOCS_PUBLIC_URL,
+      turnstileSiteKey: (env.TURNSTILE_AUTH_SITE_KEY ?? "").trim(),
+    };
+  }
+  if (app === "logbook") {
+    return {
+      docsUrl: addresses.DOCS_PUBLIC_URL,
+      docsOrigin: new URL(addresses.DOCS_PUBLIC_URL).origin,
+      appUrl: addresses.WEBAPP_PUBLIC_URL,
+      marketingUrl: addresses.MARKETING_PUBLIC_URL,
+      gatewayUrl: gateway,
+      graphqlWsUrl: `${gateway.replace(/^http/, "ws")}/graphql/ws`,
+      ingestUrl: addresses.STREAMING_INGEST_URL,
+      playUrl: addresses.STREAMING_PLAY_URL,
+      edgeUrl: addresses.STREAMING_EDGE_URL,
       turnstileSiteKey: (env.TURNSTILE_AUTH_SITE_KEY ?? "").trim(),
     };
   }
@@ -143,19 +168,24 @@ function serialize(value) {
 
 export function renderRuntimeConfig(app, env = process.env) {
   const site = siteConfig(app, readAddresses(app, env), env);
-  const basemap = readBasemapConfig(env);
-  return `globalThis.__FRAMEWORKS_RUNTIME_CONFIG__ = Object.freeze({"version":1,"basemap":Object.freeze(${serialize(basemap)}),"site":Object.freeze(${serialize(site)})});\n`;
+  // Logbook shows no map.
+  const basemap =
+    app === "logbook" ? "" : `"basemap":Object.freeze(${serialize(readBasemapConfig(env))}),`;
+  return `globalThis.__FRAMEWORKS_RUNTIME_CONFIG__ = Object.freeze({"version":1,${basemap}"site":Object.freeze(${serialize(site)})});\n`;
 }
 
-// Foredeck's pages are prerendered with FOREDECK_PLACEHOLDERS. Whole URLs and
-// mailboxes are replaced first; a hostname left after that was printed alone.
-function replacePlaceholders(text, site) {
+// What the app's static files are built with. Chartroom has none.
+const PLACEHOLDERS = { foredeck: FOREDECK_PLACEHOLDERS, logbook: LOGBOOK_PLACEHOLDERS };
+
+// Whole URLs and mailboxes are replaced first; a hostname left after that was
+// printed alone.
+function replacePlaceholders(text, placeholders, site) {
   let out = text;
   const hostnames = [];
-  for (const [field, placeholder] of Object.entries(FOREDECK_PLACEHOLDERS)) {
+  for (const [field, placeholder] of Object.entries(placeholders)) {
     if (!placeholder) continue;
     out = out.replaceAll(placeholder, site[field]);
-    if (field.endsWith("Url")) {
+    if (URL.canParse(placeholder)) {
       hostnames.push([new URL(placeholder).hostname, new URL(site[field]).hostname]);
     }
   }
@@ -204,7 +234,11 @@ const PRERENDERED_EXTENSIONS = new Set([".html", ".xml", ".data"]);
 async function prerenderedFiles(clientDir) {
   const entries = await readdir(clientDir, { recursive: true, withFileTypes: true });
   return entries
-    .filter((entry) => entry.isFile() && PRERENDERED_EXTENSIONS.has(extname(entry.name)))
+    .filter(
+      (entry) =>
+        entry.isFile() &&
+        (PRERENDERED_EXTENSIONS.has(extname(entry.name)) || entry.name === "llms-full.txt")
+    )
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
@@ -225,8 +259,20 @@ const exists = (path) =>
     () => false
   );
 
-export async function renderClientDir(app, clientDir, env = process.env) {
+// Logbook's base path is compiled in and is also where its files lie below the
+// served directory.
+async function siteDir(app, clientDir, addresses) {
+  if (app !== "logbook") return clientDir;
+  const dir = join(clientDir, new URL(addresses.DOCS_PUBLIC_URL).pathname);
+  if (!(await exists(join(dir, "index.html")))) {
+    throw new Error("logbook: DOCS_PUBLIC_URL has another path than this image was built for");
+  }
+  return dir;
+}
+
+export async function renderClientDir(app, servedDir, env = process.env) {
   const addresses = readAddresses(app, env);
+  const clientDir = await siteDir(app, servedDir, addresses);
   const runtimeConfig = renderRuntimeConfig(app, env);
   const site = siteConfig(app, addresses, env);
 
@@ -236,9 +282,9 @@ export async function renderClientDir(app, clientDir, env = process.env) {
     if (!(await exists(path))) continue;
     writes.set(path, replaceCanonicalAddresses(await readFile(path, "utf8"), addresses));
   }
-  if (app === "foredeck") {
+  if (PLACEHOLDERS[app]) {
     for (const path of await prerenderedFiles(clientDir)) {
-      const text = replacePlaceholders(await readFile(path, "utf8"), site);
+      const text = replacePlaceholders(await readFile(path, "utf8"), PLACEHOLDERS[app], site);
       if (text.includes(PLACEHOLDER_DOMAIN)) {
         throw new Error(`${relative(clientDir, path)} still holds a placeholder address`);
       }
@@ -252,7 +298,9 @@ export async function renderClientDir(app, clientDir, env = process.env) {
 async function main() {
   const [app, clientDir] = process.argv.slice(2);
   if (!app || !clientDir) {
-    throw new Error("usage: render-public-runtime-config.mjs <chartroom|foredeck> <client-dir>");
+    throw new Error(
+      "usage: render-public-runtime-config.mjs <chartroom|foredeck|logbook> <client-dir>"
+    );
   }
   const target = resolve(clientDir);
   await renderClientDir(app, target);

@@ -53,17 +53,17 @@ A paid tenant gets one hostname namespace that routes across its own nodes, Fram
 **After (FrameWorks paid tier):** your tenant gets a single branded hostname under our shared geo-routed DNS:
 
 ```
-acme.cdn.frameworks.network
-foghorn.acme.cdn.frameworks.network        # HTTP playback (HLS, DASH, WHEP)
-edge-ingest.acme.cdn.frameworks.network    # RTMP / SRT / WHIP push
-edge-egress.acme.cdn.frameworks.network    # direct egress (SRT pull, etc.)
+acme.cdn.%PLATFORM_DOMAIN%
+foghorn.acme.cdn.%PLATFORM_DOMAIN%        # HTTP playback (HLS, DASH, WHEP)
+edge-ingest.acme.cdn.%PLATFORM_DOMAIN%    # RTMP / SRT / WHIP push
+edge-egress.acme.cdn.%PLATFORM_DOMAIN%    # direct egress (SRT pull, etc.)
 ```
 
 A single per-tenant TLS cert covers the whole namespace. The DNS smart record geo-routes viewers and streamers to the closest healthy edge across every cluster you subscribe to — your own self-hosted Mist nodes (running as a FrameWorks edge), any FrameWorks platform-official clusters you've enabled for burst coverage, and any third-party marketplace clusters you've added for regions you don't operate.
 
-Bring your existing infrastructure in as a `tenant_private` cluster, optionally subscribe to one or two platform-official regions for failover or burst, and your `acme.cdn.frameworks.network` URL transparently spans all of it. When you add a new region (your own or via marketplace), DNS picks it up automatically — no client-side reconfiguration, no certificate juggling, no GeoDNS to operate.
+Bring your existing infrastructure in as a `tenant_private` cluster, optionally subscribe to one or two platform-official regions for failover or burst, and your `acme.cdn.%PLATFORM_DOMAIN%` URL transparently spans all of it. When you add a new region (your own or via marketplace), DNS picks it up automatically — no client-side reconfiguration, no certificate juggling, no GeoDNS to operate.
 
-For free / unbranded use, FrameWorks also exposes global root entrypoints (`edge-ingest.frameworks.network`, `foghorn.frameworks.network`, etc.) that geo-route across platform-official capacity only. See [DNS architecture](/operators/dns) for the full URL tier model.
+For free / unbranded use, FrameWorks also exposes global root entrypoints (`%INGEST_HOSTNAME%`, `%PLAY_HOSTNAME%`, etc.) that geo-route across platform-official capacity only. See [DNS architecture](/operators/dns) for the full URL tier model.
 
 ### Hybrid reach
 

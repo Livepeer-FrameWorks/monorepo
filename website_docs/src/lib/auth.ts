@@ -1,7 +1,4 @@
-const API_URL = (import.meta.env.PUBLIC_API_URL || import.meta.env.VITE_GATEWAY_URL || "").replace(
-  /\/$/,
-  ""
-);
+import { publicConfig } from "./public-config";
 
 export interface AuthUser {
   id: string;
@@ -67,7 +64,7 @@ export interface BotProtectionData {
 }
 
 async function authFetch(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(`${API_URL}/auth${path}`, {
+  return fetch(`${publicConfig.gatewayUrl}/auth${path}`, {
     ...init,
     credentials: "include",
     headers: {

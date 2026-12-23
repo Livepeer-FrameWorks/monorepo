@@ -588,7 +588,7 @@ func TestPlanProtoTransitiveImportFansOut(t *testing.T) {
 // deterministic and that the planner copies the interface BOM forward.
 func TestPlanWebappCarryForwardWhenSourceHashMatches(t *testing.T) {
 	monorepo := writeFakeMonorepo(t, map[string]string{
-		".github/release-components.json":    `{"services":[],"webapps":[{"name":"toyapp","context":"webapp","env_prefix":"VITE","build_dir":"build","extra_hash_paths":["packages/player"]}]}`,
+		".github/release-components.json":    `{"services":[],"webapps":[{"name":"toyapp","context":"webapp","build_dir":"build","extra_hash_paths":["packages/player"]}]}`,
 		".go-version":                        "1.26.2",
 		".github/workflows/release.yml":      "name: release\n",
 		"tools/release-plan/release-plan.go": "package main\n",

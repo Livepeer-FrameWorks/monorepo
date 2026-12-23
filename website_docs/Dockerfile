@@ -5,27 +5,10 @@ ARG BUILD_ENV=production
 FROM node:24-alpine AS builder
 
 ARG BUILD_ENV
+# Only its path is used: Astro compiles the base path into page and asset
+# addresses. The public addresses come from the container environment at start.
 ARG VITE_DOCS_SITE_URL
-ARG VITE_APP_URL
-ARG VITE_MARKETING_SITE_URL
-ARG VITE_GATEWAY_URL
-ARG VITE_STREAMING_INGEST_URL
-ARG VITE_STREAMING_EDGE_URL
-ARG VITE_STREAMING_PLAY_URL
-ARG VITE_TURNSTILE_AUTH_SITE_KEY
-ARG PUBLIC_API_URL
-ARG PUBLIC_TURNSTILE_AUTH_SITE_KEY
-
 ENV VITE_DOCS_SITE_URL=${VITE_DOCS_SITE_URL}
-ENV VITE_APP_URL=${VITE_APP_URL}
-ENV VITE_MARKETING_SITE_URL=${VITE_MARKETING_SITE_URL}
-ENV VITE_GATEWAY_URL=${VITE_GATEWAY_URL}
-ENV VITE_STREAMING_INGEST_URL=${VITE_STREAMING_INGEST_URL}
-ENV VITE_STREAMING_EDGE_URL=${VITE_STREAMING_EDGE_URL}
-ENV VITE_STREAMING_PLAY_URL=${VITE_STREAMING_PLAY_URL}
-ENV VITE_TURNSTILE_AUTH_SITE_KEY=${VITE_TURNSTILE_AUTH_SITE_KEY}
-ENV PUBLIC_API_URL=${PUBLIC_API_URL}
-ENV PUBLIC_TURNSTILE_AUTH_SITE_KEY=${PUBLIC_TURNSTILE_AUTH_SITE_KEY}
 
 WORKDIR /app
 
@@ -56,7 +39,7 @@ COPY sdk_python/examples/ sdk_python/examples/
 COPY pkg/graphql/public/catalog.json pkg/graphql/public/catalog.json
 
 # build the docs site
-COPY scripts/copy-agent-files.sh scripts/copy-agent-files.sh
+COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/
 RUN cd website_docs && ../scripts/copy-agent-files.sh public
 RUN pnpm --filter website_docs... run build
 
@@ -74,6 +57,8 @@ RUN apk add --no-cache ca-certificates tzdata \
 WORKDIR /app
 
 COPY --from=builder /app/website_docs/dist ./dist
+COPY scripts/render-public-runtime-config.mjs ./scripts/render-public-runtime-config.mjs
+COPY packages/site-config/ ./packages/site-config/
 
 RUN chown -R appuser:appuser /app
 USER appuser
@@ -83,4 +68,4 @@ EXPOSE ${APP_PORT}
 HEALTHCHECK --interval=30s --timeout=10s --start-period=5s --retries=3 \
   CMD wget --no-verbose --tries=1 --spider http://localhost:${PORT:-18033}/ || exit 1
 
-CMD ["sh", "-c", "serve dist -l ${PORT:-18033}"]
+CMD ["sh", "-c", "node scripts/render-public-runtime-config.mjs logbook dist && serve dist -l ${PORT:-18033}"]

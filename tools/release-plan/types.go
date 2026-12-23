@@ -33,7 +33,6 @@ type ReleaseComponent struct {
 type ReleaseWebapp struct {
 	Name           string   `json:"name"`
 	Context        string   `json:"context"`
-	EnvPrefix      string   `json:"env_prefix,omitempty"`
 	BuildDir       string   `json:"build_dir,omitempty"`
 	ExtraHashPaths []string `json:"extra_hash_paths,omitempty"`
 }

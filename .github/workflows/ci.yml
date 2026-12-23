@@ -728,8 +728,8 @@ jobs:
           echo "matrix={\"service\":${services}}" >> "$GITHUB_OUTPUT"
           echo "count=$(jq length <<<"$services")" >> "$GITHUB_OUTPUT"
       # The release's Go service images whose Dockerfile changed; every one when the release component list changed or on
-      # a manual run. The web application images take the production frontend environment from the gitops repository
-      # and the edge image the release's resolved MistServer image, so only the release builds those.
+      # a manual run. The web application images are not in this list (the frontend build job builds Logbook's), and the
+      # edge image takes the release's resolved MistServer image, so only the release builds that one.
       - name: List the release images whose Dockerfile changed
         id: docker_images
         env:

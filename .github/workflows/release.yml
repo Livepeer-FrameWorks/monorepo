@@ -1047,72 +1047,6 @@ jobs:
           echo "action=${action}" >> "$GITHUB_OUTPUT"
           echo "${{ matrix.webapp.name }} action=${action}"
 
-      # Only a webapp with an env_prefix is built for one deployment. The others
-      # read their cluster's addresses when the container starts.
-      - name: Create GitOps app token
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        id: gitops_app_token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.GITOPS_APP_ID }}
-          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
-          repositories: gitops
-
-      - name: Checkout GitOps config
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        uses: actions/checkout@v6
-        with:
-          repository: Livepeer-FrameWorks/gitops
-          token: ${{ steps.gitops_app_token.outputs.token }}
-          path: env-repo
-          sparse-checkout: |
-            config/production.env
-          sparse-checkout-cone-mode: false
-
-      - name: Set up Go
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: .go-version
-          cache: false
-        env:
-          GOTOOLCHAIN: local
-
-      - name: Generate frontend build env
-        if: ${{ steps.plan.outputs.action == 'build' }}
-        id: frontend_env
-        run: |
-          set -euo pipefail
-          if [[ -z "${{ matrix.webapp.env_prefix }}" ]]; then
-            : > "$RUNNER_TEMP/frontend.env"
-            echo 'build_args=BUILD_ENV=production' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cd scripts/env
-          GOCACHE="$RUNNER_TEMP/go-build" go run . \
-            --frontend-only \
-            --context production \
-            --base ../../config/env/base.env \
-            --overlay ../../env-repo/config/production.env \
-            --output "$RUNNER_TEMP/frontend.env"
-          cd ../..
-
-          set -a
-          . "$RUNNER_TEMP/frontend.env"
-          set +a
-
-          {
-            echo 'build_args<<EOF'
-            echo 'BUILD_ENV=production'
-            while IFS='=' read -r key _; do
-              case "$key" in
-                ""|\#*|ENV_CONTEXT|ENV_GENERATED_AT) continue ;;
-              esac
-              printf '%s=%s\n' "$key" "${!key}"
-            done < "$RUNNER_TEMP/frontend.env"
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
-
       - name: Setup Node.js + pnpm
         if: ${{ steps.plan.outputs.action == 'build' }}
         uses: ./.github/actions/setup-node-pnpm
@@ -1132,9 +1066,6 @@ jobs:
       - name: Build application
         if: ${{ steps.plan.outputs.action == 'build' }}
         run: |
-          set -a
-          . "$RUNNER_TEMP/frontend.env"
-          set +a
           cd ${{ matrix.webapp.context }}
           pnpm run build
 
@@ -1174,7 +1105,7 @@ jobs:
           push: true
           provenance: true
           sbom: true
-          build-args: ${{ steps.frontend_env.outputs.build_args }}
+          build-args: BUILD_ENV=production
           tags: |
             ${{ env.REGISTRY }}/frameworks-${{ matrix.webapp.name }}:${{ github.ref_name }}-amd64
             livepeerframeworks/frameworks-${{ matrix.webapp.name }}:${{ github.ref_name }}-amd64
@@ -1238,72 +1169,6 @@ jobs:
           echo "action=${action}" >> "$GITHUB_OUTPUT"
           echo "${{ matrix.webapp.name }} action=${action}"
 
-      # Only a webapp with an env_prefix is built for one deployment. The others
-      # read their cluster's addresses when the container starts.
-      - name: Create GitOps app token
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        id: gitops_app_token
-        uses: actions/create-github-app-token@v3
-        with:
-          app-id: ${{ vars.GITOPS_APP_ID }}
-          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
-          repositories: gitops
-
-      - name: Checkout GitOps config
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        uses: actions/checkout@v6
-        with:
-          repository: Livepeer-FrameWorks/gitops
-          token: ${{ steps.gitops_app_token.outputs.token }}
-          path: env-repo
-          sparse-checkout: |
-            config/production.env
-          sparse-checkout-cone-mode: false
-
-      - name: Set up Go
-        if: ${{ steps.plan.outputs.action == 'build' && matrix.webapp.env_prefix }}
-        uses: actions/setup-go@v6
-        with:
-          go-version-file: .go-version
-          cache: false
-        env:
-          GOTOOLCHAIN: local
-
-      - name: Generate frontend build env
-        if: ${{ steps.plan.outputs.action == 'build' }}
-        id: frontend_env
-        run: |
-          set -euo pipefail
-          if [[ -z "${{ matrix.webapp.env_prefix }}" ]]; then
-            : > "$RUNNER_TEMP/frontend.env"
-            echo 'build_args=BUILD_ENV=production' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cd scripts/env
-          GOCACHE="$RUNNER_TEMP/go-build" go run . \
-            --frontend-only \
-            --context production \
-            --base ../../config/env/base.env \
-            --overlay ../../env-repo/config/production.env \
-            --output "$RUNNER_TEMP/frontend.env"
-          cd ../..
-
-          set -a
-          . "$RUNNER_TEMP/frontend.env"
-          set +a
-
-          {
-            echo 'build_args<<EOF'
-            echo 'BUILD_ENV=production'
-            while IFS='=' read -r key _; do
-              case "$key" in
-                ""|\#*|ENV_CONTEXT|ENV_GENERATED_AT) continue ;;
-              esac
-              printf '%s=%s\n' "$key" "${!key}"
-            done < "$RUNNER_TEMP/frontend.env"
-            echo EOF
-          } >> "$GITHUB_OUTPUT"
-
       - name: Log in to GHCR
         if: ${{ steps.plan.outputs.action == 'build' }}
         uses: docker/login-action@v4
@@ -1334,7 +1199,7 @@ jobs:
           push: true
           provenance: true
           sbom: true
-          build-args: ${{ steps.frontend_env.outputs.build_args }}
+          build-args: BUILD_ENV=production
           tags: |
             ${{ env.REGISTRY }}/frameworks-${{ matrix.webapp.name }}:${{ github.ref_name }}-arm64
             livepeerframeworks/frameworks-${{ matrix.webapp.name }}:${{ github.ref_name }}-arm64

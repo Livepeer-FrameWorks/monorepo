@@ -8,120 +8,52 @@ import mermaid from "astro-mermaid";
 import { visit } from "unist-util-visit";
 import { loadEnv } from "vite";
 import { codecovVitePlugin } from "@codecov/vite-plugin";
-import {
-  GITHUB_URL,
-  DISCORD_URL,
-  TWITTER_URL,
-  DOCS_SITE_URL,
-  STREAMING_RTMP_PORT,
-  STREAMING_SRT_PORT,
-  STREAMING_RTMP_PATH,
-  STREAMING_HLS_PATH,
-  STREAMING_WEBRTC_PATH,
-} from "@frameworks/site-config";
+import { GITHUB_URL, DISCORD_URL, TWITTER_URL, DOCS_SITE_URL } from "@frameworks/site-config";
+import { LOGBOOK_PLACEHOLDERS } from "@frameworks/site-config/public-config";
+import { developmentConfig } from "./src/lib/developmentConfig.ts";
+import { docsTokens, replaceTokens } from "./src/lib/tokens.ts";
 
 // Load .env files manually - Astro doesn't auto-load them in config
 // See: https://docs.astro.build/en/guides/environment-variables/
 const env = loadEnv(process.env.NODE_ENV ?? "development", process.cwd(), "");
 
-// Parse streaming URLs to derive hostname and TLS mode
-function parseStreamingUrl(url) {
-  try {
-    const parsed = new URL(url);
-    return {
-      hostname: parsed.hostname,
-      port: parsed.port,
-      useTls: parsed.protocol === "https:",
-    };
-  } catch {
-    return { hostname: "localhost", port: "", useTls: false };
-  }
-}
+const isProductionBuild = process.argv.includes("build");
 
-const ingestUrl = env.VITE_STREAMING_INGEST_URL || "http://localhost:8080";
-const edgeUrl = env.VITE_STREAMING_EDGE_URL || "http://localhost:8080";
-const playUrl = env.VITE_STREAMING_PLAY_URL || "http://localhost:18008";
-const gatewayUrl = env.VITE_GATEWAY_URL || "http://localhost:18000";
-const gatewayWsUrl =
-  env.VITE_GRAPHQL_WS_URL || `${gatewayUrl.replace(/^http/, "ws").replace(/\/$/, "")}/graphql/ws`;
-const ingest = parseStreamingUrl(ingestUrl);
-const edge = parseStreamingUrl(edgeUrl);
+// A build is deployed to any cluster: its pages hold placeholders, which
+// scripts/render-public-runtime-config.mjs replaces when the container starts.
+const site = isProductionBuild ? LOGBOOK_PLACEHOLDERS : developmentConfig(env);
+const tokens = docsTokens(site);
 
-// Protocol defaults from site-config (not env)
-const rtmpPort = STREAMING_RTMP_PORT;
-const srtPort = STREAMING_SRT_PORT;
-const rtmpPath = STREAMING_RTMP_PATH;
-const hlsPath = STREAMING_HLS_PATH;
-const webrtcPath = STREAMING_WEBRTC_PATH;
-
-// Build full URLs for docs examples
-const httpProto = ingest.useTls ? "https" : "http";
-const edgeHttpProto = edge.useTls ? "https" : "http";
-const edgePortPart = edge.port ? `:${edge.port}` : "";
-const ingestPortPart = ingest.port ? `:${ingest.port}` : "";
-
-// Env var mapping for MDX placeholder replacement
-const envVarMap = {
-  APP_URL: env.VITE_APP_URL,
-  MARKETING_URL: env.VITE_MARKETING_SITE_URL,
-  GATEWAY_URL: gatewayUrl,
-  GATEWAY_WS_URL: gatewayWsUrl,
-  API_URL: gatewayUrl,
-  // Streaming - constructed URLs for protocol-specific examples
-  // Always rtmp://: the Mist RTMP listener has no TLS, whatever scheme the HTTP ingest URL uses.
-  RTMP_URL: `rtmp://${ingest.hostname}:${rtmpPort}${rtmpPath}`,
-  SRT_HOST: `${ingest.hostname}:${srtPort}`,
-  WHIP_URL: `${httpProto}://${ingest.hostname}${ingestPortPart}${webrtcPath}`,
-  EDGE_URL: `${edgeHttpProto}://${edge.hostname}${edgePortPart}`,
-  PLAY_URL: playUrl,
-  INGEST_URL: ingestUrl,
-  HLS_PATH: hlsPath,
-  WEBRTC_PATH: webrtcPath,
-  // Raw hostname for SRT examples that need just the host
-  INGEST_HOSTNAME: ingest.hostname,
-  SRT_PORT: srtPort,
-  DISCORD_URL,
-  GITHUB_URL,
-};
-
-// Helper to replace %PLACEHOLDER% patterns
-function replaceEnvVars(str) {
-  if (typeof str !== "string" || !str.includes("%")) return str;
-  return str.replace(/%(\w+)%/g, (match, key) => envVarMap[key] ?? match);
-}
-
-// Remark plugin to replace %PLACEHOLDER% with env var values
+// Remark plugin to replace %TOKEN% with its value (src/lib/tokens.ts)
 // Using % instead of {{ because MDX interprets {{ as JSX expressions
-function remarkEnvReplace() {
+function remarkTokens() {
   return (tree) => {
     visit(tree, (node) => {
       // Text nodes (regular markdown text)
       if (node.type === "text" && node.value) {
-        node.value = replaceEnvVars(node.value);
+        node.value = replaceTokens(node.value, tokens);
       }
       // Code blocks (fenced ```code```)
       if (node.type === "code" && node.value) {
-        node.value = replaceEnvVars(node.value);
+        node.value = replaceTokens(node.value, tokens);
       }
       // Inline code (`code`)
       if (node.type === "inlineCode" && node.value) {
-        node.value = replaceEnvVars(node.value);
+        node.value = replaceTokens(node.value, tokens);
       }
       // Links [text](url)
       if (node.type === "link" && node.url) {
-        node.url = replaceEnvVars(node.url);
+        node.url = replaceTokens(node.url, tokens);
       }
     });
   };
 }
 
-const isProductionBuild = process.argv.includes("build");
+// Astro compiles the base path into every page address, so a build takes it
+// from the environment. The released image is built for the root of its host.
 const docsUrl =
-  process.env.VITE_DOCS_SITE_URL ||
-  (isProductionBuild ? DOCS_SITE_URL : env.VITE_DOCS_SITE_URL || DOCS_SITE_URL);
-const parsedUrl = new URL(docsUrl);
-const siteOrigin = parsedUrl.origin;
-const basePath = parsedUrl.pathname === "/" ? "" : parsedUrl.pathname.replace(/\/$/, "");
+  process.env.VITE_DOCS_SITE_URL || (!isProductionBuild && env.VITE_DOCS_SITE_URL) || DOCS_SITE_URL;
+const basePath = new URL(docsUrl).pathname.replace(/\/$/, "");
 
 // Rehype plugin to prefix root-relative links with base path
 function rehypeBaseLinks() {
@@ -166,7 +98,7 @@ function rehypeInlineComponentHeadingIds() {
 
 // https://astro.build/config
 export default defineConfig({
-  site: siteOrigin,
+  site: site.docsOrigin,
   base: basePath,
   outDir: `./dist${basePath}`,
   redirects: {
@@ -194,7 +126,7 @@ export default defineConfig({
     "/streamers/troubleshooting": "/builders/troubleshooting",
   },
   markdown: {
-    remarkPlugins: [remarkEnvReplace],
+    remarkPlugins: [remarkTokens],
     rehypePlugins: [rehypeInlineComponentHeadingIds, rehypeBaseLinks],
   },
   vite: {
@@ -250,21 +182,16 @@ export default defineConfig({
           attrs: { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
         },
         { tag: "link", attrs: { rel: "manifest", href: "/site.webmanifest" } },
-        // og:image must be an absolute URL, so it can only be emitted when the
-        // site origin is known (production builds always set VITE_DOCS_SITE_URL).
-        ...(siteOrigin
-          ? [
-              {
-                tag: "meta",
-                attrs: {
-                  property: "og:image",
-                  content: new URL(`${basePath}/og-card.png`.replace("//", "/"), siteOrigin).href,
-                },
-              },
-              { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
-              { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
-              { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
-            ]
+        {
+          tag: "meta",
+          attrs: { property: "og:image", content: `${site.docsOrigin}${basePath}/og-card.png` },
+        },
+        { tag: "meta", attrs: { property: "og:image:width", content: "1200" } },
+        { tag: "meta", attrs: { property: "og:image:height", content: "630" } },
+        { tag: "meta", attrs: { name: "twitter:card", content: "summary_large_image" } },
+        // Written when the container starts. The dev server has no such file.
+        ...(isProductionBuild
+          ? [{ tag: "script", attrs: { src: `${basePath}/runtime-config.js` } }]
           : []),
       ],
       plugins: [

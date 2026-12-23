@@ -729,33 +729,37 @@ If `navigator` is enabled in a production manifest, the shared `env_files` must 
 
 ### Web app addresses
 
-The Chartroom and Foredeck images hold no addresses of any deployment. Each container reads its
+The Chartroom, Foredeck and Logbook images hold no addresses of any deployment. Each container reads its
 cluster's from its environment when it starts and stops with a message naming the variable when one
 is missing or malformed. The CLI writes them to the app's env file on every provision and upgrade,
 and checks them before it changes anything. Addresses you leave out come from `root_domain`:
 
-| Variable                               | Used by   | Default                             |
-| -------------------------------------- | --------- | ----------------------------------- |
-| `GATEWAY_PUBLIC_URL`                   | both      | `https://bridge.<root_domain>`      |
-| `WEBAPP_PUBLIC_URL`                    | both      | `https://chartroom.<root_domain>`   |
-| `MARKETING_PUBLIC_URL`                 | both      | `https://<root_domain>`             |
-| `DOCS_PUBLIC_URL`                      | both      | `https://logbook.<root_domain>`     |
-| `ABUSE_EMAIL`                          | both      | `abuse@<root_domain>`               |
-| `STREAMING_INGEST_URL`                 | Chartroom | `https://edge-ingest.<root_domain>` |
-| `STREAMING_PLAY_URL`                   | Chartroom | `https://foghorn.<root_domain>`     |
-| `STREAMING_EDGE_URL`                   | Chartroom | `https://edge-egress.<root_domain>` |
-| `TURNSTILE_AUTH_SITE_KEY`              | Chartroom | empty, Turnstile is off             |
-| `FORMS_PUBLIC_URL`                     | Foredeck  | `https://steward.<root_domain>`     |
-| `FROM_EMAIL`                           | Foredeck  | none, required                      |
-| `TURNSTILE_FORMS_SITE_KEY`             | Foredeck  | empty, Turnstile is off             |
-| `BASEMAP_PROVIDER` and `BASEMAP_STYLE` | both      | none, required                      |
-| `CARTO_BASEMAP_BROWSER_KEY`            | both      | required for `carto`/`dark-matter`  |
+| Variable                               | Used by             | Default                             |
+| -------------------------------------- | ------------------- | ----------------------------------- |
+| `GATEWAY_PUBLIC_URL`                   | all three           | `https://bridge.<root_domain>`      |
+| `WEBAPP_PUBLIC_URL`                    | all three           | `https://chartroom.<root_domain>`   |
+| `MARKETING_PUBLIC_URL`                 | all three           | `https://<root_domain>`             |
+| `DOCS_PUBLIC_URL`                      | all three           | `https://logbook.<root_domain>`     |
+| `ABUSE_EMAIL`                          | all three           | `abuse@<root_domain>`               |
+| `STREAMING_INGEST_URL`                 | Chartroom, Logbook  | `https://edge-ingest.<root_domain>` |
+| `STREAMING_PLAY_URL`                   | Chartroom, Logbook  | `https://foghorn.<root_domain>`     |
+| `STREAMING_EDGE_URL`                   | Chartroom, Logbook  | `https://edge-egress.<root_domain>` |
+| `TURNSTILE_AUTH_SITE_KEY`              | Chartroom, Logbook  | empty, Turnstile is off             |
+| `FORMS_PUBLIC_URL`                     | Foredeck            | `https://steward.<root_domain>`     |
+| `FROM_EMAIL`                           | Foredeck            | none, required                      |
+| `TURNSTILE_FORMS_SITE_KEY`             | Foredeck            | empty, Turnstile is off             |
+| `BASEMAP_PROVIDER` and `BASEMAP_STYLE` | Chartroom, Foredeck | none, required                      |
+| `CARTO_BASEMAP_BROWSER_KEY`            | Chartroom, Foredeck | required for `carto`/`dark-matter`  |
 
 Set the ones you want to change in the shared `env_files`. Foredeck publishes `ABUSE_EMAIL` as the
 address for abuse and copyright notices, so make sure someone reads that mailbox. The released
-Chartroom image serves the root of its host: `WEBAPP_PUBLIC_URL` cannot have a path.
+Chartroom and Logbook images serve the root of their host: `WEBAPP_PUBLIC_URL` and `DOCS_PUBLIC_URL`
+cannot have a path.
 
-The released Logbook image still carries the addresses of the hosted platform.
+Your Logbook shows your cluster's addresses in its guides and samples. The CLI, configuration and
+GraphQL reference pages are generated from the software and keep its defaults and examples, some of
+which name the hosted platform. Addresses in search excerpts are shown as `example.com`; the page
+itself has yours.
 
 ---
 

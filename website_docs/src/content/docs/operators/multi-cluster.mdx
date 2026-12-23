@@ -60,7 +60,7 @@ frameworks admin clusters create \
   --cluster-id eu-prod \
   --cluster-name "EU Production" \
   --cluster-type edge \
-  --base-url eu.frameworks.network \
+  --base-url eu.%PLATFORM_DOMAIN% \
   --foghorn-count 2 \
   --deployment-model shared
 ```
