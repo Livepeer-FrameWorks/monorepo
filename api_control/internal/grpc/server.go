@@ -2846,7 +2846,7 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_TENANT_SUSPENDED
 	case resp.IsBalanceNegative:
 		resp.Admitted = false
-		resp.AdmissionReason = "Tenant balance is negative"
+		resp.AdmissionReason = "This account has no prepaid credit left; add credit to go live"
 		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_BALANCE_NEGATIVE
 	case resp.AccountUnverified && normalizeIngestMode(resolved.IngestMode) == "pull":
 		// A pull source fetches media the platform then serves publicly; an
