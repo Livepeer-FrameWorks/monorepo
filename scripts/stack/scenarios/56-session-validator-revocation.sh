@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, inserts disposable session fixtures and restarts Bridge replicas
+# staging: unsafe, inserts session rows into the databases and calls internal gRPC with the service token
 # concurrency: exclusive
 # services: bosun bridge commodore foghorn livepeer periscope purser quartermaster signalman skipper
 # Named revocation reaches every JWT ingress, without rejecting another device

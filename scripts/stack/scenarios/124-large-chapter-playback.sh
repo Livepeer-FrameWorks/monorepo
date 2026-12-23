@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, pushes and stores more than 4 GiB of live media
+# staging: unsafe, stores more than 4 GiB of live media, and staging's edges have no disk to spare for it
 # tenant: qa
 # concurrency: exclusive
 # services: bridge commodore edge foghorn livepeer

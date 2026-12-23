@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stalls object copies through an S3 fault proxy
+# staging: unsafe, needs the S3 fault proxy between Foghorn and the object store
 # concurrency: parallel lock:s3-proxy
 # services: commodore edge foghorn
 # The object store applies copies to one key in order and finishes a copy its

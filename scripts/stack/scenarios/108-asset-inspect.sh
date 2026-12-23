@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: parallel
 # services: bosun bridge cli edge foghorn livepeer purser
-# staging: unsafe, uses the stack operator and uploads a test asset
+# staging: unsafe, deletes node placement rows in Foghorn's database and signs in as the stack's own operator
 . "$(dirname "$0")/../lib.sh"
 need curl ffmpeg ffprobe jq python3 || finish
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }

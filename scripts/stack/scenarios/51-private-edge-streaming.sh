@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a tenant and enrolls a disposable private edge
+# staging: unsafe, needs a disposable private edge, which only the stack can start
 # concurrency: parallel heavy
 # services: bosun bridge edge foghorn periscope purser quartermaster signalman
 # A fresh Free signup publishes on platform capacity and on its own newly

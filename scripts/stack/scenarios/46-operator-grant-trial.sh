@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a disposable tenant and changes its billing and account access
+# staging: unsafe, needs the stack's own operator account and account rows written into the databases
 # concurrency: parallel
 # services: bosun bridge cli commodore edge foghorn purser quartermaster signalman
 # A trial expires back to empty PAYG; user suspension is then tested under a

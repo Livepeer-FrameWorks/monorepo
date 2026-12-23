@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, uses the disposable stack's well-known wallet fixture key
+# staging: unsafe, signs in with the stack's well-known wallet key; the wallet's key on staging is not the scenario's to read
 # tenant: qa
 # concurrency: parallel
 # services: bridge commodore purser quartermaster skipper

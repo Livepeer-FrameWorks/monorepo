@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, cuts the Quartermaster replica that runs the health poller off from everything but Postgres
+# staging: unsafe, cuts one Quartermaster replica off while the other takes over, and staging runs one
 # concurrency: exclusive
 # services: bridge commodore foghorn quartermaster
 # A half-partitioned Quartermaster replica reaches Postgres and nothing else

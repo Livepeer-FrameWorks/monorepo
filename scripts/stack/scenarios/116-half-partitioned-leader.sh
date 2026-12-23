@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, cuts one Periscope ingest replica off from everything but its stores
+# staging: unsafe, cuts one replica off from its peers; on staging that host carries several services at once
 # concurrency: exclusive
 # services: decklog periscope
 # A half-partitioned host reaches its stores but nothing else: one Periscope

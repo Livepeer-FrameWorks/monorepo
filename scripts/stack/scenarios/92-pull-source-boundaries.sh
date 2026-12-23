@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, changes an isolated cluster's private-source flag and runs a listener in an edge's network
+# staging: unsafe, changes the platform cluster's private-source flag and runs listener containers inside the edge's network
 # concurrency: exclusive
 # services: bridge commodore edge foghorn quartermaster signalman
 # A pull source may use only the addresses its own URL was allowed. What it

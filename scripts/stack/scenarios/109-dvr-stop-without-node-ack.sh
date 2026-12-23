@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, stops an edge's Helmsman and moves a stop obligation's first-seen time back
+# staging: unsafe, moves a stop obligation's first-seen time back in Foghorn's database
 # tenant: qa
 # concurrency: exclusive
 # services: bridge commodore edge foghorn

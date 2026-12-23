@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, enrolls a second edge into the platform cluster and stages edge releases
+# staging: unsafe, needs a second edge in the platform cluster and a release with a broken Mist archive
 # concurrency: exclusive
 # services: edge foghorn quartermaster
 # Foghorn never sends Mist again by itself after a failed Mist attempt at the

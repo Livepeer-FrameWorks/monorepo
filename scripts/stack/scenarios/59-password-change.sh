@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a disposable password user and session fixtures
+# staging: unsafe, inserts a password user and session rows into the databases
 # concurrency: parallel
 # services: bridge commodore
 # Password change keeps the caller's credentials usable and ends the other

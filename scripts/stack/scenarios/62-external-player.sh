@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, launches a browser container on this stack's private network
+# staging: unsafe, runs a browser container on the stack's private network
 # tenant: test
 # concurrency: parallel heavy
 # services: commodore edge foghorn player sdk

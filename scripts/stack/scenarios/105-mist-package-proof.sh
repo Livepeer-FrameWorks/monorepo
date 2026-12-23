@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stages edge releases, updates an edge's Mist and removes a package file list from its install
+# staging: unsafe, needs Mist packages with an altered and with no file list, and would leave a failed install on a real edge
 # concurrency: exclusive
 # services: cli edge foghorn quartermaster
 # Helmsman checks the installed Mist against the package's own file list

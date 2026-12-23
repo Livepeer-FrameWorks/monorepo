@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, provisions managed executable inputs and restarts destination MistServer
+# staging: unsafe, needs session and allocation rows written into the databases and a disposable managed destination
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn purser quartermaster signalman
 # A managed stream stays live on its source edge while its destination replica

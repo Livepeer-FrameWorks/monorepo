@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts an edge's Helmsman and kills a Foghorn instance
+# staging: unsafe, tells Foghorn instances apart by their own DNS names; staging's edges dial one name with several addresses, so its assertions would mean nothing
 # concurrency: exclusive
 # services: commodore edge foghorn
 # Edge A's Helmsman reaches its cell the way a production edge does: over TLS,

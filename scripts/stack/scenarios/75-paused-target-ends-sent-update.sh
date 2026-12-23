@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stages edge releases and pauses a release target
+# staging: unsafe, needs a release whose artifact server never answers; pausing with an open update can leave a real edge stuck
 # concurrency: exclusive
 # services: edge foghorn quartermaster
 # An update that was sent ends at its deadline while its cluster's release

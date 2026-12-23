@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a tenant and debits its prepaid balance through the operator CLI
+# staging: unsafe, holds an empty paid plan with rows written into Commodore's database
 # concurrency: parallel
 # services: bridge cli commodore edge foghorn purser quartermaster signalman
 # A prepaid tenant without a verified billing identity spends its balance while it streams. At EUR 0 the running

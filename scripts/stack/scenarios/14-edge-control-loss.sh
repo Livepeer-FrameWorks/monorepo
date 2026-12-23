@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, cuts an edge's control connection with firewall rules
+# staging: unsafe, runs its own encoder container inside the edge's network namespace, which a native edge has not
 # concurrency: exclusive
 # services: bosun bridge commodore edge foghorn quartermaster
 # An edge that loses Foghorn while a publisher is live (slow: case B holds the

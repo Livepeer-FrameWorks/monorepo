@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stages edge releases and updates an edge's Mist
+# staging: unsafe, needs a release whose artifact is missing from its server
 # concurrency: exclusive
 # services: edge foghorn quartermaster
 # A Mist update that failed before Helmsman changed anything is sent again by

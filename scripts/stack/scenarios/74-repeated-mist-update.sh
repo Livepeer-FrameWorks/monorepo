@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stages edge releases and updates an edge
+# staging: unsafe, needs a synthetic release that carries the installed Mist package under a second label
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster
 # A Mist update whose package is already installed and running is not applied

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, injects relay commands through Foghorn's internal gRPC
+# staging: unsafe, sends relay commands to Foghorn's internal gRPC with the service token and names the stack's buckets
 # concurrency: exclusive
 # services: bridge commodore edge foghorn
 # A clip is deleted about two seconds after creation, then a late proactive

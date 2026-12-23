@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, kills a control-plane replica
+# staging: unsafe, kills one replica while the other must serve, and staging runs one Quartermaster and one Commodore
 # concurrency: exclusive
 # services: bridge commodore edge foghorn quartermaster
 # Commodore and Quartermaster each run two replicas behind one name

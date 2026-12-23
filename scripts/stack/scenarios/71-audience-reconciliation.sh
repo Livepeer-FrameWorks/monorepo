@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts both destination Foghorn replicas and Helmsman
+# staging: unsafe, needs viewers with their own addresses in the edge's network, Redis access and internal gRPC with the service token
 # One cross-cell HLS viewer remains one audience member during local clip work,
 # replica handoffs and a Helmsman restart. Native Mist, every cell replica and
 # Periscope must agree; the origin's relay and processing reads are excluded.

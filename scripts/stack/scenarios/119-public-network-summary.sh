@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, asserts exact platform-wide live totals that other traffic changes
+# staging: unsafe, asserts exact platform-wide live totals, which any other traffic on staging changes
 # The anonymous networkSummary GraphQL query reports the real platform: one
 # published stream with one HLS viewer moves its live streams and viewers by
 # exactly one and its broadcasting accounts by exactly one (the QA customer

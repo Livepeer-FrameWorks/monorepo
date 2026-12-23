@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates a tenant, assigns its tier through the operator CLI and writes a collection fixture
+# staging: unsafe, needs a collection fixture written into Purser's database and the stack's own operator account
 # concurrency: parallel
 # services: bridge cli purser quartermaster signalman
 # A paid tenant schedules a downgrade to Free, sees it in billingLifecycle and

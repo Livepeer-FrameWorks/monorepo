@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, pushes to the isolated stack's internal edge addresses
+# staging: unsafe, reads the edge's Mist API and pushes to the stack's private address ranges
 # concurrency: parallel
 # services: bridge commodore edge foghorn
 # Mist checks the address a multistream push connects to against the edge's

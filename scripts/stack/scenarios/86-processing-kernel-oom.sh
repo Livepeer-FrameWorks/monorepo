@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: bridge edge foghorn livepeer quartermaster
-# staging: unsafe, bounds edge memory and deliberately causes an owned processor's kernel OOM
+# staging: unsafe, sets container memory limits to force a kernel OOM; on a staging host the kernel could kill another service
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 docker || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'requires isolated edges'; finish; }

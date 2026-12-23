@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: parallel
 # services: bridge edge foghorn
-# staging: unsafe, publishes fixture issues with the stack operator
+# staging: unsafe, publishes platform issues on the public status page, where they stay
 . "$(dirname "$0")/../lib.sh"
 need curl jq python3 || finish
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, writes a stack-local operator CLI context and fake SSH for cluster doctor
+# staging: unsafe, runs the CLI against a fake SSH and a stack-only context, so nothing of staging would be tested
 # concurrency: parallel
 # services: bridge cli commodore edge foghorn purser quartermaster
 # The read-only operator diagnostics an operator uses instead of SSH and log

@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: parallel
 # services: bridge foghorn livepeer purser
-# staging: unsafe, changes the tenant's original-upload policy
+# staging: unsafe, rewrites the platform-wide retention activation row in the database
 # Preserve source bytes, opt out, download privately, and delete only the original.
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 grep || finish

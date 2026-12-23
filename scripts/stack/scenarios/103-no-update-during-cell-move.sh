@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, creates a tenant with a private cluster, enrolls a disposable private edge, stages edge releases and holds its updates
+# staging: unsafe, needs a disposable private edge and release and cluster rows written into the databases
 # concurrency: exclusive
 # services: bridge cli edge foghorn quartermaster
 # No edge update starts while a tenant-private cluster's control moves to

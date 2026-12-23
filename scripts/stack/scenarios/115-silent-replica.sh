@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, black-holes one replica of every replicated service
+# staging: unsafe, black-holes single replicas; on staging a host carries several services at once and Commodore has no second replica
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn periscope quartermaster
 # A null-routed host keeps its processes running and answers nothing: no FIN or

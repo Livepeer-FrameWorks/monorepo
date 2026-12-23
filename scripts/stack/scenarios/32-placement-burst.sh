@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, posts synthetic Mist viewer triggers to edges and a 5,000-request herd
+# staging: unsafe, posts Mist triggers from the runner to Helmsman's trigger port, which listens on loopback only
 # concurrency: exclusive
 # services: bosun bridge commodore edge foghorn livepeer purser quartermaster
 # A viewer burst over many live streams is answered from each cell's local

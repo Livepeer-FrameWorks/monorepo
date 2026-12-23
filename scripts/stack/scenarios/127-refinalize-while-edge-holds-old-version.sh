@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, enrolls a disposable edge, cuts an edge from Foghorn and the object store and rewrites a chapter file on it
+# staging: unsafe, needs a disposable edge, rewrites a chapter row and alters a chapter file on an edge
 # tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, uses the isolated stack's internal RTMP addresses
+# staging: unsafe, reads the edge's Mist API, whose login a staging run does not have
 # concurrency: parallel
 # services: bridge commodore edge foghorn livepeer
 # The live ladder replaces an original it cannot keep (here 648p with B-frames)

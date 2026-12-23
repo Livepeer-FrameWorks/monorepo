@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: edge foghorn livepeer quartermaster
-# staging: unsafe, stops the Livepeer gateway and orchestrator
+# staging: unsafe, stops the fixture orchestrator; staging's orchestrators are real ones it does not run
 # Off-ladder and portrait uploads must retain the full requested ladder on
 # Livepeer, pure local AV, and Livepeer's local replacement path.
 . "$(dirname "$0")/../lib.sh"

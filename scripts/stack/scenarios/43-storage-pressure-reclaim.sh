@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, lowers an edge's logical capacity and restarts its Helmsman
+# staging: unsafe, rewrites an edge's capacity settings file, which edge provisioning owns, and could evict media of other tenants
 # concurrency: exclusive
 # services: commodore edge foghorn livepeer
 # An edge over its freeze threshold reclaims eligible data: the relay's

@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn livepeer quartermaster
-# staging: unsafe, changes ladders, stops Livepeer and publishes a stream
+# staging: unsafe, reads the fixture orchestrators' container state and the edge's node budget in Redis through Docker
 . "$(dirname "$0")/../lib.sh"
 need ffmpeg jq curl python3 || finish
 SID='' PUB='' GATEWAY_STOPPED=''

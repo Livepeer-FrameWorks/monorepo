@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, stages edge releases, updates an edge's Helmsman and rewrites its saved update state
+# staging: unsafe, rewrites an edge's saved update state in Foghorn's database
 # concurrency: exclusive
 # services: cli edge foghorn quartermaster
 # `cluster edges rollout status` reports a cluster converged only when

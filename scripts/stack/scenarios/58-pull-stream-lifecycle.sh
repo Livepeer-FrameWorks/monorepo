@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, changes isolated cluster capability and ends its fixture buffer
+# staging: unsafe, changes the platform cluster's owner and private-source flag and pulls from the runner's address
 # tenant: qa
 # concurrency: exclusive
 # services: bosun bridge commodore edge foghorn quartermaster

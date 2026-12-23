@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, routes thumbnail uploads through an S3 fault proxy
+# staging: unsafe, needs the S3 fault proxy between the edges and the object store
 # concurrency: parallel lock:s3-proxy
 # services: bridge commodore edge foghorn
 # Two response-header stalls on one thumbnail key reproduce the historic

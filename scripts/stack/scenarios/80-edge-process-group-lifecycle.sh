@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, restarts and kills the Mist angel on the isolated edge
+# staging: unsafe, kills Mist's supervisor inside the edge container and reads its process group through Docker
 # tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, creates tenants and changes their billing through the operator CLI
+# staging: unsafe, its month-end driver writes billing rows straight into Purser's database, which is read-only for a staging run
 # concurrency: parallel
 # services: bridge cli periscope purser quartermaster signalman
 # A disposable tenant crosses prepaid/postpaid boundaries through the operator

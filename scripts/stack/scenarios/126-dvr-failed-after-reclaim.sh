@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, rewrites a recording's status to the state a lost upload report leaves
+# staging: unsafe, rewrites a recording's status in Foghorn's database
 # tenant: qa
 # concurrency: parallel
 # services: commodore edge foghorn

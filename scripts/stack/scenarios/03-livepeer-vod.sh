@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: bosun bridge edge foghorn livepeer network-observer periscope purser quartermaster
-# staging: unsafe, stops a cell's Livepeer gateway
+# staging: unsafe, asserts discovery rows of the fixture orchestrator and gateway; staging's gateways use real orchestrators, and 02, 12 and 83 cover the fallback there
 # VOD processing through Livepeer, the CPU fallback with its config persisted,
 # and a fail-fast import of a missing source.
 # Catches: N2/F4 (processing+ manifest rejected by Livepeer auth), N12 (fallback

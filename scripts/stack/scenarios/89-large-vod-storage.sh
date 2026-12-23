@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, removes an edge's local copy of the media
+# staging: unsafe, removes an edge's local copy of more than 5 GiB of media through Docker, and staging's edges have no disk to spare for it
 # tenant: test
 # concurrency: exclusive
 # services: bridge edge foghorn livepeer

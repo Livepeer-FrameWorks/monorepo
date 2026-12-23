@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, rewrites an edge's local index and Foghorn artifact rows
+# staging: unsafe, rewrites an edge's stored index and Foghorn's artifact rows
 # tenant: test
 # concurrency: exclusive
 # services: bridge edge foghorn livepeer

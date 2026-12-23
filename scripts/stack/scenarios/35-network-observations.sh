@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, drives the stack's own Livepeer chain fixture
+# staging: unsafe, needs the stack's own Livepeer chain fixture
 # concurrency: exclusive
 # services: bridge cli commodore decklog edge foghorn livepeer network-observer periscope purser
 # The Livepeer network-observation pipeline end to end. The coordinator reads

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, publishes a multitrack live stream
+# staging: unsafe, reads the edge's Mist API, whose login a staging run does not have
 # concurrency: parallel heavy
 # services: commodore edge foghorn livepeer periscope
 # An Enhanced RTMP multitrack publish (1080p/720p/360p H264 at their rung

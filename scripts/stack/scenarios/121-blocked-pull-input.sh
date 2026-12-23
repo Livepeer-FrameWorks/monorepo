@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, changes an isolated cluster's private-source flag, adds a platform blocklist entry and blocks a stream
+# staging: unsafe, changes the platform cluster's private-source flag and adds a platform-wide blocklist entry
 # tenant: qa
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn quartermaster

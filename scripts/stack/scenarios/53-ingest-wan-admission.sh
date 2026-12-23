@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, injects WAN delay into this isolated stack's Foghorn namespaces
+# staging: unsafe, needs a WAN delay on Foghorn's own network namespace; on staging it would delay the whole shared host
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A single encoder invocation must admit and play with a ready signed pair

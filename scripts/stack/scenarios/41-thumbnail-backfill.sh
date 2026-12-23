@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, rewrites Foghorn artifact rows to stage a backfill
+# staging: unsafe, stages its backfill by rewriting Foghorn's artifact rows, and staging's databases are read-only for a run
 # concurrency: exclusive
 # services: bridge commodore edge foghorn
 # A published clip whose one processing run left no thumbnail attempt (failed

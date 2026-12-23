@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # stack-runner: host
-# staging: unsafe, starts a disposable Docker TLS terminator on the host network
+# staging: unsafe, runs a disposable TLS terminator container with its own certificate authority
 # concurrency: parallel heavy
 # services: edge
 # Real Privateer publication and the shipped reload helper must produce a trusted

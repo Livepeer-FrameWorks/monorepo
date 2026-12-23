@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, enrolls a disposable edge, changes capacity and blocks its S3 uploads
+# staging: unsafe, needs a disposable edge whose capacity and uploads it can change
 # concurrency: exclusive
 # services: bridge commodore edge foghorn livepeer quartermaster
 # The round trip uses the tenant API and Quartermaster RPC; inventory SQL is

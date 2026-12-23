@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
-# staging: unsafe, replaces an edge's control outbox folder, restarts its Helmsman and stages edge releases
+# staging: unsafe, replaces an edge's result queue with a file, and a lost result leaves a real edge's update unknown
 # concurrency: exclusive
 # services: edge foghorn
 # A Helmsman whose update result queue cannot be prepared still registers,

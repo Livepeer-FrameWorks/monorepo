@@ -3,7 +3,7 @@
 # tenant: qa
 # concurrency: exclusive
 # services: bridge edge foghorn livepeer quartermaster
-# staging: unsafe, stops the Livepeer gateway
+# staging: unsafe, limits the edges' CPU through Docker and judges a local render by the fixture orchestrator's known speed
 # High-bitrate UHD uploads must reach READY with the full ladder through
 # Livepeer and through pure local MistProcAV: odd-width 2380x2160 HEVC (8-bit
 # 4:2:0, 10-bit 4:2:0, 10-bit 4:2:2) and 208 s DCI 4K H.264 at 29.97 fps with

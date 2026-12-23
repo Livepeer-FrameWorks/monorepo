@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, adds a platform blocklist entry for the runner's address and blocks a stream
+# staging: unsafe, adds a platform-wide blocklist entry for the runner's own address, which would lock the run out
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn periscope
 # Operator abuse tools, run with the real CLI as the fixture platform operator:

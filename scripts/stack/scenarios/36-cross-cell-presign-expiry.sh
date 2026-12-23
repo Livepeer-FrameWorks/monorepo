@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, routes a VOD's presigned reads through an S3 fault proxy
+# staging: unsafe, needs the S3 fault proxy between the edges and the object store
 # concurrency: parallel lock:s3-proxy
 # services: edge foghorn livepeer
 # A cell-B edge keeps playing a cell-A VOD after the presigned GETs it cached
