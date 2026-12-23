@@ -62,7 +62,10 @@ export async function checkChartroom(context, target, { email, password }) {
   const page = await context.newPage();
   const urls = watchRequests(page);
   try {
-    await page.goto(`${target.chartroom}/login`, { waitUntil: "load" });
+    // The page looks for a session once it runs, which shows whose Bridge it
+    // calls before the login is typed.
+    const firstCall = page.waitForRequest((request) => isAPI(request.url()), { timeout: 30_000 });
+    await Promise.all([firstCall, page.goto(`${target.chartroom}/login`, { waitUntil: "load" })]);
     assertNoForeignRequest(urls, target.root);
     await page.locator("#email").pressSequentially(email);
     await page.locator("#password").pressSequentially(password);

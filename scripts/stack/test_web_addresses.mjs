@@ -34,6 +34,7 @@ const chartroomPage = (bridge) => `<!doctype html>
 <button type="submit" form="login-form">Sign in</button>
 <script>
   const api = (path) => fetch(${JSON.stringify(bridge)} + path, { method: "POST" });
+  addEventListener("load", () => setTimeout(() => api("/auth/refresh"), 200));
   document.getElementById("login-form").addEventListener("submit", async (event) => {
     event.preventDefault();
     const answer = await api("/auth/login");
@@ -86,7 +87,7 @@ try {
   await withContext({ bridge: "https://bridge.frameworks.network", foredeck: own }, (context) =>
     assert.rejects(
       checkChartroom(context, target, login),
-      /bridge\.frameworks\.network\/auth\/login/
+      /bridge\.frameworks\.network\/auth\/refresh/
     )
   );
   await withContext({ bridge: "https://api.elsewhere.example", foredeck: own }, (context) =>
@@ -143,9 +144,12 @@ const wrongBuild = `<!doctype html>
     method: "POST", headers: { "content-type": "application/json" }, body,
   });
   new WebSocket("ws://${foreignBridge}/graphql/ws");
-  window.done = post("/auth/refresh", "{}").catch(() => {});
+  window.done = new Promise((resolve) => {
+    addEventListener("load", () => setTimeout(resolve, 200));
+  }).then(() => post("/auth/refresh", "{}")).catch(() => {});
   document.getElementById("login-form").addEventListener("submit", (event) => {
     event.preventDefault();
+    window.submitted?.();
     window.done = post("/auth/login", document.getElementById("password").value).catch(() => {});
   });
 </script>`;
@@ -180,9 +184,12 @@ try {
   }
   seen.length = 0;
   await openWrongBuild(resolverRules("localhost"), submitBlindly);
-  await openWrongBuild(resolverRules("localhost"), (context, wrong) =>
-    assert.rejects(checkChartroom(context, wrong, login), /requests to another FrameWorks/)
-  );
+  let submitted = false;
+  await openWrongBuild(resolverRules("localhost"), async (context, wrong) => {
+    await context.exposeFunction("submitted", () => (submitted = true));
+    await assert.rejects(checkChartroom(context, wrong, login), /requests to another FrameWorks/);
+  });
+  assert(!submitted, "a wrong build is refused before the login is typed");
   assert.deepEqual(seen, [], "nothing reaches another deployment");
 } finally {
   foreign.close();
