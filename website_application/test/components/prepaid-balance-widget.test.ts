@@ -13,11 +13,18 @@ let balance: {
   availableBalanceCents: number;
   paymentGrace?: Grace | null;
 } = { balanceCents: 0, reservedBalanceCents: 0, availableBalanceCents: 0 };
+let transactionCount: number | null = 1;
 
 vi.mock("$houdini", () => ({
   GetPrepaidBalanceStore: class {
     async fetch() {
       return { data: { prepaidBalance: { ...balance, currency: "EUR", isLowBalance: true } } };
+    }
+  },
+  GetBalanceTransactionsStore: class {
+    async fetch() {
+      if (transactionCount === null) throw new Error("ledger unavailable");
+      return { data: { balanceTransactionsConnection: { totalCount: transactionCount } } };
     }
   },
 }));
@@ -27,6 +34,7 @@ const { default: PrepaidBalanceWidget } =
 
 afterEach(() => {
   cleanup();
+  transactionCount = 1;
   vi.useRealTimers();
 });
 
@@ -35,6 +43,22 @@ function withAvailable(cents: number) {
 }
 
 describe("prepaid balance widget", () => {
+  it("tells an account that never had credit to top up, not that it ran out", async () => {
+    withAvailable(0);
+    transactionCount = 0;
+    render(PrepaidBalanceWidget, { billingModel: "prepaid" });
+    expect(await screen.findByText(/no prepaid credit yet/)).toBeTruthy();
+    expect(screen.queryByText(/Prepaid balance exhausted/)).toBeNull();
+    expect(document.querySelector(".text-destructive")).toBeNull();
+  });
+
+  it("keeps the spent notice when the ledger cannot be read", async () => {
+    withAvailable(0);
+    transactionCount = null;
+    render(PrepaidBalanceWidget, { billingModel: "prepaid" });
+    expect(await screen.findByText(/Prepaid balance exhausted/)).toBeTruthy();
+  });
+
   it("explains restrictions at zero when no grace is available", async () => {
     withAvailable(0);
     render(PrepaidBalanceWidget, { billingModel: "prepaid" });

@@ -159,6 +159,7 @@ vi.mock("$houdini", async () => {
     GetPaymentsStore: EmptyQuery,
     GetMollieMandatesStore: EmptyQuery,
     GetPrepaidBalanceStore: EmptyQuery,
+    GetBalanceTransactionsStore: EmptyQuery,
     CreatePaymentStore: class {},
     CreateStripeCheckoutStore: class {},
     CreateMollieFirstPaymentStore: class {},

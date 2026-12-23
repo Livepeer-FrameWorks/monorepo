@@ -37,7 +37,7 @@
   >
     <p class="text-sm">
       <span class="font-medium">Add credit before you go live.</span>
-      Your account pays from prepaid credit and has none left, so new broadcasts are refused.
+      Your account pays from prepaid credit and has none, so new broadcasts are refused.
     </p>
     <Button href={resolve("/account/balance")} size="sm">Add credit</Button>
   </section>

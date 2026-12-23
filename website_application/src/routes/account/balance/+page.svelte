@@ -80,6 +80,7 @@
     }>
   >([]);
   let totalTransactions = $state(0);
+  let ledgerEmpty = $state(false);
   // A prepaid account is admitted on its balance; a postpaid account's balance
   // is credit its next invoice takes, so the spent-balance rule does not apply.
   let admittedOnBalance = $state(true);
@@ -98,6 +99,7 @@
           suspended,
           availableBalanceCents: balance.availableBalanceCents,
           isLowBalance: balance.isLowBalance,
+          ledgerEmpty,
           paymentGrace: balance.paymentGrace,
           now: noticeNow,
         })
@@ -236,6 +238,7 @@
           createdAt: n.createdAt,
         }));
         totalTransactions = txResult.data.balanceTransactionsConnection.totalCount;
+        ledgerEmpty = totalTransactions === 0;
       }
 
       admittedOnBalance =
@@ -518,7 +521,9 @@
             {#if balance}
               <div
                 class="text-4xl font-bold tabular-nums"
-                class:text-destructive={admittedOnBalance && balance.availableBalanceCents <= 0}
+                class:text-destructive={admittedOnBalance &&
+                  balance.availableBalanceCents <= 0 &&
+                  notice !== "unfunded"}
               >
                 {formatCents(balance.availableBalanceCents, balance.currency)}
               </div>
@@ -545,6 +550,8 @@
                     LEDGER_CURRENCY
                   )} more usage, whichever comes first.
                 </p>
+              {:else if notice === "unfunded"}
+                <p class="text-sm mt-3" role="status">{BALANCE_NOTICES.unfunded}</p>
               {:else if notice === "low"}
                 <div class="flex items-center gap-2 mt-3 text-warning">
                   <AlertIcon class="w-4 h-4" />

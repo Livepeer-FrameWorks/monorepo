@@ -17,6 +17,7 @@
   ] as const;
 
   export const BALANCE_NOTICES = {
+    unfunded: "This account has no prepaid credit yet. Top up to start streaming; nothing is owed.",
     suspended:
       "Paid service is restricted. Top up to settle outstanding usage and restore funded service.",
     spent:
@@ -36,12 +37,14 @@
   export type BalanceNotice = keyof typeof BALANCE_NOTICES;
 
   // suspended is Purser's subscription state; the €0 check is on the
-  // available balance, which admission uses.
+  // available balance, which admission uses. ledgerEmpty: no transaction was
+  // ever booked, so the account never had credit and nothing ran out.
   export function balanceNotice(facts: {
     admittedOnBalance: boolean;
     suspended: boolean;
     availableBalanceCents: number;
     isLowBalance: boolean;
+    ledgerEmpty?: boolean;
     paymentGrace?: PaymentGraceInfo | null;
     now?: number;
   }): BalanceNotice | null {
@@ -53,6 +56,7 @@
       new Date(facts.paymentGrace.endsAt).getTime() > (facts.now ?? Date.now())
     )
       return "grace";
+    if (facts.availableBalanceCents === 0 && facts.ledgerEmpty) return "unfunded";
     if (facts.availableBalanceCents <= 0) return "spent";
     if (facts.isLowBalance) return "low";
     return null;
@@ -63,7 +67,7 @@
   import { resolve } from "$app/paths";
   import { getIconComponent } from "$lib/iconUtils";
   import { Button } from "$lib/components/ui/button";
-  import { GetPrepaidBalanceStore } from "$houdini";
+  import { GetBalanceTransactionsStore, GetPrepaidBalanceStore } from "$houdini";
   import { formatCents } from "$lib/utils/formatters";
 
   const WalletIcon = getIconComponent("Wallet");
@@ -77,6 +81,7 @@
     $props();
 
   const balanceQuery = new GetPrepaidBalanceStore();
+  const transactionsQuery = new GetBalanceTransactionsStore();
 
   let loading = $state(true);
   let balanceCents = $state(0);
@@ -85,6 +90,7 @@
   // The prepaid ledger is EUR; the response confirms it.
   let currency = $state("EUR");
   let isLowBalance = $state(false);
+  let ledgerEmpty = $state(false);
   let paymentGrace = $state<PaymentGraceInfo | null>(null);
   let drainRate = $state(0);
   let error = $state<string | null>(null);
@@ -104,7 +110,11 @@
     loading = true;
     error = null;
     try {
-      const result = await balanceQuery.fetch();
+      const [result, ledger] = await Promise.all([
+        balanceQuery.fetch(),
+        transactionsQuery.fetch({ variables: { page: { first: 1 } } }).catch(() => null),
+      ]);
+      ledgerEmpty = ledger?.data?.balanceTransactionsConnection.totalCount === 0;
       if (result.data?.prepaidBalance) {
         balanceCents = result.data.prepaidBalance.balanceCents;
         reservedBalanceCents = result.data.prepaidBalance.reservedBalanceCents;
@@ -129,12 +139,15 @@
       suspended,
       availableBalanceCents,
       isLowBalance,
+      ledgerEmpty,
       paymentGrace,
       now,
     })
   );
   const isSuspended = $derived(notice === "suspended");
-  const isSpent = $derived(admittedOnBalance && availableBalanceCents <= 0);
+  const isSpent = $derived(
+    admittedOnBalance && availableBalanceCents <= 0 && notice !== "unfunded"
+  );
 </script>
 
 <div class="slab">
@@ -186,6 +199,8 @@
               )} more usage, whichever comes first.
             </p>
           </div>
+        {:else if notice === "unfunded"}
+          <p class="text-sm" role="status">{BALANCE_NOTICES.unfunded}</p>
         {:else if notice === "low"}
           <div
             class="flex items-center gap-2 p-2 bg-warning/10 rounded-md border border-warning/30"

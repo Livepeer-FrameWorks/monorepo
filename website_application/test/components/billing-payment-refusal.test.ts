@@ -73,6 +73,7 @@ vi.mock("$houdini", async () => {
     GetPaymentsStore: Empty,
     GetMollieMandatesStore: Empty,
     GetPrepaidBalanceStore: Empty,
+    GetBalanceTransactionsStore: Empty,
     CreatePaymentStore: class {
       mutate = fixture.pay;
     },
