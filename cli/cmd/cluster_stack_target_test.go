@@ -41,6 +41,7 @@ func stackTargetTestManifest() (*inventory.Manifest, *inventory.EdgeManifest) {
 		Interfaces: map[string]inventory.ServiceConfig{
 			"chartroom": {Enabled: true, Host: "core"},
 			"foredeck":  {Enabled: true, Host: "core"},
+			"logbook":   {Enabled: true, Host: "core"},
 		},
 	}
 	edges := &inventory.EdgeManifest{
@@ -79,6 +80,7 @@ func TestStackTargetDerivesEndpointsFromManifest(t *testing.T) {
 		"STACK_ROOT_DOMAIN":            "staging.example.net",
 		"CHARTROOM_URL":                "https://chartroom.staging.example.net",
 		"FOREDECK_URL":                 "https://staging.example.net",
+		"LOGBOOK_URL":                  "https://logbook.staging.example.net",
 		"CELL_A_CLUSTER":               "media-eu", // the default media cluster is cell A
 		"CELL_B_CLUSTER":               "media-us",
 		"FOGHORN_A_URLS":               "https://foghorn.media-eu.staging.example.net",

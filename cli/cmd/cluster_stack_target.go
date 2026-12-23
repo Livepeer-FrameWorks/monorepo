@@ -164,7 +164,7 @@ func buildStackTarget(m *inventory.Manifest, edges *inventory.EdgeManifest) (*st
 		add("BRIDGE_REPLICA_ADDRS", strings.Join(addrs, " "))
 	}
 	add("STACK_ROOT_DOMAIN", root)
-	for _, app := range []struct{ key, service string }{{"CHARTROOM_URL", "chartroom"}, {"FOREDECK_URL", "foredeck"}} {
+	for _, app := range []struct{ key, service string }{{"CHARTROOM_URL", "chartroom"}, {"FOREDECK_URL", "foredeck"}, {"LOGBOOK_URL", "logbook"}} {
 		if !m.Interfaces[app.service].Enabled {
 			continue
 		}

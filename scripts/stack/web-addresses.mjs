@@ -1,10 +1,11 @@
-// Opens a deployed Chartroom or Foredeck in headless Chromium and fails when it
-// uses the address of another FrameWorks deployment.
+// Opens a deployed Chartroom, Foredeck or Logbook in headless Chromium and fails
+// when it uses the address of another FrameWorks deployment.
 //
-// usage: node web-addresses.mjs chartroom|foredeck
-//   BRIDGE_URL, CHARTROOM_URL, FOREDECK_URL, STACK_ROOT_DOMAIN: the target
+// usage: node web-addresses.mjs chartroom|foredeck|logbook
+//   BRIDGE_URL, CHARTROOM_URL, FOREDECK_URL, LOGBOOK_URL, STACK_ROOT_DOMAIN: the target
 //   (`frameworks cluster stack-target`)
-//   WEB_LOGIN_EMAIL, WEB_LOGIN_PASSWORD: the account the chartroom check signs in
+//   WEB_LOGIN_EMAIL, WEB_LOGIN_PASSWORD: the account the chartroom and logbook
+//   checks sign in
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -56,9 +57,48 @@ function assertNoForeignRequest(urls, root) {
 
 const isAPI = (url) => /^\/(auth|graphql|mcp)(\/|$)/.test(new URL(url).pathname);
 
+function assertAPIOnBridge(urls, target) {
+  assertNoForeignRequest(urls, target.root);
+  const bridge = new URL(target.bridge).host;
+  const api = urls.filter(isAPI);
+  const elsewhere = api.filter((url) => new URL(url).host !== bridge);
+  assert.deepEqual([...new Set(elsewhere)], [], `API requests not sent to ${bridge}`);
+  assert(api.some((url) => new URL(url).pathname === "/auth/login"));
+  return `signed in; ${api.length} API requests, all to ${bridge}`;
+}
+
+/** Submits a filled-in login form and checks the answer to POST /auth/login. */
+async function submitLogin(page, submit, urls, target) {
+  const deadline = Date.now() + 60_000;
+  let answer;
+  // The page refuses to submit until Turnstile has answered.
+  while (!answer && Date.now() < deadline) {
+    const response = page
+      .waitForResponse(
+        (r) => new URL(r.url()).pathname === "/auth/login" && r.request().method() === "POST",
+        { timeout: 5_000 }
+      )
+      .catch(() => undefined);
+    await submit.click({ timeout: 10_000 });
+    answer = await response;
+    assertNoForeignRequest(urls, target.root);
+  }
+  assert(answer, "the page never got an answer to POST /auth/login");
+  assert.equal(answer.status(), 200, "POST /auth/login");
+}
+
+async function logoutAndClose(page, target) {
+  await page
+    .evaluate(
+      (url) => fetch(url, { method: "POST", credentials: "include" }),
+      `${target.bridge}/auth/logout`
+    )
+    .catch(() => {});
+  await page.close();
+}
+
 /** Signs in through the login page and checks where every request went. */
 export async function checkChartroom(context, target, { email, password }) {
-  const bridge = new URL(target.bridge).host;
   const page = await context.newPage();
   const urls = watchRequests(page);
   try {
@@ -72,94 +112,122 @@ export async function checkChartroom(context, target, { email, password }) {
     // Only present when the cluster runs without Turnstile.
     const human = page.locator("#human");
     if (await human.isVisible()) await human.click();
-
     const submit = page.locator('button[type="submit"][form="login-form"]');
-    const deadline = Date.now() + 60_000;
-    let answer;
-    // The page refuses to submit until Turnstile has answered.
-    while (!answer && Date.now() < deadline) {
-      const response = page
-        .waitForResponse(
-          (r) => new URL(r.url()).pathname === "/auth/login" && r.request().method() === "POST",
-          { timeout: 5_000 }
-        )
-        .catch(() => undefined);
-      await submit.click({ timeout: 10_000 });
-      answer = await response;
-      assertNoForeignRequest(urls, target.root);
-    }
-    assert(answer, "the login page never got an answer to POST /auth/login");
-    assert.equal(answer.status(), 200, "POST /auth/login");
+    await submitLogin(page, submit, urls, target);
     await page.waitForURL((url) => !url.pathname.endsWith("/login"), { timeout: 30_000 });
     await page.waitForResponse(
       (r) => new URL(r.url()).pathname === "/graphql" && r.request().method() === "POST" && r.ok(),
       { timeout: 30_000 }
     );
     await page.waitForLoadState("load");
-
-    assertNoForeignRequest(urls, target.root);
-    const elsewhere = urls.filter((url) => isAPI(url) && new URL(url).host !== bridge);
-    assert.deepEqual([...new Set(elsewhere)], [], `API requests not sent to ${bridge}`);
-    const api = urls.filter(isAPI);
-    assert(api.some((url) => new URL(url).pathname === "/auth/login"));
-    return `signed in; ${api.length} API requests, all to ${bridge}`;
+    return assertAPIOnBridge(urls, target);
   } finally {
-    await page
-      .evaluate(
-        (url) => fetch(url, { method: "POST", credentials: "include" }),
-        `${target.bridge}/auth/logout`
-      )
-      .catch(() => {});
+    await logoutAndClose(page, target);
+  }
+}
+
+/**
+ * Lists every address of another deployment in the pages as served, in their
+ * links once they run, and in the files.
+ */
+async function foreignAddresses(page, target, site, { pages, files }) {
+  const problems = [];
+  let links = 0;
+  for (const path of pages) {
+    const response = await page.goto(site + path, { waitUntil: "load" });
+    assert.equal(response.status(), 200, path);
+    const source = await response.text();
+    for (const host of foreignHostsIn(source, target.root))
+      problems.push(`${path} source: ${host}`);
+    const canonical = /<link rel="canonical" href="([^"]+)"/.exec(source)?.[1];
+    if (canonical !== site + path) problems.push(`${path} canonical: ${canonical}`);
+    if (path === "/" && !source.includes(`href="${target.chartroom}`)) {
+      problems.push(`/ source has no link to ${target.chartroom}`);
+    }
+    // The running page renders links of its own, such as Foredeck's sign-in link.
+    await page.waitForFunction(() => document.querySelectorAll("a[href^='http']").length > 0);
+    const hrefs = await page.locator("a[href]").evaluateAll((all) => all.map((a) => a.href));
+    links += hrefs.length;
+    for (const href of new Set(hrefs)) {
+      const { protocol, hostname } = new URL(href);
+      if (/^https?:$/.test(protocol) && foreignHost(hostname, target.root)) {
+        problems.push(`${path} link: ${href}`);
+      }
+    }
+  }
+  for (const path of files) {
+    const text = await page.evaluate(async (url) => {
+      const response = await fetch(url);
+      return response.ok ? response.text() : `HTTP ${response.status}`;
+    }, site + path);
+    if (/^HTTP \d+$/.test(text)) problems.push(`${path}: ${text}`);
+    for (const host of foreignHostsIn(text, target.root)) problems.push(`${path}: ${host}`);
+  }
+  const summary = `${pages.length} pages, ${links} links and ${files.length} files name only ${target.root}`;
+  return { problems, summary };
+}
+
+const FOREDECK = {
+  pages: ["/", "/pricing", "/network", "/contact", "/abuse"],
+  files: ["/sitemap.xml", "/robots.txt", "/SKILL.md", "/.well-known/mcp.json"],
+};
+
+/** Checks Foredeck's HTML as served, and its links and requests once it runs. */
+export async function checkForedeck(context, target) {
+  const page = await context.newPage();
+  const urls = watchRequests(page);
+  try {
+    const { problems, summary } = await foreignAddresses(page, target, target.foredeck, FOREDECK);
+    assert.deepEqual(problems, [], "Foredeck names another FrameWorks deployment");
+    assertNoForeignRequest(urls, target.root);
+    return summary;
+  } finally {
     await page.close();
   }
 }
 
-const FOREDECK_PAGES = ["/", "/pricing", "/network", "/contact", "/abuse"];
-const FOREDECK_FILES = ["/sitemap.xml", "/robots.txt", "/SKILL.md", "/.well-known/mcp.json"];
+// Not the generated reference pages: they print the software's own defaults,
+// which name the hosted platform on every cluster.
+const LOGBOOK = {
+  pages: ["/", "/builders/quick-start/", "/builders/encoder-setup/", "/agents/overview/", "/blog/"],
+  files: ["/sitemap-index.xml", "/sitemap-0.xml", "/blog/rss.xml", "/robots.txt", "/SKILL.md"],
+};
 
-/** Checks Foredeck's HTML as served, and its links and requests once it runs. */
-export async function checkForedeck(context, target) {
-  const problems = [];
+/** Checks Logbook's pages like Foredeck's, then signs in from the page header. */
+export async function checkLogbook(context, target, { email, password }) {
   const page = await context.newPage();
   const urls = watchRequests(page);
-  let links = 0;
   try {
-    for (const path of FOREDECK_PAGES) {
-      const response = await page.goto(target.foredeck + path, { waitUntil: "load" });
-      assert.equal(response.status(), 200, path);
-      const source = await response.text();
-      for (const host of foreignHostsIn(source, target.root))
-        problems.push(`${path} source: ${host}`);
-      const canonical = /<link rel="canonical" href="([^"]+)"/.exec(source)?.[1];
-      if (canonical !== target.foredeck + path) problems.push(`${path} canonical: ${canonical}`);
-      if (path === "/" && !source.includes(`href="${target.chartroom}/`)) {
-        problems.push(`/ source has no link to ${target.chartroom}`);
-      }
-      // The header's sign-in link is rendered by the running page too.
-      await page.waitForFunction(() => document.querySelectorAll("a[href^='http']").length > 0);
-      const hrefs = await page.locator("a[href]").evaluateAll((all) => all.map((a) => a.href));
-      links += hrefs.length;
-      for (const href of new Set(hrefs)) {
-        const { protocol, hostname } = new URL(href);
-        if (/^https?:$/.test(protocol) && foreignHost(hostname, target.root)) {
-          problems.push(`${path} link: ${href}`);
-        }
-      }
-    }
-    for (const path of FOREDECK_FILES) {
-      const text = await page.evaluate(async (url) => {
-        const response = await fetch(url);
-        return response.ok ? response.text() : `HTTP ${response.status}`;
-      }, target.foredeck + path);
-      if (/^HTTP \d+$/.test(text)) problems.push(`${path}: ${text}`);
-      for (const host of foreignHostsIn(text, target.root)) problems.push(`${path}: ${host}`);
-    }
+    const { problems, summary } = await foreignAddresses(page, target, target.logbook, LOGBOOK);
+    assert.deepEqual(problems, [], "Logbook names another FrameWorks deployment");
+
+    // The assistant's GraphQL socket opens only when a question is sent, which
+    // costs a model call, so its address is read instead.
+    const socket = await page.evaluate(
+      () => globalThis.__FRAMEWORKS_RUNTIME_CONFIG__?.site?.graphqlWsUrl
+    );
+    const expected = `${target.bridge.replace(/^http/, "ws")}/graphql/ws`;
+    assert.equal(socket, expected, "the assistant's GraphQL address");
+
+    // As on the login page: whose Bridge it calls shows before the login is typed.
+    const firstCall = page.waitForRequest((request) => isAPI(request.url()), { timeout: 30_000 });
+    await Promise.all([firstCall, page.goto(`${target.logbook}/`, { waitUntil: "load" })]);
+    assertNoForeignRequest(urls, target.root);
+    // The mobile menu holds a second one, hidden at this width.
+    const wrapper = page.locator(".docs-auth-wrapper").filter({ visible: true }).first();
+    await wrapper.getByRole("button", { name: "Sign in" }).click();
+    const form = wrapper.locator("form");
+    await form.locator('input[type="email"]').pressSequentially(email);
+    await form.locator('input[type="password"]').pressSequentially(password);
+    // Only present when the cluster runs without Turnstile.
+    const human = form.locator('input[name="human_check"][value="human"]');
+    if (await human.isVisible()) await human.click();
+    await submitLogin(page, form.locator('button[type="submit"]'), urls, target);
+    await wrapper.locator(".docs-auth-btn--user").waitFor({ timeout: 30_000 });
+    return `${summary}; ${assertAPIOnBridge(urls, target)}`;
   } finally {
-    await page.close();
+    await logoutAndClose(page, target);
   }
-  assert.deepEqual(problems, [], "Foredeck names another FrameWorks deployment");
-  assertNoForeignRequest(urls, target.root);
-  return `${FOREDECK_PAGES.length} pages, ${links} links and ${FOREDECK_FILES.length} files name only ${target.root}`;
 }
 
 async function main() {
@@ -171,6 +239,7 @@ async function main() {
     bridge: env("BRIDGE_URL"),
     chartroom: env("CHARTROOM_URL"),
     foredeck: env("FOREDECK_URL"),
+    logbook: env("LOGBOOK_URL"),
     root: env("STACK_ROOT_DOMAIN"),
   };
   const { chromium } = createRequire(new URL("./package.json", import.meta.url))("playwright");
@@ -181,14 +250,11 @@ async function main() {
   try {
     const context = await browser.newContext();
     const check = process.argv[2];
-    if (check === "chartroom") {
-      const login = { email: env("WEB_LOGIN_EMAIL"), password: process.env.WEB_LOGIN_PASSWORD };
-      console.log(await checkChartroom(context, target, login));
-    } else if (check === "foredeck") {
-      console.log(await checkForedeck(context, target));
-    } else {
-      throw new Error("usage: web-addresses.mjs chartroom|foredeck");
-    }
+    const login = { email: process.env.WEB_LOGIN_EMAIL, password: process.env.WEB_LOGIN_PASSWORD };
+    if (check === "chartroom") console.log(await checkChartroom(context, target, login));
+    else if (check === "foredeck") console.log(await checkForedeck(context, target));
+    else if (check === "logbook") console.log(await checkLogbook(context, target, login));
+    else throw new Error("usage: web-addresses.mjs chartroom|foredeck|logbook");
   } finally {
     await browser.close();
   }

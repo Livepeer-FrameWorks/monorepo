@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import {
   checkChartroom,
   checkForedeck,
+  checkLogbook,
   foreignHost,
   foreignHostsIn,
   resolverRules,
@@ -14,6 +15,7 @@ const target = {
   bridge: `https://bridge.${root}`,
   chartroom: `https://chartroom.${root}`,
   foredeck: `https://${root}`,
+  logbook: `https://logbook.${root}`,
   root,
 };
 
@@ -50,13 +52,32 @@ const foredeckPage = (path, { site, app, docs }) => `<!doctype html>
 <a href="${app}/register">Start</a><a href="${docs}/blog">Blog</a>
 <a href="https://forum.frameworks.network">Forum</a><a href="mailto:security@frameworks.network">Report</a>`;
 
+const logbookPage = (path, { site, app, bridge, socket }) => `<!doctype html>
+<link rel="canonical" href="${site}${path}"/>
+<script>globalThis.__FRAMEWORKS_RUNTIME_CONFIG__ = { site: { graphqlWsUrl: ${JSON.stringify(socket)} } };</script>
+<a href="${app}">Sign up</a><a href="/blog/">Blog</a><code>${bridge}/graphql</code>
+<div hidden><div class="docs-auth-wrapper"><button class="docs-auth-btn">Sign in</button></div></div>
+<div class="docs-auth-wrapper"><button class="docs-auth-btn">Sign in</button></div>
+<script>
+  const wrapper = document.querySelectorAll(".docs-auth-wrapper")[1];
+  fetch(${JSON.stringify(bridge)} + "/auth/me");
+  wrapper.firstChild.addEventListener("click", () => {
+    wrapper.innerHTML = '<form class="docs-auth-form"><input type="email"><input type="password"><button type="submit">Sign in</button></form>';
+    wrapper.firstChild.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const answer = await fetch(${JSON.stringify(bridge)} + "/auth/login", { method: "POST" });
+      if (answer.ok) wrapper.innerHTML = '<button class="docs-auth-btn docs-auth-btn--user">Q</button>';
+    });
+  });
+</script>`;
+
 const require = createRequire(new URL("./package.json", import.meta.url));
 const { chromium } = require("playwright");
 const browser = await chromium.launch({ headless: true });
 
 // withContext serves the given pages at the target's addresses and answers
 // every other request, so nothing leaves the browser.
-async function withContext({ bridge, foredeck, file = "" }, run) {
+async function withContext({ bridge, foredeck, logbook, file = "" }, run) {
   const context = await browser.newContext();
   await context.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -67,6 +88,11 @@ async function withContext({ bridge, foredeck, file = "" }, run) {
       return /\.\w+$/.test(url.pathname)
         ? route.fulfill({ contentType: "text/plain", body: file })
         : route.fulfill({ contentType: "text/html", body: foredeckPage(url.pathname, foredeck) });
+    }
+    if (url.origin === target.logbook) {
+      return /\.\w+$/.test(url.pathname)
+        ? route.fulfill({ contentType: "text/plain", body: file })
+        : route.fulfill({ contentType: "text/html", body: logbookPage(url.pathname, logbook) });
     }
     return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { data: {} } });
   });
@@ -105,6 +131,39 @@ try {
   await withContext(
     { bridge: target.bridge, foredeck: own, file: "https://frameworks.network/pricing" },
     (context) => assert.rejects(checkForedeck(context, target), /sitemap\.xml: frameworks\.network/)
+  );
+
+  const docs = {
+    site: target.logbook,
+    app: target.chartroom,
+    bridge: target.bridge,
+    socket: `wss://bridge.${root}/graphql/ws`,
+  };
+  await withContext({ logbook: docs }, async (context) =>
+    assert.match(await checkLogbook(context, target, login), /all to bridge\.staging/)
+  );
+  for (const [logbook, problem] of [
+    [
+      { ...docs, bridge: "https://bridge.frameworks.network" },
+      /source: bridge\.frameworks\.network/,
+    ],
+    [{ ...docs, bridge: "https://api.elsewhere.example" }, /not sent to bridge\.staging/],
+    [{ ...docs, socket: "wss://api.elsewhere.example/graphql/ws" }, /GraphQL/],
+    [{ ...docs, socket: undefined }, /GraphQL/],
+    [{ ...docs, site: "https://logbook.frameworks.network" }, /canonical/],
+    [{ ...docs, app: "https://app.example" }, /no link to/],
+  ]) {
+    await withContext({ logbook }, (context) =>
+      assert.rejects(checkLogbook(context, target, login), problem)
+    );
+  }
+  await withContext(
+    { logbook: docs, file: "https://logbook.frameworks.network/blog/" },
+    (context) =>
+      assert.rejects(
+        checkLogbook(context, target, login),
+        /sitemap-index\.xml: logbook\.frameworks\.network/
+      )
   );
 } finally {
   await browser.close();
