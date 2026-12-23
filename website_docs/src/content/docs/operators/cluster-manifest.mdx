@@ -756,6 +756,10 @@ address for abuse and copyright notices, so make sure someone reads that mailbox
 Chartroom and Logbook images serve the root of their host: `WEBAPP_PUBLIC_URL` and `DOCS_PUBLIC_URL`
 cannot have a path.
 
+Bridge, Skipper, Lookout, Commodore and Foghorn get the addresses they name in answers, agent
+discovery files, notices and Discord messages from the same variables and defaults.
+`SECURITY_POLICY_URL` defaults to the `/security` page under `MARKETING_PUBLIC_URL`.
+
 Your Logbook shows your cluster's addresses in its guides and samples. The CLI, configuration and
 GraphQL reference pages are generated from the software and keep its defaults and examples, some of
 which name the hosted platform. Addresses in search excerpts are shown as `example.com`; the page

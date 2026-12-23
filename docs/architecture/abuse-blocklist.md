@@ -119,7 +119,8 @@ from `pkg/refusal`. It names the support mailbox and the security policy, and ne
 matched. Commodore returns a typed refusal (`pkg/grpcutil/signup_refused.go`), and the service that
 answers the caller renders the text, so REST, GraphQL and MCP read alike. A refused sign-up, sign-in
 or link has the code `SIGNUP_REFUSED` whatever the rule was; the GraphQL sign-in and link mutations
-keep their own codes. Operators change the contacts with `SUPPORT_EMAIL` and `SECURITY_POLICY_URL`,
+keep their own codes. Operators change the contacts with `SUPPORT_EMAIL` and `SECURITY_POLICY_URL`, which the CLI sets to
+the `/security` page under `MARKETING_PUBLIC_URL` when it is empty,
 and the texts with `REFUSAL_TEXT_SIGNUP`, `REFUSAL_TEXT_ACCOUNT_SUSPENDED` and
 `REFUSAL_TEXT_NETWORK`. A network text tells the caller that the network was the reason, so it is
 empty by default and the sign-up text applies.

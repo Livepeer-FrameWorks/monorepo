@@ -22,6 +22,7 @@ export function docsTokens(site: LogbookPublicConfig): Record<string, string> {
     APP_URL: site.appUrl,
     APP_HOSTNAME: hostname(site.appUrl),
     MARKETING_URL: site.marketingUrl,
+    DOCS_URL: site.docsUrl,
     GATEWAY_URL: site.gatewayUrl,
     GATEWAY_WS_URL: site.graphqlWsUrl,
     API_URL: site.gatewayUrl,

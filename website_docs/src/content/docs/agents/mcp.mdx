@@ -653,7 +653,11 @@ Read `knowledge://sources` to get curated entry points for video streaming docum
 ```json
 {
   "sources": [
-    { "name": "FrameWorks Docs", "index": "https://logbook.frameworks.network/", "sitemap": "..." },
+    {
+      "name": "FrameWorks Docs",
+      "index": "%DOCS_URL%/",
+      "sitemap": "%DOCS_URL%/sitemap-index.xml"
+    },
     { "name": "MistServer Docs", "index": "https://docs.mistserver.org/", "sitemap": "..." },
     { "name": "FFmpeg Wiki", "index": "https://trac.ffmpeg.org/wiki/TitleIndex" },
     { "name": "OBS Wiki", "index": "https://obsproject.com/wiki/" },

@@ -16,7 +16,6 @@ const failures = [];
 const GENERATED = /^(?:operators\/(?:cli|configuration)-reference|builders\/api-schema\/)/;
 const SAMPLES = {
   "operators/skipper": "noreply@frameworks.network",
-  "agents/mcp": "https://logbook.frameworks.network/",
 };
 
 function withoutReferences(page, text) {

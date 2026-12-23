@@ -76,6 +76,8 @@ Public metadata served by the API gateway for agent and skill discovery. Source 
 
 These follow the [Agent Skills](https://agentskills.io) open standard adopted by Claude Code, OpenClaw, Cursor, Gemini CLI, and 25+ other agent products.
 
+The source files name the hosted platform. At startup Bridge replaces those addresses with the deployment's own `GATEWAY_PUBLIC_URL`, `MARKETING_PUBLIC_URL`, `DOCS_PUBLIC_URL` and `ABUSE_EMAIL` (`api_gateway/cmd/bridge/discovery_addresses.go`), as the web app containers do for their copies. A file that needs an address that is not configured answers 404 instead of sending an agent to another deployment. The MCP `resource_metadata` pointer uses `GATEWAY_PUBLIC_URL` and is left out without it. `security@frameworks.network` is the project's mailbox on every deployment.
+
 The DID document (`did.json`) substitutes `{{X402_GAS_WALLET_ADDRESS}}` at runtime from the environment.
 
 ---

@@ -653,7 +653,11 @@ Read `knowledge://sources` to get curated entry points for video streaming docum
 ```json
 {
   "sources": [
-    { "name": "FrameWorks Docs", "index": "https://logbook.frameworks.network/", "sitemap": "..." },
+    {
+      "name": "FrameWorks Docs",
+      "index": "https://docs.runtime-config.invalid/",
+      "sitemap": "https://docs.runtime-config.invalid/sitemap-index.xml"
+    },
     { "name": "MistServer Docs", "index": "https://docs.mistserver.org/", "sitemap": "..." },
     { "name": "FFmpeg Wiki", "index": "https://trac.ffmpeg.org/wiki/TitleIndex" },
     { "name": "OBS Wiki", "index": "https://obsproject.com/wiki/" },
@@ -40422,6 +40426,10 @@ address for abuse and copyright notices, so make sure someone reads that mailbox
 Chartroom and Logbook images serve the root of their host: `WEBAPP_PUBLIC_URL` and `DOCS_PUBLIC_URL`
 cannot have a path.
 
+Bridge, Skipper, Lookout, Commodore and Foghorn get the addresses they name in answers, agent
+discovery files, notices and Discord messages from the same variables and defaults.
+`SECURITY_POLICY_URL` defaults to the `/security` page under `MARKETING_PUBLIC_URL`.
+
 Your Logbook shows your cluster's addresses in its guides and samples. The CLI, configuration and
 GraphQL reference pages are generated from the software and keep its defaults and examples, some of
 which name the hosted platform. Addresses in search excerpts are shown as `example.com`; the page
@@ -40702,14 +40710,16 @@ Read by `api_gateway/cmd/bridge`.
 | `PERISCOPE_CACHE_LOAD_TIMEOUT_SECONDS` | integer | `30` |  | v0.3.0 | Seconds a shared Periscope cache load may run before it is abandoned. |
 | `COOKIE_DOMAIN` | string |  |  | v0.3.0 | Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself. |
 | `WEBAPP_PUBLIC_URL` | string |  |  | v0.3.0 | Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload. |
-| `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload. |
-| `MARKETING_PUBLIC_URL` | string |  |  | v0.3.24 | Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. |
+| `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL. Rate-limit responses and the MCP knowledge sources link it and re-read it after an env-file reload; empty omits the link. The agent discovery files name it and read it at startup; a file that needs it is not served without it. |
+| `GATEWAY_PUBLIC_URL` | string |  |  | v0.3.24 | Public Bridge URL. An unauthenticated MCP call is pointed to its /.well-known/oauth-protected-resource; empty omits the pointer. Re-read after an env-file reload. The agent discovery files name it and read it at startup; a file that needs it is not served without it. |
+| `ABUSE_EMAIL` | string |  |  | v0.3.24 | Mailbox for abuse and copyright notices named in /.well-known/security.txt, which is not served without it. |
+| `MARKETING_PUBLIC_URL` | string |  |  | v0.3.24 | Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. The agent discovery files name it; a file that needs it is not served without it. |
 | `PUBLIC_RATE_LIMIT_PER_MINUTE` | integer | `60` |  | v0.3.0 | Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload. |
 | `PUBLIC_RATE_LIMIT_BURST` | integer | `30` |  | v0.3.0 | Burst allowance per client IP for unauthenticated callers. Values below 1 use 30. Re-read after an env-file reload. |
 | `WEBHOOK_RATE_LIMIT_PER_MIN` | integer | `300` |  | v0.3.0 | Inbound payment-provider webhook requests allowed per minute per client IP. 0 or less disables the webhook rate limit. |
 | `STREAMING_SRT_PORT` | integer | `8889` |  | v0.3.0 | SRT ingest port reported in the streamingConfig GraphQL query. Re-read after an env-file reload. |
 | `STREAMING_RTMP_PORT` | integer | `1935` |  | v0.3.0 | RTMP ingest port reported in the streamingConfig GraphQL query. Re-read after an env-file reload. |
-| `BRAND_DOMAIN` | string |  |  | v0.3.0 | Platform root domain for global streaming host names when cluster routing carries no base URL. Re-read after an env-file reload. |
+| `BRAND_DOMAIN` | string |  |  | v0.3.0 | Platform root domain for global streaming host names when cluster routing carries no base URL, and for the host names in the MCP self_hosting prompt, which shows a placeholder when it is empty. Re-read after an env-file reload. |
 | `TRUSTED_PROXY_CIDRS` | string |  |  | v0.3.0 | Comma-separated CIDRs or IPs of reverse proxies whose forwarding headers identify the client. Re-read after an env-file reload. |
 | `USAGE_HASH_SECRET` | string |  | secret | v0.3.0 | HMAC key for the user and API token hashes in API usage records. Bridge, Commodore, Purser, and Quartermaster must share one value, so the token hash a domain event records joins Bridge's usage rows for the same token. Empty in Bridge uses a random per-process key: hashes change on restart and match no domain event. |
 | `GRAPHQL_COMPLEXITY_LIMIT` | integer | `2000` |  | v0.3.0 | Maximum GraphQL operation complexity. 0 disables the limit. |
@@ -41611,7 +41621,7 @@ Read by `api_incidents/cmd/lookout`.
 | `LOOKOUT_OPS_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new ops notifications and purpose-specific deliveries without business fallback. |
 | `LOOKOUT_BUSINESS_PULSE_NOTIFICATIONS_DISABLED` | boolean | `false` |  | v0.3.13 | Disable new business pulse notifications and purpose-specific deliveries without ops fallback. |
 | `LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL` | string |  | secret | v0.3.19 | Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload. |
-| `MARKETING_PUBLIC_URL` | string | `https://frameworks.network` |  | v0.3.19 | Marketing site base URL used for public incident links in Discord. Re-read after env reload. |
+| `MARKETING_PUBLIC_URL` | string |  |  | v0.3.19 | Marketing site base URL used for public incident links in Discord. Empty sends the messages without a link. Re-read after env reload. |
 | `SMTP_HOST` | string |  |  | v0.3.8 | SMTP server host for incident emails. Empty fails every email delivery. Re-read after an env-file reload. |
 | `SMTP_PORT` | string | `587` |  | v0.3.8 | SMTP server port for incident emails. Re-read after an env-file reload. |
 | `SMTP_USER` | string |  |  | v0.3.8 | SMTP user for incident emails. Re-read after an env-file reload. |
@@ -41858,7 +41868,8 @@ Read by `api_consultant/cmd/skipper`.
 | `SKIPPER_WEB_UI_INSECURE` | boolean | `false` |  | v0.3.0 | Serves the embedded web UI without authentication when SKIPPER_API_KEY is empty. Otherwise the web UI stays disabled. |
 | `SITEMAPS` | list |  |  | v0.3.0 | Comma-separated sitemap URLs crawled into the knowledge base on a schedule. |
 | `SKIPPER_SITEMAPS_DIR` | string |  |  | v0.3.0 | Directory of sitemap files crawled into the knowledge base on a schedule. |
-| `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Documentation base URL substituted into sitemap files. |
+| `DOCS_PUBLIC_URL` | string |  |  | v0.3.0 | Public documentation URL. It is substituted into sitemap files at startup, and Skipper links its guides in answers; empty omits the links. Answers re-read it after an env-file reload. |
+| `BRAND_DOMAIN` | string |  |  | v0.3.24 | Platform root domain of the ingest and playback host names Skipper gives in answers. Empty leaves a placeholder. Re-read after an env-file reload. |
 | `MARKETING_PUBLIC_URL` | string |  |  | v0.3.0 | Marketing base URL substituted into sitemap files. |
 | `CRAWL_INTERVAL` | duration | `24h` |  | v0.3.0 | Period over which the crawl scheduler revisits every known knowledge page. |
 | `CHUNK_TOKEN_LIMIT` | integer | `500` |  | v0.3.0 | Maximum tokens per embedded knowledge chunk. 0 or less keeps the embedder default. |
