@@ -8,7 +8,7 @@ Minimal contact/newsletter API for the marketing site. Steward accepts contact f
 docker-compose up forms
 ```
 
-Configure the marketing site to point `VITE_CONTACT_API_URL` to this service.
+Foredeck calls this service at the `FORMS_PUBLIC_URL` of its container (`VITE_CONTACT_API_URL` on the dev server).
 
 ## Configuration
 

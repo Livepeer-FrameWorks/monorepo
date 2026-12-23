@@ -48,7 +48,8 @@ The fixture's `edge` and `edge-b` advertisements are Docker-network names, not
 automatically browser-reachable host addresses. A browser proof needs reachable
 edge proxy ports and names that also remain valid for peer DTSC pulls; rewriting
 only a returned playback URL does not test the advertised topology. Build the
-webapp with the same `VITE_APP_URL` base used by the browser, and put its compiled
+webapp with the same `VITE_APP_URL` base used by the browser, start it with the
+public URLs the browser uses (`scripts/render-public-runtime-config.mjs`), and put its
 runtime behind the same-origin `/auth` and `/graphql` proxy. A standalone Node
 server without those proxy routes is not the complete app deployment.
 

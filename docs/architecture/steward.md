@@ -10,7 +10,7 @@ plumbing for Foredeck, not a product capability.
 
 ```
 Foredeck (website_marketing)
-  VITE_CONTACT_API_URL
+  FORMS_PUBLIC_URL
         │
         ▼
 ┌───────────────────┐   POST /api/contact    ┌──────┐

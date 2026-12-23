@@ -181,9 +181,9 @@ Recommendation:
 
 ### Frontend/public URL mirrors
 
-`configgen` already derives many browser-facing variables:
+Chartroom and Foredeck images are built once and run on any cluster, so no address may be compiled into them. When their container starts, `scripts/render-public-runtime-config.mjs` reads the canonical public URLs, `FROM_EMAIL`, `ABUSE_EMAIL`, the Turnstile site keys and the basemap keys from the environment. It writes them to `runtime-config.js` and over the placeholders in Foredeck's prerendered HTML and sitemap, and points the agent discovery files at the same hosts. A missing or malformed value stops the container. Application code reads them only through `website_application/src/lib/public-config.ts` and `website_marketing/src/config.js`; both apps' `build` fails when the output names a deployment's host. Adding a value means changing `packages/site-config/public-config.ts`, the renderer, the CLI's `cli/cmd/cluster_webapp_env.go` and its allow-list in `cli/pkg/provisioner/service_env.go`, and `docker-compose.yml`.
 
-configgen derives all `VITE_*` from canonical public URLs:
+The dev servers (`vite dev`, `react-router dev`) and Logbook's build read `VITE_*` instead. Chartroom's build reads one, `VITE_APP_URL`, for its base path. configgen derives all `VITE_*` from the canonical public URLs:
 
 - `GATEWAY_PUBLIC_URL` -> `VITE_GATEWAY_URL`, `VITE_GRAPHQL_HTTP_URL`, `VITE_GRAPHQL_WS_URL`, `VITE_MCP_URL`, `VITE_WEBHOOKS_URL`, `VITE_AUTH_URL`
 - `WEBAPP_PUBLIC_URL` -> `VITE_APP_URL`
