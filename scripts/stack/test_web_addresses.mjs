@@ -256,11 +256,23 @@ try {
 }
 
 // Bridge's answers to agents, from a server that names the given address.
-async function withBridge({ named, missing }, run) {
+async function withBridge({ named, missing, prompt }, run) {
   const server = createServer((request, response) => {
     const own = `http://${request.headers.host}`;
     if (request.url === missing) {
       response.writeHead(404).end("{}");
+    } else if (request.url === "/mcp" && request.headers.authorization === "Bearer token") {
+      let body = "";
+      request.on("data", (part) => (body += part));
+      request.on("end", () => {
+        const { id, method } = JSON.parse(body);
+        if (method !== "initialize" && request.headers["mcp-session-id"] !== "s1") {
+          return response.writeHead(400).end("no session");
+        }
+        const text = method === "prompts/get" ? (prompt ?? `edge.${root}`) : `logbook.${root}`;
+        response.setHeader("mcp-session-id", "s1");
+        response.end(id ? `data: ${JSON.stringify({ jsonrpc: "2.0", id, result: { text } })}` : "");
+      });
     } else if (request.url === "/mcp") {
       const metadata = `${named ?? own}/.well-known/oauth-protected-resource`;
       response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="${metadata}"` });
@@ -283,6 +295,22 @@ await withBridge({ named: "https://bridge.frameworks.network" }, (wrong) =>
     assert.match(error.message, /\/mcp: HTTP 401/);
     return true;
   })
+);
+await withBridge({}, async (own) =>
+  assert.match(await checkBridge(own, "token"), /2 MCP answers name only staging/)
+);
+await withBridge({ prompt: "edge.frameworks.network" }, (wrong) =>
+  assert.rejects(checkBridge(wrong, "token"), /self_hosting prompt: edge\.frameworks\.network/)
+);
+await withBridge({ prompt: "edge.{root_domain}" }, (wrong) =>
+  assert.rejects(checkBridge(wrong, "token"), /self_hosting prompt: does not name staging/)
+);
+await withBridge({}, (own) =>
+  assert.rejects(checkBridge(own, "expired"), /knowledge:\/\/sources: HTTP 401/)
+);
+// A Bridge reached at another address than its public one.
+await withBridge({ named: `https://bridge.${root}` }, async ({ bridge: bridgeAddress }) =>
+  assert.match(await checkBridge({ ...target, bridgeAddress }), /name only staging/)
 );
 await withBridge({ missing: "/llms.txt" }, (wrong) =>
   assert.rejects(checkBridge(wrong), /llms\.txt: HTTP 404/)

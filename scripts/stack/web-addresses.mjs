@@ -242,17 +242,62 @@ const BRIDGE_FILES = [
   "/llms.txt",
 ];
 
-/** Checks the files Bridge serves to agents and where it sends one to sign in. */
-export async function checkBridge(target) {
+/** Reads an MCP resource or prompt from Bridge as the owner of token. */
+async function callMCP(base, token, method, params) {
+  let session;
+  const send = async (message) => {
+    const response = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        ...(session && { "mcp-session-id": session }),
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", ...message }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    session ??= response.headers.get("mcp-session-id") ?? undefined;
+    const text = await response.text();
+    if (!response.ok) throw new Error(`HTTP ${response.status}: ${text.slice(0, 200)}`);
+    return text;
+  };
+  await send({
+    id: 1,
+    method: "initialize",
+    params: {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "stack-addresses", version: "1" },
+    },
+  });
+  await send({ method: "notifications/initialized" });
+  const text = await send({ id: 2, method, params });
+  if (!text.includes('"result"')) throw new Error(text.slice(0, 200));
+  return text;
+}
+
+const BRIDGE_MCP = [
+  ["knowledge://sources", "resources/read", { uri: "knowledge://sources" }],
+  ["the self_hosting prompt", "prompts/get", { name: "self_hosting" }],
+];
+
+/**
+ * Checks the files Bridge serves to agents, where it sends one to sign in and,
+ * with a token, the MCP answers that name addresses. target.bridgeAddress is
+ * where to reach Bridge when that is not its public address.
+ */
+export async function checkBridge(target, token) {
   const problems = [];
+  const base = target.bridgeAddress ?? target.bridge;
   for (const path of BRIDGE_FILES) {
-    const response = await fetch(target.bridge + path, { signal: AbortSignal.timeout(30_000) });
+    const response = await fetch(base + path, { signal: AbortSignal.timeout(30_000) });
     const text = await response.text();
     if (!response.ok) problems.push(`${path}: HTTP ${response.status}`);
     for (const host of foreignHostsIn(text, target.root)) problems.push(`${path}: ${host}`);
   }
   // A token of no account.
-  const refused = await fetch(`${target.bridge}/mcp`, {
+  const refused = await fetch(`${base}/mcp`, {
     method: "POST",
     headers: {
       authorization: "Bearer not-a-token",
@@ -267,8 +312,18 @@ export async function checkBridge(target) {
   if (!challenge.includes(metadata)) {
     problems.push(`/mcp: HTTP ${refused.status}, WWW-Authenticate: ${challenge}`);
   }
+  const answers = token ? BRIDGE_MCP : [];
+  for (const [name, method, params] of answers) {
+    try {
+      const text = await callMCP(base, token, method, params);
+      if (!text.includes(target.root)) problems.push(`${name}: does not name ${target.root}`);
+      for (const host of foreignHostsIn(text, target.root)) problems.push(`${name}: ${host}`);
+    } catch (error) {
+      problems.push(`${name}: ${error.message}`);
+    }
+  }
   assert.deepEqual(problems, [], "Bridge names another FrameWorks deployment");
-  return `${BRIDGE_FILES.length} files and the MCP challenge name only ${target.root}`;
+  return `${BRIDGE_FILES.length} files, the MCP challenge and ${answers.length} MCP answers name only ${target.root}`;
 }
 
 async function main() {
@@ -276,6 +331,15 @@ async function main() {
     assert(process.env[name], `${name} is required`);
     return process.env[name].replace(/\/$/, "");
   };
+  if (process.argv[2] === "bridge") {
+    const target = {
+      bridge: env("BRIDGE_PUBLIC_URL"),
+      bridgeAddress: env("BRIDGE_URL"),
+      root: env("STACK_ROOT_DOMAIN"),
+    };
+    console.log(await checkBridge(target, env("MCP_TOKEN")));
+    return;
+  }
   const target = {
     bridge: env("BRIDGE_URL"),
     chartroom: env("CHARTROOM_URL"),
@@ -283,10 +347,6 @@ async function main() {
     logbook: env("LOGBOOK_URL"),
     root: env("STACK_ROOT_DOMAIN"),
   };
-  if (process.argv[2] === "bridge") {
-    console.log(await checkBridge(target));
-    return;
-  }
   const { chromium } = createRequire(new URL("./package.json", import.meta.url))("playwright");
   const browser = await chromium.launch({
     headless: true,
