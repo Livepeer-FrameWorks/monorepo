@@ -184,7 +184,7 @@ func TestValidateProductionServiceEnvBasemapConfiguration(t *testing.T) {
 	manifest := &inventory.Manifest{Profile: "production", RootDomain: "example.net"}
 	withAddresses := func(serviceID string, env map[string]string) map[string]string {
 		env["FROM_EMAIL"] = "info@example.net"
-		applyWebAppPublicAddresses(manifest, serviceID, env)
+		applyPublicAddresses(manifest, serviceID, env)
 		return env
 	}
 	for _, serviceID := range []string{"chartroom", "foredeck"} {

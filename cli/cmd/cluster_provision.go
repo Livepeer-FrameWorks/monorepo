@@ -7880,7 +7880,7 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 	restrictClusterAccessSecrets(baseName, env)
 	restrictMetricsAuthSecrets(baseName, env)
 	restrictBasemapCredentials(baseName, env)
-	applyWebAppPublicAddresses(manifest, baseName, env)
+	applyPublicAddresses(manifest, baseName, env)
 	restrictMeteringSourceIdentity(baseName, env)
 
 	applyProductionRuntimeDefaults(manifest, env)

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"frameworks/cli/pkg/inventory"
@@ -11,9 +12,8 @@ import (
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 )
 
-// webAppPublicService names the service behind each public address Chartroom,
-// Foredeck and Logbook render into runtime-config.js.
-var webAppPublicService = map[string]string{
+// publicAddressService names the service behind each public address.
+var publicAddressService = map[string]string{
 	"GATEWAY_PUBLIC_URL":   "bridge",
 	"WEBAPP_PUBLIC_URL":    "chartroom",
 	"MARKETING_PUBLIC_URL": "foredeck",
@@ -45,12 +45,29 @@ var (
 	}
 )
 
-// applyWebAppPublicAddresses fills the public addresses the operator's env
-// files leave out with the names Navigator publishes under the manifest's root
+// The public addresses the Go services hand to users, agents and chat channels.
+// They leave out or refuse what needs an address they do not have.
+var servicePublicURLs = map[string][]string{
+	"bridge":    {"GATEWAY_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL"},
+	"skipper":   {"WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL"},
+	"lookout":   {"MARKETING_PUBLIC_URL"},
+	"commodore": {"MARKETING_PUBLIC_URL"},
+	"foghorn":   {"MARKETING_PUBLIC_URL"},
+}
+
+// The services that name the security policy, a Foredeck page, when they refuse
+// a sign-up or an account.
+var securityPolicyServices = []string{"bridge", "commodore", "foghorn", "skipper"}
+
+// applyPublicAddresses fills the public addresses the operator's env files
+// leave out with the names Navigator publishes under the manifest's root
 // domain. The abuse mailbox defaults to abuse@ of that domain (RFC 2142).
-func applyWebAppPublicAddresses(manifest *inventory.Manifest, serviceID string, env map[string]string) {
-	urls, ok := webAppRequiredURLs[serviceID]
-	if !ok {
+func applyPublicAddresses(manifest *inventory.Manifest, serviceID string, env map[string]string) {
+	urls := webAppRequiredURLs[serviceID]
+	if urls == nil {
+		urls = servicePublicURLs[serviceID]
+	}
+	if urls == nil {
 		return
 	}
 	root := strings.Trim(strings.TrimSpace(manifest.RootDomain), ".")
@@ -61,12 +78,15 @@ func applyWebAppPublicAddresses(manifest *inventory.Manifest, serviceID string, 
 		if strings.TrimSpace(env[key]) != "" {
 			continue
 		}
-		if fqdn, ok := pkgdns.ServiceFQDN(webAppPublicService[key], root); ok {
+		if fqdn, ok := pkgdns.ServiceFQDN(publicAddressService[key], root); ok {
 			env[key] = "https://" + fqdn
 		}
 	}
 	if strings.TrimSpace(env["ABUSE_EMAIL"]) == "" {
 		env["ABUSE_EMAIL"] = "abuse@" + root
+	}
+	if slices.Contains(securityPolicyServices, serviceID) && strings.TrimSpace(env["SECURITY_POLICY_URL"]) == "" {
+		env["SECURITY_POLICY_URL"] = strings.TrimRight(strings.TrimSpace(env["MARKETING_PUBLIC_URL"]), "/") + "/security"
 	}
 }
 

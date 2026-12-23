@@ -278,3 +278,101 @@ func TestWebAppAddressesAreCheckedBeforeDeploying(t *testing.T) {
 		})
 	}
 }
+
+// The Go services that hand a public address to a user, an agent or a chat
+// channel get their cluster's from the same source as the web apps.
+func TestServicesGetTheirClustersPublicAddresses(t *testing.T) {
+	keys := []string{
+		"GATEWAY_PUBLIC_URL", "WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL",
+		"BRAND_DOMAIN", "ABUSE_EMAIL", "SECURITY_POLICY_URL",
+	}
+	for name, tc := range map[string]struct {
+		root      string
+		sharedEnv map[string]string
+		want      map[string]map[string]string
+	}{
+		"nothing but the manifest": {
+			root: "staging.example.net",
+			want: map[string]map[string]string{
+				"bridge": {
+					"GATEWAY_PUBLIC_URL":   "https://bridge.staging.example.net",
+					"MARKETING_PUBLIC_URL": "https://staging.example.net",
+					"DOCS_PUBLIC_URL":      "https://logbook.staging.example.net",
+					"BRAND_DOMAIN":         "staging.example.net",
+					"ABUSE_EMAIL":          "abuse@staging.example.net",
+					"SECURITY_POLICY_URL":  "https://staging.example.net/security",
+				},
+				"skipper": {
+					"WEBAPP_PUBLIC_URL":    "https://chartroom.staging.example.net",
+					"MARKETING_PUBLIC_URL": "https://staging.example.net",
+					"DOCS_PUBLIC_URL":      "https://logbook.staging.example.net",
+					"BRAND_DOMAIN":         "staging.example.net",
+					"SECURITY_POLICY_URL":  "https://staging.example.net/security",
+				},
+				"lookout": {"MARKETING_PUBLIC_URL": "https://staging.example.net"},
+				"commodore": {
+					"BRAND_DOMAIN":        "staging.example.net",
+					"SECURITY_POLICY_URL": "https://staging.example.net/security",
+				},
+				"foghorn": {
+					"BRAND_DOMAIN":        "staging.example.net",
+					"SECURITY_POLICY_URL": "https://staging.example.net/security",
+				},
+			},
+		},
+		"an operator's own address wins": {
+			root: "example.net",
+			sharedEnv: map[string]string{
+				"MARKETING_PUBLIC_URL": "https://www.example.org/",
+				"DOCS_PUBLIC_URL":      "https://docs.example.org",
+				"ABUSE_EMAIL":          "legal@example.net",
+			},
+			want: map[string]map[string]string{
+				"bridge": {
+					"GATEWAY_PUBLIC_URL":   "https://bridge.example.net",
+					"MARKETING_PUBLIC_URL": "https://www.example.org/",
+					"DOCS_PUBLIC_URL":      "https://docs.example.org",
+					"BRAND_DOMAIN":         "example.net",
+					"ABUSE_EMAIL":          "legal@example.net",
+					"SECURITY_POLICY_URL":  "https://www.example.org/security",
+				},
+				"commodore": {"BRAND_DOMAIN": "example.net", "SECURITY_POLICY_URL": "https://www.example.org/security"},
+			},
+		},
+		"an operator's own security policy wins": {
+			root:      "example.net",
+			sharedEnv: map[string]string{"SECURITY_POLICY_URL": "https://example.org/policy"},
+			want: map[string]map[string]string{
+				"commodore": {"BRAND_DOMAIN": "example.net", "SECURITY_POLICY_URL": "https://example.org/policy"},
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			manifest := webAppManifest(tc.root)
+			// Commodore and Foghorn need a declared control cell.
+			manifest.Services = map[string]inventory.ServiceConfig{"foghorn": {Enabled: true, Host: "core-1", Cluster: "core-eu"}}
+			for service, want := range tc.want {
+				task := &orchestrator.Task{Name: service, Type: service, ServiceID: service, Host: "core-1", ClusterID: "core-eu"}
+				sharedEnv := map[string]string{
+					"MEDIA_AUTHORITY_SEAL_ROOT_SECRET": strings.Repeat("a1", 32),
+					"FOGHORN_STATE_ENCRYPTION_KEY":     strings.Repeat("b2", 32),
+				}
+				maps.Copy(sharedEnv, tc.sharedEnv)
+				env, err := buildServiceEnvVars(task, manifest, map[string]any{}, "", "", sharedEnv, nil, "native")
+				if err != nil {
+					t.Fatalf("%s: %v", service, err)
+				}
+				env = provisioner.FinalServiceEnv(task.Type, manifest.Hosts[task.Host], provisioner.ServiceConfig{EnvVars: env})
+				got := map[string]string{}
+				for _, key := range keys {
+					if value, ok := env[key]; ok {
+						got[key] = value
+					}
+				}
+				if !maps.Equal(got, want) {
+					t.Errorf("%s env:\n got %v\nwant %v", service, got, want)
+				}
+			}
+		})
+	}
+}
