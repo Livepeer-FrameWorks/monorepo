@@ -228,7 +228,7 @@ releases:
   - version: v0.3.23
   - version: v0.3.24
     # Bridge needs MARKETING_PUBLIC_URL to withhold sessions from the marketing
-    # website, and an older CLI does not pass it. The Chartroom and Foredeck
-    # images hold no public addresses and refuse to start without the ones the
+    # website, and an older CLI does not pass it. The Chartroom, Foredeck and
+    # Logbook images hold no public addresses and refuse to start without the ones the
     # CLI writes to their env files since rc2.
     min_cli_version: v0.3.24-rc2
