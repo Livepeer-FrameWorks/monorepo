@@ -11,8 +11,8 @@ import (
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 )
 
-// webAppPublicService names the service behind each public address Chartroom
-// and Foredeck render into runtime-config.js.
+// webAppPublicService names the service behind each public address Chartroom,
+// Foredeck and Logbook render into runtime-config.js.
 var webAppPublicService = map[string]string{
 	"GATEWAY_PUBLIC_URL":   "bridge",
 	"WEBAPP_PUBLIC_URL":    "chartroom",
@@ -30,10 +30,18 @@ var (
 	webAppRequiredURLs = map[string][]string{
 		"chartroom": {"GATEWAY_PUBLIC_URL", "WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL", "STREAMING_INGEST_URL", "STREAMING_PLAY_URL", "STREAMING_EDGE_URL"},
 		"foredeck":  {"GATEWAY_PUBLIC_URL", "WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL", "FORMS_PUBLIC_URL"},
+		"logbook":   {"GATEWAY_PUBLIC_URL", "WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL", "STREAMING_INGEST_URL", "STREAMING_PLAY_URL", "STREAMING_EDGE_URL"},
 	}
 	webAppRequiredMailboxes = map[string][]string{
 		"chartroom": {"ABUSE_EMAIL"},
 		"foredeck":  {"FROM_EMAIL", "ABUSE_EMAIL"},
+		"logbook":   {"ABUSE_EMAIL"},
+	}
+	// An app's own address, for the apps whose image has its base path compiled
+	// in. The released images are built for the root of their host.
+	webAppRootOnlyURL = map[string]string{
+		"chartroom": "WEBAPP_PUBLIC_URL",
+		"logbook":   "DOCS_PUBLIC_URL",
 	}
 )
 
@@ -81,8 +89,8 @@ func validateWebAppPublicAddresses(serviceID string, env map[string]string) erro
 			problems = append(problems, key+" is required (derived from the manifest's root_domain when it has one)")
 		case err != nil || !webAppURLPattern.MatchString(value):
 			problems = append(problems, key+" must be an absolute http(s) URL without credentials, query or fragment")
-		case serviceID == "chartroom" && key == "WEBAPP_PUBLIC_URL" && strings.Trim(parsed.Path, "/") != "":
-			problems = append(problems, key+" must have no path: the released Chartroom image serves the root of its host")
+		case webAppRootOnlyURL[serviceID] == key && strings.Trim(parsed.Path, "/") != "":
+			problems = append(problems, key+" must have no path: the released "+serviceID+" image serves the root of its host")
 		}
 	}
 	for _, key := range webAppRequiredMailboxes[serviceID] {

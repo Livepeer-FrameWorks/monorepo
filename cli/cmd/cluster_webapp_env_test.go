@@ -97,6 +97,7 @@ func TestWebAppsGetTheirClustersPublicAddresses(t *testing.T) {
 		sharedEnv map[string]string
 		chartroom map[string]string
 		foredeck  map[string]string
+		logbook   map[string]string
 	}{
 		"staging, nothing but the manifest and the operator's keys": {
 			root: "staging.example.net",
@@ -123,6 +124,17 @@ func TestWebAppsGetTheirClustersPublicAddresses(t *testing.T) {
 				"FORMS_PUBLIC_URL":     "https://steward.staging.example.net",
 				"FROM_EMAIL":           "staging@example.net",
 				"ABUSE_EMAIL":          "abuse@staging.example.net",
+			},
+			logbook: map[string]string{
+				"GATEWAY_PUBLIC_URL":      "https://bridge.staging.example.net",
+				"WEBAPP_PUBLIC_URL":       "https://chartroom.staging.example.net",
+				"MARKETING_PUBLIC_URL":    "https://staging.example.net",
+				"DOCS_PUBLIC_URL":         "https://logbook.staging.example.net",
+				"STREAMING_INGEST_URL":    "https://edge-ingest.staging.example.net",
+				"STREAMING_PLAY_URL":      "https://foghorn.staging.example.net",
+				"STREAMING_EDGE_URL":      "https://edge-egress.staging.example.net",
+				"ABUSE_EMAIL":             "abuse@staging.example.net",
+				"TURNSTILE_AUTH_SITE_KEY": "test-key",
 			},
 		},
 		"production, with the public URLs in its env files": {
@@ -161,6 +173,17 @@ func TestWebAppsGetTheirClustersPublicAddresses(t *testing.T) {
 				"ABUSE_EMAIL":              "abuse@frameworks.network",
 				"TURNSTILE_FORMS_SITE_KEY": "0x4AAAAAAB67YslGZZNLRpPy",
 			},
+			logbook: map[string]string{
+				"GATEWAY_PUBLIC_URL":      "https://bridge.frameworks.network",
+				"WEBAPP_PUBLIC_URL":       "https://chartroom.frameworks.network",
+				"MARKETING_PUBLIC_URL":    "https://frameworks.network",
+				"DOCS_PUBLIC_URL":         "https://logbook.frameworks.network",
+				"STREAMING_INGEST_URL":    "https://edge-ingest.frameworks.network",
+				"STREAMING_PLAY_URL":      "https://foghorn.frameworks.network",
+				"STREAMING_EDGE_URL":      "https://edge-egress.frameworks.network",
+				"ABUSE_EMAIL":             "abuse@frameworks.network",
+				"TURNSTILE_AUTH_SITE_KEY": "0x4AAAAAAB67ZUw9eL7UOhby",
+			},
 		},
 		"an operator's own address wins": {
 			root: "example.net",
@@ -188,6 +211,16 @@ func TestWebAppsGetTheirClustersPublicAddresses(t *testing.T) {
 				"FROM_EMAIL":           "hello@example.net",
 				"ABUSE_EMAIL":          "legal@example.net",
 			},
+			logbook: map[string]string{
+				"GATEWAY_PUBLIC_URL":   "https://bridge.example.net",
+				"WEBAPP_PUBLIC_URL":    "https://chartroom.example.net",
+				"MARKETING_PUBLIC_URL": "https://example.net",
+				"DOCS_PUBLIC_URL":      "https://docs.example.org",
+				"STREAMING_INGEST_URL": "https://edge-ingest.example.net",
+				"STREAMING_PLAY_URL":   "https://foghorn.example.net",
+				"STREAMING_EDGE_URL":   "https://edge-egress.example.net",
+				"ABUSE_EMAIL":          "legal@example.net",
+			},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -204,8 +237,7 @@ func TestWebAppsGetTheirClustersPublicAddresses(t *testing.T) {
 			}
 			assertWebAppAddresses(t, "chartroom", envs["chartroom"], tc.chartroom)
 			assertWebAppAddresses(t, "foredeck", envs["foredeck"], tc.foredeck)
-			// Logbook reads no runtime configuration.
-			assertWebAppAddresses(t, "logbook", envs["logbook"], map[string]string{})
+			assertWebAppAddresses(t, "logbook", envs["logbook"], tc.logbook)
 		})
 	}
 }
@@ -224,6 +256,8 @@ func TestWebAppAddressesAreCheckedBeforeDeploying(t *testing.T) {
 		"credentials in a URL":    {"example.net", "chartroom", "DOCS_PUBLIC_URL", "https://user:pw@logbook.example.net"},
 		"query in a URL":          {"example.net", "foredeck", "FORMS_PUBLIC_URL", "https://steward.example.net/?a=b"},
 		"Chartroom under a path":  {"example.net", "chartroom", "WEBAPP_PUBLIC_URL", "https://example.net/app"},
+		"Logbook under a path":    {"example.net", "logbook", "DOCS_PUBLIC_URL", "https://example.net/docs"},
+		"Logbook without a root":  {"", "logbook", "GATEWAY_PUBLIC_URL", ""},
 		"manifest without a root": {"", "chartroom", "STREAMING_EDGE_URL", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

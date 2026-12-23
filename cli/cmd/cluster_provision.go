@@ -8662,6 +8662,8 @@ func validateProductionServiceEnv(manifest *inventory.Manifest, serviceID string
 			return fmt.Errorf("service %s: non-dev deploy requires BASEMAP_PROVIDER/BASEMAP_STYLE to be carto/dark-matter or openfreemap/dark", serviceID)
 		}
 		return validateWebAppPublicAddresses(serviceID, env)
+	case "logbook":
+		return validateWebAppPublicAddresses(serviceID, env)
 	case "bridge":
 		if err := credentials.ValidateTelemetryTokenSecret(env["TELEMETRY_TOKEN_SECRET"]); err != nil {
 			return fmt.Errorf("service bridge: non-dev deploy: %w", err)
