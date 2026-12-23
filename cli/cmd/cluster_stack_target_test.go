@@ -38,6 +38,10 @@ func stackTargetTestManifest() (*inventory.Manifest, *inventory.EdgeManifest) {
 			"foghorn-us":      {Enabled: true, Deploy: "foghorn", Hosts: []string{"us-1"}, Cluster: "media-us"},
 			"skipper":         {Enabled: false, Host: "core"},
 		},
+		Interfaces: map[string]inventory.ServiceConfig{
+			"chartroom": {Enabled: true, Host: "core"},
+			"foredeck":  {Enabled: true, Host: "core"},
+		},
 	}
 	edges := &inventory.EdgeManifest{
 		RootDomain: "staging.example.net",
@@ -72,6 +76,9 @@ func TestStackTargetDerivesEndpointsFromManifest(t *testing.T) {
 	want := map[string]string{
 		"BRIDGE_URL":                   "https://bridge.staging.example.net",
 		"BRIDGE_WS_URL":                "wss://bridge.staging.example.net/graphql/ws",
+		"STACK_ROOT_DOMAIN":            "staging.example.net",
+		"CHARTROOM_URL":                "https://chartroom.staging.example.net",
+		"FOREDECK_URL":                 "https://staging.example.net",
 		"CELL_A_CLUSTER":               "media-eu", // the default media cluster is cell A
 		"CELL_B_CLUSTER":               "media-us",
 		"FOGHORN_A_URLS":               "https://foghorn.media-eu.staging.example.net",

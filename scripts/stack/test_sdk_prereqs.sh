@@ -109,6 +109,15 @@ target_prepares_sdks() {
 }
 expect "a deployed-target run prepares the SDK smokes' prerequisites and removes its venv" target_prepares_sdks
 
+# Scenario 129 launches Chromium on the operator's machine.
+target_prepares_browser() {
+  grep -q "grep -q '/129-'" "$here/verify-target.sh" &&
+    grep -q 'install_stack_browser_deps "$repo"' "$here/verify-target.sh" &&
+    grep -q 'install_stack_chromium "$repo"' "$here/verify-target.sh" &&
+    [ -f "$here/scenarios/129-web-apps-use-this-cluster.sh" ]
+}
+expect "a deployed-target run running scenario 129 installs the browser it launches" target_prepares_browser
+
 # Scenario 37's WebSocket probes import websockets, which the same venv carries.
 target_prepares_ws_probes() { grep -q "grep -qE '/(07|37)-'" "$here/verify-target.sh"; }
 expect "a deployed-target run running scenario 37 prepares the venv its WebSocket probes need" target_prepares_ws_probes

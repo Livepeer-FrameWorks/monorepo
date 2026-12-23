@@ -163,6 +163,15 @@ func buildStackTarget(m *inventory.Manifest, edges *inventory.EdgeManifest) (*st
 	if addrs := stackTargetBridgeReplicaAddrs(m); len(addrs) == 2 {
 		add("BRIDGE_REPLICA_ADDRS", strings.Join(addrs, " "))
 	}
+	add("STACK_ROOT_DOMAIN", root)
+	for _, app := range []struct{ key, service string }{{"CHARTROOM_URL", "chartroom"}, {"FOREDECK_URL", "foredeck"}} {
+		if !m.Interfaces[app.service].Enabled {
+			continue
+		}
+		if fqdn, ok := pkgdns.ServiceFQDN(app.service, root); ok {
+			add(app.key, "https://"+fqdn)
+		}
+	}
 	add("STACK_EDGE_STORAGE_DIR", edgeNativeStorageDir)
 
 	edgeServices := []string{"edge", "edge-b"}

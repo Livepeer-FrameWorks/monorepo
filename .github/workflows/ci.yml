@@ -147,6 +147,7 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'scripts/stack/playback-browser*.mjs'
               - 'scripts/stack/test_playback_browser_context.mjs'
+              - 'scripts/stack/*web*addresses.mjs'
               - 'website_marketing/**'
               - 'packages/site-config/**'
               - 'packages/map-core/**'

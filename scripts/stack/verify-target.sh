@@ -279,6 +279,14 @@ if printf '%s\n' "${scenarios[@]}" | grep -qE '/(07|37)-'; then
   fi
 fi
 
+# Scenario 129 opens the deployed web apps in this machine's Chromium.
+if printf '%s\n' "${scenarios[@]}" | grep -q '/129-'; then
+  # shellcheck source=scripts/stack/sdk-prereqs.sh
+  . "$here/sdk-prereqs.sh"
+  install_stack_browser_deps "$repo" && install_stack_chromium "$repo" ||
+    echo 'WARN: the stack browser could not be installed; the web app checks will fail' >&2
+fi
+
 capture_deployment_evidence() {
   local point=$1 service_pid edge_pid resource_pid service_rc edge_rc resource_rc
   local -a cli=("$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" --gitops-dir "$gitops" --cluster "$cluster")

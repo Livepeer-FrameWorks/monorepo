@@ -19,6 +19,13 @@ install_stack_browser_deps() {
   (cd "$repo" && pnpm install --frozen-lockfile --filter frameworks-stack-fixtures)
 }
 
+# install_stack_chromium <repo>: the Chromium of the fixture package's Playwright,
+# for a scenario that runs the browser on this machine instead of in Playwright's
+# image. Playwright keeps one copy per version in the user's cache.
+install_stack_chromium() {
+  (cd "$1/scripts/stack" && node node_modules/playwright/cli.js install chromium)
+}
+
 # build_npm_api_dist <repo>: the TS SDK smoke imports npm_api's built dist.
 build_npm_api_dist() {
   local repo=$1
