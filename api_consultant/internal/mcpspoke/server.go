@@ -57,6 +57,9 @@ type Config struct {
 	Logger         logging.Logger
 	GlobalTenantID string
 	SearchLimit    int
+	// Addresses are the deployment's own addresses named in the consultant's
+	// system prompt.
+	Addresses chat.AddressSource
 }
 
 // NewServer creates an MCP server exposing Skipper's specialist tools
@@ -365,7 +368,7 @@ func handleAskConsultant(ctx context.Context, args askConsultantInput, cfg Confi
 	// Enforce tool gating via context mode. The spoke path is for external
 	// agents — restrict to read + diagnostic tools (no mutations). Docs mode
 	// restricts further to read-only.
-	systemContent := chat.SystemPrompt
+	systemContent := cfg.Addresses.SystemPrompt()
 	if strings.EqualFold(strings.TrimSpace(args.Mode), "docs") {
 		ctx = skipper.WithMode(ctx, "docs")
 		systemContent += chat.DocsSystemPromptSuffix

@@ -421,12 +421,19 @@ func main() {
 		GlobalTenantID:  globalTenantID,
 		PromptBudget:    promptTokenBudget,
 	})
+	publicAddresses := func() chat.PublicAddresses {
+		current := liveConfig.Get()
+		return chat.PublicAddresses{
+			WebAppURL: current.WebAppURL, DocsURL: current.DocsPublicURL, RootDomain: current.PlatformRootDomain,
+		}
+	}
 	var usageLogger skipper.UsageLogger = usageTracker
 	chatHandler := chat.NewChatHandler(conversationStore, orchestrator, usageLogger, logger)
 	chatHandler.MaxHistoryMessages = cfg.MaxHistoryMessages
 	chatHandler.LLMProvider = llmProvider
 	chatHandler.PromptTokenBudget = promptTokenBudget
 	chatHandler.Tenants = tenantStates
+	chatHandler.Addresses = publicAddresses
 
 	heartbeatDuration, err := appCfg.HeartbeatDuration()
 	if err != nil {
@@ -649,6 +656,7 @@ func main() {
 		PromptTokenBudget:  promptTokenBudget,
 		Reports:            &reportStoreAdapter{store: reportStore},
 		Tenants:            tenantStates,
+		Addresses:          publicAddresses,
 	})
 	grpcAuthCfg := middleware.GRPCAuthConfig{
 		ServiceToken:         serviceToken,
@@ -837,6 +845,7 @@ func main() {
 		Logger:         logger,
 		GlobalTenantID: globalTenantID,
 		SearchLimit:    cfg.SearchLimit,
+		Addresses:      publicAddresses,
 	})
 	spokeHandler := mcp.NewStreamableHTTPHandler(
 		func(r *http.Request) *mcp.Server {

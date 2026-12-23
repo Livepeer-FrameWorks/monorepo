@@ -58,6 +58,8 @@ type GRPCServerConfig struct {
 	Reports            ReportQuerier
 	// Tenants refuses a chat of a suspended tenant.
 	Tenants *tenantstate.Guard
+	// Addresses are the deployment's own addresses named in the system prompt.
+	Addresses AddressSource
 }
 
 // GRPCServer implements pb.SkipperChatServiceServer.
@@ -71,6 +73,7 @@ type GRPCServer struct {
 	promptTokenBudget  int
 	reports            ReportQuerier
 	tenants            *tenantstate.Guard
+	addresses          AddressSource
 }
 
 // NewGRPCServer creates a new gRPC server for the Skipper chat service.
@@ -88,6 +91,7 @@ func NewGRPCServer(cfg GRPCServerConfig) *GRPCServer {
 		promptTokenBudget:  normalizePromptTokenBudget(cfg.PromptTokenBudget),
 		reports:            cfg.Reports,
 		tenants:            cfg.Tenants,
+		addresses:          cfg.Addresses,
 	}
 }
 
@@ -149,7 +153,7 @@ func (s *GRPCServer) Chat(req *skipperpb.SkipperChatRequest, stream grpc.ServerS
 	if !isNewConversation && len(history) >= summaryThreshold {
 		summary, _ = s.conversations.GetSummary(ctx, conversationID)
 	}
-	messages := buildPromptMessagesWithBudget(history, message, req.GetPageUrl(), mode, summary, s.promptTokenBudget)
+	messages := buildPromptMessagesWithBudget(s.addresses.SystemPrompt(), history, message, req.GetPageUrl(), mode, summary, s.promptTokenBudget)
 	if s.logger != nil {
 		s.logger.WithField("conversation_id", conversationID).
 			WithField("tenant_id", tenantID).

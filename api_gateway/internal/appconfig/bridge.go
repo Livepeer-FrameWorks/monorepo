@@ -13,8 +13,8 @@ import (
 
 // Bridge is the startup configuration of the Bridge gateway. Fields read
 // through the config.Live snapshot at use time follow a SIGHUP env-file
-// reload: TrustedProxyCIDRs, BuildEnv, WebappPublicURL, DocsPublicURL, the
-// public rate limits, the streaming ports, PlatformRootDomain, SupportEmail, and
+// reload: TrustedProxyCIDRs, BuildEnv, WebappPublicURL, DocsPublicURL,
+// GatewayPublicURL, the public rate limits, the streaming ports, PlatformRootDomain, SupportEmail, and
 // the RefusalNotice. Every other
 // field applies at startup.
 //
@@ -86,8 +86,10 @@ type Bridge struct {
 
 	CookieDomain       string `env:"COOKIE_DOMAIN" desc:"Parent domain on which session cookies set by releases before v0.3.23 are expired, leading dot ignored. Session cookies are only set for the Bridge host itself." introduced:"v0.3.0"`
 	WebappPublicURL    string `env:"WEBAPP_PUBLIC_URL" desc:"Public web application URL returned by /auth/webapp-url for native client browser handoff. Re-read after an env-file reload." introduced:"v0.3.0"`
-	DocsPublicURL      string `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload." introduced:"v0.3.0"`
-	MarketingPublicURL string `env:"MARKETING_PUBLIC_URL" desc:"Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin." introduced:"v0.3.24"`
+	DocsPublicURL      string `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL. Rate-limit responses and the MCP knowledge sources link it and re-read it after an env-file reload; empty omits the link. The agent discovery files name it and read it at startup; a file that needs it is not served without it." introduced:"v0.3.0"`
+	GatewayPublicURL   string `env:"GATEWAY_PUBLIC_URL" desc:"Public Bridge URL. An unauthenticated MCP call is pointed to its /.well-known/oauth-protected-resource; empty omits the pointer. Re-read after an env-file reload. The agent discovery files name it and read it at startup; a file that needs it is not served without it." introduced:"v0.3.24"`
+	AbuseEmail         string `env:"ABUSE_EMAIL" desc:"Mailbox for abuse and copyright notices named in /.well-known/security.txt, which is not served without it." introduced:"v0.3.24"`
+	MarketingPublicURL string `env:"MARKETING_PUBLIC_URL" desc:"Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. The agent discovery files name it; a file that needs it is not served without it." introduced:"v0.3.24"`
 
 	PublicRateLimitPerMinute int `env:"PUBLIC_RATE_LIMIT_PER_MINUTE" default:"60" desc:"Requests per minute allowed per client IP for unauthenticated callers. Values below 1 use 60. Re-read after an env-file reload." introduced:"v0.3.0"`
 	PublicRateLimitBurst     int `env:"PUBLIC_RATE_LIMIT_BURST" default:"30" desc:"Burst allowance per client IP for unauthenticated callers. Values below 1 use 30. Re-read after an env-file reload." introduced:"v0.3.0"`
@@ -95,7 +97,7 @@ type Bridge struct {
 
 	StreamingSRTPort   int    `env:"STREAMING_SRT_PORT" default:"@port(mistserver.srt)" desc:"SRT ingest port reported in the streamingConfig GraphQL query. Re-read after an env-file reload." introduced:"v0.3.0"`
 	StreamingRTMPPort  int    `env:"STREAMING_RTMP_PORT" default:"@port(mistserver.rtmp)" desc:"RTMP ingest port reported in the streamingConfig GraphQL query. Re-read after an env-file reload." introduced:"v0.3.0"`
-	PlatformRootDomain string `env:"BRAND_DOMAIN" desc:"Platform root domain for global streaming host names when cluster routing carries no base URL. Re-read after an env-file reload." introduced:"v0.3.0"`
+	PlatformRootDomain string `env:"BRAND_DOMAIN" desc:"Platform root domain for global streaming host names when cluster routing carries no base URL, and for the host names in the MCP self_hosting prompt, which shows a placeholder when it is empty. Re-read after an env-file reload." introduced:"v0.3.0"`
 
 	TrustedProxyCIDRs string `env:"TRUSTED_PROXY_CIDRS" desc:"Comma-separated CIDRs or IPs of reverse proxies whose forwarding headers identify the client. Re-read after an env-file reload." introduced:"v0.3.0"`
 	UsageHashSecret   string `env:"USAGE_HASH_SECRET" secret:"true" desc:"HMAC key for the user and API token hashes in API usage records. Bridge, Commodore, Purser, and Quartermaster must share one value, so the token hash a domain event records joins Bridge's usage rows for the same token. Empty in Bridge uses a random per-process key: hashes change on restart and match no domain event." introduced:"v0.3.0"`

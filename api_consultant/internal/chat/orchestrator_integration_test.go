@@ -1151,7 +1151,7 @@ func TestMCPInventoryQuestionInjectsCurrentInventoryAndSkipsRetrieval(t *testing
 	})
 	ctx := skipper.WithMode(context.Background(), "docs")
 	_, err := orchestrator.Run(ctx, []llm.Message{
-		{Role: "system", Content: SystemPrompt + DocsSystemPromptSuffix},
+		{Role: "system", Content: SystemPrompt(PublicAddresses{}) + DocsSystemPromptSuffix},
 		{Role: "user", Content: "What MCP tools are available?"},
 	}, nil)
 	if err != nil {

@@ -117,7 +117,7 @@ func TestLoadSkillFilesFromWorkingDirectory(t *testing.T) {
 			t.Fatalf("restore working directory: %v", err)
 		}
 	})
-	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), "", "")
+	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), "", "", discoveryAddresses{})
 	if string(files.skillMD) != "skill" {
 		t.Fatalf("skillMD = %q, want %q", files.skillMD, "skill")
 	}
@@ -148,7 +148,7 @@ func TestLoadSkillFilesFromRepoRootWhenRunFromModule(t *testing.T) {
 			t.Fatalf("restore working directory: %v", err)
 		}
 	})
-	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), "", "")
+	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), "", "", discoveryAddresses{})
 	if string(files.skillMD) != "module skill" {
 		t.Fatalf("skillMD = %q, want %q", files.skillMD, "module skill")
 	}
@@ -163,7 +163,7 @@ func TestLoadSkillFilesPrefersConfiguredDirectoryAndWallet(t *testing.T) {
 	writeSkillFile(t, configured, "skill.json", `{"name":"configured"}`)
 	writeSkillFile(t, configured, "did.json", `{"id":"did:web:example","wallet":"{{X402_GAS_WALLET_ADDRESS}}"}`)
 
-	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), configured, "0xabc")
+	files := loadSkillFiles(logging.NewLoggerWithService("bridge-test"), configured, "0xabc", discoveryAddresses{})
 	if string(files.skillMD) != "configured skill" {
 		t.Fatalf("skillMD = %q, want the configured directory's file", files.skillMD)
 	}

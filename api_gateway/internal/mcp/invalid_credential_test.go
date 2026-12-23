@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"frameworks/api_gateway/internal/clients/clientstest"
+	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -20,6 +21,8 @@ import (
 // A rejected credential must not continue as an anonymous session: the client
 // would not learn that it has to sign in again, and a guess would cost nothing.
 func TestHTTPHandlerRefusesACredentialThatDoesNotAuthenticate(t *testing.T) {
+	mcperrors.UseGatewayURL(func() string { return "https://bridge.example.net" })
+	t.Cleanup(func() { mcperrors.UseGatewayURL(nil) })
 	s := newSessionGuardTestServer(t)
 	unavailable := false
 	s.serviceClients.Commodore = &clientstest.FakeCommodore{
@@ -36,7 +39,7 @@ func TestHTTPHandlerRefusesACredentialThatDoesNotAuthenticate(t *testing.T) {
 	if rec.Code != http.StatusUnauthorized || rec.Header().Get("Mcp-Session-Id") != "" {
 		t.Fatalf("invalid token: status %d session %q, want 401 and no session", rec.Code, rec.Header().Get("Mcp-Session-Id"))
 	}
-	if challenge := rec.Header().Get("WWW-Authenticate"); !strings.Contains(challenge, `error="invalid_token"`) || !strings.Contains(challenge, "resource_metadata=") {
+	if challenge := rec.Header().Get("WWW-Authenticate"); !strings.Contains(challenge, `error="invalid_token"`) || !strings.Contains(challenge, `resource_metadata="https://bridge.example.net/.well-known/oauth-protected-resource"`) {
 		t.Fatalf("invalid token: WWW-Authenticate = %q", challenge)
 	}
 

@@ -22,6 +22,7 @@ import (
 	"frameworks/api_gateway/internal/handlers"
 	"frameworks/api_gateway/internal/livepeernetwork"
 	mcpserver "frameworks/api_gateway/internal/mcp"
+	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/publicnetwork"
 	"frameworks/api_gateway/internal/resolvers"
@@ -75,11 +76,17 @@ func main() {
 		current := liveConfig.Get()
 		return current.RefusalSettings(current.SupportEmail)
 	})
+	mcperrors.UseGatewayURL(func() string { return liveConfig.Get().GatewayPublicURL })
 	serviceToken := cfg.ServiceToken
 	serviceTokens := auth.ServiceTokens{Current: serviceToken, Accepted: cfg.ServiceTokenAccepted}
 	jwtSecret := cfg.JWTSecret
 
-	skills := loadSkillFiles(logger, cfg.SkillFilesDir, cfg.X402GasWalletAddress)
+	skills := loadSkillFiles(logger, cfg.SkillFilesDir, cfg.X402GasWalletAddress, discoveryAddresses{
+		Gateway:    cfg.GatewayPublicURL,
+		Docs:       cfg.DocsPublicURL,
+		Marketing:  cfg.MarketingPublicURL,
+		AbuseEmail: cfg.AbuseEmail,
+	})
 
 	// Initialize service clients (all gRPC-based)
 	serviceClients, err := clients.NewServiceClients(serviceClientsConfig(cfg, logger))
@@ -627,6 +634,8 @@ func main() {
 		SkipperClient:     skipperClient,
 		OriginAllowed:     originAllowed,
 		GatewayGraphQLURL: cfg.GatewayGraphQLURL(),
+		DocsURL:           func() string { return liveConfig.Get().DocsPublicURL },
+		RootDomain:        func() string { return liveConfig.Get().PlatformRootDomain },
 	})
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to initialize MCP server")
@@ -895,8 +904,9 @@ type skillFiles struct {
 
 // loadSkillFiles finds the agent discovery files. configuredDir (SKILL_FILES_DIR)
 // is checked before the built-in candidates; gasWalletAddress is substituted
-// into did.json.
-func loadSkillFiles(logger logging.Logger, configuredDir, gasWalletAddress string) skillFiles {
+// into did.json. A file that names an address the deployment did not configure
+// is left out, so its route answers 404.
+func loadSkillFiles(logger logging.Logger, configuredDir, gasWalletAddress string, addresses discoveryAddresses) skillFiles {
 	candidates := []string{}
 	if explicitDir := strings.TrimSpace(configuredDir); explicitDir != "" {
 		candidates = append(candidates, explicitDir)
@@ -924,7 +934,12 @@ func loadSkillFiles(logger logging.Logger, configuredDir, gasWalletAddress strin
 			logger.WithError(err).WithField("path", filepath.Join(dir, name)).Warn(name + " not found")
 			return nil
 		}
-		return data
+		localized, err := addresses.localize(string(data))
+		if err != nil {
+			logger.WithError(err).WithField("path", filepath.Join(dir, name)).Warn(name + " not served: it needs a public address of this deployment")
+			return nil
+		}
+		return []byte(localized)
 	}
 
 	sf := skillFiles{

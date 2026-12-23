@@ -98,7 +98,8 @@ type Skipper struct {
 
 	Sitemaps            []string      `env:"SITEMAPS" desc:"Comma-separated sitemap URLs crawled into the knowledge base on a schedule." introduced:"v0.3.0"`
 	SitemapsDir         string        `env:"SKIPPER_SITEMAPS_DIR" desc:"Directory of sitemap files crawled into the knowledge base on a schedule." introduced:"v0.3.0"`
-	DocsPublicURL       string        `env:"DOCS_PUBLIC_URL" desc:"Documentation base URL substituted into sitemap files." introduced:"v0.3.0"`
+	DocsPublicURL       string        `env:"DOCS_PUBLIC_URL" desc:"Public documentation URL. It is substituted into sitemap files at startup, and Skipper links its guides in answers; empty omits the links. Answers re-read it after an env-file reload." introduced:"v0.3.0"`
+	PlatformRootDomain  string        `env:"BRAND_DOMAIN" desc:"Platform root domain of the ingest and playback host names Skipper gives in answers. Empty leaves a placeholder. Re-read after an env-file reload." introduced:"v0.3.24"`
 	MarketingPublicURL  string        `env:"MARKETING_PUBLIC_URL" desc:"Marketing base URL substituted into sitemap files." introduced:"v0.3.0"`
 	CrawlInterval       time.Duration `env:"CRAWL_INTERVAL" default:"24h" desc:"Period over which the crawl scheduler revisits every known knowledge page." introduced:"v0.3.0"`
 	ChunkTokenLimit     int           `env:"CHUNK_TOKEN_LIMIT" default:"500" desc:"Maximum tokens per embedded knowledge chunk. 0 or less keeps the embedder default." introduced:"v0.3.0"`

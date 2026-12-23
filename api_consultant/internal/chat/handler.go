@@ -35,6 +35,8 @@ type ChatHandler struct {
 	PromptTokenBudget  int
 	// Tenants refuses a chat of a suspended tenant.
 	Tenants *tenantstate.Guard
+	// Addresses are the deployment's own addresses named in the system prompt.
+	Addresses AddressSource
 
 	// conversationLocks serializes concurrent requests to the same conversation.
 	// For horizontal scaling, replace with pg_advisory_xact_lock.
@@ -213,7 +215,7 @@ func (h *ChatHandler) HandleChat(c *gin.Context) {
 		summary, _ = h.Conversations.GetSummary(ctx, conversationID)
 	}
 	promptBudget := normalizePromptTokenBudget(h.PromptTokenBudget)
-	messages := buildPromptMessagesWithBudget(history, req.Message, req.PageURL, mode, summary, promptBudget)
+	messages := buildPromptMessagesWithBudget(h.Addresses.SystemPrompt(), history, req.Message, req.PageURL, mode, summary, promptBudget)
 	if h.Logger != nil {
 		h.Logger.WithField("conversation_id", conversationID).
 			WithField("tenant_id", tenantID).
@@ -451,12 +453,11 @@ func (h *ChatHandler) HandleUpdateConversation(c *gin.Context) {
 }
 
 func buildPromptMessages(history []Message, userMessage, pageURL, mode, summary string) []llm.Message {
-	return buildPromptMessagesWithBudget(history, userMessage, pageURL, mode, summary, defaultPromptTokenBudget)
+	return buildPromptMessagesWithBudget(SystemPrompt(PublicAddresses{}), history, userMessage, pageURL, mode, summary, defaultPromptTokenBudget)
 }
 
-func buildPromptMessagesWithBudget(history []Message, userMessage, pageURL, mode, summary string, promptTokenBudget int) []llm.Message {
+func buildPromptMessagesWithBudget(systemContent string, history []Message, userMessage, pageURL, mode, summary string, promptTokenBudget int) []llm.Message {
 	promptTokenBudget = normalizePromptTokenBudget(promptTokenBudget)
-	systemContent := SystemPrompt
 	if mode == "docs" {
 		systemContent += DocsSystemPromptSuffix
 	}

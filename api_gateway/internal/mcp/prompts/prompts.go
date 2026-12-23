@@ -14,8 +14,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// RegisterPrompts registers all MCP prompts.
-func RegisterPrompts(server *mcp.Server, clients *clients.ServiceClients, checker *preflight.Checker, logger logging.Logger) {
+// RegisterPrompts registers all MCP prompts. rootDomain reads the deployment's
+// root domain.
+func RegisterPrompts(server *mcp.Server, clients *clients.ServiceClients, checker *preflight.Checker, logger logging.Logger, rootDomain func() string) {
 	// onboarding - Guide new users through account setup
 	server.AddPrompt(&mcp.Prompt{
 		Name:        "onboarding",
@@ -134,7 +135,11 @@ func RegisterPrompts(server *mcp.Server, clients *clients.ServiceClients, checke
 		Name:        "self_hosting",
 		Description: "Guide through setting up self-hosted edge nodes: discover clusters, subscribe, get enrollment token, and provision edges via CLI.",
 	}, func(ctx context.Context, req *mcp.GetPromptRequest) (*mcp.GetPromptResult, error) {
-		return handleSelfHostingPrompt()
+		var root string
+		if rootDomain != nil {
+			root = rootDomain()
+		}
+		return handleSelfHostingPrompt(root)
 	})
 }
 
@@ -670,7 +675,11 @@ func handleAgentInstructionsPrompt() (*mcp.GetPromptResult, error) {
 	}, nil
 }
 
-func handleSelfHostingPrompt() (*mcp.GetPromptResult, error) {
+// handleSelfHostingPrompt shows a placeholder where rootDomain is empty.
+func handleSelfHostingPrompt(rootDomain string) (*mcp.GetPromptResult, error) {
+	if rootDomain = strings.Trim(strings.TrimSpace(rootDomain), "."); rootDomain == "" {
+		rootDomain = "{root_domain}"
+	}
 	var parts []string
 	parts = append(parts, "# Self-Hosted Edge Deployment\n")
 	parts = append(parts, "This workflow guides you through deploying your own edge nodes on FrameWorks infrastructure.\n")
@@ -700,7 +709,7 @@ func handleSelfHostingPrompt() (*mcp.GetPromptResult, error) {
 	parts = append(parts, "frameworks edge provision --enrollment-token <token> --ssh user@host")
 	parts = append(parts, "```")
 	parts = append(parts, "The CLI handles the full 7-step pipeline: preflight checks, OS tuning, registration (gets domain + internal CA bootstrap), Docker install, and startup.")
-	parts = append(parts, "Each edge gets an automatic domain: `{node_label}.{cluster}.frameworks.network` where `node_label` is the node ID with a single `edge-` prefix.\n")
+	parts = append(parts, "Each edge gets an automatic domain: `{node_label}.{cluster}."+rootDomain+"` where `node_label` is the node ID with a single `edge-` prefix.\n")
 
 	parts = append(parts, "## Step 6: Verify")
 	parts = append(parts, "Read `nodes://list` to confirm the new edge appears in your infrastructure.")
@@ -708,9 +717,9 @@ func handleSelfHostingPrompt() (*mcp.GetPromptResult, error) {
 
 	parts = append(parts, "## Step 7: Go Live")
 	parts = append(parts, "FrameWorks exposes three URL tiers — pick the right one for the tenant:")
-	parts = append(parts, "1. **Tenant aliases** (paid tier with active alias): `edge-ingest.{tenant}.cdn.frameworks.network`, `foghorn.{tenant}.cdn.frameworks.network`. Geo-balances across every subscribed cluster (platform, self-hosted, marketplace).")
-	parts = append(parts, "2. **Global root entrypoints** (default UX for free / platform-official paying tenants): `edge-ingest.frameworks.network`, `foghorn.frameworks.network`. Bunny smart DNS routes to the nearest platform-operated instance.")
-	parts = append(parts, "3. **Cluster-concrete** (operator pin / debug): `edge-ingest.{cluster}.frameworks.network`, `foghorn.{cluster}.frameworks.network`. Resolves to one cluster's edges.")
+	parts = append(parts, "1. **Tenant aliases** (paid tier with active alias): `edge-ingest.{tenant}.cdn."+rootDomain+"`, `foghorn.{tenant}.cdn."+rootDomain+"`. Geo-balances across every subscribed cluster (platform, self-hosted, marketplace).")
+	parts = append(parts, "2. **Global root entrypoints** (default UX for free / platform-official paying tenants): `edge-ingest."+rootDomain+"`, `foghorn."+rootDomain+"`. Bunny smart DNS routes to the nearest platform-operated instance.")
+	parts = append(parts, "3. **Cluster-concrete** (operator pin / debug): `edge-ingest.{cluster}."+rootDomain+"`, `foghorn.{cluster}."+rootDomain+"`. Resolves to one cluster's edges.")
 	parts = append(parts, "When `CreateStreamResponse.tenant_*_domain` is populated, prefer those URLs in your application; otherwise fall back to `global_*_domain`, then cluster-concrete.\n")
 
 	parts = append(parts, "## Peering Model")

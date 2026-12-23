@@ -68,6 +68,8 @@ type Server struct {
 	skipperClient  tools.SkipperCaller
 	originAllowed  func(string) bool
 	graphqlURL     string
+	docsURL        func() string
+	rootDomain     func() string
 
 	requestIdentities   sync.Map
 	requestIdentityOnce sync.Once
@@ -95,6 +97,10 @@ type Config struct {
 	// GatewayGraphQLURL is the GraphQL endpoint the schema tools and the API
 	// catalog introspect.
 	GatewayGraphQLURL string
+	// DocsURL and RootDomain read the deployment's documentation URL and root
+	// domain. An answer names neither when it is unset.
+	DocsURL    func() string
+	RootDomain func() string
 }
 
 // NewServer creates a new MCP server with all resources, tools, and prompts registered.
@@ -127,6 +133,8 @@ func NewServer(cfg Config) (*Server, error) {
 		skipperClient:  cfg.SkipperClient,
 		originAllowed:  cfg.OriginAllowed,
 		graphqlURL:     cfg.GatewayGraphQLURL,
+		docsURL:        cfg.DocsURL,
+		rootDomain:     cfg.RootDomain,
 	}
 
 	// Register resources
@@ -168,7 +176,7 @@ func (s *Server) registerResources() {
 	resources.RegisterVODResources(s.mcpServer, s.serviceClients, s.logger)
 
 	// Knowledge resources (video streaming expertise)
-	resources.RegisterKnowledgeResources(s.mcpServer, s.serviceClients, s.resolver, s.logger)
+	resources.RegisterKnowledgeResources(s.mcpServer, s.docsURL)
 
 	// Support resources (conversation history)
 	resources.RegisterSupportResources(s.mcpServer, s.serviceClients, s.resolver, s.logger)
@@ -248,7 +256,7 @@ func (s *Server) registerTools() {
 
 // registerPrompts registers all MCP prompts.
 func (s *Server) registerPrompts() {
-	prompts.RegisterPrompts(s.mcpServer, s.serviceClients, s.preflightCheck, s.logger)
+	prompts.RegisterPrompts(s.mcpServer, s.serviceClients, s.preflightCheck, s.logger, s.rootDomain)
 }
 
 // HTTPHandler returns an HTTP handler for the MCP server.
@@ -338,7 +346,11 @@ func (s *Server) refuseCredential(w http.ResponseWriter, authErr error) {
 		}
 		w.Header().Set("Retry-After", "5")
 	default:
-		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token", resource_metadata="`+mcperrors.ResourceMetadataURL+`"`)
+		challenge := `Bearer error="invalid_token"`
+		if metadata := mcperrors.ResourceMetadataURL(); metadata != "" {
+			challenge += `, resource_metadata="` + metadata + `"`
+		}
+		w.Header().Set("WWW-Authenticate", challenge)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -1187,8 +1199,8 @@ func accessDecisionError(decision middleware.AccessDecision) error {
 	}
 
 	payload := map[string]any{}
-	if decision.Status == http.StatusUnauthorized {
-		payload["resource_metadata"] = mcperrors.ResourceMetadataURL
+	if metadata := mcperrors.ResourceMetadataURL(); decision.Status == http.StatusUnauthorized && metadata != "" {
+		payload["resource_metadata"] = metadata
 	}
 	for key, value := range decision.Body {
 		payload[key] = value

@@ -57,6 +57,18 @@ func TestLookoutDefaults(t *testing.T) {
 	}
 }
 
+// Without the deployment's own site address, public incident messages carry no
+// link: the hosted platform's status page does not list them.
+func TestLookoutHasNoMarketingAddressOfAnotherDeployment(t *testing.T) {
+	cfg, err := loadLookout(requiredLookout())
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.MarketingPublicURL != "" {
+		t.Fatalf("MARKETING_PUBLIC_URL unset = %q, want empty", cfg.MarketingPublicURL)
+	}
+}
+
 func TestLookoutRequiredKeys(t *testing.T) {
 	_, err := loadLookout(nil)
 	var loadErr *config.LoadError

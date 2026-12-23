@@ -9,6 +9,8 @@ import (
 )
 
 func TestAuthRequired(t *testing.T) {
+	UseGatewayURL(func() string { return "https://bridge.example.net/" })
+	t.Cleanup(func() { UseGatewayURL(nil) })
 	err := AuthRequired()
 	if err == nil {
 		t.Fatal("expected non-nil error")
@@ -35,7 +37,16 @@ func TestAuthRequired(t *testing.T) {
 	if !ok || rm == "" {
 		t.Error("expected resource_metadata URL in error data")
 	}
-	if rm != ResourceMetadataURL {
-		t.Errorf("expected %q, got %q", ResourceMetadataURL, rm)
+	if want := "https://bridge.example.net/.well-known/oauth-protected-resource"; rm != want {
+		t.Errorf("expected %q, got %q", want, rm)
 	}
+}
+
+func authData(t *testing.T) json.RawMessage {
+	t.Helper()
+	var jErr *jsonrpc.Error
+	if !errors.As(AuthRequired(), &jErr) {
+		t.Fatal("expected *jsonrpc.Error")
+	}
+	return jErr.Data
 }

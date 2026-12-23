@@ -757,13 +757,25 @@
           "key": "DOCS_PUBLIC_URL",
           "type": "string",
           "introduced": "v0.3.0",
-          "description": "Public documentation URL linked from rate-limit responses. Empty omits the link. Re-read after an env-file reload."
+          "description": "Public documentation URL. Rate-limit responses and the MCP knowledge sources link it and re-read it after an env-file reload; empty omits the link. The agent discovery files name it and read it at startup; a file that needs it is not served without it."
+        },
+        {
+          "key": "GATEWAY_PUBLIC_URL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Public Bridge URL. An unauthenticated MCP call is pointed to its /.well-known/oauth-protected-resource; empty omits the pointer. Re-read after an env-file reload. The agent discovery files name it and read it at startup; a file that needs it is not served without it."
+        },
+        {
+          "key": "ABUSE_EMAIL",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Mailbox for abuse and copyright notices named in /.well-known/security.txt, which is not served without it."
         },
         {
           "key": "MARKETING_PUBLIC_URL",
           "type": "string",
           "introduced": "v0.3.24",
-          "description": "Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin."
+          "description": "Public marketing website URL. Its origin may call the public API but never with a visitor's session, even when ALLOWED_ORIGINS lists it, unless the web application or the docs share that origin. The agent discovery files name it; a file that needs it is not served without it."
         },
         {
           "key": "PUBLIC_RATE_LIMIT_PER_MINUTE",
@@ -804,7 +816,7 @@
           "key": "BRAND_DOMAIN",
           "type": "string",
           "introduced": "v0.3.0",
-          "description": "Platform root domain for global streaming host names when cluster routing carries no base URL. Re-read after an env-file reload."
+          "description": "Platform root domain for global streaming host names when cluster routing carries no base URL, and for the host names in the MCP self_hosting prompt, which shows a placeholder when it is empty. Re-read after an env-file reload."
         },
         {
           "key": "TRUSTED_PROXY_CIDRS",
@@ -5880,9 +5892,8 @@
         {
           "key": "MARKETING_PUBLIC_URL",
           "type": "string",
-          "default": "https://frameworks.network",
           "introduced": "v0.3.19",
-          "description": "Marketing site base URL used for public incident links in Discord. Re-read after env reload."
+          "description": "Marketing site base URL used for public incident links in Discord. Empty sends the messages without a link. Re-read after env reload."
         },
         {
           "key": "SMTP_HOST",
@@ -7337,7 +7348,13 @@
           "key": "DOCS_PUBLIC_URL",
           "type": "string",
           "introduced": "v0.3.0",
-          "description": "Documentation base URL substituted into sitemap files."
+          "description": "Public documentation URL. It is substituted into sitemap files at startup, and Skipper links its guides in answers; empty omits the links. Answers re-read it after an env-file reload."
+        },
+        {
+          "key": "BRAND_DOMAIN",
+          "type": "string",
+          "introduced": "v0.3.24",
+          "description": "Platform root domain of the ingest and playback host names Skipper gives in answers. Empty leaves a placeholder. Re-read after an env-file reload."
         },
         {
           "key": "MARKETING_PUBLIC_URL",

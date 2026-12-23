@@ -102,7 +102,7 @@ func mcpAuthCtx() context.Context {
 	return ctx
 }
 
-func newTestMCPSession(t *testing.T) (context.Context, *mcp.ClientSession) {
+func newTestMCPSession(t *testing.T, configure ...func(*Config)) (context.Context, *mcp.ClientSession) {
 	t.Helper()
 	addr := stubGRPCAddr(t)
 	sc := stubClients(t, addr)
@@ -110,14 +110,18 @@ func newTestMCPSession(t *testing.T) (context.Context, *mcp.ClientSession) {
 
 	rl := middleware.NewRateLimiter(middleware.RateLimitConfig{Logger: logger})
 	t.Cleanup(rl.Stop)
-	srv, err := NewServer(Config{
+	cfg := Config{
 		ServiceClients: sc,
 		Resolver:       &resolvers.Resolver{Clients: sc, Logger: logger},
 		Logger:         logger,
 		JWTSecret:      []byte("test-secret"),
 		RateLimiter:    rl,
 		TenantCache:    middleware.NewTenantCache(sc.Quartermaster, logger),
-	})
+	}
+	for _, apply := range configure {
+		apply(&cfg)
+	}
+	srv, err := NewServer(cfg)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
 	}

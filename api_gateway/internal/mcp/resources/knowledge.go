@@ -2,10 +2,7 @@ package resources
 
 import (
 	"context"
-
-	"frameworks/api_gateway/internal/clients"
-	"frameworks/api_gateway/internal/resolvers"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -23,27 +20,27 @@ type KnowledgeSources struct {
 	Sources []KnowledgeSource `json:"sources"`
 }
 
-// RegisterKnowledgeResources registers knowledge-related MCP resources.
-func RegisterKnowledgeResources(server *mcp.Server, clients *clients.ServiceClients, resolver *resolvers.Resolver, logger logging.Logger) {
+// RegisterKnowledgeResources registers knowledge-related MCP resources. docsURL
+// reads the deployment's documentation URL.
+func RegisterKnowledgeResources(server *mcp.Server, docsURL func() string) {
 	server.AddResource(&mcp.Resource{
 		URI:         "knowledge://sources",
 		Name:        "Knowledge Sources",
 		Description: "Curated list of video streaming documentation sites. Use these sitemaps/indexes to find relevant guides on codecs, encoding, protocols, and troubleshooting.",
 		MIMEType:    "application/json",
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
-		return handleKnowledgeSources()
+		var docs string
+		if docsURL != nil {
+			docs = docsURL()
+		}
+		return handleKnowledgeSources(docs)
 	})
 }
 
-func handleKnowledgeSources() (*mcp.ReadResourceResult, error) {
+// handleKnowledgeSources leaves the FrameWorks docs out when docsURL is empty.
+func handleKnowledgeSources(docsURL string) (*mcp.ReadResourceResult, error) {
 	sources := KnowledgeSources{
 		Sources: []KnowledgeSource{
-			{
-				Name:        "FrameWorks Docs",
-				Description: "Platform documentation for streamers, operators, and selfhosted setups. Covers ingest protocols, playback, API reference, and cluster deployment.",
-				Index:       "https://logbook.frameworks.network/",
-				Sitemap:     "https://logbook.frameworks.network/sitemap.xml",
-			},
 			{
 				Name:        "MistServer Docs",
 				Description: "MistServer configuration, protocols, and API reference. Covers stream triggers, push targets, and media container formats.",
@@ -81,6 +78,15 @@ func handleKnowledgeSources() (*mcp.ReadResourceResult, error) {
 				Index:       "https://docs.livepeer.org/",
 			},
 		},
+	}
+
+	if docsURL = strings.TrimRight(strings.TrimSpace(docsURL), "/"); docsURL != "" {
+		sources.Sources = append([]KnowledgeSource{{
+			Name:        "FrameWorks Docs",
+			Description: "Platform documentation for streamers, operators, and selfhosted setups. Covers ingest protocols, playback, API reference, and cluster deployment.",
+			Index:       docsURL + "/",
+			Sitemap:     docsURL + "/sitemap-index.xml",
+		}}, sources.Sources...)
 	}
 
 	return marshalResourceResult("knowledge://sources", sources)

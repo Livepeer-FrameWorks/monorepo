@@ -61,7 +61,7 @@ type Lookout struct {
 	BusinessPulseNotificationsDisabled bool   `env:"LOOKOUT_BUSINESS_PULSE_NOTIFICATIONS_DISABLED" default:"false" desc:"Disable new business pulse notifications and purpose-specific deliveries without ops fallback." introduced:"v0.3.13"`
 
 	PublicIssueDiscordURL string `env:"LOOKOUT_PUBLIC_INCIDENTS_DISCORD_WEBHOOK_URL" secret:"true" desc:"Dedicated Discord webhook URL for approved public platform issues. Empty disables public Discord delivery. Re-read after env reload." introduced:"v0.3.19"`
-	MarketingPublicURL    string `env:"MARKETING_PUBLIC_URL" default:"https://frameworks.network" desc:"Marketing site base URL used for public incident links in Discord. Re-read after env reload." introduced:"v0.3.19"`
+	MarketingPublicURL    string `env:"MARKETING_PUBLIC_URL" desc:"Marketing site base URL used for public incident links in Discord. Empty sends the messages without a link. Re-read after env reload." introduced:"v0.3.19"`
 
 	SMTPHost          string `env:"SMTP_HOST" desc:"SMTP server host for incident emails. Empty fails every email delivery. Re-read after an env-file reload." introduced:"v0.3.8"`
 	SMTPPort          string `env:"SMTP_PORT" default:"587" desc:"SMTP server port for incident emails. Re-read after an env-file reload." introduced:"v0.3.8"`
