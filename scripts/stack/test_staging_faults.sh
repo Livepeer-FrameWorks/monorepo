@@ -448,8 +448,11 @@ interrupted() { # interrupted <signal> <exit status>
   # shellcheck disable=SC2016
   echo 'trap "stack_ctl start commodore; touch $STACK_STATE_DIR/own-trap" EXIT; stack_ctl stop commodore; netfault_start edge; touch "$STACK_STATE_DIR/faulted"; sleep 300' | scenario first
   echo : | scenario second
+  # A shell cannot trap a signal it was started with ignored: INT in a
+  # background command, HUP under nohup or a job queue.
   python3 -c 'import os, signal, sys
 signal.signal(signal.SIGINT, signal.default_int_handler)
+signal.signal(signal.SIGHUP, signal.SIG_DFL)
 os.execvp("bash", ["bash"] + sys.argv[1:])' "$here/run-disruptive.sh" "$work/jobs" >"$work/out" 2>&1 &
   pid=$!
   for _ in $(seq 100); do [ -e "$work/state/faulted" ] && break; sleep 0.2; done
