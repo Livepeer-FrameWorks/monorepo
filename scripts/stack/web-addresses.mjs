@@ -29,6 +29,17 @@ export function foreignHostsIn(text, root) {
   return [...new Set(hosts)].filter((host) => foreignHost(host, root)).sort();
 }
 
+/**
+ * Chromium's --host-resolver-rules for a browser that reaches only the target
+ * and the Turnstile widget. A page built for another deployment would otherwise
+ * send it the login this check types, and the check reads the addresses a page
+ * asks for, which it sees without an answer.
+ */
+export function resolverRules(root) {
+  const reachable = [root, `*.${root}`, "challenges.cloudflare.com", "*.challenges.cloudflare.com"];
+  return ["MAP * ~NOTFOUND", ...reachable.map((host) => `EXCLUDE ${host}`)];
+}
+
 // watchRequests records every address the page asks for, including requests the
 // browser blocks and WebSockets.
 function watchRequests(page) {
@@ -52,6 +63,7 @@ export async function checkChartroom(context, target, { email, password }) {
   const urls = watchRequests(page);
   try {
     await page.goto(`${target.chartroom}/login`, { waitUntil: "load" });
+    assertNoForeignRequest(urls, target.root);
     await page.locator("#email").pressSequentially(email);
     await page.locator("#password").pressSequentially(password);
     // Only present when the cluster runs without Turnstile.
@@ -159,7 +171,10 @@ async function main() {
     root: env("STACK_ROOT_DOMAIN"),
   };
   const { chromium } = createRequire(new URL("./package.json", import.meta.url))("playwright");
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({
+    headless: true,
+    args: [`--host-resolver-rules=${resolverRules(target.root).join(",")}`],
+  });
   try {
     const context = await browser.newContext();
     const check = process.argv[2];

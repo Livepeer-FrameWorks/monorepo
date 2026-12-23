@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { checkChartroom, checkForedeck, foreignHost, foreignHostsIn } from "./web-addresses.mjs";
+import {
+  checkChartroom,
+  checkForedeck,
+  foreignHost,
+  foreignHostsIn,
+  resolverRules,
+} from "./web-addresses.mjs";
 
 const root = "staging.frameworks.network";
 const target = {
@@ -100,5 +107,84 @@ try {
   );
 } finally {
   await browser.close();
+}
+
+// A Chartroom built for another deployment calls that deployment's Bridge. One
+// real server stands in for both, told apart by the Host header: without the
+// resolver rules the other Bridge sees the page's requests, and with them
+// neither a preflight, a POST nor a WebSocket. Requests are not intercepted,
+// because Playwright then answers preflights itself.
+const seen = [];
+const foreign = createServer((request, response) => {
+  if (request.headers.host.startsWith("chartroom.localhost")) {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(wrongBuild);
+    return;
+  }
+  // The check signs out at the target's own Bridge when it ends.
+  if (request.headers.host === foreignBridge) seen.push(`${request.method} ${request.url}`);
+  response.writeHead(200, {
+    "access-control-allow-origin": "*",
+    "access-control-allow-headers": "*",
+  });
+  response.end("{}");
+});
+foreign.on("upgrade", (request, socket) => {
+  seen.push(`WebSocket ${request.url}`);
+  socket.destroy();
+});
+await new Promise((resolve) => foreign.listen(0, "127.0.0.1", resolve));
+const foreignBridge = `bridge.frameworks.network:${foreign.address().port}`;
+const wrongBuild = `<!doctype html>
+<form id="login-form"><input id="email"><input id="password" type="password"></form>
+<button type="submit" form="login-form">Sign in</button>
+<script>
+  const post = (path, body) => fetch("http://${foreignBridge}" + path, {
+    method: "POST", headers: { "content-type": "application/json" }, body,
+  });
+  new WebSocket("ws://${foreignBridge}/graphql/ws");
+  window.done = post("/auth/refresh", "{}").catch(() => {});
+  document.getElementById("login-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    window.done = post("/auth/login", document.getElementById("password").value).catch(() => {});
+  });
+</script>`;
+
+async function openWrongBuild(rules, run) {
+  const wrong = await chromium.launch({
+    headless: true,
+    args: [
+      `--host-resolver-rules=${[...rules, "MAP bridge.frameworks.network 127.0.0.1"].join(",")}`,
+      "--disable-features=LocalNetworkAccessChecks",
+    ],
+  });
+  try {
+    const context = await wrong.newContext();
+    const own = (name) => `http://${name}.localhost:${foreign.address().port}`;
+    await run(context, { bridge: own("bridge"), chartroom: own("chartroom"), root: "localhost" });
+  } finally {
+    await wrong.close();
+  }
+}
+async function submitBlindly(context, { chartroom }) {
+  const page = await context.newPage();
+  await page.goto(`${chartroom}/login`);
+  await page.locator("#password").fill(login.password);
+  await page.locator("button").click();
+  await page.evaluate(() => window.done);
+}
+try {
+  await openWrongBuild([], submitBlindly);
+  for (const request of ["OPTIONS /auth/login", "POST /auth/login", "WebSocket /graphql/ws"]) {
+    assert(seen.includes(request), `the control run sends ${request}: ${seen}`);
+  }
+  seen.length = 0;
+  await openWrongBuild(resolverRules("localhost"), submitBlindly);
+  await openWrongBuild(resolverRules("localhost"), (context, wrong) =>
+    assert.rejects(checkChartroom(context, wrong, login), /requests to another FrameWorks/)
+  );
+  assert.deepEqual(seen, [], "nothing reaches another deployment");
+} finally {
+  foreign.close();
 }
 console.log("web address checks verified");
