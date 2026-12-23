@@ -7880,6 +7880,7 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 	restrictClusterAccessSecrets(baseName, env)
 	restrictMetricsAuthSecrets(baseName, env)
 	restrictBasemapCredentials(baseName, env)
+	applyWebAppPublicAddresses(manifest, baseName, env)
 	restrictMeteringSourceIdentity(baseName, env)
 
 	applyProductionRuntimeDefaults(manifest, env)
@@ -8657,11 +8658,10 @@ func validateProductionServiceEnv(manifest *inventory.Manifest, serviceID string
 				return fmt.Errorf("service %s: non-dev deploy requires CARTO_BASEMAP_BROWSER_KEY for carto/dark-matter", serviceID)
 			}
 		case provider == "openfreemap" && style == "dark":
-			return nil
 		default:
 			return fmt.Errorf("service %s: non-dev deploy requires BASEMAP_PROVIDER/BASEMAP_STYLE to be carto/dark-matter or openfreemap/dark", serviceID)
 		}
-		return nil
+		return validateWebAppPublicAddresses(serviceID, env)
 	case "bridge":
 		if err := credentials.ValidateTelemetryTokenSecret(env["TELEMETRY_TOKEN_SECRET"]); err != nil {
 			return fmt.Errorf("service bridge: non-dev deploy: %w", err)

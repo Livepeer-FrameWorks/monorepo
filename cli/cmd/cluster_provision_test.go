@@ -181,7 +181,12 @@ func TestValidateProductionPurserRequiresCompleteLivepeerFundingConfig(t *testin
 }
 
 func TestValidateProductionServiceEnvBasemapConfiguration(t *testing.T) {
-	manifest := &inventory.Manifest{Profile: "production"}
+	manifest := &inventory.Manifest{Profile: "production", RootDomain: "example.net"}
+	withAddresses := func(serviceID string, env map[string]string) map[string]string {
+		env["FROM_EMAIL"] = "info@example.net"
+		applyWebAppPublicAddresses(manifest, serviceID, env)
+		return env
+	}
 	for _, serviceID := range []string{"chartroom", "foredeck"} {
 		t.Run(serviceID+" carto", func(t *testing.T) {
 			env := map[string]string{
@@ -189,7 +194,7 @@ func TestValidateProductionServiceEnvBasemapConfiguration(t *testing.T) {
 				"BASEMAP_STYLE":             "dark-matter",
 				"CARTO_BASEMAP_BROWSER_KEY": "synthetic-key",
 			}
-			if err := validateProductionServiceEnv(manifest, serviceID, env); err != nil {
+			if err := validateProductionServiceEnv(manifest, serviceID, withAddresses(serviceID, env)); err != nil {
 				t.Fatalf("valid CARTO configuration rejected: %v", err)
 			}
 		})
@@ -198,7 +203,7 @@ func TestValidateProductionServiceEnvBasemapConfiguration(t *testing.T) {
 				"BASEMAP_PROVIDER": "openfreemap",
 				"BASEMAP_STYLE":    "dark",
 			}
-			if err := validateProductionServiceEnv(manifest, serviceID, env); err != nil {
+			if err := validateProductionServiceEnv(manifest, serviceID, withAddresses(serviceID, env)); err != nil {
 				t.Fatalf("valid OpenFreeMap configuration rejected: %v", err)
 			}
 		})
@@ -216,8 +221,8 @@ func TestValidateProductionServiceEnvBasemapConfiguration(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if err := validateProductionServiceEnv(manifest, "chartroom", env); err == nil {
-				t.Fatal("invalid basemap configuration accepted")
+			if err := validateProductionServiceEnv(manifest, "chartroom", withAddresses("chartroom", env)); err == nil || !strings.Contains(err.Error(), "BASEMAP") {
+				t.Fatalf("invalid basemap configuration: got %v", err)
 			}
 		})
 	}

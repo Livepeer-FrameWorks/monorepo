@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -61,15 +62,27 @@ var livepeerProcessEnv = processEnvScope{
 }
 
 // interfaceProcessEnv covers Chartroom (SvelteKit adapter-node), Foredeck and
-// Logbook (static servers): the listener and proxy-header settings, the
-// public runtime-config basemap keys, and $env/dynamic/public.
+// Logbook (static servers): the listener and proxy-header settings, and
+// $env/dynamic/public.
 var interfaceProcessEnv = processEnvScope{
 	keys: []string{
 		"PORT", "HOST", "NODE_ENV", "ORIGIN", "SOCKET_PATH", "PROTOCOL_HEADER", "HOST_HEADER", "PORT_HEADER",
 		"ADDRESS_HEADER", "XFF_DEPTH", "BODY_SIZE_LIMIT", "SHUTDOWN_TIMEOUT", "IDLE_TIMEOUT",
-		"BASEMAP_PROVIDER", "BASEMAP_STYLE", "CARTO_BASEMAP_BROWSER_KEY",
 	},
 	prefixes: []string{"PUBLIC_"},
+}
+
+// runtimeConfigProcessEnv adds what scripts/render-public-runtime-config.mjs
+// reads when a Chartroom or Foredeck container starts: the basemap keys, the
+// addresses both apps show, and the app's own.
+func runtimeConfigProcessEnv(own ...string) processEnvScope {
+	return processEnvScope{
+		keys: slices.Concat(interfaceProcessEnv.keys, []string{
+			"BASEMAP_PROVIDER", "BASEMAP_STYLE", "CARTO_BASEMAP_BROWSER_KEY",
+			"GATEWAY_PUBLIC_URL", "WEBAPP_PUBLIC_URL", "MARKETING_PUBLIC_URL", "DOCS_PUBLIC_URL", "ABUSE_EMAIL",
+		}, own),
+		prefixes: interfaceProcessEnv.prefixes,
+	}
 }
 
 var unschematizedProcessEnv = map[string]processEnvScope{
@@ -79,8 +92,8 @@ var unschematizedProcessEnv = map[string]processEnvScope{
 	"livepeer-signer":  livepeerProcessEnv,
 	"metabase":         {prefixes: []string{"MB_", "JAVA_"}},
 	"grafana":          {prefixes: []string{"GF_"}},
-	"chartroom":        interfaceProcessEnv,
-	"foredeck":         interfaceProcessEnv,
+	"chartroom":        runtimeConfigProcessEnv("STREAMING_INGEST_URL", "STREAMING_PLAY_URL", "STREAMING_EDGE_URL", "TURNSTILE_AUTH_SITE_KEY"),
+	"foredeck":         runtimeConfigProcessEnv("FORMS_PUBLIC_URL", "FROM_EMAIL", "TURNSTILE_FORMS_SITE_KEY"),
 	"logbook":          interfaceProcessEnv,
 }
 
