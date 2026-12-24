@@ -12,9 +12,11 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -62,7 +64,15 @@ func (s *CommodoreServer) FetchMediaAuthority(ctx context.Context, req *commodor
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "load tenant suspension: %v", err)
 	}
-	if len(rows) == want && !suspended {
+	// The same holds for a deletion: a cell asks when the source disappears,
+	// which can be before the tombstone is signed.
+	deleted := false
+	if len(rows) == want && !suspended && identity.authorityID != "" {
+		if deleted, err = mediaObjectDeleted(ctx, queries, identity); err != nil {
+			return nil, status.Errorf(codes.Internal, "load media object deletion: %v", err)
+		}
+	}
+	if len(rows) == want && !suspended && !deleted {
 		kind, id := "tenant", identity.tenantID
 		if identity.authorityID != "" {
 			kind, id = "media_object", identity.authorityID
@@ -164,7 +174,7 @@ func (s *CommodoreServer) resolveFetchedMediaAuthority(ctx context.Context, req 
 		if _, err := uuid.Parse(objectID); err != nil {
 			return fetchedMediaAuthority{}, status.Error(codes.InvalidArgument, "authority_id does not name a media object")
 		}
-		tenantID, err := s.fetchedMediaObjectTenant(ctx, queries, target.Kind, objectID)
+		tenantID, err := s.fetchedMediaObjectTenant(ctx, queries, target.Kind, objectID, strings.TrimSpace(lookup.AuthorityId))
 		if errors.Is(err, sql.ErrNoRows) {
 			return fetchedMediaAuthority{}, notFound
 		}
@@ -203,13 +213,50 @@ func newFetchedMediaObject(targetKind, objectID, tenantID string) fetchedMediaAu
 	return fetchedMediaAuthority{tenantID: tenantID, targetKind: targetKind, objectID: objectID, authorityID: authorityID}
 }
 
-func (s *CommodoreServer) fetchedMediaObjectTenant(ctx context.Context, queries *commodoredb.Queries, targetKind, objectID string) (string, error) {
+// fetchedMediaObjectTenant returns sql.ErrNoRows for an object that has no row
+// and no published authority. An object whose row is gone belongs to the tenant
+// its last authority names.
+func (s *CommodoreServer) fetchedMediaObjectTenant(ctx context.Context, queries *commodoredb.Queries, targetKind, objectID, authorityID string) (string, error) {
+	var tenantID string
+	var err error
 	if targetKind == commodoredb.MediaAuthorityTargetLiveStream {
-		source, err := queries.GetLiveStreamMediaAuthoritySource(ctx, objectID)
-		return source.TenantID, err
+		var source commodoredb.GetLiveStreamMediaAuthoritySourceRow
+		source, err = queries.GetLiveStreamMediaAuthoritySource(ctx, objectID)
+		tenantID = source.TenantID
+	} else {
+		var source commodoredb.GetArtifactMediaAuthoritySourceRow
+		source, err = queries.GetArtifactMediaAuthoritySource(ctx, objectID)
+		tenantID = source.TenantID
 	}
-	source, err := queries.GetArtifactMediaAuthoritySource(ctx, objectID)
-	return source.TenantID, err
+	if !errors.Is(err, sql.ErrNoRows) {
+		return tenantID, err
+	}
+	published, err := queries.GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{AuthorityKind: "media_object", AuthorityID: authorityID})
+	if err != nil {
+		return "", err
+	}
+	payload := &mediaauthoritypb.MediaObjectAuthority{}
+	if err = proto.Unmarshal(published.Payload, payload); err != nil {
+		return "", fmt.Errorf("decode published media-object authority: %w", err)
+	}
+	return payload.GetTenantId(), nil
+}
+
+// mediaObjectDeleted reports whether the object is marked deleted or its row is gone.
+func mediaObjectDeleted(ctx context.Context, queries *commodoredb.Queries, identity fetchedMediaAuthority) (bool, error) {
+	var deleted bool
+	var err error
+	if identity.targetKind == commodoredb.MediaAuthorityTargetLiveStream {
+		var source commodoredb.GetLiveStreamMediaAuthoritySourceRow
+		source, err = queries.GetLiveStreamMediaAuthoritySource(ctx, identity.objectID)
+		deleted = source.DeletedAt.Valid
+	} else {
+		_, err = queries.GetArtifactMediaAuthoritySource(ctx, identity.objectID)
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	return deleted, err
 }
 
 // compileFetchedMediaAuthority records the use, compiles the tenant when its
