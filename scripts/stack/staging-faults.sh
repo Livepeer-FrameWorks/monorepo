@@ -147,8 +147,10 @@ staging_unit_fault() { # staging_unit_fault <stop|kill|pause> <host> <unit>
   local action what
   case "$1" in
     stop) action="systemctl stop $3" what="$3 is stopped" ;;
-    # In one connection: the unit restarts itself a few seconds after a kill.
-    kill) action="systemctl kill --signal=SIGKILL $3 && systemctl stop $3" what="$3 is killed" ;;
+    # In one connection: the unit restarts itself a few seconds after a kill, so
+    # the stop follows whatever the kill reported. systemd ends the unit's other
+    # processes itself; signalling them too can fail although the kill landed.
+    kill) action="systemctl kill --kill-who=main --signal=SIGKILL $3; killed=\$?; systemctl stop $3 && [ \"\$killed\" = 0 ]" what="$3 is killed" ;;
     pause) action="systemctl kill --kill-who=main --signal=SIGSTOP $3" what="$3 is paused (SIGSTOP)" ;;
     *) return 2 ;;
   esac

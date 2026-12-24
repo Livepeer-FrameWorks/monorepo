@@ -57,10 +57,10 @@ cat >"$work/host-bin/systemctl" <<'EOF2'
 # Units are files u-<unit> holding running|paused|down; timers are timer-<unit>.
 action=$1
 shift
-signal=''
+signal='' who=all
 units=()
 for a in "$@"; do
-  case "$a" in --signal=*) signal=${a#*=} ;; --*) ;; *) units+=("$a") ;; esac
+  case "$a" in --signal=*) signal=${a#*=} ;; --kill-who=*) who=${a#*=} ;; --*) ;; *) units+=("$a") ;; esac
 done
 u=${units[0]:-}
 case "$action" in
@@ -71,6 +71,13 @@ case "$action" in
   restart) echo running >"$HOST_DIR/u-$u" ;;
   stop) case "$u" in *.timer) rm -f "$HOST_DIR/timer-${u%.timer}" ;; *) echo down >"$HOST_DIR/u-$u" ;; esac ;;
   kill)
+    # A signal to the whole unit reaches its processes and still fails when one
+    # of the others cannot take it; the unit then restarts itself.
+    if [ "$signal" = SIGKILL ] && [ "$who" != main ]; then
+      echo running >"$HOST_DIR/u-$u"
+      echo "Failed to kill unit $u: Failed to send signal SIGKILL to auxiliary processes: Invalid argument" >&2
+      exit 1
+    fi
     case "$signal" in
       SIGSTOP) echo paused >"$HOST_DIR/u-$u" ;;
       SIGCONT) if grep -q paused "$HOST_DIR/u-$u"; then echo running >"$HOST_DIR/u-$u"; fi ;;
