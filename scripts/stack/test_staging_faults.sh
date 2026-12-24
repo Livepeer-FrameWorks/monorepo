@@ -154,8 +154,15 @@ cat >"$work/host-bin/sed" <<'EOF2'
 #!/bin/sh
 # Stub: the host's /etc/frameworks is in its state directory.
 [ $# -gt 2 ] || exec /usr/bin/sed "$@"
+[ -e "$HOST_DIR/${3##*/}" ] || exit 1
 script=$2 file=$3
 exec /usr/bin/sed "$1" "$script" "$HOST_DIR/${file##*/}"
+EOF2
+cat >"$work/host-bin/df" <<'EOF2'
+#!/bin/sh
+# Stub: the database's disk, "<size> <free>" in MiB in the host's file disk.
+read -r size free <"$HOST_DIR/disk" || exit 1
+printf 'Filesystem 1048576-blocks Used Available Capacity Mounted on\n/dev/sdb %s 0 %s 0%% /srv\n' "$size" "$free"
 EOF2
 cat >"$work/host-bin/getent" <<'EOF2'
 #!/bin/sh
@@ -194,6 +201,9 @@ reset() {
   echo 'running healthy' >"$work/hosts/eu1/c-frameworks-chartroom"
   echo 'running ' >"$work/hosts/core/c-frameworks-metabase"
   echo running >"$work/hosts/eu1/u-nginx.service"
+  # A database node and its disk: 32 GB with plenty free.
+  echo '--fs_data_dirs=/var/lib/yugabyte/data' >"$work/hosts/eu1/tserver.conf"
+  echo '31950 9000' >"$work/hosts/eu1/disk"
   echo '{"targets":[{"cluster_id":"eu","channel":"rc","pinned_version":"v1","follows_channel":false,"paused":false,"rollout_plan":{}}]}' >"$work/hosts/targets.json"
   echo '{"converged":true}' >"$work/hosts/edges.json"
 }
@@ -415,6 +425,9 @@ gate_sees() { # gate_sees <text> <command that breaks something behind the adapt
   expect "the gate sees a container that is gone" gate_sees 'frameworks-metabase has neither a systemd unit nor a container' 'rm "$HOSTS/core/c-frameworks-metabase"'
   expect "the gate sees a unit that is gone" gate_sees 'frameworks-commodore has neither a systemd unit nor a container' 'rm "$HOSTS/core/u-frameworks-commodore.service"'
   expect "the gate sees nginx down and starts its own unit" gate_sees 'systemctl start nginx.service' 'echo down >"$HOSTS/eu1/u-nginx.service"'
+  expect "the gate sees a database disk close to refusing writes" gate_sees 'ops@eu1: 3300 MiB free on the database disk; YugabyteDB refuses writes below 3000 MiB' 'echo "31950 3300" >"$HOSTS/eu1/disk"'
+  expect "the gate uses the share of a large disk" gate_sees 'YugabyteDB refuses writes below 25600 MiB' 'echo "512000 26000" >"$HOSTS/eu1/disk"'
+  expect "the gate sees a database disk it cannot read" gate_sees 'ops@eu1: the free space of the database disk cannot be read' 'rm "$HOSTS/eu1/disk"'
   expect "the gate sees leftover rules" gate_sees 'fault rules are left in ip6tables' 'HOST_DIR=$HOSTS/edge $HOST_BIN/ip6tables -N FW_FAULT_IN'
   expect "the gate sees an armed dead-man" gate_sees 'fw-stack-deadman-x.timer is still armed' 'echo true >"$HOSTS/core/timer-fw-stack-deadman-x"'
   expect "the gate sees an unreachable host" gate_sees 'ops@eu1 cannot be read over SSH' 'touch "$HOSTS/eu1/unreachable"'
@@ -422,6 +435,24 @@ gate_sees() { # gate_sees <text> <command that breaks something behind the adapt
   expect "the gate sees edges off their release" gate_sees 'edges have not converged' 'echo "{\"converged\":false}" >"$HOSTS/edges.json"'
   expect "the gate sees a changed release target and prints its repair" gate_sees 'target unpause --cluster-id eu --manifest' 'sed -i.bak "s/\"paused\":false/\"paused\":true/" "$HOSTS/targets.json"'
 }
+disk_check() ( # disk_check <expected status> <expected text>
+  # shellcheck source=scripts/stack/staging-disk.sh
+  . "$here/staging-disk.sh"
+  out=$(staging_disk_check)
+  [ "$?" = "$1" ] && [ "$out" = "$2" ]
+)
+disk_checks() {
+  reset
+  disk_check 0 '' || return 1
+  echo '31950 3300' >"$work/hosts/eu1/disk"
+  disk_check 1 'ops@eu1: 3300 MiB free on the database disk; YugabyteDB refuses writes below 3000 MiB. Free space on it, or wait for old data to expire' || return 1
+  rm "$work/hosts/eu1/disk"
+  disk_check 1 'ops@eu1: the free space of the database disk cannot be read' || return 1
+  echo '31950 9000' >"$work/hosts/eu1/disk"
+  touch "$work/hosts/core/unreachable"
+  disk_check 1 'ops@core cannot be read over SSH'
+}
+expect "the run's start and the sweep check every host's database disk" disk_checks
 unhealthy_before() {
   local rc
   reset

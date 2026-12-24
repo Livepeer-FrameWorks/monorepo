@@ -8,9 +8,10 @@
 #
 # The target must be the staging cluster (staging_guard.py). Before the first
 # scenario and after each one the health gate must pass: every service and edge
-# unit or container is running, no fault rules or dead-man timers are on any host, the
-# public endpoints answer, services and edges run their release, and the edge
-# release targets are as they were at the start.
+# unit or container is running, no fault rules or dead-man timers are on any
+# host, no database disk is close to refusing writes, the public endpoints
+# answer, services and edges run their release, and the edge release targets
+# are as they were at the start.
 #
 # Whatever a scenario leaves broken is restored here, also when this runner is
 # interrupted. When something stays broken the run stops: the reason and the
@@ -28,6 +29,8 @@ STACK_LIB_DIR=$here
 : "${STACK_GATE_SECONDS:=420}"
 # shellcheck source=scripts/stack/staging-faults.sh
 . "$here/staging-faults.sh"
+# shellcheck source=scripts/stack/staging-disk.sh
+. "$here/staging-disk.sh"
 stopped_file="$STACK_STATE_DIR/disruptive-stopped"
 targets_before="$STACK_STATE_DIR/release-targets-before.json"
 # What a scenario that changed the release targets found (edge_release_staging.sh);
@@ -65,6 +68,7 @@ for t in iptables ip6tables; do
   if "$t" -w -S 2>/dev/null | grep -Eq "FW_FAULT_|FW_SMOKE_SMTP"; then echo "rules $t"; fi
 done
 systemctl list-units --all --plain --no-legend "fw-stack-deadman-*.timer" | while read -r u _; do echo "timer $u"; done
+'"$STAGING_DISK_SCRIPT"'
 echo checked'
   out=$(staging_root "$host" "$script" "$@" 2>/dev/null)
   case "$out" in
@@ -80,6 +84,8 @@ echo checked'
       unhealthy) printf '%s: container %s is unhealthy. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker restart $what")" ;;
       cpaused) printf '%s: container %s is paused. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker unpause $what")" ;;
       cdown) printf '%s: container %s is not running. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker start $what")" ;;
+      disk) # shellcheck disable=SC2086 # two numbers
+        staging_disk_finding "$host" $what ;;
       rules) printf '%s: fault rules are left in %s. Repair: %s\n' "$host" "$what" "$(staging_root_command "$host" "$(staging_net_restore)")" ;;
       timer) printf '%s: %s is still armed, so a fault may still be open. Repair: %s\n' "$host" "$what" "$(staging_root_command "$host" "systemctl start ${what%.timer}.service; systemctl stop $what")" ;;
     esac

@@ -366,6 +366,13 @@ if ! in_flight=$(python3 "$here/deployment_evidence.py" settled --point before "
   printf 'BLOCKED: the %s deployment is not settled; rerun once the rollout has finished:\n%s\n' "$cluster" "$in_flight" >&2
   exit 2
 fi
+# A database that refuses writes fails scenarios at random.
+# shellcheck source=scripts/stack/staging-disk.sh
+. "$here/staging-disk.sh"
+if ! short=$(staging_disk_check); then
+  printf 'BLOCKED: the %s database is short of disk space:\n%s\n' "$cluster" "$short" >&2
+  exit 2
+fi
 run_since="$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)"
 sweep_since=$(date +%s)
 sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"

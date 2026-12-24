@@ -83,6 +83,15 @@ elif [ "$STACK_TARGET" = staging ]; then
     echo 'BLOCKED  sweep[doctor]: staging needs bin/cli (make build-bin-cli), STACK_CLI_MANIFEST and STACK_CLI_CONTEXT'
     rc=2
   fi
+  printf '\n-- sweep[disk]\n'
+  # shellcheck source=scripts/stack/staging-disk.sh
+  . "$here/staging-disk.sh"
+  if short=$(staging_disk_check); then
+    echo 'PASS  sweep[disk]: every database disk has room for writes'
+  else
+    printf '%s\n' "$short" | sed 's/^/FAIL  sweep[disk]: /'
+    rc=1
+  fi
 else
   # The compose stack has no SSH hosts for the doctor to read; scenario 28 runs
   # the CLI doctor against the stack's Foghorns, and sweep.py reads the
