@@ -156,25 +156,48 @@ func (v viewer) fetch(ctx context.Context, target *url.URL, limit int64) ([]byte
 	return body, resp.Request.URL, nil
 }
 
+// streamInfoWait bounds how long stream info may report an error or no
+// sources: a stored video's input starts on its first request and the edge
+// answers that the stream is booting until it loaded the index, the way a
+// player keeps polling until then. streamInfoRetry spaces those requests.
+var (
+	streamInfoWait  = 30 * time.Second
+	streamInfoRetry = time.Second
+)
+
 func (v viewer) inspectStream(ctx context.Context) Step {
 	target := *v.base
 	target.Path = strings.TrimRight(target.Path, "/") + "/json_" + v.opts.PlaybackID + ".js"
 	target.RawPath = ""
-	body, _, err := v.fetch(ctx, &target, playlistMaxBytes)
-	if err != nil {
-		return failed("stream info", err)
+	deadline := time.Now().Add(streamInfoWait)
+	for {
+		body, _, err := v.fetch(ctx, &target, playlistMaxBytes)
+		if err != nil {
+			return failed("stream info", err)
+		}
+		var info struct {
+			Error  string            `json:"error"`
+			Source []json.RawMessage `json:"source"`
+		}
+		if json.Unmarshal(body, &info) != nil {
+			return failed("stream info", errors.New("edge returned invalid stream info JSON"))
+		}
+		if info.Error == "" && len(info.Source) > 0 {
+			return Step{Name: "stream info", Detail: fmt.Sprintf("%d advertised sources", len(info.Source))}
+		}
+		if !time.Now().Add(streamInfoRetry).Before(deadline) {
+			reason := "no media sources"
+			if info.Error != "" {
+				reason = info.Error
+			}
+			return failed("stream info", fmt.Errorf("edge reported %q after %s", reason, streamInfoWait))
+		}
+		select {
+		case <-ctx.Done():
+			return failed("stream info", ctx.Err())
+		case <-time.After(streamInfoRetry):
+		}
 	}
-	var info struct {
-		Error  string            `json:"error"`
-		Source []json.RawMessage `json:"source"`
-	}
-	if json.Unmarshal(body, &info) != nil {
-		return failed("stream info", errors.New("edge returned invalid stream info JSON"))
-	}
-	if info.Error != "" || len(info.Source) == 0 {
-		return failed("stream info", errors.New("edge reported a playback error or no media sources"))
-	}
-	return Step{Name: "stream info", Detail: fmt.Sprintf("%d advertised sources", len(info.Source))}
 }
 
 func failed(name string, err error) Step {

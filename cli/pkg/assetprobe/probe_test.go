@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
@@ -142,4 +144,43 @@ func probeStep(steps []Step, name string) Step {
 		}
 	}
 	return Step{Name: name, Error: "missing probe step"}
+}
+
+// A stored video's input starts on its first request: the edge answers that
+// the stream is booting until its index is loaded, and a player keeps asking.
+func TestStreamInfoWaitsForAStreamThatIsBooting(t *testing.T) {
+	previous := streamInfoRetry
+	streamInfoRetry = 10 * time.Millisecond
+	t.Cleanup(func() { streamInfoRetry = previous })
+	var requests int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests++
+		if requests < 3 {
+			_, _ = fmt.Fprint(w, `{"error":"Stream is booting"}`)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"source":[{},{}]}`)
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL)
+	v := viewer{client: server.Client(), base: base, opts: Options{PlaybackID: "fixture"}}
+	if step := v.inspectStream(t.Context()); step.Error != "" || requests != 3 {
+		t.Fatalf("stream info after %d requests: %+v", requests, step)
+	}
+}
+
+// A stream that never becomes playable fails with the edge's own error text.
+func TestStreamInfoReportsTheEdgeError(t *testing.T) {
+	previousRetry, previousWait := streamInfoRetry, streamInfoWait
+	streamInfoRetry, streamInfoWait = 5*time.Millisecond, 30*time.Millisecond
+	t.Cleanup(func() { streamInfoRetry, streamInfoWait = previousRetry, previousWait })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = fmt.Fprint(w, `{"error":"Stream is offline"}`)
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL)
+	v := viewer{client: server.Client(), base: base, opts: Options{PlaybackID: "fixture"}}
+	if step := v.inspectStream(t.Context()); !strings.Contains(step.Error, "Stream is offline") {
+		t.Fatalf("stream info error: %+v", step)
+	}
 }
