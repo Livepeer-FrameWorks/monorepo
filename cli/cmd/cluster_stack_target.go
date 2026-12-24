@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -44,6 +45,7 @@ deployed cluster (STACK_TARGET=staging make verify-stack):
   access-map.txt   how each database and ClickHouse is read over SSH
   kafka-controllers.txt
                    ssh-target|systemd-unit of every KRaft controller
+  hosts.txt        manifest host name|ssh-target of every host and edge node
   operator.env    the platform operator's login and cell A's artifact-store
                    keys for read-only listings (mode 0600)
 
@@ -108,12 +110,14 @@ func runClusterStackTarget(cmd *cobra.Command, rc *resolvedCluster, outDir strin
 		[2]string{"STAGING_SERVICE_MAP_FILE", filepath.Join(absOut, "service-map.txt")},
 		[2]string{"STACK_ACCESS_MAP_FILE", filepath.Join(absOut, "access-map.txt")},
 		[2]string{"STACK_KAFKA_CONTROLLERS_FILE", filepath.Join(absOut, "kafka-controllers.txt")},
+		[2]string{"STACK_HOSTS_FILE", filepath.Join(absOut, "hosts.txt")},
 	)
 	files := map[string]string{
 		"target.env":            renderStackTargetEnv(target.env),
 		"service-map.txt":       strings.Join(target.services, "\n") + "\n",
 		"access-map.txt":        strings.Join(target.access, "\n") + "\n",
 		"kafka-controllers.txt": strings.Join(target.kafkaControllers, "\n") + "\n",
+		"hosts.txt":             strings.Join(target.hosts, "\n") + "\n",
 		"operator.env":          renderStackTargetEnv(secrets),
 	}
 	for name, content := range files {
@@ -134,6 +138,7 @@ type stackTarget struct {
 	services         []string
 	access           []string
 	kafkaControllers []string
+	hosts            []string
 }
 
 // buildStackTarget derives the scenario runner's view of a deployed cluster.
@@ -212,12 +217,12 @@ func buildStackTarget(m *inventory.Manifest, edges *inventory.EdgeManifest) (*st
 				add("STACK_S3_REGION", firstNonEmpty(c.S3Region, "us-east-1"))
 			}
 		}
-		user, addr, err := splitSSHTarget(node.SSH)
+		edgeSSH, err := stackTargetEdgeSSH(node)
 		if err != nil {
-			return nil, fmt.Errorf("edge node %s: %w", node.Name, err)
+			return nil, err
 		}
 		for _, unit := range nativeEdgeUnits {
-			t.services = append(t.services, fmt.Sprintf("%s|%s@%s|%s", edgeServices[i], user, firstNonEmpty(node.ExternalIP, addr), unit))
+			t.services = append(t.services, fmt.Sprintf("%s|%s|%s", edgeServices[i], edgeSSH, unit))
 		}
 
 		foghornService, host, err := stackTargetCellService(m, "foghorn", cell)
@@ -242,6 +247,9 @@ func buildStackTarget(m *inventory.Manifest, edges *inventory.EdgeManifest) (*st
 	}
 	t.services = append(services, t.services...)
 	t.kafkaControllers = controllers
+	if t.hosts, err = stackTargetHostRows(m, edges); err != nil {
+		return nil, err
+	}
 
 	for _, db := range stackTargetDatabases {
 		cfg, ok := m.Services[db.service]
@@ -410,6 +418,33 @@ func stackTargetKafkaControllerRows(m *inventory.Manifest) ([]string, error) {
 		rows = append(rows, ssh+"|frameworks-kafka-controller.service")
 	}
 	return rows, nil
+}
+
+// stackTargetHostRows pairs every manifest host and edge node with the SSH target its service-map rows use. A host
+// without a public address has no such row and is left out.
+func stackTargetHostRows(m *inventory.Manifest, edges *inventory.EdgeManifest) ([]string, error) {
+	var rows []string
+	for _, name := range slices.Sorted(maps.Keys(m.Hosts)) {
+		if ssh, err := stackTargetSSH(m, name); err == nil {
+			rows = append(rows, name+"|"+ssh)
+		}
+	}
+	for _, node := range edges.Nodes {
+		ssh, err := stackTargetEdgeSSH(node)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, node.Name+"|"+ssh)
+	}
+	return rows, nil
+}
+
+func stackTargetEdgeSSH(node inventory.EdgeNode) (string, error) {
+	user, addr, err := splitSSHTarget(node.SSH)
+	if err != nil {
+		return "", fmt.Errorf("edge node %s: %w", node.Name, err)
+	}
+	return user + "@" + firstNonEmpty(node.ExternalIP, addr), nil
 }
 
 // stackTargetPGRow: pg|<db>|<host holding the service's env>|<env file>|<host

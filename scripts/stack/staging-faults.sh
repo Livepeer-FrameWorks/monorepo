@@ -143,9 +143,13 @@ staging_unit_verify() {
   # shellcheck disable=SC2016 # the host's shell expands it
   printf 'systemctl is-active --quiet %s && ! ps -o stat= -p "$(systemctl show --property=MainPID --value %s)" | grep -q "^T"' "$1" "$1"
 }
-# Kills a scenario caused, as "<epoch>\t<host>\t<unit>": the hosts' journals
-# keep them as crashes, and the sweep's doctor check tells them from real ones.
+# Kills a scenario caused, as "<epoch>\t<host>\t<unit>" with the manifest's host
+# name, as the doctor reports it: the hosts' journals keep them as crashes, and
+# the sweep's doctor check tells them from real ones.
 staging_kill_log() { printf '%s/harness-kills.tsv' "${STACK_RUN_STATE_DIR:-$STACK_STATE_DIR}"; }
+staging_host_name() { # staging_host_name <ssh target>: the target itself when the manifest names none
+  awk -F '|' -v target="$1" '$2 == target { print $1; found = 1; exit } END { if (!found) print target }' "${STACK_HOSTS_FILE:-/dev/null}"
+}
 staging_unit_fault() { # staging_unit_fault <stop|kill|pause> <host> <unit>
   local action what
   case "$1" in
@@ -158,7 +162,7 @@ staging_unit_fault() { # staging_unit_fault <stop|kill|pause> <host> <unit>
     *) return 2 ;;
   esac
   staging_fault_open "$2" "unit-${3%.service}" "$what" "$(staging_unit_restore "$3")" "$(staging_unit_verify "$3")" "$action" || return
-  [ "$1" != kill ] || printf '%s\t%s\t%s\n' "$(date +%s)" "${2#*@}" "$3" >>"$(staging_kill_log)"
+  [ "$1" != kill ] || printf '%s\t%s\t%s\n' "$(date +%s)" "$(staging_host_name "$2")" "$3" >>"$(staging_kill_log)"
 }
 staging_unit_start() { # staging_unit_start <start|unpause|restart> <host> <unit>
   staging_disruption_allowed || return 1

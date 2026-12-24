@@ -164,6 +164,22 @@ func TestStackTargetListsEveryKafkaControllerOutsideTheServiceMap(t *testing.T) 
 	}
 }
 
+// The doctor names a host as the manifest does and the scenarios address it over SSH; hosts.txt pairs the two.
+func TestStackTargetNamesEveryHostBesideItsSSHTarget(t *testing.T) {
+	m, edges := stackTargetTestManifest()
+	target, err := buildStackTarget(m, edges)
+	if err != nil {
+		t.Fatalf("buildStackTarget: %v", err)
+	}
+	want := []string{
+		"core|ops@10.0.0.16", "eu-1|ops@10.0.0.17", "eu-2|ops@10.0.0.18", "us-1|ops@10.0.0.20",
+		"edge-us-node|ops@10.0.0.24", "edge-eu-node|ops@10.0.0.23",
+	}
+	if !slices.Equal(target.hosts, want) {
+		t.Fatalf("host rows = %v, want %v", target.hosts, want)
+	}
+}
+
 func TestStackTargetAccessMapKeepsCredentialsOnHosts(t *testing.T) {
 	m, edges := stackTargetTestManifest()
 	target, err := buildStackTarget(m, edges)

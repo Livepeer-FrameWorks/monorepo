@@ -187,6 +187,8 @@ printf '%s\n' 'foghorn-eu|ops@eu1|frameworks-foghorn.service' 'foghorn-eu|ops@eu
   'edge|ops@edge|frameworks-mistserver.service' 'edge|ops@edge|frameworks-caddy.service' \
   'chartroom|ops@eu1|frameworks-chartroom.service' 'metabase|ops@core|frameworks-metabase.service' \
   'nginx|ops@eu1|frameworks-nginx.service' >"$map"
+export STACK_HOSTS_FILE="$work/target/hosts.txt"
+printf '%s\n' 'fw-stg-eu-1|ops@eu1' 'fw-stg-eu-2|ops@eu2' 'fw-stg-core|ops@core' >"$STACK_HOSTS_FILE"
 printf "STACK_CLI_MANIFEST='%s'\nSTAGING_SERVICE_MAP_FILE='%s'\n" "$manifest" "$map" >"$work/target/target.env"
 echo '{"gitops":{"cluster":"staging"}}' >"$work/target/context.json"
 export HOSTS="$work/hosts" HOST_BIN="$work/host-bin" PATH="$work/runner:$PATH"
@@ -253,9 +255,9 @@ kills_are_recorded() {
   rm -f "$work/state/harness-kills.tsv"
   adapter stack_ctl stop foghorn-eu@1 && adapter stack_ctl start foghorn-eu@1 && [ ! -e "$work/state/harness-kills.tsv" ] || return 1
   adapter stack_ctl kill foghorn-eu@2 && adapter stack_ctl start foghorn-eu@2 &&
-    [ "$(cut -f2- "$work/state/harness-kills.tsv")" = $'eu2\tframeworks-foghorn.service' ]
+    [ "$(cut -f2- "$work/state/harness-kills.tsv")" = $'fw-stg-eu-2\tframeworks-foghorn.service' ]
 }
-expect "a kill is recorded for the sweep's crash check, a stop is not" kills_are_recorded
+expect "a kill is recorded for the sweep's crash check under the doctor's host name, a stop is not" kills_are_recorded
 helmsman_only() {
   reset
   adapter helmsman_ctl stop edge && unit edge helmsman down && unit edge mistserver running && unit edge caddy running &&
