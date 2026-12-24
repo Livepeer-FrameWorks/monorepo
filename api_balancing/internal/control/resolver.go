@@ -195,6 +195,14 @@ func ResolveStream(ctx context.Context, input string) (*StreamTarget, error) {
 		}
 	}
 
+	// An artifact lookup the control plane left unanswered can spend the whole
+	// request. A target found after that is of no use, since placement and
+	// policy have no time left to decide on it, so the caller learns that the
+	// control plane did not answer.
+	if err := ctx.Err(); err != nil {
+		return &StreamTarget{}, fmt.Errorf("resolve playback id: %w", err)
+	}
+
 	// 3. Live view keys (playback_id) — internal name shape is ingest-mode aware.
 	// push streams      → live+<internal>      (wildcard adapter; resolved at PUSH_REWRITE)
 	// pull streams      → pull+<internal>      (wildcard adapter; STREAM_SOURCE resolves upstream)
@@ -242,7 +250,7 @@ func ResolveStream(ctx context.Context, input string) (*StreamTarget, error) {
 	// *StreamTarget is safe to return to every waiter (callers read, never
 	// mutate it).
 	if CommodoreClient != nil {
-		v, err, _ := liveResolveGroup.Do(input, func() (any, error) {
+		v, err := awaitShared(ctx, liveResolveGroup.DoChan(input, func() (any, error) {
 			// Detach the shared RPC from the winning caller's cancellation (and
 			// bound it) so an abandoned caller can't fail the round for every
 			// waiter — same isolation the registry hydrate uses.
@@ -272,12 +280,16 @@ func ResolveStream(ctx context.Context, input string) (*StreamTarget, error) {
 				RequiresAuth:      resp.GetRequiresAuth(),
 				RequiresAuthKnown: true,
 			}, nil
-		})
+		}))
 		if err == nil {
 			if target, ok := v.(*StreamTarget); ok {
 				return target, nil
 			}
 		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return &StreamTarget{}, fmt.Errorf("resolve playback id: %w", err)
 	}
 
 	// 4. Nothing matched — stream does not exist.

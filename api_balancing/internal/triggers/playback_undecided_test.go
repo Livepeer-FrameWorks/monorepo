@@ -11,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/sirupsen/logrus"
 )
@@ -51,6 +52,45 @@ func TestPlayRewriteCommodoreUnreachableAnswersUseGrant(t *testing.T) {
 		RequestedStream: "PlaybackKey", ViewerHost: "192.0.2.10", OutputType: "HLS"}}})
 	if response != "" || !playbackUndecided(err) {
 		t.Fatalf("PLAY_REWRITE with Commodore unreachable = response:%q err:%v, want use-grant", response, err)
+	}
+}
+
+// A Commodore that does not answer spends the request's whole time. The edge
+// waits only a little longer than that, so the use-grant answer must leave at
+// the deadline, whatever the cell's caches still know about the stream.
+func TestPlayRewriteUnansweredCommodoreAnswersUseGrantBeforeTheEdgeGivesUp(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		cached bool
+	}{{"stream not in the registry", false}, {"stale registry entry", true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, mock, closeDB, _, _ := localAuthorityFixture(t)
+			defer closeDB()
+			for range 4 {
+				mock.ExpectQuery(localAuthorityPairQuery).WillReturnError(sql.ErrConnDone)
+			}
+			client := unreachableCommodoreForTest(t)
+			p.SetCommodoreClient(client)
+			resetStateTrigHandlers(t)
+			admitViewerPlacementForTest(t, p)
+			previous := control.StreamRegistryInstance
+			registry := control.NewStreamRegistry(client, "cluster", time.Nanosecond)
+			control.StreamRegistryInstance = registry
+			t.Cleanup(func() { control.StreamRegistryInstance = previous })
+			if tc.cached {
+				registry.UpsertLocalSource(control.StreamEntry{StreamID: "stream-id", TenantID: "tenant", PlaybackID: "PlaybackKey",
+					InternalName: "stream-internal", RuntimeName: "live+stream-internal", RequiresAuthKnown: true})
+			}
+			started := time.Now()
+			response, _, err := p.handlePlayRewrite(&ipcpb.MistTrigger{NodeId: "edge-node-1", TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{PlayRewrite: &ipcpb.ViewerResolveTrigger{
+				RequestedStream: "PlaybackKey", ViewerHost: "192.0.2.10", OutputType: "HLS"}}})
+			if took := time.Since(started); took >= mist.PublisherResponseTimeout {
+				t.Errorf("answered after %s, the edge waits %s", took.Round(time.Millisecond), mist.PublisherResponseTimeout)
+			}
+			if response != "" || !playbackUndecided(err) {
+				t.Fatalf("PLAY_REWRITE = response:%q err:%v, want use-grant", response, err)
+			}
+		})
 	}
 }
 

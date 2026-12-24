@@ -245,37 +245,49 @@ func TestResolveSource_StaleServedOnAllKeyPaths(t *testing.T) {
 	}
 }
 
-// ctxAwareCommodore fails the RPC when the context it receives is already
-// done — the seam for proving hydrate runs detached from caller cancellation.
-type ctxAwareCommodore struct {
-	resp *commodorepb.ResolveStreamContextResponse
-	hits int
+// heldCommodore answers a lookup once released, and fails it when the context
+// it runs on ends first.
+type heldCommodore struct {
+	resp   *commodorepb.ResolveStreamContextResponse
+	asked  chan struct{}
+	answer chan struct{}
 }
 
-func (f *ctxAwareCommodore) ResolveStreamContext(ctx context.Context, _, _, _, _ string) (*commodorepb.ResolveStreamContextResponse, error) {
-	f.hits++
-	if err := ctx.Err(); err != nil {
-		return nil, err
+func (f *heldCommodore) ResolveStreamContext(ctx context.Context, _, _, _, _ string) (*commodorepb.ResolveStreamContextResponse, error) {
+	f.asked <- struct{}{}
+	select {
+	case <-f.answer:
+		return f.resp, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	}
-	return f.resp, nil
 }
 
 // hydrate is singleflight-shared: an abandoned first caller must not fail
 // the round for every concurrent waiter, so the RPC runs on a context
 // detached from the caller's cancellation (with its own timeout).
 func TestResolveSource_HydrateDetachedFromCallerCancellation(t *testing.T) {
-	fake := &ctxAwareCommodore{resp: nativeResp()}
+	fake := &heldCommodore{resp: nativeResp(), asked: make(chan struct{}, 2), answer: make(chan struct{})}
 	r := NewStreamRegistry(fake, "cluster-A", time.Minute)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // caller already gone
-
-	e, err := r.ResolveSourceByInternalName(ctx, "60546679b497415db2338cd5cae54992")
-	if err != nil {
-		t.Fatalf("hydrate with canceled caller ctx failed: %v (must be detached)", err)
+	first, abandon := context.WithCancel(context.Background())
+	left := make(chan error, 1)
+	go func() {
+		_, err := r.ResolveSourceByInternalName(first, "60546679b497415db2338cd5cae54992")
+		left <- err
+	}()
+	<-fake.asked
+	abandon()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned caller = %v, want its own cancellation", err)
 	}
-	if e.TenantID != "tenant-1" || fake.hits != 1 {
-		t.Fatalf("entry=%+v hits=%d, want tenant-1 via one RPC", e, fake.hits)
+	time.AfterFunc(50*time.Millisecond, func() { close(fake.answer) })
+	e, err := r.ResolveSourceByInternalName(context.Background(), "60546679b497415db2338cd5cae54992")
+	if err != nil || e.TenantID != "tenant-1" {
+		t.Fatalf("waiter after an abandoned caller = %+v, %v; want tenant-1", e, err)
+	}
+	if len(fake.asked) != 0 {
+		t.Fatal("the waiter started a second lookup, so the abandoned caller ended the first")
 	}
 }
 

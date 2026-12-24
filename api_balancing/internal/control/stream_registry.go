@@ -976,11 +976,11 @@ const hydrateTimeout = 5 * time.Second
 // fail the whole round into a transient error for everyone.
 func (r *StreamRegistry) hydrate(ctx context.Context, refKind, streamID, playbackID, internalName string) (StreamEntry, error) {
 	key := refKind + "|" + firstNonEmpty(streamID, playbackID, internalName)
-	v, err, _ := r.hydrateGroup.Do(key, func() (any, error) {
+	v, err := awaitShared(ctx, r.hydrateGroup.DoChan(key, func() (any, error) {
 		hCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), hydrateTimeout)
 		defer cancel()
 		return r.hydrateOnce(hCtx, refKind, streamID, playbackID, internalName)
-	})
+	}))
 	if err != nil {
 		return StreamEntry{}, err
 	}
@@ -989,6 +989,17 @@ func (r *StreamRegistry) hydrate(ctx context.Context, refKind, streamID, playbac
 		return StreamEntry{}, ErrRegistryUnavailable
 	}
 	return entry, nil
+}
+
+// awaitShared returns a singleflight round's result, or ctx's error once this
+// caller's time is up. The round itself goes on for its other waiters.
+func awaitShared(ctx context.Context, round <-chan singleflight.Result) (any, error) {
+	select {
+	case result := <-round:
+		return result.Val, result.Err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (r *StreamRegistry) hydrateOnce(ctx context.Context, refKind, streamID, playbackID, internalName string) (StreamEntry, error) {

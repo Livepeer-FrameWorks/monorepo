@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/state"
 
@@ -202,24 +203,37 @@ func TestResolveStream_LiveFallbackDetachedFromCallerCancellation(t *testing.T) 
 	StreamRegistryInstance = nil // force the direct fallback path
 	t.Cleanup(func() { StreamRegistryInstance = prevReg })
 
+	asked, answer := make(chan struct{}, 2), make(chan struct{})
 	startFakeCommodoreServer(t, &fakeCommodoreInternal{
 		playbackID: func(rpcCtx context.Context, _ *commodorepb.ResolvePlaybackIDRequest) (*commodorepb.ResolvePlaybackIDResponse, error) {
-			if err := rpcCtx.Err(); err != nil {
-				return nil, err
+			asked <- struct{}{}
+			select {
+			case <-answer:
+				return &commodorepb.ResolvePlaybackIDResponse{InternalName: "rec", TenantId: "t1"}, nil
+			case <-rpcCtx.Done():
+				return nil, rpcCtx.Err()
 			}
-			return &commodorepb.ResolvePlaybackIDResponse{InternalName: "rec", TenantId: "t1"}, nil
 		},
 	})
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // caller abandoned before resolve
-
-	got, err := ResolveStream(ctx, "pbid-detach")
-	if err != nil {
-		t.Fatalf("fallback must resolve on a canceled caller ctx (detached RPC): %v", err)
+	first, abandon := context.WithCancel(context.Background())
+	left := make(chan error, 1)
+	go func() {
+		_, err := ResolveStream(first, "pbid-detach")
+		left <- err
+	}()
+	<-asked
+	abandon()
+	if err := <-left; !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned caller = %v, want its own cancellation", err)
 	}
-	if got.InternalName != "live+rec" {
-		t.Fatalf("unexpected target: %+v", got)
+	time.AfterFunc(50*time.Millisecond, func() { close(answer) })
+	got, err := ResolveStream(context.Background(), "pbid-detach")
+	if err != nil || got.InternalName != "live+rec" {
+		t.Fatalf("waiter after an abandoned caller = %+v, %v; want live+rec", got, err)
+	}
+	if len(asked) != 0 {
+		t.Fatal("the waiter started a second lookup, so the abandoned caller ended the first")
 	}
 }
 
