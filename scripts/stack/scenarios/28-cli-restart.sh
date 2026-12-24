@@ -18,6 +18,7 @@ if [ "${STACK_TARGET:-stack}" = staging ]; then
     blocked 'staging needs its deployed CLI manifest and operator context'
     finish
   }
+  started=$(date +%s)
   # The service map names a service as the manifest does.
   for name in "${FOGHORN_A_SERVICES[0]}" "${FOGHORN_B_SERVICES[0]}"; do
     before=$(stack_started_at "$name") || { fail "read $name start time"; continue; }
@@ -40,7 +41,7 @@ if [ "${STACK_TARGET:-stack}" = staging ]; then
   else
     fail "operator CLI cluster diagnose ports: $result"
   fi
-  if result=$($CLI --context "$STACK_CLI_CONTEXT" cluster doctor --deep --manifest "$STACK_CLI_MANIFEST" 2>&1); then
+  if result=$($CLI --context "$STACK_CLI_CONTEXT" cluster doctor --deep --crashes-since "$started" --manifest "$STACK_CLI_MANIFEST" 2>&1); then
     pass 'operator CLI cluster doctor --deep exited 0'
   else
     fail "operator CLI cluster doctor --deep: $result"

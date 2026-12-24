@@ -49,7 +49,8 @@ elif [ "$STACK_TARGET" = staging ]; then
     if [ "$doctor_rc" -ne 0 ] && ! grep '^\[FAIL\]' "$STACK_STATE_DIR/sweep-doctor.log" >/dev/null; then
       echo "BLOCKED  sweep[doctor]: doctor exited $doctor_rc without health findings ($STACK_STATE_DIR/sweep-doctor.log)"
       rc=2
-    elif python3 "$here/sweep.py" doctor "$STACK_STATE_DIR/sweep-doctor.log" "$doctor_allow" |
+    elif python3 "$here/sweep.py" doctor "$STACK_STATE_DIR/sweep-doctor.log" "$doctor_allow" \
+      --kills "$STACK_STATE_DIR/harness-kills.tsv" --since "$since" |
       sed 's/^FAIL  /FAIL  sweep[doctor]: /; s/^ALLOW /ALLOW sweep[doctor]: /'; [ "${PIPESTATUS[0]}" = 0 ]; then
       echo "PASS  sweep[doctor]: no unexplained FAIL ($STACK_STATE_DIR/sweep-doctor.log)"
     else

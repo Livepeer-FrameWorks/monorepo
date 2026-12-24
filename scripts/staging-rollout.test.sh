@@ -216,7 +216,7 @@ expect_exit 0 "resume completes" "$tag" --resume
 for s in release cli plan apply edges doctor verify ci; do expect_out "resume completes" "^$s +ok "; done
 expect_call "plan dry-run" "^cli --context staging cluster release apply --version $tag --dry-run --gitops-dir $gitops --cluster staging"
 expect_call "apply" "^cli --context staging cluster release apply --version $tag --yes --gitops-dir $gitops --cluster staging"
-expect_call "doctor" "^cli --context staging cluster doctor --deep --gitops-dir $gitops --cluster staging"
+expect_call "doctor" "^cli --context staging cluster doctor --deep --crashes-since [1-9][0-9]{9} --gitops-dir $gitops --cluster staging"
 expect_call "verify on staging" "^make verify-stack STACK_TARGET=staging FRAMEWORKS_GITOPS_DIR=$gitops STACK_STATE_DIR=$fixture/repo/.stack/staging-rollout-$tag-[0-9TZ]+/verify"
 expect_no_call "no re-tag, no provision" "edge provision"
 [ "$(find "$fixture/repo/.stack" -maxdepth 1 -name "staging-rollout-$tag-*" | wc -l | tr -d ' ')" = 1 ] ||

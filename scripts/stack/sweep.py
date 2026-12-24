@@ -275,7 +275,28 @@ def runtime_violations(finals, runtime, processed_ms, live):
 DOCTOR_FAIL_RE = re.compile(r"^\s*(?:\[FAIL\]|✗)\s*(.*?)\s*$")
 
 
-def doctor_failures(text, allow):
+KILL_FINDING_RE = re.compile(
+    r"^(\S+): (\S+): failed (\d+) time\(s\) \(signal x(\d+)\)(?:, restarted automatically (\d+) time\(s\))?$")
+
+
+def caused_crashes(detail, kills):
+    """Whether every finding of a doctor "Host crashes" line is a SIGKILL the
+    run itself sent. kills: {(host, unit): count} of the doctor's window. A
+    unit may have failed by a signal, and restarted, as often as it was killed;
+    any other failure, a core dump or an OOM kill is a crash of its own."""
+    m = re.match(r"^Host crashes\s*: \d+ finding\(s\) since [^:]*: (.*)$", detail)
+    if not m:
+        return False
+    for finding in m.group(1).split("; "):
+        f = KILL_FINDING_RE.match(finding)
+        if not f or f[3] != f[4]:
+            return False
+        if max(int(f[3]), int(f[5] or 0)) > kills.get((f[1], f[2]), 0):
+            return False
+    return True
+
+
+def doctor_failures(text, allow, kills=None):
     """FAIL lines of a cluster doctor log, each with the allowlist reason that
     explains it (None when nothing does). allow: [(regex, reason)]. The summary
     line ("... [FAIL] n/m healthy") is the count of the others, not a check."""
@@ -288,6 +309,8 @@ def doctor_failures(text, allow):
             continue
         detail = m.group(1)
         reason = next((r for rx, r in allow if re.search(rx, detail)), None)
+        if reason is None and kills and caused_crashes(detail, kills):
+            reason = "a scenario of this run killed it"
         out.append((detail, reason))
     return out
 
@@ -2001,6 +2024,8 @@ def main(argv):
     d = sub.add_parser("doctor")
     d.add_argument("file")
     d.add_argument("allow", nargs="?")
+    d.add_argument("--kills")
+    d.add_argument("--since", type=int, default=0)
     kr = sub.add_parser("kafka-restarts")
     kr.add_argument("file")
     kr.add_argument("restarts")
@@ -2057,7 +2082,13 @@ def main(argv):
                 if line.strip() and not line.startswith("#"):
                     rx, _, reason = line.rstrip("\n").partition("\t")
                     allow.append((rx, reason))
-        rows = doctor_failures(open(o.file).read(), allow)
+        kills = {}
+        if o.kills and os.path.exists(o.kills):
+            for line in open(o.kills):
+                fields = line.rstrip("\n").split("\t")
+                if len(fields) == 3 and fields[0].isdigit() and int(fields[0]) >= o.since:
+                    kills[(fields[1], fields[2])] = kills.get((fields[1], fields[2]), 0) + 1
+        rows = doctor_failures(open(o.file).read(), allow, kills)
         for detail, reason in rows:
             print(f"ALLOW {detail} -- {reason}" if reason else f"FAIL  {detail}")
         return 1 if any(reason is None for _, reason in rows) else 0

@@ -225,7 +225,7 @@ describe_stage() {
       esac
       echo "  $c --output json cluster edges rollout status $m, every ${poll}s until every cluster targets :$tag and has converged (up to $((edge_wait / 60))m)"
       ;;
-    doctor) echo "  $c cluster doctor --deep $m" ;;
+    doctor) echo "  $c cluster doctor --deep --crashes-since <start of the rollout> $m" ;;
     verify) echo "  STACK_TARGET=staging FRAMEWORKS_GITOPS_DIR=$g STACK_CLI_CONTEXT=$CONTEXT STACK_RELEASE_VERSION=$tag STACK_STATE_DIR=$run_dir/verify $make_bin verify-stack" ;;
     ci) echo "  gh api: \"CI passed\" check-run of the tag's commit on $MONOREPO completed with success (waits up to $((ci_wait / 60))m)" ;;
   esac
@@ -514,8 +514,14 @@ stage_edges() {
   done
 }
 
+# rollout_started: the epoch in the run directory's name. The doctor judges the
+# crashes since then; earlier ones are not this release's.
+rollout_started() {
+  python3 -c 'import calendar, sys, time; print(calendar.timegm(time.strptime(sys.argv[1][-16:], "%Y%m%dT%H%M%SZ")))' "$run_dir"
+}
+
 stage_doctor() {
-  run_logged "$run_dir/doctor.log" cli_staging cluster doctor --deep --gitops-dir "$gitops" --cluster "$CLUSTER" || {
+  run_logged "$run_dir/doctor.log" cli_staging cluster doctor --deep --crashes-since "$(rollout_started)" --gitops-dir "$gitops" --cluster "$CLUSTER" || {
     stage_note="doctor reported problems: $run_dir/doctor.log"
     return 1
   }

@@ -248,6 +248,14 @@ one_replica() {
   adapter stack_running foghorn-eu@1 && ! adapter stack_running foghorn-eu && adapter stack_ctl start foghorn-eu@2 && nothing_left
 }
 expect "one replica can be killed and started by its number" one_replica
+kills_are_recorded() {
+  reset
+  rm -f "$work/state/harness-kills.tsv"
+  adapter stack_ctl stop foghorn-eu@1 && adapter stack_ctl start foghorn-eu@1 && [ ! -e "$work/state/harness-kills.tsv" ] || return 1
+  adapter stack_ctl kill foghorn-eu@2 && adapter stack_ctl start foghorn-eu@2 &&
+    [ "$(cut -f2- "$work/state/harness-kills.tsv")" = $'eu2\tframeworks-foghorn.service' ]
+}
+expect "a kill is recorded for the sweep's crash check, a stop is not" kills_are_recorded
 helmsman_only() {
   reset
   adapter helmsman_ctl stop edge && unit edge helmsman down && unit edge mistserver running && unit edge caddy running &&

@@ -247,6 +247,29 @@ expect "one allowlisted FAIL leaves the other failing" fails doctor "$work/docto
 printf '%s\t%s\n' '^Host crashes .*MistInBuffer' 'test reason' >>"$work/doctor-one.tsv"
 expect "every FAIL allowlisted passes" passes doctor "$work/doctor.log" "$work/doctor-one.tsv"
 
+# A scenario's own SIGKILL (staging-faults.sh records it) explains that unit's
+# failure on that host, and nothing else.
+crash_line() { printf '[FAIL] Host crashes        : %s finding(s) since @1000: %s\n' "$1" "$2" >"$work/doctor-kill.log"; }
+kills() { printf '%s\n' "$@" >"$work/kills.tsv"; }
+killed() { "$@" doctor "$work/doctor-kill.log" "$work/doctor-none.tsv" --kills "$work/kills.tsv" --since 1000; }
+foghorn='fw-stg-eu-3: frameworks-foghorn.service: failed 1 time(s) (signal x1)'
+kills $'1200\tfw-stg-eu-3\tframeworks-foghorn.service'
+crash_line 1 "$foghorn"
+expect "a recorded kill explains its unit's one failure" killed passes
+crash_line 1 "$foghorn, restarted automatically 1 time(s)"
+expect "  ...with the restart systemd did after it" killed passes
+crash_line 1 "${foghorn//1 time(s) (signal x1)/2 time(s) (signal x2)}"
+expect "a second failure of that unit is not explained" killed fails
+crash_line 1 "${foghorn//signal/core-dump}"
+expect "a core dump of that unit is not explained" killed fails
+crash_line 1 "${foghorn//eu-3/eu-2}"
+expect "the same unit on another host is not explained" killed fails
+crash_line 2 "$foghorn; fw-stg-eu-3: core dumps: MistInBuffer x1"
+expect "another crash beside the kill still fails" killed fails
+kills $'900\tfw-stg-eu-3\tframeworks-foghorn.service'
+crash_line 1 "$foghorn"
+expect "a kill before the window explains nothing" killed fails
+
 # ---- doctor after a Kafka controller restart ----------------------------------
 # A planned controller restart that the doctor reports as an unplanned leader
 # change.
