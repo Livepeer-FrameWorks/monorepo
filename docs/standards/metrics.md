@@ -371,6 +371,10 @@ slow scrubber. Both conditions are fail-closed and require operator attention.
 
 ### Helmsman object-storage upload metrics
 
+`helmsman_recording_upload_limit_bytes_per_second` is the rate that uploads of finished
+recordings currently share on the node (see
+[Node bandwidth budgets](../architecture/viewer-routing.md#node-bandwidth-budgets)).
+
 | Metric                                   | Labels                       | Meaning                                  |
 | ---------------------------------------- | ---------------------------- | ---------------------------------------- |
 | `helmsman_storage_upload_attempts_total` | `kind`, `attempt`, `outcome` | Presigned PUT attempts to object storage |

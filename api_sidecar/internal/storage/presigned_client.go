@@ -24,6 +24,8 @@ import (
 type PresignedClient struct {
 	httpClient *http.Client
 	logger     logging.Logger
+	// pacer limits UploadFileParts; nil leaves it unlimited.
+	pacer *UploadPacer
 }
 
 // ProgressCallback is called periodically during upload/download with bytes transferred
@@ -100,6 +102,12 @@ func NewPresignedClient(logger logging.Logger) *PresignedClient {
 		},
 		logger: logger,
 	}
+}
+
+// WithPacer makes UploadFileParts share p's rate and upload slots with every other client that uses p.
+func (c *PresignedClient) WithPacer(p *UploadPacer) *PresignedClient {
+	c.pacer = p
+	return c
 }
 
 // UploadToPresignedURL uploads data to S3 using a presigned PUT URL.

@@ -553,6 +553,7 @@ type NodeState struct {
 	RAMCurrent                  float64                      `json:"ram_current,omitempty"`
 	ProcessingMemoryBudgetBytes *uint64                      `json:"processing_memory_budget_bytes,omitempty"`
 	UpSpeed                     float64                      `json:"up_speed,omitempty"`
+	YieldingUpSpeed             float64                      `json:"yielding_up_speed,omitempty"` // part of UpSpeed that gives way to viewers
 	DownSpeed                   float64                      `json:"down_speed,omitempty"`
 	BWLimit                     float64                      `json:"bw_limit,omitempty"`
 	Capacity                    *ipcpb.NodeBandwidthCapacity `json:"capacity,omitempty"`
@@ -2170,10 +2171,10 @@ type NodeMetrics struct {
 }
 
 func (sm *StreamStateManager) UpdateNodeMetrics(nodeID string, metrics NodeMetrics) {
-	sm.updateNodeMetrics(nodeID, metrics, nil)
+	sm.updateNodeMetrics(nodeID, metrics, 0, nil)
 }
 
-func (sm *StreamStateManager) updateNodeMetrics(nodeID string, metrics NodeMetrics, processingBudget *uint64) {
+func (sm *StreamStateManager) updateNodeMetrics(nodeID string, metrics NodeMetrics, yieldingUp float64, processingBudget *uint64) {
 	sm.mu.Lock()
 	if _, evicted := sm.evictedNodes[nodeID]; evicted {
 		sm.mu.Unlock()
@@ -2196,6 +2197,7 @@ func (sm *StreamStateManager) updateNodeMetrics(nodeID string, metrics NodeMetri
 	n.RAMMax = metrics.RAMMax
 	n.RAMCurrent = metrics.RAMCurrent
 	n.UpSpeed = metrics.UpSpeed
+	n.YieldingUpSpeed = yieldingUp
 	n.DownSpeed = metrics.DownSpeed
 	if n.Capacity == nil {
 		n.BWLimit = metrics.BWLimit
@@ -3507,6 +3509,7 @@ type EnhancedBalancerNodeSnapshot struct {
 	RAMMax                  float64                      `json:"ram_max"`
 	RAMCurrent              float64                      `json:"ram_current"`
 	UpSpeed                 float64                      `json:"up_speed"`
+	YieldingUpSpeed         float64                      `json:"yielding_up_speed"`
 	DownSpeed               float64                      `json:"down_speed"`
 	BWLimit                 float64                      `json:"bw_limit"`
 	Capacity                *ipcpb.NodeBandwidthCapacity `json:"capacity,omitempty"`
@@ -3680,6 +3683,7 @@ func (sm *StreamStateManager) getBalancerSnapshotInternal(includeStale, includeU
 			RAMMax:                  n.RAMMax,
 			RAMCurrent:              n.RAMCurrent,
 			UpSpeed:                 n.UpSpeed,
+			YieldingUpSpeed:         n.YieldingUpSpeed,
 			DownSpeed:               n.DownSpeed,
 			BWLimit:                 n.BWLimit,
 			Capacity:                proto.CloneOf(n.Capacity),
@@ -4385,7 +4389,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 	sm.SetNodeHostFacts(update.GetNodeId(), update.GetHostFacts())
 	sm.SetNodeMediaIndexRules(update.GetNodeId(), update.GetMediaIndexRules())
 	sm.setNodeDiskUsageForLifecycle(update.GetNodeId(), update.GetDiskTotalBytes(), update.GetDiskUsedBytes())
-	budget, up, down := sm.nodeCapacityObservation(update)
+	budget, up, yielding, down := sm.nodeCapacityObservation(update)
 	sm.updateNodeMetrics(update.GetNodeId(), NodeMetrics{
 		CPU:           float64(update.GetCpuTenths()) / 10.0,
 		RAMMax:        float64(ramTotal),
@@ -4416,7 +4420,7 @@ func (sm *StreamStateManager) ApplyNodeLifecycle(ctx context.Context, update *ip
 			return update.GetLimits().GetStorageUsedBytes()
 		}(),
 		ProcessingClasses: ProcessingClassesFromLimits(update.GetLimits()),
-	}, update.ProcessingMemoryBudgetBytes)
+	}, yielding, update.ProcessingMemoryBudgetBytes)
 
 	if update.ObservedValid == nil || update.GetObservedValid() {
 		if err := sm.SettleNodeBandwidth(ctx, update.GetNodeId(), update.GetSampleWindowStartMs(), update.GetSampleWindowEndMs(), time.Now()); err != nil {
@@ -5692,7 +5696,7 @@ func (sm *StreamStateManager) calculateEstBandwidthPerUserLocked(node *NodeState
 	}
 
 	// Priority 2: Calculate from this node's current metrics
-	if node.UpSpeed > 0 {
+	if viewerUp := viewerUpSpeed(node.UpSpeed, node.YieldingUpSpeed); viewerUp > 0 {
 		// Count total viewers on this node
 		totalViewers := uint64(0)
 		for _, nodeInstances := range sm.streamInstances {
@@ -5701,7 +5705,7 @@ func (sm *StreamStateManager) calculateEstBandwidthPerUserLocked(node *NodeState
 			}
 		}
 		if totalViewers > 0 {
-			return sm.clampBandwidth(uint64(node.UpSpeed) / totalViewers)
+			return sm.clampBandwidth(uint64(viewerUp) / totalViewers)
 		}
 	}
 
@@ -5721,7 +5725,7 @@ func (sm *StreamStateManager) getClusterTotalsLocked() (totalUp uint64, totalVie
 		if node == nil || !node.IsHealthy {
 			continue
 		}
-		totalUp += uint64(node.UpSpeed)
+		totalUp += uint64(viewerUpSpeed(node.UpSpeed, node.YieldingUpSpeed))
 	}
 	for _, nodeInstances := range sm.streamInstances {
 		for _, inst := range nodeInstances {

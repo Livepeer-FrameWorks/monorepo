@@ -366,6 +366,21 @@ intervals invalidate a sample. Foghorn retains the last valid rate instead of tr
 failed poll as zero load. Node counters measure routing pressure; finalized session facts
 remain the billing source.
 
+Viewers come before uploads of finished recordings (clips and VOD, chapters included). All
+such uploads on a node share one rate and four part slots. Every 1.25 seconds Helmsman
+measures the node's other outgoing traffic and sets that rate to what is left below 70% of
+the egress budget. The highest of the last five measurements counts, because viewers fetch
+segments in bursts. The rate drops at once and rises by at most 10% of the budget per
+measurement. It never falls below 2% of the budget, or 10% while the disk is above its
+freeze threshold; both fit in the 15% that viewer admission leaves free. Without readable
+counters the rate is 10% of the budget. Live DVR segments, thumbnails and media indexes are
+small and have deadlines, so they are not paced and count as other traffic.
+
+The node reports these uploads as `yielding_up_speed`, a part of `up_speed` over the same
+window. Foghorn subtracts it from the observed load for admission, placement and the
+per-viewer estimate, and keeps the measured total for operators and analytics. An older
+Helmsman sends no such part, so its whole traffic counts as load.
+
 Every admission consumer uses `pkg/capacity`. Usable capacity is 85% of the directional
 budget, rounded down to whole bytes/s. Admission requires observed load, outstanding
 reservations and the new demand to fit within that usable capacity. Nodes at or below

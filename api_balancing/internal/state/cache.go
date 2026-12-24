@@ -236,6 +236,7 @@ func keepNewerNodeObservations(incoming, local *NodeState) {
 		incoming.RAMMax = local.RAMMax
 		incoming.RAMCurrent = local.RAMCurrent
 		incoming.UpSpeed = local.UpSpeed
+		incoming.YieldingUpSpeed = local.YieldingUpSpeed
 		incoming.DownSpeed = local.DownSpeed
 		incoming.ObservedSource = local.ObservedSource
 		incoming.ObservedValid = local.ObservedValid

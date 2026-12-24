@@ -7269,7 +7269,7 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 
 		// Reconcile virtual viewers with real metrics from Helmsman: times out
 		// stale PENDING viewers and updates bandwidth estimates
-		state.DefaultManager().ReconcileVirtualViewers(nu.GetNodeId(), totalConnections, nu.GetUpSpeed())
+		state.DefaultManager().ReconcileVirtualViewers(nu.GetNodeId(), totalConnections, nu.GetUpSpeed()-min(nu.GetYieldingUpSpeed(), nu.GetUpSpeed()))
 
 		// Update stream stats for each stream
 		// CRITICAL: Extract internal name to match state keys (e.g., "live+demo_stream" -> "demo_stream")
@@ -7400,7 +7400,8 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 			nu.BwLimit = budget.GetEgressBudgetBytesPerSec()
 			nu.EgressBudgetBytesPerSec = budget.GetEgressBudgetBytesPerSec()
 			nu.BudgetSource = budget.GetEgressSource()
-			nu.UpSpeed = node.EgressLink().Observed
+			nu.UpSpeed = node.ObservedUpSpeed()
+			nu.YieldingUpSpeed = min(uint64(node.YieldingUpSpeed), nu.UpSpeed)
 			nu.DownSpeed = node.IngressLink().Observed
 			nu.IsHealthy = node.IsHealthy
 		}

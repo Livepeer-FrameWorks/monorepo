@@ -271,6 +271,9 @@ type PrometheusMonitor struct {
 	networkSampler      *netstat.Sampler
 	networkRate         netstat.Rate
 	networkReadError    string
+	// Finished-recording uploads within networkRate, and the pacer count at its end.
+	yieldingUpRate    uint64
+	lastRecordingSent uint64
 
 	// Vanish-diff state: internal names seen on the previous successful
 	// active_streams poll. A stream present last poll but absent now has
@@ -3449,6 +3452,7 @@ func (pm *PrometheusMonitor) convertNodeAPIToMistTrigger(nodeID string, jsonData
 	nodeUpdate.CapacityRevisionApplied = sidecarcfg.CurrentCapacityRevisionApplied()
 	if pm.networkRate.Valid {
 		nodeUpdate.UpSpeed, nodeUpdate.DownSpeed = pm.networkRate.Up, pm.networkRate.Down
+		nodeUpdate.YieldingUpSpeed = pm.yieldingUpRate
 		observedValid = true
 		nodeUpdate.ObservedSource = ipcpb.ObservedSource_OBSERVED_SOURCE_NIC
 		nodeUpdate.SampleWindowStartMs = pm.networkRate.WindowStart.UnixMilli()

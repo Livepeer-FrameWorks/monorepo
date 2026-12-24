@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/netstat"
+	"frameworks/api_sidecar/internal/storage"
 )
 
 func (pm *PrometheusMonitor) observeNetworkCounters() {
@@ -11,6 +12,7 @@ func (pm *PrometheusMonitor) observeNetworkCounters() {
 		return
 	}
 	snapshot, err := pm.networkReader.Read()
+	sent := storage.RecordingUploads.Sent()
 	pm.mutex.Lock()
 	defer pm.mutex.Unlock()
 	if pm.networkSampler == nil {
@@ -27,4 +29,10 @@ func (pm *PrometheusMonitor) observeNetworkCounters() {
 	}
 	pm.networkReadError = ""
 	pm.networkRate = pm.networkSampler.Sample(snapshot)
+	pm.yieldingUpRate = 0
+	if pm.networkRate.Valid {
+		uploaded := bytesPerSecond(sent-pm.lastRecordingSent, pm.networkRate.WindowEnd.Sub(pm.networkRate.WindowStart))
+		pm.yieldingUpRate = min(uploaded, pm.networkRate.Up)
+	}
+	pm.lastRecordingSent = sent
 }

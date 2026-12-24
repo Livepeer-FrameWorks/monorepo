@@ -20,6 +20,7 @@ import (
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/dtsh"
 	"frameworks/api_sidecar/internal/leases"
+	"frameworks/api_sidecar/internal/netstat"
 	"frameworks/api_sidecar/internal/relay"
 	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
@@ -140,7 +141,7 @@ func InitStorageManager(logger logging.Logger, basePath, nodeID string, threshol
 	storageLogger = logger
 
 	// Create presigned URL client (no S3 credentials needed!)
-	presignedClient := storage.NewPresignedClient(logger)
+	presignedClient := storage.NewPresignedClient(logger).WithPacer(storage.RecordingUploads)
 
 	storageManager = &StorageManager{
 		logger:               logger,
@@ -180,6 +181,7 @@ func InitStorageManager(logger logging.Logger, basePath, nodeID string, threshol
 
 	// Start monitoring in background
 	go storageManager.start()
+	go newUploadBudget(storage.RecordingUploads, netstat.NewReader("/"), storageManager.diskNeedsUploads).run(storageManager.stopCh)
 
 	// Register handlers for cold storage operations from Foghorn.
 	control.SetFreezeRequestHandler(storageManager.HandleFreezeRequest)
@@ -1366,6 +1368,12 @@ func (sm *StorageManager) getStorageUsage() (float64, uint64, uint64, error) {
 	totalBytes := space.TotalBytes
 	usedBytes := totalBytes - min(space.AvailableBytes, totalBytes)
 	return space.UsageFraction(), usedBytes, totalBytes, nil
+}
+
+// diskNeedsUploads reports whether the disk is full enough that local copies must reach object storage soon.
+func (sm *StorageManager) diskNeedsUploads() bool {
+	usage, _, _, err := sm.getStorageUsage()
+	return err == nil && usage >= sm.freezeThreshold
 }
 
 func (sm *StorageManager) calculateDirSize(path string) uint64 {

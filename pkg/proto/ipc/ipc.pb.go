@@ -17308,6 +17308,10 @@ type NodeLifecycleUpdate struct {
 	// Playback formats this node's MistServer serves. Unset from sidecars that
 	// do not build the catalog; outputs_json still describes those nodes.
 	PlaybackFormats *common.PlaybackFormatCatalog `protobuf:"bytes,70,opt,name=playback_formats,json=playbackFormats,proto3" json:"playback_formats,omitempty"`
+	// Part of up_speed, over the same window, that is finished recordings going
+	// to object storage. Helmsman slows these uploads as other traffic grows, so
+	// the bandwidth they use stays available to viewers.
+	YieldingUpSpeed uint64 `protobuf:"varint,71,opt,name=yielding_up_speed,json=yieldingUpSpeed,proto3" json:"yielding_up_speed,omitempty"` // bytes/sec
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -17767,6 +17771,13 @@ func (x *NodeLifecycleUpdate) GetPlaybackFormats() *common.PlaybackFormatCatalog
 		return x.PlaybackFormats
 	}
 	return nil
+}
+
+func (x *NodeLifecycleUpdate) GetYieldingUpSpeed() uint64 {
+	if x != nil {
+		return x.YieldingUpSpeed
+	}
+	return 0
 }
 
 type NodeDeliveryHealth struct {
@@ -27717,7 +27728,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x1cingress_budget_bytes_per_sec\x18\x02 \x01(\x04R\x18ingressBudgetBytesPerSec\x12K\n" +
 	"\regress_source\x18\x03 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\fegressSource\x12M\n" +
 	"\x0eingress_source\x18\x04 \x01(\x0e2&.helmsmancontrol.BandwidthBudgetSourceR\ringressSource\x12\x1a\n" +
-	"\brevision\x18\x05 \x01(\x04R\brevision\"\xd7\x19\n" +
+	"\brevision\x18\x05 \x01(\x04R\brevision\"\x83\x1a\n" +
 	"\x13NodeLifecycleUpdate\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -27787,7 +27798,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x12mist_package_proof\x18C \x01(\v2!.helmsmancontrol.MistPackageProofR\x10mistPackageProof\x12O\n" +
 	"\x12local_warmup_check\x18D \x01(\v2!.helmsmancontrol.LocalWarmupCheckR\x10localWarmupCheck\x12L\n" +
 	"\x0fdelivery_health\x18E \x01(\v2#.helmsmancontrol.NodeDeliveryHealthR\x0edeliveryHealth\x12H\n" +
-	"\x10playback_formats\x18F \x01(\v2\x1d.common.PlaybackFormatCatalogR\x0fplaybackFormats\x1aW\n" +
+	"\x10playback_formats\x18F \x01(\v2\x1d.common.PlaybackFormatCatalogR\x0fplaybackFormats\x12*\n" +
+	"\x11yielding_up_speed\x18G \x01(\x04R\x0fyieldingUpSpeed\x1aW\n" +
 	"\fStreamsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
 	"\x05value\x18\x02 \x01(\v2\x1b.helmsmancontrol.StreamDataR\x05value:\x028\x01B\f\n" +

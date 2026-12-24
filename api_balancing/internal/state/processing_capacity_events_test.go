@@ -13,21 +13,21 @@ func TestProcessingCapacityEventsWakeForNewlyAvailableWork(t *testing.T) {
 	sm.TouchNode("edge", true)
 	budget := uint64(1024)
 	metrics := NodeMetrics{CapProcessing: true, ProcessingClasses: map[string]ClassCapacity{"video_transcode": {Total: 2, Used: 2}}}
-	sm.updateNodeMetrics("edge", metrics, &budget)
+	sm.updateNodeMetrics("edge", metrics, 0, &budget)
 	if count != 2 {
 		t.Fatalf("registration and first budget did not wake jobs: %d events want 2", count)
 	}
-	sm.updateNodeMetrics("edge", metrics, &budget)
+	sm.updateNodeMetrics("edge", metrics, 0, &budget)
 	if count != 2 {
 		t.Fatalf("unchanged metrics woke waiting jobs: %d", count)
 	}
 	budget = 2048
-	sm.updateNodeMetrics("edge", metrics, &budget)
+	sm.updateNodeMetrics("edge", metrics, 0, &budget)
 	if count != 3 {
 		t.Fatalf("higher reported budget did not wake jobs: %d", count)
 	}
 	metrics.ProcessingClasses = map[string]ClassCapacity{"video_transcode": {Total: 2, Used: 1}}
-	sm.updateNodeMetrics("edge", metrics, &budget)
+	sm.updateNodeMetrics("edge", metrics, 0, &budget)
 	if count != 4 {
 		t.Fatalf("released processing slot did not wake jobs: %d", count)
 	}
@@ -52,7 +52,7 @@ func TestReplicatedProcessingBudgetKeepsLatestMetricsObservation(t *testing.T) {
 	defer sm.Shutdown()
 	sm.TouchNode("edge", true)
 	budget := uint64(2048)
-	sm.updateNodeMetrics("edge", NodeMetrics{CapProcessing: true}, &budget)
+	sm.updateNodeMetrics("edge", NodeMetrics{CapProcessing: true}, 0, &budget)
 	incoming := sm.GetNodeState("edge")
 	incoming.MetricsObservedAt = incoming.MetricsObservedAt.Add(-time.Second)
 	oldBudget := uint64(512)

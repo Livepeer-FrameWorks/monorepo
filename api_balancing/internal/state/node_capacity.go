@@ -26,13 +26,25 @@ func nodeLink(budget, observed float64, reserved uint64) capacity.Link {
 	return capacity.Link{Budget: uint64(budget), Observed: metricBytes(observed), Reserved: reserved}
 }
 
+// viewerUpSpeed is the outgoing traffic that competes with a new viewer. The
+// edge slows the yielding part as other traffic grows, so it is not load.
+func viewerUpSpeed(up, yielding float64) float64 {
+	if !(yielding > 0) {
+		return up
+	}
+	return max(up-yielding, 0)
+}
+
 func (n *NodeState) EgressLink() capacity.Link {
-	link := nodeLink(n.BWLimit, n.UpSpeed, n.AddBandwidth)
+	link := nodeLink(n.BWLimit, viewerUpSpeed(n.UpSpeed, n.YieldingUpSpeed), n.AddBandwidth)
 	if n.Capacity != nil {
 		link.Budget = n.Capacity.GetEgressBudgetBytesPerSec()
 	}
 	return link
 }
+
+// ObservedUpSpeed is the node's whole measured outgoing traffic in bytes per second.
+func (n *NodeState) ObservedUpSpeed() uint64 { return metricBytes(n.UpSpeed) }
 
 func (n *NodeState) IngressLink() capacity.Link {
 	link := nodeLink(n.BWLimit, n.DownSpeed, n.IngressReservedBytesPerSec)
@@ -43,7 +55,7 @@ func (n *NodeState) IngressLink() capacity.Link {
 }
 
 func (n EnhancedBalancerNodeSnapshot) EgressLink() capacity.Link {
-	link := nodeLink(n.BWLimit, n.UpSpeed, n.AddBandwidth)
+	link := nodeLink(n.BWLimit, viewerUpSpeed(n.UpSpeed, n.YieldingUpSpeed), n.AddBandwidth)
 	if n.Capacity != nil {
 		link.Budget = n.Capacity.GetEgressBudgetBytesPerSec()
 	}
@@ -118,11 +130,11 @@ func (sm *StreamStateManager) SetNodeCapacity(nodeID string, budget *ipcpb.NodeB
 	sm.persistNodeWriteThrough(nodeID, payload)
 }
 
-func (sm *StreamStateManager) nodeCapacityObservation(update *ipcpb.NodeLifecycleUpdate) (budget, up, down float64) {
+func (sm *StreamStateManager) nodeCapacityObservation(update *ipcpb.NodeLifecycleUpdate) (budget, up, yielding, down float64) {
 	sm.mu.Lock()
 	defer sm.mu.Unlock()
 	if _, evicted := sm.evictedNodes[update.GetNodeId()]; evicted {
-		return 0, 0, 0
+		return 0, 0, 0, 0
 	}
 	n := sm.nodes[update.GetNodeId()]
 	if n == nil {
@@ -144,7 +156,7 @@ func (sm *StreamStateManager) nodeCapacityObservation(update *ipcpb.NodeLifecycl
 	n.ObservedValid = update.ObservedValid == nil || update.GetObservedValid()
 	n.SampleWindowStartMS, n.SampleWindowEndMS = update.GetSampleWindowStartMs(), update.GetSampleWindowEndMs()
 	if !n.ObservedValid {
-		return float64(n.Capacity.GetEgressBudgetBytesPerSec()), n.UpSpeed, n.DownSpeed
+		return float64(n.Capacity.GetEgressBudgetBytesPerSec()), n.UpSpeed, n.YieldingUpSpeed, n.DownSpeed
 	}
-	return float64(n.Capacity.GetEgressBudgetBytesPerSec()), float64(update.GetUpSpeed()), float64(update.GetDownSpeed())
+	return float64(n.Capacity.GetEgressBudgetBytesPerSec()), float64(update.GetUpSpeed()), float64(update.GetYieldingUpSpeed()), float64(update.GetDownSpeed())
 }

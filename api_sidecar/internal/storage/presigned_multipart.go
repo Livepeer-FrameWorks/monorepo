@@ -36,6 +36,12 @@ func (c *PresignedClient) UploadFileParts(ctx context.Context, partURLs []string
 		firstErr error
 		uploaded int64
 	)
+	var policy UploadAttemptPolicy
+	if c.pacer != nil {
+		// A part waits for its turn before its request starts, so waiting behind other recordings does not
+		// use up the request's own timeout.
+		policy.Slots = c.pacer.slots
+	}
 	next := make(chan int)
 	for range min(partUploadConcurrency, len(partURLs)) {
 		wg.Add(1)
@@ -45,8 +51,12 @@ func (c *PresignedClient) UploadFileParts(ctx context.Context, partURLs []string
 				offset := int64(index) * partSize
 				length := min(partSize, size-offset)
 				partErr := c.uploadReplayable(ctx, partURLs[index], length, func() (io.ReadCloser, error) {
-					return io.NopCloser(io.NewSectionReader(file, offset, length)), nil
-				}, UploadAttemptPolicy{}, nil)
+					section := io.Reader(io.NewSectionReader(file, offset, length))
+					if c.pacer != nil {
+						section = c.pacer.reader(ctx, section)
+					}
+					return io.NopCloser(section), nil
+				}, policy, nil)
 				mu.Lock()
 				switch {
 				case partErr == nil:

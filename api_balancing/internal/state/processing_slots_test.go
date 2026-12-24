@@ -33,7 +33,7 @@ func TestNodeWithoutASlotTotalIsBoundedByItsCPUsAndMemory(t *testing.T) {
 		CapProcessing:     true,
 		RAMMax:            float64(126 * gib),
 		ProcessingClasses: map[string]ClassCapacity{mist.ProcessingClassVideoTranscode: {Total: 0, Used: 0}},
-	}, nil)
+	}, 0, nil)
 	want := mist.DefaultProcessingSlots(32, 126*gib)
 	if want <= mist.UnreportedProcessingSlots {
 		t.Fatalf("fixture does not separate the derived bound %d from the fallback", want)
@@ -53,7 +53,7 @@ func TestNodeWithoutASlotTotalIsBoundedByItsCPUsAndMemory(t *testing.T) {
 	sm.updateNodeMetrics("bare", NodeMetrics{
 		CapProcessing:     true,
 		ProcessingClasses: map[string]ClassCapacity{mist.ProcessingClassVideoTranscode: {Total: 0, Used: mist.UnreportedProcessingSlots}},
-	}, nil)
+	}, 0, nil)
 	if sm.GetNodeState("bare").CanRunClass(mist.ProcessingClassVideoTranscode) {
 		t.Fatalf("node with no slot total, CPU count or memory took more than %d jobs", mist.UnreportedProcessingSlots)
 	}
@@ -83,7 +83,7 @@ func TestRegisteredCPUCoresWakeJobsWaitingForASlot(t *testing.T) {
 	sm.updateNodeMetrics("edge", NodeMetrics{
 		CapProcessing:     true,
 		ProcessingClasses: map[string]ClassCapacity{mist.ProcessingClassVideoTranscode: {Total: 0, Used: mist.UnreportedProcessingSlots}},
-	}, nil)
+	}, 0, nil)
 	woken := 0
 	sm.SetProcessingCapacityHandler(func(_ string) { woken++ })
 	sm.SetNodeCPUCores("edge", 32)
