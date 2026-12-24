@@ -25,6 +25,10 @@ const (
 	uploadDiskPressurePercent = 10 // a full disk stops new recordings
 	uploadUnmeasuredPercent   = 10
 	uploadRampPercent         = 10 // most the rate may grow per sample
+
+	// uploadMinimumRate moves four 64 MiB parts at once within 15 minutes: a PUT is cut off after 30. On a
+	// line too small for it, the minimum is the whole headroom instead.
+	uploadMinimumRate = 300_000
 )
 
 var recordingUploadLimit = promauto.NewGauge(prometheus.GaugeOpts{
@@ -79,10 +83,12 @@ func (b *uploadBudget) step() {
 }
 
 func (b *uploadBudget) minimum(budget uint64) uint64 {
+	percent := uint64(uploadMinimumPercent)
 	if b.diskPressure() {
-		return budget / 100 * uploadDiskPressurePercent
+		percent = uploadDiskPressurePercent
 	}
-	return budget / 100 * uploadMinimumPercent
+	headroom := budget - uint64(float64(budget)*capacity.MaxUtilization)
+	return max(budget/100*percent, min(uploadMinimumRate, headroom))
 }
 
 func (b *uploadBudget) target(budget uint64) uint64 {

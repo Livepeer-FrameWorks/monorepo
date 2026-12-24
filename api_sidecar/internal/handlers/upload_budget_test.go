@@ -93,3 +93,18 @@ func TestUnreadableCountersKeepUploadsLow(t *testing.T) {
 		t.Fatalf("unmeasured rate = %d, want 10%% of the budget", rig.rate)
 	}
 }
+
+func TestSmallBusyLineStillFinishesAPart(t *testing.T) {
+	const partsInFlight, partBytes, requestLimitSeconds = 4, 64 << 20, 30 * 60
+	for _, budget := range []uint64{1_250_000, 2_500_000, 6_250_000} { // 10, 20 and 50 Mbit/s
+		rig := newUploadBudgetRig()
+		rig.budget = func() uint64 { return budget }
+		got := rig.settle(budget)
+		if seconds := partsInFlight * partBytes / got; seconds >= requestLimitSeconds {
+			t.Errorf("budget %d: %d bytes/s needs %d s per part, the request ends at %d s", budget, got, seconds, requestLimitSeconds)
+		}
+		if usable := uint64(float64(budget) * capacity.MaxUtilization); got > budget-usable {
+			t.Errorf("budget %d: minimum %d exceeds the %d viewer admission leaves free", budget, got, budget-usable)
+		}
+	}
+}

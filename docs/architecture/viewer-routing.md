@@ -372,7 +372,8 @@ measures the node's other outgoing traffic and sets that rate to what is left be
 the egress budget. The highest of the last five measurements counts, because viewers fetch
 segments in bursts. The rate drops at once and rises by at most 10% of the budget per
 measurement. It never falls below 2% of the budget, or 10% while the disk is above its
-freeze threshold; both fit in the 15% that viewer admission leaves free. Without readable
+freeze threshold; both fit in the 15% that viewer admission leaves free. On small lines the
+minimum is 300 kB/s, at most that 15%, so a part finishes before its request times out. Without readable
 counters the rate is 10% of the budget. Live DVR segments, thumbnails and media indexes are
 small and have deadlines, so they are not paced and count as other traffic.
 
