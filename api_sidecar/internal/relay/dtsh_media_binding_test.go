@@ -232,3 +232,28 @@ func TestColdSidecarOfTheSameSizeIsServedForTheNodesOwnMediaFile(t *testing.T) {
 		t.Fatalf("sidecar status %d err %v, want the stored index", status, err)
 	}
 }
+
+// A forced index rebuild drops the relay's resolution of the asset, which may
+// still name the index being replaced; the next request resolves it again.
+func TestForgetResolutionsMakesTheNextRequestResolveAgain(t *testing.T) {
+	resolver := &fakeResolver{out: map[string]*ResolveResult{"vod/h": {State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING, URLTTLSeconds: 3600, cachedAt: time.Now()}}}
+	s := newTestServer(t, t.TempDir(), admission.CacheToDisk, resolver, nil)
+	ts := mount(t, s)
+	defer ts.Close()
+	request := func() {
+		t.Helper()
+		if _, _, _, err := mistSidecarRequest(t, http.MethodGet, ts.URL+"/internal/artifact/vod/h.mkv.dtsh"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request()
+	request()
+	if resolver.calls != 1 {
+		t.Fatalf("resolver calls = %d, want 1: the resolution is cached", resolver.calls)
+	}
+	s.ForgetResolutions("vod", "h")
+	request()
+	if resolver.calls != 2 {
+		t.Fatalf("resolver calls = %d, want 2: the forgotten resolution was used again", resolver.calls)
+	}
+}

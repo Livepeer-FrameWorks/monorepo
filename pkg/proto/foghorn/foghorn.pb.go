@@ -742,9 +742,13 @@ func (x *ShareAssetResponse) GetFilename() string {
 }
 
 type ReindexAssetRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	ArtifactHash  string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TenantId     string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ArtifactHash string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
+	// force rebuilds an index that is current in version, for one that does
+	// not describe the stored media: the stored index stops being served and a
+	// node indexes the media again.
+	Force         bool `protobuf:"varint,3,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -791,6 +795,13 @@ func (x *ReindexAssetRequest) GetArtifactHash() string {
 		return x.ArtifactHash
 	}
 	return ""
+}
+
+func (x *ReindexAssetRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
 }
 
 type ReindexAssetResponse struct {
@@ -5654,10 +5665,11 @@ const file_foghorn_proto_rawDesc = "" +
 	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1a\n" +
-	"\bfilename\x18\x04 \x01(\tR\bfilename\"W\n" +
+	"\bfilename\x18\x04 \x01(\tR\bfilename\"m\n" +
 	"\x13ReindexAssetRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
-	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\"\x89\x01\n" +
+	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12\x14\n" +
+	"\x05force\x18\x03 \x01(\bR\x05force\"\x89\x01\n" +
 	"\x14ReindexAssetResponse\x12#\n" +
 	"\rartifact_hash\x18\x01 \x01(\tR\fartifactHash\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x124\n" +

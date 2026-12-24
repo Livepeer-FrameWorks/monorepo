@@ -246,6 +246,7 @@ func main() {
 			RelayTrustedCIDR: cfg.RelayTrustedCIDR,
 		})
 		relayServer.MountRoutes(r)
+		handlers.SetRelayResolutionForgetter(relayServer.ForgetResolutions)
 	} else {
 		logger.Warn("Storage manager not initialized; relay /internal/artifact/* routes skipped")
 	}

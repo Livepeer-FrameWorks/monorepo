@@ -183,6 +183,31 @@ func (q *Queries) GetReportedMediaIndex(ctx context.Context, arg GetReportedMedi
 	return i, err
 }
 
+const invalidateStoredMediaIndex = `-- name: InvalidateStoredMediaIndex :execrows
+UPDATE foghorn.artifacts
+SET dtsh_synced = false, dtsh_version = NULL, dtsh_status = NULL, dtsh_failure_count = 0,
+    dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
+WHERE artifact_hash = $1 AND tenant_id::text = $2
+  AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced'
+`
+
+type InvalidateStoredMediaIndexParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// An operator replaces a stored index that does not describe the stored media.
+// The index stops being served and counts as missing, so the index job's
+// upload, and any node's rebuilt index, is stored whatever its version. An
+// index sync in flight no longer matches an outstanding attempt.
+func (q *Queries) InvalidateStoredMediaIndex(ctx context.Context, arg InvalidateStoredMediaIndexParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, invalidateStoredMediaIndex, arg.ArtifactHash, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const listOutdatedMediaIndexes = `-- name: ListOutdatedMediaIndexes :many
 WITH required AS (
     SELECT unnest($1::text[]) AS cluster_id,

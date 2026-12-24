@@ -49,6 +49,10 @@ const (
 	IndexJobFormatParam    = "index_format"
 	IndexJobVersionParam   = "index_version" // the version the index must reach
 	IndexJobPathResult     = "index_media_path"
+	// IndexJobForceParam ("true") rebuilds an index that is current in
+	// version: the node drops its copy and reports only an index written
+	// after the job started.
+	IndexJobForceParam = "index_force"
 )
 
 // ProcessingResultRetryCause is the ProcessingJobResult output that names why a

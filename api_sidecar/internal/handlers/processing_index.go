@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
@@ -98,6 +99,18 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 		return
 	}
 
+	if params[mist.IndexJobForceParam] == "true" {
+		// Foghorn no longer names the stored index of this asset. The node's
+		// copy is the one being replaced, and so is a resolution the relay
+		// still holds, so Mist reads the media and writes a new index.
+		forgetRelayResolutions(assetType, req.GetArtifactHash())
+		if err := removeLocalIndexes(h.storagePath, assetType, req.GetArtifactHash(), format); err != nil {
+			fail("could not remove the index being replaced: %v", err)
+			return
+		}
+		log.Info("Index job: removed the node's copy of the index being replaced")
+	}
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	if ms := req.GetDeadlineUnixMs(); ms > 0 {
@@ -140,20 +153,7 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 // clip's index is either in the flat directory or in the one of its source stream.
 func newestLocalIndex(storagePath, assetType, hash, format string) (mediaPath string, version int64) {
 	version = -1
-	file := hash + "." + format
-	candidates := []string{filepath.Join(storagePath, "vod", file)}
-	if assetType == "clip" {
-		candidates = []string{filepath.Join(storagePath, "clips", file)}
-		streams, err := os.ReadDir(filepath.Join(storagePath, "clips"))
-		if err == nil {
-			for _, stream := range streams {
-				if stream.IsDir() {
-					candidates = append(candidates, filepath.Join(storagePath, "clips", stream.Name(), file))
-				}
-			}
-		}
-	}
-	for _, candidate := range candidates {
+	for _, candidate := range localIndexMediaPaths(storagePath, assetType, hash, format) {
 		if _, err := os.Stat(candidate + ".dtsh"); err != nil {
 			continue
 		}
@@ -162,6 +162,48 @@ func newestLocalIndex(storagePath, assetType, hash, format string) (mediaPath st
 		}
 	}
 	return mediaPath, version
+}
+
+// localIndexMediaPaths lists the media paths whose index may hold the asset's local index.
+func localIndexMediaPaths(storagePath, assetType, hash, format string) []string {
+	file := hash + "." + format
+	if assetType != "clip" {
+		return []string{filepath.Join(storagePath, "vod", file)}
+	}
+	candidates := []string{filepath.Join(storagePath, "clips", file)}
+	streams, err := os.ReadDir(filepath.Join(storagePath, "clips"))
+	if err == nil {
+		for _, stream := range streams {
+			if stream.IsDir() {
+				candidates = append(candidates, filepath.Join(storagePath, "clips", stream.Name(), file))
+			}
+		}
+	}
+	return candidates
+}
+
+// removeLocalIndexes removes every local index of the asset.
+func removeLocalIndexes(storagePath, assetType, hash, format string) error {
+	for _, candidate := range localIndexMediaPaths(storagePath, assetType, hash, format) {
+		if err := os.Remove(candidate + ".dtsh"); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
+}
+
+// relayResolutionForgetter drops the relay's cached resolutions of an asset; nil without a relay.
+var relayResolutionForgetter atomic.Pointer[func(kind, hash string)]
+
+// SetRelayResolutionForgetter registers how the relay drops its cached resolutions of an asset.
+func SetRelayResolutionForgetter(forget func(kind, hash string)) {
+	relayResolutionForgetter.Store(&forget)
+}
+
+func forgetRelayResolutions(kind, hash string) {
+	if forget := relayResolutionForgetter.Load(); forget != nil && *forget != nil {
+		(*forget)(kind, hash)
+	}
 }
 
 // indexBootPercent starts the stream unless it runs, and returns how far its input has read the media.

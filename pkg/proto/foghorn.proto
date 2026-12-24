@@ -201,6 +201,10 @@ message ShareAssetResponse {
 message ReindexAssetRequest {
   string tenant_id = 1;
   string artifact_hash = 2;
+  // force rebuilds an index that is current in version, for one that does
+  // not describe the stored media: the stored index stops being served and a
+  // node indexes the media again.
+  bool force = 3;
 }
 
 message ReindexAssetResponse {

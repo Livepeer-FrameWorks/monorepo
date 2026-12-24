@@ -563,6 +563,11 @@ type Querier interface {
 	InsertUploadingVodArtifact(ctx context.Context, arg InsertUploadingVodArtifactParams) error
 	InsertVodImportMetadata(ctx context.Context, arg InsertVodImportMetadataParams) error
 	InsertVodMultipartMetadata(ctx context.Context, arg InsertVodMultipartMetadataParams) error
+	// An operator replaces a stored index that does not describe the stored media.
+	// The index stops being served and counts as missing, so the index job's
+	// upload, and any node's rebuilt index, is stored whatever its version. An
+	// index sync in flight no longer matches an outstanding attempt.
+	InvalidateStoredMediaIndex(ctx context.Context, arg InvalidateStoredMediaIndexParams) (int64, error)
 	IsArtifactSynced(ctx context.Context, artifactHash string) (bool, error)
 	IsDVRRecordingSource(ctx context.Context, arg IsDVRRecordingSourceParams) (bool, error)
 	IsVodOriginalRetentionActivated(ctx context.Context) (bool, error)

@@ -2485,8 +2485,14 @@ Queue an index rebuild for one stored VOD, clip, or chapter. Foghorn uses
 the required index version reported by healthy processing nodes. An index
 already at that version is reported as `current`.
 
+`--force` rebuilds an index of the current version that does not describe its
+stored media, for example when playback stops early or MistServer logs that key
+or part sizes do not match. The stored index stops being served, the processing
+node drops its own copy, indexes the stored media and stores the new index.
+
 ```bash
 frameworks asset reindex <chapter-playback-id> --output json
+frameworks asset reindex <chapter-playback-id> --force
 ```
 
 ### frameworks asset restore

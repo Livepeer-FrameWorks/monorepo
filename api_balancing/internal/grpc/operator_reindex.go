@@ -46,15 +46,35 @@ func (s *FoghornGRPCServer) ReindexAsset(ctx context.Context, req *foghornpb.Rei
 		return nil, status.Error(codes.FailedPrecondition, "no healthy processing node reported an index version for this format")
 	}
 	result := &foghornpb.ReindexAssetResponse{ArtifactHash: hash, RequiredIndexVersion: version}
-	if asset.DtshSynced && asset.DtshVersion.Valid && asset.DtshVersion.Int64 >= version {
-		result.Status = "current"
+	var invalidate bool
+	result.Status, invalidate = reindexPlan(asset, version, req.GetForce())
+	if result.Status == "current" {
 		return result, nil
 	}
-	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, ""); err != nil {
+	if invalidate {
+		rows, invErr := foghorndb.New(s.db).InvalidateStoredMediaIndex(ctx, foghorndb.InvalidateStoredMediaIndexParams{ArtifactHash: hash, TenantID: tenant.String()})
+		if invErr != nil {
+			return nil, s.mediaIndexDiagnosisError(invErr, "invalidate stored index")
+		}
+		if rows != 1 {
+			return nil, status.Error(codes.FailedPrecondition, "the asset changed while its index rebuild was requested; retry")
+		}
+	}
+	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, req.GetForce(), ""); err != nil {
 		return nil, s.mediaIndexDiagnosisError(err, "queue index job")
 	}
 	s.logger.WithFields(logging.Fields{"actor_user_id": ctxkeys.GetUserID(ctx), "tenant_id": tenant.String(),
-		"artifact_hash": hash, "index_version": version}).Info("Operator requested an asset index rebuild")
-	result.Status = "queued"
+		"artifact_hash": hash, "index_version": version, "force": req.GetForce(), "stored_index_invalidated": invalidate}).Info("Operator requested an asset index rebuild")
 	return result, nil
+}
+
+// reindexPlan decides an operator's index rebuild request: "current" leaves the stored index alone,
+// "queued" queues an index job. A forced rebuild replaces any stored index, whatever its version, so
+// that index is invalidated first.
+func reindexPlan(asset foghorndb.GetInspectedAssetRow, version int64, force bool) (status string, invalidate bool) {
+	stored := asset.DtshSynced && asset.DtshVersion.Valid
+	if !force && stored && asset.DtshVersion.Int64 >= version {
+		return "current", false
+	}
+	return "queued", force && asset.DtshSynced
 }

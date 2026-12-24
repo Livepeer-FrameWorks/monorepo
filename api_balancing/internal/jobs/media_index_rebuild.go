@@ -88,7 +88,7 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 	}
 	queued := 0
 	for _, row := range rows {
-		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, ""); err != nil {
+		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, false, ""); err != nil {
 			return queued, err
 		}
 		queued++
@@ -101,14 +101,19 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 	return queued, nil
 }
 
-// QueueIndexJob queues the rebuild of one asset's index to at least the given version. preferredNode, when
-// set, is the only node that may run it.
-func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version int64, preferredNode string) error {
-	_, err := InsertProcessingJobWithSourceParams(ctx, db, tenantID, artifactHash, mist.ProcessingJobTypeIndex, nil, "", "", map[string]string{
+// QueueIndexJob queues the rebuild of one asset's index to at least the given version; force rebuilds one
+// that is current in version (see mist.IndexJobForceParam). preferredNode, when set, is the only node that
+// may run it.
+func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version int64, force bool, preferredNode string) error {
+	params := map[string]string{
 		mist.IndexJobAssetTypeParam: artifactType,
 		mist.IndexJobFormatParam:    format,
 		mist.IndexJobVersionParam:   strconv.FormatInt(version, 10),
-	}, preferredNode)
+	}
+	if force {
+		params[mist.IndexJobForceParam] = "true"
+	}
+	_, err := InsertProcessingJobWithSourceParams(ctx, db, tenantID, artifactHash, mist.ProcessingJobTypeIndex, nil, "", "", params, preferredNode)
 	if err != nil {
 		return fmt.Errorf("queue index job for %s: %w", artifactHash, err)
 	}
@@ -122,7 +127,7 @@ func queueReportedIndexJob(ctx context.Context, db *sql.DB, report control.Repor
 	if n := state.DefaultManager().GetNodeState(report.NodeID); n != nil && n.IsHealthy && n.CapProcessing && n.ClusterID == report.OriginClusterID {
 		preferred = report.NodeID
 	}
-	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, preferred)
+	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, false, preferred)
 }
 
 // MediaIndexRebuildJob keeps stored media indexes at the version the cell's MistServers write.

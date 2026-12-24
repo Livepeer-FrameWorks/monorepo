@@ -261,6 +261,24 @@ func (rc *resolveCache) Delete(kind, hash, ext string) {
 	delete(rc.entries, cacheKey(kind, hash, ext))
 }
 
+// deleteAsset removes the asset's resolutions of every extension.
+func (rc *resolveCache) deleteAsset(kind, hash string) {
+	prefix := kind + "/" + hash + "/"
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	for key := range rc.entries {
+		if strings.HasPrefix(key, prefix) {
+			delete(rc.entries, key)
+		}
+	}
+}
+
+// ForgetResolutions drops the cached resolutions of an asset, so the next
+// request resolves it through Foghorn again.
+func (s *Server) ForgetResolutions(kind, hash string) {
+	s.cache.deleteAsset(kind, hash)
+}
+
 // resolveCached returns a cached resolve when fresh, otherwise issues a
 // fresh resolve via s.resolver and stores the result in the cache.
 func (s *Server) resolveCached(rc ResolveContext) (*ResolveResult, error) {

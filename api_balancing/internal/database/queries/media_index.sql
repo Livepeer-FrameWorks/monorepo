@@ -128,3 +128,14 @@ WHERE a.artifact_type IN ('clip', 'vod')
   AND COALESCE(a.internal_name, '') <> ''
 GROUP BY r.format
 ORDER BY r.format;
+
+-- name: InvalidateStoredMediaIndex :execrows
+-- An operator replaces a stored index that does not describe the stored media.
+-- The index stops being served and counts as missing, so the index job's
+-- upload, and any node's rebuilt index, is stored whatever its version. An
+-- index sync in flight no longer matches an outstanding attempt.
+UPDATE foghorn.artifacts
+SET dtsh_synced = false, dtsh_version = NULL, dtsh_status = NULL, dtsh_failure_count = 0,
+    dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id)
+  AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced';

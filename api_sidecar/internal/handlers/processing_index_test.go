@@ -30,6 +30,12 @@ func runIndexJob(t *testing.T, storage, assetType string, required int, mistRepl
 // runIndexJobWithStatus is runIndexJob with the stream status Mist's API reports.
 func runIndexJobWithStatus(t *testing.T, storage, assetType string, required int, status func(context.Context, string) (string, error), mistReply func(request int) string) (*ipcpb.ProcessingJobResult, []string) {
 	t.Helper()
+	return runIndexJobWithParams(t, storage, assetType, required, nil, status, mistReply)
+}
+
+// runIndexJobWithParams is runIndexJobWithStatus with further job params.
+func runIndexJobWithParams(t *testing.T, storage, assetType string, required int, extra map[string]string, status func(context.Context, string) (string, error), mistReply func(request int) string) (*ipcpb.ProcessingJobResult, []string) {
+	t.Helper()
 	prevStatus := indexStreamStatus
 	indexStreamStatus = status
 	t.Cleanup(func() { indexStreamStatus = prevStatus })
@@ -51,12 +57,16 @@ func runIndexJobWithStatus(t *testing.T, storage, assetType string, required int
 
 	results := make(chan *ipcpb.ProcessingJobResult, 4)
 	h := &ProcessingJobHandler{logger: logging.NewLogger(), mistServerURL: server.URL, storagePath: storage}
+	params := map[string]string{
+		mist.IndexJobAssetTypeParam: assetType, mist.IndexJobFormatParam: "mkv", mist.IndexJobVersionParam: fmt.Sprint(required),
+	}
+	for k, v := range extra {
+		params[k] = v
+	}
 	go h.Handle(&ipcpb.ProcessingJobRequest{
 		JobId: "job-" + t.Name(), JobType: mist.ProcessingJobTypeIndex, ArtifactHash: indexTestHash, TenantId: "tenant-1",
 		OutputRuntimeName: "vod+playbackname",
-		Params: map[string]string{
-			mist.IndexJobAssetTypeParam: assetType, mist.IndexJobFormatParam: "mkv", mist.IndexJobVersionParam: fmt.Sprint(required),
-		},
+		Params:            params,
 	}, func(msg *ipcpb.ControlMessage) {
 		if result := msg.GetProcessingJobResult(); result != nil {
 			results <- result
@@ -95,6 +105,30 @@ func TestIndexJobReportsCurrentIndexWithoutStartingMist(t *testing.T) {
 	}
 	if len(paths) != 0 {
 		t.Fatalf("a current index started MistServer: %v", paths)
+	}
+}
+
+// An operator forces a rebuild of an index that is current in version but does not describe the
+// media. The node's copy of that index is dropped, so Mist reads the media and writes a new one, and
+// the job reports only the index written after it started.
+func TestForcedIndexJobRebuildsACurrentIndex(t *testing.T) {
+	storage := t.TempDir()
+	media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+	writeTestIndex(t, media+".dtsh", `{"version":9,"stale":1}`)
+	var rebuilt atomic.Bool
+	result, paths := runIndexJobWithParams(t, storage, "vod", 9, map[string]string{mist.IndexJobForceParam: "true"},
+		func(context.Context, string) (string, error) { return "", nil },
+		func(int) string {
+			if _, err := os.Stat(media + ".dtsh"); os.IsNotExist(err) && rebuilt.CompareAndSwap(false, true) {
+				writeTestIndex(t, media+".dtsh", `{"version":9}`)
+			}
+			return `{"error":"Stream is booting","perc":50}`
+		})
+	if result.GetStatus() != "completed" || result.GetOutputs()[mist.IndexJobPathResult] != media {
+		t.Fatalf("result = %v", result)
+	}
+	if !rebuilt.Load() || len(paths) == 0 {
+		t.Fatalf("the forced job reported the index it was asked to replace (MistServer requests: %v)", paths)
 	}
 }
 
