@@ -14,6 +14,7 @@ import (
 	"frameworks/api_gateway/internal/clients/clientstest"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -156,5 +157,40 @@ func TestHTTPHandlerSessionCapEvictsLeastRecentlyUsedAnonymousSession(t *testing
 	rec := c.do(http.MethodPost, "198.51.100.5:4000", "", "", initializeBody)
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Mcp-Session-Id") != "" {
 		t.Fatalf("anonymous initialize with only authenticated sessions at cap: status %d session %q, want 503 and no session", rec.Code, rec.Header().Get("Mcp-Session-Id"))
+	}
+}
+
+// Accounts that fill the session table lose their own sessions to a caller
+// that holds fewer, so they cannot lock other accounts out.
+func TestSessionCapEvictsFromTheAccountHoldingTheMost(t *testing.T) {
+	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.Header.Get(mcpSessionIDHeader) == "" {
+			w.Header().Set(mcpSessionIDHeader, r.Header.Get("X-Test-New-Session"))
+		}
+		w.WriteHeader(http.StatusOK)
+	})
+	guard := newMCPSessionGuard(next, 5, time.Hour)
+	open := func(tenant, session string) int {
+		req := httptest.NewRequestWithContext(context.WithValue(t.Context(), ctxkeys.KeyTenantID, tenant), http.MethodPost, "/mcp", http.NoBody)
+		req.Header.Set("X-Test-New-Session", session)
+		rec := httptest.NewRecorder()
+		guard.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	for _, s := range [][2]string{{"small", "small-1"}, {"big", "big-1"}, {"big", "big-2"}, {"big", "big-3"}, {"big", "big-4"}} {
+		if code := open(s[0], s[1]); code != http.StatusOK {
+			t.Fatalf("open %s: status %d", s[1], code)
+		}
+	}
+	if code := open("newcomer", "newcomer-1"); code != http.StatusOK {
+		t.Fatalf("newcomer at the cap: status %d, want a session", code)
+	}
+	if code := open("big", "big-5"); code != http.StatusOK {
+		t.Fatalf("largest holder at the cap: status %d, want a session in place of its own oldest", code)
+	}
+	for session, want := range map[string]bool{"small-1": true, "newcomer-1": true, "big-1": false, "big-2": false, "big-3": true, "big-4": true, "big-5": true} {
+		if _, held := guard.sessions[session]; held != want {
+			t.Errorf("session %s held = %v, want %v", session, held, want)
+		}
 	}
 }

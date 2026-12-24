@@ -31,9 +31,10 @@ const (
 // session for the idle timeout, so every such request is charged to a creation
 // budget: anonymous callers per IPv4 address or IPv6 /64, authenticated callers
 // per tenant. The session table is capped; at the cap a new session evicts the
-// least recently used anonymous session (idle ones first). Authenticated
-// sessions are never evicted, so anonymous traffic cannot displace them; a
-// creation that finds only authenticated sessions at the cap is refused.
+// least recently used anonymous session (idle ones first). Anonymous traffic
+// never displaces authenticated sessions. With only authenticated sessions at
+// the cap, an authenticated caller takes the place of a session of the tenant
+// that holds the most, so tenants that fill the table displace themselves.
 type mcpSessionGuard struct {
 	next        http.Handler
 	maxSessions int
@@ -50,6 +51,7 @@ type mcpSessionGuard struct {
 
 type guardedSession struct {
 	anonymous bool
+	tenantID  string
 	inflight  int
 	lastUsed  uint64
 	lastSeen  time.Time
@@ -138,7 +140,12 @@ func (g *mcpSessionGuard) serveCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	var evict string
 	if len(g.sessions)+g.pending >= g.maxSessions {
-		evict = g.evictionCandidateLocked()
+		evict = g.evictionCandidateLocked(func(sess *guardedSession) bool { return sess.anonymous })
+		if evict == "" && !anonymous {
+			if holder := g.largestHolderLocked(tenantID); holder != "" {
+				evict = g.evictionCandidateLocked(func(sess *guardedSession) bool { return sess.tenantID == holder })
+			}
+		}
 		if evict == "" {
 			g.mu.Unlock()
 			w.Header().Set("Retry-After", "60")
@@ -162,17 +169,43 @@ func (g *mcpSessionGuard) serveCreate(w http.ResponseWriter, r *http.Request) {
 	g.pending--
 	if created := w.Header().Get(mcpSessionIDHeader); created != "" && rec.status < http.StatusBadRequest {
 		g.seq++
-		g.sessions[created] = &guardedSession{anonymous: anonymous, lastUsed: g.seq, lastSeen: g.now()}
+		g.sessions[created] = &guardedSession{anonymous: anonymous, tenantID: tenantID, lastUsed: g.seq, lastSeen: g.now()}
 	}
 }
 
-// evictionCandidateLocked returns the least recently used anonymous session,
-// preferring one with no request in flight, or "" when none exists.
-func (g *mcpSessionGuard) evictionCandidateLocked() string {
+// largestHolderLocked returns the tenant holding the most sessions. It returns
+// "" when that tenant is not the caller and holds at most one session more
+// than the caller: taking one from it would only swap their places.
+func (g *mcpSessionGuard) largestHolderLocked(caller string) string {
+	held := make(map[string]int)
+	for _, sess := range g.sessions {
+		if !sess.anonymous {
+			held[sess.tenantID]++
+		}
+	}
+	largest := caller
+	for tenantID, count := range held {
+		if count > held[largest] {
+			largest = tenantID
+		}
+	}
+	if largest != caller && held[largest] <= held[caller]+1 {
+		return ""
+	}
+	if held[largest] == 0 {
+		return ""
+	}
+	return largest
+}
+
+// evictionCandidateLocked returns the least recently used session that
+// eligible accepts, preferring one with no request in flight, or "" when none
+// exists.
+func (g *mcpSessionGuard) evictionCandidateLocked(eligible func(*guardedSession) bool) string {
 	var idleID, busyID string
 	var idleSeq, busySeq uint64
 	for id, sess := range g.sessions {
-		if !sess.anonymous {
+		if !eligible(sess) {
 			continue
 		}
 		if sess.inflight == 0 {

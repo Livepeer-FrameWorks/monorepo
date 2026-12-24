@@ -572,9 +572,11 @@ creation is budgeted: an anonymous caller (one IPv4 address or one IPv6 /64)
 may open 20 sessions per 10 minutes and an authenticated tenant 200; further
 attempts get `429` with `Retry-After`. Bridge holds at most 10,000 sessions. At
 that cap a new session evicts the least recently used anonymous session,
-preferring one with no request in flight. Authenticated sessions are never
-evicted; when only authenticated sessions remain at the cap, the new session is
-refused with `503`.
+preferring one with no request in flight. When only authenticated sessions
+remain, an anonymous caller is refused with `503`, and an authenticated caller
+takes the place of the least recently used session of the tenant that holds the
+most. When no tenant holds clearly more than the caller, it is refused with
+`503` too.
 
 Free text written by another tenant reaches agents only as marked data. Cluster
 names, marketplace descriptions, owner names, requesting or invited tenant
