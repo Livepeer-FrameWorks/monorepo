@@ -206,7 +206,9 @@ type Querier interface {
 	CountInvoicePaymentsForTenant(ctx context.Context, arg CountInvoicePaymentsForTenantParams) (int64, error)
 	CountMarketplaceClusterPricings(ctx context.Context, tierLevel int32) (int64, error)
 	CountMissingMeteringWindows(ctx context.Context, arg CountMissingMeteringWindowsParams) (int64, error)
+	CountOpenCardTopups(ctx context.Context, tenantID string) (int64, error)
 	CountOpenCryptoAccountingAnomalies(ctx context.Context) (int64, error)
+	CountOpenCryptoTopups(ctx context.Context, tenantID string) (int64, error)
 	CountOpenMeteringAnomalies(ctx context.Context, arg CountOpenMeteringAnomaliesParams) (int64, error)
 	CountPaymentReversalsNeedingReview(ctx context.Context) (int64, error)
 	// How many usage records and usage corrections of the split period back to
@@ -1001,6 +1003,9 @@ type Querier interface {
 	// read here is the one of the phase the records belong to. billing_model is
 	// postpaid for a subscription that is not active.
 	LockSubscriptionForUsage(ctx context.Context, tenantID string) (LockSubscriptionForUsageRow, error)
+	// Serializes the opening of one tenant's top-ups, so a count read after it
+	// includes each one committed by another replica.
+	LockTenantOpenTopups(ctx context.Context, tenantID string) error
 	// Locks the subscription row first, as LockChange does, so plan choices of one
 	// tenant serialize.
 	LockTenantPlanChoice(ctx context.Context, tenantID string) (LockTenantPlanChoiceRow, error)

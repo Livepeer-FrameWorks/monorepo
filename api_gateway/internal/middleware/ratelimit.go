@@ -696,12 +696,13 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 		if resolution {
 			limit, burst = 12000, 2000
 		}
-		bucket := rlTenant
+		bucket, tokenTotal := rlTenant, ""
 		if rlIsPublic {
 			bucket = "public:" + sharedmw.IPRateLimitKey(req.ClientIP)
 		} else {
 			switch ctxkeys.GetAuthType(ctx) {
 			case "api_token":
+				tokenTotal = rlTenant + ":tokens"
 				if tokenHash, ok := ctx.Value(ctxkeys.KeyAPITokenHash).(uint64); ok {
 					bucket = fmt.Sprintf("%s:token:%x", rlTenant, tokenHash)
 				} else {
@@ -712,9 +713,16 @@ func EvaluateAccess(ctx context.Context, req AccessRequest, rl *RateLimiter, get
 			}
 		}
 		if resolution {
+			tokenTotal = ""
 			bucket = "resolution:" + req.OperationName + ":" + sharedmw.IPRateLimitKey(req.ClientIP)
 		}
 		allowed, remaining, resetSeconds := rl.AllowN(bucket, limit, burst, max(req.Cost, 1))
+		if allowed && tokenTotal != "" {
+			var totalReset int
+			if allowed, _, totalReset = rl.AllowN(tokenTotal, limit*tokenTotalFactor, burst*tokenTotalFactor, max(req.Cost, 1)); !allowed {
+				remaining, resetSeconds = 0, totalReset
+			}
+		}
 		headers["X-RateLimit-Limit"] = strconv.Itoa(limit)
 		headers["X-RateLimit-Remaining"] = strconv.Itoa(remaining)
 		headers["X-RateLimit-Reset"] = strconv.Itoa(resetSeconds)
@@ -1339,6 +1347,11 @@ func extractGraphQLAccess(c *gin.Context) graphqlAccess {
 		Variables:     req.Variables,
 	}
 }
+
+// tokenTotalFactor bounds all API tokens of a tenant together, as a multiple of
+// the budget each token has. Without it, a tenant would raise its own request
+// limit by creating tokens.
+const tokenTotalFactor = 5
 
 func requestAllowedWithoutFunds(req AccessRequest) (allowed, classified bool) {
 	if req.OperationType == "query" || req.OperationType == "subscription" {

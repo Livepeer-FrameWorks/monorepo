@@ -128,6 +128,46 @@ func testAccountLimits(t *testing.T, db *sql.DB) {
 		}
 	}
 
+	t.Run("api_tokens_per_tenant", func(t *testing.T) {
+		f := newAccountLimitFixture(t, db)
+		// Revoked and expired tokens leave room for new ones.
+		f.exec(t, `INSERT INTO commodore.api_tokens (tenant_id, user_id, token_value, token_name, is_active, expires_at)
+			SELECT $1::uuid, $2::uuid, $1::text || '-' || n, 'stored', n <> 1, CASE WHEN n = 2 THEN NOW() - INTERVAL '1 hour' END
+			FROM generate_series(1, $3::int) n`, f.tenant, f.userID, resourcelimits.APITokensPerTenant-1)
+		create := func(f *accountLimitFixture) func(*CommodoreServer, int) error {
+			return func(s *CommodoreServer, i int) error {
+				_, err := s.CreateAPIToken(ctxAs(f.userID, f.tenant, "owner"), &commodorepb.CreateAPITokenRequest{TokenName: fmt.Sprintf("raced-%d", i)})
+				return err
+			}
+		}
+		wantOnlyLimitFailures(t, f.race(attempts, create(f)), attempts-3, grpcutil.LimitedAPITokens)
+		other := newAccountLimitFixture(t, db)
+		if err := create(other)(other.replicas[0], 0); err != nil {
+			t.Errorf("another tenant was refused: %v", err)
+		}
+	})
+
+	t.Run("wallets_per_user", func(t *testing.T) {
+		f := newAccountLimitFixture(t, db)
+		f.exec(t, `INSERT INTO commodore.wallet_identities (tenant_id, user_id, chain_type, wallet_address)
+			SELECT $1::uuid, $2::uuid, 'ethereum', '0x' || left(md5($2::text || n), 32) || lpad(n::text, 8, '0')
+			FROM generate_series(1, $3::int) n`, f.tenant, f.userID, resourcelimits.WalletsPerUser-1)
+		check := func() error {
+			tx, err := db.BeginTx(t.Context(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+			return refuseWalletOverLimit(t.Context(), commodoredb.New(tx), f.tenant, f.userID)
+		}
+		if err := check(); err != nil {
+			t.Fatalf("one wallet below the limit: %v", err)
+		}
+		f.exec(t, `INSERT INTO commodore.wallet_identities (tenant_id, user_id, chain_type, wallet_address)
+			VALUES ($1::uuid, $2::uuid, 'ethereum', '0x' || left(md5($2::text), 32) || 'ffffffff')`, f.tenant, f.userID)
+		wantResourceLimit(t, check(), grpcutil.LimitedLinkedWallets, resourcelimits.WalletsPerUser)
+	})
+
 	t.Run("targets_per_stream", func(t *testing.T) {
 		f := newAccountLimitFixture(t, db)
 		streamID := f.addStreams(t, 1)

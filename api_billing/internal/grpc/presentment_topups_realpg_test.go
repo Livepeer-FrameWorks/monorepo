@@ -23,6 +23,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	stripelib "github.com/stripe/stripe-go/v85"
+
+	"frameworks/api_billing/internal/database/purserdb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 )
 
 type checkoutSessionRequest struct {
@@ -169,6 +173,25 @@ func TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG(t *testing.T) { /
 		if pending.GetFx().GetEurAmountCents() != tc.wantGrossEUR || pending.GetFx().GetReferenceDate() != responseFX.GetReferenceDate() {
 			t.Fatalf("%s pending top-up FX = %+v, want %+v", tc.currency, pending.GetFx(), responseFX)
 		}
+	}
+	limited := createdTopups[0]
+	if _, err := db.ExecContext(ctx, `INSERT INTO purser.pending_topups (tenant_id, provider, amount_cents, currency, expires_at,
+			original_amount_cents, original_currency, eur_amount_cents, fx_units_per_eur, fx_source, fx_reference_date)
+		SELECT $1, 'stripe', 1200, 'EUR', NOW() + CASE WHEN n = 1 THEN INTERVAL '-1 hour' ELSE INTERVAL '1 hour' END,
+			1200, 'EUR', 1200, 1, 'identity', CURRENT_DATE
+		FROM generate_series(1, $2::int) n`, limited.tenantID, resourcelimits.OpenTopupsPerTenant); err != nil {
+		t.Fatal(err)
+	}
+	_, limitErr := server.CreateCardTopup(ctx, &purserpb.CreateCardTopupRequest{
+		TenantId: limited.tenantID, AmountCents: 1200, Provider: "stripe",
+		SuccessUrl: "https://app.example/ok", CancelUrl: "https://app.example/cancel",
+	})
+	if _, resource, _, ok := grpcutil.ResourceLimitState(limitErr); !ok || resource != grpcutil.LimitedOpenTopups {
+		t.Fatalf("top-up past the open limit = %v, want the open top-up limit", limitErr)
+	}
+	openCrypto, err := purserdb.New(db).CountOpenCryptoTopups(ctx, limited.tenantID)
+	if err != nil || openCrypto != 0 {
+		t.Fatalf("open crypto top-ups = %d, %v", openCrypto, err)
 	}
 	requests := sessions()
 	if len(requests) != len(cases) {

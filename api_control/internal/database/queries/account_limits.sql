@@ -54,3 +54,7 @@ WHERE network IN (
     WHERE expired.full_at < NOW()
     ORDER BY expired.full_at LIMIT sqlc.arg(batch_size)
 ) AND full_at < NOW();
+
+-- name: CountUsableTenantAPITokens :one
+SELECT COUNT(*) FROM commodore.api_tokens
+WHERE tenant_id = sqlc.arg(tenant_id) AND is_active AND (expires_at IS NULL OR expires_at > NOW());

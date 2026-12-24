@@ -13,6 +13,9 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 )
 
 // captureArg records the bound value so a test can assert on it after the
@@ -30,7 +33,22 @@ func (c captureArg) Match(v driver.Value) bool {
 	return false
 }
 
+func expectUsableAPITokens(mock sqlmock.Sqlmock, count int) {
+	expectTenantLimitLock(mock)
+	mock.ExpectQuery("CountUsableTenantAPITokens").WithArgs(testTenantID).WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(count))
+}
+
 func TestCreateAPIToken(t *testing.T) {
+	t.Run("refused_at_the_account_limit", func(t *testing.T) {
+		s, mock, done := newMockServer(t)
+		defer done()
+		mock.ExpectBegin()
+		expectUsableAPITokens(mock, resourcelimits.APITokensPerTenant)
+		mock.ExpectRollback()
+		_, err := s.CreateAPIToken(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreateAPITokenRequest{})
+		wantResourceLimit(t, err, grpcutil.LimitedAPITokens, resourcelimits.APITokensPerTenant)
+	})
+
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
@@ -43,6 +61,7 @@ func TestCreateAPIToken(t *testing.T) {
 		defer done()
 		var storedToken string
 		mock.ExpectBegin()
+		expectUsableAPITokens(mock, resourcelimits.APITokensPerTenant-1)
 		mock.ExpectExec("INSERT INTO commodore.api_tokens").
 			WithArgs(
 				sqlmock.AnyArg(), // id
@@ -111,6 +130,7 @@ func TestCreateAPIToken(t *testing.T) {
 		defer done()
 		expiresAt := time.Now().Add(maxAPITokenLifetime - time.Hour).UTC().Truncate(time.Microsecond)
 		mock.ExpectBegin()
+		expectUsableAPITokens(mock, resourcelimits.APITokensPerTenant-1)
 		mock.ExpectExec("INSERT INTO commodore.api_tokens").
 			WithArgs(sqlmock.AnyArg(), testTenantID, "u1", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(),
 				sql.NullTime{Time: expiresAt, Valid: true}).

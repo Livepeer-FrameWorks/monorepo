@@ -75,6 +75,38 @@ func refuseEnablingOverLimit(ctx context.Context, q *commodoredb.Queries, id, te
 	return nil
 }
 
+// refuseAPITokenOverLimit refuses another API token for a tenant that has the
+// most usable ones it may. It holds the tenant's limit lock until tx ends.
+func refuseAPITokenOverLimit(ctx context.Context, q *commodoredb.Queries, tenantID string) error {
+	if err := q.LockTenantResourceLimits(ctx, tenantID); err != nil {
+		return err
+	}
+	tokens, err := q.CountUsableTenantAPITokens(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	if tokens >= resourcelimits.APITokensPerTenant {
+		return grpcutil.ResourceLimitError(grpcutil.LimitedAPITokens, resourcelimits.APITokensPerTenant)
+	}
+	return nil
+}
+
+// refuseWalletOverLimit refuses linking another wallet to a user who has the
+// most they may. It holds the tenant's limit lock until tx ends.
+func refuseWalletOverLimit(ctx context.Context, q *commodoredb.Queries, tenantID, userID string) error {
+	if err := q.LockTenantResourceLimits(ctx, tenantID); err != nil {
+		return err
+	}
+	wallets, err := q.CountUserWallets(ctx, commodoredb.CountUserWalletsParams{TenantID: tenantID, UserID: userID})
+	if err != nil {
+		return err
+	}
+	if wallets >= resourcelimits.WalletsPerUser {
+		return grpcutil.ResourceLimitError(grpcutil.LimitedLinkedWallets, resourcelimits.WalletsPerUser)
+	}
+	return nil
+}
+
 // One client network may create walletSignupBurst wallet accounts at once and
 // one more per walletSignupRefill. An office or a host running several agents
 // shares one address, so the burst covers a whole team starting together.

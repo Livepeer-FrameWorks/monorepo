@@ -137,6 +137,7 @@ type Querier interface {
 	CountTenantLiveSessions(ctx context.Context, tenantID string) (CountTenantLiveSessionsRow, error)
 	CountTenantPushTargets(ctx context.Context, tenantID string) (int64, error)
 	CountTenantStreams(ctx context.Context, tenantID string) (int64, error)
+	CountUsableTenantAPITokens(ctx context.Context, tenantID string) (int64, error)
 	CountUserWallets(ctx context.Context, arg CountUserWalletsParams) (int32, error)
 	CountUsersForTenant(ctx context.Context, tenantID string) (int32, error)
 	CreateBootstrapMistNativeStream(ctx context.Context, arg CreateBootstrapMistNativeStreamParams) (string, error)

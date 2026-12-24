@@ -1420,6 +1420,29 @@ func TestIntegrationCannotExhaustDashboardBucket(t *testing.T) {
 	}
 }
 
+func TestTokensOfOneTenantShareACeiling(t *testing.T) {
+	rl := NewRateLimiter(RateLimitConfig{})
+	defer rl.Stop()
+	limits := func(string) (int, int) { return 1, 1 }
+	call := func(tenant string, token uint64) AccessDecision {
+		ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "api_token")
+		ctx = context.WithValue(ctx, ctxkeys.KeyAPITokenHash, token)
+		return EvaluateAccess(ctx, AccessRequest{TenantID: tenant, ClientIP: "198.51.100.42", Path: "graphql://me"}, rl, limits, nil, nil, nil, nil, nil)
+	}
+	admitted := 0
+	for token := range uint64(50) {
+		if call("tenant-a", token).Allowed {
+			admitted++
+		}
+	}
+	if admitted < tokenTotalFactor || admitted > 2*tokenTotalFactor {
+		t.Fatalf("50 tokens admitted %d requests, want between %d and %d", admitted, tokenTotalFactor, 2*tokenTotalFactor)
+	}
+	if decision := call("tenant-b", 1); !decision.Allowed {
+		t.Fatalf("another tenant was refused: %d", decision.Status)
+	}
+}
+
 func TestAuthenticatedViewerRushDoesNotConsumeDashboardLimit(t *testing.T) {
 	rl := NewRateLimiter(RateLimitConfig{})
 	defer rl.Stop()

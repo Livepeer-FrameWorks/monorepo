@@ -6597,8 +6597,12 @@ func (s *CommodoreServer) LinkWallet(ctx context.Context, req *commodorepb.LinkW
 	// Create wallet identity
 	var linkedWallet commodoredb.InsertLinkedWalletRow
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
+		queries := commodoredb.New(tx)
+		if limitErr := refuseWalletOverLimit(ctx, queries, tenantID, userID); limitErr != nil {
+			return limitErr
+		}
 		var insertErr error
-		linkedWallet, insertErr = commodoredb.New(tx).InsertLinkedWallet(ctx, commodoredb.InsertLinkedWalletParams{
+		linkedWallet, insertErr = queries.InsertLinkedWallet(ctx, commodoredb.InsertLinkedWalletParams{
 			TenantID: tenantID, UserID: userID, WalletAddress: normalizedAddr,
 		})
 		if insertErr != nil {
@@ -6609,6 +6613,9 @@ func (s *CommodoreServer) LinkWallet(ctx context.Context, req *commodorepb.LinkW
 		}
 		return s.enqueueAuthEventTx(ctx, tx, eventWalletLinked, userID, tenantID, "wallet", linkedWallet.ID)
 	})
+	if _, _, _, limited := grpcutil.ResourceLimitState(err); limited {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to link wallet: %v", err)
 	}
@@ -8720,7 +8727,11 @@ func (s *CommodoreServer) CreateAPIToken(ctx context.Context, req *commodorepb.C
 		created.ExpiresAt = timestamppb.New(expiresAt.Time)
 	}
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
-		if insertErr := commodoredb.New(tx).InsertAPIToken(ctx, commodoredb.InsertAPITokenParams{
+		queries := commodoredb.New(tx)
+		if limitErr := refuseAPITokenOverLimit(ctx, queries, tenantID); limitErr != nil {
+			return limitErr
+		}
+		if insertErr := queries.InsertAPIToken(ctx, commodoredb.InsertAPITokenParams{
 			TokenID: tokenID, TenantID: tenantID, UserID: userID, TokenHash: tokenHash,
 			TokenName: tokenName, Permissions: permissions, ExpiresAt: expiresAt,
 		}); insertErr != nil {
@@ -8729,6 +8740,9 @@ func (s *CommodoreServer) CreateAPIToken(ctx context.Context, req *commodorepb.C
 		return s.enqueueEventTx(ctx, tx, s.buildAuthEvent(ctx, eventTokenCreated, userID, tenantID, "api_token", "", tokenID, ""),
 			&domainEvent{msg: created, aggregateID: tokenID})
 	})
+	if _, _, _, limited := grpcutil.ResourceLimitState(err); limited {
+		return nil, err
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to create API token: %v", err)
 	}

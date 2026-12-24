@@ -32,6 +32,9 @@ const (
 	LimitedStreamRestreamTargets LimitedResource = "stream_restream_targets"
 	LimitedTenantRestreamTargets LimitedResource = "account_restream_targets"
 	LimitedEnabledTargets        LimitedResource = "stream_enabled_restream_targets"
+	LimitedAPITokens             LimitedResource = "api_tokens"
+	LimitedLinkedWallets         LimitedResource = "linked_wallets"
+	LimitedOpenTopups            LimitedResource = "open_topups"
 )
 
 func resourceLimitMessage(resource LimitedResource, limit int) (string, bool) {
@@ -44,6 +47,12 @@ func resourceLimitMessage(resource LimitedResource, limit int) (string, bool) {
 		return fmt.Sprintf("this account has reached its limit of %d restream destinations; delete one before adding another", limit), true
 	case LimitedEnabledTargets:
 		return fmt.Sprintf("this stream already has %d enabled restream destinations; disable one before enabling another", limit), true
+	case LimitedAPITokens:
+		return fmt.Sprintf("this account has reached its limit of %d API tokens; revoke one before creating another", limit), true
+	case LimitedLinkedWallets:
+		return fmt.Sprintf("you have reached the limit of %d linked wallets; unlink one before linking another", limit), true
+	case LimitedOpenTopups:
+		return fmt.Sprintf("this account already has %d unpaid top-ups open; pay one of them or wait until they expire", limit), true
 	}
 	return "", false
 }

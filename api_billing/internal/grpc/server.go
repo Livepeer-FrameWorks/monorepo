@@ -68,6 +68,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/resourcelimits"
 )
 
 // loadTierPricingRules reads pricing rules for a tier and converts them into
@@ -5579,6 +5581,14 @@ func (s *PurserServer) CreateCardTopup(ctx context.Context, req *purserpb.Create
 	topupID := uuid.New().String()
 	intentKey := fmt.Sprintf("prepaid-topup:%s", topupID)
 	provisionalExpiresAt := time.Now().Add(24 * time.Hour)
+	open, err := purserdb.New(s.db).CountOpenCardTopups(ctx, tenantID)
+	if err != nil {
+		s.logger.WithError(err).Error("Failed to count open top-ups")
+		return nil, status.Error(codes.Internal, "failed to check open top-ups")
+	}
+	if open >= resourcelimits.OpenTopupsPerTenant {
+		return nil, grpcutil.ResourceLimitError(grpcutil.LimitedOpenTopups, resourcelimits.OpenTopupsPerTenant)
+	}
 	providerIntentID, err := purserdb.New(s.db).UpsertPrepaidTopupProviderIntent(ctx, purserdb.UpsertPrepaidTopupProviderIntentParams{
 		TenantID: tenantID, Provider: provider, TopupID: topupID, Currency: currency,
 		AmountCents: amountCents, IdempotencyKey: intentKey,
@@ -5998,7 +6008,17 @@ func (s *PurserServer) CreateCryptoTopup(ctx context.Context, req *purserpb.Crea
 
 	var walletID, address string
 	stage, txErr := runRetryableTx(ctx, s.db, func(tx *sql.Tx) error {
-		var err error
+		queries := purserdb.New(tx)
+		if err := queries.LockTenantOpenTopups(ctx, tenantID); err != nil {
+			return txStatusErrorf(err, codes.Internal, "lock open top-ups: %v", err)
+		}
+		open, err := queries.CountOpenCryptoTopups(ctx, tenantID)
+		if err != nil {
+			return txStatusErrorf(err, codes.Internal, "count open top-ups: %v", err)
+		}
+		if open >= resourcelimits.OpenTopupsPerTenant {
+			return grpcutil.ResourceLimitError(grpcutil.LimitedOpenTopups, resourcelimits.OpenTopupsPerTenant)
+		}
 		walletID, address, err = s.hdwallet.GenerateDepositAddressTx(ctx, tx, handlers.DepositAddressParams{
 			TenantID:            tenantID,
 			Purpose:             "prepaid",

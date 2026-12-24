@@ -34,6 +34,18 @@ func (q *Queries) CountTenantStreams(ctx context.Context, tenantID string) (int6
 	return count, err
 }
 
+const countUsableTenantAPITokens = `-- name: CountUsableTenantAPITokens :one
+SELECT COUNT(*) FROM commodore.api_tokens
+WHERE tenant_id = $1 AND is_active AND (expires_at IS NULL OR expires_at > NOW())
+`
+
+func (q *Queries) CountUsableTenantAPITokens(ctx context.Context, tenantID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUsableTenantAPITokens, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteFullWalletSignupBudgets = `-- name: DeleteFullWalletSignupBudgets :execrows
 DELETE FROM commodore.wallet_signup_budgets
 WHERE network IN (
