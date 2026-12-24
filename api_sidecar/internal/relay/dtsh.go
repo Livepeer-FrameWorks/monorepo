@@ -112,6 +112,16 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		return
 	}
 	source := s.sidecarSource(res)
+	if source.url != "" {
+		if reason := storedSidecarDescribesOtherMedia(localPath, res); reason != "" {
+			if s.logger != nil {
+				s.logger.WithFields(logging.Fields{"asset_hash": hash, "reason": reason}).Warn("relay not serving the stored index for this node's media file; returning generation signal")
+			}
+			dtshGeneration.WithLabelValues("lazy_404", "ok").Inc()
+			c.Status(http.StatusNotFound)
+			return
+		}
+	}
 	if source.url == "" {
 		// No sidecar anywhere yet. 404 is the signal for Mist to generate
 		// one and PUT it back. Generation reads the whole media file, so each
@@ -227,6 +237,27 @@ func (s *Server) localSidecarSuperseded(rc ResolveContext, sidecarPath string) s
 	}
 	if res.ExpectedSizeBytes > 0 && meta.TotalSize != int64(res.ExpectedSizeBytes) {
 		return "index cached for media of another size"
+	}
+	return ""
+}
+
+// storedSidecarDescribesOtherMedia reports why the stored index a resolution
+// names cannot describe the whole media file this node holds for the asset, or
+// "" when it can or the node holds no whole file. A node writes its own media
+// file (a chapter finalized again) and indexes it before Foghorn records the
+// new version, so the resolution can still name the previous version's object
+// and index. Only an index of an object of the file's exact size is used; any
+// other index is the previous bytes' and Mist indexes the file itself.
+func storedSidecarDescribesOtherMedia(sidecarPath string, res *ResolveResult) string {
+	media, err := os.Stat(strings.TrimSuffix(sidecarPath, ".dtsh"))
+	if err != nil || !media.Mode().IsRegular() {
+		return ""
+	}
+	if res.ExpectedSizeBytes == 0 {
+		return "stored object size unknown"
+	}
+	if int64(res.ExpectedSizeBytes) != media.Size() {
+		return fmt.Sprintf("stored object is %d bytes, local media file %d bytes", res.ExpectedSizeBytes, media.Size())
 	}
 	return ""
 }

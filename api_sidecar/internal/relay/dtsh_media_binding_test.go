@@ -169,3 +169,66 @@ func TestWarmSidecarNewerThanItsMediaIsServed(t *testing.T) {
 		t.Fatalf("sidecar status %d err %v, want the local index", status, err)
 	}
 }
+
+// A chapter finalized again writes its new media file on the finalizing node
+// and boots the asset to index it, before Foghorn has recorded the new version.
+// The resolution still names the previous version's stored object and index.
+// That index describes other bytes: Mist must index the node's own file.
+func TestColdSidecarOfAnotherSizeIsNotServedForTheNodesOwnMediaFile(t *testing.T) {
+	previousMedia := []byte("PREVIOUS-VERSION-MEDIA")
+	store := &objectStore{objects: map[string][]byte{
+		"vod/h.mkv.att-1":      previousMedia,
+		"vod/h.mkv.dtsh.att-1": secondVersionDtshBytes(),
+	}}
+	up := httptest.NewServer(store)
+	defer up.Close()
+	previous := storedObject(up.URL, "vod/h.mkv.att-1", len(previousMedia))
+	previous.DtshPresignedGet = up.URL + "/vod/h.mkv.dtsh.att-1?sig=s"
+	ts, base := bindingRelay(t, &extResolver{byExt: map[string][]*ResolveResult{".mkv": {previous}}})
+
+	mediaPath := filepath.Join(base, "vod", "h.mkv")
+	if err := os.MkdirAll(filepath.Dir(mediaPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mediaPath, []byte("NEW-VERSION-MEDIA-OF-ANOTHER-LENGTH"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	status, _, body, err := mistSidecarRequest(t, http.MethodGet, ts.URL+"/internal/artifact/vod/h.mkv.dtsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status != http.StatusNotFound {
+		t.Fatalf("sidecar status %d, previous version's index served: %t; want 404 so Mist indexes the node's own file",
+			status, bytes.Equal(body, secondVersionDtshBytes()))
+	}
+	if _, err := os.Stat(mediaPath + ".dtsh"); !os.IsNotExist(err) {
+		t.Fatalf("the previous version's index was cached next to the new media file: %v", err)
+	}
+}
+
+// A node holding a whole copy of the stored object uses the stored index.
+func TestColdSidecarOfTheSameSizeIsServedForTheNodesOwnMediaFile(t *testing.T) {
+	media := []byte("STORED-MEDIA-BYTES")
+	store := &objectStore{objects: map[string][]byte{
+		"vod/h.mkv.att-1":      media,
+		"vod/h.mkv.dtsh.att-1": secondVersionDtshBytes(),
+	}}
+	up := httptest.NewServer(store)
+	defer up.Close()
+	stored := storedObject(up.URL, "vod/h.mkv.att-1", len(media))
+	stored.DtshPresignedGet = up.URL + "/vod/h.mkv.dtsh.att-1?sig=s"
+	ts, base := bindingRelay(t, &extResolver{byExt: map[string][]*ResolveResult{".mkv": {stored}}})
+
+	mediaPath := filepath.Join(base, "vod", "h.mkv")
+	if err := os.MkdirAll(filepath.Dir(mediaPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mediaPath, media, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	status, _, body, err := mistSidecarRequest(t, http.MethodGet, ts.URL+"/internal/artifact/vod/h.mkv.dtsh")
+	if err != nil || status != http.StatusOK || !bytes.Equal(body, secondVersionDtshBytes()) {
+		t.Fatalf("sidecar status %d err %v, want the stored index", status, err)
+	}
+}

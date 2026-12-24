@@ -836,7 +836,8 @@ func TestDtshGetLocalMediaStillChecksResolvedSidecar(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(mediaPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(mediaPath, []byte("local mkv bytes"), 0o644); err != nil {
+	localMedia := []byte("local mkv bytes")
+	if err := os.WriteFile(mediaPath, localMedia, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	body := validDtshBytes()
@@ -844,9 +845,10 @@ func TestDtshGetLocalMediaStillChecksResolvedSidecar(t *testing.T) {
 	defer up.Close()
 
 	resolver := &fakeResolver{out: map[string]*ResolveResult{"vod/" + hash: {
-		State:            ipcpb.AssetState_ASSET_STATE_PLAYABLE,
-		DtshPresignedGet: up.URL,
-		URLTTLSeconds:    60,
+		State:             ipcpb.AssetState_ASSET_STATE_PLAYABLE,
+		DtshPresignedGet:  up.URL,
+		ExpectedSizeBytes: uint64(len(localMedia)),
+		URLTTLSeconds:     60,
 	}}}
 	s := newTestServer(t, dir, admission.CacheToDisk, resolver, nil)
 	ts := mount(t, s)
