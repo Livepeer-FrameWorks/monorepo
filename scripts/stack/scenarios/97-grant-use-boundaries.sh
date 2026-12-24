@@ -28,7 +28,7 @@ UUID=$(echo "$S" | jq -r '.streamId // empty')
 IN=$(internal_name_of "$UUID")
 cleanup() {
   [ "$PAUSED" = 1 ] && stack_ctl unpause "${FOGHORN_A_SERVICES[@]}"
-  [ "$STOPPED" = 1 ] && stack_ctl start "${COMMODORES[@]}"
+  [ "$STOPPED" = 1 ] && stack_ctl start "${COMMODORES[@]}" && await_api
   [ -z "${PUB:-}" ] || kill "$PUB" 2>/dev/null
   delete_stream "$SID"
 }

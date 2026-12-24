@@ -28,7 +28,7 @@ STOPPED=0 PUBS=() SIDS=()
 cleanup() {
   local pid id
   for pid in "${PUBS[@]}"; do kill "$pid" 2>/dev/null; done
-  [ "$STOPPED" = 1 ] && stack_ctl start "${CENTRAL[@]}"
+  [ "$STOPPED" = 1 ] && stack_ctl start "${CENTRAL[@]}" && await_api
   for id in "${SIDS[@]}"; do delete_stream "$id"; done
 }
 trap cleanup EXIT

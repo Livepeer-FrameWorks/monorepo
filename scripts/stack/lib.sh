@@ -670,6 +670,16 @@ sleep_until() {
 # Scenarios delete their streams before the sweep runs, so the stream's API
 # round-trip (scripts/stack/sweep.py, invariant "api") is captured here, just
 # before the deletion.
+# await_api: up to 60 s until the API lists streams again, so a cleanup that
+# just started the control plane does not delete against one still starting.
+await_api() {
+  local _
+  for _ in $(seq 1 30); do
+    [ "$(gql '{streamsConnection(page:{first:1}){nodes{id}}}' '{}' | jq -r '.data.streamsConnection.nodes | type' 2>/dev/null)" = array ] && return 0
+    sleep 2
+  done
+  return 1
+}
 delete_stream() {
   # A stream already deleted keeps the pre-deletion answer the ledger recorded;
   # a second deletion (e.g. an EXIT cleanup) would record "not found" over it.
