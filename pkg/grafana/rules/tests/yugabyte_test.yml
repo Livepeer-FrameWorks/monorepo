@@ -170,3 +170,62 @@ tests:
             exp_annotations:
               summary: "YugabyteDB frameworks.orders has no Raft leader in primary"
               description: "No yb-master or yb-tserver leads any tablet of orders; statements touching it fail. A majority of its replicas is down or partitioned."
+
+  # Free space of each database host, in MiB: yb-1 9000 and yb-3 5000 on their
+  # own data mount, yb-2 3200 on the root filesystem. yb-1's root filesystem
+  # and a host without a tserver are as full and raise nothing.
+  - interval: 1m
+    input_series:
+      - series: 'up{job="yugabyte-tserver",node_id="yb-1"}'
+        values: "1x20"
+      - series: 'up{job="yugabyte-tserver",node_id="yb-2"}'
+        values: "1x20"
+      - series: 'up{job="yugabyte-tserver",node_id="yb-3"}'
+        values: "1x20"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte",node_id="yb-1"}'
+        values: "9437184000x20"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/",node_id="yb-1"}'
+        values: "104857600x20"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/",node_id="yb-2"}'
+        values: "3355443200x20"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte",node_id="yb-3"}'
+        values: "5242880000x20"
+      - series: 'node_filesystem_avail_bytes{mountpoint="/",node_id="web-1"}'
+        values: "104857600x20"
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: yugabyte.rules
+        alertname: YugabyteDiskSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              mountpoint: /
+              node_id: yb-2
+            exp_annotations:
+              summary: "YugabyteDB on yb-2 refuses writes or is about to"
+              description: "3.2k MiB is free on /. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."
+      - eval_time: 12m
+        groupname: yugabyte.rules
+        alertname: YugabyteDiskSpaceLow
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              mountpoint: /
+              node_id: yb-2
+            exp_annotations:
+              summary: "YugabyteDB on yb-2 refuses writes or is about to"
+              description: "3.2k MiB is free on /. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."
+          - exp_labels:
+              severity: warning
+              mountpoint: /
+              node_id: yb-2
+            exp_annotations:
+              summary: "The YugabyteDB disk on yb-2 has under 6000 MiB free"
+              description: "3.2k MiB is free on /. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."
+          - exp_labels:
+              severity: warning
+              mountpoint: /var/lib/yugabyte
+              node_id: yb-3
+            exp_annotations:
+              summary: "The YugabyteDB disk on yb-3 has under 6000 MiB free"
+              description: "5k MiB is free on /var/lib/yugabyte. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."

@@ -370,6 +370,40 @@ groups:
           summary: "YugabyteDB {{ $labels.namespace_name }}.{{ $labels.table_name }} has a tablet without a Raft leader in {{ $labels.yb_universe }}"
           description: "{{ $value }} replicas of {{ $labels.table_name }} have heard no leader for over 10s or sit on a missing tserver, a Raft majority; statements touching the leaderless tablet fail."
 
+      # A tserver refuses every write once the filesystem of its data has less
+      # free than the larger of 3000 MiB (--max_disk_throughput_mbps, 300,
+      # times the 10s it checks at when space is short) and 5% of its size
+      # (--reject_writes_min_disk_space_pct). On a disk under 60 GB that is
+      # more than 5%, so the host rules warn too late. The data directory is
+      # its own mount, or on the root filesystem of a host without one.
+      - alert: YugabyteDiskSpaceLow
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte"}
+            or (node_filesystem_avail_bytes{mountpoint="/"} unless on (node_id) node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte"})
+          ) / 1048576 < 6000
+          and on (node_id) up{job="yugabyte-tserver"}
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The YugabyteDB disk on {{ $labels.node_id }} has under 6000 MiB free"
+          description: "{{ $value | humanize }} MiB is free on {{ $labels.mountpoint }}. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."
+
+      - alert: YugabyteDiskSpaceLow
+        expr: |
+          (
+            node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte"}
+            or (node_filesystem_avail_bytes{mountpoint="/"} unless on (node_id) node_filesystem_avail_bytes{mountpoint="/var/lib/yugabyte"})
+          ) / 1048576 < 3300
+          and on (node_id) up{job="yugabyte-tserver"}
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "YugabyteDB on {{ $labels.node_id }} refuses writes or is about to"
+          description: "{{ $value | humanize }} MiB is free on {{ $labels.mountpoint }}. The tserver refuses all writes below 3000 MiB, or 5% of the disk if that is more."
+
       - alert: YugabyteFollowerLagHigh
         expr: max by (region, cluster, node_id, namespace_name, table_name) (follower_lag_ms{job="yugabyte-tserver"}) > 30000
         for: 10m

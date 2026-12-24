@@ -57,6 +57,9 @@ restarts do not count.
 A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
 `HostClockErrorHigh` fires when the kernel's bound on a platform host's clock error passes 250 ms, which
 happens within minutes of chrony losing the agreeing sources it needs to update the clock.
+A yb-tserver refuses every write once its disk has less than 3000 MiB free, or 5% of the disk if
+that is more. `YugabyteDiskSpaceLow` warns below 6000 MiB and is critical below 3300 MiB.
+
 `YugabyteClockSkewHigh` reads the tserver's `hybrid_clock_skew`, how far its clock trails the
 hybrid time its peers sent: a warning past 200 ms, critical past 400 ms. `frameworks cluster doctor`
 reports the same per host under **Clock Sync**. Edges are covered by `HostClockNotSynchronised`, which

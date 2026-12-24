@@ -220,7 +220,7 @@ func TestInfrastructureAlertRulesCoverEveryTier(t *testing.T) {
 		"SystemdServiceRestarting", "SystemdServiceRestartLoop", "SystemdUnitFailed", "HostProcessCrashed", "HostCrashScanStale",
 		"KafkaQuorumNoLeader", "KafkaQuorumElectionChurn", "KafkaNoActiveController", "KafkaOfflinePartitions",
 		"KafkaUnderMinISRPartitions", "KafkaUnderReplicatedPartitions", "KafkaControllerEventQueueSlow",
-		"YugabyteTableLeaderless", "YugabyteTabletLeaderless", "YugabyteFollowerLagHigh", "YugabyteClockSkewHigh",
+		"YugabyteTableLeaderless", "YugabyteTabletLeaderless", "YugabyteFollowerLagHigh", "YugabyteClockSkewHigh", "YugabyteDiskSpaceLow",
 		"RedisDown", "RedisReplicaMasterLinkDown", "RedisPrimaryCountWrong",
 		"PostgresDown", "PostgresReplicationLagHigh",
 		"ClickHouseReadonlyReplica", "ClickHouseKeeperSessionLost", "ClickHouseReplicationDelay",
