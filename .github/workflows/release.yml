@@ -54,39 +54,10 @@ jobs:
         working-directory: scripts/release-channel
         run: go run . "${{ github.ref_name }}" >> "$GITHUB_OUTPUT"
 
-  # The release tag's commit has its CI verdict in the CI workflow (scripts/release-ci-status). A final release moves
-  # the stable image tracks, publishes the GitHub release and the gitops channels only once a dispatched CI run of every
-  # job passed on that commit; the builds run in the meantime. A release candidate does not wait: it finishes this job
-  # at once, and ci-status makes sure its commit has a CI run (dispatching one when there is none) and links it; the
-  # staging rollout's ci stage waits for that run's verdict.
-  ci-gate:
-    name: CI verdict gate (final releases)
-    needs: [classify-release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 330
-    permissions:
-      actions: write # read the CI runs of the commit and dispatch one when there is none
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        if: needs.classify-release.outputs.channel == 'stable'
-      - uses: actions/setup-go@v6
-        if: needs.classify-release.outputs.channel == 'stable'
-        with:
-          go-version-file: .go-version
-          cache: false
-        env:
-          GOTOOLCHAIN: local
-      - name: Wait for a passed CI run of every job on the tag's commit
-        if: needs.classify-release.outputs.channel == 'stable'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: go run -C scripts/release-ci-status . --mode gate --full --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}" --timeout 315m
-
+  # Links the CI run of the tag's commit, dispatching one when there is none (scripts/release-ci-status). No job waits
+  # for it, and it does not wait for the run to finish: a release publishes without a CI verdict.
   ci-status:
-    name: CI verdict (release candidates)
-    needs: [classify-release]
-    if: needs.classify-release.outputs.channel != 'stable'
+    name: CI verdict link
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -103,7 +74,7 @@ jobs:
       - name: Link the CI run of the tag's commit
         env:
           GH_TOKEN: ${{ github.token }}
-        run: go run -C scripts/release-ci-status . --mode report --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}" --timeout 10m
+        run: go run -C scripts/release-ci-status . --sha "${GITHUB_SHA}" --ref "${GITHUB_REF_NAME}" --timeout 10m
 
   define-release-components:
     name: Define Release Components
@@ -442,8 +413,7 @@ jobs:
   # Merge per-arch images into multi-arch manifests
   merge-image-manifests:
     name: Merge Image Manifests
-    needs:
-      [classify-release, ci-gate, define-release-components, build-images-amd64, build-images-arm64]
+    needs: [classify-release, define-release-components, build-images-amd64, build-images-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -863,7 +833,7 @@ jobs:
 
   merge-edge-image:
     name: Merge Edge Image Manifest
-    needs: [classify-release, ci-gate, release-plan, build-edge-image]
+    needs: [classify-release, release-plan, build-edge-image]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1232,14 +1202,7 @@ jobs:
   # Merge per-arch webapp images into multi-arch manifests
   merge-webapp-manifests:
     name: Merge Webapp Manifests
-    needs:
-      [
-        classify-release,
-        ci-gate,
-        define-release-components,
-        build-webapps-amd64,
-        build-webapps-arm64,
-      ]
+    needs: [classify-release, define-release-components, build-webapps-amd64, build-webapps-arm64]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1974,7 +1937,6 @@ jobs:
   manifest:
     name: Generate & Publish Manifest
     needs:
-      - ci-gate
       - release-plan
       - resolve-mistserver
       - resolve-golivepeer

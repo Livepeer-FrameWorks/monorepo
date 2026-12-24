@@ -2614,8 +2614,8 @@ verify-release-channels:
 verify-release-assets:
 	@cd scripts/release-assets && go test ./... -count=1
 
-# The release workflow reads the CI verdict of the tag's commit through scripts/release-ci-status, and its tests
-# check that every publishing release job waits for the final-release gate.
+# The release workflow links the CI run of the tag's commit through scripts/release-ci-status, and its tests check
+# that no release job waits for CI.
 verify-release-ci-status:
 	@cd scripts/release-ci-status && go test ./... -count=1
 

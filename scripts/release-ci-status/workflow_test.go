@@ -60,60 +60,21 @@ func dependsOn(needs map[string][]string, job, on string) bool {
 	return false
 }
 
-// Every job that publishes a release surface (an image track, the GitHub release, the gitops channels) waits for the
-// CI gate, so a final release cannot publish from a commit whose CI failed.
-func TestReleasePublishesOnlyAfterTheCIGate(t *testing.T) {
+// CI takes hours, so no release job waits for its verdict: a final release publishes as soon as it is built, like a
+// release candidate. The job that links the CI run stands alone and never waits for the run to complete.
+func TestNoReleaseJobWaitsForCI(t *testing.T) {
 	bodies, needs := releaseJobs(t)
-	publishing := regexp.MustCompile(`imagetools create|scripts/release-assets|gh pr create|git push`)
-	var found []string
+	status := bodies["ci-status"]
+	if !strings.Contains(status, "scripts/release-ci-status . --sha") || !strings.Contains(status, "actions: write") {
+		t.Error("ci-status must link or dispatch the CI run of the tag's commit")
+	}
 	for name, body := range bodies {
-		if !publishing.MatchString(body) {
-			continue
-		}
-		found = append(found, name)
-		if !dependsOn(needs, name, "ci-gate") {
-			t.Errorf("release job %s publishes without waiting for ci-gate", name)
-		}
-	}
-	if len(found) < 5 {
-		t.Errorf("found only %v publishing jobs; the merge jobs, manifest and update-env all publish", found)
-	}
-	for name := range bodies {
 		if dependsOn(needs, name, "ci-status") {
-			t.Errorf("release job %s waits for the release candidate CI report", name)
+			t.Errorf("release job %s waits for the CI verdict job", name)
 		}
-	}
-}
-
-// The gate blocks only final releases; a release candidate passes it at once and gets its verdict reported instead.
-func TestCIGateBlocksFinalReleasesAndReportsCandidates(t *testing.T) {
-	bodies, needs := releaseJobs(t)
-	gate, report := bodies["ci-gate"], bodies["ci-status"]
-	if gate == "" || report == "" {
-		t.Fatal("release.yml has no ci-gate and ci-status jobs")
-	}
-	for name, body := range map[string]string{"ci-gate": gate, "ci-status": report} {
-		if len(needs[name]) != 1 || needs[name][0] != "classify-release" {
-			t.Errorf("%s needs %v, want only classify-release", name, needs[name])
+		if name != "ci-status" && strings.Contains(body, "go run -C scripts/release-ci-status") {
+			t.Errorf("release job %s reads the CI verdict", name)
 		}
-		if !strings.Contains(body, "actions: write") {
-			t.Errorf("%s cannot dispatch CI without actions: write", name)
-		}
-	}
-	if strings.Contains(gate, "\n    if:") {
-		t.Error("ci-gate must run for every tag, or the jobs that need it are skipped for release candidates")
-	}
-	steps := strings.Split(gate, "\n      - ")[1:]
-	for _, step := range steps {
-		if !strings.Contains(step, "if: needs.classify-release.outputs.channel == 'stable'") {
-			t.Errorf("ci-gate step runs for release candidates too:\n%s", step)
-		}
-	}
-	if !strings.Contains(gate, "scripts/release-ci-status . --mode gate --full") {
-		t.Error("ci-gate must require a passed dispatched run of every CI job")
-	}
-	if !strings.Contains(report, "if: needs.classify-release.outputs.channel != 'stable'") || !strings.Contains(report, "scripts/release-ci-status . --mode report") {
-		t.Error("ci-status must report the verdict for release candidates only")
 	}
 }
 

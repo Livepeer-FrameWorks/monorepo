@@ -1,18 +1,14 @@
-// Command release-ci-status reports the CI verdict of the commit a release tag points at, for the release workflow.
+// Command release-ci-status links the CI run of the commit a release tag points at, for the release workflow.
 //
-// It looks up the runs of the CI workflow for the commit. A release candidate takes the newest push or dispatched run;
-// a final release takes only a dispatched run, because workflow_dispatch runs every CI job while a push run skips the
-// jobs its path filters exclude. Without such a run, or when every one was cancelled, it dispatches CI on the tag and
-// follows that run. In gate mode it then waits until the run completes and prints the verdict, the run and its failed
-// jobs; in report mode it stops once the commit has a run and reports its state, because the staging rollout waits for
-// the CI verdict in a stage of its own and must not wait for it behind the release run as well.
+// It takes the newest push or dispatched run of the CI workflow for the commit. Without such a run, or when every one
+// was cancelled, it dispatches CI on the tag. It stops once the commit has a run and reports the run's state, with its
+// failed jobs when it already completed. It never waits for the run to complete and a red run is not an error: the
+// release publishes either way, and the staging rollout waits for the CI verdict in a stage of its own.
 //
-//	release-ci-status --repo owner/name --sha SHA --ref TAG --mode report|gate [--full] [--workflow ci.yml]
+//	release-ci-status --repo owner/name --sha SHA --ref TAG [--workflow ci.yml]
 //
-// In gate mode a verdict other than success, or no verdict before --timeout, is an error, so the job fails and the
-// jobs that need it do not publish. In report mode the verdict is only reported. The token comes from GH_TOKEN or
-// GITHUB_TOKEN, the API root from GITHUB_API_URL. It appends verdict= and run_url= to GITHUB_OUTPUT and a summary to
-// GITHUB_STEP_SUMMARY when those are set.
+// The token comes from GH_TOKEN or GITHUB_TOKEN, the API root from GITHUB_API_URL. It appends verdict= and run_url= to
+// GITHUB_OUTPUT and a summary to GITHUB_STEP_SUMMARY when those are set.
 package main
 
 import (
@@ -39,9 +35,8 @@ func main() {
 }
 
 type options struct {
-	repo, sha, ref, workflow, mode string
-	full                           bool
-	timeout, poll                  time.Duration
+	repo, sha, ref, workflow string
+	timeout, poll            time.Duration
 }
 
 func run(ctx context.Context, args []string, log io.Writer) error {
@@ -51,18 +46,13 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 	fs.StringVar(&opts.sha, "sha", os.Getenv("GITHUB_SHA"), "commit whose CI verdict is reported")
 	fs.StringVar(&opts.ref, "ref", os.Getenv("GITHUB_REF_NAME"), "ref a dispatched CI run checks out (the tag)")
 	fs.StringVar(&opts.workflow, "workflow", "ci.yml", "file name of the CI workflow")
-	fs.StringVar(&opts.mode, "mode", "report", "report (always succeed) or gate (fail unless CI passed)")
-	fs.BoolVar(&opts.full, "full", false, "accept only a dispatched run, which runs every CI job")
-	fs.DurationVar(&opts.timeout, "timeout", 5*time.Hour, "how long to wait for the run to complete")
+	fs.DurationVar(&opts.timeout, "timeout", 10*time.Minute, "how long to wait for the run to appear")
 	fs.DurationVar(&opts.poll, "poll", time.Minute, "interval between status reads")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if opts.repo == "" || opts.sha == "" || opts.ref == "" {
 		return errors.New("--repo, --sha and --ref are required")
-	}
-	if opts.mode != "report" && opts.mode != "gate" {
-		return fmt.Errorf("--mode is %q, want report or gate", opts.mode)
 	}
 	token := os.Getenv("GH_TOKEN")
 	if token == "" {
@@ -83,7 +73,8 @@ func run(ctx context.Context, args []string, log io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return v.judge(opts.mode, log)
+	v.report(log)
+	return nil
 }
 
 type workflowRun struct {
@@ -119,23 +110,18 @@ func (v verdict) conclusion() string {
 	return v.Run.Conclusion
 }
 
-// judge prints the verdict as an annotation and fails in gate mode unless CI passed.
-func (v verdict) judge(mode string, log io.Writer) error {
+// report prints the verdict as an annotation.
+func (v verdict) report(log io.Writer) {
 	fmt.Fprintln(log, v.summary())
 	if v.conclusion() == "success" {
 		fmt.Fprintf(log, "::notice::CI passed on %s: %s\n", v.Run.HeadSHA, v.Run.HTMLURL)
-		return nil
-	}
-	if mode == "gate" {
-		fmt.Fprintf(log, "::error::CI on %s is %s: %s\n", v.Run.HeadSHA, v.conclusion(), v.Run.HTMLURL)
-		return fmt.Errorf("CI on %s is %s; a final release publishes only from a commit whose CI passed", v.Run.HeadSHA, v.conclusion())
+		return
 	}
 	if v.Run.Status != "completed" {
 		fmt.Fprintf(log, "::notice::CI on %s is %s: %s\n", v.Run.HeadSHA, v.Run.Status, v.Run.HTMLURL)
-		return nil
+		return
 	}
 	fmt.Fprintf(log, "::warning::CI on %s is %s: %s\n", v.Run.HeadSHA, v.conclusion(), v.Run.HTMLURL)
-	return nil
 }
 
 func (v verdict) summary() string {
@@ -202,8 +188,7 @@ func (realClock) Sleep(ctx context.Context, d time.Duration) error {
 // or API hiccups that the next poll outlives.
 const maxReadFailures = 10
 
-// await finds or dispatches the CI run of the commit and, in gate mode or for a run that already completed, waits
-// until it completes.
+// await finds or dispatches the CI run of the commit and returns once there is one.
 func await(ctx context.Context, c *client, opts options, log io.Writer, clk clock) (verdict, error) {
 	deadline := clk.Now().Add(opts.timeout)
 	var v verdict
@@ -218,18 +203,14 @@ func await(ctx context.Context, c *client, opts options, log io.Writer, clk cloc
 			}
 			fmt.Fprintf(log, "read CI runs (attempt %d): %v\n", failures, err)
 		} else {
-			run, ok := pick(runs, opts.full, dispatchedAt)
+			run, ok := pick(runs, dispatchedAt)
 			v.Run = run
 			switch {
 			case ok:
 			case v.Dispatched:
 				fmt.Fprintf(log, "waiting for the dispatched CI run on %s to appear\n", opts.ref)
 			default:
-				kind := "push or dispatched"
-				if opts.full {
-					kind = "dispatched"
-				}
-				fmt.Fprintf(log, "no %s CI run on %s that was not cancelled; dispatching %s on %s\n", kind, opts.sha, opts.workflow, opts.ref)
+				fmt.Fprintf(log, "no CI run on %s that was not cancelled; dispatching %s on %s\n", opts.sha, opts.workflow, opts.ref)
 				dispatchedAt = clk.Now().Add(-time.Minute)
 				if err := c.dispatch(ctx, opts.repo, opts.workflow, opts.ref); err != nil {
 					return v, fmt.Errorf("dispatch %s on %s: %w", opts.workflow, opts.ref, err)
@@ -249,17 +230,14 @@ func await(ctx context.Context, c *client, opts options, log io.Writer, clk cloc
 				}
 				fmt.Fprintf(log, "read jobs of CI run %d (attempt %d): %v\n", v.Run.ID, failures, err)
 			case ok:
-				failures = 0
 				fmt.Fprintf(log, "CI run %s is %s\n", v.Run.HTMLURL, v.Run.Status)
-				if opts.mode == "report" {
-					return v, nil
-				}
+				return v, nil
 			default:
 				failures = 0
 			}
 		}
 		if !clk.Now().Before(deadline) {
-			return v, fmt.Errorf("CI on %s did not complete within %s", opts.sha, opts.timeout)
+			return v, fmt.Errorf("no CI run on %s appeared within %s", opts.sha, opts.timeout)
 		}
 		if err := clk.Sleep(ctx, opts.poll); err != nil {
 			return v, err
@@ -269,13 +247,13 @@ func await(ctx context.Context, c *client, opts options, log io.Writer, clk cloc
 
 // pick chooses the run whose verdict counts: the newest accepted run that was not cancelled, and after a dispatch only
 // a dispatched run created since.
-func pick(runs []workflowRun, full bool, dispatchedAt time.Time) (workflowRun, bool) {
+func pick(runs []workflowRun, dispatchedAt time.Time) (workflowRun, bool) {
 	var candidates []workflowRun
 	for _, r := range runs {
 		switch r.Event {
 		case "workflow_dispatch":
 		case "push":
-			if full || !dispatchedAt.IsZero() {
+			if !dispatchedAt.IsZero() {
 				continue
 			}
 		default:

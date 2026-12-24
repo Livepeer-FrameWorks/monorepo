@@ -1041,7 +1041,7 @@ jobs:
         run: make verify-release-channels
       - name: Release asset publisher
         run: make verify-release-assets
-      - name: Release CI verdict gate
+      - name: Release CI verdict link
         run: make verify-release-ci-status
       - name: Alert rule unit tests
         run: make test-alert-rules

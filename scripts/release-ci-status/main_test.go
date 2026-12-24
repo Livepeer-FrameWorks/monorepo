@@ -116,8 +116,8 @@ func newFake(t *testing.T, runs ...*fakeRun) (*fakeGitHub, *client, *fakeClock) 
 	return f, &client{api: server.URL, token: "token", http: server.Client()}, clk
 }
 
-func opts(mode string, full bool) options {
-	return options{repo: "o/r", sha: sha, ref: "v0.3.19-rc5", workflow: "ci.yml", mode: mode, full: full, timeout: time.Hour, poll: time.Minute}
+func opts() options {
+	return options{repo: "o/r", sha: sha, ref: "v0.3.19-rc5", workflow: "ci.yml", timeout: time.Hour, poll: time.Minute}
 }
 
 func pushRun(id int64, steps []string, jobs ...job) *fakeRun {
@@ -128,43 +128,24 @@ func pushRun(id int64, steps []string, jobs ...job) *fakeRun {
 	}
 }
 
-func TestWaitsForTheMasterRunOfTheCommitWithoutDispatching(t *testing.T) {
-	f, c, clk := newFake(t, pushRun(10, []string{"in_progress", "in_progress", "completed:success"}, job{Name: "Go test", Conclusion: "success"}, job{Name: "SDKs", Conclusion: "skipped"}))
-	var log bytes.Buffer
-	v, err := await(context.Background(), c, opts("gate", false), &log, clk)
+func TestReportsACompletedRunAndItsPathFilteredJobs(t *testing.T) {
+	f, c, clk := newFake(t, pushRun(10, []string{"completed:success"}, job{Name: "Go test", Conclusion: "success"}, job{Name: "SDKs", Conclusion: "skipped"}))
+	v, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if v.Run.ID != 10 || v.conclusion() != "success" || len(f.dispatches) != 0 || v.Dispatched {
 		t.Fatalf("verdict %+v, dispatches %v", v, f.dispatches)
 	}
-	if clk.slept != 2*time.Minute {
-		t.Errorf("waited %s, want two polls", clk.slept)
-	}
 	if !strings.Contains(v.summary(), "Skipped by the path filters of this run: SDKs") {
 		t.Errorf("summary does not name the path-filtered jobs:\n%s", v.summary())
 	}
 }
 
-func TestDispatchesCIOnTheTagWhenTheCommitHasNoRun(t *testing.T) {
-	f, c, clk := newFake(t)
-	v, err := await(context.Background(), c, opts("gate", false), &bytes.Buffer{}, clk)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(f.dispatches) != 1 || f.dispatches[0] != "v0.3.19-rc5" {
-		t.Fatalf("dispatches = %v, want one on the tag", f.dispatches)
-	}
-	if v.Run.ID != 900 || !v.Dispatched || v.conclusion() != "success" {
-		t.Fatalf("verdict %+v", v)
-	}
-}
-
-// A release candidate's run must end once its commit has a CI run: the staging rollout waits for the Release Platform
-// run to complete and has a ci stage of its own for the verdict.
-func TestReportReturnsOnceTheCommitHasARunWithoutWaitingForIt(t *testing.T) {
+// A release must not wait for CI, which takes hours: the job ends once the commit has a run.
+func TestReturnsOnceTheCommitHasARunWithoutWaitingForIt(t *testing.T) {
 	f, c, clk := newFake(t, pushRun(10, []string{"in_progress"}))
-	v, err := await(context.Background(), c, opts("report", false), &bytes.Buffer{}, clk)
+	v, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,16 +153,17 @@ func TestReportReturnsOnceTheCommitHasARunWithoutWaitingForIt(t *testing.T) {
 		t.Fatalf("verdict run %d, waited %s, dispatches %v; want run 10 at once", v.Run.ID, clk.slept, f.dispatches)
 	}
 	var log bytes.Buffer
-	if err = v.judge("report", &log); err != nil || !strings.Contains(log.String(), "::notice::CI on "+sha+" is in_progress") {
-		t.Fatalf("judge err %v, log:\n%s", err, log.String())
+	v.report(&log)
+	if !strings.Contains(log.String(), "::notice::CI on "+sha+" is in_progress") {
+		t.Fatalf("log:\n%s", log.String())
 	}
 
 	f, c, clk = newFake(t)
-	v, err = await(context.Background(), c, opts("report", false), &bytes.Buffer{}, clk)
+	v, err = await(context.Background(), c, opts(), &bytes.Buffer{}, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.dispatches) != 1 || v.Run.ID != 900 || v.Run.Status == "completed" {
+	if len(f.dispatches) != 1 || f.dispatches[0] != "v0.3.19-rc5" || !v.Dispatched || v.Run.ID != 900 || v.Run.Status == "completed" {
 		t.Fatalf("dispatches %v, verdict %+v; want the dispatched run, not yet complete", f.dispatches, v.Run)
 	}
 }
@@ -190,7 +172,7 @@ func TestReportReturnsOnceTheCommitHasARunWithoutWaitingForIt(t *testing.T) {
 // run has no verdict, so CI runs again.
 func TestCancelledRunIsReplacedByADispatchedOne(t *testing.T) {
 	f, c, clk := newFake(t, pushRun(10, []string{"completed:cancelled"}))
-	v, err := await(context.Background(), c, opts("report", false), &bytes.Buffer{}, clk)
+	v, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,81 +181,43 @@ func TestCancelledRunIsReplacedByADispatchedOne(t *testing.T) {
 	}
 }
 
-// A push run skips the jobs its path filters exclude, so a final release asks for a dispatched run of every job.
-func TestFinalReleaseIgnoresPushRunsAndRunsEveryJob(t *testing.T) {
-	f, c, clk := newFake(t, pushRun(10, []string{"completed:success"}))
-	v, err := await(context.Background(), c, opts("gate", true), &bytes.Buffer{}, clk)
+func TestRedCIOnlyWarns(t *testing.T) {
+	failing := []job{{Name: "Yugabyte query plan budgets", Conclusion: "failure", HTMLURL: "https://ci/10/job/1"}, {Name: "Go test", Conclusion: "success"}}
+	_, c, clk := newFake(t, pushRun(10, []string{"completed:failure"}, failing...))
+	v, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(f.dispatches) != 1 || v.Run.Event != "workflow_dispatch" {
-		t.Fatalf("dispatches %v, verdict %+v", f.dispatches, v.Run)
+	var log bytes.Buffer
+	v.report(&log)
+	if !strings.Contains(log.String(), "::warning::CI on "+sha+" is failure") {
+		t.Errorf("a red run is not reported:\n%s", log.String())
 	}
-}
-
-func TestFinalReleaseReusesADispatchedRunOfTheCommit(t *testing.T) {
-	dispatched := pushRun(20, []string{"completed:success"})
-	dispatched.run.Event = "workflow_dispatch"
-	f, c, clk := newFake(t, pushRun(10, []string{"completed:failure"}), dispatched)
-	v, err := await(context.Background(), c, opts("gate", true), &bytes.Buffer{}, clk)
-	if err != nil || len(f.dispatches) != 0 || v.Run.ID != 20 {
-		t.Fatalf("err %v, dispatches %v, verdict %+v", err, f.dispatches, v.Run)
-	}
-}
-
-func TestRedCIFailsTheGateAndOnlyWarnsInReport(t *testing.T) {
-	failing := []job{{Name: "Yugabyte query plan budgets", Conclusion: "failure", HTMLURL: "https://ci/10/job/1"}, {Name: "Go test", Conclusion: "success"}}
-	for _, mode := range []string{"gate", "report"} {
-		_, c, clk := newFake(t, pushRun(10, []string{"completed:failure"}, failing...))
-		v, err := await(context.Background(), c, opts(mode, false), &bytes.Buffer{}, clk)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var log bytes.Buffer
-		err = v.judge(mode, &log)
-		if mode == "gate" && err == nil {
-			t.Error("a red CI run passed the final release gate")
-		}
-		if mode == "report" && err != nil {
-			t.Errorf("report mode failed on a red CI run: %v", err)
-		}
-		if !strings.Contains(log.String(), "Yugabyte query plan budgets") || strings.Contains(v.summary(), "- [Go test]") {
-			t.Errorf("%s: the summary must list exactly the failed jobs:\n%s", mode, log.String())
-		}
+	if !strings.Contains(log.String(), "Yugabyte query plan budgets") || strings.Contains(v.summary(), "- [Go test]") {
+		t.Errorf("the summary must list exactly the failed jobs:\n%s", log.String())
 	}
 }
 
 func TestTransientReadFailuresAreRetried(t *testing.T) {
 	f, c, clk := newFake(t, pushRun(10, []string{"completed:success"}))
 	f.failReads = maxReadFailures - 1
-	if _, err := await(context.Background(), c, opts("gate", false), &bytes.Buffer{}, clk); err != nil {
+	if _, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk); err != nil {
 		t.Fatalf("%d failed reads in a row ended the wait: %v", maxReadFailures-1, err)
 	}
 	f, c, clk = newFake(t, pushRun(10, []string{"completed:success"}))
 	f.failReads = maxReadFailures
-	if _, err := await(context.Background(), c, opts("gate", false), &bytes.Buffer{}, clk); err == nil {
+	if _, err := await(context.Background(), c, opts(), &bytes.Buffer{}, clk); err == nil {
 		t.Fatal("persistent read failures did not end the wait")
 	}
 }
 
-func TestRunThatNeverCompletesTimesOutAndFailsTheGate(t *testing.T) {
-	_, c, clk := newFake(t, pushRun(10, []string{"in_progress"}))
-	v, err := await(context.Background(), c, opts("gate", false), &bytes.Buffer{}, clk)
-	if err == nil || !strings.Contains(err.Error(), "did not complete within 1h0m0s") {
-		t.Fatalf("err = %v", err)
-	}
-	if v.conclusion() != "unknown" {
-		t.Errorf("verdict of an unfinished run = %s", v.conclusion())
-	}
-}
-
-func TestRejectsUnknownModeAndMissingInputs(t *testing.T) {
+func TestRejectsMissingInputs(t *testing.T) {
 	t.Setenv("GH_TOKEN", "token")
 	t.Setenv("GITHUB_REPOSITORY", "")
 	t.Setenv("GITHUB_SHA", "")
 	t.Setenv("GITHUB_REF_NAME", "")
 	for _, args := range [][]string{
-		{"--repo", "o/r", "--sha", sha, "--ref", "v1.0.0", "--mode", "block"},
+		{"--repo", "o/r", "--sha", sha},
 		{"--repo", "o/r", "--ref", "v1.0.0"},
 	} {
 		if err := run(context.Background(), args, &bytes.Buffer{}); err == nil {
