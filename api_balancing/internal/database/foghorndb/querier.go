@@ -100,6 +100,8 @@ type Querier interface {
 	ClaimDVRStopByArtifact(ctx context.Context, arg ClaimDVRStopByArtifactParams) ([]ClaimDVRStopByArtifactRow, error)
 	ClaimDVRStopsForEndedSource(ctx context.Context, arg ClaimDVRStopsForEndedSourceParams) ([]ClaimDVRStopsForEndedSourceRow, error)
 	ClaimDVRStopsForGeneration(ctx context.Context, arg ClaimDVRStopsForGenerationParams) ([]ClaimDVRStopsForGenerationRow, error)
+	// A node copy of another size than the stored media holds a previous version, and an index job queued
+	// before an operator restore published the media read the previous version: neither index describes it.
 	ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error)
 	ClaimDueConfigSeedApplyAcks(ctx context.Context, arg ClaimDueConfigSeedApplyAcksParams) ([]ClaimDueConfigSeedApplyAcksRow, error)
 	ClaimDueManagedStreamPlacements(ctx context.Context, arg ClaimDueManagedStreamPlacementsParams) ([]ClaimDueManagedStreamPlacementsRow, error)
@@ -463,6 +465,9 @@ type Querier interface {
 	// Unuploaded, recently uploaded and recently lost segments are each read from
 	// their own partial index; one OR over all three scans every segment.
 	GetOperatorDVRPressure(ctx context.Context, sinceAt time.Time) (GetOperatorDVRPressureRow, error)
+	// What a repair needs beyond the inspected asset: whether it is a chapter,
+	// that chapter's state, and the stored size of each complete node copy.
+	GetOperatorRepairTarget(ctx context.Context, arg GetOperatorRepairTargetParams) (GetOperatorRepairTargetRow, error)
 	GetOperatorRetentionRoot(ctx context.Context, arg GetOperatorRetentionRootParams) (GetOperatorRetentionRootRow, error)
 	GetPersistedNodeOutputs(ctx context.Context, nodeID string) (GetPersistedNodeOutputsRow, error)
 	GetPlayableChapterArtifactResolution(ctx context.Context, artifactHash string) (GetPlayableChapterArtifactResolutionRow, error)
@@ -485,7 +490,8 @@ type Querier interface {
 	GetRelayArtifact(ctx context.Context, artifactHash string) (GetRelayArtifactRow, error)
 	GetRelayVodMetadata(ctx context.Context, artifactHash string) (GetRelayVodMetadataRow, error)
 	// What a node's report of a rebuilt index is compared with. Only an asset
-	// this cell stores can take a new index.
+	// this cell stores can take a new index. A node copy of another size than
+	// the stored media is a previous version of it.
 	GetReportedMediaIndex(ctx context.Context, arg GetReportedMediaIndexParams) (GetReportedMediaIndexRow, error)
 	GetStopSessionsGeneration(ctx context.Context, arg GetStopSessionsGenerationParams) (string, error)
 	GetStreamIngestStates(ctx context.Context, arg GetStreamIngestStatesParams) ([]GetStreamIngestStatesRow, error)
@@ -848,7 +854,9 @@ type Querier interface {
 	// replaces its media under the same hash; a node that missed that replacement
 	// still holds the previous version. The node that produced the current
 	// version is never named: its scan can report the replaced file's size for a
-	// moment after the new file took its place. A chapter that is being finalized
+	// moment after the new file took its place, unless an operator restore
+	// published the current version after that node's finalize ended: then that
+	// node's copy is a previous version too. A chapter that is being finalized
 	// again still serves its current version and names no copy.
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error)
@@ -1059,6 +1067,9 @@ type Querier interface {
 	ProjectProcessingArtifactStatus(ctx context.Context, arg ProjectProcessingArtifactStatusParams) error
 	PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error)
 	PruneMediaAuthorityApplyAudit(ctx context.Context, arg PruneMediaAuthorityApplyAuditParams) (int64, error)
+	// With allow_edge_copies, complete node copies may exist: they are of another
+	// size than the published media, so the replaced-version path drops them and
+	// keeps them out of routing. A positive duration_ms replaces the stored one.
 	PublishOperatorRestore(ctx context.Context, arg PublishOperatorRestoreParams) (int64, error)
 	PublisherAdmissionStillLapsed(ctx context.Context, arg PublisherAdmissionStillLapsedParams) (bool, error)
 	PullSessionForBuffer(ctx context.Context, arg PullSessionForBufferParams) (PullSessionForBufferRow, error)
@@ -1341,6 +1352,7 @@ type Querier interface {
 	// a mode it set itself or the normal mode, so it never replaces an operator's.
 	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)
 	SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorRestoreUploadParams) (int64, error)
+	SetOperatorRestoreVODDuration(ctx context.Context, arg SetOperatorRestoreVODDurationParams) error
 	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (int64, error)
 	SettleDeliveredConfigSeedApplyAck(ctx context.Context, arg SettleDeliveredConfigSeedApplyAckParams) (int64, error)
 	// Adopted rows are a local routing pointer, not this cell's authoritative

@@ -8,6 +8,8 @@ package foghorndb
 import (
 	"context"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const expireOperatorRestoreReservation = `-- name: ExpireOperatorRestoreReservation :exec
@@ -93,6 +95,37 @@ func (q *Queries) GetOperatorAssetRestoreForSource(ctx context.Context, arg GetO
 	return i, err
 }
 
+const getOperatorRepairTarget = `-- name: GetOperatorRepairTarget :one
+SELECT COALESCE(a.origin_type, '')::text AS origin_type,
+       COALESCE((SELECT c.state FROM foghorn.dvr_chapters c
+                 WHERE c.playback_artifact_hash = a.artifact_hash LIMIT 1), '')::text AS chapter_state,
+       COALESCE((SELECT array_agg(COALESCE(n.size_bytes, 0) ORDER BY n.node_id) FROM foghorn.artifact_nodes n
+                 WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT COALESCE(n.is_orphaned, false)),
+                '{}')::bigint[] AS copy_sizes
+FROM foghorn.artifacts a
+WHERE a.tenant_id = $1::uuid AND a.artifact_hash = $2
+`
+
+type GetOperatorRepairTargetParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+type GetOperatorRepairTargetRow struct {
+	OriginType   string  `db:"origin_type" json:"origin_type"`
+	ChapterState string  `db:"chapter_state" json:"chapter_state"`
+	CopySizes    []int64 `db:"copy_sizes" json:"copy_sizes"`
+}
+
+// What a repair needs beyond the inspected asset: whether it is a chapter,
+// that chapter's state, and the stored size of each complete node copy.
+func (q *Queries) GetOperatorRepairTarget(ctx context.Context, arg GetOperatorRepairTargetParams) (GetOperatorRepairTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, getOperatorRepairTarget, arg.TenantID, arg.ArtifactHash)
+	var i GetOperatorRepairTargetRow
+	err := row.Scan(&i.OriginType, &i.ChapterState, pq.Array(&i.CopySizes))
+	return i, err
+}
+
 const markOperatorRestoreCommitted = `-- name: MarkOperatorRestoreCommitted :execrows
 UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = $1::text
 WHERE tenant_id = $2::uuid AND artifact_hash = $3
@@ -123,37 +156,47 @@ const publishOperatorRestore = `-- name: PublishOperatorRestore :execrows
 UPDATE foghorn.artifacts a
 SET active_object_key = $1::text, active_dtsh_key = NULL,
     s3_url = $2::text, size_bytes = $3::bigint,
+    duration_ms = CASE WHEN $4::bigint > 0 THEN $4::bigint ELSE a.duration_ms END,
+    duration_seconds = CASE WHEN $4::bigint > 0 THEN ($4::bigint / 1000)::int ELSE a.duration_seconds END,
     dtsh_synced = false, dtsh_version = NULL, dtsh_status = NULL, dtsh_failure_count = 0,
     storage_location = 's3', updated_at = NOW(), catalog_revision = GREATEST(a.catalog_revision + 1, 4503599627370496)
-WHERE a.tenant_id = $4::uuid AND a.artifact_hash = $5
-  AND a.backend_id = $6::text AND a.status = 'ready' AND a.sync_status = 'synced'
-  AND NOT a.federated_pointer AND a.active_object_key = $7::text
-  AND COALESCE(a.active_dtsh_key, '') = $8::text
+WHERE a.tenant_id = $5::uuid AND a.artifact_hash = $6
+  AND a.backend_id = $7::text AND a.status = 'ready' AND a.sync_status = 'synced'
+  AND NOT a.federated_pointer AND a.active_object_key = $8::text
+  AND COALESCE(a.active_dtsh_key, '') = $9::text
   AND a.sync_request_id IS NULL AND a.dtsh_sync_request_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes n WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT n.is_orphaned)
+  AND ($10::boolean
+       OR NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes n WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT n.is_orphaned))
 `
 
 type PublishOperatorRestoreParams struct {
 	CandidateKey     string `db:"candidate_key" json:"candidate_key"`
 	S3Url            string `db:"s3_url" json:"s3_url"`
 	SizeBytes        int64  `db:"size_bytes" json:"size_bytes"`
+	DurationMs       int64  `db:"duration_ms" json:"duration_ms"`
 	TenantID         string `db:"tenant_id" json:"tenant_id"`
 	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
 	BackendID        string `db:"backend_id" json:"backend_id"`
 	PreviousKey      string `db:"previous_key" json:"previous_key"`
 	PreviousIndexKey string `db:"previous_index_key" json:"previous_index_key"`
+	AllowEdgeCopies  bool   `db:"allow_edge_copies" json:"allow_edge_copies"`
 }
 
+// With allow_edge_copies, complete node copies may exist: they are of another
+// size than the published media, so the replaced-version path drops them and
+// keeps them out of routing. A positive duration_ms replaces the stored one.
 func (q *Queries) PublishOperatorRestore(ctx context.Context, arg PublishOperatorRestoreParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, publishOperatorRestore,
 		arg.CandidateKey,
 		arg.S3Url,
 		arg.SizeBytes,
+		arg.DurationMs,
 		arg.TenantID,
 		arg.ArtifactHash,
 		arg.BackendID,
 		arg.PreviousKey,
 		arg.PreviousIndexKey,
+		arg.AllowEdgeCopies,
 	)
 	if err != nil {
 		return 0, err
@@ -255,4 +298,19 @@ func (q *Queries) SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorR
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setOperatorRestoreVODDuration = `-- name: SetOperatorRestoreVODDuration :exec
+UPDATE foghorn.vod_metadata SET duration_ms = $1::integer
+WHERE artifact_hash = $2
+`
+
+type SetOperatorRestoreVODDurationParams struct {
+	DurationMs   int32  `db:"duration_ms" json:"duration_ms"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+func (q *Queries) SetOperatorRestoreVODDuration(ctx context.Context, arg SetOperatorRestoreVODDurationParams) error {
+	_, err := q.db.ExecContext(ctx, setOperatorRestoreVODDuration, arg.DurationMs, arg.ArtifactHash)
+	return err
 }

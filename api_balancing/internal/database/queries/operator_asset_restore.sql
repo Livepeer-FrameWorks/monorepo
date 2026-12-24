@@ -34,9 +34,14 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifac
   AND attempt_id = sqlc.arg(attempt_id)::uuid AND upload_id IS NULL;
 
 -- name: PublishOperatorRestore :execrows
+-- With allow_edge_copies, complete node copies may exist: they are of another
+-- size than the published media, so the replaced-version path drops them and
+-- keeps them out of routing. A positive duration_ms replaces the stored one.
 UPDATE foghorn.artifacts a
 SET active_object_key = sqlc.arg(candidate_key)::text, active_dtsh_key = NULL,
     s3_url = sqlc.arg(s3_url)::text, size_bytes = sqlc.arg(size_bytes)::bigint,
+    duration_ms = CASE WHEN sqlc.arg(duration_ms)::bigint > 0 THEN sqlc.arg(duration_ms)::bigint ELSE a.duration_ms END,
+    duration_seconds = CASE WHEN sqlc.arg(duration_ms)::bigint > 0 THEN (sqlc.arg(duration_ms)::bigint / 1000)::int ELSE a.duration_seconds END,
     dtsh_synced = false, dtsh_version = NULL, dtsh_status = NULL, dtsh_failure_count = 0,
     storage_location = 's3', updated_at = NOW(), catalog_revision = GREATEST(a.catalog_revision + 1, 4503599627370496)
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash)
@@ -44,7 +49,24 @@ WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(art
   AND NOT a.federated_pointer AND a.active_object_key = sqlc.arg(previous_key)::text
   AND COALESCE(a.active_dtsh_key, '') = sqlc.arg(previous_index_key)::text
   AND a.sync_request_id IS NULL AND a.dtsh_sync_request_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes n WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT n.is_orphaned);
+  AND (sqlc.arg(allow_edge_copies)::boolean
+       OR NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes n WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT n.is_orphaned));
+
+-- name: SetOperatorRestoreVODDuration :exec
+UPDATE foghorn.vod_metadata SET duration_ms = sqlc.arg(duration_ms)::integer
+WHERE artifact_hash = sqlc.arg(artifact_hash);
+
+-- name: GetOperatorRepairTarget :one
+-- What a repair needs beyond the inspected asset: whether it is a chapter,
+-- that chapter's state, and the stored size of each complete node copy.
+SELECT COALESCE(a.origin_type, '')::text AS origin_type,
+       COALESCE((SELECT c.state FROM foghorn.dvr_chapters c
+                 WHERE c.playback_artifact_hash = a.artifact_hash LIMIT 1), '')::text AS chapter_state,
+       COALESCE((SELECT array_agg(COALESCE(n.size_bytes, 0) ORDER BY n.node_id) FROM foghorn.artifact_nodes n
+                 WHERE n.artifact_hash = a.artifact_hash AND n.is_complete AND NOT COALESCE(n.is_orphaned, false)),
+                '{}')::bigint[] AS copy_sizes
+FROM foghorn.artifacts a
+WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash);
 
 -- name: MarkOperatorRestoreCommitted :execrows
 UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = sqlc.arg(actor_user_id)::text

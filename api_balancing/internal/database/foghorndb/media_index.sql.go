@@ -140,7 +140,13 @@ SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
            SELECT 1 FROM foghorn.artifact_nodes n
            WHERE n.artifact_hash = a.artifact_hash AND n.node_id = $1
              AND n.is_complete = true AND n.is_orphaned = false
-       )::boolean AS node_has_media
+             AND (n.size_bytes IS NULL OR a.size_bytes IS NULL OR n.size_bytes = a.size_bytes)
+       )::boolean AS node_has_media,
+       EXISTS (
+           SELECT 1 FROM foghorn.artifact_nodes n
+           WHERE n.artifact_hash = a.artifact_hash AND n.node_id = $1
+             AND n.is_orphaned = false AND n.size_bytes <> a.size_bytes
+       )::boolean AS node_has_previous_version
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = $2
   AND a.artifact_type IN ('clip', 'vod')
@@ -157,17 +163,19 @@ type GetReportedMediaIndexParams struct {
 }
 
 type GetReportedMediaIndexRow struct {
-	TenantID        string        `db:"tenant_id" json:"tenant_id"`
-	ArtifactType    string        `db:"artifact_type" json:"artifact_type"`
-	Format          string        `db:"format" json:"format"`
-	OriginClusterID string        `db:"origin_cluster_id" json:"origin_cluster_id"`
-	DtshSynced      bool          `db:"dtsh_synced" json:"dtsh_synced"`
-	DtshVersion     sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
-	NodeHasMedia    bool          `db:"node_has_media" json:"node_has_media"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactType           string        `db:"artifact_type" json:"artifact_type"`
+	Format                 string        `db:"format" json:"format"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	DtshSynced             bool          `db:"dtsh_synced" json:"dtsh_synced"`
+	DtshVersion            sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
+	NodeHasMedia           bool          `db:"node_has_media" json:"node_has_media"`
+	NodeHasPreviousVersion bool          `db:"node_has_previous_version" json:"node_has_previous_version"`
 }
 
 // What a node's report of a rebuilt index is compared with. Only an asset
-// this cell stores can take a new index.
+// this cell stores can take a new index. A node copy of another size than
+// the stored media is a previous version of it.
 func (q *Queries) GetReportedMediaIndex(ctx context.Context, arg GetReportedMediaIndexParams) (GetReportedMediaIndexRow, error) {
 	row := q.db.QueryRowContext(ctx, getReportedMediaIndex, arg.NodeID, arg.ArtifactHash)
 	var i GetReportedMediaIndexRow
@@ -179,6 +187,7 @@ func (q *Queries) GetReportedMediaIndex(ctx context.Context, arg GetReportedMedi
 		&i.DtshSynced,
 		&i.DtshVersion,
 		&i.NodeHasMedia,
+		&i.NodeHasPreviousVersion,
 	)
 	return i, err
 }

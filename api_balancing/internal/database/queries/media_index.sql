@@ -11,7 +11,8 @@ WHERE j.job_id = sqlc.arg(job_id)
 
 -- name: GetReportedMediaIndex :one
 -- What a node's report of a rebuilt index is compared with. Only an asset
--- this cell stores can take a new index.
+-- this cell stores can take a new index. A node copy of another size than
+-- the stored media is a previous version of it.
 SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
        LOWER(COALESCE(a.format, ''))::text AS format,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
@@ -20,7 +21,13 @@ SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
            SELECT 1 FROM foghorn.artifact_nodes n
            WHERE n.artifact_hash = a.artifact_hash AND n.node_id = sqlc.arg(node_id)
              AND n.is_complete = true AND n.is_orphaned = false
-       )::boolean AS node_has_media
+             AND (n.size_bytes IS NULL OR a.size_bytes IS NULL OR n.size_bytes = a.size_bytes)
+       )::boolean AS node_has_media,
+       EXISTS (
+           SELECT 1 FROM foghorn.artifact_nodes n
+           WHERE n.artifact_hash = a.artifact_hash AND n.node_id = sqlc.arg(node_id)
+             AND n.is_orphaned = false AND n.size_bytes <> a.size_bytes
+       )::boolean AS node_has_previous_version
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = sqlc.arg(artifact_hash)
   AND a.artifact_type IN ('clip', 'vod')

@@ -68,6 +68,11 @@ func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger
 		log.Warn("Ignoring a media index report: the node is not entitled to the asset's tenant")
 		return
 	}
+	if stored.NodeHasPreviousVersion {
+		// The node holds media of another size than the stored media; its index
+		// describes those bytes and never replaces or retires the stored index.
+		return
+	}
 	if stored.DtshSynced && stored.DtshVersion.Valid && report.GetIndexVersion() <= stored.DtshVersion.Int64 {
 		// MistServer only replaces an index of its own version when that index did not describe the
 		// media it indexed again. The stored index of that version is the rejected one or a copy of it:

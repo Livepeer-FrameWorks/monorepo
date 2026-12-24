@@ -29,8 +29,10 @@ const claimDtshAttempt = `-- name: ClaimDtshAttempt :one
 WITH prev AS (SELECT COALESCE(sync_object_key, '') AS object_key, COALESCE(dtsh_sync_request_id, '') AS old_request FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $4 FOR UPDATE)
 UPDATE foghorn.artifacts a SET dtsh_status = 'in_progress', dtsh_sync_request_id = $2, dtsh_sync_node_id = $3, dtsh_last_attempt = NOW(), updated_at = NOW() FROM prev
 WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND (COALESCE(a.dtsh_synced, false) = false OR $5::bigint > COALESCE(a.dtsh_version, -1))
-AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false)
-    OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'))
+AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false
+        AND (an.size_bytes IS NULL OR a.size_bytes IS NULL OR an.size_bytes = a.size_bytes))
+    OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'
+        AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores r WHERE r.tenant_id = a.tenant_id AND r.artifact_hash = a.artifact_hash AND r.committed_at >= pj.created_at)))
 AND (a.dtsh_status IS NULL OR (a.dtsh_sync_request_id = $2 AND a.dtsh_sync_node_id = $3) OR (a.dtsh_status = 'failed' AND a.dtsh_last_attempt<NOW()-(LEAST(a.dtsh_failure_count, 20)*INTERVAL '30 seconds')) OR (a.dtsh_status = 'in_progress' AND a.dtsh_last_attempt<NOW()-INTERVAL '10 minutes'))
 RETURNING prev.object_key, prev.old_request
 `
@@ -48,6 +50,8 @@ type ClaimDtshAttemptRow struct {
 	OldRequest string `db:"old_request" json:"old_request"`
 }
 
+// A node copy of another size than the stored media holds a previous version, and an index job queued
+// before an operator restore published the media read the previous version: neither index describes it.
 func (q *Queries) ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error) {
 	row := q.db.QueryRowContext(ctx, claimDtshAttempt,
 		arg.ArtifactHash,

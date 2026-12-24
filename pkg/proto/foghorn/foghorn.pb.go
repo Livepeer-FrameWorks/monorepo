@@ -865,12 +865,15 @@ func (x *ReindexAssetResponse) GetRequiredIndexVersion() int64 {
 }
 
 type BeginAssetRestoreRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	ArtifactHash  string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
-	Sha256        string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
-	SizeBytes     int64                  `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	Container     string                 `protobuf:"bytes,5,opt,name=container,proto3" json:"container,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TenantId     string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ArtifactHash string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
+	Sha256       string                 `protobuf:"bytes,3,opt,name=sha256,proto3" json:"sha256,omitempty"`
+	SizeBytes    int64                  `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	Container    string                 `protobuf:"bytes,5,opt,name=container,proto3" json:"container,omitempty"`
+	// Publishes a repaired file of another size than the stored media of a VOD
+	// or chapter. Without it the backup must have the stored size.
+	Repair        bool `protobuf:"varint,6,opt,name=repair,proto3" json:"repair,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -938,6 +941,13 @@ func (x *BeginAssetRestoreRequest) GetContainer() string {
 		return x.Container
 	}
 	return ""
+}
+
+func (x *BeginAssetRestoreRequest) GetRepair() bool {
+	if x != nil {
+		return x.Repair
+	}
+	return false
 }
 
 type BeginAssetRestoreResponse struct {
@@ -1017,10 +1027,13 @@ func (x *BeginAssetRestoreResponse) GetUploadedParts() []int32 {
 }
 
 type CompleteAssetRestoreRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	ArtifactHash  string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
-	AttemptId     string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TenantId     string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	ArtifactHash string                 `protobuf:"bytes,2,opt,name=artifact_hash,json=artifactHash,proto3" json:"artifact_hash,omitempty"`
+	AttemptId    string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	// Media duration of the restored file; when positive it replaces the
+	// stored duration of the asset.
+	DurationMs    int64 `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1074,6 +1087,13 @@ func (x *CompleteAssetRestoreRequest) GetAttemptId() string {
 		return x.AttemptId
 	}
 	return ""
+}
+
+func (x *CompleteAssetRestoreRequest) GetDurationMs() int64 {
+	if x != nil {
+		return x.DurationMs
+	}
+	return 0
 }
 
 type CompleteAssetRestoreResponse struct {
@@ -5673,26 +5693,29 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x14ReindexAssetResponse\x12#\n" +
 	"\rartifact_hash\x18\x01 \x01(\tR\fartifactHash\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x124\n" +
-	"\x16required_index_version\x18\x03 \x01(\x03R\x14requiredIndexVersion\"\xb1\x01\n" +
+	"\x16required_index_version\x18\x03 \x01(\x03R\x14requiredIndexVersion\"\xc9\x01\n" +
 	"\x18BeginAssetRestoreRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12\x16\n" +
 	"\x06sha256\x18\x03 \x01(\tR\x06sha256\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x04 \x01(\x03R\tsizeBytes\x12\x1c\n" +
-	"\tcontainer\x18\x05 \x01(\tR\tcontainer\"\xbe\x01\n" +
+	"\tcontainer\x18\x05 \x01(\tR\tcontainer\x12\x16\n" +
+	"\x06repair\x18\x06 \x01(\bR\x06repair\"\xbe\x01\n" +
 	"\x19BeginAssetRestoreResponse\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x01 \x01(\tR\tattemptId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12&\n" +
 	"\x0fpart_size_bytes\x18\x03 \x01(\x03R\rpartSizeBytes\x12\x1b\n" +
 	"\tpart_urls\x18\x04 \x03(\tR\bpartUrls\x12%\n" +
-	"\x0euploaded_parts\x18\x05 \x03(\x05R\ruploadedParts\"~\n" +
+	"\x0euploaded_parts\x18\x05 \x03(\x05R\ruploadedParts\"\x9f\x01\n" +
 	"\x1bCompleteAssetRestoreRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12\x1d\n" +
 	"\n" +
-	"attempt_id\x18\x03 \x01(\tR\tattemptId\"\xa6\x01\n" +
+	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12\x1f\n" +
+	"\vduration_ms\x18\x04 \x01(\x03R\n" +
+	"durationMs\"\xa6\x01\n" +
 	"\x1cCompleteAssetRestoreResponse\x12#\n" +
 	"\rartifact_hash\x18\x01 \x01(\tR\fartifactHash\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12*\n" +

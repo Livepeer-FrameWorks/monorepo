@@ -6,18 +6,24 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"math"
 	"mime"
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/jobs"
+	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -58,15 +64,15 @@ func (s *FoghornGRPCServer) BeginAssetRestore(ctx context.Context, req *foghornp
 	if err != nil {
 		return nil, s.operatorRestoreError("read asset", err)
 	}
-	if err = validateOperatorRestoreAsset(asset, tenant.String(), s.localBackendID(), req.GetSizeBytes(), req.GetContainer()); err != nil {
+	if err = validateOperatorRestoreAsset(asset, tenant.String(), s.localBackendID(), req.GetSizeBytes(), req.GetContainer(), req.GetRepair()); err != nil {
 		return nil, err
 	}
-	nodes, err := q.ListInspectedAssetNodes(ctx, foghorndb.ListInspectedAssetNodesParams{TenantID: tenant.String(), ArtifactHash: hash})
+	target, err := q.GetOperatorRepairTarget(ctx, foghorndb.GetOperatorRepairTargetParams{TenantID: tenant.String(), ArtifactHash: hash})
 	if err != nil {
 		return nil, s.operatorRestoreError("read edge copies", err)
 	}
-	if len(nodes) > 0 {
-		return nil, status.Error(codes.FailedPrecondition, "restore requires a storage-only asset with no complete edge copies")
+	if err = operatorRestoreTargetError(asset, target, req.GetSizeBytes(), req.GetRepair()); err != nil {
+		return nil, err
 	}
 	reservation := foghorndb.ReserveOperatorAssetRestoreParams{
 		TenantID: tenant.String(), ArtifactHash: hash, Sha256: request.Sha256, AttemptID: uuid.NewString(),
@@ -84,13 +90,22 @@ func (s *FoghornGRPCServer) BeginAssetRestore(ctx context.Context, req *foghornp
 	return s.resumeOperatorRestore(ctx, attempt, partSize, partCount)
 }
 
-func validateOperatorRestoreAsset(asset foghorndb.GetInspectedAssetRow, tenant, backend string, size int64, format string) error {
+// validateOperatorRestoreAsset checks the stored asset a backup replaces. A
+// restore puts back the stored bytes, so the backup has the stored size; a
+// repair publishes a different file of a VOD or chapter, whose size may differ.
+func validateOperatorRestoreAsset(asset foghorndb.GetInspectedAssetRow, tenant, backend string, size int64, format string, repair bool) error {
 	if asset.Status != "ready" || asset.SyncStatus != "synced" || asset.SyncRequestID != "" || asset.DtshSyncRequestID != "" ||
 		asset.FederatedPointer || asset.BackendID != backend || (asset.ArtifactType != "vod" && asset.ArtifactType != "clip") {
 		return status.Error(codes.FailedPrecondition, "restore requires a ready asset on this backend without a publication in progress")
 	}
-	if !asset.SizeBytes.Valid || asset.SizeBytes.Int64 != size || asset.Format == "" || format != asset.Format {
-		return status.Error(codes.FailedPrecondition, "backup size and container must match the stored asset")
+	if repair && asset.ArtifactType != "vod" {
+		return status.Error(codes.FailedPrecondition, "repair applies to VODs and chapters, not clips")
+	}
+	if asset.Format == "" || format != asset.Format {
+		return status.Error(codes.FailedPrecondition, "backup container must match the stored asset")
+	}
+	if !repair && (!asset.SizeBytes.Valid || asset.SizeBytes.Int64 != size) {
+		return status.Error(codes.FailedPrecondition, "backup size and container must match the stored asset; a repaired file of another size needs --repair")
 	}
 	prefix := inspectedAssetPrefix(tenant, asset)
 	file, within := strings.CutPrefix(asset.ActiveObjectKey, prefix)
@@ -98,6 +113,51 @@ func validateOperatorRestoreAsset(asset foghorndb.GetInspectedAssetRow, tenant, 
 		return status.Error(codes.FailedPrecondition, "restore requires a verified active media key")
 	}
 	return nil
+}
+
+// chapterServesCurrentVersion holds the chapter states in which no finalize
+// attempt is building another version of the chapter's media.
+var chapterServesCurrentVersion = map[string]bool{"finalized": true, "frozen": true, "reclaimed": true}
+
+// replacesNodeCopies reports whether publishing size replaces the media of a
+// chapter whose complete node copies the replaced-version path can drop: the
+// size differs from the stored one and from every copy, and every copy has a
+// known size. Nodes, routing and index uploads tell a previous version only
+// by its size.
+func replacesNodeCopies(asset foghorndb.GetInspectedAssetRow, target foghorndb.GetOperatorRepairTargetRow, size int64) bool {
+	if target.OriginType != "dvr_chapter" || !chapterServesCurrentVersion[target.ChapterState] ||
+		!asset.SizeBytes.Valid || asset.SizeBytes.Int64 == size {
+		return false
+	}
+	for _, copySize := range target.CopySizes {
+		if copySize <= 0 || copySize == size {
+			return false
+		}
+	}
+	return true
+}
+
+// operatorRestoreTargetError refuses a restore that complete node copies or a
+// running chapter finalize would contradict, naming what the operator waits for.
+func operatorRestoreTargetError(asset foghorndb.GetInspectedAssetRow, target foghorndb.GetOperatorRepairTargetRow, size int64, repair bool) error {
+	if repair && target.OriginType == "dvr_chapter" && !chapterServesCurrentVersion[target.ChapterState] {
+		return status.Error(codes.FailedPrecondition, "chapter is being finalized again; repair it once its finalize has ended")
+	}
+	if len(target.CopySizes) == 0 {
+		return nil
+	}
+	switch {
+	case !repair:
+		return status.Error(codes.FailedPrecondition, "restore requires a storage-only asset with no complete edge copies")
+	case replacesNodeCopies(asset, target, size):
+		return nil
+	case target.OriginType != "dvr_chapter":
+		return status.Errorf(codes.FailedPrecondition,
+			"repair of a VOD waits until no edge holds a complete copy (%d do): only a chapter's edge copies are dropped when its media is replaced", len(target.CopySizes))
+	default:
+		return status.Errorf(codes.FailedPrecondition,
+			"repair of the stored size, or of the size an edge copy has, waits until no edge holds a complete copy (%d do): edges tell a previous version only by its size", len(target.CopySizes))
+	}
 }
 
 func (s *FoghornGRPCServer) startOperatorRestore(ctx context.Context, request foghorndb.ReserveOperatorAssetRestoreParams, format string) error {
@@ -246,15 +306,59 @@ func (s *FoghornGRPCServer) CompleteAssetRestore(ctx context.Context, req *fogho
 	if err = control.FinishArtifactMultipart(ctx, s.s3Client, attempt.CandidateKey, attempt.UploadID.String, attempt.SourceSizeBytes); err != nil {
 		return nil, s.operatorRestoreError("complete candidate upload", err)
 	}
-	if err = s.publishOperatorRestore(ctx, attempt); err != nil {
+	replaced, err := s.publishOperatorRestore(ctx, attempt, max(req.GetDurationMs(), 0))
+	if err != nil {
 		return nil, err
 	}
 	control.NotifyCatalogDirty()
+	if replaced {
+		for nodeID, sendErr := range replaceNodeArtifactVersion(ctx, hash, tenant.String(), uint64(attempt.SourceSizeBytes)) { //nolint:gosec // source sizes are positive
+			s.logger.WithError(sendErr).WithFields(logging.Fields{"artifact_hash": hash, "target_node_id": nodeID}).
+				Warn("Could not tell a node to drop the previous version of restored media")
+		}
+		s.queueRepairedMediaIndex(ctx, tenant.String(), hash)
+	}
 	return result, nil
 }
 
-func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore foghorndb.FoghornOperatorAssetRestore) error {
+// queueRepairedMediaIndex queues the index of repaired media without waiting
+// for the rebuild pass. An index job of the asset that is still active is
+// reused instead; it was queued before the publish, so its index is refused
+// and the rebuild pass queues the asset again after its retry window. Without
+// a reported index version the rebuild pass queues it once a processing node
+// reports one.
+func (s *FoghornGRPCServer) queueRepairedMediaIndex(ctx context.Context, tenantID, hash string) {
+	asset, err := foghorndb.New(s.db).GetInspectedAsset(ctx, foghorndb.GetInspectedAssetParams{TenantID: tenantID, ArtifactHash: hash})
+	if err != nil {
+		s.logger.WithError(err).WithField("artifact_hash", hash).Warn("Could not read repaired media to queue its index")
+		return
+	}
+	version := state.DefaultManager().MediaIndexVersions()[asset.OriginClusterID][asset.Format]
+	if version <= 0 {
+		return
+	}
+	if err = jobs.QueueIndexJob(ctx, s.db, tenantID, hash, asset.ArtifactType, asset.Format, version, ""); err != nil {
+		s.logger.WithError(err).WithField("artifact_hash", hash).Warn("Could not queue the index of repaired media")
+	}
+}
+
+// replaceNodeArtifactVersion keeps every node copy of another size than the
+// published media out of routing and tells the nodes that may hold the
+// tenant's media to drop a copy of another size, its index and the relay's
+// block caches of the asset. A node that misses the request and returns with
+// a chapter's previous version is told again on its next report.
+var replaceNodeArtifactVersion = func(ctx context.Context, hash, tenantID string, size uint64) map[string]error {
+	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size)
+	return control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size)
+}
+
+// publishOperatorRestore makes the verified candidate the asset's active media
+// and reports whether it replaced media of another size, whose node copies and
+// caches the caller then has dropped.
+func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore foghorndb.FoghornOperatorAssetRestore, durationMs int64) (bool, error) {
+	var replaced bool
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		replaced = false
 		q := foghorndb.New(tx)
 		committed, markErr := q.MarkOperatorRestoreCommitted(ctx, foghorndb.MarkOperatorRestoreCommittedParams{
 			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, AttemptID: restore.AttemptID, ActorUserID: ctxkeys.GetUserID(ctx),
@@ -282,10 +386,20 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 		if readErr != nil {
 			return readErr
 		}
+		target, readErr := q.GetOperatorRepairTarget(ctx, foghorndb.GetOperatorRepairTargetParams{TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash})
+		if readErr != nil {
+			return readErr
+		}
+		resized := !asset.SizeBytes.Valid || asset.SizeBytes.Int64 != restore.SourceSizeBytes
+		if resized && (asset.ArtifactType != "vod" || (target.OriginType == "dvr_chapter" && !chapterServesCurrentVersion[target.ChapterState])) {
+			return status.Error(codes.Aborted, "asset publication changed during repair")
+		}
+		s3URL := s.s3Client.BuildS3URL(restore.CandidateKey)
 		published, writeErr := q.PublishOperatorRestore(ctx, foghorndb.PublishOperatorRestoreParams{
 			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, BackendID: restore.BackendID, CandidateKey: restore.CandidateKey,
-			SizeBytes: restore.SourceSizeBytes, S3Url: s.s3Client.BuildS3URL(restore.CandidateKey),
+			SizeBytes: restore.SourceSizeBytes, DurationMs: durationMs, S3Url: s3URL,
 			PreviousKey: restore.PreviousObjectKey, PreviousIndexKey: asset.ActiveDtshKey,
+			AllowEdgeCopies: replacesNodeCopies(asset, target, restore.SourceSizeBytes),
 		})
 		if writeErr != nil {
 			return writeErr
@@ -298,6 +412,29 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 				ArtifactHash: restore.ArtifactHash, S3Key: sql.NullString{String: restore.CandidateKey, Valid: true},
 			}); metaErr != nil {
 				return metaErr
+			}
+			if durationMs > 0 && durationMs <= math.MaxInt32 {
+				if metaErr := q.SetOperatorRestoreVODDuration(ctx, foghorndb.SetOperatorRestoreVODDurationParams{
+					ArtifactHash: restore.ArtifactHash, DurationMs: int32(durationMs),
+				}); metaErr != nil {
+					return metaErr
+				}
+			}
+		}
+		if resized {
+			// The lifecycle state carries the size the analytics and storage
+			// views report; no public event announces replaced media.
+			replaced = true
+			size, now := uint64(restore.SourceSizeBytes), time.Now().Unix() //nolint:gosec // source sizes are positive
+			lifecycle := &ipcpb.VodLifecycleData{
+				Status: ipcpb.VodLifecycleData_STATUS_COMPLETED, VodHash: restore.ArtifactHash, TenantId: &restore.TenantID,
+				SizeBytes: &size, S3Url: &s3URL, CompletedAt: &now,
+			}
+			if durationMs > 0 {
+				lifecycle.DurationMs = &durationMs
+			}
+			if enqueueErr := artifactoutbox.EnqueueVodLifecycleTx(ctx, tx, lifecycle); enqueueErr != nil {
+				return enqueueErr
 			}
 		}
 		oldIndex := asset.ActiveDtshKey
@@ -317,9 +454,9 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 		return q.DeleteFreezePublicationLedgerKeys(ctx, []string{restore.CandidateKey})
 	})
 	if err == nil || status.Code(err) == codes.Aborted {
-		return err
+		return replaced, err
 	}
-	return s.operatorRestoreError("publish verified candidate", err)
+	return false, s.operatorRestoreError("publish verified candidate", err)
 }
 
 func (s *FoghornGRPCServer) operatorRestoreError(step string, err error) error {

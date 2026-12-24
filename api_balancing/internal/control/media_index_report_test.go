@@ -12,10 +12,12 @@ import (
 )
 
 // A node that only read the media never gets an upload from its own report: that queues an index job.
+// A node holding a previous version of the media gets neither.
 func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		entitled, media  bool
+		previous         bool
 		stored, reported int64
 		replaces         bool
 		upload, job      bool
@@ -32,14 +34,16 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 		{name: "same version replacing a rejected index, only read the media", entitled: true, stored: 9, reported: 9, replaces: true, invalidate: true, job: true},
 		{name: "older version replacing a rejected index", entitled: true, media: true, stored: 9, reported: 2, replaces: true},
 		{name: "not entitled, replacing a rejected index", media: true, stored: 9, reported: 9, replaces: true},
+		{name: "holds a previous version", entitled: true, previous: true, stored: 2, reported: 9},
+		{name: "holds a previous version, replacing a rejected index", entitled: true, previous: true, stored: 9, reported: 9, replaces: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
 			version := sql.NullInt64{Int64: tc.stored, Valid: tc.stored >= 0}
 			mock.ExpectQuery("name: GetReportedMediaIndex").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
-				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media"}).
-					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media))
-			if tc.invalidate {
+				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media", "node_has_previous_version"}).
+					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media, tc.previous))
+			if tc.invalidate || tc.previous {
 				mock.ExpectExec("name: InvalidateStoredMediaIndex").WithArgs("hash-1", "tenant-1").WillReturnResult(sqlmock.NewResult(0, 1))
 			}
 			sm := freshStateManager(t)
@@ -81,7 +85,7 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			if (uploads == 1) != tc.upload || (jobs == 1) != tc.job || uploads+jobs > 1 {
 				t.Fatalf("uploads = %d, jobs = %d; want upload %t, job %t", uploads, jobs, tc.upload, tc.job)
 			}
-			if err := mock.ExpectationsWereMet(); err != nil {
+			if err := mock.ExpectationsWereMet(); (err == nil) != (tc.invalidate || !tc.previous) {
 				t.Fatalf("stored index invalidation (want %t): %v", tc.invalidate, err)
 			}
 		})

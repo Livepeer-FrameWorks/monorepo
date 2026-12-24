@@ -219,6 +219,9 @@ message BeginAssetRestoreRequest {
   string sha256 = 3;
   int64 size_bytes = 4;
   string container = 5;
+  // Publishes a repaired file of another size than the stored media of a VOD
+  // or chapter. Without it the backup must have the stored size.
+  bool repair = 6;
 }
 
 message BeginAssetRestoreResponse {
@@ -233,6 +236,9 @@ message CompleteAssetRestoreRequest {
   string tenant_id = 1;
   string artifact_hash = 2;
   string attempt_id = 3;
+  // Media duration of the restored file; when positive it replaces the
+  // stored duration of the asset.
+  int64 duration_ms = 4;
 }
 
 message CompleteAssetRestoreResponse {
