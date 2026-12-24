@@ -35889,8 +35889,10 @@ frameworks asset reindex <chapter-playback-id> --output json
 
 Restore a storage-only VOD, clip, or chapter from a media backup with the
 same size and container. The destination must be the asset's recorded
-Foghorn storage backend. The CLI needs `ffprobe`; it reads a local backup
-or downloads an HTTP(S) source to a private temporary file.
+Foghorn storage backend. The CLI needs `ffprobe`. It reads a local backup,
+or streams an HTTP(S) source through byte-range requests straight to storage
+without keeping a copy on the machine that runs it; a server that does not
+answer byte ranges is refused.
 
 ```bash
 frameworks asset restore <chapter-playback-id> --from ./backup/objects/<file> --output json
@@ -46684,7 +46686,10 @@ reason. `release plan` lists the transitions a release declares, or `none`.
 ### Data services and managed dependencies
 
 Stage 1 applies the roles of the data services and managed dependencies after Redis, in this
-order. Only a host whose role check reports a change is touched, one host at a time, and the first
+order. Only a host whose role check reports a change is touched, one host at a time except for the
+metrics agents and stores and the control-plane proxies. Those run one type after the other: the
+first host alone, then the other metrics hosts together (up to eight), or one proxy per cluster at a
+time. The first
 gate that does not pass stops the release with the resume hint. A rerun skips converged hosts and
 gates every remaining change on a healthy service first. `release plan` and `release apply
 --dry-run` list the hosts; the dry-run shows each host's pending role changes.

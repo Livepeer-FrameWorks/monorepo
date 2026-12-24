@@ -37,41 +37,37 @@ func newAssetRestoreCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&from, "from", "", "media backup file or HTTP(S) download URL")
+	cmd.Flags().StringVar(&from, "from", "", "media backup file, or an HTTP(S) URL that answers byte ranges (streamed to storage, not copied locally)")
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query")
 	return cmd
 }
 
 func runAssetRestore(ctx context.Context, w io.Writer, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse, from string, jsonOutput bool) error {
-	file, cleanup, err := openAssetRestoreSource(ctx, from)
+	source, cleanup, err := openAssetRestoreSource(ctx, from)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
-		return fmt.Errorf("restore source must be a nonempty media file")
-	}
-	container, err := probeAssetRestoreContainer(ctx, file.Name(), from)
+	container, err := probeAssetRestoreContainer(ctx, from)
 	if err != nil {
 		return err
 	}
-	sourceDigest, err := assetRestoreDigest(file, info.Size())
+	sourceDigest, err := assetRestoreDigest(ctx, source)
 	if err != nil {
 		return err
 	}
 	begin, err := client.BeginAssetRestore(ctx, &foghornpb.BeginAssetRestoreRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), Sha256: sourceDigest,
-		SizeBytes: info.Size(), Container: container,
+		SizeBytes: source.Size(), Container: container,
 	})
 	if err != nil {
 		return err
 	}
 	if begin.GetStatus() == "uploading" {
-		if err = uploadAssetRestoreParts(ctx, file, info.Size(), begin); err != nil {
+		if err = uploadAssetRestoreParts(ctx, source, begin); err != nil {
 			return err
 		}
-		currentDigest, digestErr := assetRestoreDigest(file, info.Size())
+		currentDigest, digestErr := assetRestoreDigest(ctx, source)
 		if digestErr != nil || sourceDigest != currentDigest {
 			return fmt.Errorf("source changed during upload; the attempt was not published")
 		}
@@ -88,53 +84,119 @@ func runAssetRestore(ctx context.Context, w io.Writer, client *fhclient.GRPCClie
 	return writeAssetRestore(w, result, jsonOutput)
 }
 
-func openAssetRestoreSource(ctx context.Context, from string) (*os.File, func(), error) {
+// assetRestoreSource is the backup being restored. Every read opens a fresh
+// byte range, so a backup served over HTTP streams through to storage and no
+// copy of the media is kept on the machine running the CLI.
+type assetRestoreSource interface {
+	Size() int64
+	Section(ctx context.Context, offset, length int64) (io.ReadCloser, error)
+}
+
+type assetRestoreFile struct {
+	file *os.File
+	size int64
+}
+
+func (f assetRestoreFile) Size() int64 { return f.size }
+
+func (f assetRestoreFile) Section(_ context.Context, offset, length int64) (io.ReadCloser, error) {
+	return io.NopCloser(io.NewSectionReader(f.file, offset, length)), nil
+}
+
+type assetRestoreURL struct {
+	client *http.Client
+	url    string
+	size   int64
+	etag   string
+}
+
+func (u assetRestoreURL) Size() int64 { return u.size }
+
+func (u assetRestoreURL) Section(ctx context.Context, offset, length int64) (io.ReadCloser, error) {
+	response, total, err := u.rangeRequest(ctx, offset, length)
+	if err != nil {
+		return nil, err
+	}
+	if total != u.size || (u.etag != "" && response.Header.Get("ETag") != u.etag) {
+		_ = response.Body.Close()
+		return nil, fmt.Errorf("restore source changed while it was read")
+	}
+	return response.Body, nil
+}
+
+// rangeRequest asks for one byte range and accepts only a 206 answer that
+// covers exactly that range, returning the source's total size.
+func (u assetRestoreURL) rangeRequest(ctx context.Context, offset, length int64) (*http.Response, int64, error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, u.url, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("invalid restore source URL")
+	}
+	request.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+	response, err := u.client.Do(request)
+	if err != nil {
+		return nil, 0, fmt.Errorf("could not read restore source URL")
+	}
+	var start, end, total int64
+	if response.StatusCode == http.StatusPartialContent {
+		_, err = fmt.Sscanf(response.Header.Get("Content-Range"), "bytes %d-%d/%d", &start, &end, &total)
+	}
+	if response.StatusCode != http.StatusPartialContent || err != nil || start != offset || end < start || total <= end ||
+		(u.size > 0 && end != offset+length-1) {
+		_ = response.Body.Close()
+		if response.StatusCode != http.StatusPartialContent && response.StatusCode != http.StatusOK {
+			return nil, 0, fmt.Errorf("restore source returned HTTP %d", response.StatusCode)
+		}
+		return nil, 0, fmt.Errorf("restore source URL must answer byte ranges, so the media streams to storage without a local copy")
+	}
+	return response, total, nil
+}
+
+func openAssetRestoreSource(ctx context.Context, from string) (assetRestoreSource, func(), error) {
 	if !strings.HasPrefix(from, "https://") && !strings.HasPrefix(from, "http://") {
 		file, err := os.Open(from)
 		if err != nil {
 			return nil, nil, err
 		}
-		return file, func() { _ = file.Close() }, nil
+		info, err := file.Stat()
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			_ = file.Close()
+			return nil, nil, fmt.Errorf("restore source must be a nonempty media file")
+		}
+		return assetRestoreFile{file: file, size: info.Size()}, func() { _ = file.Close() }, nil
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, from, nil)
-	if err != nil || request.URL.User != nil {
+	parsed, err := url.Parse(from)
+	if err != nil || parsed.User != nil {
 		return nil, nil, fmt.Errorf("invalid restore source URL")
 	}
-	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, nil, fmt.Errorf("could not read restore source URL")
+	source := assetRestoreURL{
+		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
+		url:    from,
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("restore source returned HTTP %d", response.StatusCode)
-	}
-	file, err := os.CreateTemp("", "frameworks-asset-restore-*")
+	response, total, err := source.rangeRequest(ctx, 0, 1)
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
-	}
-	if _, err = io.Copy(file, response.Body); err != nil {
-		cleanup()
-		return nil, nil, fmt.Errorf("could not download restore source")
-	}
-	return file, cleanup, nil
+	_ = response.Body.Close()
+	source.size = total
+	source.etag = response.Header.Get("ETag")
+	return source, func() {}, nil
 }
 
-func probeAssetRestoreContainer(ctx context.Context, file, supplied string) (string, error) {
-	path, err := filepath.Abs(file)
-	if err != nil {
-		return "", err
+func probeAssetRestoreContainer(ctx context.Context, from string) (string, error) {
+	target, protocols := from, "http,https,tcp,tls,crypto"
+	if !strings.HasPrefix(from, "https://") && !strings.HasPrefix(from, "http://") {
+		path, err := filepath.Abs(from)
+		if err != nil {
+			return "", err
+		}
+		target, protocols = path, "file"
 	}
-	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file",
-		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "format=format_name", "-of", "default=nw=1:nk=1", path).Output()
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", protocols,
+		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "format=format_name", "-of", "default=nw=1:nk=1", target).Output()
 	if err != nil {
 		return "", fmt.Errorf("ffprobe could not identify the restore source container: %w", err)
 	}
-	return assetRestoreContainer(strings.TrimSpace(string(out)), supplied)
+	return assetRestoreContainer(strings.TrimSpace(string(out)), from)
 }
 
 func assetRestoreContainer(format, source string) (string, error) {
@@ -154,16 +216,22 @@ func assetRestoreContainer(format, source string) (string, error) {
 	}
 }
 
-func assetRestoreDigest(file *os.File, size int64) (string, error) {
+func assetRestoreDigest(ctx context.Context, source assetRestoreSource) (string, error) {
+	body, err := source.Section(ctx, 0, source.Size())
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
 	digest := sha256.New()
-	n, err := io.Copy(digest, io.NewSectionReader(file, 0, size+1))
-	if err != nil || n != size {
+	n, err := io.Copy(digest, body)
+	if err != nil || n != source.Size() {
 		return "", fmt.Errorf("could not hash the expected restore source bytes")
 	}
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-func uploadAssetRestoreParts(ctx context.Context, file *os.File, size int64, plan *foghornpb.BeginAssetRestoreResponse) error {
+func uploadAssetRestoreParts(ctx context.Context, source assetRestoreSource, plan *foghornpb.BeginAssetRestoreResponse) error {
+	size := source.Size()
 	partSize := plan.GetPartSizeBytes()
 	if partSize <= 0 || int64(len(plan.GetPartUrls())) != (size-1)/partSize+1 {
 		return fmt.Errorf("invalid multipart upload plan from Foghorn")
@@ -179,16 +247,21 @@ func uploadAssetRestoreParts(ctx context.Context, file *os.File, size int64, pla
 		}
 		offset := partSize * int64(i)
 		length := min(size-offset, partSize)
-		checksum := md5.New() //nolint:gosec // S3 Content-MD5 verifies the bytes sent with this part.
-		if n, err := io.Copy(checksum, io.NewSectionReader(file, offset, length)); err != nil || n != length {
+		checksum, err := assetRestorePartMD5(ctx, source, offset, length)
+		if err != nil {
 			return fmt.Errorf("could not read restore part %d", i+1)
 		}
-		request, err := http.NewRequestWithContext(ctx, http.MethodPut, raw, io.NewSectionReader(file, offset, length))
+		body, err := source.Section(ctx, offset, length)
 		if err != nil {
+			return fmt.Errorf("could not read restore part %d", i+1)
+		}
+		request, err := http.NewRequestWithContext(ctx, http.MethodPut, raw, body)
+		if err != nil {
+			_ = body.Close()
 			return fmt.Errorf("invalid Foghorn URL for restore part %d", i+1)
 		}
 		request.ContentLength = length
-		request.Header.Set("Content-MD5", base64.StdEncoding.EncodeToString(checksum.Sum(nil)))
+		request.Header.Set("Content-MD5", checksum)
 		resp, err := client.Do(request)
 		if err != nil {
 			return fmt.Errorf("could not upload restore part %d; retry with the same source to resume", i+1)
@@ -199,6 +272,19 @@ func uploadAssetRestoreParts(ctx context.Context, file *os.File, size int64, pla
 		}
 	}
 	return nil
+}
+
+func assetRestorePartMD5(ctx context.Context, source assetRestoreSource, offset, length int64) (string, error) {
+	body, err := source.Section(ctx, offset, length)
+	if err != nil {
+		return "", err
+	}
+	defer body.Close()
+	checksum := md5.New() //nolint:gosec // S3 Content-MD5 verifies the bytes sent with this part.
+	if n, err := io.Copy(checksum, body); err != nil || n != length {
+		return "", fmt.Errorf("short restore part read")
+	}
+	return base64.StdEncoding.EncodeToString(checksum.Sum(nil)), nil
 }
 
 func writeAssetRestore(w io.Writer, result *foghornpb.CompleteAssetRestoreResponse, jsonOutput bool) error {
