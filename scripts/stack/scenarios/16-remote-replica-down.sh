@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, stops cell B's edge and kills one Foghorn replica of cell A for about 5 minutes; its exit trap or the dead-man timer starts them
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster
 # A remote cell with one Foghorn replica dead still answers placement through

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, pauses cell A's Foghorns for up to a minute; its exit trap or the dead-man timer resumes them
+# tenant: qa
 # concurrency: exclusive
 # services: bosun commodore edge foghorn
 # An encoder reconnects on the same edge while its previous connection's

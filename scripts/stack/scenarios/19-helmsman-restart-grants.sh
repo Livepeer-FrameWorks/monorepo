@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, restarts one edge's Helmsman; systemd brings it back and Mist keeps running
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A Helmsman restart does not turn its viewers into a burst of Foghorn calls.

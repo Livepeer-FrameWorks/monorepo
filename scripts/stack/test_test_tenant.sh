@@ -83,16 +83,16 @@ stack_qa_runs_as_qa_tenant() {
   [ "$(RUN_TARGET=stack run_as qa.sh)" = "qa-tenant|qa-token|qa@example.test|qa-password|$work/state/qa-tenant" ]
 }
 expect "on the compose stack a tenant: qa scenario runs as the QA customer too" stack_qa_runs_as_qa_tenant
-safe_scenarios_declare_a_tenant() {
+staging_scenarios_declare_a_tenant() {
   local f missing=''
   for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
     [ -e "$f" ] || continue
-    grep -qx '# staging: safe' "$f" || continue
+    grep -Eq '^# staging: (safe$|disruptive)' "$f" || continue
     grep -Eqx '# tenant: (qa|test|run)' "$f" || missing+=" $(basename "$f")"
   done
-  [ -z "$missing" ] || { echo "staging-safe scenarios without a declared tenant:$missing" >&2; return 1; }
+  [ -z "$missing" ] || { echo "scenarios that run on staging without a declared tenant:$missing" >&2; return 1; }
 }
-expect "every staging-safe scenario declares the tenant it runs as" safe_scenarios_declare_a_tenant
+expect "every scenario that runs on staging declares the tenant it runs as" staging_scenarios_declare_a_tenant
 
 # The QA declaration is read from the gitops overlay's accounts and
 # customer_billing rows for frameworks-qa, not from any other tenant's rows.

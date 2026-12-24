@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, loads one edge's CPU to 45 % for 150 s; the load ends itself
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
 # Placement under real edge CPU load: with the edge at ~45 % whole-system CPU,

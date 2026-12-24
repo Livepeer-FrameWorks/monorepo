@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, rolls cell A's edge to the previous stable release and back through its release target, which ends as it was found
+# tenant: run
 # concurrency: exclusive
 # services: edge foghorn quartermaster
 # Only the Foghorn replica that holds an edge's control connection sends its

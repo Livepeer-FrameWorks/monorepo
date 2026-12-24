@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, stops Commodore and Quartermaster for about 7 minutes, so no API or sign-in works; its exit trap or the dead-man timer starts them
+# tenant: qa
 # concurrency: exclusive
 # services: bridge cli commodore edge foghorn quartermaster
 # Both Commodore and both Quartermaster replicas are stopped while one stream
@@ -33,8 +34,8 @@ cleanup() {
 trap cleanup EXIT
 
 streams_listed() { json_has "$(gql '{streamsConnection(page:{first:1}){totalCount}}')" '.data.streamsConnection.totalCount >= 0'; }
-# Node inventory needs infrastructure:read, which the demo user's session holds.
-nodes_listed() { json_has "$(gql_session '{nodesConnection(page:{first:5}){nodes{nodeName}}}')" '(.errors == null) and (.data.nodesConnection.nodes | length) >= 1'; }
+# A customer may list the clusters it can use; its session holds infrastructure:read.
+clusters_listed() { json_has "$(gql_session '{clustersAccessConnection(page:{first:5}){edges{node{clusterId}}}}')" '(.errors == null) and (.data.clustersAccessConnection.edges | length) >= 1'; }
 running() { stack_running "$1"; }
 stopped() { ! stack_running "$1"; }
 
@@ -153,7 +154,7 @@ stack_ctl_or_finish start "${CENTRAL[@]}"
 STOPPED=0
 for svc in "${CENTRAL[@]}"; do eventually 60 "$svc is running again" running "$svc"; done
 eventually 90 "GraphQL serves streams again (Commodore)" streams_listed
-eventually 90 "GraphQL serves nodes again (Quartermaster)" nodes_listed
+eventually 90 "GraphQL serves clusters again (Quartermaster)" clusters_listed
 
 # The doctor's convergence probe (cli cluster doctor, media_authority_convergence)
 # reads these from Commodore; the stack checks them directly.

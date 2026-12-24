@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, restarts edge A's Helmsman mid-job and rolls cell A's edge to the previous stable release and back through its release target, which ends as it was found
+# tenant: qa
 # concurrency: exclusive
 # services: cli commodore edge foghorn livepeer periscope quartermaster
 # Node lifecycle faults (slow and disruptive, so manual only):

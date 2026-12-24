@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, stops cell A's Livepeer gateways for about 4 minutes; its exit trap or the dead-man timer starts them
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn livepeer
 # Live ABR through the cell's offchain Livepeer gateway, then the CPU fallback

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, stops cell B's Foghorns for about 2 minutes; its exit trap or the dead-man timer starts them
+# tenant: run
 # concurrency: exclusive
 # services: bridge commodore edge foghorn
 # Deletion closes a real encoder, including when its owning cell is temporarily

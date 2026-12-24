@@ -71,5 +71,5 @@ FIXTURE_GATEWAY=unhealthy
 if gateway_present; then echo 'unhealthy gateway retained readiness' >&2; exit 1; fi
 FIXTURE_GATEWAY=healthy
 FIXTURE_POOL='not JSON'
-if gateway_present; then echo 'unreadable gateway pool counted as ready' >&2; exit 1; fi
+if gateway_present 2>/dev/null; then echo 'unreadable gateway pool counted as ready' >&2; exit 1; fi
 echo 'gateway readiness requires a usable orchestrator pool'

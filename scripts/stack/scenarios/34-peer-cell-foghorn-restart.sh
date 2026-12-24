@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, restarts every Foghorn of cell B at once; systemd brings them back in about a minute
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn quartermaster
 # Both Foghorn replicas of cell B restart together, as in a rolling deploy of

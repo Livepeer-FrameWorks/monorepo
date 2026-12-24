@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, pauses cell A's Foghorns and kills Commodore for about a minute; its exit trap or the dead-man timer restores them
+# tenant: qa
 # concurrency: exclusive
 # services: bridge commodore edge foghorn
 # Both Commodore replicas are killed while a new stream's authority delivery to

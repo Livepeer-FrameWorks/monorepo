@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: manual
 # staging: disruptive, stops Commodore for about 2 minutes, so no API or sign-in works; its exit trap or the dead-man timer starts it
+# tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A viewer admitted on the edge's saved playback grant because Foghorn

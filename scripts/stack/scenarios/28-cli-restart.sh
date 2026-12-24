@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, the operator CLI restarts every Foghorn replica of both cells; systemd brings each back
+# tenant: run
 # concurrency: exclusive
 # services: cli edge foghorn
 # The real operator CLI plans both Foghorn cells. The harness replaces only
