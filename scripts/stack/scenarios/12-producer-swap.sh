@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: disruptive, stops cell A's Livepeer gateways for up to 12 minutes; its exit trap or the dead-man timer starts them
-# tenant: run
+# tenant: qa
 # concurrency: exclusive
 # services: edge foghorn livepeer
 # A VOD whose Livepeer gateway dies after the processing output has started:

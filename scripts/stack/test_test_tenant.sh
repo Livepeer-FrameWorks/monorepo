@@ -83,6 +83,7 @@ stack_qa_runs_as_qa_tenant() {
   [ "$(RUN_TARGET=stack run_as qa.sh)" = "qa-tenant|qa-token|qa@example.test|qa-password|$work/state/qa-tenant" ]
 }
 expect "on the compose stack a tenant: qa scenario runs as the QA customer too" stack_qa_runs_as_qa_tenant
+not() { ! "$@"; }
 staging_scenarios_declare_a_tenant() {
   local f missing=''
   for f in "$here"/scenarios/[0-9][0-9]-*.sh "$here"/scenarios/[0-9][0-9][0-9]-*.sh; do
@@ -93,6 +94,17 @@ staging_scenarios_declare_a_tenant() {
   [ -z "$missing" ] || { echo "scenarios that run on staging without a declared tenant:$missing" >&2; return 1; }
 }
 expect "every scenario that runs on staging declares the tenant it runs as" staging_scenarios_declare_a_tenant
+expect "no staging scenario plays back publicly as the run's own, unverified tenant" python3 "$here/playback_accounts.py" "$here"
+mkdir -p "$work/playback/scenarios"
+printf '%s\n' 'ask() {' '  curl "$1/play/$2/hls"' '}' 'length_of() { ask "$1" "$2"; }' 'other() { :; }' >"$work/playback/lib.sh"
+playback_fixture() { # playback_fixture <tenant> <line>: whether a scenario with that tenant and line is accepted
+  printf '%s\n' '# staging: disruptive, fixture' "# tenant: $1" "$2" >"$work/playback/scenarios/01-fixture.sh"
+  python3 "$here/playback_accounts.py" "$work/playback" >/dev/null
+}
+expect "a playback check behind two helpers is found" not playback_fixture run 'check "length" length_of a b'
+expect "the QA customer may play back" playback_fixture qa 'length_of a b'
+expect "a scenario without playback keeps the run's tenant" playback_fixture run 'other # length_of'
+expect "a scenario that signs up its own tenant is left out" playback_fixture run $'STACK_TENANT_ID=$(new)\nlength_of a b'
 
 # The QA declaration is read from the gitops overlay's accounts and
 # customer_billing rows for frameworks-qa, not from any other tenant's rows.
