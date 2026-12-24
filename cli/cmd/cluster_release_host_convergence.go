@@ -34,8 +34,10 @@ import (
 //     them first breaks no running service.
 //   - Every Redis server and Sentinel, keeping a primary serving throughout
 //     (cluster_release_redis_convergence.go).
-//   - The stateful data services and managed dependencies, each host alone
-//     and gated on the service's health (cluster_release_service_convergence.go).
+//   - The stateful data services, each host alone and gated on the service's
+//     health (cluster_release_service_convergence.go), then the managed
+//     dependencies, agents and proxies in waves
+//     (cluster_release_dependency_convergence.go).
 //   - The declared Kafka topics, created when missing, with their declared
 //     topic config (retention) applied to existing topics.
 //   - MirrorMaker2 workers on every declared link worker host, so each
@@ -424,15 +426,19 @@ func (c *releaseHostConvergence) run(ctx context.Context, steps []releaseHostCon
 	if err := c.runReleaseServices(ctx, steps, dryRun); err != nil {
 		return err
 	}
-	if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepMirrorMaker), nil, dryRun); err != nil {
-		return err
-	}
 	var mirrorMakers []*orchestrator.Task
 	for i, step := range steps {
 		switch step.Kind {
 		case releaseHostStepNodeBaseline, releaseHostStepPrivateer, releaseHostStepRedis, releaseHostStepService:
 			continue
 		case releaseHostStepMirrorMaker:
+			// Asked here and not before the Kafka topic step, which can take
+			// longer than the answers about a running service hold.
+			if len(mirrorMakers) == 0 {
+				if err := c.refreshSurvey(ctx, releaseStepsOfKind(steps, releaseHostStepMirrorMaker), nil, dryRun); err != nil {
+					return err
+				}
+			}
 			fmt.Fprintf(out, "\n[host %d/%d] %s on %s\n", i+1, len(steps), step.Kind, step.Label)
 			mirrorMakers = append(mirrorMakers, step.Task)
 			if err := c.convergeTask(ctx, step.Task, dryRun, out); err != nil {

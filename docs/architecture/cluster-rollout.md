@@ -109,7 +109,11 @@ The data services and managed dependencies converge next
 ClickHouse, Kafka, vmagent/vmalert/vmauth, control-plane nginx and caddy, then
 the compose dependencies (Chatwoot, Listmonk, Metabase, Grafana). Every host
 runs its role's check-mode precheck, and only a host whose check reports a
-change is touched, one host at a time; the first gate that fails stops the
+change is touched, one host at a time except for the metrics types and the
+proxies. Those converge one type after the other (`runDependencyWaves` in
+`cli/cmd/cluster_release_dependency_convergence.go`): the first host alone,
+then the other metrics hosts together (at most eight), or one proxy per
+cluster with clusters in parallel. The first gate that fails stops the
 stage and leaves later hosts untouched, and a rerun resumes because converged
 hosts are skipped and each remaining change is gated on a healthy service
 first. Yugabyte runs per SQL deployment (`SQLDeploymentForHost`), primary

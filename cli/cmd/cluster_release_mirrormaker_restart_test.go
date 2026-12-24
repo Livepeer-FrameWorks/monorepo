@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -171,5 +172,64 @@ func TestReleaseHostConvergenceSkipsMirrorMakerRestartWhenNothingPending(t *test
 	}
 	if !strings.Contains(out.String(), "no restart pending") {
 		t.Fatalf("output = %q", out.String())
+	}
+}
+
+// topicStepWatcher sets reached once the stage announces its Kafka topic step.
+type topicStepWatcher struct {
+	bytes.Buffer
+	reached *atomic.Bool
+}
+
+func (w *topicStepWatcher) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("Kafka topics for")) {
+		w.reached.Store(true)
+	}
+	return w.Buffer.Write(p)
+}
+
+// A Kafka topic step that outlasts the answers about running services does not
+// make each MirrorMaker2 worker ask for its own: the stage asks for all of
+// them once the topics are done.
+func TestReleaseHostConvergenceAsksMirrorMakersAfterTheTopicStep(t *testing.T) {
+	manifest := multiRegionReleaseManifest()
+	mirrorMakers := mirrorMakerConvergenceSteps(t, manifest)
+	// Without declared topics the topic step runs nothing itself.
+	manifest.Infrastructure.Kafka.Topics = nil
+	manifest.Infrastructure.Kafka.Regional[0].Topics = nil
+	steps := append([]releaseHostConvergenceStep{{Kind: releaseHostStepKafkaTopics, Label: "eu-west, us-east"}}, mirrorMakers...)
+
+	role := newCountingRole("mirrormaker-"+t.Name(), func(host inventory.Host, _ provisioner.ServiceConfig) string { return host.Name })
+	original := taskProvisioner
+	taskProvisioner = func(string, *ssh.Pool) (provisioner.Provisioner, error) { return role, nil }
+	t.Cleanup(func() { taskProvisioner = original })
+
+	var topicsReached atomic.Bool
+	survey := newConvergeSurvey()
+	started := time.Now()
+	survey.now = func() time.Time {
+		if topicsReached.Load() {
+			return started.Add(surveyLivenessMaxAge + time.Minute)
+		}
+		return started
+	}
+	out := &topicStepWatcher{reached: &topicsReached}
+	cmd := &cobra.Command{}
+	cmd.SetOut(out)
+	c := &releaseHostConvergence{
+		cmd:                         cmd,
+		manifest:                    manifest,
+		runtimeData:                 map[string]any{},
+		sharedEnv:                   map[string]string{},
+		mirrorMakerRestartPendingFn: func(context.Context, *orchestrator.Task) (bool, error) { return false, nil },
+	}
+	if err := c.run(withConvergeSurvey(context.Background(), survey), steps, false); err != nil {
+		t.Fatalf("run: %v\n%s", err, out.String())
+	}
+	if reused, asked := survey.stats(); asked != 0 || reused == 0 {
+		t.Errorf("workers read %d answer(s) from the survey and asked %d themselves, want all read\n%s", reused, asked, out.String())
+	}
+	if total, most := role.total("validate"), role.most("validate"); total != 2 || most != 1 {
+		t.Errorf("workers validated %d time(s), at most %d per worker, want each of the 2 once", total, most)
 	}
 }

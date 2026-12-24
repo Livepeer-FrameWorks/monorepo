@@ -290,7 +290,10 @@ reason. `release plan` lists the transitions a release declares, or `none`.
 ### Data services and managed dependencies
 
 Stage 1 applies the roles of the data services and managed dependencies after Redis, in this
-order. Only a host whose role check reports a change is touched, one host at a time, and the first
+order. Only a host whose role check reports a change is touched, one host at a time except for the
+metrics agents and stores and the control-plane proxies. Those run one type after the other: the
+first host alone, then the other metrics hosts together (up to eight), or one proxy per cluster at a
+time. The first
 gate that does not pass stops the release with the resume hint. A rerun skips converged hosts and
 gates every remaining change on a healthy service first. `release plan` and `release apply
 --dry-run` list the hosts; the dry-run shows each host's pending role changes.

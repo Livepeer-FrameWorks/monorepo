@@ -17,7 +17,7 @@ import (
 // (log rotation, retention, flags, reload handling) reaches running clusters
 // without `cluster provision --force`. Each host runs its role's check-mode
 // precheck first and is skipped when converged. A host whose role reports a
-// change converges alone: the rest of the service must pass its health gate
+// change to a stateful service converges alone: the rest of the service must pass its health gate
 // before the role touches the host, the whole service must pass it again
 // before the next host starts (convergeGated), and the first
 // gate that does not pass stops the stage with every later host untouched. A
