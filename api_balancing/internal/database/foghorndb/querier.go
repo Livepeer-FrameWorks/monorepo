@@ -624,6 +624,10 @@ type Querier interface {
 	ListCollectableMediaAuthorities(ctx context.Context, arg ListCollectableMediaAuthoritiesParams) ([]ListCollectableMediaAuthoritiesRow, error)
 	ListComponentVersionsForNodes(ctx context.Context, nodeIds []string) ([]ListComponentVersionsForNodesRow, error)
 	ListCooledDownRuntimePushTargetEffectsForRearm(ctx context.Context) ([]ListCooledDownRuntimePushTargetEffectsForRearmRow, error)
+	// The chapters whose range holds a moment between two media starts, with what
+	// each one's finalized artifact holds. The repair pass reads them once for a
+	// page of segments instead of looking the owner up for every segment.
+	ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDVRChapterArtifactsBetweenParams) ([]ListDVRChapterArtifactsBetweenRow, error)
 	// The playable chapters of the stream overlapping the clip range, largest
 	// overlap first: finalized, frozen or reclaimed, or closed again while the
 	// previous version of their playback artifact serves. A chapter that is
@@ -790,6 +794,9 @@ type Querier interface {
 	// chapter that owns it: the one whose range holds its media start. The caller
 	// deletes a segment only when that chapter's finalized artifact holds it.
 	ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error)
+	// One page of a recording's reclaimed segments in sequence order. A recording
+	// can hold hundreds of thousands, so the repair pass never lists it whole.
+	ListReclaimedDVRSegmentsFrom(ctx context.Context, arg ListReclaimedDVRSegmentsFromParams) ([]ListReclaimedDVRSegmentsFromRow, error)
 	// Recover every expired federated-pointer saga on the short cadence. The
 	// current signed-authority state selects the same guarded fence that ordinary
 	// discovery would use: tombstone wins, active authority restores only after

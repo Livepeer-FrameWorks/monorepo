@@ -13,6 +13,66 @@ import (
 	"github.com/lib/pq"
 )
 
+const listDVRChapterArtifactsBetween = `-- name: ListDVRChapterArtifactsBetween :many
+SELECT start_ms, end_ms, state, actual_media_start_ms, actual_media_end_ms,
+       source_max_sequence, source_omitted_sequences
+FROM foghorn.dvr_chapters
+WHERE artifact_hash = $1
+  AND start_ms <= $2
+  AND end_ms > $3
+ORDER BY start_ms
+`
+
+type ListDVRChapterArtifactsBetweenParams struct {
+	ArtifactHash      string `db:"artifact_hash" json:"artifact_hash"`
+	LastMediaStartMs  int64  `db:"last_media_start_ms" json:"last_media_start_ms"`
+	FirstMediaStartMs int64  `db:"first_media_start_ms" json:"first_media_start_ms"`
+}
+
+type ListDVRChapterArtifactsBetweenRow struct {
+	StartMs                int64         `db:"start_ms" json:"start_ms"`
+	EndMs                  int64         `db:"end_ms" json:"end_ms"`
+	State                  string        `db:"state" json:"state"`
+	ActualMediaStartMs     sql.NullInt64 `db:"actual_media_start_ms" json:"actual_media_start_ms"`
+	ActualMediaEndMs       sql.NullInt64 `db:"actual_media_end_ms" json:"actual_media_end_ms"`
+	SourceMaxSequence      sql.NullInt64 `db:"source_max_sequence" json:"source_max_sequence"`
+	SourceOmittedSequences []int64       `db:"source_omitted_sequences" json:"source_omitted_sequences"`
+}
+
+// The chapters whose range holds a moment between two media starts, with what
+// each one's finalized artifact holds. The repair pass reads them once for a
+// page of segments instead of looking the owner up for every segment.
+func (q *Queries) ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDVRChapterArtifactsBetweenParams) ([]ListDVRChapterArtifactsBetweenRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRChapterArtifactsBetween, arg.ArtifactHash, arg.LastMediaStartMs, arg.FirstMediaStartMs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDVRChapterArtifactsBetweenRow{}
+	for rows.Next() {
+		var i ListDVRChapterArtifactsBetweenRow
+		if err := rows.Scan(
+			&i.StartMs,
+			&i.EndMs,
+			&i.State,
+			&i.ActualMediaStartMs,
+			&i.ActualMediaEndMs,
+			&i.SourceMaxSequence,
+			pq.Array(&i.SourceOmittedSequences),
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDVRsWithReclaimedSegmentsAfter = `-- name: ListDVRsWithReclaimedSegmentsAfter :many
 SELECT a.artifact_hash, a.tenant_id::text AS tenant_id
 FROM foghorn.artifacts AS a
@@ -208,6 +268,64 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 			pq.Array(&i.OwnerSourceOmittedSequences),
 			&i.OwnerFinalizeStartedAt,
 			&i.NodeID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReclaimedDVRSegmentsFrom = `-- name: ListReclaimedDVRSegmentsFrom :many
+SELECT segment_name, s3_key, sequence, media_start_ms, media_end_ms,
+       COALESCE(drop_reason, '')::text AS drop_reason
+FROM foghorn.dvr_segments
+WHERE artifact_hash = $1
+  AND sequence >= $2
+  AND status = 'reclaimed'
+ORDER BY sequence
+LIMIT $3
+`
+
+type ListReclaimedDVRSegmentsFromParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	FromSequence int64  `db:"from_sequence" json:"from_sequence"`
+	PageSize     int32  `db:"page_size" json:"page_size"`
+}
+
+type ListReclaimedDVRSegmentsFromRow struct {
+	SegmentName  string `db:"segment_name" json:"segment_name"`
+	S3Key        string `db:"s3_key" json:"s3_key"`
+	Sequence     int64  `db:"sequence" json:"sequence"`
+	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
+	DropReason   string `db:"drop_reason" json:"drop_reason"`
+}
+
+// One page of a recording's reclaimed segments in sequence order. A recording
+// can hold hundreds of thousands, so the repair pass never lists it whole.
+func (q *Queries) ListReclaimedDVRSegmentsFrom(ctx context.Context, arg ListReclaimedDVRSegmentsFromParams) ([]ListReclaimedDVRSegmentsFromRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReclaimedDVRSegmentsFrom, arg.ArtifactHash, arg.FromSequence, arg.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReclaimedDVRSegmentsFromRow{}
+	for rows.Next() {
+		var i ListReclaimedDVRSegmentsFromRow
+		if err := rows.Scan(
+			&i.SegmentName,
+			&i.S3Key,
+			&i.Sequence,
+			&i.MediaStartMs,
+			&i.MediaEndMs,
+			&i.DropReason,
 		); err != nil {
 			return nil, err
 		}

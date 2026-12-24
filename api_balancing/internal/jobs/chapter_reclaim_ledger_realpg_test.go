@@ -5,7 +5,9 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -202,6 +204,46 @@ func TestReclaimedSegmentRepairKeepsAHeldDeletedSegment_RealPG(t *testing.T) {
 	}
 	if len(objects.looked) != 3 {
 		t.Fatalf("looked up %v, want only the rows the artifact lacks or never deleted locally", objects.looked)
+	}
+}
+
+// A recording of several weeks holds hundreds of thousands of segments and
+// thousands of chapters. Its last segments are corrected within a few passes,
+// and no statement comes near its time limit. Prod 2026-12: listing one long
+// recording whole timed out on every pass, so the walk never left it.
+func TestReclaimedSegmentRepairFinishesALongRecording_RealPG(t *testing.T) {
+	f := newLedgerFixture(t)
+	const dvr, segments, chapters = "repair-long-dvr", 60_000, 6_000
+	f.exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status) VALUES ($1, 'dvr', $2, 'completed')`, dvr, ledgerTenant)
+	f.exec(`INSERT INTO foghorn.dvr_chapters
+		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts, has_gaps,
+		 actual_media_start_ms, actual_media_end_ms, source_max_sequence, source_omitted_sequences, frozen_at, reclaim_started_at)
+		SELECT 'long-ch-' || i, $1, 'fixed_interval', 30, i * 30000, (i + 1) * 30000, 'reclaimed', 1, false,
+		       i * 30000, (i + 1) * 30000, (i + 1) * 10 - 1, '{}', NOW(), NOW()
+		FROM generate_series(0::bigint, $2::bigint - 1) AS i`, dvr, chapters)
+	f.exec(`INSERT INTO foghorn.dvr_segments
+		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason)
+		SELECT $1, i || '.ts', i, i * 3000, i * 3000 + 3000, 3000, 'dvr/' || i || '.ts', 'reclaimed', 'chapter_reclaim'
+		FROM generate_series(0::bigint, $2::bigint - 1) AS i`, dvr, segments)
+	f.exec(`UPDATE foghorn.dvr_segments SET drop_reason = 'upload_unfinished' WHERE artifact_hash = $1 AND sequence >= $2`, dvr, segments-1)
+	f.exec(`ANALYZE foghorn.dvr_segments`)
+	f.exec(`ANALYZE foghorn.dvr_chapters`)
+	objects := &fakeObjectChecker{}
+	s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{DB: f.conn, Logger: logging.NewLogger(), S3Exists: objects})
+
+	const last = "59999.ts"
+	for pass := 1; f.status(dvr, last) != "lost_local/upload_unfinished"; pass++ {
+		if pass > 20 {
+			t.Fatalf("last segment is %s after 20 passes", f.status(dvr, last))
+		}
+		started := time.Now()
+		s.repairMisreclaimedSegments(t.Context())
+		if took := time.Since(started); took > 5*time.Second {
+			t.Fatalf("pass %d took %s", pass, took)
+		}
+	}
+	if !slices.Equal(objects.looked, []string{"dvr/" + last}) {
+		t.Fatalf("looked up %v, want the presumed loss only", objects.looked)
 	}
 }
 

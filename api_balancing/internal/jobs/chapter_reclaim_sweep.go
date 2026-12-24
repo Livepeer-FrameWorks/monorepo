@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sync"
 	"time"
@@ -94,12 +93,15 @@ type ChapterReclaimSweep struct {
 	logger   logging.Logger
 	s3       S3SegmentDeleter
 	s3Exists S3ObjectChecker
-	// repairAfter is the last recording hash the misreclaim repair checked.
-	repairAfter string
-	interval    time.Duration
-	isLeader    func() bool
-	stopCh      chan struct{}
-	wg          sync.WaitGroup
+	// repairAfter is the last recording the misreclaim repair finished.
+	// repairRecording is the one it is in, checked up to repairFrom.
+	repairAfter     string
+	repairRecording string
+	repairFrom      int64 // sequence
+	interval        time.Duration
+	isLeader        func() bool
+	stopCh          chan struct{}
+	wg              sync.WaitGroup
 
 	restoreMisreclaimed  func(ctx context.Context, tenantID, dvrHash string, stored, lost []string) (int64, error)
 	triggerDtshSync      func(nodeID, artifactHash, artifactType, filePath string)
@@ -786,6 +788,10 @@ func nodeAlive(nodeID string) bool {
 const (
 	// misreclaimRepairPage is how many recordings one repair pass checks.
 	misreclaimRepairPage = 20
+	// misreclaimRepairSegments is how many segments one statement lists.
+	misreclaimRepairSegments = 1000
+	// misreclaimRepairPagesMax caps the segment pages of one repair pass.
+	misreclaimRepairPagesMax = 20
 	// misreclaimRepairChecksMax caps the storage lookups of one repair pass.
 	misreclaimRepairChecksMax = 500
 )
@@ -798,10 +804,12 @@ const (
 // artifact provably lacks. A row whose object exists is stored again; one
 // without returns to lost_local with its reason, so a presumed loss stays
 // awaited and a node that still holds the file can upload it. Their chapters
-// then reclaim them again or are finalized again with them. Each pass checks
-// one page of the recordings that hold reclaimed segments and walks on from
-// there, so every recording is checked again in turn; a corrected row is no
-// longer reclaimed, so it is checked once. Runs on the cell leader only.
+// then reclaim them again or are finalized again with them. Each pass checks a
+// bounded number of segments and the next one walks on from there, within a
+// long recording too, so every recording is checked again in turn; a corrected
+// row is no longer reclaimed, so it is checked once. A failure ends the pass,
+// and the next one starts behind what failed: neither an unreadable recording
+// nor a failing object holds back the rest. Runs on the cell leader only.
 func (s *ChapterReclaimSweep) repairMisreclaimedSegments(ctx context.Context) {
 	if s.s3Exists == nil || (s.isLeader != nil && !s.isLeader()) {
 		return
@@ -815,15 +823,29 @@ func (s *ChapterReclaimSweep) repairMisreclaimedSegments(ctx context.Context) {
 		s.logger.WithError(err).Warn("Reclaimed segment repair: list recordings failed")
 		return
 	}
-	checks := 0
+	checksLeft := misreclaimRepairChecksMax
+	pagesLeft := misreclaimRepairPagesMax
 	for _, rec := range page {
-		if ctx.Err() != nil || checks >= misreclaimRepairChecksMax {
-			return
+		if s.repairRecording != rec.ArtifactHash {
+			s.repairRecording, s.repairFrom = rec.ArtifactHash, 0
 		}
-		n, done := s.repairRecordingReclaimedSegments(ctx, rec.TenantID, rec.ArtifactHash, misreclaimRepairChecksMax-checks)
-		checks += n
-		if !done {
-			return
+		for finished := false; !finished; {
+			if ctx.Err() != nil || checksLeft <= 0 || pagesLeft <= 0 {
+				return
+			}
+			pagesLeft--
+			var checked int
+			checked, finished, err = s.repairReclaimedPage(ctx, rec.TenantID, rec.ArtifactHash, checksLeft)
+			checksLeft -= checked
+			if errors.Is(err, errRepairLookup) {
+				return
+			}
+			if err != nil {
+				s.logger.WithError(err).WithField("dvr_hash", rec.ArtifactHash).
+					Warn("Reclaimed segment repair: recording skipped until its next turn")
+				s.repairAfter = rec.ArtifactHash
+				return
+			}
 		}
 		s.repairAfter = rec.ArtifactHash
 	}
@@ -832,59 +854,107 @@ func (s *ChapterReclaimSweep) repairMisreclaimedSegments(ctx context.Context) {
 	}
 }
 
-// repairRecordingReclaimedSegments checks one recording's suspect reclaimed
-// segments against storage, at most budget of them, and corrects the ones
-// storage contradicts. It returns how many objects it looked up and whether
-// it checked every suspect row of the recording.
-func (s *ChapterReclaimSweep) repairRecordingReclaimedSegments(ctx context.Context, tenantID, dvrHash string, budget int) (int, bool) {
-	listCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
-	rows, err := s.listReclaimCandidates(listCtx, dvrHash, math.MinInt64, math.MaxInt64, []string{"reclaimed"})
-	cancel()
+var errRepairLookup = errors.New("storage lookup failed")
+
+// repairReclaimedPage checks the next page of one recording's reclaimed
+// segments, looking up at most budget objects, and corrects the ones storage
+// contradicts. It moves repairFrom behind the last segment it checked and
+// returns how many objects it looked up and whether the recording is finished.
+func (s *ChapterReclaimSweep) repairReclaimedPage(ctx context.Context, tenantID, dvrHash string, budget int) (int, bool, error) {
+	rows, err := s.listReclaimedPage(ctx, dvrHash, s.repairFrom)
 	if err != nil {
-		s.logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Reclaimed segment repair: list segments failed")
-		return 0, false
+		return 0, false, err
 	}
 	var stored, lost []string
-	checked, done := 0, true
+	var lookupErr error
+	next, checked := s.repairFrom, 0
+	finished := len(rows) < misreclaimRepairSegments
 	for _, row := range rows {
 		if !reclaimedRowSuspect(row) {
+			next = row.Sequence + 1
 			continue
 		}
 		if row.S3Key == "" {
 			lost = append(lost, row.SegmentName)
+			next = row.Sequence + 1
 			continue
 		}
 		if checked >= budget || ctx.Err() != nil {
-			done = false
+			finished = false
 			break
 		}
 		checked++
+		next = row.Sequence + 1
 		headCtx, headCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
 		exists, headErr := s.s3Exists.Exists(headCtx, row.S3Key)
 		headCancel()
-		switch {
-		case headErr != nil:
-			s.logger.WithError(headErr).WithField("s3_key", row.S3Key).Warn("Reclaimed segment repair: storage lookup failed; will retry")
-			done = false
-		case exists:
+		if headErr != nil {
+			s.logger.WithError(headErr).WithField("s3_key", row.S3Key).Warn("Reclaimed segment repair: storage lookup failed; checked again on the recording's next turn")
+			finished, lookupErr = false, errRepairLookup
+			break
+		}
+		if exists {
 			stored = append(stored, row.SegmentName)
-		default:
+		} else {
 			lost = append(lost, row.SegmentName)
 		}
 	}
-	if len(stored) == 0 && len(lost) == 0 {
-		return checked, done
+	if len(stored) > 0 || len(lost) > 0 {
+		restoreCtx, restoreCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+		changed, restoreErr := s.restoreMisreclaimed(restoreCtx, tenantID, dvrHash, stored, lost)
+		restoreCancel()
+		if restoreErr != nil {
+			return checked, false, fmt.Errorf("correct %d stored and %d lost segments: %w", len(stored), len(lost), restoreErr)
+		}
+		s.logger.WithFields(logging.Fields{"dvr_hash": dvrHash, "stored": len(stored), "lost": len(lost), "changed": changed}).
+			Warn("Reclaimed segment repair: corrected reclaimed segments whose copies were not deleted")
 	}
-	restoreCtx, restoreCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
-	changed, err := s.restoreMisreclaimed(restoreCtx, tenantID, dvrHash, stored, lost)
-	restoreCancel()
-	fields := logging.Fields{"dvr_hash": dvrHash, "stored": len(stored), "lost": len(lost), "changed": changed}
+	s.repairFrom = next
+	return checked, finished, lookupErr
+}
+
+// listReclaimedPage returns one page of a recording's reclaimed segments, each
+// with what the artifact of its owning chapter holds.
+func (s *ChapterReclaimSweep) listReclaimedPage(ctx context.Context, dvrHash string, from int64) ([]foghorndb.ListReclaimableDVRSegmentsRow, error) {
+	q := foghorndb.New(s.db)
+	listCtx, cancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
+	defer cancel()
+	segments, err := q.ListReclaimedDVRSegmentsFrom(listCtx, foghorndb.ListReclaimedDVRSegmentsFromParams{
+		ArtifactHash: dvrHash, FromSequence: from, PageSize: misreclaimRepairSegments,
+	})
 	if err != nil {
-		s.logger.WithError(err).WithFields(fields).Warn("Reclaimed segment repair: ledger correction failed")
-		return checked, false
+		return nil, fmt.Errorf("list reclaimed segments: %w", err)
 	}
-	s.logger.WithFields(fields).Warn("Reclaimed segment repair: corrected reclaimed segments whose copies were not deleted")
-	return checked, done
+	if len(segments) == 0 {
+		return nil, nil
+	}
+	first, last := segments[0].MediaStartMs, segments[0].MediaStartMs
+	for _, seg := range segments {
+		first, last = min(first, seg.MediaStartMs), max(last, seg.MediaStartMs)
+	}
+	chapters, err := q.ListDVRChapterArtifactsBetween(listCtx, foghorndb.ListDVRChapterArtifactsBetweenParams{
+		ArtifactHash: dvrHash, FirstMediaStartMs: first, LastMediaStartMs: last,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list chapters of reclaimed segments: %w", err)
+	}
+	rows := make([]foghorndb.ListReclaimableDVRSegmentsRow, 0, len(segments))
+	for _, seg := range segments {
+		row := foghorndb.ListReclaimableDVRSegmentsRow{
+			SegmentName: seg.SegmentName, S3Key: seg.S3Key, Sequence: seg.Sequence,
+			MediaStartMs: seg.MediaStartMs, MediaEndMs: seg.MediaEndMs, DropReason: seg.DropReason,
+		}
+		for _, c := range slices.Backward(chapters) {
+			if c.StartMs <= seg.MediaStartMs && c.EndMs > seg.MediaStartMs {
+				row.OwnerState = c.State
+				row.OwnerMediaStartMs, row.OwnerMediaEndMs = c.ActualMediaStartMs, c.ActualMediaEndMs
+				row.OwnerSourceMaxSequence, row.OwnerSourceOmittedSequences = c.SourceMaxSequence, c.SourceOmittedSequences
+				break
+			}
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }
 
 // reclaimedRowSuspect reports whether a reclaimed row may not describe

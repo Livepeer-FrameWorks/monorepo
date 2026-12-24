@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"frameworks/api_balancing/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -55,17 +54,19 @@ func (f *fakeObjectChecker) Exists(_ context.Context, key string) (bool, error) 
 	return f.objects[key], nil
 }
 
-// reclaimedRow is one reclaimed ListReclaimableDVRSegments row owned by frozen
-// chapter ch-1, whose artifact spans [0, 6000) through sequence 1.
-func reclaimedRows(rows ...[4]any) *sqlmock.Rows {
-	out := sqlmock.NewRows(reclaimCandidateColumns)
+// expectReclaimedPage answers one page of dvr's reclaimed segments, given as
+// name, sequence and drop reason, all in reclaimed chapter [0, 60000) whose
+// artifact spans [0, 6000) through sequence 1.
+func expectReclaimedPage(mock sqlmock.Sqlmock, dvr string, from int64, rows ...[3]any) {
+	segments := sqlmock.NewRows([]string{"segment_name", "s3_key", "sequence", "media_start_ms", "media_end_ms", "drop_reason"})
 	for _, r := range rows {
 		seq := r[1].(int64)
-		start := seq * 3000
-		out.AddRow(r[0], "dvr/"+r[0].(string), seq, start, start+3000, time.Unix(0, 0),
-			"reclaimed", r[2], true, "ch-1", r[3], int64(0), int64(6000), int64(1), "{}", nil, "node-1")
+		segments.AddRow(r[0], "dvr/"+r[0].(string), seq, seq*3000, seq*3000+3000, r[2])
 	}
-	return out
+	mock.ExpectQuery(`name: ListReclaimedDVRSegmentsFrom`).WithArgs(dvr, from, int32(misreclaimRepairSegments)).WillReturnRows(segments)
+	mock.ExpectQuery(`name: ListDVRChapterArtifactsBetween`).WillReturnRows(sqlmock.NewRows([]string{
+		"start_ms", "end_ms", "state", "actual_media_start_ms", "actual_media_end_ms", "source_max_sequence", "source_omitted_sequences",
+	}).AddRow(int64(0), int64(60000), "reclaimed", int64(0), int64(6000), int64(1), "{}"))
 }
 
 // A reclaimed row claims both copies of its segment are gone and the chapter
@@ -89,13 +90,12 @@ func TestReclaimedSegmentRepairCorrectsRowsStorageContradicts(t *testing.T) {
 
 	mock.ExpectQuery(`name: ListDVRsWithReclaimedSegmentsAfter`).WithArgs("", int32(misreclaimRepairPage)).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id"}).AddRow("dvr-1", "tenant-1"))
-	mock.ExpectQuery(`LEFT JOIN LATERAL`).WithArgs("dvr-1", int64(1<<63-1), int64(-1<<63), statusSetArg{want: []string{"reclaimed"}}).
-		WillReturnRows(reclaimedRows(
-			[4]any{"held.ts", int64(0), "chapter_reclaim", "reclaimed"},
-			[4]any{"presumed.ts", int64(1), "upload_unfinished", "reclaimed"},
-			[4]any{"late.ts", int64(2), "upload_unfinished", "reclaimed"},
-			[4]any{"gone.ts", int64(3), "chapter_reclaim", "reclaimed"},
-		))
+	expectReclaimedPage(mock, "dvr-1", 0,
+		[3]any{"held.ts", int64(0), "chapter_reclaim"},
+		[3]any{"presumed.ts", int64(1), "upload_unfinished"},
+		[3]any{"late.ts", int64(2), "upload_unfinished"},
+		[3]any{"gone.ts", int64(3), "chapter_reclaim"},
+	)
 
 	s.repairMisreclaimedSegments(context.Background())
 
@@ -114,8 +114,9 @@ func TestReclaimedSegmentRepairCorrectsRowsStorageContradicts(t *testing.T) {
 	}
 }
 
-// A failed storage lookup proves nothing: the row stays reclaimed and the
-// recording is checked again on the next pass.
+// A failed storage lookup proves nothing: the row stays reclaimed. It ends the
+// pass, so an outage costs one lookup, and the next pass goes on behind it, so
+// one object that always fails holds nothing back.
 func TestReclaimedSegmentRepairRetriesAFailedLookup(t *testing.T) {
 	mock := withControlDB(t)
 	objects := &fakeObjectChecker{failing: map[string]bool{"dvr/presumed.ts": true}}
@@ -127,16 +128,37 @@ func TestReclaimedSegmentRepairRetriesAFailedLookup(t *testing.T) {
 	}
 	mock.ExpectQuery(`name: ListDVRsWithReclaimedSegmentsAfter`).WithArgs("dvr-0", int32(misreclaimRepairPage)).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id"}).AddRow("dvr-1", "tenant-1"))
-	mock.ExpectQuery(`LEFT JOIN LATERAL`).
-		WillReturnRows(reclaimedRows([4]any{"presumed.ts", int64(1), "upload_unfinished", "reclaimed"}))
+	expectReclaimedPage(mock, "dvr-1", 0,
+		[3]any{"presumed.ts", int64(1), "upload_unfinished"},
+		[3]any{"late.ts", int64(2), "upload_unfinished"},
+	)
 
 	s.repairMisreclaimedSegments(context.Background())
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-	if s.repairAfter != "dvr-0" {
-		t.Fatalf("cursor moved to %q past a recording whose lookup failed", s.repairAfter)
+	if !slices.Equal(objects.looked, []string{"dvr/presumed.ts"}) {
+		t.Fatalf("looked up %v after a lookup failed", objects.looked)
+	}
+	if s.repairAfter != "dvr-0" || s.repairRecording != "dvr-1" || s.repairFrom != 2 {
+		t.Fatalf("next pass goes on after %q in %q from %d, want in dvr-1 from 2", s.repairAfter, s.repairRecording, s.repairFrom)
+	}
+}
+
+// A recording that cannot be read must not hold back the ones after it: the
+// walk goes on behind it and reads it again on its next turn.
+func TestReclaimedSegmentRepairPassesAnUnreadableRecording(t *testing.T) {
+	mock := withControlDB(t)
+	s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{DB: control.GetDB(), Logger: logging.NewLogger(), S3Exists: &fakeObjectChecker{}})
+	mock.ExpectQuery(`name: ListDVRsWithReclaimedSegmentsAfter`).WithArgs("", int32(misreclaimRepairPage)).
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id"}).AddRow("dvr-1", "tenant-1").AddRow("dvr-2", "tenant-1"))
+	mock.ExpectQuery(`name: ListReclaimedDVRSegmentsFrom`).WillReturnError(context.DeadlineExceeded)
+
+	s.repairMisreclaimedSegments(context.Background())
+
+	if s.repairAfter != "dvr-1" {
+		t.Fatalf("the next pass starts after %q, want after the unreadable dvr-1", s.repairAfter)
 	}
 }
 

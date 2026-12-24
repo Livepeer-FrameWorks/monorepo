@@ -97,6 +97,30 @@ WHERE a.artifact_hash > sqlc.arg(after_hash)::text
 ORDER BY a.artifact_hash
 LIMIT sqlc.arg(page_size);
 
+-- name: ListReclaimedDVRSegmentsFrom :many
+-- One page of a recording's reclaimed segments in sequence order. A recording
+-- can hold hundreds of thousands, so the repair pass never lists it whole.
+SELECT segment_name, s3_key, sequence, media_start_ms, media_end_ms,
+       COALESCE(drop_reason, '')::text AS drop_reason
+FROM foghorn.dvr_segments
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND sequence >= sqlc.arg(from_sequence)
+  AND status = 'reclaimed'
+ORDER BY sequence
+LIMIT sqlc.arg(page_size);
+
+-- name: ListDVRChapterArtifactsBetween :many
+-- The chapters whose range holds a moment between two media starts, with what
+-- each one's finalized artifact holds. The repair pass reads them once for a
+-- page of segments instead of looking the owner up for every segment.
+SELECT start_ms, end_ms, state, actual_media_start_ms, actual_media_end_ms,
+       source_max_sequence, source_omitted_sequences
+FROM foghorn.dvr_chapters
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND start_ms <= sqlc.arg(last_media_start_ms)
+  AND end_ms > sqlc.arg(first_media_start_ms)
+ORDER BY start_ms;
+
 -- name: RestoreReclaimedDVRSegmentsStored :execrows
 -- Reclaimed segments whose storage object exists are stored: Phase B never
 -- deleted the object, or a late upload wrote it again.
