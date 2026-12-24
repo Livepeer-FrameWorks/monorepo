@@ -8,11 +8,13 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
@@ -24,6 +26,7 @@ import (
 
 func newAssetRestoreCmd() *cobra.Command {
 	var from, service string
+	var repair bool
 	cmd := &cobra.Command{
 		Use:   "restore <playback-id|chapter-id|artifact-hash>",
 		Short: "Publish a verified backup as a new media attempt on its storage backend",
@@ -33,24 +36,38 @@ func newAssetRestoreCmd() *cobra.Command {
 				return fmt.Errorf("--from requires a media backup file or HTTP(S) URL")
 			}
 			return withOperatorAssetCell(cmd.Context(), args[0], service, func(ctx context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse) error {
-				return runAssetRestore(ctx, cmd.OutOrStdout(), client, identity, from, output == "json")
+				return runAssetRestore(ctx, cmd.OutOrStdout(), client, identity, from, repair, output == "json")
 			})
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "", "media backup file, or an HTTP(S) URL that answers byte ranges (streamed to storage, not copied locally)")
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query")
+	cmd.Flags().BoolVar(&repair, "repair", false, "publish a repaired file of a VOD or chapter whose size differs from the stored media, with its probed duration")
 	return cmd
 }
 
-func runAssetRestore(ctx context.Context, w io.Writer, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse, from string, jsonOutput bool) error {
+// assetRestoreClient is the part of the Foghorn client a restore uses.
+type assetRestoreClient interface {
+	BeginAssetRestore(ctx context.Context, req *foghornpb.BeginAssetRestoreRequest) (*foghornpb.BeginAssetRestoreResponse, error)
+	CompleteAssetRestore(ctx context.Context, req *foghornpb.CompleteAssetRestoreRequest) (*foghornpb.CompleteAssetRestoreResponse, error)
+}
+
+// probeAssetRestoreMedia identifies the source container and its duration in
+// milliseconds with ffprobe.
+var probeAssetRestoreMedia = probeAssetRestoreSource
+
+func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, repair, jsonOutput bool) error {
 	source, cleanup, err := openAssetRestoreSource(ctx, from)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	container, err := probeAssetRestoreContainer(ctx, from)
+	container, durationMs, err := probeAssetRestoreMedia(ctx, from)
 	if err != nil {
 		return err
+	}
+	if repair && durationMs <= 0 {
+		return fmt.Errorf("ffprobe reported no duration for the repaired file")
 	}
 	sourceDigest, err := assetRestoreDigest(ctx, source)
 	if err != nil {
@@ -58,7 +75,7 @@ func runAssetRestore(ctx context.Context, w io.Writer, client *fhclient.GRPCClie
 	}
 	begin, err := client.BeginAssetRestore(ctx, &foghornpb.BeginAssetRestoreRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), Sha256: sourceDigest,
-		SizeBytes: source.Size(), Container: container,
+		SizeBytes: source.Size(), Container: container, Repair: repair,
 	})
 	if err != nil {
 		return err
@@ -75,9 +92,13 @@ func runAssetRestore(ctx context.Context, w io.Writer, client *fhclient.GRPCClie
 	if begin.GetAttemptId() == "" {
 		return fmt.Errorf("missing restore attempt in Foghorn response")
 	}
-	result, err := client.CompleteAssetRestore(ctx, &foghornpb.CompleteAssetRestoreRequest{
+	complete := &foghornpb.CompleteAssetRestoreRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), AttemptId: begin.GetAttemptId(),
-	})
+	}
+	if repair {
+		complete.DurationMs = durationMs
+	}
+	result, err := client.CompleteAssetRestore(ctx, complete)
 	if err != nil {
 		return err
 	}
@@ -182,21 +203,42 @@ func openAssetRestoreSource(ctx context.Context, from string) (assetRestoreSourc
 	return source, func() {}, nil
 }
 
-func probeAssetRestoreContainer(ctx context.Context, from string) (string, error) {
+func probeAssetRestoreSource(ctx context.Context, from string) (string, int64, error) {
 	target, protocols := from, "http,https,tcp,tls,crypto"
 	if !strings.HasPrefix(from, "https://") && !strings.HasPrefix(from, "http://") {
 		path, err := filepath.Abs(from)
 		if err != nil {
-			return "", err
+			return "", 0, err
 		}
 		target, protocols = path, "file"
 	}
 	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", protocols,
-		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "format=format_name", "-of", "default=nw=1:nk=1", target).Output()
+		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "format=format_name,duration", "-of", "default=nw=1", target).Output()
 	if err != nil {
-		return "", fmt.Errorf("ffprobe could not identify the restore source container: %w", err)
+		return "", 0, fmt.Errorf("ffprobe could not identify the restore source container: %w", err)
 	}
-	return assetRestoreContainer(strings.TrimSpace(string(out)), from)
+	format, durationMs := parseAssetRestoreProbe(string(out))
+	container, err := assetRestoreContainer(format, from)
+	return container, durationMs, err
+}
+
+// parseAssetRestoreProbe reads ffprobe's format_name and duration lines. An
+// absent or unparsable duration is 0.
+func parseAssetRestoreProbe(out string) (string, int64) {
+	var format string
+	var durationMs int64
+	for _, line := range strings.Split(out, "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch key {
+		case "format_name":
+			format = value
+		case "duration":
+			if seconds, err := strconv.ParseFloat(value, 64); err == nil && seconds > 0 && seconds < math.MaxInt64/1000 {
+				durationMs = int64(math.Round(seconds * 1000))
+			}
+		}
+	}
+	return format, durationMs
 }
 
 func assetRestoreContainer(format, source string) (string, error) {

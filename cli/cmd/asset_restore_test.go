@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5" //nolint:gosec // Validates the Content-MD5 checksum sent to S3.
 	"crypto/sha256"
 	"encoding/base64"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 )
 
@@ -103,5 +105,57 @@ func TestAssetRestoreURLSourceRequiresByteRanges(t *testing.T) {
 	t.Cleanup(backup.Close)
 	if _, _, err := openAssetRestoreSource(t.Context(), backup.URL+"/backup.mkv"); err == nil || !strings.Contains(err.Error(), "byte ranges") {
 		t.Fatalf("source without range support: %v", err)
+	}
+}
+
+type recordingAssetRestoreClient struct {
+	begin    *foghornpb.BeginAssetRestoreRequest
+	complete *foghornpb.CompleteAssetRestoreRequest
+}
+
+func (c *recordingAssetRestoreClient) BeginAssetRestore(_ context.Context, req *foghornpb.BeginAssetRestoreRequest) (*foghornpb.BeginAssetRestoreResponse, error) {
+	c.begin = req
+	return &foghornpb.BeginAssetRestoreResponse{AttemptId: "attempt", Status: "uploaded"}, nil
+}
+
+func (c *recordingAssetRestoreClient) CompleteAssetRestore(_ context.Context, req *foghornpb.CompleteAssetRestoreRequest) (*foghornpb.CompleteAssetRestoreResponse, error) {
+	c.complete = req
+	return &foghornpb.CompleteAssetRestoreResponse{ArtifactHash: req.GetArtifactHash(), Status: "published"}, nil
+}
+
+// --repair asks Foghorn for a repair and hands it the probed duration of the
+// repaired file; a plain restore sends neither.
+func TestAssetRestoreRepairSendsRepairAndDuration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repaired.mkv")
+	if err := os.WriteFile(path, []byte("repaired media"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := probeAssetRestoreMedia
+	probeAssetRestoreMedia = func(context.Context, string) (string, int64, error) { return "mkv", 12_360_000, nil }
+	t.Cleanup(func() { probeAssetRestoreMedia = previous })
+	identity := &commodorepb.AdminResolveAssetResponse{TenantId: "tenant", ArtifactHash: "asset"}
+	for _, repair := range []bool{true, false} {
+		client := &recordingAssetRestoreClient{}
+		if err := runAssetRestore(t.Context(), io.Discard, client, identity, path, repair, false); err != nil {
+			t.Fatalf("repair=%t: %v", repair, err)
+		}
+		wantDuration := int64(0)
+		if repair {
+			wantDuration = 12_360_000
+		}
+		if client.begin.GetRepair() != repair || client.begin.GetSizeBytes() != int64(len("repaired media")) ||
+			client.complete.GetDurationMs() != wantDuration {
+			t.Fatalf("repair=%t sent begin %v complete %v", repair, client.begin, client.complete)
+		}
+	}
+}
+
+func TestAssetRestoreProbeReadsContainerAndDuration(t *testing.T) {
+	format, durationMs := parseAssetRestoreProbe("format_name=matroska,webm\nduration=12360.0425\n")
+	if format != "matroska,webm" || durationMs != 12_360_043 {
+		t.Fatalf("probe = %q %d", format, durationMs)
+	}
+	if _, durationMs = parseAssetRestoreProbe("format_name=mpegts\nduration=N/A\n"); durationMs != 0 {
+		t.Fatalf("unknown duration = %d", durationMs)
 	}
 }

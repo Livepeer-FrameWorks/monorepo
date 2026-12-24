@@ -35914,6 +35914,28 @@ It preserves separately retained originals. The replacement index is
 built through the regular media-index pipeline. The publish fence requires
 no complete edge copies or other media publication in progress.
 
+`--repair` publishes a repaired file of a VOD or chapter whose size differs
+from the stored media, for example a truncated recording rebuilt from a
+backup. The container must still match; clips are refused. The CLI sends
+the duration `ffprobe` reports, and Foghorn records the new size and
+duration on the asset, its VOD metadata and its lifecycle state, so
+`asset inspect`, the storage audit and playback agree with the new object.
+Index jobs queued before the publish, and nodes that hold a copy of the
+previous size, cannot store an index for the repaired media; Foghorn queues
+the new index right away.
+
+```bash
+frameworks asset restore <chapter-playback-id> --from https://backup.example/<file> --repair
+```
+
+A chapter can be repaired while edges still hold its previous version, once
+no finalize of it is running. Foghorn keeps those copies out of routing and
+tells the nodes to drop them, as after a chapter is finalized again; a node
+that misses the request is told again on its next report. Edges tell the
+previous version only by its size, so a repaired file of the stored size,
+or of the size an edge copy has, waits until no edge holds a complete copy.
+A VOD that is not a chapter also waits until no edge holds a complete copy.
+
 ### frameworks storage audit
 
 Compare VOD and clip attempt objects on the selected Foghorn backend against
