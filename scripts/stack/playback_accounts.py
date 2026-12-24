@@ -13,7 +13,7 @@ PLAY = re.compile(r"/play/")
 
 
 def code(text):
-    return "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    return re.sub(r"(^|\s)#.*", "", text, flags=re.M)
 
 
 def playback_helpers(library):
