@@ -505,6 +505,7 @@ jobs:
               - 'pkg/clients/quartermaster/**'
               - 'pkg/config/**'
               - 'pkg/refusal/**'
+              - 'pkg/resourcelimits/**'
               - 'pkg/countries/**'
               - 'pkg/cryptosweep/**'
               - 'pkg/ctxkeys/**'
