@@ -1559,7 +1559,8 @@ type TenantRateLimits struct {
 // outlives a failed lookup. Another tenant Quartermaster reports as not valid
 // has its last answer dropped and the refusal cached for errorBackoff. A "billing
 // status unavailable" answer keeps the last known billing fields and is
-// re-read after billingUnavailableRetryAfter.
+// re-read after billingUnavailableRetryAfter. Without known fields it refuses
+// rated work, so it is never served past that: the next caller waits for the read.
 type TenantCache struct {
 	client      TenantValidator
 	logger      logging.Logger
@@ -1613,7 +1614,11 @@ func newTenantCache(client TenantValidator, logger logging.Logger, timing tenant
 	tc.entries = cache.New(cache.Options{
 		NegativeTTL: timing.errorBackoff,
 		ValueLifetime: func(_ string, value interface{}) (time.Duration, time.Duration) {
-			return value.(*TenantRateLimits).freshFor, timing.staleWindow //nolint:errcheck // only *TenantRateLimits is stored
+			info := value.(*TenantRateLimits) //nolint:errcheck // only *TenantRateLimits is stored
+			if info.BillingStatusUnavailable {
+				return info.freshFor, 0
+			}
+			return info.freshFor, timing.staleWindow
 		},
 	}, cache.MetricsHooks{})
 	return tc

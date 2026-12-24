@@ -54,7 +54,9 @@ func TestTenantCacheDoesNotHoldBillingUnavailableForTheTTL(t *testing.T) {
 		t.Fatalf("unavailable answer cached for %s, want at most %s", freshFor, billingUnavailableRetryAfter)
 	}
 
-	// With no known state the refusal stands, but only until the retry.
+	// With no known state the refusal stands, but only until the retry, also
+	// for a tenant that comes back within the stale window.
+	timing.staleWindow = defaultTenantCacheTiming.staleWindow
 	timing.billingUnavailableRetry = 20 * time.Millisecond
 	v2 := &scriptedTenantValidator{responses: []*quartermasterpb.ValidateTenantResponse{unavailable, good}}
 	tc2 := newTenantCache(v2, logging.NewLogger(), timing)
