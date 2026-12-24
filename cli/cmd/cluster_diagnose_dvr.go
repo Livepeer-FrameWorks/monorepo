@@ -184,10 +184,18 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 		}
 	}
 
+	// A repair is reported before the recording is read again: it is applied
+	// even when that read fails.
+	if !outputJSON {
+		writeDVRRepairOutcome(w, refinalized, reset)
+	}
 	dctx, dcancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
 	defer dcancel()
 	diagnosis, err := src.DiagnoseDVR(fhclient.WithOperatorBearer(dctx, jwt), entry, dvrHash)
 	if err != nil {
+		if refinalized != nil || reset != nil {
+			return fmt.Errorf("the repair was applied; reading DVR %s afterwards on %s failed: %w", dvrHash, foghornEntryLabel(entry), err)
+		}
 		return fmt.Errorf("diagnose DVR on %s: %w", foghornEntryLabel(entry), err)
 	}
 
@@ -219,6 +227,11 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			Diagnosis       json.RawMessage `json:"diagnosis"`
 		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, refinalizedBody, resetBody, body})
 	}
+	renderDVRDiagnosis(w, resolved, entry, diagnosis)
+	return nil
+}
+
+func writeDVRRepairOutcome(w io.Writer, refinalized *foghornpb.RefinalizeDVRResponse, reset *foghornpb.ResetFailedDVRChaptersResponse) {
 	if refinalized != nil {
 		ux.Success(w, fmt.Sprintf("Refinalized: status=%s uploaded_segments=%d lost_segments=%d",
 			refinalized.GetStatus(), refinalized.GetUploadedSegments(), refinalized.GetLostSegments()))
@@ -234,8 +247,6 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			ux.Success(w, fmt.Sprintf("Reset %d failed chapter(s) to the finalize queue: %s", len(ids), strings.Join(ids, ", ")))
 		}
 	}
-	renderDVRDiagnosis(w, resolved, entry, diagnosis)
-	return nil
 }
 
 // foghornEntryForDVR picks the manifest Foghorn entry that serves the origin

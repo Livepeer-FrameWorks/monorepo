@@ -102,3 +102,24 @@ func TestDiagnoseDVRChapterFlagNeedsReset(t *testing.T) {
 		t.Fatal("--refinalize together with --reset-failed-chapters was accepted")
 	}
 }
+
+// A reset that Foghorn applied stays reported when reading the recording
+// afterwards fails, so the operator does not run it again as if it had not.
+func TestRunDVRDiagnoseReportsAnAppliedResetWhenTheReportFails(t *testing.T) {
+	src := &fakeDVRDiagnosisSource{
+		resolved:    &commodorepb.ResolveDVRHashResponse{Found: true, TenantId: "tenant-a", OriginClusterId: "media-eu"},
+		manifest:    perCellFoghornManifest(),
+		diagnoseErr: context.DeadlineExceeded,
+		reset: &foghornpb.ResetFailedDVRChaptersResponse{Chapters: []*foghornpb.ResetDVRChapter{
+			{ChapterId: "ch-1", FinalizeAttempts: 0},
+		}},
+	}
+	var buf bytes.Buffer
+	err := runDVRDiagnose(context.Background(), &buf, src, "operator-jwt", "dvrhash1", "", false, dvrRepair{ResetFailedChapters: true})
+	if err == nil || !strings.Contains(err.Error(), "was applied") {
+		t.Fatalf("err = %v, want the read failure to say the reset was applied", err)
+	}
+	if !strings.Contains(buf.String(), "Reset 1 failed chapter(s)") {
+		t.Fatalf("output lost the applied reset:\n%s", buf.String())
+	}
+}
