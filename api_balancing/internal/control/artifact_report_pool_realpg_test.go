@@ -529,9 +529,6 @@ SELECT count(*) FROM foghorn.artifact_nodes WHERE node_id LIKE $1 || '-node-%' A
 		time.Sleep(roundInterval)
 	}
 	t.Logf("%d nodes x %d shared artifacts converged in %s", nodeCount, artifactCount, time.Since(started).Round(time.Millisecond))
-	writesMu.Lock()
-	fullAtConvergence := writes[state.InventoryWriteFull+"/"+state.InventoryResultOK]
-	writesMu.Unlock()
 
 	// Steady state: the nodes keep reporting the same inventory while the recordings grow.
 	var worstAge float64
@@ -558,9 +555,10 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`, prefix
 	fullWrites := writes[state.InventoryWriteFull+"/"+state.InventoryResultOK]
 	diffWrites := writes[state.InventoryWriteDiff+"/"+state.InventoryResultOK]
 	refreshes := writes[state.InventoryWriteRefresh+"/"+state.InventoryResultOK]
+	staleRefreshes := writes[state.InventoryWriteRefresh+"/"+state.InventoryResultStale]
 	writesMu.Unlock()
-	t.Logf("steady state: worst presence age %.1fs, full writes %d (%d at convergence), diff writes %d, refreshes %d; max inventory connections %d, foreground connections borrowed %d",
-		worstAge, fullWrites, fullAtConvergence, diffWrites, refreshes, maxInventory.Load(), maxForegroundBorrowed.Load())
+	t.Logf("steady state: worst presence age %.1fs, full writes %d, diff writes %d, refreshes %d (%d stale); max inventory connections %d, foreground connections borrowed %d",
+		worstAge, fullWrites, diffWrites, refreshes, staleRefreshes, maxInventory.Load(), maxForegroundBorrowed.Load())
 
 	if got := maxInventory.Load(); got > int64(inventoryCfg.MaxOpenConns) {
 		t.Errorf("inventory persistence held %d connections, want <= the inventory pool's %d", got, inventoryCfg.MaxOpenConns)
@@ -578,8 +576,11 @@ WHERE node_id LIKE $1 || '-node-%' AND NOT COALESCE(is_orphaned, false)`, prefix
 	if worstAge >= maxPresenceAge.Seconds() {
 		t.Errorf("a reporting node's copy went %.1fs without a presence refresh (want < %s)", worstAge, maxPresenceAge)
 	}
-	if fullWrites != fullAtConvergence {
-		t.Errorf("steady reporting with growing recordings ran %d more full writes, want 0 (changes are written as diffs)", fullWrites-fullAtConvergence)
+	if fullWrites != nodeCount {
+		t.Errorf("%d full writes for %d nodes, want one each (later changes are written as diffs)", fullWrites, nodeCount)
+	}
+	if staleRefreshes != 0 {
+		t.Errorf("%d presence refreshes were overtaken by a write of the same node, want 0", staleRefreshes)
 	}
 	if diffWrites < recordingNodes {
 		t.Errorf("growing recordings produced %d diff writes over %d rounds, want at least %d", diffWrites, growthRounds, recordingNodes)

@@ -33,7 +33,7 @@ import (
 //     presenceBatchCopies copies, each in one short transaction; the repository then runs the
 //     stale-copy sweep of the refreshed nodes. It never waits behind full writes. A node is current
 //     only when the refresh found every copy the memo expects; a refresh that finds fewer (one was
-//     deleted or orphaned elsewhere) re-verifies the node with a full write.
+//     deleted or orphaned elsewhere) has the node's next report written in full.
 //   - Until a node has a memo for its current connection fence (its first report on this replica,
 //     after a failover or a reconnect), the refresh lane warms its existing copies instead: the
 //     same presence refresh, in the same batches, without advancing the report watermark or
@@ -199,6 +199,15 @@ type inventoryWriter struct {
 	wg      sync.WaitGroup
 }
 
+// newerThan reports whether j may be written after other's sequence was applied. Reports without an
+// order are always written.
+func (j inventoryJob) newerThan(other inventoryJob) bool {
+	if j.fence != other.fence || len(j.records) == 0 || len(other.records) == 0 {
+		return true
+	}
+	return j.records[0].ReportSeq == 0 || j.records[0].ReportSeq > other.records[0].ReportSeq
+}
+
 func newInventoryWriter(repo func() ArtifactRepository, onDtsh func(context.Context, string, []*ipcpb.StoredArtifact)) *inventoryWriter {
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &inventoryWriter{
@@ -315,6 +324,11 @@ func (w *inventoryWriter) runWrites() {
 		nodeID := w.queue[0]
 		w.queue = w.queue[1:]
 		delete(w.queued, nodeID)
+		if w.processing[nodeID] {
+			// The refresh lane took the queued node; its end queues the waiting snapshot again.
+			w.mu.Unlock()
+			continue
+		}
 		job, ok := w.pending[nodeID]
 		delete(w.pending, nodeID)
 		w.processing[nodeID] = true
@@ -726,17 +740,22 @@ func (w *inventoryWriter) applyPresenceLocked(e *presenceEntry, now time.Time) {
 	if cur == nil {
 		return
 	}
+	if e.result.Err == nil && !e.result.Stale && len(e.records) > 0 {
+		// The refresh applied its snapshot's sequence and a write needs a newer one, so what that
+		// snapshot still had to write waits for the node's next report.
+		if waiting, ok := w.pending[e.nodeID]; ok && !waiting.newerThan(e.latest) {
+			delete(w.pending, e.nodeID)
+			observeInventoryPending(len(w.pending))
+		}
+	}
 	switch {
 	case e.result.Err != nil:
 		// Retried after the attempt back-off; the memo stays as it was.
 	case e.result.Stale:
 		delete(w.memo, e.nodeID)
 	case e.result.Present != len(e.records):
-		// A copy was deleted or orphaned since the memo was written: re-verify in full.
+		// A copy was deleted or orphaned since the memo was written: the next report is written in full.
 		cur.verifyAt = now
-		if _, waiting := w.pending[e.nodeID]; !waiting {
-			w.pending[e.nodeID] = cur.latest
-		}
 	default:
 		cur.lastSeen = now
 		if e.raiseStats {

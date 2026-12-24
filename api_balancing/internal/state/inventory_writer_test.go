@@ -27,6 +27,10 @@ type writerRepo struct {
 	active     int
 	maxActive  int
 	gate       chan struct{}
+	// refreshGate holds every presence call until it is closed.
+	refreshGate chan struct{}
+	// watermark is each node's newest applied sequence: a write needs a newer one, a refresh an equal or newer one.
+	watermark  map[string]int64
 	failWrites int
 	// writeErr is the error a failed write returns; nil returns a generic injected failure.
 	writeErr error
@@ -42,7 +46,7 @@ type writerRepo struct {
 }
 
 func newWriterRepo() *writerRepo {
-	return &writerRepo{inFlight: make(map[string]int), missing: make(map[string]bool)}
+	return &writerRepo{inFlight: make(map[string]int), missing: make(map[string]bool), watermark: make(map[string]int64)}
 }
 
 func hashesOf(records []ArtifactRecord) []string {
@@ -94,6 +98,10 @@ func (r *writerRepo) WriteNodeInventory(_ context.Context, nodeID string, record
 		}
 		return NodeInventoryWrite{}, errors.New("injected write failure")
 	}
+	if records[0].ReportSeq <= r.watermark[nodeID] {
+		return NodeInventoryWrite{Stale: true}, nil
+	}
+	r.watermark[nodeID] = records[0].ReportSeq
 	result := NodeInventoryWrite{}
 	for _, rec := range records {
 		if r.missing[rec.ArtifactHash] {
@@ -116,12 +124,21 @@ func (r *writerRepo) RefreshNodesPresence(_ context.Context, nodes []NodePresenc
 		}
 		r.begin(n.NodeID, kind, n.Artifacts)
 		r.mu.Lock()
+		if gate := r.refreshGate; gate != nil {
+			r.mu.Unlock()
+			<-gate
+			r.mu.Lock()
+		}
 		out[i].Present = len(n.Artifacts)
 		if r.refreshPresent != nil && !n.Warm {
 			out[i].Present = r.refreshPresent(n.Artifacts)
 		}
 		if r.failRefresh[n.NodeID] {
 			out[i] = NodePresenceResult{Err: errors.New("injected refresh failure")}
+		} else if seq := n.Artifacts[0].ReportSeq; !n.Warm && seq < r.watermark[n.NodeID] {
+			out[i] = NodePresenceResult{NodeInventoryWrite: NodeInventoryWrite{Stale: true}}
+		} else if !n.Warm {
+			r.watermark[n.NodeID] = seq
 		}
 		out[i].DecidedAt = time.Now()
 		r.mu.Unlock()
@@ -297,9 +314,127 @@ func TestInventoryWriterReverifiesOnPresenceMismatch(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	w.submit("node-1", inventoryJobAt(2, "a", "b"))
 	waitForCalls(t, repo, "refresh", 1)
+	time.Sleep(20 * time.Millisecond)
+	if writes := repo.snapshot("write"); len(writes) != 1 {
+		t.Fatalf("writes after the refresh = %+v, want none of the sequence the refresh applied", writes)
+	}
+	w.mu.Lock()
+	kept := w.memo["node-1"] != nil
+	w.mu.Unlock()
+	if !kept {
+		t.Fatal("the mismatch dropped the node's memo, so its other copies stop being refreshed")
+	}
+	w.submit("node-1", inventoryJobAt(3, "a", "b"))
 	writes := waitForCalls(t, repo, "write", 2)
-	if got := writes[1]; len(got.hashes) != 2 {
+	if got := writes[1]; len(got.hashes) != 2 || got.seq != 3 {
 		t.Fatalf("write after a refresh mismatch = %+v, want a full write of both artifacts", got)
+	}
+}
+
+// holdBothWriters occupies the write workers with two other nodes and returns the gate that frees them.
+func holdBothWriters(t *testing.T, w *inventoryWriter, repo *writerRepo) chan struct{} {
+	t.Helper()
+	before := len(repo.snapshot("write"))
+	gate := make(chan struct{})
+	repo.mu.Lock()
+	repo.gate = gate
+	repo.mu.Unlock()
+	w.submit("other-1", inventoryJobAt(1, "a"))
+	w.submit("other-2", inventoryJobAt(1, "a"))
+	waitForCalls(t, repo, "write", before+2)
+	return gate
+}
+
+// refreshHeld takes node-1 into a presence refresh that lasts until the returned function is called.
+func refreshHeld(t *testing.T, w *inventoryWriter, repo *writerRepo, kind string) (finish func()) {
+	t.Helper()
+	gate, done := make(chan struct{}), make(chan struct{})
+	repo.mu.Lock()
+	repo.refreshGate = gate
+	repo.mu.Unlock()
+	go func() { w.refreshBatch([]string{"node-1"}); close(done) }()
+	waitForCalls(t, repo, kind, 1)
+	return func() { close(gate); <-done }
+}
+
+// A change that waits for a write worker is not written while the refresh lane holds its node: a refresh
+// overtaken by a newer write is refused, and the node would be written in full again.
+func TestInventoryWriterDoesNotWriteAQueuedNodeUnderRefresh(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
+	grown := func(seq int64) inventoryJob {
+		job := inventoryJobAt(seq, "a", "b")
+		job.records[1].SizeBytes = seq
+		return job
+	}
+	w.submit("node-1", grown(1))
+	waitForCalls(t, repo, "write", 1)
+	time.Sleep(20 * time.Millisecond)
+
+	writers := holdBothWriters(t, w, repo)
+	w.submit("node-1", grown(2))
+	finish := refreshHeld(t, w, repo, "refresh")
+	close(writers)
+	time.Sleep(50 * time.Millisecond)
+	finish()
+	waitForCalls(t, repo, "write", 4)
+	time.Sleep(20 * time.Millisecond)
+	w.submit("node-1", grown(3))
+	for i, c := range waitForCalls(t, repo, "write", 5)[3:] {
+		if c.nodeID != "node-1" || len(c.hashes) != 1 {
+			t.Errorf("write %d after the refresh = %+v, want only the changed artifact", i+1, c)
+		}
+	}
+	if repo.maxPerNode != 1 {
+		t.Errorf("%d database calls ran at once for one node", repo.maxPerNode)
+	}
+}
+
+// The end of a warm-up does not let a second worker write a node whose first full write still runs.
+func TestInventoryWriterWritesAWarmedNodeOnce(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, time.Hour)
+	repo := newWriterRepo()
+	w := newTestWriter(t, repo)
+	writers := holdBothWriters(t, w, repo)
+	w.submit("node-1", inventoryJobAt(1, "a", "b"))
+	finish := refreshHeld(t, w, repo, "warm")
+	first := make(chan struct{})
+	repo.mu.Lock()
+	repo.gate = first
+	repo.mu.Unlock()
+	close(writers)
+	time.Sleep(50 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	finish()
+	time.Sleep(50 * time.Millisecond)
+	close(first)
+	time.Sleep(50 * time.Millisecond)
+	if writes := repo.snapshot("write"); len(writes) != 3 || repo.maxPerNode != 1 {
+		t.Fatalf("writes = %+v with %d at once for one node, want one of node-1", writes, repo.maxPerNode)
+	}
+}
+
+// An unchanged snapshot that waits for its missing-artifact retry cannot be written once a refresh applied
+// its sequence; the next report retries, and the node keeps its memo.
+func TestInventoryWriterRetriesWithTheNextReportAfterARefresh(t *testing.T) {
+	fastIntervals(t, time.Hour, time.Hour, 0)
+	repo := newWriterRepo()
+	repo.missing["b"] = true
+	w := newTestWriter(t, repo)
+	w.submit("node-1", inventoryJobAt(1, "a", "b"))
+	waitForCalls(t, repo, "write", 1)
+	time.Sleep(20 * time.Millisecond)
+	writers := holdBothWriters(t, w, repo)
+	w.submit("node-1", inventoryJobAt(2, "a", "b"))
+	finish := refreshHeld(t, w, repo, "refresh")
+	finish()
+	close(writers)
+	time.Sleep(50 * time.Millisecond)
+	w.submit("node-1", inventoryJobAt(3, "a", "b"))
+	writes := waitForCalls(t, repo, "write", 4)
+	if got := writes[3]; got.seq != 3 || len(got.hashes) != 1 || got.hashes[0] != "b" {
+		t.Fatalf("write after the refresh = %+v, want a retry of the missing artifact alone", got)
 	}
 }
 
