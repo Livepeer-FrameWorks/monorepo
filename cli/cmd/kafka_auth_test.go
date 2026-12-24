@@ -11,6 +11,8 @@ import (
 	"frameworks/cli/pkg/orchestrator"
 	"frameworks/cli/pkg/provisioner"
 	"frameworks/cli/pkg/ssh"
+
+	"github.com/spf13/cobra"
 )
 
 const testKafkaSCRAMRoot = "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
@@ -70,6 +72,31 @@ func TestKafkaRendersRefuseAnUnresolvedAuthenticationStage(t *testing.T) {
 	_, err = buildTaskConfig(&orchestrator.Task{Name: "kafka-broker-11", Type: "kafka", ServiceID: "kafka", InstanceID: "11", Host: "kb-1", Phase: orchestrator.PhaseInfrastructure}, manifest, map[string]any{}, false, "", shared, nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "authentication stage not resolved") {
 		t.Fatalf("broker config err = %v, want an unresolved stage refusal", err)
+	}
+}
+
+// `cluster init kafka` signs in at the stage the brokers serve: without it the
+// role refuses to render and no topic is created or changed.
+func TestClusterInitKafkaResolvesTheServedAuthenticationStage(t *testing.T) {
+	refuseUnresolvedKafkaStages(t)
+	previousObserve, previousInit := observeKafkaAuthStagesFn, initializeKafkaTopicsFn
+	t.Cleanup(func() { observeKafkaAuthStagesFn, initializeKafkaTopicsFn = previousObserve, previousInit })
+	observeKafkaAuthStagesFn = func(context.Context, *ssh.Pool, *inventory.Manifest, *kafkaClusterView) ([]string, error) {
+		return []string{kafkaAuthSwitch}, nil
+	}
+	manifest := kafkaAuthTestManifest()
+	shared := map[string]string{credentials.KafkaSCRAMRootSecretKey: testKafkaSCRAMRoot}
+	var config provisioner.ServiceConfig
+	initializeKafkaTopicsFn = func(_ context.Context, _ *cobra.Command, m *inventory.Manifest, _ *ssh.Pool, runtimeData map[string]any, _ map[string]string, _ []string) error {
+		var err error
+		config, err = buildTaskConfig(&orchestrator.Task{Name: "kafka-topic-init", Type: "kafka", ServiceID: "kafka", InstanceID: "11", Host: "kb-1", Phase: orchestrator.PhaseInfrastructure}, m, runtimeData, false, "", shared, nil, nil)
+		return err
+	}
+	if err := initKafka(context.Background(), &cobra.Command{}, &resolvedCluster{Manifest: manifest}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if config.Metadata["auth_stage"] != kafkaAuthSwitch {
+		t.Fatalf("auth_stage = %v, want the stage the brokers serve", config.Metadata["auth_stage"])
 	}
 }
 

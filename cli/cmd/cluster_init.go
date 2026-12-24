@@ -399,55 +399,27 @@ func configWithMetadata(config provisioner.ServiceConfig) provisioner.ServiceCon
 	return config
 }
 
-// initKafka initializes Kafka topics
+var initializeKafkaTopicsFn = initializeDeferredKafka
+
+// initKafka creates the topics of every Kafka cluster and applies their
+// declared config. The topic tools sign in at the authentication stage the
+// brokers serve now; the command does not advance it.
 func initKafka(ctx context.Context, cmd *cobra.Command, rc *resolvedCluster, pool *ssh.Pool) error {
 	manifest := rc.Manifest
 	if manifest.Infrastructure.Kafka == nil || !manifest.Infrastructure.Kafka.Enabled {
 		fmt.Fprintln(cmd.OutOrStdout(), "Kafka not enabled, skipping...")
 		return nil
 	}
-
-	fmt.Fprintln(cmd.OutOrStdout(), "Initializing Kafka topics...")
-
-	// Get first broker host
-	if len(manifest.Infrastructure.Kafka.Brokers) == 0 {
-		return fmt.Errorf("no kafka brokers configured")
-	}
-
-	broker := manifest.Infrastructure.Kafka.Brokers[0]
-	host, ok := manifest.GetHost(broker.Host)
-	if !ok {
-		return fmt.Errorf("kafka broker host %s not found", broker.Host)
-	}
-
-	prov, err := provisioner.GetProvisioner("kafka", pool)
+	sharedEnv, err := rc.SharedEnv()
 	if err != nil {
-		return err
+		return fmt.Errorf("load manifest env_files: %w", err)
 	}
-
-	topicsConfig := []map[string]any{}
-	for _, topic := range manifest.Infrastructure.Kafka.Topics {
-		topicCfg := map[string]any{
-			"name":               topic.Name,
-			"partitions":         topic.Partitions,
-			"replication_factor": topic.ReplicationFactor,
-		}
-		if len(topic.Config) > 0 {
-			topicCfg["config"] = topic.Config
-		}
-		topicsConfig = append(topicsConfig, topicCfg)
+	runtimeData := map[string]any{}
+	if err := resolveKafkaAuthStages(ctx, pool, manifest, runtimeData, false); err != nil {
+		return fmt.Errorf("kafka authentication stage: %w", err)
 	}
-
-	config := provisioner.ServiceConfig{
-		Port: broker.Port,
-		Metadata: map[string]any{
-			"platform_channel": manifest.ResolvedChannel(),
-			"topics":           topicsConfig,
-		},
-	}
-	rc.applyReleaseMetadata(config.Metadata)
-
-	return prov.Initialize(ctx, host, config)
+	fmt.Fprintln(cmd.OutOrStdout(), "Initializing Kafka topics...")
+	return initializeKafkaTopicsFn(ctx, cmd, manifest, pool, runtimeData, sharedEnv, rc.ReleaseRepos)
 }
 
 // initClickHouse initializes ClickHouse databases, applies the embedded
