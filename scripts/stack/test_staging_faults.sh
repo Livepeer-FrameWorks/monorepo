@@ -76,11 +76,21 @@ case "$action" in
       SIGCONT) if grep -q paused "$HOST_DIR/u-$u"; then echo running >"$HOST_DIR/u-$u"; fi ;;
       SIGKILL) echo restarting >"$HOST_DIR/u-$u" ;;
     esac ;;
-  show) echo "$u" ;;
+  show)
+    case "$*" in
+      *LoadState*) if [ -e "$HOST_DIR/u-$u" ]; then echo loaded; else echo not-found; fi ;;
+      *) echo "$u" ;;
+    esac ;;
   reset-failed) ;;
   list-units) for t in "$HOST_DIR"/timer-*; do [ -e "$t" ] && echo "${t##*/timer-}.timer loaded active waiting x"; done ;;
   *) exit 2 ;;
 esac
+EOF2
+cat >"$work/host-bin/docker" <<'EOF2'
+#!/usr/bin/env bash
+# Stub: containers are files c-<name> holding "<status> <health>".
+[ "$1" = inspect ] || exit 2
+cat "$HOST_DIR/c-${!#}" 2>/dev/null
 EOF2
 cat >"$work/host-bin/ps" <<'EOF2'
 #!/usr/bin/env bash
@@ -160,7 +170,9 @@ printf '%s\n' 'registry_owner: frameworks-gitops-staging' 'profile: staging' 'ro
 map="$work/target/service-map.txt"
 printf '%s\n' 'foghorn-eu|ops@eu1|frameworks-foghorn.service' 'foghorn-eu|ops@eu2|frameworks-foghorn.service' \
   'commodore|ops@core|frameworks-commodore.service' 'edge|ops@edge|frameworks-helmsman.service' \
-  'edge|ops@edge|frameworks-mistserver.service' 'edge|ops@edge|frameworks-caddy.service' >"$map"
+  'edge|ops@edge|frameworks-mistserver.service' 'edge|ops@edge|frameworks-caddy.service' \
+  'chartroom|ops@eu1|frameworks-chartroom.service' 'metabase|ops@core|frameworks-metabase.service' \
+  'nginx|ops@eu1|frameworks-nginx.service' >"$map"
 printf "STACK_CLI_MANIFEST='%s'\nSTAGING_SERVICE_MAP_FILE='%s'\n" "$manifest" "$map" >"$work/target/target.env"
 echo '{"gitops":{"cluster":"staging"}}' >"$work/target/context.json"
 export HOSTS="$work/hosts" HOST_BIN="$work/host-bin" PATH="$work/runner:$PATH"
@@ -178,6 +190,10 @@ reset() {
   for host in eu1 eu2; do echo running >"$work/hosts/$host/u-frameworks-foghorn.service"; done
   echo running >"$work/hosts/core/u-frameworks-commodore.service"
   for host in helmsman mistserver caddy; do echo running >"$work/hosts/edge/u-frameworks-$host.service"; done
+  # Containers have no systemd unit, and nginx keeps its package's unit name.
+  echo 'running healthy' >"$work/hosts/eu1/c-frameworks-chartroom"
+  echo 'running ' >"$work/hosts/core/c-frameworks-metabase"
+  echo running >"$work/hosts/eu1/u-nginx.service"
   echo '{"targets":[{"cluster_id":"eu","channel":"rc","pinned_version":"v1","follows_channel":false,"paused":false,"rollout_plan":{}}]}' >"$work/hosts/targets.json"
   echo '{"converged":true}' >"$work/hosts/edges.json"
 }
@@ -393,6 +409,12 @@ gate_sees() { # gate_sees <text> <command that breaks something behind the adapt
 {
   expect "the gate sees an edge unit that is down" gate_sees 'frameworks-caddy is not running' 'echo down >"$HOSTS/edge/u-frameworks-caddy.service"'
   expect "the gate sees a paused service" gate_sees 'frameworks-foghorn is paused' 'echo paused >"$HOSTS/eu2/u-frameworks-foghorn.service"'
+  expect "the gate sees a stopped container and prints its repair" gate_sees "docker start frameworks-chartroom" 'echo "exited unhealthy" >"$HOSTS/eu1/c-frameworks-chartroom"'
+  expect "the gate sees an unhealthy container" gate_sees 'frameworks-chartroom is unhealthy' 'echo "running unhealthy" >"$HOSTS/eu1/c-frameworks-chartroom"'
+  expect "the gate sees a paused container" gate_sees 'docker unpause frameworks-metabase' 'echo "paused " >"$HOSTS/core/c-frameworks-metabase"'
+  expect "the gate sees a container that is gone" gate_sees 'frameworks-metabase has neither a systemd unit nor a container' 'rm "$HOSTS/core/c-frameworks-metabase"'
+  expect "the gate sees a unit that is gone" gate_sees 'frameworks-commodore has neither a systemd unit nor a container' 'rm "$HOSTS/core/u-frameworks-commodore.service"'
+  expect "the gate sees nginx down and starts its own unit" gate_sees 'systemctl start nginx.service' 'echo down >"$HOSTS/eu1/u-nginx.service"'
   expect "the gate sees leftover rules" gate_sees 'fault rules are left in ip6tables' 'HOST_DIR=$HOSTS/edge $HOST_BIN/ip6tables -N FW_FAULT_IN'
   expect "the gate sees an armed dead-man" gate_sees 'fw-stack-deadman-x.timer is still armed' 'echo true >"$HOSTS/core/timer-fw-stack-deadman-x"'
   expect "the gate sees an unreachable host" gate_sees 'ops@eu1 cannot be read over SSH' 'touch "$HOSTS/eu1/unreachable"'

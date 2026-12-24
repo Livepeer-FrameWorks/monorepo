@@ -8,7 +8,7 @@
 #
 # The target must be the staging cluster (staging_guard.py). Before the first
 # scenario and after each one the health gate must pass: every service and edge
-# unit is running, no fault rules or dead-man timers are on any host, the
+# unit or container is running, no fault rules or dead-man timers are on any host, the
 # public endpoints answer, services and edges run their release, and the edge
 # release targets are as they were at the start.
 #
@@ -38,11 +38,26 @@ operator_cli() { "$STACK_VERIFY_CLI" --context "$STACK_CLI_CONTEXT" "$@"; }
 release_targets() { operator_cli cluster releases target list --manifest "$STACK_CLI_MANIFEST" --output json; }
 
 # host_findings <host> <unit>...: what is broken on one host, with its repair.
+# The service map names a unit for every service, but a service deployed as a
+# container has none: its container carries the unit's name. nginx runs under
+# its package's unit.
 host_findings() {
   local host=$1 script out unit kind what
   shift
   # shellcheck disable=SC2016 # the host's shell expands it
   script='for u in "$@"; do
+  [ "$u" = frameworks-nginx.service ] && u=nginx.service
+  if [ "$(systemctl show --property=LoadState --value "$u")" = not-found ]; then
+    c=${u%.service}
+    case "$(docker inspect --type container --format "{{.State.Status}} {{with .State.Health}}{{.Status}}{{end}}" "$c" 2>/dev/null)" in
+      "") echo "missing $c" ;;
+      "running unhealthy") echo "unhealthy $c" ;;
+      running*) ;;
+      paused*) echo "cpaused $c" ;;
+      *) echo "cdown $c" ;;
+    esac
+    continue
+  fi
   systemctl is-active --quiet "$u" || { echo "down $u"; continue; }
   ps -o stat= -p "$(systemctl show --property=MainPID --value "$u")" | grep -q "^T" && echo "paused $u"
 done
@@ -61,6 +76,10 @@ echo checked'
     case "$kind" in
       down) printf '%s: %s is not running. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "systemctl start $what")" ;;
       paused) printf '%s: %s is paused. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "systemctl kill --signal=SIGCONT $what")" ;;
+      missing) printf '%s: %s has neither a systemd unit nor a container. Repair: deploy it again with the operator CLI\n' "$host" "$unit" ;;
+      unhealthy) printf '%s: container %s is unhealthy. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker restart $what")" ;;
+      cpaused) printf '%s: container %s is paused. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker unpause $what")" ;;
+      cdown) printf '%s: container %s is not running. Repair: %s\n' "$host" "$unit" "$(staging_root_command "$host" "docker start $what")" ;;
       rules) printf '%s: fault rules are left in %s. Repair: %s\n' "$host" "$what" "$(staging_root_command "$host" "$(staging_net_restore)")" ;;
       timer) printf '%s: %s is still armed, so a fault may still be open. Repair: %s\n' "$host" "$what" "$(staging_root_command "$host" "systemctl start ${what%.timer}.service; systemctl stop $what")" ;;
     esac
