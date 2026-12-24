@@ -3024,6 +3024,10 @@ message MediaIndexBuilt {
   string asset_hash = 2;
   string local_path = 3;  // Path of the media on this node; the index is this path + ".dtsh"
   int64 index_version = 4;
+  // replaces_index: MistServer rejected the node's previous, different index
+  // of this media and indexed the media again. The stored index of the same
+  // version is the rejected one or a copy of it, and is replaced.
+  bool replaces_index = 5;
 }
 
 // EdgeProvisionedConfig identifies the rendered edge config on a node:

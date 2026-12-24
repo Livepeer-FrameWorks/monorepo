@@ -51,11 +51,13 @@ func (f *fakeResolver) Resolve(rc ResolveContext) (*ResolveResult, error) {
 }
 
 type fakeFreeze struct {
-	calls []string
+	calls    []string
+	replaced []bool
 }
 
-func (f *fakeFreeze) OnLocalDtshGenerated(kind, hash, localPath string) {
+func (f *fakeFreeze) OnLocalDtshGenerated(kind, hash, localPath string, replaced bool) {
 	f.calls = append(f.calls, kind+"/"+hash+"/"+localPath)
+	f.replaced = append(f.replaced, replaced)
 }
 
 type unexpectedEOFReader struct {
@@ -459,6 +461,36 @@ func TestDtshPutLandsLocallyAndHandsOffFreeze(t *testing.T) {
 	}
 	if len(fz.calls) != 1 || !strings.Contains(fz.calls[0], target) {
 		t.Fatalf("freeze handoff not called: %v", fz.calls)
+	}
+}
+
+// MistServer writes an index over the node's index of the same media only after it rejected that index
+// and read the media again. The handoff reports the replacement, but not a first index or a rewrite of
+// the same bytes.
+func TestDtshPutReportsWhetherItReplacedADifferentIndex(t *testing.T) {
+	dir := t.TempDir()
+	file := "abc.mkv.dtsh"
+	fz := &fakeFreeze{}
+	s := newTestServer(t, dir, admission.CacheToDisk, &fakeResolver{}, fz)
+	ts := mount(t, s)
+	defer ts.Close()
+	put := func(body []byte) {
+		t.Helper()
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPut, ts.URL+"/internal/artifact/vod/"+file, bytes.NewReader(body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("status=%d", resp.StatusCode)
+		}
+	}
+	put(validDtshBytes())
+	put(validDtshBytes())
+	put(secondVersionDtshBytes())
+	if want := []bool{false, false, true}; len(fz.replaced) != len(want) || fz.replaced[0] != want[0] || fz.replaced[1] != want[1] || fz.replaced[2] != want[2] {
+		t.Fatalf("replaced = %v, want %v (first index, same bytes again, a different index)", fz.replaced, want)
 	}
 }
 

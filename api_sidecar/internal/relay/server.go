@@ -41,9 +41,10 @@ type Resolver interface {
 
 // FreezeHandoff accepts a freshly-written .dtsh sidecar and schedules its
 // upload to S3 via the existing freeze pipeline. Implementations live in the
-// handlers package (which owns FreezePermission flow).
+// handlers package (which owns FreezePermission flow). replaced is true when
+// the sidecar replaced a different local sidecar of the same media.
 type FreezeHandoff interface {
-	OnLocalDtshGenerated(assetKind, assetHash, localPath string)
+	OnLocalDtshGenerated(assetKind, assetHash, localPath string, replaced bool)
 }
 
 // HeatToucher records a viewer-side access for a local path. The relay

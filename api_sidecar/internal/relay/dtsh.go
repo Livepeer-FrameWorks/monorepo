@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -618,6 +619,10 @@ func (s *Server) putSidecarWithStream(c *gin.Context, kind, streamInternal strin
 		c.String(http.StatusBadRequest, "invalid sidecar body")
 		return
 	}
+	// A sidecar written over other bytes of the same media is reported as a
+	// replacement, which Foghorn stores even over a stored index of its version:
+	// MistServer reads its media again only when it rejected the sidecar it had.
+	replaced := sidecarDiffers(localPath, tmp)
 	if err := os.Rename(tmp, localPath); err != nil {
 		s.serverError(c, "rename sidecar", err)
 		return
@@ -629,11 +634,25 @@ func (s *Server) putSidecarWithStream(c *gin.Context, kind, streamInternal strin
 	// NOT upload the .dtsh directly — a direct PUT to a fixed key wrote an unverified, untracked object whose
 	// synthesized completion matched no persisted attempt.
 	if s.freeze != nil {
-		s.freeze.OnLocalDtshGenerated(kind, hash, localPath)
+		s.freeze.OnLocalDtshGenerated(kind, hash, localPath, replaced)
 	}
 	dtshGeneration.WithLabelValues("putback", "ok").Inc()
 	c.Writer.Header().Set("Content-Length", "0")
 	c.Status(http.StatusOK)
+}
+
+// sidecarDiffers reports whether a sidecar exists at current and holds other
+// bytes than the one at next.
+func sidecarDiffers(current, next string) bool {
+	before, err := os.ReadFile(current)
+	if err != nil {
+		return false
+	}
+	after, err := os.ReadFile(next)
+	if err != nil {
+		return false
+	}
+	return !bytes.Equal(before, after)
 }
 
 // nestedSidecarPathFor returns the nested clip-writer sidecar path

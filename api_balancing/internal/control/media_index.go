@@ -26,6 +26,9 @@ func nullIndexVersion(version *int64) sql.NullInt64 {
 type ReportedMediaIndex struct {
 	NodeID, TenantID, ArtifactHash, ArtifactType, Format, OriginClusterID string
 	Version                                                               int64
+	// ReplacesIndex: the node rebuilt an index MistServer rejected, so a copy of the rejected index on
+	// another node does not count as rebuilt.
+	ReplacesIndex bool
 }
 
 var (
@@ -66,7 +69,18 @@ func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger
 		return
 	}
 	if stored.DtshSynced && stored.DtshVersion.Valid && report.GetIndexVersion() <= stored.DtshVersion.Int64 {
-		return
+		// MistServer only replaces an index of its own version when that index did not describe the
+		// media it indexed again. The stored index of that version is the rejected one or a copy of it:
+		// it stops being served, and the rebuilt index is stored like a missing one.
+		if !report.GetReplacesIndex() || report.GetIndexVersion() < stored.DtshVersion.Int64 {
+			return
+		}
+		rows, invErr := foghorndb.New(db).InvalidateStoredMediaIndex(ctx, foghorndb.InvalidateStoredMediaIndexParams{ArtifactHash: report.GetAssetHash(), TenantID: stored.TenantID})
+		if invErr != nil || rows != 1 {
+			log.WithError(invErr).Warn("Could not retire a stored index that MistServer rejected")
+			return
+		}
+		log.Warn("MistServer rejected the stored media index of its own version; storing the rebuilt index")
 	}
 	if stored.NodeHasMedia {
 		triggerIndexSync(nodeID, report.GetAssetHash(), stored.ArtifactType, report.GetLocalPath(), &report.IndexVersion)
@@ -81,6 +95,7 @@ func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger
 	if err := handler(ctx, ReportedMediaIndex{
 		NodeID: nodeID, TenantID: stored.TenantID, ArtifactHash: report.GetAssetHash(), ArtifactType: stored.ArtifactType,
 		Format: stored.Format, OriginClusterID: stored.OriginClusterID, Version: report.GetIndexVersion(),
+		ReplacesIndex: report.GetReplacesIndex(),
 	}); err != nil {
 		log.WithError(err).Warn("Could not queue an index job for a reported media index")
 		return

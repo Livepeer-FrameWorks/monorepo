@@ -121,13 +121,19 @@ func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, arti
 }
 
 // queueReportedIndexJob queues the job that lets a node without the media store the index it just built.
-// The job prefers that node, which already has the index, unless it could not run the job.
+// The job prefers that node, which already has the index, unless it could not run the job. Another node
+// may hold a copy of an index the reporting node's MistServer rejected, so it rebuilds the index forced.
 func queueReportedIndexJob(ctx context.Context, db *sql.DB, report control.ReportedMediaIndex) error {
 	preferred := ""
 	if n := state.DefaultManager().GetNodeState(report.NodeID); n != nil && n.IsHealthy && n.CapProcessing && n.ClusterID == report.OriginClusterID {
 		preferred = report.NodeID
 	}
-	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, false, preferred)
+	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, reportedIndexJobForced(report, preferred), preferred)
+}
+
+// reportedIndexJobForced reports whether the index job of a node's report must rebuild a current index.
+func reportedIndexJobForced(report control.ReportedMediaIndex, preferredNode string) bool {
+	return report.ReplacesIndex && preferredNode == ""
 }
 
 // MediaIndexRebuildJob keeps stored media indexes at the version the cell's MistServers write.

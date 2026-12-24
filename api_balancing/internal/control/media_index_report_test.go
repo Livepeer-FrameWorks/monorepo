@@ -17,7 +17,9 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 		name             string
 		entitled, media  bool
 		stored, reported int64
+		replaces         bool
 		upload, job      bool
+		invalidate       bool
 	}{
 		{name: "holds the media", entitled: true, media: true, stored: 2, reported: 9, upload: true},
 		{name: "only read the media", entitled: true, stored: 2, reported: 9, job: true},
@@ -26,6 +28,10 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 		{name: "older version", entitled: true, stored: 9, reported: 2},
 		{name: "not entitled, holds the media", media: true, stored: 2, reported: 9},
 		{name: "not entitled, only read the media", stored: 2, reported: 9},
+		{name: "same version replacing a rejected index, holds the media", entitled: true, media: true, stored: 9, reported: 9, replaces: true, invalidate: true, upload: true},
+		{name: "same version replacing a rejected index, only read the media", entitled: true, stored: 9, reported: 9, replaces: true, invalidate: true, job: true},
+		{name: "older version replacing a rejected index", entitled: true, media: true, stored: 9, reported: 2, replaces: true},
+		{name: "not entitled, replacing a rejected index", media: true, stored: 9, reported: 9, replaces: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
@@ -33,6 +39,9 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			mock.ExpectQuery("name: GetReportedMediaIndex").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
 				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media"}).
 					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media))
+			if tc.invalidate {
+				mock.ExpectExec("name: InvalidateStoredMediaIndex").WithArgs("hash-1", "tenant-1").WillReturnResult(sqlmock.NewResult(0, 1))
+			}
 			sm := freshStateManager(t)
 			freshClusterAccessCache(t)
 			previousShared, previousRouting := platformSharedConfig.Load(), tenantStorageRoutingFn
@@ -60,7 +69,7 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 				uploads++
 			}
 			SetReportedMediaIndexHandler(func(_ context.Context, r ReportedMediaIndex) error {
-				if want := (ReportedMediaIndex{NodeID: "node-1", TenantID: "tenant-1", ArtifactHash: "hash-1", ArtifactType: "vod", Format: "mkv", OriginClusterID: "eu", Version: tc.reported}); r != want {
+				if want := (ReportedMediaIndex{NodeID: "node-1", TenantID: "tenant-1", ArtifactHash: "hash-1", ArtifactType: "vod", Format: "mkv", OriginClusterID: "eu", Version: tc.reported, ReplacesIndex: tc.replaces}); r != want {
 					t.Errorf("job for %+v, want %+v", r, want)
 				}
 				jobs++
@@ -68,9 +77,12 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			})
 			t.Cleanup(func() { triggerIndexSync = previous; SetReportedMediaIndexHandler(nil) })
 
-			processMediaIndexBuilt(&ipcpb.MediaIndexBuilt{AssetType: "clip", AssetHash: "hash-1", LocalPath: "/vod/hash-1.mkv", IndexVersion: tc.reported}, "node-1", logging.NewLogger())
+			processMediaIndexBuilt(&ipcpb.MediaIndexBuilt{AssetType: "clip", AssetHash: "hash-1", LocalPath: "/vod/hash-1.mkv", IndexVersion: tc.reported, ReplacesIndex: tc.replaces}, "node-1", logging.NewLogger())
 			if (uploads == 1) != tc.upload || (jobs == 1) != tc.job || uploads+jobs > 1 {
 				t.Fatalf("uploads = %d, jobs = %d; want upload %t, job %t", uploads, jobs, tc.upload, tc.job)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatalf("stored index invalidation (want %t): %v", tc.invalidate, err)
 			}
 		})
 	}

@@ -18062,11 +18062,15 @@ func (x *MediaIndexRule) GetVersion() int64 {
 // its report makes Foghorn queue an index job, and the node that job is
 // assigned to uploads the index.
 type MediaIndexBuilt struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	AssetType     string                 `protobuf:"bytes,1,opt,name=asset_type,json=assetType,proto3" json:"asset_type,omitempty"` // "clip" or "vod"
-	AssetHash     string                 `protobuf:"bytes,2,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"`
-	LocalPath     string                 `protobuf:"bytes,3,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"` // Path of the media on this node; the index is this path + ".dtsh"
-	IndexVersion  int64                  `protobuf:"varint,4,opt,name=index_version,json=indexVersion,proto3" json:"index_version,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	AssetType    string                 `protobuf:"bytes,1,opt,name=asset_type,json=assetType,proto3" json:"asset_type,omitempty"` // "clip" or "vod"
+	AssetHash    string                 `protobuf:"bytes,2,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"`
+	LocalPath    string                 `protobuf:"bytes,3,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"` // Path of the media on this node; the index is this path + ".dtsh"
+	IndexVersion int64                  `protobuf:"varint,4,opt,name=index_version,json=indexVersion,proto3" json:"index_version,omitempty"`
+	// replaces_index: MistServer rejected the node's previous, different index
+	// of this media and indexed the media again. The stored index of the same
+	// version is the rejected one or a copy of it, and is replaced.
+	ReplacesIndex bool `protobuf:"varint,5,opt,name=replaces_index,json=replacesIndex,proto3" json:"replaces_index,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -18127,6 +18131,13 @@ func (x *MediaIndexBuilt) GetIndexVersion() int64 {
 		return x.IndexVersion
 	}
 	return 0
+}
+
+func (x *MediaIndexBuilt) GetReplacesIndex() bool {
+	if x != nil {
+		return x.ReplacesIndex
+	}
+	return false
 }
 
 // EdgeProvisionedConfig identifies the rendered edge config on a node:
@@ -27839,7 +27850,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x10_has_edge_domain\"B\n" +
 	"\x0eMediaIndexRule\x12\x16\n" +
 	"\x06format\x18\x01 \x01(\tR\x06format\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\x03R\aversion\"\x93\x01\n" +
+	"\aversion\x18\x02 \x01(\x03R\aversion\"\xba\x01\n" +
 	"\x0fMediaIndexBuilt\x12\x1d\n" +
 	"\n" +
 	"asset_type\x18\x01 \x01(\tR\tassetType\x12\x1d\n" +
@@ -27847,7 +27858,8 @@ const file_ipc_proto_rawDesc = "" +
 	"asset_hash\x18\x02 \x01(\tR\tassetHash\x12\x1d\n" +
 	"\n" +
 	"local_path\x18\x03 \x01(\tR\tlocalPath\x12#\n" +
-	"\rindex_version\x18\x04 \x01(\x03R\findexVersion\"u\n" +
+	"\rindex_version\x18\x04 \x01(\x03R\findexVersion\x12%\n" +
+	"\x0ereplaces_index\x18\x05 \x01(\bR\rreplacesIndex\"u\n" +
 	"\x15EdgeProvisionedConfig\x12\x1f\n" +
 	"\vcli_version\x18\x01 \x01(\tR\n" +
 	"cliVersion\x12\x16\n" +

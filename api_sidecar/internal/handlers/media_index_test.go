@@ -72,11 +72,12 @@ func TestRelayReportsIndexWithoutLocalMedia(t *testing.T) {
 	type report struct {
 		kind, hash, path string
 		version          int64
+		replaces         bool
 	}
 	var reports []report
 	previous := sendMediaIndexBuilt
-	sendMediaIndexBuilt = func(kind, hash, path string, version int64) error {
-		reports = append(reports, report{kind, hash, path, version})
+	sendMediaIndexBuilt = func(kind, hash, path string, version int64, replaces bool) error {
+		reports = append(reports, report{kind, hash, path, version, replaces})
 		return nil
 	}
 	t.Cleanup(func() { sendMediaIndexBuilt = previous })
@@ -85,14 +86,14 @@ func TestRelayReportsIndexWithoutLocalMedia(t *testing.T) {
 	media := filepath.Join(dir, "0123456789abcdef0123.mkv")
 	writeTestIndex(t, media+".dtsh", `{"version":9}`)
 	handoff := NewRelayFreezeHandoff()
-	handoff.OnLocalDtshGenerated("vod", "0123456789abcdef0123", media+".dtsh")
+	handoff.OnLocalDtshGenerated("vod", "0123456789abcdef0123", media+".dtsh", true)
 	// A processing source's index is never stored, and a format without versions has nothing to compare.
-	handoff.OnLocalDtshGenerated("upload", "0123456789abcdef0123", media+".dtsh")
+	handoff.OnLocalDtshGenerated("upload", "0123456789abcdef0123", media+".dtsh", false)
 	flac := filepath.Join(dir, "0123456789abcdef0123.flac.dtsh")
 	writeTestIndex(t, flac, `{}`)
-	handoff.OnLocalDtshGenerated("vod", "0123456789abcdef0123", flac)
+	handoff.OnLocalDtshGenerated("vod", "0123456789abcdef0123", flac, false)
 
-	want := report{"vod", "0123456789abcdef0123", media, 9}
+	want := report{"vod", "0123456789abcdef0123", media, 9, true}
 	if len(reports) != 1 || reports[0] != want {
 		t.Fatalf("reports = %+v, want only %+v", reports, want)
 	}

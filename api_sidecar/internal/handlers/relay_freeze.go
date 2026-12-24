@@ -17,12 +17,12 @@ type relayFreezeHandoff struct{}
 // when constructing the relay. Returns an interface so the relay package can
 // accept it without importing handlers.
 func NewRelayFreezeHandoff() interface {
-	OnLocalDtshGenerated(assetKind, assetHash, localPath string)
+	OnLocalDtshGenerated(assetKind, assetHash, localPath string, replaced bool)
 } {
 	return &relayFreezeHandoff{}
 }
 
-func (h *relayFreezeHandoff) OnLocalDtshGenerated(kind, hash, localPath string) {
+func (h *relayFreezeHandoff) OnLocalDtshGenerated(kind, hash, localPath string, replaced bool) {
 	if logger != nil {
 		logger.WithField("asset_kind", kind).
 			WithField("asset_hash", hash).
@@ -36,7 +36,7 @@ func (h *relayFreezeHandoff) OnLocalDtshGenerated(kind, hash, localPath string) 
 	markLocalDtshPresent(kind, hash, localPath)
 	TriggerArtifactReport()
 	if version := localIndexVersion(localPath); version != nil && (kind == "vod" || kind == "clip") {
-		if err := sendMediaIndexBuilt(kind, hash, strings.TrimSuffix(localPath, ".dtsh"), *version); err != nil && logger != nil {
+		if err := sendMediaIndexBuilt(kind, hash, strings.TrimSuffix(localPath, ".dtsh"), *version, replaced); err != nil && logger != nil {
 			logger.WithError(err).WithField("asset_hash", hash).Warn("Could not report a rebuilt media index")
 		}
 	}
