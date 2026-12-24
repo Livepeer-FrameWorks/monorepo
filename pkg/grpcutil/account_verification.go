@@ -12,16 +12,29 @@ const (
 	// TrustErrorDomain scopes errors about a tenant's trust level.
 	TrustErrorDomain = "trust.frameworks.network"
 	// AccountVerificationRequiredReason refuses an action an unverified
-	// account may not take: public playback, restreaming or pull sources.
+	// account may not take: restreaming or using a pull source.
 	AccountVerificationRequiredReason = "ACCOUNT_VERIFICATION_REQUIRED"
-	// AccountVerificationRequiredMessage is the public text of the refusal.
-	AccountVerificationRequiredMessage = "Verify your account (add a card with no charge, or top up) to enable public playback."
 	// TenantUnverifiedPlaybackReason is the machine-readable reason media
 	// playback refusals carry for an unverified tenant's public viewers.
 	TenantUnverifiedPlaybackReason = "tenant_unverified"
 	// AccountVerificationPath is the web application's verification page.
 	AccountVerificationPath = "/account/verify"
 )
+
+// VerifiedAction is what an unverified account may not do yet.
+type VerifiedAction string
+
+const (
+	// VerifiedRestream is sending a stream on to a restream target.
+	VerifiedRestream VerifiedAction = "restream to other platforms"
+	// VerifiedPullSource is ingesting from a pull source.
+	VerifiedPullSource VerifiedAction = "use a pull source"
+)
+
+// AccountVerificationMessage is the public text of the refusal of action.
+func AccountVerificationMessage(action VerifiedAction) string {
+	return "Verify your account (add a card with no charge, or top up) to " + string(action) + "."
+}
 
 // AccountVerificationURL joins the web application's public URL and the
 // verification page; it is empty when the web application URL is unknown.
@@ -33,11 +46,12 @@ func AccountVerificationURL(webappPublicURL string) string {
 	return base + AccountVerificationPath
 }
 
-// AccountVerificationRequiredError refuses an action until the account is
+// AccountVerificationRequiredError refuses action until the account is
 // verified. verifyURL, when known, is where the owner verifies.
-func AccountVerificationRequiredError(verifyURL string) error {
-	st := status.New(codes.FailedPrecondition, AccountVerificationRequiredMessage)
-	metadata := map[string]string{"public_message": AccountVerificationRequiredMessage}
+func AccountVerificationRequiredError(action VerifiedAction, verifyURL string) error {
+	message := AccountVerificationMessage(action)
+	st := status.New(codes.FailedPrecondition, message)
+	metadata := map[string]string{"public_message": message}
 	if verifyURL != "" {
 		metadata["verify_url"] = verifyURL
 	}
@@ -51,17 +65,18 @@ func AccountVerificationRequiredError(verifyURL string) error {
 }
 
 // AccountVerificationRequired reports whether err refuses an action until the
-// account is verified, and the verification URL it carries.
-func AccountVerificationRequired(err error) (verifyURL string, ok bool) {
+// account is verified, with the public message and the verification URL it
+// carries.
+func AccountVerificationRequired(err error) (message, verifyURL string, ok bool) {
 	st, valid := statusFromError(err)
 	if !valid || st.Code() != codes.FailedPrecondition {
-		return "", false
+		return "", "", false
 	}
 	for _, detail := range st.Details() {
 		info, isInfo := detail.(*errdetails.ErrorInfo)
 		if isInfo && info.GetDomain() == TrustErrorDomain && info.GetReason() == AccountVerificationRequiredReason {
-			return info.GetMetadata()["verify_url"], true
+			return info.GetMetadata()["public_message"], info.GetMetadata()["verify_url"], true
 		}
 	}
-	return "", false
+	return "", "", false
 }

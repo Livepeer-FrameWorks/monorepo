@@ -9,19 +9,20 @@ import (
 )
 
 func TestAccountVerificationRequiredRoundTrip(t *testing.T) {
-	err := AccountVerificationRequiredError("https://app.example.com/account/verify")
-	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != AccountVerificationRequiredMessage {
+	const restream = "Verify your account (add a card with no charge, or top up) to restream to other platforms."
+	err := AccountVerificationRequiredError(VerifiedRestream, "https://app.example.com/account/verify")
+	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != restream {
 		t.Fatalf("error = %v", err)
 	}
-	url, ok := AccountVerificationRequired(fmt.Errorf("wrapped: %w", err))
-	if !ok || url != "https://app.example.com/account/verify" {
-		t.Fatalf("AccountVerificationRequired = %q, %v", url, ok)
+	message, url, ok := AccountVerificationRequired(fmt.Errorf("wrapped: %w", err))
+	if !ok || message != restream || url != "https://app.example.com/account/verify" {
+		t.Fatalf("AccountVerificationRequired = %q, %q, %v", message, url, ok)
 	}
 	// Service forwarding keeps the refusal and its URL.
-	if url, ok := AccountVerificationRequired(SanitizeError(err)); !ok || url == "" {
+	if message, url, ok := AccountVerificationRequired(SanitizeError(err)); !ok || message != restream || url == "" {
 		t.Fatal("sanitizing dropped the verification refusal")
 	}
-	if _, ok := AccountVerificationRequired(status.Error(codes.FailedPrecondition, AccountVerificationRequiredMessage)); ok {
+	if _, _, ok := AccountVerificationRequired(status.Error(codes.FailedPrecondition, restream)); ok {
 		t.Fatal("a plain status with the same text was taken as the typed refusal")
 	}
 }

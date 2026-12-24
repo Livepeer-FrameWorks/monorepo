@@ -231,7 +231,7 @@ func EvaluateIngestAdmission(resp *commodorepb.ResolveStreamContextResponse) *In
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_STREAM_BLOCKED:
 		return denial(403, "STREAM_BLOCKED", codes.PermissionDenied, "stream is blocked by the platform operator")
 	case commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED:
-		return denial(403, grpcutil.AccountVerificationRequiredReason, codes.FailedPrecondition, grpcutil.AccountVerificationRequiredMessage)
+		return denial(403, grpcutil.AccountVerificationRequiredReason, codes.FailedPrecondition, grpcutil.AccountVerificationMessage(grpcutil.VerifiedPullSource))
 	default:
 		return denial(403, "INGEST_DENIED", codes.PermissionDenied, "ingest denied")
 	}

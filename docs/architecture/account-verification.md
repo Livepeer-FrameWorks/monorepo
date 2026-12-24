@@ -126,7 +126,8 @@ of an unverified tenant is refused.
 ## Customer surfaces
 
 - API, GraphQL and MCP refusals: code `ACCOUNT_VERIFICATION_REQUIRED`, message "Verify your account
-  (add a card with no charge, or top up) to enable public playback.", and `verify_url`
+  (add a card with no charge, or top up) to restream to other platforms." or "... to use a pull
+  source.", and `verify_url`
   (`grpcutil.AccountVerificationRequiredError`, mapped by the gateway's `PublicGRPCError`).
 - Web app: a banner on the dashboard and stream pages that cannot be dismissed, `/account/verify`
   with the card and top-up options, a preview badge on the stream page, and the share, embed,

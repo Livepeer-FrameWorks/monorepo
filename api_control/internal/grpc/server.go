@@ -2852,7 +2852,7 @@ func (s *CommodoreServer) ResolveStreamContext(ctx context.Context, req *commodo
 		// A pull source fetches media the platform then serves publicly; an
 		// unverified account ingests by push only.
 		resp.Admitted = false
-		resp.AdmissionReason = grpcutil.AccountVerificationRequiredMessage
+		resp.AdmissionReason = grpcutil.AccountVerificationMessage(grpcutil.VerifiedPullSource)
 		resp.RejectionReason = commodorepb.StreamKeyRejectionReason_STREAM_KEY_REJECTION_ACCOUNT_UNVERIFIED
 	default:
 		resp.Admitted = true
@@ -6802,7 +6802,7 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		if req.GetPullSource() == nil || strings.TrimSpace(req.GetPullSource().GetSourceUri()) == "" {
 			return nil, status.Error(codes.InvalidArgument, "pull_source.source_uri required for pull streams")
 		}
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedPullSource); verifyErr != nil {
 			return nil, verifyErr
 		}
 		if pullSourceURI, err = normalizeSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
@@ -7263,7 +7263,7 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 		return nil, status.Error(codes.InvalidArgument, "pull_source can only be updated on pull streams")
 	}
 	if pullSource != nil && (pullSource.Enabled == nil || pullSource.GetEnabled()) {
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedPullSource); verifyErr != nil {
 			return nil, verifyErr
 		}
 	}
@@ -8116,7 +8116,7 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
 	}
-	if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+	if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedRestream); verifyErr != nil {
 		return nil, verifyErr
 	}
 	name, validationErr := normalizePushTargetName(req.GetName())
@@ -8282,7 +8282,7 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	}
 	// Disabling or renaming a target stays open; enabling one restreams.
 	if req.IsEnabled != nil && req.GetIsEnabled() {
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID); verifyErr != nil {
+		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedRestream); verifyErr != nil {
 			return nil, verifyErr
 		}
 	}

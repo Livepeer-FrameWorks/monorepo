@@ -25,12 +25,12 @@ func (b trustBilling) GetTenantBillingStatus(context.Context, string) (*purserpb
 	return &purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid", AccountUnverified: b.unverified}, nil
 }
 
-func wantVerificationRequired(t *testing.T, err error) {
+func wantVerificationRequired(t *testing.T, err error, action string) {
 	t.Helper()
-	if _, ok := grpcutil.AccountVerificationRequired(err); !ok {
+	if _, _, ok := grpcutil.AccountVerificationRequired(err); !ok {
 		t.Fatalf("err = %v, want ACCOUNT_VERIFICATION_REQUIRED", err)
 	}
-	if status.Convert(err).Message() != grpcutil.AccountVerificationRequiredMessage {
+	if status.Convert(err).Message() != "Verify your account (add a card with no charge, or top up) to "+action+"." {
 		t.Fatalf("message = %q", status.Convert(err).Message())
 	}
 }
@@ -43,7 +43,7 @@ func TestCreatePushTargetRefusedWhileUnverified(t *testing.T) {
 	s.streamAdmissionBilling = trustBilling{unverified: true}
 	_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"),
 		&commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "twitch", TargetUri: "rtmp://live.example.com/app/key"})
-	wantVerificationRequired(t, err)
+	wantVerificationRequired(t, err, "restream to other platforms")
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("refused create touched the database: %v", err)
 	}
@@ -56,10 +56,10 @@ func TestUpdatePushTargetEnableRefusedWhileUnverified(t *testing.T) {
 	s.streamAdmissionBilling = trustBilling{unverified: true}
 	enabled := true
 	_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", IsEnabled: &enabled})
-	wantVerificationRequired(t, err)
+	wantVerificationRequired(t, err, "restream to other platforms")
 	disabled := false
 	if _, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", IsEnabled: &disabled}); err != nil {
-		if _, refused := grpcutil.AccountVerificationRequired(err); refused {
+		if _, _, refused := grpcutil.AccountVerificationRequired(err); refused {
 			t.Fatal("disabling a restream target was refused for an unverified account")
 		}
 	}
@@ -87,7 +87,7 @@ func TestGetStreamPushTargetsEmptyWhileUnverified(t *testing.T) {
 // never admitted.
 func TestRequireVerifiedAccountFailsClosed(t *testing.T) {
 	s := &CommodoreServer{}
-	if err := s.requireVerifiedAccount(context.Background(), "tenant"); status.Code(err) != codes.Unavailable {
+	if err := s.requireVerifiedAccount(context.Background(), "tenant", grpcutil.VerifiedRestream); status.Code(err) != codes.Unavailable {
 		t.Fatalf("err = %v, want Unavailable", err)
 	}
 }

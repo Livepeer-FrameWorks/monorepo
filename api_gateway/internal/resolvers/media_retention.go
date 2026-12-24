@@ -458,7 +458,7 @@ func mapFailedPrecondition(err error) *model.ValidationError {
 	}
 	// An action held until the account is verified stays a GraphQL error, so
 	// the client gets ACCOUNT_VERIFICATION_REQUIRED and the verify URL.
-	if _, held := grpcutil.AccountVerificationRequired(err); held {
+	if _, _, held := grpcutil.AccountVerificationRequired(err); held {
 		return nil
 	}
 	msg := st.Message()

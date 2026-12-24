@@ -144,7 +144,7 @@ func TestStatusMappers(t *testing.T) {
 	// error, so clients get ACCOUNT_VERIFICATION_REQUIRED and its verify URL
 	// rather than a ValidationError without either.
 	t.Run("account verification is not a validation error", func(t *testing.T) {
-		refusal := grpcutil.AccountVerificationRequiredError("https://app.example.com/account/verify")
+		refusal := grpcutil.AccountVerificationRequiredError(grpcutil.VerifiedPullSource, "https://app.example.com/account/verify")
 		if v := mapFailedPrecondition(refusal); v != nil {
 			t.Fatalf("mapFailedPrecondition = %+v, want nil", v)
 		}

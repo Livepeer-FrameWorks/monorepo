@@ -242,12 +242,12 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 			return grpcutil.StreamNotPublicMessage, map[string]any{"code": reason, "reason": grpcutil.TenantUnverifiedPlaybackReason}, true
 		}
 	}
-	if verifyURL, verificationRequired := grpcutil.AccountVerificationRequired(err); verificationRequired {
+	if message, verifyURL, verificationRequired := grpcutil.AccountVerificationRequired(err); verificationRequired {
 		extensions := map[string]any{"code": grpcutil.AccountVerificationRequiredReason}
 		if verifyURL != "" {
 			extensions["verify_url"] = verifyURL
 		}
-		return grpcutil.AccountVerificationRequiredMessage, extensions, true
+		return message, extensions, true
 	}
 	if code, notice, refused := grpcutil.PublicRefusal(err); refused {
 		return notice.Message, notice.AddTo(map[string]any{"code": code}), true
