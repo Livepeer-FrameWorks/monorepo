@@ -118,10 +118,33 @@ class Guard(unittest.TestCase):
                 ({"cluster_id": "production-core", "gitops": {"cluster": "staging"}}, "points at cluster production-core"),
                 ({"gitops": {"cluster": "production"}}, "gitops cluster is production"),
                 ({"gitops": {"cluster": "staging"}, "endpoints": {"bridge_url": "https://bridge.frameworks.network"}}, "bridge_url"),
-                ({"endpoints": {"bridge_url": "http://localhost:18000"}}, "names staging")):
+                ({"endpoints": {"bridge_url": "http://localhost:18000"}}, "names staging"),
+                # An absolute path is joined to local_path too, as the CLI does.
+                ({"gitops": {"source": "local", "local_path": str(self.root / "gitops"), "manifest_path": self.manifest()}},
+                 "context's manifest is")):
             with self.subTest(context):
                 self.refused(self.target(context=context), reason)
         self.refused(self.target(STACK_CLI_CONTEXT_FILE="/nonexistent"), "context is unreadable")
+
+    def test_cli_context_of_a_local_gitops_checkout(self):
+        """The manifest path of such a context is relative to its checkout, not to the current directory."""
+        self.manifest()
+        production = self.manifest(PRODUCTION, "production")
+        checkout = str(self.root / "gitops")
+
+        def context(path, local_path=checkout):
+            return {"name": "staging", "endpoints": {"bridge_url": "https://bridge.staging.frameworks.network"},
+                    "gitops": {"source": "local", "local_path": local_path, "manifest_path": path, "cluster": "staging"}}
+
+        self.assertEqual(self.target(context=context("clusters/staging/cluster.yaml")), (0, ""))
+        for path in ("clusters/production/cluster.yaml", "clusters/staging/../production/cluster.yaml", "clusters/absent/cluster.yaml"):
+            with self.subTest(path):
+                self.refused(self.target(context=context(path)), "context's manifest is")
+        # A folder named staging that leads to production is production.
+        (self.root / "other/clusters/staging").mkdir(parents=True)
+        (self.root / "other/clusters/staging/cluster.yaml").symlink_to(production)
+        self.refused(self.target(context=context("clusters/staging/cluster.yaml", str(self.root / "other"))), "context's manifest is")
+        self.refused(self.target(context=context("clusters/staging/cluster.yaml", "")), "context's manifest is")
 
     def verify(self, **env):
         """verify-target.sh up to its first step after the selection, which a stub `make` ends."""

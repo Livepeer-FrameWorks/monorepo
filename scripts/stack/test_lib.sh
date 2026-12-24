@@ -162,6 +162,8 @@ STUB
 expect 'playback probes and decodes use a DASH and SRT capable pair in child processes' playback_tools
 
 mist_unlisted_artifact() (
+  # The packing under test is the stack's; a staging run also runs this file.
+  export STACK_TARGET=stack
   # shellcheck source=scripts/stack/edge_release.sh
   . "$here/edge_release.sh"
   local tree="$work/image" list=share/mistserver/SHA256SUMS

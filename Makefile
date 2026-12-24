@@ -839,6 +839,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_slot_ownership.sh
 	bash scripts/stack/test_scenario_knobs.sh
 	bash scripts/stack/test_list.sh
+	$(MAKE) --no-print-directory test-stack-run-settings
 	bash scripts/stack/test_schedule.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
 	bash scripts/stack/test_staging_adapter.sh
@@ -853,6 +854,12 @@ verify-stack-fixtures: test-stack-bootstrap-results
 
 test-stack-lib:
 	bash scripts/stack/test_lib.sh
+
+# The self-tests that read settings of a run, under those of a staging run.
+.PHONY: test-stack-run-settings
+test-stack-run-settings:
+	STACK_TARGET=staging STACK_DISRUPTIVE=0 STACK_HAS_MAILBOX=0 bash scripts/stack/test_list.sh
+	STACK_TARGET=staging STACK_DISRUPTIVE=0 STACK_HAS_MAILBOX=0 bash scripts/stack/test_lib.sh
 
 test-stack-processing-scenarios:
 	python3 scripts/stack/test_processing_scenario_guards.py
@@ -1024,7 +1031,10 @@ verify-media-lifecycle:
 # STACK_TARGET=staging runs the staging-safe scenarios against the deployed
 # cluster instead, configured from the gitops manifest (cluster stack-target).
 .PHONY: verify-stack verify-stack-rerun stack-up stack-down
-verify-stack: verify-stack-fixtures
+# The self-tests check the scripts, not the run, so none of the run's settings
+# reaches them.
+verify-stack:
+	@env $$(env | sed -n 's/^\(STACK_[A-Z0-9_]*\)=.*/-u \1/p') $(MAKE) --no-print-directory verify-stack-fixtures
 	@bash $(CURDIR)/scripts/stack/verify.sh
 
 # Reruns only the scenarios the slot's last run failed, on that kept slot

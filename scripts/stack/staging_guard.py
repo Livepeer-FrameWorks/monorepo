@@ -89,6 +89,16 @@ def host_of(url):
         return ""
 
 
+def context_manifest(gitops):
+    """The manifest path the CLI resolves (cli/pkg/inventory/resolve.go): that
+    of a local gitops checkout is joined to local_path, also when absolute."""
+    if gitops.get("source") != "local":
+        return gitops["manifest_path"]
+    if not gitops.get("local_path"):
+        return ""
+    return f"{gitops['local_path']}/{gitops['manifest_path']}"
+
+
 def context_findings(context, text):
     """The CLI context must name staging at least once and nothing else ever.
 
@@ -108,8 +118,9 @@ def context_findings(context, text):
         else:
             findings.append(f"the CLI context's gitops cluster is {gitops['cluster']}")
     if gitops.get("manifest_path"):
-        if manifest_findings(gitops["manifest_path"])[0]:
-            findings.append(f"the CLI context's manifest is {gitops['manifest_path']}")
+        path = context_manifest(gitops)
+        if manifest_findings(path)[0]:
+            findings.append(f"the CLI context's manifest is {path or gitops['manifest_path']}")
         else:
             named = True
     for name, value in sorted((context.get("endpoints") or {}).items()):
