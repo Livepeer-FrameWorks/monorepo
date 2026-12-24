@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: safe
+# staging: unsafe, restreams to an edge on a private address, which staging's edges refuse as production's do
 # tenant: qa
 # concurrency: parallel
 # services: bridge commodore edge foghorn
