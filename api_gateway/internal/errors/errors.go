@@ -258,6 +258,9 @@ func PublicGRPCError(err error) (string, map[string]any, bool) {
 	if message, resource, limit, limited := grpcutil.ResourceLimitState(err); limited {
 		return message, map[string]any{"code": grpcutil.ResourceLimitReachedReason, "resource": string(resource), "limit": limit}, true
 	}
+	if refusal, message, refused := grpcutil.UsageRefusalState(err); refused {
+		return message, map[string]any{"code": string(refusal)}, true
+	}
 	for _, detail := range st.Details() {
 		info, isErrorInfo := detail.(*errdetails.ErrorInfo)
 		if !isErrorInfo || info.GetDomain() != "billing.frameworks.network" {

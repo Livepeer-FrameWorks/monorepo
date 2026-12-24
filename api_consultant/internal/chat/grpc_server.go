@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"frameworks/api_consultant/internal/metering"
 )
 
 // ReportData is a local mirror of the heartbeat report record, avoiding an
@@ -58,6 +60,8 @@ type GRPCServerConfig struct {
 	Reports            ReportQuerier
 	// Tenants refuses a chat of a suspended tenant.
 	Tenants *tenantstate.Guard
+	// Admission refuses a tenant without standing or past its hourly budget.
+	Admission *metering.Admission
 	// Addresses are the deployment's own addresses named in the system prompt.
 	Addresses AddressSource
 }
@@ -73,6 +77,7 @@ type GRPCServer struct {
 	promptTokenBudget  int
 	reports            ReportQuerier
 	tenants            *tenantstate.Guard
+	admission          *metering.Admission
 	addresses          AddressSource
 }
 
@@ -91,6 +96,7 @@ func NewGRPCServer(cfg GRPCServerConfig) *GRPCServer {
 		promptTokenBudget:  normalizePromptTokenBudget(cfg.PromptTokenBudget),
 		reports:            cfg.Reports,
 		tenants:            cfg.Tenants,
+		admission:          cfg.Admission,
 		addresses:          cfg.Addresses,
 	}
 }
@@ -115,6 +121,9 @@ func (s *GRPCServer) Chat(req *skipperpb.SkipperChatRequest, stream grpc.ServerS
 	message := strings.TrimSpace(req.GetMessage())
 	if message == "" {
 		return status.Error(codes.InvalidArgument, "message is required")
+	}
+	if err := s.admission.Admit(tenantID, message); err != nil {
+		return err
 	}
 
 	conversationID := strings.TrimSpace(req.GetConversationId())

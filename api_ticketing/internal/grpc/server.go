@@ -10,6 +10,7 @@ import (
 	"frameworks/api_ticketing/internal/chatwoot"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	deckhandpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/deckhand"
@@ -46,6 +47,8 @@ type Server struct {
 	chatwoot      *chatwoot.Client
 	quartermaster *qmclient.GRPCClient
 	purser        *purserclient.GRPCClient
+	opened        *supportBudget
+	sent          *supportBudget
 }
 
 // NewServer creates a new Deckhand gRPC server
@@ -61,6 +64,8 @@ func NewServer(cfg Config) *Server {
 		}),
 		quartermaster: cfg.Quartermaster,
 		purser:        cfg.Purser,
+		opened:        newSupportBudget(conversationsPerWindow),
+		sent:          newSupportBudget(messagesPerWindow),
 	}
 }
 
@@ -293,6 +298,15 @@ func (s *Server) CreateConversation(ctx context.Context, req *deckhandpb.CreateC
 		return nil, status.Error(codes.InvalidArgument, "tenant_id required in context")
 	}
 
+	if err := checkLengths(req.GetSubject(), req.GetInitialMessage()); err != nil {
+		s.metrics.GRPCRequests.WithLabelValues("CreateConversation", "error").Inc()
+		return nil, err
+	}
+	if !s.opened.take(tenantID, time.Now()) {
+		s.metrics.GRPCRequests.WithLabelValues("CreateConversation", "rate_limited").Inc()
+		return nil, grpcutil.UsageRefusalError(grpcutil.SupportRateLimited, supportWindow)
+	}
+
 	// Find or create contact with tenant-enriched identity
 	contactName, contactEmail := s.lookupTenantIdentity(ctx, tenantID)
 	if contactName == "" {
@@ -306,10 +320,7 @@ func (s *Server) CreateConversation(ctx context.Context, req *deckhandpb.CreateC
 	}
 
 	// Create conversation
-	customAttrs := req.GetCustomAttributes()
-	if customAttrs == nil {
-		customAttrs = make(map[string]string)
-	}
+	customAttrs := boundedAttributes(req.GetCustomAttributes())
 	customAttrs["tenant_id"] = tenantID
 
 	conv, err := s.chatwoot.CreateConversation(ctx, contact.ID, req.GetSubject(), customAttrs)
@@ -386,6 +397,14 @@ func (s *Server) SendMessage(ctx context.Context, req *deckhandpb.SendMessageReq
 	if req.GetContent() == "" {
 		s.metrics.GRPCRequests.WithLabelValues("SendMessage", "error").Inc()
 		return nil, status.Error(codes.InvalidArgument, "content required")
+	}
+	if err = checkLengths("", req.GetContent()); err != nil {
+		s.metrics.GRPCRequests.WithLabelValues("SendMessage", "error").Inc()
+		return nil, err
+	}
+	if tenantID := middleware.GetTenantID(ctx); tenantID != "" && !s.sent.take(tenantID, time.Now()) {
+		s.metrics.GRPCRequests.WithLabelValues("SendMessage", "rate_limited").Inc()
+		return nil, grpcutil.UsageRefusalError(grpcutil.SupportRateLimited, supportWindow)
 	}
 
 	if err = s.verifyConversationTenantByID(ctx, convID); err != nil {

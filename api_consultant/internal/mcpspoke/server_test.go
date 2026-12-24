@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"frameworks/api_consultant/internal/chat"
@@ -14,6 +15,10 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/search"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"frameworks/api_consultant/internal/metering"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
 type fakeKnowledgeStore struct {
@@ -252,7 +257,9 @@ func TestSpoke_AskConsultant(t *testing.T) {
 		},
 	}
 
-	ts := spokeTestServer(t, Config{Orchestrator: orch})
+	ts := spokeTestServer(t, Config{Orchestrator: orch, Admission: &metering.Admission{
+		Verification: standing{}, Mailbox: standing{}, RateLimiter: metering.NewRateLimiter(1, nil),
+	}})
 	session := spokeClient(t, ts.URL)
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{
@@ -289,6 +296,28 @@ func TestSpoke_AskConsultant(t *testing.T) {
 	if orch.lastTenantID != "tenant-a" {
 		t.Fatalf("expected tenant context 'tenant-a', got %q", orch.lastTenantID)
 	}
+
+	orch.lastTenantID = ""
+	result, err = session.CallTool(context.Background(), &mcp.CallToolParams{
+		Name: "ask_consultant", Arguments: map[string]any{"tenant_id": "tenant-a", "question": "And again?"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !result.IsError || !strings.Contains(extractText(result), "used its assistant requests") || orch.lastTenantID != "" {
+		t.Fatalf("question past the hourly budget: error=%v text=%q ran for %q", result.IsError, extractText(result), orch.lastTenantID)
+	}
+}
+
+// standing is a tenant verified by a payment.
+type standing struct{}
+
+func (standing) GetTenantAdmissionStatus(context.Context, string) (*purserpb.GetTenantAdmissionStatusResponse, error) {
+	return &purserpb.GetTenantAdmissionStatusResponse{}, nil
+}
+
+func (standing) GetTenantPrimaryUser(context.Context, string) (*commodorepb.GetTenantPrimaryUserResponse, error) {
+	return &commodorepb.GetTenantPrimaryUserResponse{}, nil
 }
 
 func TestSpoke_AskConsultant_NoOrchestrator(t *testing.T) {

@@ -3387,6 +3387,11 @@ Successful requests and failures on our side never count. Stop on the first `VAL
 `RESOURCE_LIMIT_REACHED` names the `resource` and its `limit` in `extensions`. An account can keep up
 to 2,000 streams and 1,000 restream destinations, and one stream up to 20 destinations.
 
+The assistant answers `ASSISTANT_VERIFICATION_REQUIRED` to an account without a verified email address
+or a payment, and `ASSISTANT_RATE_LIMITED` once the account used its requests for the hour. Support
+answers `SUPPORT_RATE_LIMITED` after 5 new conversations or 60 messages in an hour. Both answer
+`MESSAGE_TOO_LONG` to a message over 10,000 characters.
+
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.
@@ -3417,7 +3422,7 @@ pull stream, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
 {
   "errors": [
     {
-      "message": "Verify your account (add a card with no charge, or top up) to enable public playback.",
+      "message": "Verify your account (add a card with no charge, or top up) to restream to other platforms.",
       "extensions": {
         "code": "ACCOUNT_VERIFICATION_REQUIRED",
         "verify_url": "https://app.runtime-config.invalid/account/verify"
@@ -16782,7 +16787,7 @@ Paid plans are rated from metered usage. Prepaid balances are deducted as usage 
 
 ## API Request Limits
 
-Dashboard sessions share an interactive bucket per tenant, separate from API tokens. Each API token has its own bucket. The limits below apply per bucket; burst is the additional short-term allowance above the per-minute rate.
+Dashboard sessions share an interactive bucket per tenant, separate from API tokens. Each API token has its own bucket, and all API tokens of an account together may use at most five times the limits of one. An account can have up to 50 usable API tokens. The limits below apply per bucket; burst is the additional short-term allowance above the per-minute rate.
 
 | Billing tier  |                Requests per minute |                             Burst |
 | ------------- | ---------------------------------: | --------------------------------: |
@@ -31954,6 +31959,9 @@ restarts do not count.
 A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
 `HostClockErrorHigh` fires when the kernel's bound on a platform host's clock error passes 250 ms, which
 happens within minutes of chrony losing the agreeing sources it needs to update the clock.
+A yb-tserver refuses every write once its disk has less than 3000 MiB free, or 5% of the disk if
+that is more. `YugabyteDiskSpaceLow` warns below 6000 MiB and is critical below 3300 MiB.
+
 `YugabyteClockSkewHigh` reads the tserver's `hybrid_clock_skew`, how far its clock trails the
 hybrid time its peers sent: a warning past 200 ms, critical past 400 ms. `frameworks cluster doctor`
 reports the same per host under **Clock Sync**. Edges are covered by `HostClockNotSynchronised`, which
@@ -34039,7 +34047,7 @@ frameworks cluster init [service] [flags]
 
 - Creates PostgreSQL databases and schemas
 - Creates ClickHouse databases and tables
-- Creates Kafka topics
+- Creates the topics of every Kafka cluster and applies the config the manifest declares for them
 - Applies embedded schemas and static seeds (per service)
 
 **Flags:**
@@ -41856,7 +41864,7 @@ Read by `api_consultant/cmd/skipper`.
 | `SEARCH_API_URL` | string |  |  | v0.3.0 | Base URL override for SEARCH_PROVIDER. Required by searxng. |
 | `SKIPPER_SEARCH_LIMIT` | integer | `8` |  | v0.3.0 | Maximum knowledge and web search results returned to the model per search. |
 | `SKIPPER_REQUIRED_TIER_LEVEL` | integer | `3` |  | v0.3.0 | Minimum billing tier level for chat access and heartbeat analysis. 0 disables the tier check. |
-| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR` | integer | `0` |  | v0.3.0 | Chat requests allowed per tenant per hour. 0 or less means unlimited. |
+| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR` | integer | `30` |  | v0.3.0 | Chat requests allowed per tenant per hour, over every way to reach the assistant. 0 or less means unlimited. |
 | `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | string |  |  | v0.3.0 | Comma-separated tenant_id:limit pairs that replace the hourly chat limit for a tenant. Malformed or negative entries are ignored. |
 | `SKIPPER_MAX_HISTORY_MESSAGES` | integer | `20` |  | v0.3.0 | Conversation messages loaded as history for each chat turn. |
 | `GATEWAY_PUBLIC_URL` | string |  |  | v0.3.0 | Public Bridge URL. Its /mcp path is the platform tool endpoint when no GATEWAY_MCP_URL or GATEWAY_MCP_URLS is set. |
@@ -47731,22 +47739,22 @@ provider pricing or local inference costs before committing to a support-tier ma
 
 **Service:**
 
-| Variable                            | Purpose                                                                       | Default                      |
-| ----------------------------------- | ----------------------------------------------------------------------------- | ---------------------------- |
-| `SKIPPER_WEB_UI`                    | Enable standalone web UI at `/`                                               | `true`                       |
-| `SKIPPER_API_KEY`                   | API key for admin WebUI auth                                                  | —                            |
-| `SKIPPER_WEB_UI_INSECURE`           | Allow the standalone WebUI without an API key                                 | `false`                      |
-| `SKIPPER_REQUIRED_TIER_LEVEL`       | Minimum subscription tier                                                     | `3`                          |
-| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR`  | Rate limit per tenant                                                         | `0` (unlimited)              |
-| `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | Per-tenant overrides (`tenant_id:limit,...`)                                  | —                            |
-| `SKIPPER_ADMIN_TENANT_ID`           | Tenant the embedded web UI acts as                                            | `local`                      |
-| `SYSTEM_TENANT_ID`                  | System tenant that owns global/platform knowledge                             | reserved system tenant UUID  |
-| `SKIPPER_MAX_HISTORY_MESSAGES`      | Max conversation messages loaded per request                                  | `20`                         |
-| `GATEWAY_MCP_URL`                   | Internal Gateway MCP endpoint for platform tools                              | derived from Bridge mesh URL |
-| `GATEWAY_MCP_URLS`                  | Comma-separated Bridge MCP endpoints; takes precedence over `GATEWAY_MCP_URL` | —                            |
-| `GATEWAY_PUBLIC_URL`                | Public API Gateway base URL; fallback for MCP when neither MCP URL is set     | —                            |
-| `LOOKOUT_GRPC_ADDR`                 | Lookout gRPC address for attaching investigation reports to incidents         | —                            |
-| `KAFKA_BROKERS`                     | Aggregator Kafka brokers carrying the Lookout incident topic                  | —                            |
+| Variable                            | Purpose                                                                             | Default                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------- |
+| `SKIPPER_WEB_UI`                    | Enable standalone web UI at `/`                                                     | `true`                       |
+| `SKIPPER_API_KEY`                   | API key for admin WebUI auth                                                        | —                            |
+| `SKIPPER_WEB_UI_INSECURE`           | Allow the standalone WebUI without an API key                                       | `false`                      |
+| `SKIPPER_REQUIRED_TIER_LEVEL`       | Minimum subscription tier for `/api/skipper` and heartbeat analysis                 | `3`                          |
+| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR`  | Model runs per tenant and hour over the web chat, GraphQL and MCP (`0` = unlimited) | `30`                         |
+| `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | Per-tenant overrides (`tenant_id:limit,...`)                                        | —                            |
+| `SKIPPER_ADMIN_TENANT_ID`           | Tenant the embedded web UI acts as                                                  | `local`                      |
+| `SYSTEM_TENANT_ID`                  | System tenant that owns global/platform knowledge                                   | reserved system tenant UUID  |
+| `SKIPPER_MAX_HISTORY_MESSAGES`      | Max conversation messages loaded per request                                        | `20`                         |
+| `GATEWAY_MCP_URL`                   | Internal Gateway MCP endpoint for platform tools                                    | derived from Bridge mesh URL |
+| `GATEWAY_MCP_URLS`                  | Comma-separated Bridge MCP endpoints; takes precedence over `GATEWAY_MCP_URL`       | —                            |
+| `GATEWAY_PUBLIC_URL`                | Public API Gateway base URL; fallback for MCP when neither MCP URL is set           | —                            |
+| `LOOKOUT_GRPC_ADDR`                 | Lookout gRPC address for attaching investigation reports to incidents               | —                            |
+| `KAFKA_BROKERS`                     | Aggregator Kafka brokers carrying the Lookout incident topic                        | —                            |
 
 Lookout-triggered investigations run only when both `LOOKOUT_GRPC_ADDR` and `KAFKA_BROKERS` are set.
 

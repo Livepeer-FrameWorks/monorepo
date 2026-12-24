@@ -11,7 +11,7 @@ Paid plans are rated from metered usage. Prepaid balances are deducted as usage 
 
 ## API Request Limits
 
-Dashboard sessions share an interactive bucket per tenant, separate from API tokens. Each API token has its own bucket. The limits below apply per bucket; burst is the additional short-term allowance above the per-minute rate.
+Dashboard sessions share an interactive bucket per tenant, separate from API tokens. Each API token has its own bucket, and all API tokens of an account together may use at most five times the limits of one. An account can have up to 50 usable API tokens. The limits below apply per bucket; burst is the additional short-term allowance above the per-minute rate.
 
 | Billing tier  |                Requests per minute |                             Burst |
 | ------------- | ---------------------------------: | --------------------------------: |

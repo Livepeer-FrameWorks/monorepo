@@ -1285,7 +1285,7 @@ Read by `api_consultant/cmd/skipper`.
 | `SEARCH_API_URL` | string |  |  | v0.3.0 | Base URL override for SEARCH_PROVIDER. Required by searxng. |
 | `SKIPPER_SEARCH_LIMIT` | integer | `8` |  | v0.3.0 | Maximum knowledge and web search results returned to the model per search. |
 | `SKIPPER_REQUIRED_TIER_LEVEL` | integer | `3` |  | v0.3.0 | Minimum billing tier level for chat access and heartbeat analysis. 0 disables the tier check. |
-| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR` | integer | `0` |  | v0.3.0 | Chat requests allowed per tenant per hour. 0 or less means unlimited. |
+| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR` | integer | `30` |  | v0.3.0 | Chat requests allowed per tenant per hour, over every way to reach the assistant. 0 or less means unlimited. |
 | `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | string |  |  | v0.3.0 | Comma-separated tenant_id:limit pairs that replace the hourly chat limit for a tenant. Malformed or negative entries are ignored. |
 | `SKIPPER_MAX_HISTORY_MESSAGES` | integer | `20` |  | v0.3.0 | Conversation messages loaded as history for each chat turn. |
 | `GATEWAY_PUBLIC_URL` | string |  |  | v0.3.0 | Public Bridge URL. Its /mcp path is the platform tool endpoint when no GATEWAY_MCP_URL or GATEWAY_MCP_URLS is set. |

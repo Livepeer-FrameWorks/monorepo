@@ -7270,9 +7270,9 @@
         {
           "key": "SKIPPER_CHAT_RATE_LIMIT_PER_HOUR",
           "type": "integer",
-          "default": "0",
+          "default": "30",
           "introduced": "v0.3.0",
-          "description": "Chat requests allowed per tenant per hour. 0 or less means unlimited."
+          "description": "Chat requests allowed per tenant per hour, over every way to reach the assistant. 0 or less means unlimited."
         },
         {
           "key": "SKIPPER_CHAT_RATE_LIMIT_OVERRIDES",

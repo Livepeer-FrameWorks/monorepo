@@ -186,22 +186,22 @@ provider pricing or local inference costs before committing to a support-tier ma
 
 **Service:**
 
-| Variable                            | Purpose                                                                       | Default                      |
-| ----------------------------------- | ----------------------------------------------------------------------------- | ---------------------------- |
-| `SKIPPER_WEB_UI`                    | Enable standalone web UI at `/`                                               | `true`                       |
-| `SKIPPER_API_KEY`                   | API key for admin WebUI auth                                                  | —                            |
-| `SKIPPER_WEB_UI_INSECURE`           | Allow the standalone WebUI without an API key                                 | `false`                      |
-| `SKIPPER_REQUIRED_TIER_LEVEL`       | Minimum subscription tier                                                     | `3`                          |
-| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR`  | Rate limit per tenant                                                         | `0` (unlimited)              |
-| `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | Per-tenant overrides (`tenant_id:limit,...`)                                  | —                            |
-| `SKIPPER_ADMIN_TENANT_ID`           | Tenant the embedded web UI acts as                                            | `local`                      |
-| `SYSTEM_TENANT_ID`                  | System tenant that owns global/platform knowledge                             | reserved system tenant UUID  |
-| `SKIPPER_MAX_HISTORY_MESSAGES`      | Max conversation messages loaded per request                                  | `20`                         |
-| `GATEWAY_MCP_URL`                   | Internal Gateway MCP endpoint for platform tools                              | derived from Bridge mesh URL |
-| `GATEWAY_MCP_URLS`                  | Comma-separated Bridge MCP endpoints; takes precedence over `GATEWAY_MCP_URL` | —                            |
-| `GATEWAY_PUBLIC_URL`                | Public API Gateway base URL; fallback for MCP when neither MCP URL is set     | —                            |
-| `LOOKOUT_GRPC_ADDR`                 | Lookout gRPC address for attaching investigation reports to incidents         | —                            |
-| `KAFKA_BROKERS`                     | Aggregator Kafka brokers carrying the Lookout incident topic                  | —                            |
+| Variable                            | Purpose                                                                             | Default                      |
+| ----------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------- |
+| `SKIPPER_WEB_UI`                    | Enable standalone web UI at `/`                                                     | `true`                       |
+| `SKIPPER_API_KEY`                   | API key for admin WebUI auth                                                        | —                            |
+| `SKIPPER_WEB_UI_INSECURE`           | Allow the standalone WebUI without an API key                                       | `false`                      |
+| `SKIPPER_REQUIRED_TIER_LEVEL`       | Minimum subscription tier for `/api/skipper` and heartbeat analysis                 | `3`                          |
+| `SKIPPER_CHAT_RATE_LIMIT_PER_HOUR`  | Model runs per tenant and hour over the web chat, GraphQL and MCP (`0` = unlimited) | `30`                         |
+| `SKIPPER_CHAT_RATE_LIMIT_OVERRIDES` | Per-tenant overrides (`tenant_id:limit,...`)                                        | —                            |
+| `SKIPPER_ADMIN_TENANT_ID`           | Tenant the embedded web UI acts as                                                  | `local`                      |
+| `SYSTEM_TENANT_ID`                  | System tenant that owns global/platform knowledge                                   | reserved system tenant UUID  |
+| `SKIPPER_MAX_HISTORY_MESSAGES`      | Max conversation messages loaded per request                                        | `20`                         |
+| `GATEWAY_MCP_URL`                   | Internal Gateway MCP endpoint for platform tools                                    | derived from Bridge mesh URL |
+| `GATEWAY_MCP_URLS`                  | Comma-separated Bridge MCP endpoints; takes precedence over `GATEWAY_MCP_URL`       | —                            |
+| `GATEWAY_PUBLIC_URL`                | Public API Gateway base URL; fallback for MCP when neither MCP URL is set           | —                            |
+| `LOOKOUT_GRPC_ADDR`                 | Lookout gRPC address for attaching investigation reports to incidents               | —                            |
+| `KAFKA_BROKERS`                     | Aggregator Kafka brokers carrying the Lookout incident topic                        | —                            |
 
 Lookout-triggered investigations run only when both `LOOKOUT_GRPC_ADDR` and `KAFKA_BROKERS` are set.
 

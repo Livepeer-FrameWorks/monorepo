@@ -83,7 +83,7 @@ type Skipper struct {
 	SearchLimit    int    `env:"SKIPPER_SEARCH_LIMIT" default:"8" desc:"Maximum knowledge and web search results returned to the model per search." introduced:"v0.3.0"`
 
 	RequiredTierLevel      int    `env:"SKIPPER_REQUIRED_TIER_LEVEL" default:"3" desc:"Minimum billing tier level for chat access and heartbeat analysis. 0 disables the tier check." introduced:"v0.3.0"`
-	ChatRateLimitPerHour   int    `env:"SKIPPER_CHAT_RATE_LIMIT_PER_HOUR" default:"0" desc:"Chat requests allowed per tenant per hour. 0 or less means unlimited." introduced:"v0.3.0"`
+	ChatRateLimitPerHour   int    `env:"SKIPPER_CHAT_RATE_LIMIT_PER_HOUR" default:"30" desc:"Chat requests allowed per tenant per hour, over every way to reach the assistant. 0 or less means unlimited." introduced:"v0.3.0"`
 	ChatRateLimitOverrides string `env:"SKIPPER_CHAT_RATE_LIMIT_OVERRIDES" desc:"Comma-separated tenant_id:limit pairs that replace the hourly chat limit for a tenant. Malformed or negative entries are ignored." introduced:"v0.3.0"`
 	MaxHistoryMessages     int    `env:"SKIPPER_MAX_HISTORY_MESSAGES" default:"20" desc:"Conversation messages loaded as history for each chat turn." introduced:"v0.3.0"`
 

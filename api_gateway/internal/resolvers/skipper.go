@@ -52,14 +52,20 @@ func (r *Resolver) DoSkipperChat(ctx context.Context, input model.SkipperChatInp
 		return nil, fmt.Errorf("failed to start skipper chat: %w", err)
 	}
 
+	// Skipper refuses a chat before its first event. Reading that event here
+	// returns the refusal as the operation's error on every transport.
+	first, err := stream.Recv()
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("failed to start skipper chat: %w", err)
+	}
+
 	ch := make(chan model.SkipperChatEvent, 32)
 	go func() {
 		defer close(ch)
-		for {
-			evt, err := stream.Recv()
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					r.Logger.WithError(err).Warn("Skipper gRPC stream error")
+		for evt, recvErr := first, err; ; evt, recvErr = stream.Recv() {
+			if recvErr != nil {
+				if !errors.Is(recvErr, io.EOF) {
+					r.Logger.WithError(recvErr).Warn("Skipper gRPC stream error")
 				}
 				return
 			}

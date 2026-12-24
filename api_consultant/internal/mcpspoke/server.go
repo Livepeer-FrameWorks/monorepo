@@ -17,6 +17,10 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"frameworks/api_consultant/internal/metering"
+
+	"google.golang.org/grpc/status"
 )
 
 // KnowledgeSearcher queries the knowledge store.
@@ -49,6 +53,9 @@ const (
 
 // Config configures the Skipper spoke MCP server.
 type Config struct {
+	// Admission refuses ask_consultant for a tenant without standing or past
+	// its hourly budget.
+	Admission      *metering.Admission
 	Knowledge      KnowledgeSearcher
 	Embedder       KnowledgeEmbedder
 	Reranker       *knowledge.Reranker
@@ -359,6 +366,9 @@ func handleAskConsultant(ctx context.Context, args askConsultantInput, cfg Confi
 	question := strings.TrimSpace(args.Question)
 	if question == "" {
 		return spokeError("question is required")
+	}
+	if err := cfg.Admission.Admit(args.TenantID, question); err != nil {
+		return spokeError(status.Convert(err).Message())
 	}
 
 	// Set tenant context so the orchestrator scopes knowledge search

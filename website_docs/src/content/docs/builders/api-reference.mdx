@@ -460,6 +460,11 @@ Successful requests and failures on our side never count. Stop on the first `VAL
 `RESOURCE_LIMIT_REACHED` names the `resource` and its `limit` in `extensions`. An account can keep up
 to 2,000 streams and 1,000 restream destinations, and one stream up to 20 destinations.
 
+The assistant answers `ASSISTANT_VERIFICATION_REQUIRED` to an account without a verified email address
+or a payment, and `ASSISTANT_RATE_LIMITED` once the account used its requests for the hour. Support
+answers `SUPPORT_RATE_LIMITED` after 5 new conversations or 60 messages in an hour. Both answer
+`MESSAGE_TOO_LONG` to a message over 10,000 characters.
+
 Some errors carry a more specific code, for example `BILLING_PROFILE_REQUIRED` with the missing
 fields in `extensions.required_fields`. Errors without a code are resolver messages, such as a
 missing required input.

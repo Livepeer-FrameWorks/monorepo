@@ -9,6 +9,7 @@ import (
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	gatewaymiddleware "frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	deckhandpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/deckhand"
 
@@ -202,6 +203,9 @@ func (r *Resolver) CreateConversation(ctx context.Context, input model.CreateCon
 	conv, err := r.Clients.Deckhand.CreateConversation(ctx, subject, input.Message, customAttrs)
 	if err != nil {
 		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create conversation")
+		if refusal, message, refused := grpcutil.UsageRefusalState(err); refused {
+			return &model.ValidationError{Message: message, Code: strPtr(string(refusal))}, nil
+		}
 		return &model.ValidationError{
 			Message: "Failed to create conversation",
 			Code:    strPtr("CREATE_FAILED"),
@@ -243,6 +247,9 @@ func (r *Resolver) SendMessage(ctx context.Context, input model.SendMessageInput
 			}, nil
 		}
 		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to send message")
+		if refusal, message, refused := grpcutil.UsageRefusalState(err); refused {
+			return &model.ValidationError{Message: message, Code: strPtr(string(refusal))}, nil
+		}
 		return &model.ValidationError{
 			Message: "Failed to send message",
 			Code:    strPtr("SEND_FAILED"),

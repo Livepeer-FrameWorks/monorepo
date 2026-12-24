@@ -647,7 +647,15 @@ func main() {
 	}
 
 	// Start gRPC server for Bridge gateway integration
+	admission := &metering.Admission{RateLimiter: rateLimiter, Logger: logger}
+	if purserClient != nil {
+		admission.Verification = purserClient
+	}
+	if commodoreClient != nil {
+		admission.Mailbox = commodoreClient
+	}
 	grpcChatServer := chat.NewGRPCServer(chat.GRPCServerConfig{
+		Admission:          admission,
 		Conversations:      conversationStore,
 		Orchestrator:       orchestrator,
 		UsageLogger:        usageLogger,
@@ -837,6 +845,7 @@ func main() {
 
 	// Spoke MCP endpoint — exposes search_knowledge and search_web for the Gateway hub.
 	spokeMCPServer := mcpspoke.NewServer(mcpspoke.Config{
+		Admission:      admission,
 		Knowledge:      knowledgeStore,
 		Embedder:       embedder,
 		Reranker:       reranker,
