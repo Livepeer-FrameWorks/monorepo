@@ -2421,6 +2421,15 @@ and packet timestamps. Each failed step carries an error, and the command
 exits nonzero on any failed step. The HLS check covers transport-stream
 segments. The MP4 range downloads have a byte budget.
 
+The `stored media end` step reads the stored file itself, through a
+15-minute download grant that is recorded like `asset share`. It runs even when
+viewer routing refuses the operator, as it does for signed playback without
+`--viewer-token-file`. For a Matroska or MPEG-TS file it reads the header and
+the last 16 MiB and reports the last media timestamp. A DVR chapter fails the
+step when that timestamp falls more than 10 seconds short of the part of its
+window that the recording's segments cover. Other media fail it against the
+catalog duration. Files in other containers are reported as not checked.
+
 `--edge` selects from the routes Foghorn offered to the viewer. `--service`
 selects the Foghorn entry for the edge version lookup. Protected assets use an
 existing viewer JWT from `--viewer-token-file` and the viewer origin when the

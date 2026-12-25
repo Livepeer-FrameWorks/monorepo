@@ -13,10 +13,12 @@ import (
 	"time"
 	"unicode"
 
+	fwcfg "frameworks/cli/internal/config"
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/assetprobe"
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	controlpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/spf13/cobra"
@@ -87,6 +89,15 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 		return errors.New("asset probe requires the playback ID")
 	}
 	report.ArtifactHash = identity.GetArtifactHash()
+	resolver := controlplane.NewResolver(cfg)
+	defer resolver.Close()
+	// The stored file is checked from storage on every path, so a recording
+	// that viewer routing refuses to an operator is still verified.
+	storedStep := func(catalogSeconds float64) assetprobe.Step {
+		storedCtx, stop := context.WithTimeout(ctx, 2*time.Minute)
+		defer stop()
+		return assetProbeStoredMedia(storedCtx, resolver, cfg, identity, flags.service, opts.FFprobe, catalogSeconds)
+	}
 	// This JWT authenticates the internal Commodore call. Viewer placement
 	// still checks the separate viewer token and origin in the request.
 	viewerCtx, finish := adminRPCContextTimeout(ctx, cfg.Auth.JWT, 25*time.Second)
@@ -101,11 +112,11 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 	viewerResponse, err := cm.ResolveViewer(viewerCtx, req)
 	if err != nil {
 		// Viewer errors can include edge URLs and customer-supplied policy errors.
-		return writeAssetProbeFailure(cmd, report, "viewer routing", fmt.Errorf("viewer resolution failed (%s)", status.Code(err)))
+		return writeAssetProbeFailure(cmd, report, "viewer routing", fmt.Errorf("viewer resolution failed (%s)", status.Code(err)), storedStep(0))
 	}
 	endpoint, err := assetprobe.SelectEndpoint(viewerResponse, strings.TrimSpace(flags.edge))
 	if err != nil {
-		return writeAssetProbeFailure(cmd, report, "viewer routing", err)
+		return writeAssetProbeFailure(cmd, report, "viewer routing", err, storedStep(float64(viewerResponse.GetMetadata().GetDurationSeconds())))
 	}
 	report.Edge = endpoint.GetNodeId()
 	report.Cluster = endpoint.GetClusterId()
@@ -119,16 +130,74 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 	opts.PlaybackID = identity.GetPlaybackId()
 	opts.DurationSeconds = float64(metadata.GetDurationSeconds())
 	report.DurationSeconds = opts.DurationSeconds
-	resolver := controlplane.NewResolver(cfg)
-	defer resolver.Close()
 	report.Versions, report.VersionError = assetProbeVersions(ctx, resolver, report.Cluster, flags.service, cfg.Auth.JWT, report.Edge,
 		func(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
 			return diagnosticFoghornClient(ctx, resolver, cfg, entry)
 		})
 	probeCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
 	defer stop()
-	report.Steps = assetprobe.Run(probeCtx, endpoint, opts)
+	report.Steps = append(assetprobe.Run(probeCtx, endpoint, opts), storedStep(opts.DurationSeconds))
 	return writeAssetProbe(cmd.OutOrStdout(), report, output == "json")
+}
+
+// assetProbeStoredMedia checks the end of the stored file through a
+// short-lived operator download grant. A DVR chapter is held to the part of
+// its window the recording covers; other media to the catalog duration.
+func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver, cfg fwcfg.Context, identity *commodorepb.AdminResolveAssetResponse,
+	service, ffprobe string, catalogSeconds float64,
+) assetprobe.Step {
+	const name = "stored media end"
+	manifest, err := resolver.Manifest(ctx)
+	if err != nil {
+		return assetprobe.Step{Name: name, Error: err.Error()}
+	}
+	entry, err := foghornEntryForDVR(manifest, identity.GetOriginClusterId(), strings.TrimSpace(service))
+	if err != nil {
+		return assetprobe.Step{Name: name, Error: err.Error()}
+	}
+	client, err := diagnosticFoghornClient(ctx, resolver, cfg, entry)
+	if err != nil {
+		return assetprobe.Step{Name: name, Error: err.Error()}
+	}
+	defer client.Close()
+	rpc, cancel := adminRPCContextTimeout(ctx, cfg.Auth.JWT, dvrDiagnoseRPCTimeout)
+	defer cancel()
+	expected := catalogSeconds
+	if identity.GetChapterId() != "" && identity.GetDvrHash() != "" {
+		diagnosis, diagErr := client.DiagnoseDVR(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
+		if diagErr != nil {
+			return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the chapter's recording: %v", diagErr)}
+		}
+		expected = chapterExpectedSeconds(diagnosis, identity.GetChapterId())
+	}
+	grant, err := issueAssetShare(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), assetShareCalls{
+		record: recordDiagnosticAccess,
+		share:  client.ShareAsset,
+	}, identity, 15*time.Minute, "", service)
+	if err != nil {
+		return assetprobe.Step{Name: name, Error: fmt.Sprintf("issue a storage read grant: %v", err)}
+	}
+	return assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, ffprobe)
+}
+
+// chapterExpectedSeconds is the length of the part of a chapter's window that
+// the recording's segments cover, or 0 when the diagnosis cannot tell.
+func chapterExpectedSeconds(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID string) float64 {
+	first, last := diagnosis.GetSegments().GetFirstMediaStartMs(), diagnosis.GetSegments().GetLastMediaEndMs()
+	if last <= first {
+		return 0
+	}
+	for _, chapter := range diagnosis.GetChapters() {
+		if chapter.GetChapterId() != chapterID {
+			continue
+		}
+		start, end := max(chapter.GetStartMs(), first), min(chapter.GetEndMs(), last)
+		if end <= start {
+			return 0
+		}
+		return float64(end-start) / 1000
+	}
+	return 0
 }
 
 func validateAssetProbeInput(playbackID string, flags assetProbeFlags) (assetprobe.Options, error) {
@@ -202,8 +271,8 @@ func assetProbeVersions(ctx context.Context, resolver *controlplane.Resolver, cl
 	return versions, ""
 }
 
-func writeAssetProbeFailure(cmd *cobra.Command, report assetProbeReport, stage string, err error) error {
-	report.Steps = []assetprobe.Step{{Name: stage, Error: err.Error()}}
+func writeAssetProbeFailure(cmd *cobra.Command, report assetProbeReport, stage string, err error, more ...assetprobe.Step) error {
+	report.Steps = append([]assetprobe.Step{{Name: stage, Error: err.Error()}}, more...)
 	return writeAssetProbe(cmd.OutOrStdout(), report, output == "json")
 }
 
