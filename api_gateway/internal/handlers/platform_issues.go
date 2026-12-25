@@ -113,6 +113,7 @@ func writePlatformIssueResult(c *gin.Context, data proto.Message, err error) {
 	default:
 		code = http.StatusInternalServerError
 	}
+	_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
 	message := "Platform issues unavailable"
 	if code < 500 {
 		message = status.Convert(err).Message()

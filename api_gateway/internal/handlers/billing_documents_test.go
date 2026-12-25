@@ -10,6 +10,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/gin-gonic/gin"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type fakeBillingDocumentClient struct {
@@ -70,5 +72,39 @@ func TestBillingDocumentDownloadRequiresTenantContext(t *testing.T) {
 	router.ServeHTTP(recorder, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/invoice/id", nil))
 	if recorder.Code != http.StatusUnauthorized || !strings.Contains(recorder.Body.String(), "tenant context required") {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+	}
+}
+
+type failingBillingDocumentClient struct {
+	fakeBillingDocumentClient
+	err error
+}
+
+func (f *failingBillingDocumentClient) ListBillingDocuments(context.Context, string) (*purserpb.ListBillingDocumentsResponse, error) {
+	return nil, f.err
+}
+
+func TestBillingDocumentErrorsHideTheServiceBehindThem(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for name, tc := range map[string]struct {
+		err  error
+		code int
+		body string
+	}{
+		"unreachable":   {status.Error(codes.Unavailable, "connection error: dial tcp 10.0.0.7:9003: refused"), http.StatusServiceUnavailable, `{"error":"service temporarily unavailable"}`},
+		"caller's data": {status.Error(codes.InvalidArgument, "kind must be invoice"), http.StatusBadRequest, `{"error":"kind must be invoice"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			router := gin.New()
+			router.GET("/", func(c *gin.Context) {
+				c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkeys.KeyTenantID, "11111111-1111-1111-1111-111111111111"))
+				NewBillingDocumentHandlers(&failingBillingDocumentClient{err: tc.err}).List()(c)
+			})
+			recorder := httptest.NewRecorder()
+			router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+			if recorder.Code != tc.code || recorder.Body.String() != tc.body {
+				t.Fatalf("answer = %d %s, want %d %s", recorder.Code, recorder.Body, tc.code, tc.body)
+			}
+		})
 	}
 }

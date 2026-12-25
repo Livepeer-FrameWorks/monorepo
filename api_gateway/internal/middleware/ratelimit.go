@@ -1054,14 +1054,15 @@ func handlePaidHTTPMutationIdempotency(c *gin.Context, store X402Settler, tenant
 	})
 	cancel()
 	if err != nil {
-		statusCode := http.StatusServiceUnavailable
+		statusCode, message := http.StatusServiceUnavailable, "the payment claim could not be checked; retry with the same Idempotency-Key"
 		if grpcstatus.Code(err) == codes.AlreadyExists || grpcstatus.Code(err) == codes.FailedPrecondition {
-			statusCode = http.StatusConflict
+			statusCode, message = http.StatusConflict, grpcstatus.Convert(err).Message()
 		}
+		_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
 		c.AbortWithStatusJSON(statusCode, gin.H{
 			"error":   "paid_mutation_idempotency_rejected",
 			"code":    "PAID_MUTATION_IDEMPOTENCY_REJECTED",
-			"message": err.Error(),
+			"message": message,
 		})
 		return true
 	}

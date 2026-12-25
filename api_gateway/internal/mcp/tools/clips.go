@@ -8,6 +8,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
@@ -70,7 +71,7 @@ func handleCreateClip(ctx context.Context, args CreateClipInput, clients *client
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 
 	// Validate required fields
@@ -82,7 +83,7 @@ func handleCreateClip(ctx context.Context, args CreateClipInput, clients *client
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	// Call Commodore to create clip - let API handle default duration
@@ -137,7 +138,7 @@ func handleDeleteClip(ctx context.Context, args DeleteClipInput, clients *client
 	err := clients.Commodore.DeleteClip(ctx, args.ClipHash)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to delete clip")
-		return toolError(fmt.Sprintf("Failed to delete clip: %v", err))
+		return toolRPCError(err, "Failed to delete clip")
 	}
 
 	result := DeleteClipResult{

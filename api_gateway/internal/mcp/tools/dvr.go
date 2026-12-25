@@ -8,6 +8,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
@@ -77,7 +78,7 @@ func handleStartDVR(ctx context.Context, args StartDVRInput, clients *clients.Se
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 
 	// Validate required fields
@@ -86,13 +87,13 @@ func handleStartDVR(ctx context.Context, args StartDVRInput, clients *clients.Se
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	stream, err := clients.Commodore.GetStream(ctx, streamID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to resolve stream for DVR")
-		return toolError(fmt.Sprintf("Failed to resolve stream: %v", err))
+		return toolRPCError(err, "Failed to resolve stream")
 	}
 
 	// Call Commodore to start DVR
@@ -143,7 +144,7 @@ func handleStopDVR(ctx context.Context, args StopDVRInput, clients *clients.Serv
 	err := clients.Commodore.StopDVR(ctx, args.DVRHash)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to stop DVR")
-		return toolError(fmt.Sprintf("Failed to stop DVR: %v", err))
+		return toolRPCError(err, "Failed to stop DVR")
 	}
 
 	result := StopDVRResult{
@@ -173,7 +174,7 @@ func handleDeleteDVR(ctx context.Context, args DeleteDVRInput, resolver *resolve
 	resp, err := resolver.DoDeleteDVR(ctx, args.DVRHash)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to delete DVR")
-		return toolError(fmt.Sprintf("Failed to delete DVR: %v", err))
+		return toolRPCError(err, "Failed to delete DVR")
 	}
 	return toolSuccess(resp)
 }

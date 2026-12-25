@@ -10,7 +10,9 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -218,7 +220,7 @@ func handleBillingDocument(ctx context.Context, uri string, clients *clients.Ser
 	path := strings.TrimPrefix(uri, "billing://documents/")
 	parts := strings.Split(path, "/")
 	if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
-		return nil, fmt.Errorf("valid billing document kind and id required")
+		return nil, middleware.InvalidInput("valid billing document kind and id required")
 	}
 	response, err := clients.Purser.GetBillingDocument(ctx, tenantID, parts[0], parts[1])
 	if err != nil {
@@ -711,7 +713,7 @@ func handleBillingPayment(ctx context.Context, uri string, clients *clients.Serv
 	}
 	paymentID := strings.TrimPrefix(uri, "billing://payments/")
 	if paymentID == "" || paymentID == uri {
-		return nil, fmt.Errorf("invalid payment id")
+		return nil, middleware.InvalidInput("invalid payment id")
 	}
 	payment, err := clients.Purser.GetPayment(ctx, paymentID)
 	if err != nil {
@@ -741,7 +743,7 @@ func handleBillingInvoice(ctx context.Context, uri string, clients *clients.Serv
 	}
 	invoiceID := strings.TrimPrefix(uri, "billing://invoices/")
 	if invoiceID == "" || invoiceID == uri {
-		return nil, fmt.Errorf("invalid invoice id")
+		return nil, middleware.InvalidInput("invalid invoice id")
 	}
 	resp, err := clients.Purser.GetInvoice(ctx, invoiceID)
 	if err != nil {
@@ -749,7 +751,7 @@ func handleBillingInvoice(ctx context.Context, uri string, clients *clients.Serv
 		return nil, fmt.Errorf("failed to get invoice: %w", err)
 	}
 	if resp.GetInvoice() == nil {
-		return nil, fmt.Errorf("invoice not found")
+		return nil, middleware.NotFound("invoice not found")
 	}
 	return marshalResourceResult(uri, invoiceInfo(resp.GetInvoice()))
 }

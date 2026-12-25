@@ -312,9 +312,8 @@ func (r *Resolver) DoValidateStreamKey(ctx context.Context, streamKey string) (*
 	// Call Commodore to validate stream key
 	validation, err := r.Clients.Commodore.ValidateStreamKey(ctx, streamKey)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to validate stream key")
 		// Return ERROR status instead of failing the whole query
-		errorMsg := err.Error()
+		errorMsg := gatewayerrors.Report(ctx, r.Logger, err, "Failed to validate stream key")
 		return &model.StreamValidation{
 			Status:    model.ValidationStatusError,
 			StreamKey: streamKey,

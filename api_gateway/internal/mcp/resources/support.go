@@ -8,7 +8,9 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	deckhandpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/deckhand"
@@ -71,7 +73,7 @@ func RegisterSupportResources(server *mcp.Server, serviceClients *clients.Servic
 	}, func(ctx context.Context, req *mcp.ReadResourceRequest) (*mcp.ReadResourceResult, error) {
 		matches := conversationIDPattern.FindStringSubmatch(req.Params.URI)
 		if len(matches) < 2 {
-			return nil, fmt.Errorf("invalid conversation URI: %s", req.Params.URI)
+			return nil, middleware.InvalidInput("invalid conversation URI: %s", req.Params.URI)
 		}
 		conversationID := matches[1]
 		return handleGetConversation(ctx, conversationID, serviceClients, logger)

@@ -39,7 +39,7 @@ func (r *Resolver) capacityConsentAccess(ctx context.Context, manage bool) place
 		return &model.AuthError{Message: "This identity cannot manage the requested capacity consent."}
 	}
 	if r == nil || r.Clients == nil || r.Clients.Quartermaster == nil {
-		return placementFailure(status.Error(codes.Unavailable, "capacity consent owner unavailable"))
+		return r.placementFailed(ctx, status.Error(codes.Unavailable, "capacity consent owner unavailable"))
 	}
 	return nil
 }
@@ -58,14 +58,14 @@ func (r *Resolver) DoClusterMediaConsent(ctx context.Context, clusterID string) 
 		response, err = r.Clients.Quartermaster.GetClusterMediaConsent(ctx, &quartermasterpb.GetClusterMediaConsentRequest{ClusterId: clusterID})
 	}
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	if response == nil || response.GetClusterId() != clusterID || response.GetConsent() == nil || response.GetConsent().GetRevision() > math.MaxInt64 {
-		return placementFailure(status.Error(codes.Internal, "invalid capacity consent response")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "invalid capacity consent response")), nil
 	}
 	rollout, err := placementRolloutOutput(response.GetRollout())
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	consent := response.GetConsent()
 	return &model.MediaCapacityConsent{ClusterID: clusterID, Revision: strconv.FormatUint(consent.GetRevision(), 10), AllowIngest: consent.GetAllowIngest(), AllowServe: consent.GetAllowServe(), AllowExternalSource: consent.GetAllowExternalSource(), CanManage: response.GetCanManage(), Rollout: rollout}, nil
@@ -88,11 +88,11 @@ func (r *Resolver) DoReviewClusterMediaConsentChange(ctx context.Context, input 
 		response, err = r.Clients.Quartermaster.ReviewClusterMediaConsentChange(ctx, request)
 	}
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	out, err := placementReviewOutput(response)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -109,14 +109,14 @@ func (r *Resolver) DoApplyClusterMediaConsentChange(ctx context.Context, input m
 	defer cancel()
 	response, err := r.Clients.Quartermaster.ApplyClusterMediaConsentChange(ctx, &quartermasterpb.ApplyClusterMediaConsentRequest{Change: change, ReviewToken: input.ReviewToken, IdempotencyKey: input.IdempotencyKey, AcknowledgedWarningIds: append([]string(nil), input.AcknowledgedWarningIds...)})
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	if response.GetRevision() != change.GetExpectedRevision()+1 {
-		return placementFailure(status.Error(codes.Internal, "capacity consent revision mismatch")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "capacity consent revision mismatch")), nil
 	}
 	out, err := capacityConsentChangeOutput(response, input.ClusterID, input.IdempotencyKey)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -132,11 +132,11 @@ func (r *Resolver) DoClusterMediaConsentChange(ctx context.Context, clusterID, k
 	defer cancel()
 	response, err := r.Clients.Quartermaster.GetClusterMediaConsentChange(ctx, &quartermasterpb.GetClusterMediaConsentChangeRequest{ClusterId: clusterID, IdempotencyKey: key})
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	out, err := capacityConsentChangeOutput(response, clusterID, key)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }

@@ -169,6 +169,7 @@ func (r *Router) Handle(c *gin.Context) {
 			"service":  service,
 			"provider": provider,
 		}).Error("Webhook processing failed")
+		_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
 		c.JSON(http.StatusBadGateway, gin.H{"error": "service unavailable"})
 		return
 	}

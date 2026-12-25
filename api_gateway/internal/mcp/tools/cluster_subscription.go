@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"fmt"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients"
@@ -10,6 +9,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/untrusted"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
@@ -120,7 +120,7 @@ func handleCreateClusterInvite(ctx context.Context, args CreateClusterInviteInpu
 	})
 	if err != nil {
 		logger.WithError(err).Warn("create_cluster_invite failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -136,7 +136,7 @@ func handleRevokeClusterInvite(ctx context.Context, args RevokeClusterInviteInpu
 	result, err := resolver.DoRevokeClusterInvite(ctx, args.InviteID)
 	if err != nil {
 		logger.WithError(err).Warn("revoke_cluster_invite failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -152,7 +152,7 @@ func handleAcceptClusterInvite(ctx context.Context, args AcceptClusterInviteInpu
 	result, err := resolver.DoAcceptClusterInvite(ctx, args.InviteToken)
 	if err != nil {
 		logger.WithError(err).Warn("accept_cluster_invite failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -173,7 +173,7 @@ func handleRequestClusterSubscription(ctx context.Context, args RequestClusterSu
 	result, err := resolver.DoRequestClusterSubscription(ctx, args.ClusterID, inviteToken)
 	if err != nil {
 		logger.WithError(err).Warn("request_cluster_subscription failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -189,7 +189,7 @@ func handleApproveSubscription(ctx context.Context, args ApproveSubscriptionInpu
 	result, err := resolver.DoApproveClusterSubscription(ctx, args.SubscriptionID)
 	if err != nil {
 		logger.WithError(err).Warn("approve_subscription_request failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -210,7 +210,7 @@ func handleRejectSubscription(ctx context.Context, args RejectSubscriptionInput,
 	result, err := resolver.DoRejectClusterSubscription(ctx, args.SubscriptionID, reason)
 	if err != nil {
 		logger.WithError(err).Warn("reject_subscription_request failed")
-		return nil, nil, err
+		return toolRPCError(err, "")
 	}
 	return clusterAccessToolSuccess(result)
 }
@@ -222,7 +222,7 @@ func handleRejectSubscription(ctx context.Context, args RejectSubscriptionInput,
 func clusterAccessToolSuccess(result any) (*mcp.CallToolResult, any, error) {
 	marked, err := untrusted.Relocate(result, "cluster_name", "tenant_name", "invited_tenant_name", "rejection_reason")
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to format result: %v", err))
+		return toolRPCError(err, "Failed to format result")
 	}
 	return toolSuccess(marked)
 }

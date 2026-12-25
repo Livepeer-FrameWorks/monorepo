@@ -7,6 +7,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
@@ -67,7 +68,7 @@ func handleResolvePlayback(ctx context.Context, args ResolvePlaybackInput, clien
 	if contentID == "" {
 		normalized, _, nErr := NormalizePlaybackContent(ctx, args.ContentID, clients)
 		if nErr != nil {
-			return toolError(nErr.Error())
+			return toolRPCError(nErr, "")
 		}
 		contentID = normalized
 	}
@@ -77,7 +78,7 @@ func handleResolvePlayback(ctx context.Context, args ResolvePlaybackInput, clien
 	resp, err := clients.Commodore.ResolveViewerEndpoint(ctx, contentID, ctxkeys.GetClientIP(ctx), "")
 	if err != nil {
 		logger.WithError(err).Warn("Failed to resolve playback endpoint")
-		return toolError(fmt.Sprintf("Failed to resolve playback endpoint: %v", err))
+		return toolRPCError(err, "Failed to resolve playback endpoint")
 	}
 
 	if resp.Primary == nil {

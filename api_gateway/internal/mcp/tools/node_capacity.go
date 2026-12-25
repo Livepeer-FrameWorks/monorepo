@@ -2,11 +2,11 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"math"
 	"strings"
 
 	"frameworks/api_gateway/internal/clients"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -36,7 +36,7 @@ func handleSetNodeCapacity(ctx context.Context, args SetNodeCapacityInput, sc *c
 	}
 	result, err := sc.Commodore.SetNodeCapacity(ctx, &quartermasterpb.SetNodeCapacityRequest{NodeId: strings.TrimSpace(args.NodeID), EgressBudgetBytesPerSec: args.EgressBudgetBytesPerSec, IngressBudgetBytesPerSec: args.IngressBudgetBytesPerSec, ExpectedRevision: args.ExpectedRevision})
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to set node capacity: %v", err))
+		return toolRPCError(err, "Failed to set node capacity")
 	}
 	return infraToolSuccessJSON(nodeCapacityResult(result))
 }

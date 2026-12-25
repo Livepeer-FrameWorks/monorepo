@@ -7,9 +7,11 @@ import (
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -26,15 +28,15 @@ func RegisterStreamTools(server *mcp.Server, clients *clients.ServiceClients, re
 		func(ctx context.Context, req *mcp.CallToolRequest, args GetStreamIngestInput) (*mcp.CallToolResult, any, error) {
 			id, err := decodeStreamID(args.StreamID)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			stream, err := resolver.DoGetStream(ctx, id)
 			if err != nil {
-				return nil, nil, err
+				return toolRPCError(err, "")
 			}
 			view, err := resolver.DoStreamIngest(ctx, stream)
 			if err != nil {
-				return nil, nil, err
+				return toolRPCError(err, "")
 			}
 			return toolSuccess(view)
 		})
@@ -166,9 +168,9 @@ func handleCreateStream(ctx context.Context, args CreateStreamInput, clients *cl
 		return toolError("Stream name is required")
 	}
 
-	location, locationErr := toProtoSourceLocation(args.SourceLocation)
-	if locationErr != "" {
-		return toolError(locationErr)
+	location, locationProblem := toProtoSourceLocation(args.SourceLocation)
+	if locationProblem != "" {
+		return toolError(locationProblem)
 	}
 
 	// Call Commodore to create stream (tenantID is in context metadata)
@@ -245,12 +247,12 @@ func handleUpdateStream(ctx context.Context, args UpdateStreamInput, clients *cl
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
-	location, locationErr := toProtoSourceLocation(args.SourceLocation)
-	if locationErr != "" {
-		return toolError(locationErr)
+	location, locationProblem := toProtoSourceLocation(args.SourceLocation)
+	if locationProblem != "" {
+		return toolError(locationProblem)
 	}
 
 	// Call Commodore to update stream
@@ -267,7 +269,7 @@ func handleUpdateStream(ctx context.Context, args UpdateStreamInput, clients *cl
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to update stream")
-		return toolError(fmt.Sprintf("Failed to update stream: %v", err))
+		return toolRPCError(err, "Failed to update stream")
 	}
 
 	result := UpdateStreamResult{
@@ -378,14 +380,14 @@ func handleDeleteStream(ctx context.Context, args DeleteStreamInput, clients *cl
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	// Call Commodore to delete stream
 	resp, err := clients.Commodore.DeleteStream(ctx, streamID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to delete stream")
-		return toolError(fmt.Sprintf("Failed to delete stream: %v", err))
+		return toolRPCError(err, "Failed to delete stream")
 	}
 
 	// Report the TRUTHFUL saga state: deletion is "deleted" only after the serving cell acked the tombstone;
@@ -430,7 +432,7 @@ func handleRefreshStreamKey(ctx context.Context, args RefreshStreamKeyInput, cli
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	// Call Commodore to refresh stream key
@@ -442,7 +444,7 @@ func handleRefreshStreamKey(ctx context.Context, args RefreshStreamKeyInput, cli
 	}
 	if err != nil {
 		logger.WithError(err).Warn("Failed to refresh stream key")
-		return toolError(fmt.Sprintf("Failed to refresh stream key: %v", err))
+		return toolRPCError(err, "Failed to refresh stream key")
 	}
 
 	result := RefreshStreamKeyResult{
@@ -473,8 +475,7 @@ func handleValidateStreamKey(ctx context.Context, args ValidateStreamKeyInput, c
 	}
 	resp, err := clients.Commodore.ValidateStreamKey(ctx, args.StreamKey)
 	if err != nil {
-		logger.WithError(err).Warn("Failed to validate stream key")
-		return toolSuccess(ValidateStreamKeyResult{Status: "ERROR", Error: err.Error()})
+		return toolSuccess(ValidateStreamKeyResult{Status: "ERROR", Error: gatewayerrors.Report(ctx, logger, err, "Failed to validate stream key")})
 	}
 	if !resp.GetValid() {
 		return toolSuccess(ValidateStreamKeyResult{Status: "INVALID", Error: resp.GetError()})
@@ -500,11 +501,11 @@ func handleDisconnectIngest(ctx context.Context, args DisconnectIngestInput, cli
 	}
 	id, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	response, err := clients.Commodore.DisconnectIngest(ctx, id)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	return toolSuccess(response)
 }

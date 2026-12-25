@@ -2,12 +2,12 @@ package tools
 
 import (
 	"context"
-	"fmt"
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -94,7 +94,7 @@ func handleTestPlaybackAccess(ctx context.Context, args TestPlaybackAccessInput,
 	})
 	if err != nil {
 		logger.WithError(err).Warn("test_playback_access failed")
-		return toolError(fmt.Sprintf("test playback access: %v", err))
+		return toolRPCError(err, "test playback access")
 	}
 	return toolSuccess(TestPlaybackAccessResult{
 		Allowed:              resp.GetAllowed(),

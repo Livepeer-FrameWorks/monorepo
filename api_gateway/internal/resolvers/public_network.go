@@ -10,6 +10,8 @@ import (
 	"frameworks/api_gateway/internal/livepeernetwork"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/publicnetwork"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/vektah/gqlparser/v2/gqlerror"
 )
@@ -32,8 +34,8 @@ func (r *Resolver) DoNetworkSummary(ctx context.Context, window *model.NetworkSu
 		return nil, middleware.InvalidInput("unknown window %q", selected)
 	}
 	if err != nil {
-		r.Logger.WithError(err).WithField("window", selected).Warn("Public network summary unavailable")
-		return nil, &gqlerror.Error{Message: "network summary temporarily unavailable", Extensions: map[string]any{"code": "UNAVAILABLE"}}
+		r.Logger.WithError(err).WithFields(logging.Fields{"window": selected, "request_id": ctxkeys.GetRequestID(ctx)}).Warn("Public network summary unavailable")
+		return nil, &gqlerror.Error{Message: "network summary temporarily unavailable", Extensions: map[string]any{"code": "UNAVAILABLE", "request_id": ctxkeys.GetRequestID(ctx)}}
 	}
 	return summary, nil
 }

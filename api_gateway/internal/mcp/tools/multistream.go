@@ -2,13 +2,13 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -98,7 +98,7 @@ func handleListPushTargets(ctx context.Context, args ListPushTargetsInput, c *cl
 	resp, err := c.Commodore.ListPushTargets(ctx, args.StreamID)
 	if err != nil {
 		logger.WithError(err).Warn("list_push_targets failed")
-		return toolError(fmt.Sprintf("list push targets: %v", err))
+		return toolRPCError(err, "list push targets")
 	}
 	out := make([]PushTargetResult, 0, len(resp.GetPushTargets()))
 	for _, t := range resp.GetPushTargets() {
@@ -126,7 +126,7 @@ func handleCreatePushTarget(ctx context.Context, args CreatePushTargetInput, c *
 	})
 	if err != nil {
 		logger.WithError(err).Warn("create_push_target failed")
-		return toolRPCError(err, "create push target")
+		return toolAddressError(err, "create push target")
 	}
 	return toolSuccess(pushTargetToResult(t))
 }
@@ -149,7 +149,7 @@ func handleUpdatePushTarget(ctx context.Context, args UpdatePushTargetInput, c *
 	t, err := c.Commodore.UpdatePushTarget(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("update_push_target failed")
-		return toolRPCError(err, "update push target")
+		return toolAddressError(err, "update push target")
 	}
 	return toolSuccess(pushTargetToResult(t))
 }
@@ -164,7 +164,7 @@ func handleDeletePushTarget(ctx context.Context, args DeletePushTargetInput, c *
 	resp, err := c.Commodore.DeletePushTarget(ctx, args.ID)
 	if err != nil {
 		logger.WithError(err).Warn("delete_push_target failed")
-		return toolError(fmt.Sprintf("delete push target: %v", err))
+		return toolRPCError(err, "delete push target")
 	}
 	return toolSuccess(map[string]any{
 		"id":      resp.GetId(),

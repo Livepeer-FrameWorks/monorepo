@@ -12,6 +12,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -266,14 +267,14 @@ func handleDiagnoseRebuffering(ctx context.Context, args DiagnoseRebufferingInpu
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	timeRangeLabel, timeRange := normalizeTimeRange(args.TimeRange)
 	resp, err := serviceClients.Periscope.GetRebufferingEvents(ctx, tenantID, &streamID, nil, timeRange, &periscope.CursorPaginationOpts{First: 200})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get rebuffering events")
-		return toolError(fmt.Sprintf("Failed to fetch rebuffering data: %v", err))
+		return toolRPCError(err, "Failed to fetch rebuffering data")
 	}
 
 	rebuffers := summarizeRebuffers(resp.Events)
@@ -339,14 +340,14 @@ func handleDiagnoseBufferHealth(ctx context.Context, args DiagnoseBufferHealthIn
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	timeRangeLabel, timeRange := normalizeTimeRange(args.TimeRange)
 	rollupResp, err := serviceClients.Periscope.GetStreamHealth5m(ctx, tenantID, streamID, timeRange, nil)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get stream health metrics")
-		return toolError(fmt.Sprintf("Failed to fetch buffer health data: %v", err))
+		return toolRPCError(err, "Failed to fetch buffer health data")
 	}
 
 	metricsResp, err := serviceClients.Periscope.GetStreamHealthMetrics(ctx, tenantID, &streamID, timeRange, &periscope.CursorPaginationOpts{First: 200})
@@ -479,7 +480,7 @@ func handleDiagnosePacketLoss(ctx context.Context, args DiagnosePacketLossInput,
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	timeRangeLabel, timeRange := normalizeTimeRange(args.TimeRange)
@@ -487,7 +488,7 @@ func handleDiagnosePacketLoss(ctx context.Context, args DiagnosePacketLossInput,
 	clientResp, err := serviceClients.Periscope.GetClientMetrics5m(ctx, tenantID, &streamID, nil, timeRange, &periscope.CursorPaginationOpts{First: 200})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get client QoE metrics")
-		return toolError(fmt.Sprintf("Failed to fetch client QoE metrics: %v", err))
+		return toolRPCError(err, "Failed to fetch client QoE metrics")
 	}
 
 	var lossSum float64
@@ -593,14 +594,14 @@ func handleDiagnoseRouting(ctx context.Context, args DiagnoseRoutingInput, servi
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	timeRangeLabel, timeRange := normalizeTimeRange(args.TimeRange)
 	resp, err := serviceClients.Periscope.GetRoutingEvents(ctx, tenantID, &streamID, timeRange, nil, nil, nil, nil)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get routing events")
-		return toolError(fmt.Sprintf("Failed to fetch routing data: %v", err))
+		return toolRPCError(err, "Failed to fetch routing data")
 	}
 
 	if len(resp.Events) == 0 {
@@ -691,14 +692,14 @@ func handleGetStreamHealth(ctx context.Context, args GetStreamHealthInput, servi
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	timeRangeLabel, timeRange := normalizeTimeRange(args.TimeRange)
 	resp, err := serviceClients.Periscope.GetStreamHealth5m(ctx, tenantID, streamID, timeRange, nil)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get stream health")
-		return toolError(fmt.Sprintf("Failed to fetch stream health: %v", err))
+		return toolRPCError(err, "Failed to fetch stream health")
 	}
 	metricsResp, err := serviceClients.Periscope.GetStreamHealthMetrics(ctx, tenantID, &streamID, timeRange, &periscope.CursorPaginationOpts{First: 200})
 	if err != nil {
@@ -930,7 +931,7 @@ func handleGetAnomalyReport(ctx context.Context, args GetAnomalyReportInput, ser
 	}
 	streamID, err := decodeStreamID(args.StreamID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	// Get recent data (last hour) and baseline data (last 24h)
@@ -940,13 +941,13 @@ func handleGetAnomalyReport(ctx context.Context, args GetAnomalyReportInput, ser
 	recentHealth, err := serviceClients.Periscope.GetStreamHealth5m(ctx, tenantID, streamID, recentRange, nil)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get recent health")
-		return toolError(fmt.Sprintf("Failed to fetch recent health: %v", err))
+		return toolRPCError(err, "Failed to fetch recent health")
 	}
 
 	baselineHealth, err := serviceClients.Periscope.GetStreamHealth5m(ctx, tenantID, streamID, baselineRange, nil)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get baseline health")
-		return toolError(fmt.Sprintf("Failed to fetch baseline health: %v", err))
+		return toolRPCError(err, "Failed to fetch baseline health")
 	}
 
 	if len(recentHealth.Records) == 0 || len(baselineHealth.Records) == 0 {

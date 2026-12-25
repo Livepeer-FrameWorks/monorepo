@@ -11,7 +11,9 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/untrusted"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -393,7 +395,7 @@ func handleBrowseMarketplace(ctx context.Context, args BrowseMarketplaceInput, r
 	first := 50
 	clusters, err := resolver.DoListMarketplaceClusters(ctx, &first, nil)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to browse marketplace: %v", err))
+		return toolRPCError(err, "Failed to browse marketplace")
 	}
 
 	results := make([]MarketplaceClusterResult, 0, len(clusters))
@@ -435,7 +437,7 @@ func handleSubscribeToCluster(ctx context.Context, args SubscribeToClusterInput,
 	if args.InviteToken == nil || strings.TrimSpace(*args.InviteToken) == "" {
 		result, err := resolver.DoCreateClusterSubscription(ctx, args.ClusterID)
 		if err != nil {
-			return toolError(fmt.Sprintf("Failed to subscribe: %v", err))
+			return toolRPCError(err, "Failed to subscribe")
 		}
 		message := "Subscription active"
 		if result.GetStatus() == "pending_payment" {
@@ -450,7 +452,7 @@ func handleSubscribeToCluster(ctx context.Context, args SubscribeToClusterInput,
 
 	result, err := resolver.DoRequestClusterSubscription(ctx, args.ClusterID, args.InviteToken)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to subscribe: %v", err))
+		return toolRPCError(err, "Failed to subscribe")
 	}
 
 	switch v := result.(type) {
@@ -490,7 +492,7 @@ func handleUnsubscribeFromCluster(ctx context.Context, args UnsubscribeFromClust
 	ok, err := resolver.DoUnsubscribeFromCluster(ctx, args.ClusterID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to unsubscribe from cluster")
-		return toolError(fmt.Sprintf("Failed to unsubscribe from cluster: %v", err))
+		return toolRPCError(err, "Failed to unsubscribe from cluster")
 	}
 	if !ok {
 		return toolError("unsubscribe request was rejected")
@@ -510,7 +512,7 @@ func handleSetPreferredCluster(ctx context.Context, args SetPreferredClusterInpu
 
 	result, err := resolver.DoSetPreferredCluster(ctx, args.ClusterID)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to set preferred cluster: %v", err))
+		return toolRPCError(err, "Failed to set preferred cluster")
 	}
 
 	switch v := result.(type) {
@@ -551,14 +553,14 @@ func handleUpdateClusterMarketplace(ctx context.Context, args UpdateClusterMarke
 	if args.Visibility != nil {
 		visibility, err := parseClusterVisibility(*args.Visibility)
 		if err != nil {
-			return toolError(err.Error())
+			return toolRPCError(err, "")
 		}
 		input.Visibility = &visibility
 	}
 	if args.PricingModel != nil {
 		pricingModel, err := parseClusterPricingModel(*args.PricingModel)
 		if err != nil {
-			return toolError(err.Error())
+			return toolRPCError(err, "")
 		}
 		input.PricingModel = &pricingModel
 	}
@@ -566,7 +568,7 @@ func handleUpdateClusterMarketplace(ctx context.Context, args UpdateClusterMarke
 	result, err := resolver.DoUpdateClusterMarketplace(ctx, args.ClusterID, input)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to update cluster marketplace")
-		return toolError(fmt.Sprintf("Failed to update cluster marketplace: %v", err))
+		return toolRPCError(err, "Failed to update cluster marketplace")
 	}
 	switch v := result.(type) {
 	case *quartermasterpb.InfrastructureCluster:
@@ -597,7 +599,7 @@ func handleCreateEdgeCluster(ctx context.Context, args CreateEdgeClusterInput, r
 
 	result, err := resolver.DoCreateEdgeCluster(ctx, input)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to create cluster: %v", err))
+		return toolRPCError(err, "Failed to create cluster")
 	}
 
 	switch v := result.(type) {
@@ -637,7 +639,7 @@ func handleCreateEnrollmentToken(ctx context.Context, args CreateEnrollmentToken
 
 	result, err := resolver.DoCreateEnrollmentToken(ctx, args.ClusterID, args.Name, args.TTL)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to create enrollment token: %v", err))
+		return toolRPCError(err, "Failed to create enrollment token")
 	}
 	resp, ok := result.(*model.CreateEnrollmentTokenResponse)
 	if !ok {
@@ -670,7 +672,7 @@ func handleGetNodeInfo(ctx context.Context, args GetNodeInfoInput, resolver *res
 
 	node, err := resolver.DoGetNode(ctx, args.NodeID)
 	if err != nil {
-		return toolError(fmt.Sprintf("Node not found: %v", err))
+		return toolRPCError(err, "Failed to get node")
 	}
 	if node == nil {
 		return toolError("Node not found")
@@ -713,7 +715,7 @@ func handleManageNode(ctx context.Context, args ManageNodeInput, serviceClients 
 
 	resp, err := serviceClients.Quartermaster.GetNode(ctx, args.NodeID)
 	if err != nil {
-		return toolError(fmt.Sprintf("Node not found: %v", err))
+		return toolRPCError(err, "Failed to get node")
 	}
 
 	node := resp.GetNode()
@@ -799,7 +801,7 @@ func handleSetNodeMode(ctx context.Context, args SetNodeModeInput, serviceClient
 		SetBy:  reason,
 	})
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to set node mode: %v", err))
+		return toolRPCError(err, "Failed to set node mode")
 	}
 
 	return infraToolSuccessJSON(SetNodeModeResult{
@@ -819,7 +821,7 @@ func handleGetNodeHealth(ctx context.Context, args GetNodeHealthInput, serviceCl
 		NodeId: args.NodeID,
 	})
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to get node health: %v", err))
+		return toolRPCError(err, "Failed to get node health")
 	}
 
 	result := NodeHealthResult{
@@ -866,7 +868,7 @@ func parseClusterVisibility(value string) (quartermasterpb.ClusterVisibility, er
 	case "PRIVATE":
 		return quartermasterpb.ClusterVisibility_CLUSTER_VISIBILITY_PRIVATE, nil
 	default:
-		return quartermasterpb.ClusterVisibility_CLUSTER_VISIBILITY_UNSPECIFIED, fmt.Errorf("invalid visibility %q; expected PUBLIC, UNLISTED, or PRIVATE", value)
+		return quartermasterpb.ClusterVisibility_CLUSTER_VISIBILITY_UNSPECIFIED, middleware.InvalidInput("invalid visibility %q; expected PUBLIC, UNLISTED, or PRIVATE", value)
 	}
 }
 
@@ -883,7 +885,7 @@ func parseClusterPricingModel(value string) (quartermasterpb.ClusterPricingModel
 	case "CUSTOM":
 		return quartermasterpb.ClusterPricingModel_CLUSTER_PRICING_CUSTOM, nil
 	default:
-		return quartermasterpb.ClusterPricingModel_CLUSTER_PRICING_UNSPECIFIED, fmt.Errorf("invalid pricing_model %q; expected FREE_UNMETERED, METERED, MONTHLY, TIER_INHERIT, or CUSTOM", value)
+		return quartermasterpb.ClusterPricingModel_CLUSTER_PRICING_UNSPECIFIED, middleware.InvalidInput("invalid pricing_model %q; expected FREE_UNMETERED, METERED, MONTHLY, TIER_INHERIT, or CUSTOM", value)
 	}
 }
 
@@ -908,7 +910,7 @@ func clusterMarketplaceUpdateToResult(cluster *quartermasterpb.InfrastructureClu
 func infraToolSuccessJSON(result interface{}) (*mcp.CallToolResult, any, error) {
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to format result: %v", err))
+		return toolRPCError(err, "Failed to format result")
 	}
 	return &mcp.CallToolResult{
 		Content: []mcp.Content{

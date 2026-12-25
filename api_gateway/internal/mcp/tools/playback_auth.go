@@ -3,12 +3,13 @@ package tools
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -176,7 +177,7 @@ func handleListSigningKeys(ctx context.Context, args ListSigningKeysInput, c *cl
 	resp, err := c.Commodore.ListSigningKeys(ctx, args.Status, limit, "")
 	if err != nil {
 		logger.WithError(err).Warn("list_signing_keys failed")
-		return toolError(fmt.Sprintf("list signing keys: %v", err))
+		return toolRPCError(err, "list signing keys")
 	}
 	out := ListSigningKeysResult{Keys: make([]SigningKeyResult, 0, len(resp.GetSigningKeys()))}
 	for _, k := range resp.GetSigningKeys() {
@@ -198,7 +199,7 @@ func handleCreateSigningKey(ctx context.Context, args CreateSigningKeyInput, c *
 	resp, err := c.Commodore.CreateSigningKey(ctx, args.Name)
 	if err != nil {
 		logger.WithError(err).Warn("create_signing_key failed")
-		return toolError(fmt.Sprintf("create signing key: %v", err))
+		return toolRPCError(err, "create signing key")
 	}
 	return toolSuccess(CreateSigningKeyResult{
 		SigningKey:    signingKeyToResult(resp.GetSigningKey()),
@@ -220,7 +221,7 @@ func handleRevokeSigningKey(ctx context.Context, args RevokeSigningKeyInput, c *
 	resp, err := c.Commodore.RevokeSigningKey(ctx, args.ID)
 	if err != nil {
 		logger.WithError(err).Warn("revoke_signing_key failed")
-		return toolError(fmt.Sprintf("revoke signing key: %v", err))
+		return toolRPCError(err, "revoke signing key")
 	}
 	return toolSuccess(signingKeyToResult(resp))
 }
@@ -233,7 +234,7 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 		return result, meta, err
 	}
 	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID, args.DvrRecordingID, args.ApplyToExistingMedia); vErr != nil {
-		return toolError(vErr.Error())
+		return toolRPCError(vErr, "")
 	}
 	policyType := strings.ToLower(strings.TrimSpace(args.Type))
 	switch policyType {
@@ -281,7 +282,7 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 	resp, err := c.Commodore.SetPlaybackPolicy(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("set_playback_policy failed")
-		return toolError(fmt.Sprintf("set playback policy: %v", err))
+		return toolAddressError(err, "set playback policy")
 	}
 	return toolSuccess(playbackPolicyResult(resp))
 }
@@ -294,7 +295,7 @@ func handleClearPlaybackPolicy(ctx context.Context, args ClearPlaybackPolicyInpu
 		return result, meta, err
 	}
 	if vErr := validatePlaybackTarget(args.StreamID, args.VodAssetID, args.ClipID, args.DvrRecordingID, args.ApplyToExistingMedia); vErr != nil {
-		return toolError(vErr.Error())
+		return toolRPCError(vErr, "")
 	}
 	resp, err := c.Commodore.SetPlaybackPolicy(ctx, &commodorepb.SetPlaybackPolicyRequest{
 		StreamId:             args.StreamID,
@@ -306,7 +307,7 @@ func handleClearPlaybackPolicy(ctx context.Context, args ClearPlaybackPolicyInpu
 	})
 	if err != nil {
 		logger.WithError(err).Warn("clear_playback_policy failed")
-		return toolError(fmt.Sprintf("clear playback policy: %v", err))
+		return toolRPCError(err, "clear playback policy")
 	}
 	return toolSuccess(playbackPolicyResult(resp))
 }
@@ -331,10 +332,10 @@ func validatePlaybackTarget(streamID, vodAssetID, clipID, dvrRecordingID string,
 		}
 	}
 	if count != 1 {
-		return fmt.Errorf("exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id is required")
+		return middleware.InvalidInput("exactly one of stream_id, vod_asset_id, clip_id, or dvr_recording_id is required")
 	}
 	if applyToExisting && streamID == "" {
-		return fmt.Errorf("apply_to_existing_media requires stream_id")
+		return middleware.InvalidInput("apply_to_existing_media requires stream_id")
 	}
 	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/introspection"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -100,7 +101,7 @@ func handleIntrospectSchema(ctx context.Context, args IntrospectSchemaInput, log
 	case "query", "mutation", "subscription":
 		fields, err := introspectionClient.GetRootFields(ctx, focus, depth)
 		if err != nil {
-			return toolError(fmt.Sprintf("Failed to introspect %s type: %v", focus, err))
+			return toolRPCError(err, fmt.Sprintf("Failed to introspect %s type", focus))
 		}
 		result.Fields = fields
 		result.Hint = fmt.Sprintf("Found %d %s fields. Use generate_query to get a ready-to-use query for any field.", len(fields), focus)
@@ -167,7 +168,7 @@ func handleGenerateQuery(ctx context.Context, args GenerateQueryInput, logger lo
 	if _, err := introspectionClient.FindFieldPath(ctx, opType, fieldPath, 2); err != nil {
 		fields, listErr := introspectionClient.GetRootFields(ctx, opType, 1)
 		if listErr != nil {
-			return toolError(fmt.Sprintf("Failed to validate field path: %v", err))
+			return toolRPCError(err, "Failed to validate field path")
 		}
 
 		suggestions := findSimilarFields(fieldPath, fields)
@@ -195,7 +196,7 @@ func handleExecuteQuery(ctx context.Context, args ExecuteQueryInput, logger logg
 
 	result, err := introspectionClient.ExecuteQuery(ctx, query, args.Variables)
 	if err != nil {
-		return toolError(fmt.Sprintf("Query execution failed: %v", err))
+		return toolRPCError(err, "Query execution failed")
 	}
 
 	return &mcp.CallToolResult{

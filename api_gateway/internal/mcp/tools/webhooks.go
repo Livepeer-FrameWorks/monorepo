@@ -2,11 +2,11 @@ package tools
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
 	"frameworks/api_gateway/graph/model"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -39,7 +39,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ ListWebhookEndpointsInput) (*mcp.CallToolResult, any, error) {
 			conn, err := resolver.DoWebhookEndpointsConnection(ctx, nil)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			return toolSuccess(conn)
 		},
@@ -53,7 +53,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args WebhookEndpointIDInput) (*mcp.CallToolResult, any, error) {
 			ep, err := resolver.DoWebhookEndpoint(ctx, args.EndpointID)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			if ep == nil {
 				return toolError("Webhook endpoint not found")
@@ -70,7 +70,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args ListWebhookDeliveriesInput) (*mcp.CallToolResult, any, error) {
 			filter, err := args.filter()
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			page := &model.ConnectionInput{}
 			if args.First > 0 {
@@ -81,7 +81,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 			}
 			conn, err := resolver.DoWebhookDeliveriesConnection(ctx, filter, page)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			return toolSuccess(conn)
 		},
@@ -95,7 +95,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args WebhookDeliveryIDInput) (*mcp.CallToolResult, any, error) {
 			d, err := resolver.DoWebhookDelivery(ctx, args.DeliveryID)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			if d == nil {
 				return toolError("Webhook delivery not found")
@@ -112,7 +112,7 @@ func RegisterWebhookTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, _ ListWebhookEventTypesInput) (*mcp.CallToolResult, any, error) {
 			types, err := resolver.DoWebhookEventTypes(ctx)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			return toolSuccess(WebhookEventTypesResult{EventTypes: types})
 		},
@@ -304,7 +304,7 @@ func (in ListWebhookDeliveriesInput) filter() (resolvers.WebhookDeliveryFilter, 
 	for _, raw := range in.Statuses {
 		st := model.WebhookDeliveryStatus(strings.ToUpper(strings.TrimSpace(raw)))
 		if !st.IsValid() {
-			return filter, errors.New("statuses accepts pending, succeeded, failed, or skipped")
+			return filter, middleware.InvalidInput("statuses accepts pending, succeeded, failed, or skipped")
 		}
 		filter.Statuses = append(filter.Statuses, st)
 	}
@@ -317,7 +317,7 @@ func (in ListWebhookDeliveriesInput) filter() (resolvers.WebhookDeliveryFilter, 
 		}
 		t, err := time.Parse(time.RFC3339, strings.TrimSpace(bound.raw))
 		if err != nil {
-			return filter, errors.New(bound.name + " must be an RFC 3339 time")
+			return filter, middleware.InvalidInput("%s must be an RFC 3339 time", bound.name)
 		}
 		*bound.dst = &t
 	}
@@ -377,7 +377,7 @@ type WebhookSecretToolResult struct {
 
 func webhookSecretToolResult(result any, err error) (*mcp.CallToolResult, any, error) {
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	if secret, ok := result.(*model.WebhookEndpointSecret); ok {
 		return toolSuccess(WebhookSecretToolResult{Endpoint: secret.Endpoint, Secret: secret.Secret, Warning: webhookSecretWarning})
@@ -389,7 +389,7 @@ func webhookSecretToolResult(result any, err error) (*mcp.CallToolResult, any, e
 // members become tool errors, anything else is returned as is.
 func webhookToolResult(result any, err error) (*mcp.CallToolResult, any, error) {
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	switch value := result.(type) {
 	case nil:

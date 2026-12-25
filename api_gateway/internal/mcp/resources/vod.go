@@ -8,6 +8,8 @@ import (
 	"frameworks/api_gateway/internal/catalogview"
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -112,7 +114,7 @@ func handleVODByID(ctx context.Context, uri string, clients *clients.ServiceClie
 	// Extract asset ID from URI: vod://{id}
 	rawID := strings.TrimPrefix(uri, "vod://")
 	if rawID == "" || rawID == "list" {
-		return nil, fmt.Errorf("invalid artifact hash")
+		return nil, middleware.InvalidInput("invalid artifact hash")
 	}
 
 	artifactHash, err := resolveVodIdentifier(ctx, rawID, clients)
@@ -134,7 +136,7 @@ func handleVODByID(ctx context.Context, uri string, clients *clients.ServiceClie
 	}
 	arts := resp.GetArtifacts()
 	if len(arts) == 0 {
-		return nil, fmt.Errorf("VOD asset not found")
+		return nil, middleware.NotFound("VOD asset not found")
 	}
 	return marshalResourceResult(uri, storageArtifactToVODAssetInfo(arts[0]))
 }
@@ -212,22 +214,22 @@ func vodStatusLabel(s string) string {
 
 func resolveVodIdentifier(ctx context.Context, input string, clients *clients.ServiceClients) (string, error) {
 	if input == "" {
-		return "", fmt.Errorf("invalid artifact hash")
+		return "", middleware.InvalidInput("invalid artifact hash")
 	}
 	if typ, id, ok := globalid.Decode(input); ok {
 		if typ != globalid.TypeVodAsset {
-			return "", fmt.Errorf("invalid VOD relay ID type: %s", typ)
+			return "", middleware.InvalidInput("invalid VOD relay ID type: %s", typ)
 		}
 		resp, err := clients.Commodore.ResolveVodID(ctx, id)
 		if err != nil {
 			return "", fmt.Errorf("failed to resolve VOD relay ID: %w", err)
 		}
 		if resp == nil || !resp.Found {
-			return "", fmt.Errorf("VOD asset not found")
+			return "", middleware.NotFound("VOD asset not found")
 		}
 		callerTenant := ctxkeys.GetTenantID(ctx)
 		if callerTenant != "" && resp.TenantId != "" && resp.TenantId != callerTenant {
-			return "", fmt.Errorf("VOD asset not found")
+			return "", middleware.NotFound("VOD asset not found")
 		}
 		return resp.VodHash, nil
 	}

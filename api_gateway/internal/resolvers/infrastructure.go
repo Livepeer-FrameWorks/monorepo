@@ -21,6 +21,7 @@ import (
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -1397,10 +1398,7 @@ func (r *Resolver) DoCreateEdgeCluster(ctx context.Context, input model.CreateEd
 
 	resp, err := r.Clients.Quartermaster.EnableSelfHosting(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create edge cluster")
-		return &model.ValidationError{
-			Message: "Failed to create edge cluster: " + status.Convert(err).Message(),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to create edge cluster")}, nil
 	}
 	if resp == nil {
 		r.Logger.Error("Quartermaster returned empty edge cluster response")
@@ -1492,10 +1490,7 @@ func (r *Resolver) DoCreateEnrollmentToken(ctx context.Context, clusterID string
 
 	resp, err := r.Clients.Quartermaster.CreateEnrollmentToken(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create enrollment token")
-		return &model.ValidationError{
-			Message: "Failed to create enrollment token: " + status.Convert(err).Message(),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to create enrollment token")}, nil
 	}
 
 	return &model.CreateEnrollmentTokenResponse{
@@ -1524,15 +1519,10 @@ func (r *Resolver) DoBootstrapEdge(ctx context.Context, input model.BootstrapEdg
 
 	val, err := r.Clients.Quartermaster.ValidateBootstrapToken(ctx, token)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "ValidateBootstrapToken failed")
-		return &model.ValidationError{Message: "Failed to validate bootstrap token"}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to validate bootstrap token")}, nil
 	}
 	if !val.GetValid() {
-		reason := val.GetReason()
-		if reason == "" {
-			reason = "invalid"
-		}
-		return &model.ValidationError{Message: "Bootstrap token rejected: " + reason}, nil
+		return &model.ValidationError{Message: r.rejectedBootstrapToken(ctx, val)}, nil
 	}
 	if val.GetKind() != "edge_node" {
 		return &model.ValidationError{Message: "Token is not an edge bootstrap token"}, nil
@@ -1553,8 +1543,8 @@ func (r *Resolver) DoBootstrapEdge(ctx context.Context, input model.BootstrapEdg
 		Bootstrap: true,
 	})
 	if err != nil {
-		r.Logger.WithError(err).WithField("foghorn_addr", addr).Log(gatewayerrors.LogLevel(err), "dial Foghorn for bootstrapEdge")
-		return &model.ValidationError{Message: "Failed to reach assigned Foghorn"}, nil
+		r.Logger.WithError(err).WithFields(logging.Fields{"foghorn_addr": addr, "request_id": ctxkeys.GetRequestID(ctx)}).Log(gatewayerrors.LogLevel(err), "dial Foghorn for bootstrapEdge")
+		return &model.ValidationError{Message: gatewayerrors.WithReference("Failed to reach assigned Foghorn", gatewayerrors.Reference(ctx, err))}, nil
 	}
 	defer func() { _ = fh.Close() }()
 
@@ -1579,7 +1569,9 @@ func (r *Resolver) DoBootstrapEdge(ctx context.Context, input model.BootstrapEdg
 		if status.Code(err) == codes.Unavailable || status.Code(err) == codes.DeadlineExceeded {
 			return &model.BootstrapEdgePending{ClusterID: val.GetClusterId(), Phase: "control_transport", RetryAfterSeconds: 2}, nil
 		}
-		return &model.ValidationError{Message: "Failed to establish the assigned public control connection; retry enrollment for this cluster"}, nil
+		r.Logger.WithError(err).WithField("request_id", ctxkeys.GetRequestID(ctx)).Log(gatewayerrors.LogLevel(err), "PreRegisterEdge failed")
+		return &model.ValidationError{Message: gatewayerrors.WithReference(
+			"Failed to establish the assigned public control connection; retry enrollment for this cluster", gatewayerrors.Reference(ctx, err))}, nil
 	}
 
 	out := &model.BootstrapEdgeResponse{
@@ -1606,6 +1598,19 @@ func (r *Resolver) DoBootstrapEdge(ctx context.Context, input model.BootstrapEdg
 		out.Telemetry = setup
 	}
 	return out, nil
+}
+
+// rejectedBootstrapToken answers the holder of a token that was not accepted.
+// Each reason but a wrong address or a suspension needs the same new token, so
+// only the log names it.
+func (r *Resolver) rejectedBootstrapToken(ctx context.Context, val *quartermasterpb.ValidateBootstrapTokenResponse) string {
+	reason := val.GetReason()
+	r.Logger.WithFields(logging.Fields{"reason": reason, "request_id": ctxkeys.GetRequestID(ctx)}).Info("Bootstrap token rejected")
+	switch reason {
+	case "ip_mismatch", "tenant_suspended":
+		return "Bootstrap token rejected: " + reason
+	}
+	return "Bootstrap token not accepted. Create a new enrollment token."
 }
 
 // DoUpdateClusterMarketplace updates cluster marketplace settings
@@ -1648,15 +1653,15 @@ func (r *Resolver) DoUpdateClusterMarketplace(ctx context.Context, clusterID str
 		// newer edit and put the older price back.
 		_, err := r.Clients.Purser.SetClusterPricing(clients.WithSingleAttempt(ctx), pricingReq)
 		if err != nil {
-			r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to update cluster pricing in Purser")
 			switch status.Code(err) {
 			case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled, codes.Unknown:
+				r.Logger.WithError(err).WithField("request_id", ctxkeys.GetRequestID(ctx)).Error("Cluster pricing change not confirmed")
 				return &model.ValidationError{
-					Message: "The pricing change may have been saved, but Purser did not confirm it. Reload the cluster to see its current pricing before changing it again.",
+					Message: gatewayerrors.WithReference("The pricing change may have been saved, but Purser did not confirm it. Reload the cluster to see its current pricing before changing it again.", gatewayerrors.Reference(ctx, err)),
 				}, nil
 			}
 			return &model.ValidationError{
-				Message: fmt.Sprintf("Failed to update pricing: %s", status.Convert(err).Message()),
+				Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to update pricing"),
 			}, nil
 		}
 	}
@@ -1678,10 +1683,7 @@ func (r *Resolver) DoUpdateClusterMarketplace(ctx context.Context, clusterID str
 
 	resp, err := r.Clients.Quartermaster.UpdateClusterMarketplace(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to update cluster marketplace settings")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to update cluster: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to update cluster")}, nil
 	}
 
 	// Enrich with pricing from Purser before returning
@@ -1735,10 +1737,7 @@ func (r *Resolver) DoCreateClusterInvite(ctx context.Context, input model.Create
 
 	invite, err := r.Clients.Quartermaster.CreateClusterInvite(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to create cluster invite")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to create invite: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to create invite")}, nil
 	}
 
 	return invite, nil
@@ -1768,10 +1767,7 @@ func (r *Resolver) DoRevokeClusterInvite(ctx context.Context, inviteID string) (
 		OwnerTenantId: tenantID,
 	})
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to revoke cluster invite")
-		return &model.NotFoundError{
-			Message: fmt.Sprintf("Failed to revoke invite: %v", err),
-		}, nil
+		return &model.NotFoundError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to revoke invite")}, nil
 	}
 
 	return &model.DeleteSuccess{Success: true}, nil
@@ -1870,10 +1866,7 @@ func (r *Resolver) DoRequestClusterSubscription(ctx context.Context, clusterID s
 
 	sub, err := r.Clients.Quartermaster.RequestClusterSubscription(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to request cluster subscription")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to request subscription: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to request subscription")}, nil
 	}
 
 	return sub, nil
@@ -1911,10 +1904,7 @@ func (r *Resolver) DoAcceptClusterInvite(ctx context.Context, inviteToken string
 		TenantId:    tenantID,
 	})
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to accept cluster invite")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to accept invite: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to accept invite")}, nil
 	}
 
 	return sub, nil
@@ -1973,10 +1963,7 @@ func (r *Resolver) DoApproveClusterSubscription(ctx context.Context, subscriptio
 		OwnerTenantId:  tenantID,
 	})
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to approve cluster subscription")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to approve subscription: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to approve subscription")}, nil
 	}
 
 	return sub, nil
@@ -1988,7 +1975,7 @@ func (r *Resolver) clusterIDForInviteToken(ctx context.Context, tenantID, invite
 	}
 	resp, err := r.Clients.Quartermaster.ListMyClusterInvites(ctx, &quartermasterpb.ListMyClusterInvitesRequest{TenantId: tenantID})
 	if err != nil {
-		return "", fmt.Sprintf("failed to verify invite pricing: %v", err)
+		return "", gatewayerrors.Report(ctx, r.Logger, err, "Failed to verify invite pricing")
 	}
 	for _, invite := range resp.GetInvites() {
 		if invite.GetInviteToken() == inviteToken {
@@ -2006,7 +1993,7 @@ func (r *Resolver) requireCommercialAccessAllowed(ctx context.Context, tenantID,
 	}
 	access, err := r.Clients.Purser.CheckClusterAccess(ctx, tenantID, clusterID)
 	if err != nil {
-		return &model.ValidationError{Message: fmt.Sprintf("Failed to verify cluster pricing: %v", err)}
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to verify cluster pricing")}
 	}
 	if access.GetPricingModel() == "monthly" {
 		return &model.ValidationError{
@@ -2050,10 +2037,7 @@ func (r *Resolver) DoRejectClusterSubscription(ctx context.Context, subscription
 
 	sub, err := r.Clients.Quartermaster.RejectClusterSubscription(ctx, req)
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to reject cluster subscription")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to reject subscription: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to reject subscription")}, nil
 	}
 
 	return sub, nil
@@ -2676,16 +2660,13 @@ func (r *Resolver) DoSetPreferredCluster(ctx context.Context, clusterID string) 
 		PrimaryClusterId: &clusterID,
 	})
 	if err != nil {
-		r.Logger.WithError(err).Log(gatewayerrors.LogLevel(err), "Failed to set preferred cluster")
-		return &model.ValidationError{
-			Message: fmt.Sprintf("Failed to set preferred cluster: %v", err),
-		}, nil
+		return &model.ValidationError{Message: gatewayerrors.Report(ctx, r.Logger, err, "Failed to set preferred cluster")}, nil
 	}
 
 	cluster, err := r.preferredClusterReadBack(ctx, tenantID, clusterID)
 	if err != nil {
-		return &model.NotFoundError{ //nolint:nilerr // error encoded in typed response
-			Message:      "Cluster updated but failed to fetch details",
+		return &model.NotFoundError{
+			Message:      gatewayerrors.Report(ctx, r.Logger, err, "Cluster updated but failed to fetch details"),
 			ResourceType: "cluster",
 			ResourceID:   clusterID,
 		}, nil

@@ -6,6 +6,7 @@ import (
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/demo"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
@@ -57,7 +58,7 @@ func (r *Resolver) placementAccess(ctx context.Context, manage bool) placementAP
 		return &model.AuthError{Message: status.Convert(err).Message()}
 	}
 	if r == nil || r.Clients == nil || r.Clients.Commodore == nil {
-		return placementFailure(status.Error(codes.Unavailable, "placement service unavailable"))
+		return r.placementFailed(ctx, status.Error(codes.Unavailable, "placement service unavailable"))
 	}
 	return nil
 }
@@ -79,14 +80,14 @@ func (r *Resolver) DoMediaPlacementPolicy(ctx context.Context, scope model.Media
 		response, err = r.Clients.Commodore.GetMediaPlacementPolicy(ctx, &placementpb.GetPolicyRequest{Scope: wire})
 	}
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	if !proto.Equal(response.GetScope(), wire) {
-		return placementFailure(status.Error(codes.Internal, "placement scope mismatch")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "placement scope mismatch")), nil
 	}
 	out, err := placementPolicyOutput(response)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -108,11 +109,11 @@ func (r *Resolver) DoReviewMediaPlacementChange(ctx context.Context, input model
 		response, err = r.Clients.Commodore.ReviewMediaPlacementChange(ctx, wire)
 	}
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	out, err := placementReviewOutput(response)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -133,14 +134,14 @@ func (r *Resolver) DoApplyMediaPlacementChange(ctx context.Context, input model.
 	defer cancel()
 	response, err := r.Clients.Commodore.ApplyMediaPlacementChange(ctx, request)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	if !proto.Equal(response.GetScope(), change.GetScope()) || response.GetIdempotencyKey() != input.IdempotencyKey || response.GetRevision() != change.GetExpectedRevision()+1 || response.GetParentRevision() != change.GetExpectedParentRevision() {
-		return placementFailure(status.Error(codes.Internal, "placement change mismatch")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "placement change mismatch")), nil
 	}
 	out, err := placementChangeOutput(response)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -160,14 +161,14 @@ func (r *Resolver) DoMediaPlacementChange(ctx context.Context, scope model.Media
 	defer cancel()
 	response, err := r.Clients.Commodore.GetMediaPlacementChange(ctx, &placementpb.GetChangeRequest{Scope: wire, IdempotencyKey: idempotencyKey})
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	if !proto.Equal(response.GetScope(), wire) || response.GetIdempotencyKey() != idempotencyKey {
-		return placementFailure(status.Error(codes.Internal, "placement change mismatch")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "placement change mismatch")), nil
 	}
 	out, err := placementChangeOutput(response)
 	if err != nil {
-		return placementFailure(err), nil
+		return r.placementFailed(ctx, err), nil
 	}
 	return out, nil
 }
@@ -190,6 +191,19 @@ func placementInvalidInput(err error) *model.MediaPlacementError {
 // Service diagnostics never cross the public GraphQL boundary. The typed code
 // drives reload, re-review and idempotency recovery without parsing messages.
 const nodePlacementNotReadyMessage = "Node placement is not available until every media cell serving this tenant supports it."
+
+// placementFailed is placementFailure with the request reference on a platform
+// fault, whose cause it logs.
+func (r *Resolver) placementFailed(ctx context.Context, err error) placementAPIError {
+	failure := placementFailure(err)
+	if typed, ok := failure.(*model.MediaPlacementError); ok {
+		typed.Message = gatewayerrors.WithReference(typed.Message, gatewayerrors.Reference(ctx, err))
+	}
+	if r != nil && r.Logger != nil {
+		r.Logger.WithError(err).WithField("request_id", ctxkeys.GetRequestID(ctx)).Log(gatewayerrors.LogLevel(err), "Placement request failed")
+	}
+	return failure
+}
 
 func placementFailure(err error) placementAPIError {
 	out := &model.MediaPlacementError{Code: model.MediaPlacementErrorCodeUnavailable, Message: "Placement state is unavailable. Recover the same change before retrying a write.", Fields: []*model.MediaPlacementFieldError{}}

@@ -42,7 +42,7 @@ func RegisterIncidentTools(server *mcp.Server, resolver *resolvers.Resolver) {
 			}
 			conn, err := resolver.DoIncidentsConnection(ctx, page, filter)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			return toolSuccess(conn)
 		},
@@ -56,7 +56,7 @@ func RegisterIncidentTools(server *mcp.Server, resolver *resolvers.Resolver) {
 		func(ctx context.Context, _ *mcp.CallToolRequest, args IncidentIDInput) (*mcp.CallToolResult, any, error) {
 			detail, err := resolver.DoIncident(ctx, args.IncidentID)
 			if err != nil {
-				return toolError(err.Error())
+				return toolRPCError(err, "")
 			}
 			if detail == nil {
 				return toolError("Incident not found")
@@ -158,7 +158,7 @@ func incidentStatusArg(raw string) (model.IncidentStatus, bool) {
 
 func incidentMutationResult(result model.IncidentMutationResult, err error) (*mcp.CallToolResult, any, error) {
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	switch value := result.(type) {
 	case *model.Incident:

@@ -63,16 +63,16 @@ func proxyToSkipper(ctx context.Context, skipper SkipperCaller, toolName string,
 	// Inject tenant_id into the arguments before forwarding.
 	raw, err := json.Marshal(args)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to marshal arguments: %v", err))
+		return toolRPCError(err, "Failed to marshal arguments")
 	}
 	var payload map[string]any
 	if unmarshalErr := json.Unmarshal(raw, &payload); unmarshalErr != nil {
-		return toolError(fmt.Sprintf("Failed to parse arguments: %v", unmarshalErr))
+		return toolRPCError(unmarshalErr, "Failed to parse arguments")
 	}
 	payload["tenant_id"] = tenantID
 	enriched, err := json.Marshal(payload)
 	if err != nil {
-		return toolError(fmt.Sprintf("Failed to re-marshal arguments: %v", err))
+		return toolRPCError(err, "Failed to re-marshal arguments")
 	}
 
 	result, err := skipper.CallTool(ctx, toolName, enriched)
@@ -80,7 +80,7 @@ func proxyToSkipper(ctx context.Context, skipper SkipperCaller, toolName string,
 		if logger != nil {
 			logger.WithError(err).WithField("tool", toolName).Warn("Skipper proxy call failed")
 		}
-		return toolError(fmt.Sprintf("Skipper %s failed: %v", toolName, err))
+		return toolRPCError(err, fmt.Sprintf("Skipper %s failed", toolName))
 	}
 
 	return &mcp.CallToolResult{

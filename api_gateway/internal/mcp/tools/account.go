@@ -12,6 +12,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/resources"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/countries"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -102,7 +103,7 @@ func handleGetTenantSettings(ctx context.Context, resolver *resolvers.Resolver, 
 	tenant, err := resolver.DoGetTenant(ctx)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to read tenant settings")
-		return toolError(fmt.Sprintf("Failed to read tenant settings: %v", err))
+		return toolRPCError(err, "Failed to read tenant settings")
 	}
 	return toolSuccess(tenantSettingsResult(tenant, "Tenant settings loaded."))
 }
@@ -137,7 +138,7 @@ func handleUpdateTenantSettings(ctx context.Context, args UpdateTenantSettingsIn
 	tenant, err := resolver.DoUpdateTenant(ctx, input)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to update tenant settings")
-		return toolError(fmt.Sprintf("Failed to update tenant settings: %v", err))
+		return toolRPCError(err, "Failed to update tenant settings")
 	}
 	return toolSuccess(tenantSettingsResult(tenant, "Tenant settings updated."))
 }
@@ -201,7 +202,7 @@ func handleUpdateBillingDetails(ctx context.Context, args UpdateBillingDetailsIn
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to update billing details")
-		return toolError(fmt.Sprintf("Failed to update billing details: %v", err))
+		return toolRPCError(err, "Failed to update billing details")
 	}
 
 	result := BillingDetailsResult{

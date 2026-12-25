@@ -567,6 +567,18 @@ allowlist, and rejects tool results and resource reads above 64 KiB with a
 structured `RESULT_TOO_LARGE` error. Collection tools retain their tighter
 per-tool limits.
 
+A failed tool or resource shows only text written for the caller. The message of a
+service's client-fault status (invalid argument, not found, conflict,
+precondition, limit) is kept, a platform fault is named by its kind, and the text
+of a library error such as a failed dial is left out
+(`gatewayerrors.PublicMessage`). A platform fault also carries the request ID: at
+the end of a tool's text as `(reference: …)`, in `request_id` of structured
+content, and in `data.request_id` of a JSON-RPC error. Bridge logs the full cause
+under the same `request_id`, and sends the ID to the services it calls, which log
+it with their own failures. Tools answer errors through `toolRPCError` or
+`toolFailure`; a test in `api_gateway/internal/mcp/tools` fails on one that
+formats an error itself.
+
 Every POST without an `Mcp-Session-Id` opens a stateful session, so session
 creation is budgeted: an anonymous caller (one IPv4 address or one IPv6 /64)
 may open 20 sessions per 10 minutes and an authenticated tenant 200; further

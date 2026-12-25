@@ -2,7 +2,6 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -10,6 +9,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -137,7 +137,7 @@ func handleGetRetentionPolicy(ctx context.Context, c *clients.ServiceClients, lo
 	resp, err := c.Commodore.GetMediaRetentionPolicy(ctx, &commodorepb.GetMediaRetentionPolicyRequest{TenantId: tenantID})
 	if err != nil {
 		logger.WithError(err).Warn("get_retention_policy failed")
-		return toolError(fmt.Sprintf("failed to read retention policy: %v", err))
+		return toolRPCError(err, "failed to read retention policy")
 	}
 	out := RetentionPolicyResult{
 		EffectiveVodRetentionDays:  resp.GetEffectiveVodRetentionDays(),
@@ -195,7 +195,7 @@ func handleSetRetentionPolicy(ctx context.Context, args SetRetentionPolicyInput,
 	})
 	if err != nil {
 		logger.WithError(err).Warn("set_retention_policy failed")
-		return toolError(fmt.Sprintf("failed to set retention policy: %v", err))
+		return toolRPCError(err, "failed to set retention policy")
 	}
 	policy := resp.GetPolicy()
 	out := RetentionPolicyResult{
@@ -250,7 +250,7 @@ func handleSetStreamRetentionOverrides(ctx context.Context, args SetStreamRetent
 	resp, err := c.Commodore.SetStreamRetentionOverrides(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("set_stream_retention_overrides failed")
-		return toolError(fmt.Sprintf("failed to set stream retention overrides: %v", err))
+		return toolRPCError(err, "failed to set stream retention overrides")
 	}
 	out := StreamRetentionOverridesResult{StreamID: resp.GetStreamId()}
 	if v := resp.DvrRetentionDaysOverride; v != nil {
@@ -314,7 +314,7 @@ func handleUpdateAssetRetention(ctx context.Context, args UpdateAssetRetentionIn
 	if hasUntil {
 		t, err := time.Parse(time.RFC3339, args.RetentionUntil)
 		if err != nil {
-			return toolError(fmt.Sprintf("retention_until_iso must be RFC3339: %v", err))
+			return toolError("retention_until_iso must be RFC 3339, such as 2027-01-31T00:00:00Z")
 		}
 		req.RetentionUntil = timestamppb.New(t)
 	} else {
@@ -325,7 +325,7 @@ func handleUpdateAssetRetention(ctx context.Context, args UpdateAssetRetentionIn
 	resp, err := c.Commodore.UpdateAssetRetention(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("update_asset_retention failed")
-		return toolError(fmt.Sprintf("failed to update asset retention: %v", err))
+		return toolRPCError(err, "failed to update asset retention")
 	}
 	return toolSuccess(toAssetRetentionResult(resp))
 }
@@ -352,7 +352,7 @@ func handleResetAssetRetention(ctx context.Context, args ResetAssetRetentionInpu
 	})
 	if err != nil {
 		logger.WithError(err).Warn("reset_asset_retention failed")
-		return toolError(fmt.Sprintf("failed to reset asset retention: %v", err))
+		return toolRPCError(err, "failed to reset asset retention")
 	}
 	return toolSuccess(toAssetRetentionResult(resp))
 }

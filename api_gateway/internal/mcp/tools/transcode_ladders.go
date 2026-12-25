@@ -2,12 +2,12 @@ package tools
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -70,7 +70,7 @@ func handleTranscodeLadderPolicy(ctx context.Context, ladder string, set bool, c
 	}
 	if err != nil {
 		logger.WithError(err).Warn("transcode ladder policy call failed")
-		return toolError(fmt.Sprintf("transcode ladder policy: %v", err))
+		return toolRPCError(err, "transcode ladder policy")
 	}
 	out := TranscodeLadderPolicyResult{
 		PlanDefault: resp.GetTierDefault(), TenantLadder: resp.GetTenantLadder(), EffectiveLadder: resp.GetEffectiveLadder(),

@@ -8,9 +8,11 @@ import (
 	"strings"
 
 	"frameworks/api_gateway/internal/clients"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	x402 "github.com/Livepeer-FrameWorks/monorepo/pkg/x402"
@@ -86,7 +88,7 @@ func handleGetPaymentOptions(ctx context.Context, args GetPaymentOptionsInput, c
 	resp, err := clients.Purser.GetPaymentRequirements(ctx, tenantID, resource)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to get payment requirements")
-		return toolError(fmt.Sprintf("Failed to get payment options: %v", err))
+		return toolRPCError(err, "Failed to get payment options")
 	}
 
 	if resp.Error != "" {
@@ -181,7 +183,7 @@ func handleSubmitPayment(ctx context.Context, args SubmitPaymentInput, clients *
 	// Parse the payment payload
 	payload, err := middleware.ParseX402PaymentHeader(args.Payment)
 	if err != nil {
-		return toolError(fmt.Sprintf("Invalid payment payload: %v", err))
+		return toolError("Invalid payment payload: " + gatewayerrors.PublicMessage(err))
 	}
 
 	// Extract payer address

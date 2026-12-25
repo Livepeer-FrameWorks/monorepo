@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/gin-gonic/gin"
@@ -60,7 +61,8 @@ func (h *BillingDocumentHandlers) List() gin.HandlerFunc {
 		}
 		response, err := h.purser.ListBillingDocuments(c.Request.Context(), tenantID)
 		if err != nil {
-			c.JSON(billingDocumentHTTPStatus(err), gin.H{"error": status.Convert(err).Message()})
+			_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
+			c.JSON(billingDocumentHTTPStatus(err), gin.H{"error": gatewayerrors.PublicMessage(err)})
 			return
 		}
 		c.Header("Cache-Control", "private, no-store")
@@ -78,7 +80,8 @@ func (h *BillingDocumentHandlers) Download() gin.HandlerFunc {
 		}
 		response, err := h.purser.GetBillingDocument(c.Request.Context(), tenantID, c.Param("kind"), c.Param("id"))
 		if err != nil {
-			c.JSON(billingDocumentHTTPStatus(err), gin.H{"error": status.Convert(err).Message()})
+			_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
+			c.JSON(billingDocumentHTTPStatus(err), gin.H{"error": gatewayerrors.PublicMessage(err)})
 			return
 		}
 		filename := "billing-document.pdf"

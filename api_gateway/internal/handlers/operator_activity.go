@@ -73,6 +73,9 @@ func (h OperatorActivityHandlers) List(c *gin.Context) {
 		return
 	}
 	page, err := h.Activity.ListAccountActivity(ctx, req)
+	if err != nil {
+		_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
+	}
 	switch status.Code(err) {
 	case codes.OK:
 	case codes.InvalidArgument:

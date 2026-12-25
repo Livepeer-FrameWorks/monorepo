@@ -7,7 +7,9 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
@@ -148,14 +150,14 @@ func HandleStreamByID(ctx context.Context, uri string, clients *clients.ServiceC
 
 	rawID := strings.TrimPrefix(uri, "streams://")
 	if rawID == "" || rawID == "list" {
-		return nil, fmt.Errorf("invalid stream ID")
+		return nil, middleware.InvalidInput("invalid stream ID")
 	}
 
 	// Check if this is a health request
 	if strings.HasSuffix(rawID, "/health") {
 		rawID = strings.TrimSuffix(rawID, "/health")
 		if rawID == "" {
-			return nil, fmt.Errorf("invalid stream ID")
+			return nil, middleware.InvalidInput("invalid stream ID")
 		}
 		streamID, err := decodeStreamIdentifier(rawID)
 		if err != nil {
@@ -172,7 +174,7 @@ func HandleStreamByID(ctx context.Context, uri string, clients *clients.ServiceC
 	// Get stream details from Commodore (tenantID is passed via context metadata)
 	stream, err := clients.Commodore.GetStream(ctx, streamID)
 	if err != nil {
-		return nil, fmt.Errorf("stream not found: %w", err)
+		return nil, fmt.Errorf("failed to get stream: %w", err)
 	}
 
 	info := StreamInfo{
@@ -238,7 +240,7 @@ func handleStreamHealth(ctx context.Context, streamID string, clients *clients.S
 	// Get stream to check its current state
 	stream, err := clients.Commodore.GetStream(ctx, streamID)
 	if err != nil {
-		return nil, fmt.Errorf("stream not found: %w", err)
+		return nil, fmt.Errorf("failed to get stream: %w", err)
 	}
 
 	health := StreamHealthInfo{
@@ -258,11 +260,11 @@ func handleStreamHealth(ctx context.Context, streamID string, clients *clients.S
 
 func decodeStreamIdentifier(input string) (string, error) {
 	if input == "" {
-		return "", fmt.Errorf("invalid stream ID")
+		return "", middleware.InvalidInput("invalid stream ID")
 	}
 	if typ, id, ok := globalid.Decode(input); ok {
 		if typ != globalid.TypeStream {
-			return "", fmt.Errorf("invalid stream relay ID type: %s", typ)
+			return "", middleware.InvalidInput("invalid stream relay ID type: %s", typ)
 		}
 		return id, nil
 	}

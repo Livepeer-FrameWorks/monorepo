@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"frameworks/api_gateway/internal/middleware"
 	"io"
 	"net/http"
 	"strings"
@@ -231,7 +232,7 @@ func (c *Client) GetType(ctx context.Context, typeName string, depth int) (*Type
 	typeIndex := buildTypeIndex(schema)
 	typeDef := typeIndex[typeName]
 	if typeDef == nil {
-		return nil, fmt.Errorf("type %s not found in schema", typeName)
+		return nil, middleware.InvalidInput("type %s not found in schema", typeName)
 	}
 
 	summary := &TypeSummary{
@@ -269,7 +270,7 @@ func (c *Client) FindFieldPath(ctx context.Context, operationType, fieldPath str
 	typeIndex := buildTypeIndex(schema)
 	segments := strings.Split(fieldPath, ".")
 	if len(segments) == 0 || segments[0] == "" {
-		return nil, fmt.Errorf("invalid field path")
+		return nil, middleware.InvalidInput("invalid field path")
 	}
 
 	currentType := rootType
@@ -278,7 +279,7 @@ func (c *Client) FindFieldPath(ctx context.Context, operationType, fieldPath str
 	for i, segment := range segments {
 		field := findFieldByName(currentType.Fields, segment)
 		if field == nil {
-			return nil, fmt.Errorf("field %s not found on type %s", segment, currentType.Name)
+			return nil, middleware.InvalidInput("field %s not found on type %s", segment, currentType.Name)
 		}
 
 		if i == len(segments)-1 {
@@ -295,7 +296,7 @@ func (c *Client) FindFieldPath(ctx context.Context, operationType, fieldPath str
 		currentType = nextType
 	}
 
-	return nil, fmt.Errorf("field path not found")
+	return nil, middleware.InvalidInput("field path not found")
 }
 
 func rootTypeForOperation(schema *Schema, operationType string) (*FullType, error) {
@@ -314,11 +315,11 @@ func rootTypeForOperation(schema *Schema, operationType string) (*FullType, erro
 			typeName = schema.SubscriptionType.Name
 		}
 	default:
-		return nil, fmt.Errorf("unknown operation type: %s", operationType)
+		return nil, middleware.InvalidInput("unknown operation type: %s", operationType)
 	}
 
 	if typeName == "" {
-		return nil, fmt.Errorf("schema has no %s type", operationType)
+		return nil, middleware.InvalidInput("schema has no %s type", operationType)
 	}
 
 	for i := range schema.Types {
@@ -327,7 +328,7 @@ func rootTypeForOperation(schema *Schema, operationType string) (*FullType, erro
 		}
 	}
 
-	return nil, fmt.Errorf("type %s not found in schema", typeName)
+	return nil, middleware.InvalidInput("type %s not found in schema", typeName)
 }
 
 func buildTypeIndex(schema *Schema) map[string]*FullType {

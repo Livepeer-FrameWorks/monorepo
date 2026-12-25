@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -100,13 +101,13 @@ func (sc *SkipperClient) CallTool(ctx context.Context, name string, arguments js
 		Arguments: args,
 	})
 	if err != nil {
-		return "", fmt.Errorf("mcp: skipper call %s: %w", name, err)
+		return "", gatewayerrors.WithPublicMessage("Skipper is unavailable", fmt.Errorf("mcp: skipper call %s: %w", name, err))
 	}
 
 	if result.IsError {
 		text := extractSkipperText(result)
 		if text != "" {
-			return "", fmt.Errorf("mcp: skipper tool %s error: %s", name, text)
+			return "", gatewayerrors.WithPublicMessage(text, fmt.Errorf("mcp: skipper tool %s error: %s", name, text))
 		}
 		return "", fmt.Errorf("mcp: skipper tool %s returned error", name)
 	}
@@ -185,7 +186,7 @@ func (l *LazySkipperClient) getSessionWithTimeout(ctx context.Context, timeout t
 	defer cancel()
 	sc, err := NewSkipperClient(connectCtx, l.cfg)
 	if err != nil {
-		return nil, fmt.Errorf("skipper spoke unavailable: %w", err)
+		return nil, gatewayerrors.WithPublicMessage("Skipper is unavailable", fmt.Errorf("skipper spoke unavailable: %w", err))
 	}
 	l.session = sc
 	if l.logger != nil {

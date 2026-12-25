@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"frameworks/api_gateway/internal/clients"
+	"frameworks/api_gateway/internal/middleware"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 
@@ -13,11 +15,11 @@ import (
 
 func decodeStreamID(input string) (string, error) {
 	if input == "" {
-		return "", fmt.Errorf("stream_id is required")
+		return "", middleware.InvalidInput("stream_id is required")
 	}
 	if typ, id, ok := globalid.Decode(input); ok {
 		if typ != globalid.TypeStream {
-			return "", fmt.Errorf("invalid stream relay ID type: %s", typ)
+			return "", middleware.InvalidInput("invalid stream relay ID type: %s", typ)
 		}
 		return id, nil
 	}
@@ -42,7 +44,7 @@ func decodeStreamID(input string) (string, error) {
 // global ID returns "" because GetStream already scopes to the authenticated owner.
 func NormalizePlaybackContent(ctx context.Context, input string, clients *clients.ServiceClients) (playbackID, ownerTenantID string, err error) {
 	if input == "" {
-		return "", "", fmt.Errorf("content_id is required")
+		return "", "", middleware.InvalidInput("content_id is required")
 	}
 	if clients == nil || clients.Commodore == nil {
 		return "", "", fmt.Errorf("playback resolver unavailable")
@@ -64,7 +66,7 @@ func NormalizePlaybackContent(ctx context.Context, input string, clients *client
 			return "", "", fmt.Errorf("failed to resolve stream relay ID: %w", gErr)
 		}
 		if stream.GetPlaybackId() == "" {
-			return "", "", fmt.Errorf("stream has no playback id")
+			return "", "", middleware.InvalidInput("stream has no playback id")
 		}
 		return stream.GetPlaybackId(), "", nil
 	case globalid.TypeVodAsset:
@@ -74,13 +76,13 @@ func NormalizePlaybackContent(ctx context.Context, input string, clients *client
 				return "", "", fmt.Errorf("failed to resolve VOD relay ID: %w", rErr)
 			}
 			if resp == nil || !resp.Found {
-				return "", "", fmt.Errorf("VOD asset not found")
+				return "", "", middleware.NotFound("VOD asset not found")
 			}
 			// A VodAsset Relay ID is a management handle: don't let one tenant probe
 			// another's VOD via it (public playback still works via the playback_id).
 			callerTenant := ctxkeys.GetTenantID(ctx)
 			if callerTenant != "" && resp.TenantId != "" && resp.TenantId != callerTenant {
-				return "", "", fmt.Errorf("VOD asset not found")
+				return "", "", middleware.NotFound("VOD asset not found")
 			}
 			return resp.PlaybackId, resp.TenantId, nil
 		}
@@ -90,7 +92,7 @@ func NormalizePlaybackContent(ctx context.Context, input string, clients *client
 		// Clip global IDs encode the clip_hash → canonicalize to the playback_id.
 		return canonicalizeRawPlayback(ctx, id, clients)
 	default:
-		return "", "", fmt.Errorf("unsupported content ID type for playback: %s", typ)
+		return "", "", middleware.InvalidInput("unsupported content ID type for playback: %s", typ)
 	}
 }
 
@@ -132,16 +134,16 @@ func canonicalizeRawPlayback(ctx context.Context, input string, clients *clients
 	// schema contract that raw stream UUIDs / stream_ids / internal_names are not
 	// accepted. The message stays neutral because a transient resolver error is
 	// indistinguishable here from not-found (both surface the same way downstream).
-	return "", "", fmt.Errorf("content_id could not be resolved to a playback identifier (use a public playback_id)")
+	return "", "", middleware.InvalidInput("content_id could not be resolved to a playback identifier (use a public playback_id)")
 }
 
 func resolveVodIdentifier(ctx context.Context, input string, clients *clients.ServiceClients) (string, error) {
 	if input == "" {
-		return "", fmt.Errorf("invalid artifact hash")
+		return "", middleware.InvalidInput("invalid artifact hash")
 	}
 	if typ, id, ok := globalid.Decode(input); ok {
 		if typ != globalid.TypeVodAsset {
-			return "", fmt.Errorf("invalid VOD relay ID type: %s", typ)
+			return "", middleware.InvalidInput("invalid VOD relay ID type: %s", typ)
 		}
 		if _, err := uuid.Parse(id); err == nil {
 			if clients == nil || clients.Commodore == nil {
@@ -152,11 +154,11 @@ func resolveVodIdentifier(ctx context.Context, input string, clients *clients.Se
 				return "", fmt.Errorf("failed to resolve VOD relay ID: %w", err)
 			}
 			if resp == nil || !resp.Found {
-				return "", fmt.Errorf("VOD asset not found")
+				return "", middleware.NotFound("VOD asset not found")
 			}
 			callerTenant := ctxkeys.GetTenantID(ctx)
 			if callerTenant != "" && resp.TenantId != "" && resp.TenantId != callerTenant {
-				return "", fmt.Errorf("VOD asset not found")
+				return "", middleware.NotFound("VOD asset not found")
 			}
 			return resp.VodHash, nil
 		}

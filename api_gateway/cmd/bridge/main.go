@@ -233,6 +233,7 @@ func main() {
 		logger.WithFields(logging.Fields{
 			"panic":      err,
 			"stacktrace": string(debug.Stack()),
+			"request_id": ctxkeys.GetRequestID(ctx),
 		}).Error("Panic recovered in GraphQL resolver")
 		return errors.New("internal error")
 	})
@@ -312,6 +313,7 @@ func main() {
 		DebugConfig:        func() any { return liveConfig.Get() },
 		DebugConfigOptions: configOptions,
 	})
+	app.Use(middleware.ReferenceServerErrors())
 	app.Use(middleware.CaptureAuthClientMetadata(trustedProxies))
 
 	// Public API routes (no auth required)

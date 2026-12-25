@@ -98,6 +98,9 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 			if tenantID := ctxkeys.GetTenantID(ctx); tenantID != "" {
 				entry = entry.WithField("tenant_id", tenantID)
 			}
+			if requestID := ctxkeys.GetRequestID(ctx); requestID != "" {
+				entry = entry.WithField("request_id", requestID)
+			}
 			if clientFault(err) {
 				entry.Info("GraphQL request rejected")
 			} else {
@@ -105,6 +108,12 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 			}
 		}
 		presented := graphql.DefaultErrorPresenter(ctx, err)
+		if reference := Reference(ctx, err); reference != "" {
+			if presented.Extensions == nil {
+				presented.Extensions = map[string]any{}
+			}
+			presented.Extensions["request_id"] = reference
+		}
 		if message, extensions, ok := PublicGRPCError(err); ok {
 			presented.Message = message
 			if presented.Extensions == nil {
@@ -116,18 +125,7 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 			return presented
 		}
 		presented.Message = SanitizeErrorMessage(err, presented.Message)
-		localCode := ""
-		switch {
-		case errors.Is(err, auth.ErrUnauthenticated):
-			localCode = PublicCode(codes.Unauthenticated)
-		case errors.Is(err, middleware.ErrForbidden):
-			localCode = PublicCode(codes.PermissionDenied)
-		case errors.Is(err, middleware.ErrInvalidInput):
-			localCode = PublicCode(codes.InvalidArgument)
-		case errors.Is(err, middleware.ErrNotFound):
-			localCode = PublicCode(codes.NotFound)
-		}
-		if localCode != "" {
+		if localCode := localErrorCode(err); localCode != "" {
 			if presented.Extensions == nil {
 				presented.Extensions = map[string]any{}
 			}
@@ -153,6 +151,33 @@ func ErrorPresenter(logger logging.Logger) graphql.ErrorPresenterFunc {
 		}
 		return presented
 	}
+}
+
+// localErrorCode is the public code of a refusal Bridge made itself, or "".
+func localErrorCode(err error) string {
+	switch {
+	case errors.Is(err, auth.ErrUnauthenticated):
+		return PublicCode(codes.Unauthenticated)
+	case errors.Is(err, middleware.ErrForbidden):
+		return PublicCode(codes.PermissionDenied)
+	case errors.Is(err, middleware.ErrInvalidInput):
+		return PublicCode(codes.InvalidArgument)
+	case errors.Is(err, middleware.ErrNotFound):
+		return PublicCode(codes.NotFound)
+	}
+	return ""
+}
+
+// ErrorCode is the public code of any error: the one of its gRPC status or of
+// Bridge's own refusal, and INTERNAL_ERROR for everything else.
+func ErrorCode(err error) string {
+	if code := localErrorCode(err); code != "" {
+		return code
+	}
+	if st, ok := status.FromError(err); ok {
+		return PublicCode(presentedCode(st))
+	}
+	return PublicCode(codes.Internal)
 }
 
 // ingestDenialDomain is the ErrorInfo domain Foghorn sets on a refused
@@ -315,7 +340,7 @@ func SanitizeErrorMessage(err error, fallback string) string {
 	if strings.HasPrefix(message, "rpc error:") {
 		return fallbackMessage(fallback)
 	}
-	return message
+	return PublicMessage(err)
 }
 
 func SanitizeGRPCError(err error, fallback string, allowed []string) string {

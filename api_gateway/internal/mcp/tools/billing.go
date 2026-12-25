@@ -13,6 +13,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/resources"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -118,7 +119,7 @@ func handleChangeBillingTier(ctx context.Context, args ChangeBillingTierInput, r
 	result, err := resolver.DoChangeBillingTier(ctx, tierID, resolvers.PlanChoice{})
 	if err != nil {
 		logger.WithError(err).Warn("MCP change_billing_tier failed")
-		return toolError(fmt.Sprintf("Failed to change the plan: %v", err))
+		return toolRPCError(err, "Failed to change the plan")
 	}
 	switch out := result.(type) {
 	case *model.ChangeBillingTierPayload:
@@ -179,11 +180,11 @@ func handleStartPostpaidSetup(ctx context.Context, args StartPostpaidSetupInput,
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("failed to verify billing details: %v", err))
+		return toolRPCError(err, "failed to verify billing details")
 	}
 	statusResp, err := clients.Purser.GetBillingStatus(ctx, tenantID)
 	if err != nil {
-		return toolError(fmt.Sprintf("failed to read payment setup options: %v", err))
+		return toolRPCError(err, "failed to read payment setup options")
 	}
 	providerAvailable := false
 	for _, provider := range statusResp.GetSetupProviders() {
@@ -211,7 +212,7 @@ func handleStartPostpaidSetup(ctx context.Context, args StartPostpaidSetupInput,
 		resp, createErr := clients.Purser.CreateStripeCheckoutSession(ctx, tenantID, args.TierID, period, args.SuccessURL, args.CancelURL)
 		if createErr != nil {
 			logger.WithError(createErr).Warn("Failed to start Stripe postpaid setup")
-			return toolError(fmt.Sprintf("failed to start Stripe setup: %v", createErr))
+			return toolRPCError(createErr, "failed to start Stripe setup")
 		}
 		result.SetupID = resp.GetSessionId()
 		result.ActionURL = resp.GetCheckoutUrl()
@@ -232,7 +233,7 @@ func handleStartPostpaidSetup(ctx context.Context, args StartPostpaidSetupInput,
 	resp, createErr := clients.Purser.CreateMollieFirstPayment(ctx, tenantID, args.TierID, method, args.ReturnURL)
 	if createErr != nil {
 		logger.WithError(createErr).Warn("Failed to start Mollie postpaid setup")
-		return toolError(fmt.Sprintf("failed to start Mollie setup: %v", createErr))
+		return toolRPCError(createErr, "failed to start Mollie setup")
 	}
 	result.SetupID = resp.GetPaymentId()
 	result.ActionURL = resp.GetPaymentUrl()
@@ -257,12 +258,12 @@ func handleCompleteMolliePostpaidSetup(ctx context.Context, args CompleteMollieP
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("failed to verify billing details: %v", err))
+		return toolRPCError(err, "failed to verify billing details")
 	}
 	resp, err := clients.Purser.CreateMollieSubscription(ctx, tenantID, args.TierID, "", "FrameWorks postpaid subscription")
 	if err != nil {
 		logger.WithError(err).Warn("Failed to complete Mollie postpaid setup")
-		return toolError(fmt.Sprintf("failed to complete Mollie setup: %v", err))
+		return toolRPCError(err, "failed to complete Mollie setup")
 	}
 	return toolSuccess(PostpaidSetupResult{
 		Provider: "mollie", TierID: args.TierID, SetupID: resp.GetSubscriptionId(),
@@ -342,7 +343,7 @@ func handlePayInvoice(ctx context.Context, args PayInvoiceInput, clients *client
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("failed to verify billing details: %v", err))
+		return toolRPCError(err, "failed to verify billing details")
 	}
 
 	resp, err := clients.Purser.CreatePayment(ctx, &purserpb.PaymentRequest{
@@ -352,7 +353,7 @@ func handlePayInvoice(ctx context.Context, args PayInvoiceInput, clients *client
 	})
 	if err != nil {
 		logger.WithError(err).WithField("invoice_id", args.InvoiceID).Warn("Failed to create or resume invoice payment")
-		return toolError(invoicePaymentErrorText(err))
+		return toolFailure(err, invoicePaymentErrorText(err))
 	}
 	result := PayInvoiceResult{
 		PaymentID:              resp.GetId(),
@@ -429,7 +430,7 @@ func handleTopupBalance(ctx context.Context, args TopupBalanceInput, clients *cl
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to create crypto topup")
-		return toolError(fmt.Sprintf("Failed to create top-up: %v", err))
+		return toolRPCError(err, "Failed to create top-up")
 	}
 
 	message := fmt.Sprintf("Send %s to %s. Use check_topup to verify payment received.", resp.AssetSymbol, resp.DepositAddress)
@@ -498,7 +499,7 @@ func handleCheckTopup(ctx context.Context, args CheckTopupInput, clients *client
 	resp, err := clients.Purser.GetCryptoTopup(ctx, args.TopupID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to check topup status")
-		return toolError(fmt.Sprintf("Failed to check top-up status: %v", err))
+		return toolRPCError(err, "Failed to check top-up status")
 	}
 
 	result := CheckTopupResult{

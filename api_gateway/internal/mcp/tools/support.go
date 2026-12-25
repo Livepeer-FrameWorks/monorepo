@@ -8,6 +8,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	deckhandpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/deckhand"
@@ -92,7 +93,7 @@ func handleListSupportConversations(ctx context.Context, args ListSupportConvers
 				WithField("tool", "list_support_conversations").
 				Warn("Failed to list support conversations")
 		}
-		return toolError(fmt.Sprintf("Failed to list support conversations: %v", err))
+		return toolRPCError(err, "Failed to list support conversations")
 	}
 
 	results := supportSearchResults(resp.Conversations, limit)
@@ -163,7 +164,7 @@ func handleSearchSupportHistory(ctx context.Context, args SearchSupportHistoryIn
 				WithField("tool", "search_support_history").
 				Warn("Failed to search support conversations")
 		}
-		return toolError(fmt.Sprintf("Failed to search support history: %v", err))
+		return toolRPCError(err, "Failed to search support history")
 	}
 
 	queryLower := strings.ToLower(args.Query)

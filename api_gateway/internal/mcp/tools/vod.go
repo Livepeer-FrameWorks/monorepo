@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -23,7 +24,7 @@ func RegisterVODTools(server *mcp.Server, clients *clients.ServiceClients, resol
 	addTool(server, &mcp.Tool{Name: "get_vod_original_download", Description: "Create a 15-minute attachment download of a retained original upload. Authenticated tenant access; rate limited; unmetered."}, func(ctx context.Context, _ *mcp.CallToolRequest, args DeleteVodAssetInput) (*mcp.CallToolResult, any, error) {
 		result, err := resolver.DoCreateVodOriginalDownload(ctx, args.ArtifactHash)
 		if err != nil {
-			return toolError(err.Error())
+			return toolRPCError(err, "")
 		}
 		switch value := result.(type) {
 		case *model.VodOriginalDownload:
@@ -45,7 +46,7 @@ func RegisterVODTools(server *mcp.Server, clients *clients.ServiceClients, resol
 		}
 		result, err := resolver.DoDeleteVodOriginal(ctx, args.ArtifactHash)
 		if err != nil {
-			return toolError(err.Error())
+			return toolRPCError(err, "")
 		}
 		switch value := result.(type) {
 		case *model.DeleteSuccess:
@@ -168,7 +169,7 @@ func handleCreateVodUpload(ctx context.Context, args CreateVodUploadInput, resol
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 
 	// Validate required fields
@@ -261,7 +262,7 @@ func handleImportVodAsset(ctx context.Context, args ImportVodAssetInput, resolve
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 	if args.URL == "" {
 		return toolError("url is required")
@@ -272,7 +273,7 @@ func handleImportVodAsset(ctx context.Context, args ImportVodAssetInput, resolve
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to import VOD asset")
-		return toolRPCError(err, "Failed to import VOD asset")
+		return toolAddressError(err, "Failed to import VOD asset")
 	}
 	switch r := result.(type) {
 	case *model.ValidationError:
@@ -325,7 +326,7 @@ func handleCompleteVodUpload(ctx context.Context, args CompleteVodUploadInput, r
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 
 	// Validate required fields
@@ -353,7 +354,7 @@ func handleCompleteVodUpload(ctx context.Context, args CompleteVodUploadInput, r
 	result, err := resolver.DoCompleteVodUpload(ctx, input)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to complete VOD upload")
-		return toolError(fmt.Sprintf("Failed to complete VOD upload: %v", err))
+		return toolRPCError(err, "Failed to complete VOD upload")
 	}
 
 	// Handle error results
@@ -409,7 +410,7 @@ func handleAbortVodUpload(ctx context.Context, args AbortVodUploadInput, resolve
 	result, err := resolver.DoAbortVodUpload(ctx, args.UploadID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to abort VOD upload")
-		return toolError(fmt.Sprintf("Failed to abort VOD upload: %v", err))
+		return toolRPCError(err, "Failed to abort VOD upload")
 	}
 
 	// Handle error results
@@ -451,7 +452,7 @@ func handleDeleteVodAsset(ctx context.Context, args DeleteVodAssetInput, resolve
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("Failed to check balance: %v", err))
+		return toolRPCError(err, "Failed to check balance")
 	}
 
 	if args.ArtifactHash == "" {
@@ -465,14 +466,14 @@ func handleDeleteVodAsset(ctx context.Context, args DeleteVodAssetInput, resolve
 
 	artifactHash, err := resolveVodIdentifier(ctx, args.ArtifactHash, resolver.Clients)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 
 	// Call resolver
 	result, err := resolver.DoDeleteVodAsset(ctx, artifactHash)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to delete VOD asset")
-		return toolError(fmt.Sprintf("Failed to delete VOD asset: %v", err))
+		return toolRPCError(err, "Failed to delete VOD asset")
 	}
 
 	// Handle error results
@@ -566,7 +567,7 @@ func handleGetVodUploadStatus(ctx context.Context, args GetVodUploadStatusInput,
 	resp, err := resolver.DoGetVodUploadStatusProto(ctx, args.UploadID)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to read VOD upload status")
-		return toolError(fmt.Sprintf("Failed to read VOD upload status: %v", err))
+		return toolRPCError(err, "Failed to read VOD upload status")
 	}
 
 	uploaded := make([]VodUploadStatusUploadedPart, 0, len(resp.UploadedParts))
@@ -633,7 +634,7 @@ type MediaDownloadResult struct {
 func handleGetMediaDownload(ctx context.Context, args GetMediaDownloadInput, resolver *resolvers.Resolver) (*mcp.CallToolResult, any, error) {
 	result, err := resolver.DoCreateMediaDownload(ctx, args.ID)
 	if err != nil {
-		return toolError(err.Error())
+		return toolRPCError(err, "")
 	}
 	switch value := result.(type) {
 	case *model.MediaDownload:

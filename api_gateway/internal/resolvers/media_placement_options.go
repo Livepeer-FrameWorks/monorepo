@@ -74,7 +74,7 @@ func (r *Resolver) DoMediaPlacementOptions(ctx context.Context, scope model.Medi
 		return failure, nil
 	}
 	if response == nil || !proto.Equal(response.GetScope(), wireScope) || len(response.GetNodes()) > int(request.First) || len(response.GetStartCursor()) > 2048 || len(response.GetEndCursor()) > 2048 {
-		return placementFailure(status.Error(codes.Internal, "inconsistent placement options response")), nil
+		return r.placementFailed(ctx, status.Error(codes.Internal, "inconsistent placement options response")), nil
 	}
 	out := &model.MediaPlacementOptionsConnection{Nodes: []*model.MediaPlacementOption{}, PageInfo: &model.PageInfo{HasNextPage: response.GetHasNextPage(), HasPreviousPage: response.GetHasPreviousPage()}}
 	if response.GetStartCursor() != "" {
@@ -86,13 +86,13 @@ func (r *Resolver) DoMediaPlacementOptions(ctx context.Context, scope model.Medi
 	for _, option := range response.GetNodes() {
 		kind := model.MediaPlacementOptionKind(strings.TrimPrefix(option.GetKind().String(), "OPTION_KIND_"))
 		if option == nil || !kind.IsValid() || option.GetId() == "" || option.GetName() == "" {
-			return placementFailure(status.Error(codes.Internal, "invalid placement option")), nil
+			return r.placementFailed(ctx, status.Error(codes.Internal, "invalid placement option")), nil
 		}
 		node := &model.MediaPlacementOption{ID: option.GetId(), Name: option.GetName(), Kind: kind, Eligible: option.GetEligible()}
 		if option.GetClusterClass() != placementpb.ClusterClass_CLUSTER_CLASS_UNSPECIFIED {
 			class := model.MediaPlacementClass(strings.TrimPrefix(option.GetClusterClass().String(), "CLUSTER_CLASS_"))
 			if !class.IsValid() {
-				return placementFailure(status.Error(codes.Internal, "invalid placement option class")), nil
+				return r.placementFailed(ctx, status.Error(codes.Internal, "invalid placement option class")), nil
 			}
 			node.ClusterClass = &class
 		}

@@ -7,7 +7,9 @@ import (
 
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -102,18 +104,18 @@ func HandleNodeByID(ctx context.Context, uri string, clients *clients.ServiceCli
 	// Extract node ID from URI: nodes://{id}
 	nodeID := strings.TrimPrefix(uri, "nodes://")
 	if nodeID == "" || nodeID == "list" {
-		return nil, fmt.Errorf("invalid node ID")
+		return nil, middleware.InvalidInput("invalid node ID")
 	}
 
 	// Get node details from Quartermaster
 	node, err := clients.Quartermaster.GetNode(ctx, nodeID)
 	if err != nil {
-		return nil, fmt.Errorf("node not found: %w", err)
+		return nil, fmt.Errorf("failed to get node: %w", err)
 	}
 
 	// GetNode returns *pb.NodeResponse which has a Node field
 	if node.Node == nil {
-		return nil, fmt.Errorf("node not found")
+		return nil, middleware.NotFound("node not found")
 	}
 
 	info := NodeInfo{

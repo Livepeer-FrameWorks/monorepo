@@ -8,7 +8,9 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/untrusted"
+	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -118,12 +120,12 @@ func handleClusterByID(ctx context.Context, uri string, resolver *resolvers.Reso
 
 	clusterID := strings.TrimPrefix(uri, "clusters://")
 	if clusterID == "" || clusterID == "list" || clusterID == "marketplace" {
-		return nil, fmt.Errorf("invalid cluster ID")
+		return nil, middleware.InvalidInput("invalid cluster ID")
 	}
 
 	cluster, err := resolver.DoGetMarketplaceCluster(ctx, clusterID, nil)
 	if err != nil {
-		return nil, fmt.Errorf("cluster not found: %w", err)
+		return nil, fmt.Errorf("failed to get cluster: %w", err)
 	}
 
 	info := marketplaceEntryToDetail(cluster)

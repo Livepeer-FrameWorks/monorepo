@@ -447,6 +447,12 @@ A document spends one request from your rate limit, plus one for each further mu
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
 
+A failure on our side also carries `extensions.request_id`. Quote it to support, who can find the
+failure with it. An error inside a typed result, such as a `ValidationError`, ends its message with
+`(reference: …)` instead. The same ID is in the `X-Request-ID` response header of every HTTP response
+and in the `request_id` field of a JSON answer with a 5xx status. The gateway makes the ID; one you
+send in `X-Request-ID` does not replace it.
+
 A `FORBIDDEN` error refused because the API token lacks a scope names that scope in
 `extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
 that has it, and retry. A `FORBIDDEN` error without `required_scope` was refused for another reason,

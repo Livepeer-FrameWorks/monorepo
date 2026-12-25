@@ -18,7 +18,7 @@ func requirePositiveBalance(ctx context.Context, checker *preflight.Checker) (*m
 		if pfe, ok := preflight.IsPreflightError(err); ok {
 			return toolErrorWithResolution(pfe.Blocker)
 		}
-		return toolError(fmt.Sprintf("failed to check balance: %v", err))
+		return toolRPCError(err, "failed to check balance")
 	}
 	return nil, nil, nil
 }

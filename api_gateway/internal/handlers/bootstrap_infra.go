@@ -120,6 +120,7 @@ func (h *InfrastructureBootstrapHandler) Handle(c *gin.Context) {
 		// message keyed to the gRPC status code. Raw server errors never
 		// leak to the bootstrap caller.
 		h.logger.WithError(err).WithField("client_ip", sharedmw.AttributedClientIP(c)).Warn("BootstrapInfrastructureNode proxy failed")
+		_ = c.Error(err) //nolint:errcheck // returns err, recorded for the access log
 		httpStatus, publicMsg := mapGRPCErrorToHTTP(err)
 		if httpStatus == http.StatusUnauthorized || httpStatus == http.StatusForbidden {
 			middleware.MarkAuthFailure(c, middleware.AuthFailureInvalidToken)

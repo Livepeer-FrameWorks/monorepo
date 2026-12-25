@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"frameworks/api_gateway/internal/clients"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/mcp/mcperrors"
 	"frameworks/api_gateway/internal/mcp/preflight"
 	"frameworks/api_gateway/internal/mcp/prompts"
@@ -22,6 +23,7 @@ import (
 	"frameworks/api_gateway/internal/mcp/tools"
 	"frameworks/api_gateway/internal/middleware"
 	"frameworks/api_gateway/internal/resolvers"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/accesspolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	sharedclients "github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
@@ -498,8 +500,12 @@ func (s *Server) sendOnConnectNotification(ctx context.Context) {
 // registerAccessMiddleware enforces auth, x402 settlement, rate limits, and usage tracking.
 // Dependencies (rateLimiter, tenantCache) are validated by NewServer.
 func (s *Server) registerAccessMiddleware() {
-	s.mcpServer.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+	s.mcpServer.AddReceivingMiddleware(func(handler mcp.MethodHandler) mcp.MethodHandler {
+		next := s.cleanToolErrors(handler)
+		return func(ctx context.Context, method string, req mcp.Request) (_ mcp.Result, answer error) {
+			// The checks below classify the handler's own error, so it is
+			// cleaned only here, on its way to the caller.
+			defer func() { answer = s.publicProtocolError(ctx, method, answer) }()
 			if strings.HasPrefix(method, "notifications/") {
 				return next(ctx, method, req)
 			}
@@ -803,7 +809,12 @@ func mcpMutationFingerprint(method, operation string, params mcp.Params) (string
 func encodeDurableMCPResult(result mcp.Result, handlerErr error) ([]byte, error) {
 	envelope := durableMCPMutationResult{}
 	if handlerErr != nil {
-		envelope.HandlerError = handlerErr.Error()
+		var rpcErr *jsonrpc.Error
+		if errors.As(handlerErr, &rpcErr) {
+			envelope.HandlerError = rpcErr.Message
+		} else {
+			envelope.HandlerError = gatewayerrors.PublicMessage(handlerErr)
+		}
 	}
 	if toolResult, ok := result.(*mcp.CallToolResult); ok && toolResult != nil {
 		envelope.IsError = toolResult.IsError
@@ -868,7 +879,12 @@ func (s *Server) executePaidMCPMutation(ctx context.Context, method, operation, 
 	})
 	cancel()
 	if err != nil {
-		return nil, &jsonrpc.Error{Code: -32012, Message: "paid mutation idempotency rejected", Data: json.RawMessage(fmt.Sprintf("%q", err.Error()))}
+		s.logPublicError(ctx, operation, err)
+		data, marshalErr := json.Marshal(gatewayerrors.WithReference(gatewayerrors.PublicMessage(err), gatewayerrors.Reference(ctx, err)))
+		if marshalErr != nil {
+			data = nil
+		}
+		return nil, &jsonrpc.Error{Code: -32012, Message: "paid mutation idempotency rejected", Data: data}
 	}
 	switch claim.GetState() {
 	case "completed":
