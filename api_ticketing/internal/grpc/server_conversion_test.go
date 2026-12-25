@@ -148,17 +148,23 @@ func TestChatwootMsgToProto_CustomerMessage(t *testing.T) {
 	}
 }
 
-func TestChatwootMsgToProto_SystemActivity(t *testing.T) {
+func TestChatwootMsgToProto_OnlyConversationMessages(t *testing.T) {
 	s := newTestServer()
-	msg := &chatwoot.Message{
-		ID:          30,
-		MessageType: chatwoot.MessageTypeActivity,
-		Content:     "Conversation resolved",
+	for kind, want := range map[int]bool{
+		chatwoot.MessageTypeIncoming: true, chatwoot.MessageTypeOutgoing: true, 3: true,
+		chatwoot.MessageTypeActivity: false, 4: false,
+	} {
+		msg := s.chatwootMsgToProto(&chatwoot.Message{ID: 30, MessageType: kind, Content: "Assigned to Robin by Sam"})
+		if (msg != nil) != want {
+			t.Errorf("message of type %d converted to %v, want one: %t", kind, msg, want)
+		}
 	}
+}
 
-	result := s.chatwootMsgToProto(msg)
-	if result.Sender != deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM {
-		t.Fatalf("Sender: got %v, want SYSTEM", result.Sender)
+func TestChatwootConvToProto_SnoozedIsPending(t *testing.T) {
+	result := newTestServer().chatwootConvToProto(&chatwoot.Conversation{ID: 1, Status: "snoozed"})
+	if result.Status != deckhandpb.ConversationStatus_CONVERSATION_STATUS_PENDING {
+		t.Fatalf("status %v, want PENDING", result.Status)
 	}
 }
 

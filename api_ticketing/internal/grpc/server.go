@@ -130,7 +130,8 @@ func (s *Server) ListConversations(ctx context.Context, req *deckhandpb.ListConv
 			result = append(result, s.customerConversation(ctx, &conv))
 		}
 	}
-	// Chatwoot orders by last activity, which a private note also moves.
+	// Chatwoot orders by last activity, which notes and activity
+	// messages also move.
 	slices.SortStableFunc(result, func(a, b *deckhandpb.DeckhandConversation) int {
 		return b.GetUpdatedAt().AsTime().Compare(a.GetUpdatedAt().AsTime())
 	})
@@ -384,7 +385,7 @@ func (s *Server) chatwootConvToProto(conv *chatwoot.Conversation) *deckhandpb.De
 		result.Status = deckhandpb.ConversationStatus_CONVERSATION_STATUS_OPEN
 	case "resolved":
 		result.Status = deckhandpb.ConversationStatus_CONVERSATION_STATUS_RESOLVED
-	case "pending":
+	case "pending", "snoozed":
 		result.Status = deckhandpb.ConversationStatus_CONVERSATION_STATUS_PENDING
 	default:
 		result.Status = deckhandpb.ConversationStatus_CONVERSATION_STATUS_UNSPECIFIED
@@ -398,13 +399,13 @@ func (s *Server) chatwootConvToProto(conv *chatwoot.Conversation) *deckhandpb.De
 		result.UpdatedAt = timestamppb.New(time.Unix(conv.LastActivityAt, 0))
 	}
 
-	// Last message. A private note moves the last activity in Chatwoot, so it does
-	// not decide the update time either.
+	// Last message. Every message moves the last activity in Chatwoot, so one the
+	// customer may not learn of does not decide the update time either.
 	if n := len(conv.Messages); n > 0 {
 		if readable := s.customerMessages(conv.Messages); len(readable) > 0 {
 			result.LastMessage = readable[len(readable)-1]
 		}
-		if conv.Messages[n-1].Private {
+		if !conv.Messages[n-1].ForCustomer() {
 			result.UpdatedAt = result.CreatedAt
 			if result.LastMessage != nil {
 				setLastMessage(result, result.LastMessage)
@@ -423,10 +424,10 @@ func (s *Server) chatwootConvToProto(conv *chatwoot.Conversation) *deckhandpb.De
 }
 
 // chatwootMsgToProto converts a Chatwoot message for a customer. It is the only
-// place that builds a DeckhandMessage and returns nil for a private note, so no
-// method can send one.
+// place that builds a DeckhandMessage and returns nil for a message the customer
+// may not learn of, so no method can send one.
 func (s *Server) chatwootMsgToProto(msg *chatwoot.Message) *deckhandpb.DeckhandMessage {
-	if msg.Private {
+	if !msg.ForCustomer() {
 		return nil
 	}
 	result := &deckhandpb.DeckhandMessage{
@@ -436,10 +437,7 @@ func (s *Server) chatwootMsgToProto(msg *chatwoot.Message) *deckhandpb.DeckhandM
 	}
 
 	// Map sender type based on message_type and sender info
-	// Chatwoot message types: 0=incoming (customer), 1=outgoing (agent), 2=activity (system)
-	if msg.MessageType == chatwoot.MessageTypeActivity {
-		result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM
-	} else if msg.Sender != nil {
+	if msg.Sender != nil {
 		switch msg.Sender.Type {
 		case "user":
 			result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_AGENT

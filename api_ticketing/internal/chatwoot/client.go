@@ -126,7 +126,21 @@ const (
 	MessageTypeIncoming = 0 // From contact (customer)
 	MessageTypeOutgoing = 1 // From agent
 	MessageTypeActivity = 2 // System activity message
+	MessageTypeTemplate = 3 // Automatic message to the customer
 )
+
+// ForCustomer reports whether the customer may learn of the message. A private
+// note is for agents only. An activity message is text in the account's
+// language that names the agent, without data that tells a status change from
+// an assignment, a label or a priority, so customers get the conversation's
+// status instead of any activity message.
+func (m *Message) ForCustomer() bool {
+	switch m.MessageType {
+	case MessageTypeIncoming, MessageTypeOutgoing, MessageTypeTemplate:
+		return !m.Private
+	}
+	return false
+}
 
 // FindOrCreateContact finds a contact by source_id or creates one. Chatwoot
 // keeps emails unique per account, so a contact whose email is taken is created

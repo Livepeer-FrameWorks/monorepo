@@ -40,6 +40,7 @@ type fakeMessage struct {
 	id      int64
 	content string
 	private bool
+	kind    int
 	at      int64
 }
 
@@ -86,7 +87,7 @@ func (f *fakeChatwoot) conversationJSON(conv fakeConversation) map[string]any {
 }
 
 func messageJSON(convID int64, msg fakeMessage) map[string]any {
-	return map[string]any{"id": msg.id, "conversation_id": convID, "content": msg.content, "message_type": 0, "private": msg.private, "created_at": msg.at}
+	return map[string]any{"id": msg.id, "conversation_id": convID, "content": msg.content, "message_type": msg.kind, "private": msg.private, "created_at": msg.at}
 }
 
 func (f *fakeChatwoot) page(r *http.Request, convs []fakeConversation) []map[string]any {

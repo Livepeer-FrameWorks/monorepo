@@ -3,10 +3,12 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -33,8 +35,11 @@ type ChatwootWebhookPayload struct {
 	Sender           *ChatwootSender        `json:"sender,omitempty"`
 	Content          string                 `json:"content,omitempty"`
 	ContentType      string                 `json:"content_type,omitempty"`
-	MessageType      string                 `json:"message_type,omitempty"` // "incoming", "outgoing", "activity"
+	MessageType      string                 `json:"message_type,omitempty"` // "incoming", "outgoing", "activity", "template"
 	Private          bool                   `json:"private,omitempty"`      // agent note the customer must not learn of
+	// Conversation events: [{"status": {"previous_value": ..., "current_value": ...}}, ...]
+	ChangedAttributes json.RawMessage `json:"changed_attributes,omitempty"`
+	UpdatedAt         json.RawMessage `json:"updated_at,omitempty"`
 	// Nested conversation object for message events
 	Conversation *ChatwootConversation `json:"conversation,omitempty"`
 }
@@ -54,6 +59,37 @@ type ChatwootSender struct {
 	Name  string `json:"name"`
 	Email string `json:"email"`
 	Type  string `json:"type"` // "user" or "contact"
+}
+
+// forCustomer reports whether the customer may learn of the event. The live
+// events tell the customer's open pages that something happened and when, so
+// this follows chatwoot.Message.ForCustomer for messages, and of a changed
+// conversation only its status counts.
+func (p *ChatwootWebhookPayload) forCustomer() bool {
+	switch p.Event {
+	case "message_created", "message_updated":
+		switch p.MessageType {
+		case "incoming", "outgoing", "template":
+			return !p.Private
+		}
+		return false
+	case "conversation_updated":
+		var changes []map[string]json.RawMessage
+		if json.Unmarshal(p.ChangedAttributes, &changes) != nil {
+			return false
+		}
+		return slices.ContainsFunc(changes, func(change map[string]json.RawMessage) bool {
+			_, status := change["status"]
+			return status
+		})
+	}
+	return !p.Private
+}
+
+// fromCustomer reports whether the customer wrote the message. Their own page
+// already shows it, so it is not sent back as a live event.
+func (p *ChatwootWebhookPayload) fromCustomer() bool {
+	return p.MessageType == "incoming"
 }
 
 // GetConversationID returns the conversation ID, handling different payload structures.
@@ -139,9 +175,8 @@ func HandleChatwootWebhook(c *gin.Context) {
 		"conversation_id": payload.GetConversationID(),
 	}).Info("Received Chatwoot webhook")
 
-	// The live events below tell the customer's open pages that a message exists.
-	if payload.Private {
-		c.JSON(http.StatusOK, gin.H{"status": "private"})
+	if !payload.forCustomer() {
+		c.JSON(http.StatusOK, gin.H{"status": "internal"})
 		return
 	}
 
@@ -165,8 +200,7 @@ func isChatwootWebhookDuplicate(ctx context.Context, payload ChatwootWebhookPayl
 		return false, nil
 	}
 
-	key := fmt.Sprintf("deckhand:webhooks:chatwoot:%s:%d:%d", payload.Event, payload.ID, payload.GetConversationID())
-	err := deps.Redis.SetArgs(ctx, key, "1", redis.SetArgs{Mode: "NX", TTL: 5 * time.Minute}).Err()
+	err := deps.Redis.SetArgs(ctx, webhookKey(payload), "1", redis.SetArgs{Mode: "NX", TTL: 5 * time.Minute}).Err()
 	if errors.Is(err, redis.Nil) {
 		return true, nil
 	}
@@ -174,6 +208,16 @@ func isChatwootWebhookDuplicate(ctx context.Context, payload ChatwootWebhookPayl
 		return false, err
 	}
 	return false, nil
+}
+
+// webhookKey names one delivery. Every update of a conversation has the same
+// ID, so its update time tells two of them apart.
+func webhookKey(payload ChatwootWebhookPayload) string {
+	key := fmt.Sprintf("deckhand:webhooks:chatwoot:%s:%d:%d", payload.Event, payload.ID, payload.GetConversationID())
+	if payload.Event == "conversation_updated" {
+		key += ":" + string(payload.UpdatedAt)
+	}
+	return key
 }
 
 // handleConversationCreated enriches a new conversation with tenant context
@@ -317,28 +361,13 @@ func formatEnrichmentNote(tenantID, tenantName string, createdAt time.Time, bill
 
 // handleMessageCreated broadcasts new messages for real-time updates
 func handleMessageCreated(c *gin.Context, payload ChatwootWebhookPayload) {
-	// Determine sender type based on message_type and sender
-	// message_type: "incoming" (customer), "outgoing" (agent), "activity" (system)
-	var sender string
-	switch payload.MessageType {
-	case "activity":
-		sender = "SYSTEM"
-	case "outgoing":
-		sender = "AGENT"
-	case "incoming":
-		// Customer message - don't broadcast back to webapp
+	if payload.fromCustomer() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 		return
-	default:
-		// Fallback to sender type check for backwards compatibility
-		if payload.Sender != nil && payload.Sender.Type == "contact" {
-			c.JSON(http.StatusOK, gin.H{"status": "ok"})
-			return
-		}
-		sender = "AGENT"
 	}
+	sender := "AGENT"
 
-	// Broadcast agent/system messages to webapp via Decklog → Signalman
+	// Broadcast agent messages to webapp via Decklog → Signalman
 	tenantID, _ := payload.GetCustomAttributes()["tenant_id"].(string)
 	if tenantID != "" && deps.QuartermasterEvents != nil {
 		conversationID := payload.GetConversationID()
@@ -387,6 +416,9 @@ func handleConversationUpdated(c *gin.Context, payload ChatwootWebhookPayload) {
 
 	conversationID := payload.GetConversationID()
 	status := payload.Status
+	if status == "snoozed" {
+		status = "pending" // the customer-facing statuses have no snoozed
+	}
 	ml := &ipcpb.MessageLifecycleData{
 		EventType:      ipcpb.MessageLifecycleData_EVENT_TYPE_CONVERSATION_UPDATED,
 		ConversationId: strconv.FormatInt(conversationID, 10),
@@ -411,24 +443,11 @@ func handleConversationUpdated(c *gin.Context, payload ChatwootWebhookPayload) {
 }
 
 func handleMessageUpdated(c *gin.Context, payload ChatwootWebhookPayload) {
-	// Determine sender type based on message_type
-	var sender string
-	switch payload.MessageType {
-	case "activity":
-		sender = "SYSTEM"
-	case "outgoing":
-		sender = "AGENT"
-	case "incoming":
-		// Customer message - don't broadcast back to webapp
+	if payload.fromCustomer() {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 		return
-	default:
-		if payload.Sender != nil && payload.Sender.Type == "contact" {
-			c.JSON(http.StatusOK, gin.H{"status": "ok"})
-			return
-		}
-		sender = "AGENT"
 	}
+	sender := "AGENT"
 
 	tenantID, _ := payload.GetCustomAttributes()["tenant_id"].(string)
 	if tenantID != "" && deps.QuartermasterEvents != nil {

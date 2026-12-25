@@ -9,6 +9,7 @@
     GetMessagesConnectionStore,
     SendMessageStore,
     LiveMessageReceivedStore,
+    LiveConversationUpdatesStore,
   } from "$houdini";
   import { toast } from "$lib/stores/toast.js";
   import { Button } from "$lib/components/ui/button";
@@ -21,6 +22,7 @@
   const messagesStore = new GetMessagesConnectionStore();
   const sendMessageMutation = new SendMessageStore();
   const messageSubscription = new LiveMessageReceivedStore();
+  const conversationUpdates = new LiveConversationUpdatesStore();
 
   let isAuthenticated = false;
   let conversationId = $derived($page.params.id ?? "");
@@ -66,15 +68,23 @@
     }
   });
 
+  // An update carries the new status but not the subject, so read both again.
+  $effect(() => {
+    if ($conversationUpdates.data?.liveConversationUpdates) {
+      loadConversation();
+    }
+  });
+
   onMount(async () => {
     if (!isAuthenticated) {
       await auth.checkAuth();
     }
     await Promise.all([loadConversation(), loadMessages()]);
 
-    // Start subscription for real-time messages
+    // Start subscriptions for real-time messages and status
     if (conversationId) {
       messageSubscription.listen({ conversationId });
+      conversationUpdates.listen({ conversationId });
     }
 
     // Scroll to bottom after loading
@@ -84,6 +94,7 @@
   onDestroy(() => {
     unsubscribeAuth();
     messageSubscription.unlisten();
+    conversationUpdates.unlisten();
   });
 
   async function loadConversation() {
@@ -195,7 +206,7 @@
       <div class="flex-1 min-w-0">
         <div class="flex items-center gap-2">
           <MessageSquareIcon class="w-5 h-5 text-primary shrink-0" />
-          {#if conversationLoading}
+          {#if conversationLoading && !conversation}
             <div class="h-5 bg-muted rounded w-48 animate-pulse"></div>
           {:else}
             <h1 class="text-lg font-bold text-foreground truncate">

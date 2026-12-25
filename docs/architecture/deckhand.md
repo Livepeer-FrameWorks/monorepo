@@ -73,15 +73,24 @@ under any other contact through the `tenant_id` attribute and matches their mess
 itself. Without the `tenant_id` attribute definition from the setup steps, that
 second part is left out and logged as an error.
 
-### Private notes
+### What customers see of a conversation
 
-Agents write private notes for each other in Chatwoot, and Deckhand adds one with
-customer context. None reaches a customer. `chatwootMsgToProto` is the only place
-that builds a message for a response and converts no private note. A
-conversation's last message, update time and place in the list follow the newest
-message the customer can read, `ListMessages` returns and counts only such
-messages, and a search hit needs a match in one of them. The webhook handler
-publishes no live event for a private note.
+Customers see what they and the agents wrote to each other, automatic messages
+from Chatwoot, and the conversation's status. `chatwoot.Message.ForCustomer`
+decides which messages those are:
+
+- Private notes are for agents. Deckhand adds one with customer context.
+- Activity messages (assignment, priority, label, status, anything newer) stay
+  with the agents. Chatwoot sends them as text in the account's language that
+  names the agent, without a field for the kind of change. The customer sees a
+  status change through the status itself; a snoozed conversation is `PENDING`.
+
+`chatwootMsgToProto` is the only place that builds a message for a response and
+converts no other message. A conversation's last message, update time and place
+in the list follow the newest message the customer can read, `ListMessages`
+returns and counts only such messages, and a search hit needs a match in one of
+them. The webhook handler publishes a live event for the same messages only, and
+`conversation_updated` only when Chatwoot lists `status` in `changed_attributes`.
 
 ### Contacts
 

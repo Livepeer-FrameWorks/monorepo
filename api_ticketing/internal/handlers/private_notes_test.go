@@ -23,10 +23,12 @@ import (
 type recordedEvents struct {
 	quartermasterpb.UnimplementedServiceRegistryServiceServer
 	count int
+	last  []byte
 }
 
-func (r *recordedEvents) EnqueueServiceEvent(context.Context, *quartermasterpb.EnqueueServiceEventRequest) (*quartermasterpb.EnqueueServiceEventResponse, error) {
+func (r *recordedEvents) EnqueueServiceEvent(_ context.Context, req *quartermasterpb.EnqueueServiceEventRequest) (*quartermasterpb.EnqueueServiceEventResponse, error) {
 	r.count++
+	r.last = req.GetEvent()
 	return &quartermasterpb.EnqueueServiceEventResponse{}, nil
 }
 

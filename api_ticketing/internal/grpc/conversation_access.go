@@ -121,7 +121,7 @@ func (s *Server) searchTenantConversations(ctx context.Context, tenantID, query 
 				if !conversationBelongsTo(&conv, tenantID, contact) {
 					return true, nil
 				}
-				// Chatwoot also matches the text of private notes.
+				// Chatwoot also matches notes and activity messages.
 				found, matchErr := s.conversationContains(ctx, conv.ID, query)
 				if matchErr != nil {
 					return false, matchErr
@@ -187,8 +187,8 @@ func eachConversation(seen map[int64]bool, load func(page int) ([]chatwoot.Conve
 	}
 }
 
-// conversationContains reports whether a customer or agent message of the
-// conversation contains query, ignoring case. Private notes do not count.
+// conversationContains reports whether a message the customer may read contains
+// query, ignoring case.
 func (s *Server) conversationContains(ctx context.Context, convID int64, query string) (bool, error) {
 	query = strings.ToLower(query)
 	before := int64(0)
@@ -199,7 +199,7 @@ func (s *Server) conversationContains(ctx context.Context, convID int64, query s
 		}
 		oldest := before
 		for _, msg := range msgs {
-			if !msg.Private && msg.MessageType != chatwoot.MessageTypeActivity && strings.Contains(strings.ToLower(msg.Content), query) {
+			if msg.ForCustomer() && strings.Contains(strings.ToLower(msg.Content), query) {
 				return true, nil
 			}
 			if oldest == 0 || msg.ID < oldest {
