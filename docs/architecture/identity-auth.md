@@ -277,6 +277,57 @@ use a CLI containing this projection support when deploying these binaries.
 complete snapshot status and projection readiness separately from ordinary
 service health. A working snapshot fallback cannot hide a disconnected source.
 
+## The tenant of an internal request
+
+Internal gRPC methods accept the service credential and, on most services, a
+user session, delegated API token or delegated wallet assertion as well. The
+credential decides whose data a request may touch, not the request:
+
+| Caller                                 | `tenant_id` in the request             | `tenant_id` left out                                                              |
+| -------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------- |
+| Service credential                     | Any tenant                             | Refused where the method needs a tenant; never means every tenant's customer data |
+| Platform-operator session              | Any tenant                             | The operator's own tenant, or every tenant on methods that are operator-only      |
+| Other sessions, API tokens and wallets | Its own; `PERMISSION_DENIED` otherwise | Its own tenant                                                                    |
+
+`pkg/middleware` holds the rule. `RequestTenantInterceptor` refuses a foreign
+`tenant_id` before the handler of every unary method in Commodore, Purser and
+Periscope Query. Handlers take the tenant from `RequestTenant`, or from
+`OwnTenant` where a platform operator has no exemption. A lookup by object ID or
+hash calls `CustomerTenant` and puts the answer in its query, so another
+tenant's object is not found. A platform-operator grant counts only on an
+interactive session, never on a delegated token.
+
+A gateway feature that must reach another tenant's object for the signed-in
+caller, such as playing a public artifact by its hash or checking whether the
+owner of a stream can be paid, sends the service credential.
+
+Two kinds of request still answer a v0.3.24 gateway that sends the viewer's
+token there, so that a mixed-version rollout refuses no viewer:
+
+| Method                                                              | Answer about another tenant                                                                                               |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Purser `GetTenantAdmissionStatus`                                   | Billing model, suspension, whether prepaid credit is used up, collection readiness, and the tier as `free` or `paid` only |
+| Commodore `ResolveClipHash`, `ResolveDVRHash`, and `ResolveVodHash` | The owner's tenant ID and the public playback ID, both of which `ResolvePlaybackID` tells every caller                    |
+
+Each such answer logs a warning and counts in `<service>_foreign_tenant_compat_reads_total`.
+`api_billing/internal/grpc/foreign_admission.go` and
+`api_control/internal/grpc/foreign_artifact_playback.go` hold them. They serve
+only gateways up to v0.3.24: once no such gateway can run beside these services,
+a user token gets `PERMISSION_DENIED` and not found there as well.
+
+Purser's `GetClusterPricing` and `GetClustersPricingBatch` show every caller the
+price of a cluster. The Stripe product, price and meter behind it are returned
+to services, platform operators and the tenant that owns the cluster. Purser
+leaves them out when Quartermaster cannot name the owner.
+
+Commodore, Purser, Periscope Query and Foghorn each run
+`pkg/testutil/methodaccess` over their real server and interceptors. It
+enumerates the registered methods and calls each one as customer A for customer
+B. A new method fails the test until it is proven by that call, by its own
+two-customer test, or listed as service-only, operator-only or public with a
+reason. `MaxListed` must equal the length of the list: lower it when a method
+leaves the list, and prove a new method instead of raising it.
+
 ## Operator suspension
 
 An operator suspends a tenant in Commodore. Commodore revokes its sessions and

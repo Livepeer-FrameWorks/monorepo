@@ -427,7 +427,9 @@ Two read surfaces (both diagnostic, never billing/viewer-count truth):
 - **Tenant** — `analytics.health.playerBootSummary`: TTF p50/p95/p99 + span averages for
   the tenant that owns the content.
 - **Cluster ops** — `analytics.infra.clusterBootOps`: aggregate/redacted per
-  serving cluster/node, for operators of clusters they own. Token-attributed rows only;
+  serving cluster/node, for operators of clusters they own. Periscope Query checks the
+  ownership of every requested cluster with Quartermaster and answers `UNAVAILABLE` when
+  it cannot. Token-attributed rows only;
   never exposes content/stream/session/URL/foreign-tenant identifiers.
 
 ### Viewer-experienced QoE (session deltas)
