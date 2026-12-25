@@ -1486,15 +1486,15 @@ func (m *Manager) activateCaddy(seed *ipcpb.ConfigSeed, certChanged bool) bool {
 		m.logger.WithError(err).Warn("Failed to render production Caddyfile")
 		return false
 	}
-	if err := m.persistCaddyfile([]byte(rendered)); err != nil {
+	if err = m.persistCaddyfile([]byte(rendered)); err != nil {
 		m.logger.WithError(err).WithField("path", caddyConfigPath()).Warn("Failed to persist production Caddyfile")
 		return false
 	}
-	if err := repairCaddyTLSFiles(bundles); err != nil {
+	if err = repairCaddyTLSFiles(bundles); err != nil {
 		m.logger.WithError(err).Warn("Caddy TLS bundle metadata repair failed")
 		return false
 	}
-	if err := verifyCaddyTLSFiles(bundles); err != nil {
+	if err = verifyCaddyTLSFiles(bundles); err != nil {
 		m.logger.WithError(err).Warn("Caddy TLS bundle preflight failed")
 		return false
 	}
