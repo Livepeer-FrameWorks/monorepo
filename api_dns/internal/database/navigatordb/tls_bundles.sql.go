@@ -193,12 +193,14 @@ WITH tenant_authority AS MATERIALIZED (
     FROM navigator.tls_bundles AS bundle
     JOIN bundle_write ON bundle_write.bundle_id = bundle.bundle_id
     WHERE bundle.cert_pem <> bundle_write.cert_pem
+    RETURNING id
 ), persisted_bundle AS (
     INSERT INTO navigator.tls_bundles (
         bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, updated_at
     )
     SELECT bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, NOW()
     FROM bundle_write
+    WHERE (SELECT COUNT(*) FROM superseded_bundle) >= 0
     ON CONFLICT (bundle_id) DO UPDATE SET
         domains = EXCLUDED.domains,
         cert_pem = EXCLUDED.cert_pem,
@@ -257,6 +259,8 @@ type SaveTLSBundleRow struct {
 	CreatedAt sql.NullTime `db:"created_at" json:"created_at"`
 }
 
+// The write waits for the saved copy: YugabyteDB shows a statement its own
+// writes, so a read after the write would find the new certificate.
 func (q *Queries) SaveTLSBundle(ctx context.Context, arg SaveTLSBundleParams) (SaveTLSBundleRow, error) {
 	row := q.db.QueryRowContext(ctx, saveTLSBundle,
 		arg.BundleID,

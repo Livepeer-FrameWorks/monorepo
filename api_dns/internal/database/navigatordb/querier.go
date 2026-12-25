@@ -83,9 +83,15 @@ type Querier interface {
 	SaveInternalCA(ctx context.Context, arg SaveInternalCAParams) (time.Time, error)
 	SaveInternalCertificate(ctx context.Context, arg SaveInternalCertificateParams) (SaveInternalCertificateRow, error)
 	SavePlatformACMEAccount(ctx context.Context, arg SavePlatformACMEAccountParams) (SavePlatformACMEAccountRow, error)
+	// The write waits for the saved copy: YugabyteDB shows a statement its own
+	// writes, so a read after the write would find the new certificate.
 	SavePlatformCertificate(ctx context.Context, arg SavePlatformCertificateParams) (SavePlatformCertificateRow, error)
+	// The write waits for the saved copy: YugabyteDB shows a statement its own
+	// writes, so a read after the write would find the new certificate.
 	SaveTLSBundle(ctx context.Context, arg SaveTLSBundleParams) (SaveTLSBundleRow, error)
 	SaveTenantACMEAccount(ctx context.Context, arg SaveTenantACMEAccountParams) (SaveTenantACMEAccountRow, error)
+	// The write waits for the saved copy: YugabyteDB shows a statement its own
+	// writes, so a read after the write would find the new certificate.
 	SaveTenantCertificate(ctx context.Context, arg SaveTenantCertificateParams) (SaveTenantCertificateRow, error)
 	SetTenantAliasStatus(ctx context.Context, arg SetTenantAliasStatusParams) (int64, error)
 	SetTenantCustomDomainStatus(ctx context.Context, arg SetTenantCustomDomainStatusParams) (int64, error)

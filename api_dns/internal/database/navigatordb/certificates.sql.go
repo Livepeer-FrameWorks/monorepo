@@ -239,9 +239,11 @@ WITH superseded_certificate AS (
            certificate.key_pem, certificate.expires_at, certificate.issuer_ca
     FROM navigator.certificates AS certificate
     WHERE certificate.tenant_id IS NULL AND certificate.domain = $1 AND certificate.cert_pem <> $2
+    RETURNING id
 )
 INSERT INTO navigator.certificates (tenant_id, domain, cert_pem, key_pem, expires_at, updated_at, issuer_ca)
-VALUES (NULL, $1, $2, $3, $4, NOW(), $5)
+SELECT NULL::uuid, $1, $2, $3, $4, NOW(), $5
+WHERE (SELECT COUNT(*) FROM superseded_certificate) >= 0
 ON CONFLICT (domain) WHERE tenant_id IS NULL DO UPDATE SET
     cert_pem = EXCLUDED.cert_pem,
     key_pem = EXCLUDED.key_pem,
@@ -265,6 +267,8 @@ type SavePlatformCertificateRow struct {
 	CreatedAt time.Time      `db:"created_at" json:"created_at"`
 }
 
+// The write waits for the saved copy: YugabyteDB shows a statement its own
+// writes, so a read after the write would find the new certificate.
 func (q *Queries) SavePlatformCertificate(ctx context.Context, arg SavePlatformCertificateParams) (SavePlatformCertificateRow, error) {
 	row := q.db.QueryRowContext(ctx, savePlatformCertificate,
 		arg.Domain,
@@ -295,11 +299,13 @@ WITH custom_domain_authority AS MATERIALIZED (
     FROM navigator.certificates AS certificate
     JOIN custom_domain_authority ON custom_domain_authority.tenant_id = certificate.tenant_id
     WHERE certificate.domain = $1 AND certificate.cert_pem <> $2
+    RETURNING id
 )
 INSERT INTO navigator.certificates (tenant_id, domain, cert_pem, key_pem, expires_at, updated_at, issuer_ca)
 SELECT custom_domain_authority.tenant_id, $1, $2, $3,
        $4, NOW(), $5
 FROM custom_domain_authority
+WHERE (SELECT COUNT(*) FROM superseded_certificate) >= 0
 ON CONFLICT (tenant_id, domain) DO UPDATE SET
     cert_pem = EXCLUDED.cert_pem,
     key_pem = EXCLUDED.key_pem,
@@ -324,6 +330,8 @@ type SaveTenantCertificateRow struct {
 	CreatedAt time.Time      `db:"created_at" json:"created_at"`
 }
 
+// The write waits for the saved copy: YugabyteDB shows a statement its own
+// writes, so a read after the write would find the new certificate.
 func (q *Queries) SaveTenantCertificate(ctx context.Context, arg SaveTenantCertificateParams) (SaveTenantCertificateRow, error) {
 	row := q.db.QueryRowContext(ctx, saveTenantCertificate,
 		arg.Domain,

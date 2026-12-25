@@ -27,6 +27,8 @@ WHERE bundle.bundle_id = $1
   );
 
 -- name: SaveTLSBundle :one
+-- The write waits for the saved copy: YugabyteDB shows a statement its own
+-- writes, so a read after the write would find the new certificate.
 WITH tenant_authority AS MATERIALIZED (
     SELECT alias.tenant_id
     FROM navigator.tenant_aliases AS alias
@@ -55,12 +57,14 @@ WITH tenant_authority AS MATERIALIZED (
     FROM navigator.tls_bundles AS bundle
     JOIN bundle_write ON bundle_write.bundle_id = bundle.bundle_id
     WHERE bundle.cert_pem <> bundle_write.cert_pem
+    RETURNING id
 ), persisted_bundle AS (
     INSERT INTO navigator.tls_bundles (
         bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, updated_at
     )
     SELECT bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, NOW()
     FROM bundle_write
+    WHERE (SELECT COUNT(*) FROM superseded_bundle) >= 0
     ON CONFLICT (bundle_id) DO UPDATE SET
         domains = EXCLUDED.domains,
         cert_pem = EXCLUDED.cert_pem,

@@ -86,6 +86,22 @@ func verifyNavigatorHeldCertificates(t *testing.T, db *sql.DB) {
 		t.Fatalf("superseded platform certificates = %#v, want the replaced and the deleted one", got)
 	}
 
+	domainTenantID := "20000000-0000-0000-0000-000000000002"
+	if _, err = store.EnsureTenantAlias(ctx, domainTenantID, "domainkeeper"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.ExecContext(ctx, "INSERT INTO navigator.tenant_custom_domains (tenant_id, domain, status, acme_dns_subdomain) VALUES ($1, 'media.customer.test', 'verified', 'held-certificates')", domainTenantID); err != nil {
+		t.Fatal(err)
+	}
+	for _, cert := range []string{"one", "two"} {
+		if err = store.SaveCertificate(ctx, domainTenantID, &Certificate{Domain: "media.customer.test", CertPEM: cert, KeyPEM: cert + "-key", ExpiresAt: expires}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got = superseded("media.customer.test"); len(got) != 1 || got[0].CertPEM != "one" || got[0].TenantID != domainTenantID {
+		t.Fatalf("superseded tenant certificates = %#v, want the replaced one", got)
+	}
+
 	tenantID := "20000000-0000-0000-0000-000000000001"
 	alias, err := store.EnsureTenantAlias(ctx, tenantID, "keeper")
 	if err != nil {
