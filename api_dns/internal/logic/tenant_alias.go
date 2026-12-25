@@ -292,7 +292,8 @@ func (m *CertManager) ProcessPendingTenantAliases(ctx context.Context, rootDomai
 			if errors.Is(certErr, store.ErrIssuanceInProgress) {
 				continue
 			}
-			transitioned, statusErr := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, "cert_failed", certErr.Error())
+			m.logOrderFailure(alias.TenantID, alias.Subdomain, certErr)
+			transitioned, statusErr := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, "cert_failed", CertificateOrderFailureText(certErr))
 			if statusErr != nil {
 				return processed, fmt.Errorf("set cert_failed status: %w", statusErr)
 			}

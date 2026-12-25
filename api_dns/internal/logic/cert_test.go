@@ -47,6 +47,8 @@ type fakeStore struct {
 	// as permissive no-ops for tests outside the lifecycle.
 	customDomains              map[string]*store.TenantCustomDomain
 	servedCertificateRefreshes int
+	pendingAliases             []store.TenantAlias
+	aliasError                 string
 }
 
 func (f *fakeStore) GetCertificate(ctx context.Context, tenantID, domain string) (*store.Certificate, error) {
@@ -197,10 +199,11 @@ func (f *fakeStore) GetTenantAlias(ctx context.Context, tenantID string) (*store
 }
 
 func (f *fakeStore) ListPendingTenantAliases(_ context.Context) ([]store.TenantAlias, error) {
-	return nil, nil
+	return f.pendingAliases, nil
 }
 
-func (f *fakeStore) SetTenantAliasStatus(_ context.Context, _, _ string, _ int64, _, _ string) (bool, error) {
+func (f *fakeStore) SetTenantAliasStatus(_ context.Context, _, _ string, _ int64, _, errMsg string) (bool, error) {
+	f.aliasError = errMsg
 	return true, nil
 }
 
@@ -1029,7 +1032,7 @@ func TestCustomDomainIssuanceFailureDefersRetryWithoutBundleRebuild(t *testing.T
 
 	broken := h.row("broken.example.com")
 	require.Equal(t, "cert_failed", broken.Status)
-	require.Contains(t, broken.LastError.String, "authorization failed")
+	require.Equal(t, "the certificate could not be issued and the order will be retried", broken.LastError.String)
 	require.True(t, broken.NextAttemptAt.Valid)
 	require.WithinDuration(t, before.Add(customDomainIssueRetryDelay), broken.NextAttemptAt.Time, 5*time.Second)
 	require.Equal(t, 1, h.acme.obtainCalled, "a failed SAN must not trigger a bundle rebuild")

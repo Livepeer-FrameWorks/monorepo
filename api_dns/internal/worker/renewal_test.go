@@ -299,7 +299,7 @@ func TestTenantBundleRenewalFailureRecordsCustomDomainRenewalError(t *testing.T)
 
 	require.Len(t, issuer.tenantBundles, 3)
 	require.Equal(t, []string{logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
-	require.Equal(t, []renewalFailure{{tenantID: failingTenant, errMsg: "acme: order rejected"}}, renewStore.renewalFailures)
+	require.Equal(t, []renewalFailure{{tenantID: failingTenant, errMsg: "the certificate could not be issued and the order will be retried"}}, renewStore.renewalFailures)
 }
 
 func TestRenewalWorkerChecksBundlesWhenNoCertificatesExpire(t *testing.T) {

@@ -205,10 +205,31 @@ func (m *CertManager) IssueCustomDomainCertificate(ctx context.Context, row stor
 // tenant SAN set, and the last-good bundle never contained it, so there is
 // nothing to rebuild; the next scheduled bundle order simply omits it.
 func (m *CertManager) failCustomDomainIssue(ctx context.Context, row store.TenantCustomDomain, cause error) error {
-	if _, statusErr := m.store.FailTenantCustomDomainIssuance(ctx, row.TenantID, row.Domain, cause.Error(), customDomainIssueRetryDelay); statusErr != nil {
+	m.logOrderFailure(row.TenantID, row.Domain, cause)
+	if _, statusErr := m.store.FailTenantCustomDomainIssuance(ctx, row.TenantID, row.Domain, CertificateOrderFailureText(cause), customDomainIssueRetryDelay); statusErr != nil {
 		return fmt.Errorf("cert issue + status update: %w (status: %w)", cause, statusErr)
 	}
 	return cause
+}
+
+// CertificateOrderFailureText describes a failed certificate order for the
+// customer, who reads it on the alias or custom domain. The order's own error
+// can name the CA account, internal endpoints and other domains of the bundle,
+// so callers log it instead of storing it.
+func CertificateOrderFailureText(err error) string {
+	if err != nil && strings.Contains(err.Error(), "urn:ietf:params:acme:error:caa") {
+		return "a CAA record of the domain does not allow the certificate to be issued"
+	}
+	return "the certificate could not be issued and the order will be retried"
+}
+
+// logOrderFailure logs the error CertificateOrderFailureText leaves out.
+func (m *CertManager) logOrderFailure(tenantID, domain string, cause error) {
+	if m.logger != nil {
+		m.logger.WithError(cause).WithFields(logging.Fields{
+			"tenant_id": tenantID, "domain": domain,
+		}).Warn("Tenant certificate order failed")
+	}
 }
 
 func (m *CertManager) FinalizeCustomDomainRemoval(ctx context.Context, tenantID, domain, rootDomain, email string) error {

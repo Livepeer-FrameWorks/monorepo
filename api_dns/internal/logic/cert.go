@@ -100,8 +100,9 @@ type CertManager struct {
 	logger         logging.Logger
 }
 
-// SetLogger installs the logger for lookup failures whose detail is not stored
-// on the custom domain. Without one the detail is dropped.
+// SetLogger installs the logger for lookup and certificate order failures whose
+// detail is not stored on the custom domain or alias. Without one the detail is
+// dropped.
 func (m *CertManager) SetLogger(logger logging.Logger) { m.logger = logger }
 
 // SetIssuanceSettings installs the source CertManager consults on every

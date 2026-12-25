@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_dns/internal/logic"
 	"frameworks/api_dns/internal/store"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -191,7 +192,7 @@ func (w *RenewalWorker) renewCertificates(ctx context.Context) {
 				// The previous bundle is still valid and keeps serving every
 				// custom SAN, so the failure is surfaced without demoting any
 				// domain or removing it from the next bundle order.
-				if _, recordErr := w.store.RecordTenantCustomDomainRenewalFailure(ctx, tenantAlias.TenantID, lastErr.Error()); recordErr != nil {
+				if _, recordErr := w.store.RecordTenantCustomDomainRenewalFailure(ctx, tenantAlias.TenantID, logic.CertificateOrderFailureText(lastErr)); recordErr != nil {
 					log.WithError(recordErr).Warn("Failed to record tenant bundle renewal failure on custom domains")
 				}
 			}

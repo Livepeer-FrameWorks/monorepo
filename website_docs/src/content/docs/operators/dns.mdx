@@ -307,7 +307,7 @@ check the actual listener before declaring playback ready.
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cert_issuing` | Quartermaster signaled entitled intent; Navigator is running ACME (LE primary, GTS fallback).                                                                      |
 | `cert_issued`  | Cert exists; tenant URLs become visible once Navigator has at least one ACK-gated DNS member.                                                                      |
-| `cert_failed`  | ACME error; check `last_error`. The worker retries on the next reconciliation pass.                                                                                |
+| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried on the next pass.                                                                        |
 | `tearing_down` | Tenant downgraded / cancelled; Navigator clears DNS, per-edge distribution, the tenant TLS bundle, and tenant certificates without active custom-domain authority. |
 
 Additions are ACK-gated: Helmsman applies the ConfigSeed, Foghorn reports
@@ -359,8 +359,8 @@ issued, then joins the bundle (`cert_issuing`) and becomes `cert_issued` once th
 edge-distributed bundle includes it. Only `cert_issuing` and `cert_issued` domains
 join bundle orders, so one broken custom domain cannot block issuance or renewal
 for the tenant alias and healthy SANs. A failed order marks only that domain
-`cert_failed` (check `last_error`) and retries after `next_attempt_at`, 15 minutes
-later. A domain whose CNAMEs have not verified within 7 days becomes
+`cert_failed` (Navigator logs the ACME error with the tenant and domain) and
+retries after `next_attempt_at`, 15 minutes later. A domain whose CNAMEs have not verified within 7 days becomes
 `verification_failed` and is no longer retried; a new `EnsureCustomDomain` for it,
 such as the tenant removing and adding the domain again, restarts verification. No bundle is rebuilt, because the serving bundle never contained the
 failed SAN. A failed renewal leaves every domain's status and SAN in place while
