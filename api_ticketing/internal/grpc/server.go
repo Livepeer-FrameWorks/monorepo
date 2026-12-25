@@ -76,13 +76,10 @@ func (s *Server) ListConversations(ctx context.Context, req *deckhandpb.ListConv
 		s.metrics.GRPCDuration.WithLabelValues("ListConversations").Observe(time.Since(start).Seconds())
 	}()
 
-	tenantID := req.GetTenantId()
-	if tenantID == "" {
-		tenantID = middleware.GetTenantID(ctx)
-	}
-	if tenantID == "" {
+	tenantID, err := callerTenant(ctx, req.GetTenantId())
+	if err != nil {
 		s.metrics.GRPCRequests.WithLabelValues("ListConversations", "error").Inc()
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+		return nil, err
 	}
 	if s.logger != nil {
 		s.logger.WithField("tenant_id", tenantID).
@@ -118,18 +115,21 @@ func (s *Server) ListConversations(ctx context.Context, req *deckhandpb.ListConv
 		perPage = 20
 	}
 
-	convs, total, err := s.chatwoot.ListConversations(ctx, contact.ID, page, perPage)
+	convs, _, err := s.chatwoot.ListConversations(ctx, contact.ID, page, perPage)
 	if err != nil {
 		s.logger.WithError(err).Error("Failed to list conversations")
 		s.metrics.GRPCRequests.WithLabelValues("ListConversations", "error").Inc()
 		return nil, status.Error(codes.Internal, "failed to list conversations")
 	}
 
-	// Convert to proto
-	result := make([]*deckhandpb.DeckhandConversation, len(convs))
-	for i, conv := range convs {
-		result[i] = s.chatwootConvToProto(&conv)
+	// A conversation recorded for another customer can sit under this contact.
+	result := make([]*deckhandpb.DeckhandConversation, 0, len(convs))
+	for _, conv := range convs {
+		if conversationBelongsTo(&conv, tenantID, contact) {
+			result = append(result, s.chatwootConvToProto(&conv))
+		}
 	}
+	total := len(result)
 
 	logEntry := s.logger.WithField("tenant_id", tenantID).
 		WithField("contact_id", contact.ID).
@@ -155,13 +155,10 @@ func (s *Server) SearchConversations(ctx context.Context, req *deckhandpb.Search
 		s.metrics.GRPCDuration.WithLabelValues("SearchConversations").Observe(time.Since(start).Seconds())
 	}()
 
-	tenantID := req.GetTenantId()
-	if tenantID == "" {
-		tenantID = middleware.GetTenantID(ctx)
-	}
-	if tenantID == "" {
+	tenantID, err := callerTenant(ctx, req.GetTenantId())
+	if err != nil {
 		s.metrics.GRPCRequests.WithLabelValues("SearchConversations", "error").Inc()
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+		return nil, err
 	}
 
 	query := strings.TrimSpace(req.GetQuery())
@@ -190,61 +187,23 @@ func (s *Server) SearchConversations(ctx context.Context, req *deckhandpb.Search
 			Info("Deckhand conversation search started")
 	}
 
-	// Offset within matched results to support paging.
-	skip := (page - 1) * perPage
-	results := make([]*deckhandpb.DeckhandConversation, 0, perPage)
-	rawMatches := 0
-	filteredMatches := 0
-	pagesScanned := 0
-
-	const maxPages = 20
-	for chatwootPage := 1; chatwootPage <= maxPages; chatwootPage++ {
-		convs, _, err := s.chatwoot.SearchConversations(ctx, query, chatwootPage)
-		if err != nil {
-			s.logger.WithError(err).Error("Failed to search conversations")
-			s.metrics.GRPCRequests.WithLabelValues("SearchConversations", "error").Inc()
-			return nil, status.Error(codes.Internal, "failed to search conversations")
-		}
-		if len(convs) == 0 {
-			break
-		}
-		pagesScanned = chatwootPage
-		rawMatches += len(convs)
-
-		for _, conv := range convs {
-			if err := s.verifyConversationTenant(ctx, &conv); err != nil {
-				filteredMatches++
-				continue
-			}
-			if skip > 0 {
-				skip--
-				continue
-			}
-			results = append(results, s.chatwootConvToProto(&conv))
-			if len(results) >= perPage {
-				break
-			}
-		}
-
-		if len(results) >= perPage {
-			break
-		}
+	matches, err := s.searchTenantConversations(ctx, tenantID, query, page*perPage)
+	if err != nil {
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to search conversations")
+		s.metrics.GRPCRequests.WithLabelValues("SearchConversations", "error").Inc()
+		return nil, status.Error(codes.Internal, "failed to search conversations")
+	}
+	matches = matches[min((page-1)*perPage, len(matches)):min(page*perPage, len(matches))]
+	results := make([]*deckhandpb.DeckhandConversation, 0, len(matches))
+	for _, conv := range matches {
+		results = append(results, s.chatwootConvToProto(&conv))
 	}
 
-	logEntry := s.logger.WithField("tenant_id", tenantID).
+	s.logger.WithField("tenant_id", tenantID).
 		WithField("query", query).
-		WithField("raw_chatwoot_matches", rawMatches).
-		WithField("tenant_filtered_matches", filteredMatches).
 		WithField("result_count", len(results)).
-		WithField("pages_scanned", pagesScanned).
-		WithField("duration_ms", time.Since(start).Milliseconds())
-	if rawMatches > 0 && len(results) == 0 {
-		logEntry.Warn("Deckhand conversation search returned Chatwoot hits but no tenant-visible results")
-	} else if len(results) == 0 {
-		logEntry.Warn("Deckhand conversation search returned no results")
-	} else {
-		logEntry.Info("Deckhand conversation search completed")
-	}
+		WithField("duration_ms", time.Since(start).Milliseconds()).
+		Info("Deckhand conversation search completed")
 	s.metrics.GRPCRequests.WithLabelValues("SearchConversations", "ok").Inc()
 	return &deckhandpb.SearchConversationsResponse{
 		Conversations: results,
@@ -265,19 +224,9 @@ func (s *Server) GetConversation(ctx context.Context, req *deckhandpb.GetConvers
 		return nil, status.Error(codes.InvalidArgument, "invalid conversation_id")
 	}
 
-	conv, err := s.chatwoot.GetConversation(ctx, convID)
+	conv, err := s.ownConversation(ctx, convID)
 	if err != nil {
-		s.logger.WithError(err).Error("Failed to get conversation")
-		s.metrics.GRPCRequests.WithLabelValues("GetConversation", "error").Inc()
-		return nil, status.Error(codes.Internal, "failed to get conversation")
-	}
-	if conv == nil {
-		s.metrics.GRPCRequests.WithLabelValues("GetConversation", "not_found").Inc()
-		return nil, status.Error(codes.NotFound, "conversation not found")
-	}
-
-	if err := s.verifyConversationTenant(ctx, conv); err != nil {
-		s.metrics.GRPCRequests.WithLabelValues("GetConversation", "forbidden").Inc()
+		s.metrics.GRPCRequests.WithLabelValues("GetConversation", ownConversationResult(err)).Inc()
 		return nil, err
 	}
 
@@ -356,8 +305,8 @@ func (s *Server) ListMessages(ctx context.Context, req *deckhandpb.ListMessagesR
 		return nil, status.Error(codes.InvalidArgument, "invalid conversation_id")
 	}
 
-	if err = s.verifyConversationTenantByID(ctx, convID); err != nil {
-		s.metrics.GRPCRequests.WithLabelValues("ListMessages", "forbidden").Inc()
+	if _, err = s.ownConversation(ctx, convID); err != nil {
+		s.metrics.GRPCRequests.WithLabelValues("ListMessages", ownConversationResult(err)).Inc()
 		return nil, err
 	}
 
@@ -407,8 +356,8 @@ func (s *Server) SendMessage(ctx context.Context, req *deckhandpb.SendMessageReq
 		return nil, grpcutil.UsageRefusalError(grpcutil.SupportRateLimited, supportWindow)
 	}
 
-	if err = s.verifyConversationTenantByID(ctx, convID); err != nil {
-		s.metrics.GRPCRequests.WithLabelValues("SendMessage", "forbidden").Inc()
+	if _, err = s.ownConversation(ctx, convID); err != nil {
+		s.metrics.GRPCRequests.WithLabelValues("SendMessage", ownConversationResult(err)).Inc()
 		return nil, err
 	}
 
@@ -521,51 +470,4 @@ func (s *Server) lookupTenantIdentity(ctx context.Context, tenantID string) (str
 	}
 
 	return name, email
-}
-
-func (s *Server) verifyConversationTenantByID(ctx context.Context, convID int64) error {
-	conv, err := s.chatwoot.GetConversation(ctx, convID)
-	if err != nil {
-		s.logger.WithError(err).Error("Failed to fetch conversation for tenant verification")
-		return status.Error(codes.Internal, "failed to verify conversation")
-	}
-	if conv == nil {
-		return status.Error(codes.NotFound, "conversation not found")
-	}
-	return s.verifyConversationTenant(ctx, conv)
-}
-
-func (s *Server) verifyConversationTenant(ctx context.Context, conv *chatwoot.Conversation) error {
-	tenantID := middleware.GetTenantID(ctx)
-	if tenantID == "" {
-		return status.Error(codes.PermissionDenied, "tenant_id required")
-	}
-
-	if conv.CustomAttributes != nil {
-		if attrTenant := conv.CustomAttributes["tenant_id"]; attrTenant != "" {
-			if attrTenant != tenantID {
-				return status.Error(codes.PermissionDenied, "conversation does not belong to tenant")
-			}
-			return nil
-		}
-	}
-
-	if conv.Meta != nil && conv.Meta.Sender != nil {
-		if conv.Meta.Sender.Identifier != "" {
-			if conv.Meta.Sender.Identifier != tenantID {
-				return status.Error(codes.PermissionDenied, "conversation does not belong to tenant")
-			}
-			return nil
-		}
-	}
-
-	contact, err := s.chatwoot.GetContactBySourceID(ctx, tenantID)
-	if err != nil || contact == nil {
-		return status.Error(codes.PermissionDenied, "conversation does not belong to tenant")
-	}
-	if conv.Meta != nil && conv.Meta.Sender != nil && conv.Meta.Sender.ID == contact.ID {
-		return nil
-	}
-
-	return status.Error(codes.PermissionDenied, "conversation does not belong to tenant")
 }

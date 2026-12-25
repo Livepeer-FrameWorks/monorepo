@@ -75,47 +75,6 @@ func TestGetContactBySourceID_DecodeError(t *testing.T) {
 	}
 }
 
-func TestGetContactByEmail_InlineDecodeAndExactMatch(t *testing.T) {
-	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Query().Get("q") != "user@example.com" {
-			t.Fatalf("query: got %q", req.URL.Query().Get("q"))
-		}
-		return newJSONResponse(http.StatusOK, `{
-			"payload":[
-				{"id":10,"email":"other@example.com","name":"Other"},
-				{"id":11,"email":"user@example.com","name":"Exact"}
-			]
-		}`), nil
-	}))
-
-	contact, err := client.GetContactByEmail(context.Background(), "user@example.com")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if contact == nil || contact.ID != 11 || contact.Email != "user@example.com" {
-		t.Fatalf("unexpected contact mapping: %+v", contact)
-	}
-}
-
-func TestUpdateContactSourceID_InlinePayloadMapping(t *testing.T) {
-	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method != http.MethodPut {
-			t.Fatalf("method: got %s, want PUT", req.Method)
-		}
-		return newJSONResponse(http.StatusOK, `{
-			"payload":{"id":44,"identifier":"tenant-updated","name":"Updated","email":"up@example.com"}
-		}`), nil
-	}))
-
-	contact, err := client.UpdateContactSourceID(context.Background(), 44, "tenant-updated")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if contact.ID != 44 || contact.Identifier != "tenant-updated" || contact.Email != "up@example.com" {
-		t.Fatalf("unexpected contact mapping: %+v", contact)
-	}
-}
-
 func TestCreateContact_InlineNestedPayloadMapping(t *testing.T) {
 	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.Method != http.MethodPost {
@@ -167,6 +126,9 @@ func TestSearchConversations_InlineDataPayloadMapping(t *testing.T) {
 		if q.Get("q") != "buffering" {
 			t.Fatalf("expected query 'buffering', got %q", q.Get("q"))
 		}
+		if q.Get("source_id") != "source-1" {
+			t.Fatalf("expected source_id 'source-1', got %q", q.Get("source_id"))
+		}
 		if q.Get("status") != "all" {
 			t.Fatalf("expected status 'all', got %q", q.Get("status"))
 		}
@@ -182,12 +144,12 @@ func TestSearchConversations_InlineDataPayloadMapping(t *testing.T) {
 		}`), nil
 	}))
 
-	conversations, total, err := client.SearchConversations(context.Background(), "buffering", 2)
+	conversations, err := client.SearchConversations(context.Background(), "source-1", "buffering", 2)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if total != 1 || len(conversations) != 1 {
-		t.Fatalf("unexpected conversations count: total=%d len=%d", total, len(conversations))
+	if len(conversations) != 1 {
+		t.Fatalf("unexpected conversations count: %d", len(conversations))
 	}
 	if conversations[0].ID != 202 || conversations[0].Status != "resolved" {
 		t.Fatalf("unexpected conversation mapping: %+v", conversations[0])

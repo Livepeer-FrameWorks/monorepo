@@ -48,12 +48,33 @@ Bridge stays a pure GraphQL gateway. Deckhand owns all Chatwoot integration.
 **gRPC Server** - Called by Bridge:
 
 - `ListConversations` - Paginated conversation list for tenant
-- `SearchConversations` - Search conversations for tenant
+- `SearchConversations` - Search the message text of the tenant's own conversations
 - `GetConversation` - Single conversation by ID
 - `CreateConversation` - Start new support thread
 - `CreateConversation` enriches Chatwoot contact with tenant name (Quartermaster) and billing email (Purser)
 - `ListMessages` - Messages within a conversation
 - `SendMessage` - User sends message
+
+### Tenant isolation
+
+A user, API-token or wallet credential acts only for the tenant in its claims; a
+request that names another tenant is refused with `PermissionDenied`. A service
+credential acts for the tenant the request names, or else the one in its metadata.
+
+A conversation belongs to the tenant in its `tenant_id` attribute, or else to the
+identifier of its Chatwoot contact. `GetConversation`, `ListMessages` and
+`SendMessage` answer `NotFound` both for an unknown conversation number and for one
+of another tenant, because the numbers are sequential. A Chatwoot failure stays an
+error.
+
+Search never queries the whole Chatwoot account. It searches the conversations of
+the tenant's contact through `source_id`, then lists the tenant's conversations
+under any other contact through the `tenant_id` attribute and matches their messages
+itself. Without the `tenant_id` attribute definition from the setup steps, that
+second part is left out and logged as an error.
+
+Chatwoot allows an email on one contact only. A tenant whose billing email is
+already on another contact gets a contact without an email.
 
 **HTTP Webhook Handler** - Called by Chatwoot:
 

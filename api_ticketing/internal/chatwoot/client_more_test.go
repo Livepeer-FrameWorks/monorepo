@@ -39,33 +39,15 @@ func TestCreateContact_OtherStatusErrors(t *testing.T) {
 	}
 }
 
-// TestSearchConversations_ZeroPageOmitsParam pins the page boundary: page=0
-// must not add a "page" query param (only page > 0 paginates).
-func TestSearchConversations_ZeroPageOmitsParam(t *testing.T) {
+// Chatwoot searches every contact's conversations when source_id is missing.
+func TestSearchConversations_RefusesWithoutSourceID(t *testing.T) {
 	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.URL.Query().Has("page") {
-			t.Errorf("page=0 must not set page param, got %q", req.URL.Query().Get("page"))
-		}
+		t.Errorf("sent %s without a source ID", req.URL)
 		return newJSONResponse(http.StatusOK, `{"data":{"payload":[]}}`), nil
 	}))
 
-	if _, _, err := client.SearchConversations(context.Background(), "q", 0); err != nil {
-		t.Fatalf("SearchConversations: %v", err)
-	}
-}
-
-// TestSearchConversations_PositivePageSetsParam pins the other side of the
-// boundary: page=1 must set page=1.
-func TestSearchConversations_PositivePageSetsParam(t *testing.T) {
-	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if got := req.URL.Query().Get("page"); got != "1" {
-			t.Errorf("page param = %q, want 1", got)
-		}
-		return newJSONResponse(http.StatusOK, `{"data":{"payload":[]}}`), nil
-	}))
-
-	if _, _, err := client.SearchConversations(context.Background(), "q", 1); err != nil {
-		t.Fatalf("SearchConversations: %v", err)
+	if _, err := client.SearchConversations(context.Background(), "", "q", 1); err == nil {
+		t.Fatal("SearchConversations accepted an empty source ID")
 	}
 }
 

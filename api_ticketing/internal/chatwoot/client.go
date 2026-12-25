@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 )
 
@@ -48,6 +50,13 @@ type Contact struct {
 	Name             string            `json:"name"`
 	Email            string            `json:"email,omitempty"`
 	CustomAttributes map[string]string `json:"custom_attributes,omitempty"`
+	ContactInboxes   []ContactInbox    `json:"contact_inboxes,omitempty"`
+}
+
+// ContactInbox links a contact to an inbox. Conversations can be queried by its
+// source ID.
+type ContactInbox struct {
+	SourceID string `json:"source_id"`
 }
 
 // Conversation represents a Chatwoot conversation
@@ -89,10 +98,6 @@ type contactListEnvelope struct {
 	Payload []Contact `json:"payload"`
 }
 
-type contactEnvelope struct {
-	Payload Contact `json:"payload"`
-}
-
 type createContactEnvelope struct {
 	Payload struct {
 		Contact Contact `json:"contact"`
@@ -120,38 +125,37 @@ const (
 	MessageTypeActivity = 2 // System activity message
 )
 
-// FindOrCreateContact finds a contact by source_id or creates one.
-// If a contact exists with the same email but different source_id, updates it.
+// FindOrCreateContact finds a contact by source_id or creates one. Chatwoot
+// keeps emails unique per account, so a contact whose email is taken is created
+// without it: adopting the other contact would also adopt its conversations.
 func (c *Client) FindOrCreateContact(ctx context.Context, sourceID, name, email string) (*Contact, error) {
-	// First try to find by source_id
 	contact, err := c.GetContactBySourceID(ctx, sourceID)
 	if err == nil && contact != nil {
 		return contact, nil
 	}
 
-	// Try to create new contact
 	contact, err = c.CreateContact(ctx, sourceID, name, email)
 	if err == nil {
 		return contact, nil
 	}
-
-	// If creation failed due to duplicate email, find by email and update source_id
 	if email != "" {
-		contact, err = c.GetContactByEmail(ctx, email)
-		if err == nil && contact != nil {
-			// Update the contact's source_id
-			return c.UpdateContactSourceID(ctx, contact.ID, sourceID)
+		if contact, err = c.CreateContact(ctx, sourceID, name, ""); err == nil {
+			return contact, nil
 		}
 	}
 
+	// A concurrent request may have created the contact since the first lookup.
+	if existing, lookupErr := c.GetContactBySourceID(ctx, sourceID); lookupErr == nil && existing != nil {
+		return existing, nil
+	}
 	return nil, fmt.Errorf("failed to find or create contact: %w", err)
 }
 
 // GetContactBySourceID finds a contact by their source identifier (tenant_id)
 func (c *Client) GetContactBySourceID(ctx context.Context, sourceID string) (*Contact, error) {
-	url := fmt.Sprintf("%s/api/v1/accounts/%d/contacts/search?q=%s", c.baseURL, c.accountID, sourceID)
+	endpoint := fmt.Sprintf("%s/api/v1/accounts/%d/contacts/search?q=%s", c.baseURL, c.accountID, url.QueryEscape(sourceID))
 
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+	resp, err := c.doRequest(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("search contacts: %w", err)
 	}
@@ -174,62 +178,6 @@ func (c *Client) GetContactBySourceID(ctx context.Context, sourceID string) (*Co
 	}
 
 	return nil, nil // Not found
-}
-
-// GetContactByEmail finds a contact by email address
-func (c *Client) GetContactByEmail(ctx context.Context, email string) (*Contact, error) {
-	url := fmt.Sprintf("%s/api/v1/accounts/%d/contacts/search?q=%s", c.baseURL, c.accountID, email)
-
-	resp, err := c.doRequest(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, fmt.Errorf("search contacts: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("search contacts: status %d", resp.StatusCode)
-	}
-
-	var result contactListEnvelope
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	// Find exact match by email
-	for _, contact := range result.Payload {
-		if contact.Email == email {
-			return &contact, nil
-		}
-	}
-
-	return nil, nil // Not found
-}
-
-// UpdateContactSourceID updates a contact's source_id field
-func (c *Client) UpdateContactSourceID(ctx context.Context, contactID int64, sourceID string) (*Contact, error) {
-	url := fmt.Sprintf("%s/api/v1/accounts/%d/contacts/%d", c.baseURL, c.accountID, contactID)
-
-	body := map[string]interface{}{
-		"identifier": sourceID,
-	}
-
-	resp, err := c.doRequest(ctx, "PUT", url, body)
-	if err != nil {
-		return nil, fmt.Errorf("update contact: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("update contact: status %d: %s", resp.StatusCode, string(bodyBytes))
-	}
-
-	var result contactEnvelope
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	return &result.Payload, nil
 }
 
 // CreateContact creates a new contact in Chatwoot
@@ -284,37 +232,76 @@ func (c *Client) ListConversations(ctx context.Context, contactID int64, page, p
 	return result.Payload, len(result.Payload), nil
 }
 
-// SearchConversations searches conversations across the account using a query string.
-func (c *Client) SearchConversations(ctx context.Context, query string, page int) ([]Conversation, int, error) {
-	endpoint, err := url.Parse(fmt.Sprintf("%s/api/v1/accounts/%d/conversations", c.baseURL, c.accountID))
-	if err != nil {
-		return nil, 0, fmt.Errorf("build search url: %w", err)
+// SearchConversations returns one page of a contact's conversations that have a
+// message containing query. sourceID is one of the contact's ContactInboxes;
+// Chatwoot searches the whole account without it, so an empty one is refused.
+func (c *Client) SearchConversations(ctx context.Context, sourceID, query string, page int) ([]Conversation, error) {
+	if sourceID == "" {
+		return nil, errors.New("search conversations: source ID required")
 	}
-
-	params := endpoint.Query()
+	params := url.Values{}
 	params.Set("q", query)
 	params.Set("status", "all")
-	if page > 0 {
-		params.Set("page", fmt.Sprintf("%d", page))
-	}
-	endpoint.RawQuery = params.Encode()
+	params.Set("source_id", sourceID)
+	params.Set("page", strconv.Itoa(max(page, 1)))
+	endpoint := fmt.Sprintf("%s/api/v1/accounts/%d/conversations?%s", c.baseURL, c.accountID, params.Encode())
 
-	resp, err := c.doRequest(ctx, "GET", endpoint.String(), nil)
+	resp, err := c.doRequest(ctx, "GET", endpoint, nil)
 	if err != nil {
-		return nil, 0, fmt.Errorf("search conversations: %w", err)
+		return nil, fmt.Errorf("search conversations: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("search conversations: status %d", resp.StatusCode)
+		return nil, fmt.Errorf("search conversations: status %d", resp.StatusCode)
 	}
 
 	var result conversationSearchEnvelope
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, 0, fmt.Errorf("decode response: %w", err)
+		return nil, fmt.Errorf("decode response: %w", err)
 	}
 
-	return result.Data.Payload, len(result.Data.Payload), nil
+	return result.Data.Payload, nil
+}
+
+// ErrTenantAttributeUndefined reports that the Chatwoot account does not define
+// tenant_id as a conversation attribute, so conversations cannot be queried by it.
+var ErrTenantAttributeUndefined = errors.New("chatwoot does not define the tenant_id conversation attribute")
+
+// ListTenantConversations returns one page of the conversations whose tenant_id
+// attribute is tenantID, under whichever contact they are.
+func (c *Client) ListTenantConversations(ctx context.Context, tenantID string, page int) ([]Conversation, error) {
+	if tenantID == "" {
+		return nil, errors.New("list tenant conversations: tenant ID required")
+	}
+	endpoint := fmt.Sprintf("%s/api/v1/accounts/%d/conversations/filter?page=%d", c.baseURL, c.accountID, max(page, 1))
+	body := map[string]any{
+		"payload": []map[string]any{{
+			"attribute_key":   "tenant_id",
+			"filter_operator": "equal_to",
+			"values":          []string{tenantID},
+		}},
+	}
+
+	resp, err := c.doRequest(ctx, "POST", endpoint, body)
+	if err != nil {
+		return nil, fmt.Errorf("list tenant conversations: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusUnprocessableEntity {
+		return nil, ErrTenantAttributeUndefined
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("list tenant conversations: status %d", resp.StatusCode)
+	}
+
+	var result conversationListEnvelope
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("decode response: %w", err)
+	}
+
+	return result.Payload, nil
 }
 
 // GetConversation returns a single conversation by ID
@@ -380,11 +367,20 @@ func (c *Client) CreateConversation(ctx context.Context, contactID int64, subjec
 	return &conv, nil
 }
 
-// ListMessages returns messages in a conversation
+// ListMessages returns the newest page of messages in a conversation
 func (c *Client) ListMessages(ctx context.Context, conversationID int64) ([]Message, error) {
-	url := fmt.Sprintf("%s/api/v1/accounts/%d/conversations/%d/messages", c.baseURL, c.accountID, conversationID)
+	return c.ListMessagesBefore(ctx, conversationID, 0)
+}
 
-	resp, err := c.doRequest(ctx, "GET", url, nil)
+// ListMessagesBefore returns the page of messages that precedes the message
+// beforeID, oldest first. Without beforeID it returns the newest page.
+func (c *Client) ListMessagesBefore(ctx context.Context, conversationID, beforeID int64) ([]Message, error) {
+	endpoint := fmt.Sprintf("%s/api/v1/accounts/%d/conversations/%d/messages", c.baseURL, c.accountID, conversationID)
+	if beforeID > 0 {
+		endpoint += fmt.Sprintf("?before=%d", beforeID)
+	}
+
+	resp, err := c.doRequest(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("list messages: %w", err)
 	}
