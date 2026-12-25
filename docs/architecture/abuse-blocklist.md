@@ -190,7 +190,12 @@ log it.
 
 `TestCustomerAddressInventory` in `api_gateway/internal/resolvers` walks the public schema and the
 requests of the services the gateway calls. A URL-like input fails it until it is registered with
-its kind, or with the reason why no service connects to it. It recognizes fields by name.
+its kind, or with the reason why no service connects to it. It covers the GraphQL schema, the
+service requests, the inputs of every MCP tool, and the JSON bodies that REST handlers bind. A field
+counts when its name says that it holds an address, or when its description or comment names a URL,
+a host name or an address scheme such as `rtmp://`. For a proto field only the name is read. A
+request type that the scan cannot find fails the test too. Query parameters and bodies parsed by
+hand are not covered.
 
 ## Enforcement rules
 

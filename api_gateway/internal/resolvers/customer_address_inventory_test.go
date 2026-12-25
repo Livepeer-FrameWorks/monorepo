@@ -44,6 +44,8 @@ var (
 	walletAddress  = notDialled("a blockchain address")
 	operatorInput  = notDialled("set by an operator or an enrolled node, not through the public API")
 	ownDomain      = notDialled("a domain the customer points at the platform; only its DNS records are looked up")
+	fileName       = notDialled("the name a file is stored under")
+	postalAddress  = notDialled("a postal address")
 	tenantBranding = notDialled("stored as branding and never requested by a service")
 )
 
@@ -58,6 +60,7 @@ var graphqlAddressFields = map[string]addressUse{
 	"PlaybackWebhookPolicyInput.url":                 dialled(customeraddress.PlaybackWebhook),
 	"CreateWebhookEndpointInput.url":                 dialled(customeraddress.EventWebhook),
 	"UpdateWebhookEndpointInput.url":                 dialled(customeraddress.EventWebhook),
+	"ImportVodAssetInput.filename":                   fileName,
 	"UpdateTenantInput.customDomain":                 ownDomain,
 	"WalletLoginInput.address":                       walletAddress,
 	"SkipperChatInput.pageUrl":                       browserReport,
@@ -154,6 +157,46 @@ var protoAddressFields = map[string]addressUse{
 	"skipper.SkipperChatRequest.page_url": browserReport,
 }
 
+// goAddressFields registers the same for the inputs of the MCP tools ("mcp.")
+// and for the bodies of REST requests (the handler's package).
+var goAddressFields = map[string]addressUse{
+	"mcp.ImportVodAssetInput.url":            dialled(customeraddress.VideoImport),
+	"mcp.PullSourceToolInput.source_uri":     dialled(customeraddress.PullSource),
+	"mcp.CreatePushTargetInput.target_uri":   dialled(customeraddress.PushTarget),
+	"mcp.UpdatePushTargetInput.target_uri":   dialled(customeraddress.PushTarget),
+	"mcp.SetPlaybackPolicyInput.webhook_url": dialled(customeraddress.PlaybackWebhook),
+	"mcp.CreateWebhookEndpointToolInput.url": dialled(customeraddress.EventWebhook),
+	"mcp.UpdateWebhookEndpointToolInput.url": dialled(customeraddress.EventWebhook),
+
+	"mcp.ImportVodAssetInput.filename":            fileName,
+	"mcp.SetPlaybackPolicyInput.webhook_secret":   notDialled("the key that signs webhook calls"),
+	"mcp.SetPlaybackPolicyInput.webhook_context":  notDialled("sent to the webhook as it is"),
+	"mcp.SetPlaybackPolicyInput.allowed_origins":  policyInput,
+	"mcp.TestPlaybackAccessInput.origin":          policyInput,
+	"mcp.TestPlaybackAccessInput.request_url":     policyInput,
+	"mcp.PayInvoiceInput.return_url":              browserReturn,
+	"mcp.StartPostpaidSetupInput.return_url":      browserReturn,
+	"mcp.StartPostpaidSetupInput.success_url":     browserReturn,
+	"mcp.StartPostpaidSetupInput.cancel_url":      browserReturn,
+	"mcp.LinkWalletInput.address":                 walletAddress,
+	"mcp.RequestWalletChallengeInput.address":     walletAddress,
+	"mcp.UpdateBillingDetailsInput.address_line1": postalAddress,
+	"mcp.UpdateBillingDetailsInput.address_line2": postalAddress,
+
+	"chat.ChatRequest.pageUrl":                   browserReport,
+	"handlers.bootResourceBody.url":              notDialled("a player's report of what it loaded, stored as telemetry"),
+	"handlers.WalletChallenge.address":           walletAddress,
+	"handlers.WalletLogin.address":               walletAddress,
+	"handlers.OAuthToken.redirect_uri":           notDialled("compared with the redirect of the sign-in it completes"),
+	"handlers.authorizationInput.redirect_uri":   notDialled("a loopback address the customer's browser is sent to after a CLI sign-in"),
+	"handlers.livepeerAuthRequest.url":           notDialled("a transcoding gateway reports the URL it was asked for; only its path is read"),
+	"handlers.infraBootstrapRequest.hostname":    operatorInput,
+	"handlers.AddPrometheusNode.base_url":        operatorInput,
+	"handlers.AddPrometheusNode.edge_public_url": operatorInput,
+	"knowledge.crawlRequest.sitemap_url":         notDialled("an operator's request to Skipper, whose crawler has its own address check"),
+	"knowledge.pageRequest.url":                  notDialled("names an operator's uploaded page; the text comes with the request"),
+}
+
 // customerServicePackages are the proto packages of the services the gateway
 // calls for a customer. Other services get an address from one of these.
 var customerServicePackages = []string{"bosun", "commodore", "deckhand", "navigator", "periscope", "purser", "quartermaster", "signalman", "skipper"}
@@ -162,7 +205,15 @@ var (
 	addressWord   = regexp.MustCompile(`(^|_)(urls?|uris?|hosts?|hostnames?|addr|addrs|address|addresses|domains?|endpoints?|origins?|webhooks?|callbacks?|links?|href|servers?|proxy|destinations?|websites?)(_|$)`)
 	idOrRegion    = regexp.MustCompile(`_(id|ids|region)$`)
 	camelBoundary = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+
+	addressText = regexp.MustCompile(`(?i)\b(https?|rtmps?|srt|rtsp|rist|dtsc|wss?)://|\b(url|uri|host ?name)s?\b`)
 )
+
+// takesAddress reports whether a text field's name or description says that it
+// holds an address.
+func takesAddress(name, description string) bool {
+	return namesAddress(name) || (addressText.MatchString(description) && !idOrRegion.MatchString(name))
+}
 
 // namesAddress reports whether a text field's name says it holds an address.
 func namesAddress(name string) bool {
@@ -186,11 +237,11 @@ func graphqlAddressInputs(t *testing.T, source string) []string {
 			continue
 		}
 		for _, field := range definition.Fields {
-			if definition.Kind == gqlast.InputObject && isText(field.Type) && namesAddress(field.Name) {
+			if definition.Kind == gqlast.InputObject && isText(field.Type) && takesAddress(field.Name, field.Description) {
 				found = append(found, definition.Name+"."+field.Name)
 			}
 			for _, argument := range field.Arguments {
-				if isText(argument.Type) && namesAddress(argument.Name) {
+				if isText(argument.Type) && takesAddress(argument.Name, argument.Description) {
 					found = append(found, definition.Name+"."+field.Name+"("+argument.Name+")")
 				}
 			}
@@ -272,6 +323,7 @@ func TestCustomerAddressInventory(t *testing.T) {
 	}{
 		"schema.graphql": {graphqlAddressInputs(t, string(schema)), graphqlAddressFields},
 		"proto":          {protoAddressInputs(files), protoAddressFields},
+		"Go inputs":      {goAddressInputs(t), goAddressFields},
 	} {
 		missing, stale := unregistered(check.found, check.registry)
 		for _, field := range missing {
@@ -300,10 +352,10 @@ func TestCustomerAddressInventory(t *testing.T) {
 func TestCustomerAddressInventoryFindsNewFields(t *testing.T) {
 	found := graphqlAddressInputs(t, `
 		type Query { probe(targetHost: String!, endpointId: ID, limit: Int): String }
-		input ThumbnailInput { sourceUrls: [String!]!, title: String, webhook: Boolean }
+		input ThumbnailInput { sourceUrls: [String!]!, title: String, webhook: Boolean, "An rtmp:// location." feed: String }
 	`)
 	missing, _ := unregistered(found, graphqlAddressFields)
-	if want := []string{"Query.probe(targetHost)", "ThumbnailInput.sourceUrls"}; !slices.Equal(missing, want) {
+	if want := []string{"Query.probe(targetHost)", "ThumbnailInput.feed", "ThumbnailInput.sourceUrls"}; !slices.Equal(missing, want) {
 		t.Errorf("graphql fields = %v, want %v", missing, want)
 	}
 
