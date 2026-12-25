@@ -152,7 +152,7 @@ func handleSearchKnowledge(ctx context.Context, args searchKnowledgeInput, cfg C
 		if cfg.Logger != nil {
 			cfg.Logger.WithError(err).WithField("query", query).Warn("spoke embedding failed")
 		}
-		return spokeError(fmt.Sprintf("embedding failed: %v", err))
+		return spokeError("knowledge search failed")
 	}
 
 	searchStart := time.Now()
@@ -164,7 +164,7 @@ func handleSearchKnowledge(ctx context.Context, args searchKnowledgeInput, cfg C
 			if cfg.Logger != nil {
 				cfg.Logger.WithError(err).WithField("tenant_id", tid).Warn("spoke knowledge search failed")
 			}
-			return spokeError(fmt.Sprintf("knowledge search failed: %v", err))
+			return spokeError("knowledge search failed")
 		}
 		chunks = append(chunks, results...)
 	}
@@ -283,7 +283,7 @@ func handleSearchWeb(ctx context.Context, args searchWebInput, cfg Config) (*mcp
 		if cfg.Logger != nil {
 			cfg.Logger.WithError(err).WithField("query", query).Warn("spoke web search failed")
 		}
-		return spokeError(fmt.Sprintf("web search failed: %v", err))
+		return spokeError("web search failed")
 	}
 	spokeSearchQueriesTotal.WithLabelValues("search_web").Inc()
 	spokeSearchDuration.Observe(time.Since(searchStart).Seconds())
@@ -396,7 +396,7 @@ func handleAskConsultant(ctx context.Context, args askConsultantInput, cfg Confi
 		if cfg.Logger != nil {
 			cfg.Logger.WithError(err).WithField("question", question).Warn("ask_consultant failed")
 		}
-		return spokeError(fmt.Sprintf("consultant error: %v", err))
+		return spokeError("consultant failed to answer")
 	}
 
 	sources := make([]askConsultantSource, 0, len(result.Sources))
