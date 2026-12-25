@@ -999,6 +999,35 @@ func clipProcessingPreferredNode(nodeID string) string {
 	return nodeID
 }
 
+// clipProducerClusterAccessible is the tenant entitlement of a cluster (control.ClusterAccessibleForTenantContext);
+// a seam for tests.
+var clipProducerClusterAccessible = control.ClusterAccessibleForTenantContext
+
+// clipProducer returns the node to produce the clip on and the clip's origin cluster. The processing router
+// places a clip's job only on nodes of its origin cluster, and only those nodes may store it
+// (authorizeStorageReplication), so the origin is the cluster of the node that produces it. The source node
+// produces it when it can transcode it and its cluster may hold the tenant's media; the origin is then the
+// source node's cluster. Otherwise a node of requested, the stream's cluster, produces it and reads the
+// source from the source node. A source node whose cluster is not known keeps requested as the origin.
+func clipProducer(ctx context.Context, sourceNodeID, tenantID, requested string) (preferredNodeID, origin string) {
+	preferredNodeID = clipProcessingPreferredNode(sourceNodeID)
+	if preferredNodeID == "" {
+		return "", requested
+	}
+	node := state.DefaultManager().GetNodeState(preferredNodeID)
+	cluster := ""
+	if node != nil {
+		cluster = strings.TrimSpace(node.ClusterID)
+	}
+	if cluster == "" || cluster == requested {
+		return preferredNodeID, requested
+	}
+	if !clipProducerClusterAccessible(ctx, cluster, tenantID) {
+		return "", requested
+	}
+	return preferredNodeID, cluster
+}
+
 // clipSourceStoresForTenant reports whether a storage-capable clip source node
 // may also write the tenant's clip. It applies the same cluster entitlement the
 // balancer's storage selection uses for KeyClusterScope. NodeState.TenantID is
@@ -1401,7 +1430,12 @@ resolve:
 	if sourceKind == "" {
 		return nil, status.Errorf(codes.Internal, "unsupported clip source kind: %s", dispatch.kind.String())
 	}
-	preferredNodeID := clipProcessingPreferredNode(sourceNodeID)
+	preferredNodeID, producerCluster := clipProducer(ctx, sourceNodeID, req.TenantId, clipCluster)
+	if producerCluster != clipCluster {
+		clipCluster = producerCluster
+		requestedData.OriginClusterId = &clipCluster
+		requestedData.ServingClusterId = &clipCluster
+	}
 	if sourceHost != "" && sourceNodeID != "" && preferredNodeID != sourceNodeID {
 		sourceBaseURL = control.DeriveMistHTTPBase(sourceHost)
 	}
