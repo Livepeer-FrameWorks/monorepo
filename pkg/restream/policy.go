@@ -207,7 +207,8 @@ func NumericHostName(host string) bool {
 
 // ValidateURI resolves hostname destinations and checks every answer
 // immediately before Mist is allowed to connect. Mist performs the final
-// resolution, so this narrows SSRF exposure but cannot pin DNS by itself.
+// resolution, so this narrows SSRF exposure but cannot pin DNS by itself. A
+// failed lookup is a ResolutionError.
 func (p DestinationPolicy) ValidateURI(ctx context.Context, parsed *url.URL) error {
 	if parsed == nil {
 		return errors.New("destination URI is required")
@@ -224,17 +225,17 @@ func (p DestinationPolicy) ValidateURI(ctx context.Context, parsed *url.URL) err
 		return nil
 	}
 	if p.LookupIP == nil {
-		return fmt.Errorf("destination DNS resolver is unavailable: %w", ErrDestinationResolution)
+		return NewResolutionError(unresolvedHostText, errors.New("no DNS resolver is configured"), ErrDestinationResolution)
 	}
 	addresses, err := p.LookupIP(ctx, host)
 	if dnsErr := (*net.DNSError)(nil); errors.As(err, &dnsErr) && dnsErr.IsNotFound {
-		return fmt.Errorf("resolve destination host: %w: %w: %w", err, ErrDestinationNotFound, ErrDestinationResolution)
+		return NewResolutionError(unresolvedHostText, err, ErrDestinationNotFound, ErrDestinationResolution)
 	}
 	if err != nil {
-		return fmt.Errorf("resolve destination host: %w: %w", err, ErrDestinationResolution)
+		return NewResolutionError(unresolvedHostText, err, ErrDestinationResolution)
 	}
 	if len(addresses) == 0 {
-		return fmt.Errorf("destination host resolved to no addresses: %w: %w", ErrDestinationNotFound, ErrDestinationResolution)
+		return NewResolutionError(unresolvedHostText, errors.New("the resolver returned no addresses"), ErrDestinationNotFound, ErrDestinationResolution)
 	}
 	for _, address := range addresses {
 		if err := p.validateIP(address); err != nil {

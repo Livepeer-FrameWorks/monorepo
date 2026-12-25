@@ -117,10 +117,10 @@ func ValidateWebhookURL(ctx context.Context, policy DestinationPolicy, raw strin
 	}
 	if err := policy.ValidateURI(ctx, parsed); err != nil {
 		if errors.Is(err, ErrDestinationNotFound) {
-			return "", invalidWebhookURL("url host %s does not resolve to an address", host)
+			return "", NewResolutionError(fmt.Sprintf("%v: url host %s does not resolve to an address", ErrInvalidWebhookURL, host), ResolutionCause(err), ErrInvalidWebhookURL)
 		}
 		if errors.Is(err, ErrDestinationResolution) {
-			return "", fmt.Errorf("%w: %s", ErrDestinationResolution, host)
+			return "", NewResolutionError(fmt.Sprintf("%v: %s", ErrDestinationResolution, host), ResolutionCause(err), ErrDestinationResolution)
 		}
 		return "", invalidWebhookURL("url is not a public destination: %v", err)
 	}

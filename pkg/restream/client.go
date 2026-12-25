@@ -176,7 +176,7 @@ func RequestErrorText(err error) string {
 		}
 		return "refused by the destination policy"
 	case RequestErrorDNS:
-		return "the host name could not be resolved"
+		return unresolvedHostText
 	case RequestErrorTLS:
 		return "the TLS handshake failed"
 	case RequestErrorTimeout:

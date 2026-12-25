@@ -123,7 +123,7 @@ func (s *Server) toStatus(err error) error {
 		// The tenant retries the request; the warning lets an operator see
 		// Bosun's resolver failing for every host.
 		if s.Logger != nil {
-			s.Logger.WithError(err).Warn("Webhook endpoint host could not be resolved")
+			s.Logger.WithError(err).WithField("resolver_error", restream.ResolutionCause(err)).Warn("Webhook endpoint host could not be resolved")
 		}
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):

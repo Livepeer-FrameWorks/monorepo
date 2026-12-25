@@ -37,7 +37,8 @@ func URL(ctx context.Context, policy restream.DestinationPolicy, raw string) (st
 	case err == nil:
 		return normalized, nil
 	case errors.Is(err, restream.ErrDestinationResolution):
-		return "", fmt.Errorf("%w: %s; retry the request", ErrResolution, strings.TrimPrefix(err.Error(), restream.ErrDestinationResolution.Error()+": "))
+		text := fmt.Sprintf("%v: %s; retry the request", ErrResolution, strings.TrimPrefix(err.Error(), restream.ErrDestinationResolution.Error()+": "))
+		return "", restream.NewResolutionError(text, restream.ResolutionCause(err), ErrResolution)
 	default:
 		return "", fmt.Errorf("%w: %s", ErrInvalid, strings.TrimPrefix(err.Error(), restream.ErrInvalidWebhookURL.Error()+": "))
 	}
