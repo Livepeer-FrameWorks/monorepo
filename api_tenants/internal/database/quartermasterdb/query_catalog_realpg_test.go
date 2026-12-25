@@ -806,7 +806,7 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	}
 	var lastAddress string
 	var repeats int
-	if err := db.QueryRowContext(ctx, `SELECT host(seen_ips[array_upper(seen_ips, 1)]), cardinality(array_positions(seen_ips, '192.0.2.21'::inet))
+	if err := tx.QueryRowContext(ctx, `SELECT host(seen_ips[array_upper(seen_ips, 1)]), cardinality(array_positions(seen_ips, '192.0.2.21'::inet))
 		FROM quartermaster.node_fingerprints WHERE node_id = 'contract-runtime-node'`).Scan(&lastAddress, &repeats); err != nil {
 		t.Fatalf("read seen IPs: %v", err)
 	}

@@ -72,7 +72,7 @@ func testSavedDVRChapterConnection(t *testing.T, db *sql.DB) {
 	}
 	request.TenantId = uuid.NewString()
 	_, err = server.ListDVRChapters(context.Background(), request)
-	if status.Code(err) != codes.PermissionDenied {
+	if status.Code(err) != codes.NotFound {
 		t.Fatalf("foreign chapters: %v", err)
 	}
 }

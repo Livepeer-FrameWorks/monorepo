@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -354,6 +355,7 @@ func serve(t *testing.T, server *grpc.Server) *grpc.ClientConn {
 	go func() { served <- server.Serve(listener) }()
 	client, err := grpc.NewClient("passthrough:///methodaccess",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpcutil.ReplicaClientKeepalive(),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
 	if err != nil {
 		t.Fatal(err)
