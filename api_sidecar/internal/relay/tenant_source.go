@@ -20,6 +20,10 @@ import (
 // reused. Every block of an import is a request that is redirected again.
 const importRedirectLifetime = 15 * time.Second
 
+// sourceNotAllowed is the import's error for a refused source or redirect. It
+// names no rule; the log has the cause.
+const sourceNotAllowed = "the source is not allowed"
+
 // errRedirectUnchecked is a redirect Foghorn gave no answer about. The next
 // attempt asks again.
 var errRedirectUnchecked = errors.New("the redirect of the source could not be checked")
@@ -146,6 +150,9 @@ func (e tenantSourceError) Error() string { return "import source: " + e.reason(
 func (e tenantSourceError) Unwrap() error { return e.cause }
 
 func (e tenantSourceError) reason() string {
+	if errors.Is(e.cause, restream.ErrDialBlocked) {
+		return sourceNotAllowed
+	}
 	for _, known := range []error{errRedirectUnchecked, errUpstreamStalled} {
 		if errors.Is(e.cause, known) {
 			return known.Error()
@@ -154,8 +161,9 @@ func (e tenantSourceError) reason() string {
 	return restream.RequestErrorText(e.cause)
 }
 
-// refusedTenantSource returns why the destination policy refused an import
-// source or a redirect of it. Another attempt is refused again.
+// refusedTenantSource returns the error text of an import whose source or
+// redirect the destination policy or Foghorn refused. Another attempt is
+// refused again.
 func refusedTenantSource(err error) (string, bool) {
 	var source tenantSourceError
 	if !errors.As(err, &source) || !errors.Is(source.cause, restream.ErrDialBlocked) {

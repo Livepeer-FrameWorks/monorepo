@@ -274,6 +274,13 @@ func (s *Server) serveUpload(c *gin.Context) {
 		s.waitError(c, "relay resolve upload", err)
 		return
 	}
+	if res.SourceRefused {
+		noteProcessingSourceRefused(hash)
+		// The source probe fails a job at once with the status text of a 4xx;
+		// it leaves a 500 to the job, which then finds the refusal above.
+		c.String(http.StatusInternalServerError, sourceNotAllowed)
+		return
+	}
 	if res.State != ipcpb.AssetState_ASSET_STATE_PLAYABLE || res.UpstreamURL() == "" {
 		s.notPlayable(c, res)
 		return

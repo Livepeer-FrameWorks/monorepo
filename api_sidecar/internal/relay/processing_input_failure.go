@@ -21,13 +21,13 @@ var processingInputDefects sync.Map
 
 // processingInputUnavailable holds, per asset hash, why a processing input's
 // source is out of reach for every attempt: the status it answered (missing,
-// gone) or the destination policy's refusal of an import source, so the processing job fails with it instead of booting the input
-// again.
+// gone) or that an import source is not allowed, so the
+// processing job fails with it instead of booting the input again.
 var processingInputUnavailable sync.Map
 
 // noteProcessingInputUnavailable records the upstream status for assetHash
 // when err is a definitive upstream answer (definitiveUpstreamStatus), or the
-// policy's reason when err is a refused import source.
+// refusal's text when err is a refused import source.
 func noteProcessingInputUnavailable(assetHash string, err error) {
 	if reason, refused := refusedTenantSource(err); refused && assetHash != "" {
 		processingInputUnavailable.Store(assetHash, reason)
@@ -38,6 +38,12 @@ func noteProcessingInputUnavailable(assetHash string, err error) {
 		return
 	}
 	processingInputUnavailable.Store(assetHash, fmt.Sprintf("%d %s", statusErr.StatusCode, http.StatusText(statusErr.StatusCode)))
+}
+
+// noteProcessingSourceRefused records that Foghorn refused the import source of
+// assetHash.
+func noteProcessingSourceRefused(assetHash string) {
+	processingInputUnavailable.Store(assetHash, sourceNotAllowed)
 }
 
 // TakeProcessingInputUnavailable returns and forgets the definitive upstream

@@ -56,6 +56,9 @@ type ResolveResult struct {
 	// MediaPresignedURL. It is fetched only with the relay's public-destination
 	// client (Server.upstreamClient).
 	TenantSourceURL string
+	// SourceRefused is Foghorn's refusal of an import source. No attempt can
+	// read it.
+	SourceRefused bool
 	// AssetHash is the asset this resolution is for. Foghorn answers for the
 	// redirects of an import source by it.
 	AssetHash string
@@ -171,6 +174,7 @@ func resolveResult(rc ResolveContext, resp *ipcpb.RelayResolveResponse) *Resolve
 		PeerRelayDtshURL:   resp.GetPeerRelayDtshUrl(),
 		PeerRelayGrantID:   resp.GetPeerRelayGrantId(),
 		TenantSourceURL:    resp.GetTenantSourceUrl(),
+		SourceRefused:      resp.GetSourceRefused(),
 
 		PeerRelayPrivateAllowed: resp.GetPeerRelayPrivateAllowed(),
 

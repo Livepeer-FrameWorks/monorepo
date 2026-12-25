@@ -12535,8 +12535,11 @@ type RelayResolveResponse struct {
 	// peer_relay_dtsh_url. Foghorn decides it from its own facts about both
 	// nodes' clusters. Unset allows public addresses only.
 	PeerRelayPrivateAllowed bool `protobuf:"varint,20,opt,name=peer_relay_private_allowed,json=peerRelayPrivateAllowed,proto3" json:"peer_relay_private_allowed,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// The source of a VOD import, or the redirect_host asked about, is not
+	// allowed. No attempt can read it. Set with ASSET_STATE_SOURCE_MISSING.
+	SourceRefused bool `protobuf:"varint,21,opt,name=source_refused,json=sourceRefused,proto3" json:"source_refused,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RelayResolveResponse) Reset() {
@@ -12677,6 +12680,13 @@ func (x *RelayResolveResponse) GetTenantSourceUrl() string {
 func (x *RelayResolveResponse) GetPeerRelayPrivateAllowed() bool {
 	if x != nil {
 		return x.PeerRelayPrivateAllowed
+	}
+	return false
+}
+
+func (x *RelayResolveResponse) GetSourceRefused() bool {
+	if x != nil {
+		return x.SourceRefused
 	}
 	return false
 }
@@ -26942,7 +26952,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x16RELAY_HINT_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18RELAY_HINT_RANDOM_ACCESS\x10\x01\x12!\n" +
 	"\x1dRELAY_HINT_SEQUENTIAL_ONESHOT\x10\x02J\x04\b\x04\x10\x05R\n" +
-	"chapter_id\"\xc8\a\n" +
+	"chapter_id\"\xef\a\n" +
 	"\x14RelayResolveResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -26962,7 +26972,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x13peer_relay_dtsh_url\x18\x10 \x01(\tR\x10peerRelayDtshUrl\x12-\n" +
 	"\x13peer_relay_grant_id\x18\x12 \x01(\tR\x10peerRelayGrantId\x12*\n" +
 	"\x11tenant_source_url\x18\x13 \x01(\tR\x0ftenantSourceUrl\x12;\n" +
-	"\x1apeer_relay_private_allowed\x18\x14 \x01(\bR\x17peerRelayPrivateAllowed\"f\n" +
+	"\x1apeer_relay_private_allowed\x18\x14 \x01(\bR\x17peerRelayPrivateAllowed\x12%\n" +
+	"\x0esource_refused\x18\x15 \x01(\bR\rsourceRefused\"f\n" +
 	"\x11CacheDecisionHint\x12\x1a\n" +
 	"\x16CACHE_HINT_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CACHE_HINT_PREFER_DISK\x10\x01\x12\x19\n" +

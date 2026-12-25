@@ -194,21 +194,21 @@ func TestFillUploadResolveRefusesBlockedImportHosts(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, source, redirectHost, node string
-		playable, withURL                bool
+		playable, withURL, refused       bool
 	}{
-		{name: "blocked source", source: "https://blocked.example:8443/v.mp4?sig=1", node: "node-1"},
+		{name: "blocked source", source: "https://blocked.example:8443/v.mp4?sig=1", node: "node-1", refused: true},
 		{name: "allowed source", source: "https://cdn.example/v.mp4", node: "node-1", playable: true, withURL: true},
-		{name: "redirect to a blocked host", source: "https://cdn.example/v.mp4", redirectHost: "blocked.example", node: "node-1"},
+		{name: "redirect to a blocked host", source: "https://cdn.example/v.mp4", redirectHost: "blocked.example", node: "node-1", refused: true},
 		{name: "redirect to an allowed host", source: "https://cdn.example/v.mp4", redirectHost: "store.example", node: "node-1", playable: true},
 		{name: "redirect asked by a foreign node", source: "https://cdn.example/v.mp4", redirectHost: "store.example", node: "node-other"},
-		{name: "redirect of a source blocked since", source: "https://blocked.example/v.mp4", redirectHost: "store.example", node: "node-1"},
+		{name: "redirect of a source blocked since", source: "https://blocked.example/v.mp4", redirectHost: "store.example", node: "node-1", refused: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, asked := setup(t, tc.source)
 			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 			fillUploadResolve(context.Background(), &ipcpb.RelayResolveRequest{AssetKind: "upload", AssetHash: "import-hash", RedirectHost: tc.redirectHost}, resp, tc.node, logging.NewLogger())
-			if playable := resp.GetState() == ipcpb.AssetState_ASSET_STATE_PLAYABLE; playable != tc.playable || (resp.GetTenantSourceUrl() != "") != tc.withURL || resp.GetError() != "" {
-				t.Fatalf("resolve = %+v (asked %v), want playable=%v with URL=%v", resp, *asked, tc.playable, tc.withURL)
+			if playable := resp.GetState() == ipcpb.AssetState_ASSET_STATE_PLAYABLE; playable != tc.playable || (resp.GetTenantSourceUrl() != "") != tc.withURL || resp.GetError() != "" || resp.GetSourceRefused() != tc.refused {
+				t.Fatalf("resolve = %+v (asked %v), want playable=%v with URL=%v and refused=%v", resp, *asked, tc.playable, tc.withURL, tc.refused)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)

@@ -90,7 +90,7 @@ func TestImportRedirectRefusal(t *testing.T) {
 		wantUnavailable string
 		wantTransient   string
 	}{
-		{name: "refused", answers: &redirectAnswers{}, wantUnavailable: "refused by the destination policy: destination host is not allowed on this platform"},
+		{name: "refused", answers: &redirectAnswers{}, wantUnavailable: "the source is not allowed"},
 		{name: "unanswered", answers: &redirectAnswers{err: errors.New("stream to 10.0.0.7 lost")}, wantTransient: "the redirect of the source could not be checked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,6 +112,35 @@ func TestImportRedirectRefusal(t *testing.T) {
 				t.Errorf("unavailable = %q, transient = %q; want %q and %q", unavailable, transient, tc.wantUnavailable, tc.wantTransient)
 			}
 		})
+	}
+}
+
+// A source Foghorn refuses ends the import with a text that names no rule. The
+// answer is one the source probe leaves to the job, so that text is the one the
+// asset shows.
+func TestRefusedImportSourceFailsTheImport(t *testing.T) {
+	const hash = "importrefused1"
+	t.Cleanup(func() { TakeProcessingInputUnavailable(hash) })
+	s := New(Options{
+		BasePath: t.TempDir(),
+		Admitter: &fakeAdmitter{decision: admission.CacheToDisk},
+		Resolver: &fakeResolver{out: map[string]*ResolveResult{"upload/" + hash: resolveResult(
+			ResolveContext{AssetKind: "upload", AssetHash: hash},
+			&ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING, SourceRefused: true},
+		)}},
+		HTTPClient: &http.Client{Transport: failingTransport{}},
+		BlockSize:  64,
+	})
+	ts := mount(t, s)
+	defer ts.Close()
+	resp, err := doMistGet(t, ts.URL+"/internal/artifact/upload/"+hash+".mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	reason, _ := TakeProcessingInputUnavailable(hash)
+	if resp.StatusCode != http.StatusInternalServerError || reason != "the source is not allowed" {
+		t.Fatalf("status %d with reason %q, want 500 with the refusal", resp.StatusCode, reason)
 	}
 }
 
@@ -152,6 +181,7 @@ func TestTenantSourceErrorsNameNoInternals(t *testing.T) {
 		"reset":   {reset, "the connection failed"},
 		"stalled": {errUpstreamStalled, errUpstreamStalled.Error()},
 		"loop":    {restream.ErrTooManyRedirects, restream.ErrTooManyRedirects.Error()},
+		"refused": {&restream.DialBlockedError{Reason: restream.ErrBlockedHost}, "the source is not allowed"},
 	} {
 		check := func(t *testing.T, err error) {
 			t.Helper()

@@ -1988,6 +1988,9 @@ message RelayResolveResponse {
   // peer_relay_dtsh_url. Foghorn decides it from its own facts about both
   // nodes' clusters. Unset allows public addresses only.
   bool peer_relay_private_allowed = 20;
+  // The source of a VOD import, or the redirect_host asked about, is not
+  // allowed. No attempt can read it. Set with ASSET_STATE_SOURCE_MISSING.
+  bool source_refused = 21;
   reserved 15, 17;  // retired self-signed peer_relay_auth_token / _dtsh_auth_token
   reserved "peer_relay_auth_token", "peer_relay_dtsh_auth_token";
 }

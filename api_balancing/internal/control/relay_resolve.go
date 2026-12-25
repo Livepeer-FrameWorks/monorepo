@@ -391,8 +391,8 @@ func SetImportHostBlocklist(blocked func(host string) (entryID string, blocked b
 // URL: the processing input is the tenant's source itself, which the relay
 // fetches through its public-destination client. Nothing is presigned; the
 // size is unknown here, so the relay probes it from the source. A blocked
-// source answers SOURCE_MISSING, which fails the import. A request that names a
-// redirect host asks whether the import may continue there.
+// source answers SOURCE_MISSING with source_refused, which fails the import. A
+// request that names a redirect host asks whether the import may continue there.
 func fillImportSourceResolve(req *ipcpb.RelayResolveRequest, resp *ipcpb.RelayResolveResponse, nodeID string, row foghorndb.GetRelayVodMetadataRow, logger logging.Logger) {
 	if !nodeMayServeTenant(nodeID, row.TenantID.String) {
 		logger.WithFields(logging.Fields{"asset_hash": req.GetAssetHash(), "node_id": nodeID, "artifact_tenant": row.TenantID.String}).
@@ -410,6 +410,7 @@ func fillImportSourceResolve(req *ipcpb.RelayResolveRequest, resp *ipcpb.RelayRe
 				logger.WithFields(logging.Fields{
 					"asset_hash": req.GetAssetHash(), "tenant_id": row.TenantID.String, "host": host, "blocklist_entry_id": entryID,
 				}).Warn("RelayResolve import denied: the host is blocked")
+				resp.SourceRefused = true
 				return
 			}
 		}
