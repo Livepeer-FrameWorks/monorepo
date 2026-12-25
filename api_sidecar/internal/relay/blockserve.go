@@ -957,7 +957,7 @@ func definitiveUpstreamStatus(err error) bool {
 
 // sharedProbeTotalSize is probeTotalSize through the server's sizeProbeGroup.
 func (s *Server) sharedProbeTotalSize(ctx context.Context, httpc upstreamClient, mediaURL, grantID string, settled func(error)) (int64, error) {
-	return s.sizeProbes.do(ctx, fmt.Sprintf("%s\x00%s\x00%p", mediaURL, grantID, httpc), func(probeCtx context.Context) (int64, error) {
+	return s.sizeProbes.do(ctx, fmt.Sprintf("%s\x00%s\x00%s", mediaURL, grantID, clientKey(httpc)), func(probeCtx context.Context) (int64, error) {
 		return s.probeTotalSize(probeCtx, httpc, mediaURL, grantID)
 	}, settled)
 }

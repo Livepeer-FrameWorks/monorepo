@@ -19,15 +19,20 @@ var processingInputFailures sync.Map
 // name it when the input does not boot.
 var processingInputDefects sync.Map
 
-// processingInputUnavailable holds, per asset hash, the upstream status of a
-// processing input whose source answered one no retry gets past (missing,
-// gone), so the processing job fails with it instead of booting the input
+// processingInputUnavailable holds, per asset hash, why a processing input's
+// source is out of reach for every attempt: the status it answered (missing,
+// gone) or the destination policy's refusal of an import source, so the processing job fails with it instead of booting the input
 // again.
 var processingInputUnavailable sync.Map
 
 // noteProcessingInputUnavailable records the upstream status for assetHash
-// when err is a definitive upstream answer (definitiveUpstreamStatus).
+// when err is a definitive upstream answer (definitiveUpstreamStatus), or the
+// policy's reason when err is a refused import source.
 func noteProcessingInputUnavailable(assetHash string, err error) {
+	if reason, refused := refusedTenantSource(err); refused && assetHash != "" {
+		processingInputUnavailable.Store(assetHash, reason)
+		return
+	}
 	var statusErr upstreamStatusError
 	if assetHash == "" || !definitiveUpstreamStatus(err) || !errors.As(err, &statusErr) {
 		return
@@ -36,7 +41,7 @@ func noteProcessingInputUnavailable(assetHash string, err error) {
 }
 
 // TakeProcessingInputUnavailable returns and forgets the definitive upstream
-// status recorded for assetHash's processing input source.
+// status or refusal recorded for assetHash's processing input source.
 func TakeProcessingInputUnavailable(assetHash string) (string, bool) {
 	return takeNote(&processingInputUnavailable, assetHash)
 }
@@ -84,6 +89,9 @@ func takeNote(notes *sync.Map, assetHash string) (string, bool) {
 }
 
 func transientUpstreamFailure(err error) bool {
+	if _, refused := refusedTenantSource(err); refused {
+		return false
+	}
 	var statusErr upstreamStatusError
 	if errors.As(err, &statusErr) {
 		return transientUpstreamStatus(statusErr.StatusCode)

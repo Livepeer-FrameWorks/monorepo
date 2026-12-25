@@ -50,7 +50,8 @@ type DestinationPolicy struct {
 	BlockedHost func(host string) bool
 }
 
-var errBlockedHost = errors.New("destination host is not allowed on this platform")
+// ErrBlockedHost is the refusal of a host on the platform blocklist.
+var ErrBlockedHost = errors.New("destination host is not allowed on this platform")
 
 // DestinationPolicyFromValues builds the policy from the raw values of
 // RESTREAM_ALLOW_PRIVATE_DESTINATIONS, RESTREAM_ALLOWED_PRIVATE_CIDRS, and
@@ -142,7 +143,7 @@ func (p DestinationPolicy) ValidateHost(host string) error {
 		return errors.New("destination host is not a valid name")
 	}
 	if p.BlockedHost != nil && p.BlockedHost(host) {
-		return errBlockedHost
+		return ErrBlockedHost
 	}
 	if isMetadataHostname(host) {
 		return errors.New("cloud metadata destinations are not allowed")
@@ -253,7 +254,7 @@ func (p DestinationPolicy) validateIP(ip net.IP) error {
 		ip = ip4
 	}
 	if p.BlockedHost != nil && p.BlockedHost(ip.String()) {
-		return errBlockedHost
+		return ErrBlockedHost
 	}
 	if ip.IsUnspecified() || ip.IsMulticast() {
 		return errors.New("unspecified or multicast destinations are not allowed")

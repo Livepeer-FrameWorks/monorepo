@@ -29,6 +29,8 @@ func loopbackPolicy() restream.DestinationPolicy {
 	}
 }
 
+func admitAllRedirects(context.Context, string) error { return nil }
+
 // A VOD import's source is served to Mist through the upload route, fetched
 // with the tenant-source client and never the platform client.
 func TestImportSourceServedThroughTenantClient(t *testing.T) {
@@ -46,7 +48,7 @@ func TestImportSourceServedThroughTenantClient(t *testing.T) {
 		Admitter:               &fakeAdmitter{decision: admission.CacheToDisk},
 		Resolver:               resolver,
 		HTTPClient:             &http.Client{Transport: failingTransport{}},
-		TenantSourceHTTPClient: newTenantSourceClient(loopbackPolicy()),
+		TenantSourceHTTPClient: newTenantSourceClient(loopbackPolicy(), admitAllRedirects),
 	})
 	ts := mount(t, s)
 	defer ts.Close()
@@ -98,6 +100,7 @@ func TestImportSourceDefaultClientRefusesPrivateAddresses(t *testing.T) {
 // several. Without Foghorn's decision a peer only gets public addresses.
 func TestUpstreamClientSelection(t *testing.T) {
 	platform, tenant, public, private := &http.Client{}, &http.Client{}, &http.Client{}, &http.Client{}
+	importSource := tenantSourceClient{base: tenant, assetHash: "h"}
 	s := &Server{httpc: platform, tenantHTTPC: tenant, peerClient: func(privateAllowed bool) upstreamClient {
 		if privateAllowed {
 			return private
@@ -107,9 +110,9 @@ func TestUpstreamClientSelection(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		res  *ResolveResult
-		want *http.Client
+		want upstreamClient
 	}{
-		{"import source", &ResolveResult{TenantSourceURL: "https://cdn.example/v.mp4"}, tenant},
+		{"import source", &ResolveResult{TenantSourceURL: "https://cdn.example/v.mp4", AssetHash: "h"}, importSource},
 		{"s3", &ResolveResult{MediaPresignedURL: "https://s3.example/v.mp4"}, platform},
 		{"peer relay", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4"}, public},
 		{"allowed peer relay", &ResolveResult{PeerRelayURL: "https://edge.example/internal/artifact/vod/h.mp4", PeerRelayPrivateAllowed: true}, private},
@@ -163,7 +166,7 @@ func slowMissingImport(t *testing.T, up *httptest.Server, hash string) *httptest
 		Admitter:               &fakeAdmitter{decision: admission.CacheToDisk},
 		Resolver:               resolver,
 		HTTPClient:             &http.Client{Transport: failingTransport{}},
-		TenantSourceHTTPClient: newTenantSourceClient(loopbackPolicy()),
+		TenantSourceHTTPClient: newTenantSourceClient(loopbackPolicy(), admitAllRedirects),
 	})
 	ts := mount(t, s)
 	t.Cleanup(ts.Close)
@@ -243,7 +246,7 @@ func TestTenantSourceClientRefusesNonHTTPRedirect(t *testing.T) {
 		http.Redirect(w, r, "file:///etc/passwd", http.StatusFound)
 	}))
 	defer up.Close()
-	client := newTenantSourceClient(loopbackPolicy())
+	client := newTenantSourceClient(loopbackPolicy(), admitAllRedirects)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, up.URL, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -276,7 +279,7 @@ func TestTenantSourceClientEndsSilentBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	resp, err := newTenantSourceClient(loopbackPolicy(), admitAllRedirects).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +302,7 @@ func TestTenantSourceClientSendsOneRangeRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Range", "bytes=0-9")
-	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	resp, err := newTenantSourceClient(loopbackPolicy(), admitAllRedirects).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +324,7 @@ func TestTenantSourceRedirectHidesSourceURL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := newTenantSourceClient(loopbackPolicy()).Do(req)
+	resp, err := newTenantSourceClient(loopbackPolicy(), admitAllRedirects).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

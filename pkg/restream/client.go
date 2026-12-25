@@ -30,6 +30,9 @@ type ClientOptions struct {
 	// MaxRedirects is how many redirects are followed. 0 returns a redirect as
 	// the response.
 	MaxRedirects int
+	// AdmitRedirect, when set, is asked about the host of every redirect before
+	// it is followed, after the policy admitted it. Its error ends the request.
+	AdmitRedirect func(ctx context.Context, host string) error
 	// HTTP2 offers HTTP/2.
 	HTTP2 bool
 	// KeepAlive reuses connections. Without it every request resolves and
@@ -64,7 +67,7 @@ func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
 			TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: opts.RootCAs},
 		},
 		Timeout:       opts.Timeout,
-		CheckRedirect: p.checkRedirect(opts.MaxRedirects),
+		CheckRedirect: p.checkRedirect(opts.MaxRedirects, opts.AdmitRedirect),
 	}
 }
 
@@ -76,7 +79,7 @@ func (p DestinationPolicy) dialUnblocked(dial func(context.Context, string, stri
 	}
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		if host, _, err := net.SplitHostPort(address); err == nil && p.BlockedHost(host) {
-			return nil, &DialBlockedError{Reason: errBlockedHost}
+			return nil, &DialBlockedError{Reason: ErrBlockedHost}
 		}
 		return dial(ctx, network, address)
 	}
@@ -95,24 +98,33 @@ func (p DestinationPolicy) dialControlFor(onlyAddress string) func(network, addr
 	}
 }
 
+// ErrTooManyRedirects ends a request that was redirected more often than
+// ClientOptions.MaxRedirects allows.
+var ErrTooManyRedirects = errors.New("too many redirects")
+
 // checkRedirect limits and checks each redirect before it is dialed. The
 // Referer is dropped because it would carry the query of the previous URL,
 // which can be a credential such as a presigned link. Headers set for the
 // original server, other than those that describe the request itself, do not
 // follow a redirect to another host or from https to http.
-func (p DestinationPolicy) checkRedirect(limit int) func(*http.Request, []*http.Request) error {
+func (p DestinationPolicy) checkRedirect(limit int, admit func(context.Context, string) error) func(*http.Request, []*http.Request) error {
 	return func(req *http.Request, via []*http.Request) error {
 		if limit <= 0 {
 			return http.ErrUseLastResponse
 		}
 		if len(via) > limit {
-			return errors.New("too many redirects")
+			return ErrTooManyRedirects
 		}
 		if req.URL.Scheme != "http" && req.URL.Scheme != "https" {
-			return fmt.Errorf("redirect to %q scheme refused", req.URL.Scheme)
+			return &DialBlockedError{Reason: fmt.Errorf("redirect to %q scheme refused", req.URL.Scheme)}
 		}
 		if err := p.ValidateHost(req.URL.Hostname()); err != nil {
 			return &DialBlockedError{Reason: err}
+		}
+		if admit != nil {
+			if err := admit(req.Context(), req.URL.Hostname()); err != nil {
+				return err
+			}
 		}
 		req.Header.Del("Referer")
 		first := via[0].URL
@@ -169,6 +181,9 @@ func RequestErrorClass(err error) string {
 // RequestErrorText describes the error of a request made by HTTPClient for the
 // tenant that owns the URL. Like the class it names no address or resolver.
 func RequestErrorText(err error) string {
+	if errors.Is(err, ErrTooManyRedirects) {
+		return ErrTooManyRedirects.Error()
+	}
 	switch RequestErrorClass(err) {
 	case RequestErrorBlocked:
 		if blocked := (*DialBlockedError)(nil); errors.As(err, &blocked) {

@@ -56,7 +56,10 @@ type ResolveResult struct {
 	// MediaPresignedURL. It is fetched only with the relay's public-destination
 	// client (Server.upstreamClient).
 	TenantSourceURL string
-	cachedAt        time.Time
+	// AssetHash is the asset this resolution is for. Foghorn answers for the
+	// redirects of an import source by it.
+	AssetHash string
+	cachedAt  time.Time
 }
 
 // UpstreamURL returns the URL the block-cache fetcher should GET: the
@@ -149,6 +152,11 @@ func (r *controlResolver) Resolve(rc ResolveContext) (*ResolveResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	return resolveResult(rc, resp), nil
+}
+
+// resolveResult returns the relay's copy of Foghorn's answer to rc.
+func resolveResult(rc ResolveContext, resp *ipcpb.RelayResolveResponse) *ResolveResult {
 	return &ResolveResult{
 		State:              resp.GetState(),
 		MediaPresignedURL:  resp.GetMediaPresignedUrl(),
@@ -166,8 +174,9 @@ func (r *controlResolver) Resolve(rc ResolveContext) (*ResolveResult, error) {
 
 		PeerRelayPrivateAllowed: resp.GetPeerRelayPrivateAllowed(),
 
-		cachedAt: time.Now(),
-	}, nil
+		AssetHash: rc.AssetHash,
+		cachedAt:  time.Now(),
+	}
 }
 
 // presignRefreshMargin is how long before the expiry signed into a cached
