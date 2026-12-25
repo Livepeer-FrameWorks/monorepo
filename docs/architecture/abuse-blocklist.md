@@ -226,20 +226,30 @@ hand are not covered.
   | Import, redirect | Helmsman       | Each connection asks Foghorn about the address it is made to, so a changed DNS answer is refused       |
   | Webhook          | Foghorn, Bosun | Each connection, from the in-memory list                                                               |
   | Push target      | Mist           | Foghorn before dispatch; on a platform edge also Helmsman before the start and Mist at each connection |
-  | Pull source      | Mist           | Foghorn only, right before it gives the source to the edge                                             |
+  | Pull source      | Mist           | Foghorn before it gives the source to the edge; on a platform edge also Mist at each connection        |
 
   Foghorn's own lookup (`blocklistcache.Cache.BlockedTargetAddress`) happens only while the list has an
   address, takes at most two seconds, and refuses nothing when the name does not resolve there. For pushes
   Foghorn sends the blocked addresses to its edges as `ControlMessage.blocked_addresses`, once per
   connection and when the list changes. Helmsman keeps them for its next start, checks targets against
   them, and writes them into `push_denied_cidrs` of the `live` and `pull` templates beside
-  `RESTREAM_DENIED_CIDRS`. A push that is already running is not cut. Only nodes of official clusters get
+  `RESTREAM_DENIED_CIDRS`. For sources they are `source_denied_cidrs` of the `pull` template, without
+  `RESTREAM_DENIED_CIDRS`, which is a policy for pushes. A push or pull that is already running keeps the
+  list it started with and is not cut. Only nodes of official clusters get
   the addresses, because anyone can run a node of their own cluster and would read there what the
   platform blocks; such a node gets an empty list and depends on Foghorn's lookup. Host names never
   leave the platform.
 
-  Mist has no list of refused addresses for sources, so a pull whose DNS answer changes between Foghorn's
-  lookup and Mist's connection, or that is redirected, can still reach a blocked address.
+  Mist compares the list with the address of every connection of a source: the first one, redirects,
+  playlists, segments, keys, initialization sections, and the UDP packets that an RTSP input sends. An
+  IPv6 address that embeds a blocked IPv4 address is refused too, and a list that Mist cannot read refuses
+  every source. Relays between edges are excepted: Foghorn gives their DTSC URL a token with
+  `pullsource.RelayTokenPrefix`, which `pullsource.Classify` refuses in a customer's URL when it is saved
+  and again before Foghorn hands it out. Three gaps remain. A redirect to a blocked host _name_ whose
+  address is not on the list is followed, because names are not sent to edges. A source that waits for a
+  sender (`tsudp`, listening SRT or RIST) accepts one from any address; those need a cluster that allows
+  private sources. And a MistServer release without this option stores the key without reading it, so there
+  only Foghorn's lookup applies.
 
 - **Blocked import sources.** Every read of an import asks Foghorn for its source. Foghorn answers a
   blocked host from the in-memory list as a refused source (`RelayResolveResponse.source_refused`), so

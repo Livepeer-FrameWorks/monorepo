@@ -20,8 +20,8 @@ import (
 
 const blockedAddressesFilename = "blocked-addresses.pb"
 
-// blockedAddresses is Foghorn's list of addresses push targets must not reach,
-// sorted and without duplicates.
+// blockedAddresses is Foghorn's list of addresses that push targets and pull
+// sources must not reach, sorted and without duplicates.
 var blockedAddresses atomic.Pointer[[]string]
 
 // ApplyBlockedAddresses replaces the list, keeps it for the next start and
@@ -54,7 +54,7 @@ func BlockedAddress(host string) bool {
 }
 
 // storeBlockedAddresses skips an entry that is no address, because Mist refuses
-// every push when its list has one.
+// every push and every pull source when its list has one.
 func storeBlockedAddresses(addresses []string, logger logging.Logger) {
 	list := make([]string, 0, len(addresses))
 	for _, raw := range addresses {

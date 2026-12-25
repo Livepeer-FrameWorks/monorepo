@@ -2256,6 +2256,10 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 			// network. Foghorn gives those relays a token with this prefix,
 			// which pullsource refuses in the URLs of customers.
 			entry["relay_token_prefix"] = pullsource.RelayTokenPrefix
+			// Mist refuses these for every connection of a source, redirects and
+			// playlist entries included, but not for those relays. Always written,
+			// so that clearing the list counts as drift.
+			entry["source_denied_cidrs"] = withBlockedAddresses("")
 		}
 		if def.GetName() == "live" {
 			entry["DVR"] = 120000
