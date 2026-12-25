@@ -212,9 +212,11 @@ func (c *GRPCClient) Close() error {
 // ============================================================================
 
 // GetTenantAdmissionStatus returns the bounded status used by latency-sensitive
-// admission paths.
+// admission paths. The caller decides whose admission it needs: playback is
+// admitted on the content owner's status, not on the viewer's, so the call
+// carries the service credential instead of the viewer's.
 func (c *GRPCClient) GetTenantAdmissionStatus(ctx context.Context, tenantID string) (*purserpb.GetTenantAdmissionStatusResponse, error) {
-	return c.billing.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+	return c.billing.GetTenantAdmissionStatus(withServiceAuth(ctx), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
 }
 
 // GetTenantBillingStatus returns the full entitlement and pricing snapshot.
