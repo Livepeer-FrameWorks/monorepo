@@ -225,6 +225,25 @@ func endRefusedIdentity(ctx context.Context, identityDigest string) error {
 	return err
 }
 
+// endReplacedIdentities refuses every other key this cell knows for a node that
+// enrolled with a new one. Ownership alone does not keep an old key out: a
+// stream on another replica can restore it when the new connection is gone
+// before that replica's next check. The saved admission names the old key, so
+// this runs before the admission is replaced.
+func endReplacedIdentities(ctx context.Context, canonicalNodeID, currentDigest string) error {
+	identities, err := heldNodeIdentities(ctx)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for digest := range identities[canonicalNodeID] {
+		if digest != currentDigest {
+			failures = append(failures, endRefusedIdentity(ctx, digest))
+		}
+	}
+	return errors.Join(failures...)
+}
+
 // DestinationPublisherRuntimeFence refuses nodes whose current authenticated
 // session cannot interpret isolated runtime names. Unknown is not compatible.
 func DestinationPublisherRuntimeFence(ctx context.Context, nodeID, clusterID string) (int64, error) {

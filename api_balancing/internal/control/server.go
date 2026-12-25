@@ -2175,6 +2175,14 @@ receiveLoop:
 				durableFingerprintMatch = quartermasterpb.NodeFingerprintMatchSource_NODE_FINGERPRINT_MATCH_SOURCE_UNSPECIFIED
 				durableAdmissionEligible = identityResolvedByControlPlane
 				registry.log.WithFields(logging.Fields{"node_id": canonicalNodeID, "tenant_id": tenantID, "cluster_id": clusterID}).Info("Edge node enrolled via Quartermaster")
+				replaceCtx, replaceCancel := context.WithTimeout(context.Background(), 2*time.Second)
+				replaceErr := endReplacedIdentities(replaceCtx, canonicalNodeID, nodeIdentityDigest(x.Register.GetNodeIdentityPublicKeyEd25519()))
+				replaceCancel()
+				if replaceErr != nil {
+					registry.log.WithError(replaceErr).WithField("node_id", canonicalNodeID).Error("Could not refuse the node's replaced identity key; rejecting registration")
+					cleanup()
+					return status.Error(codes.Unavailable, "replaced node identity could not be refused")
+				}
 			}
 			if fingerprintResolved || identityResolvedByControlPlane {
 				proofCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
