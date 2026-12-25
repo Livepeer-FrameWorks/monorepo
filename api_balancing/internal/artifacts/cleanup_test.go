@@ -738,3 +738,28 @@ func TestCanonicalObjectKey(t *testing.T) {
 		}
 	}
 }
+
+// A VOD row with no recorded object key may still have objects in its own
+// directory (a legacy canonical upload, an index). The purge drops the row on
+// ErrMissingTarget, which would leave those objects with no record at all, so
+// the cleaner reports them instead and deletes nothing it would have to guess.
+func TestCleanerKeepsTheRecordOfAVODWithoutRecordedKeyWhoseDirectoryHoldsObjects(t *testing.T) {
+	store := &attemptListingStore{keys: []string{"vod/tenant/asset/asset.mp4", "vod/tenant/asset/asset.mov.dtsh"}}
+	cleaner := &Cleaner{S3: store, LocalBackendID: "backend"}
+	err := cleaner.Delete(t.Context(), ArtifactRef{Type: "vod", TenantID: "tenant", Hash: "asset", Format: "mp4", BackendID: "backend"})
+	if !errors.Is(err, ErrUnrecordedObjects) || errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrUnrecordedObjects", err)
+	}
+	if store.prefix != "vod/tenant/asset/" {
+		t.Fatalf("listed %q, want the artifact's own directory", store.prefix)
+	}
+	if len(store.deleteCalls)+len(store.deletePrefixCalls) != 0 {
+		t.Fatalf("deleted %v %v; a guessed object must not be deleted", store.deleteCalls, store.deletePrefixCalls)
+	}
+
+	empty := &attemptListingStore{keys: []string{"vod/tenant/asset-other/asset-other.mp4", "vod/tenant/asset/sub/asset.mp4"}}
+	err = (&Cleaner{S3: empty, LocalBackendID: "backend"}).Delete(t.Context(), ArtifactRef{Type: "chapter", TenantID: "tenant", Hash: "asset", BackendID: "backend"})
+	if !errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrMissingTarget for an empty directory", err)
+	}
+}

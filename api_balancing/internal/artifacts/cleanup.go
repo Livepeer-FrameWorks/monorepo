@@ -125,6 +125,9 @@ var (
 	// clip without format). The caller should not retry until the row
 	// gets the missing field.
 	ErrMissingTarget = errors.New("artifact cleanup: missing deletion target field")
+	// ErrUnrecordedObjects — no deletion target is recorded, but the artifact's own directory still holds
+	// objects. The caller keeps the row: dropping it would leave those objects with no record.
+	ErrUnrecordedObjects = errors.New("artifact cleanup: objects remain in the artifact's directory without a recorded key")
 	// ErrUnsupportedType — byte kind isn't one of clip/dvr/vod; callers
 	// canonicalize chapter to vod before crossing this storage boundary.
 	ErrUnsupportedType = errors.New("artifact cleanup: unsupported artifact type")
@@ -186,6 +189,11 @@ func (c *Cleaner) Delete(ctx context.Context, ref ArtifactRef) error {
 		}
 		if pending != "" || original != "" {
 			return c.sweepAttemptCopies(ctx, ref)
+		}
+		if held, listErr := c.unrecordedVODObjects(ctx, ref); listErr != nil {
+			return listErr
+		} else if held > 0 {
+			return fmt.Errorf("%w: %d object(s)", ErrUnrecordedObjects, held)
 		}
 		return err
 	}
@@ -284,6 +292,45 @@ func sweepUnrecordedVODAttempts(ctx context.Context, s3 S3Client, ref ArtifactRe
 		}
 	}
 	return nil
+}
+
+// unrecordedVODObjects counts the objects directly in a locally stored VOD's own directory, which only that
+// artifact writes to. It is zero for other kinds, peer-owned rows, rows on a store this cell does not have, and
+// stores that cannot list.
+func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (int, error) {
+	if kind := strings.ToLower(strings.TrimSpace(ref.Type)); (kind != "vod" && kind != "chapter") || c.isRemote(ref) {
+		return 0, nil
+	}
+	tenant, hash := strings.TrimSpace(ref.TenantID), strings.TrimSpace(ref.Hash)
+	if tenant == "" || hash == "" || strings.ContainsAny(tenant+hash, "/\\") {
+		return 0, nil
+	}
+	s3, err := c.localAdapterFor(ref.BackendID)
+	if errors.Is(err, ErrRecordedBackendMismatch) {
+		// The row names no store this cell can read, so none of its objects can be listed here.
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	lister, ok := s3.(interface {
+		ListPrefix(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return 0, nil
+	}
+	prefix := "vod/" + tenant + "/" + hash + "/"
+	keys, err := lister.ListPrefix(ctx, prefix)
+	if err != nil {
+		return 0, err
+	}
+	held := 0
+	for _, key := range keys {
+		if file, within := strings.CutPrefix(key, prefix); within && file != "" && !strings.Contains(file, "/") {
+			held++
+		}
+	}
+	return held, nil
 }
 
 // artifactCanonicalKeys returns the distinct canonical keys behind keys that belong to ref's own key shape.

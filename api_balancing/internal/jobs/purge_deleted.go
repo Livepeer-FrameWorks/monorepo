@@ -363,6 +363,14 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 			"artifact_hash": r.hash,
 			"artifact_type": r.artifactType,
 		}).Info("Purge: no S3 target derivable for deleted row; dropping DB row only")
+	case errors.Is(errDel, artifacts.ErrUnrecordedObjects):
+		// No key is recorded, yet the artifact's own directory holds objects. The row stays as their only record
+		// until an operator frees them; dropping it would leave them in storage with nothing pointing at them.
+		j.logger.WithError(errDel).WithFields(logging.Fields{
+			"artifact_hash": r.hash,
+			"artifact_type": r.artifactType,
+		}).Error("Purge: deleted artifact's directory holds objects no recorded key names; keeping its row")
+		return false
 	case errors.Is(errDel, artifacts.ErrRecordedBackendMismatch):
 		// The row names a store this cell's database never had: retrying cannot free it. Operators must
 		// delete the bytes on that store and drop the row by hand.

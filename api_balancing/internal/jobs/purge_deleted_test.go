@@ -23,6 +23,17 @@ type fakeS3 struct {
 	deleteErr         error
 	deletePrefixErr   error
 	abortErr          error
+	listed            []string
+}
+
+func (f *fakeS3) ListPrefix(_ context.Context, prefix string) ([]string, error) {
+	var keys []string
+	for _, key := range f.listed {
+		if strings.HasPrefix(key, prefix) {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
 }
 
 type abortCall struct {
@@ -505,6 +516,31 @@ func TestPurge_MissingTargetOnDeletedDropsRow(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("sql expectations: %v", err)
+	}
+}
+
+// A deleted VOD with no recorded key whose own directory still holds an object keeps its row: the row is the only
+// record of that object, and the purge never deletes a key it would have to guess.
+func TestPurge_MissingTargetWithObjectsInTheArtifactDirectoryKeepsRow(t *testing.T) {
+	fake := &fakeS3{listed: []string{"vod/tenant-a/vod-3/vod-3.mp4"}}
+	j, mock, closeDB := newPurgeJob(t, fake)
+	defer closeDB()
+
+	expectStaleUploadingNoRows(mock)
+	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
+		AddRow("vod-3", "vod", "tenant-a", "", "", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
+	expectMarkFailedDeleted(mock)
+	mock.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows)
+	// NO thumbnail cleanup and NO DELETE FROM foghorn.artifacts.
+	expectStaleNodeRowsCleanup(mock)
+
+	j.purge()
+
+	if len(fake.deleteCalls)+len(fake.deletePrefixCalls) != 0 {
+		t.Errorf("deleted %v %v; a guessed key must not be deleted", fake.deleteCalls, fake.deletePrefixCalls)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("sql expectations: %v (the row must stay)", err)
 	}
 }
 
