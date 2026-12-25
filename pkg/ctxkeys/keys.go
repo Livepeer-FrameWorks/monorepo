@@ -56,6 +56,9 @@ const (
 	KeyClientIP     Key = "client_ip"
 	KeyRequestPath  Key = "request_path"
 	KeyRequestStart Key = "request_start"
+	// KeyRequestID carries the server-made ID of the request being served, the
+	// reference a caller quotes to support and the logs are searched by.
+	KeyRequestID Key = "request_id"
 	// KeyMediaRequestRPCObserver is private-by-convention plumbing for the
 	// media-cluster autonomy guard. Only WithMediaRequestRPCObserver and
 	// ObserveMediaRequestRPC should access its value.
@@ -245,6 +248,14 @@ func GetServiceToken(ctx context.Context) string {
 // GetClientIP extracts client_ip from context.
 func GetClientIP(ctx context.Context) string {
 	if v, ok := ctx.Value(KeyClientIP).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// GetRequestID extracts the server-made request ID from context.
+func GetRequestID(ctx context.Context) string {
+	if v, ok := ctx.Value(KeyRequestID).(string); ok {
 		return v
 	}
 	return ""

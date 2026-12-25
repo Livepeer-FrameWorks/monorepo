@@ -6,9 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/failsafe-go/failsafe-go/circuitbreaker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -108,5 +111,19 @@ func TestCallerDeadlineIsNeitherBreakerFailureNorRetried(t *testing.T) {
 	}
 	if !isCircuitBreakerFailure(markCallerDeadline(status.Error(codes.DeadlineExceeded, "deadline"), false)) {
 		t.Fatal("full-budget deadline stopped counting")
+	}
+}
+
+func TestFailsafeUnaryInterceptorForwardsTheRequestID(t *testing.T) {
+	const id = "0d9f4c1e-6f0a-4f43-9d8b-1c5b2f1f7a10"
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyRequestID, id)
+	var sent []string
+	err := FailsafeUnaryInterceptor("request-id-test", nil)(ctx, "/svc/Method", nil, nil, nil, func(ctx context.Context, _ string, _, _ any, _ *grpc.ClientConn, _ ...grpc.CallOption) error {
+		md, _ := metadata.FromOutgoingContext(ctx)
+		sent = md.Get(grpcutil.RequestIDMetadataKey)
+		return nil
+	})
+	if err != nil || len(sent) != 1 || sent[0] != id {
+		t.Fatalf("forwarded request ID = %v (%v), want %s once", sent, err, id)
 	}
 }

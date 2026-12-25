@@ -3,11 +3,15 @@ package grpcutil
 import (
 	"context"
 	"errors"
+	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
 var grpcCodeMessages = map[codes.Code]string{
@@ -115,6 +119,9 @@ func SanitizeError(err error) error {
 	if IsAccountSuspended(st.Err()) {
 		return AccountSuspendedError()
 	}
+	if reason := nodeIdentityRefusal(st); reason != "" {
+		return nodeIdentityRefusalError(reason)
+	}
 	if st.Code() == codes.Unavailable {
 		if progress := StreamStopProgress(st.Err()); progress != nil {
 			return PendingStreamStop(progress)
@@ -137,6 +144,62 @@ func SanitizeUnaryServerInterceptor() grpc.UnaryServerInterceptor {
 		resp, err := handler(ctx, req)
 		return resp, SanitizeError(err)
 	}
+}
+
+// SanitizeLoggedUnaryServerInterceptor is SanitizeUnaryServerInterceptor for a
+// server that does not log its calls itself: the cause SanitizeError drops is
+// recorded with the request ID the caller can quote.
+func SanitizeLoggedUnaryServerInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		start := time.Now()
+		resp, err := handler(ctx, req)
+		LogCall(ctx, logger, info.FullMethod, start, err)
+		return resp, SanitizeError(err)
+	}
+}
+
+// SanitizeLoggedStreamServerInterceptor is the stream counterpart of
+// SanitizeLoggedUnaryServerInterceptor.
+func SanitizeLoggedStreamServerInterceptor(logger logging.Logger) grpc.StreamServerInterceptor {
+	return func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		start := time.Now()
+		err := handler(srv, stream)
+		LogCall(stream.Context(), logger, info.FullMethod, start, err)
+		return SanitizeError(err)
+	}
+}
+
+// LogCall records one served call. A failure of the service itself is a
+// warning, because SanitizeError hides its cause from the caller.
+func LogCall(ctx context.Context, logger logging.Logger, method string, start time.Time, err error) {
+	entry := logger.WithFields(logging.Fields{
+		"method":     method,
+		"duration":   time.Since(start),
+		"error":      err,
+		"request_id": ctxkeys.GetRequestID(ctx),
+	})
+	if IsServerFault(err) {
+		entry.Warn("gRPC request failed")
+		return
+	}
+	entry.Debug("gRPC request processed")
+}
+
+// IsServerFault reports whether err is a failure of the service rather than a
+// refusal of the caller's request.
+func IsServerFault(err error) bool {
+	if err == nil {
+		return false
+	}
+	st, ok := statusFromError(err)
+	if !ok {
+		return !errors.Is(err, context.Canceled)
+	}
+	switch st.Code() {
+	case codes.Internal, codes.Unknown, codes.DataLoss, codes.Unavailable, codes.DeadlineExceeded, codes.Unimplemented:
+		return true
+	}
+	return false
 }
 
 func messageForCode(code codes.Code) string {

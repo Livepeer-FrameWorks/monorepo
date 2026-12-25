@@ -46,6 +46,10 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 			"user_agent": c.Request.UserAgent(),
 			"tenant_id":  c.GetString(string(ctxkeys.KeyTenantID)),
 			"user_id":    c.GetString(string(ctxkeys.KeyUserID)),
+			"request_id": c.GetString(string(ctxkeys.KeyRequestID)),
+		}
+		if sent := c.GetHeader(requestIDHeader); sent != "" {
+			fields["client_request_id"] = strings.ToValidUTF8(sent[:min(len(sent), maxLoggedClientRequestID)], "")
 		}
 		if names, ok := graphQLFieldNames(c); ok {
 			fields["graphql_fields"] = names
@@ -233,13 +237,16 @@ func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 					"client_ip":  AttributedClientIP(c),
 					"method":     c.Request.Method,
 					"path":       ingress.RedactCredentialURI(c.Request.URL.Path),
+					"request_id": c.GetString(string(ctxkeys.KeyRequestID)),
 				}).Error("Request handler panic")
 
 				if c.Writer.Written() {
 					c.Abort()
 					return
 				}
-				c.AbortWithStatus(500)
+				c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{
+					"error": "internal error", "request_id": c.GetString(string(ctxkeys.KeyRequestID)),
+				})
 			}
 		}()
 
@@ -247,16 +254,20 @@ func RecoveryMiddleware(logger logging.Logger) gin.HandlerFunc {
 	}
 }
 
-// RequestIDMiddleware adds a unique request ID to each request
+const (
+	requestIDHeader          = "X-Request-ID"
+	maxLoggedClientRequestID = 64
+)
+
+// RequestIDMiddleware gives each request an ID made here and returns it in the
+// X-Request-ID header. An ID the caller sent is never used, because it could
+// repeat or imitate another request's; the access log records it separately.
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		requestID := c.GetHeader("X-Request-ID")
-		if requestID == "" {
-			requestID = GenerateRequestID()
-		}
-
-		c.Set("request_id", requestID)
-		c.Header("X-Request-ID", requestID)
+		requestID := GenerateRequestID()
+		c.Set(string(ctxkeys.KeyRequestID), requestID)
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxkeys.KeyRequestID, requestID))
+		c.Header(requestIDHeader, requestID)
 		c.Next()
 	}
 }

@@ -83,6 +83,7 @@ type GRPCConfig struct {
 // must not cross this service boundary beside the service bearer.
 func authInterceptor(serviceToken string) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req, reply interface{}, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		ctx = grpcutil.WithOutgoingRequestID(ctx)
 		md := metadata.MD{}
 		if existingMD, ok := metadata.FromOutgoingContext(ctx); ok {
 			md = existingMD.Copy()

@@ -24,6 +24,7 @@ func TestStringGetters(t *testing.T) {
 		{"GetAuthType", KeyAuthType, GetAuthType, "bearer", "bearer", ""},
 		{"GetServiceToken", KeyServiceToken, GetServiceToken, "svc-tok", "svc-tok", ""},
 		{"GetClientIP", KeyClientIP, GetClientIP, "192.168.1.1", "192.168.1.1", ""},
+		{"GetRequestID", KeyRequestID, GetRequestID, "req-1", "req-1", ""},
 		{"GetWalletAddress", KeyWalletAddr, GetWalletAddress, "0xABC", "0xABC", ""},
 		{"GetXPayment", KeyXPayment, GetXPayment, "x402-proof", "x402-proof", ""},
 		{"GetCapability", KeyCapability, GetCapability, "stream:read", "stream:read", ""},

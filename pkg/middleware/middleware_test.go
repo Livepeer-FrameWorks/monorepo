@@ -3,12 +3,14 @@ package middleware
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/gin-gonic/gin"
@@ -34,28 +36,57 @@ func TestRequestIDMiddleware(t *testing.T) {
 	}
 }
 
-func TestRequestIDMiddlewarePreservesIncomingID(t *testing.T) {
+func TestRequestIDIsServerMadeAndLogged(t *testing.T) {
+	logs := &bytes.Buffer{}
+	logger := logging.NewLogger()
+	logger.SetOutput(logs)
 	r := gin.New()
-	r.Use(RequestIDMiddleware())
+	r.Use(RequestIDMiddleware(), LoggingMiddleware(logger))
+	var inContext string
 	r.GET("/ping", func(c *gin.Context) {
-		requestID, ok := c.Get("request_id")
-		if !ok {
-			t.Fatal("expected request_id on context")
-		}
-		c.Header("X-Request-ID-Context", requestID.(string))
+		inContext = ctxkeys.GetRequestID(c.Request.Context())
 		c.String(http.StatusOK, "pong")
 	})
 
 	w := httptest.NewRecorder()
 	req, _ := http.NewRequestWithContext(context.Background(), "GET", "/ping", nil)
-	req.Header.Set("X-Request-ID", "req-123")
+	req.Header.Set("X-Request-ID", "req-123"+strings.Repeat("x", 200))
 	r.ServeHTTP(w, req)
 
-	if got := w.Header().Get("X-Request-ID"); got != "req-123" {
-		t.Fatalf("expected X-Request-ID header to be preserved, got %q", got)
+	id := w.Header().Get("X-Request-ID")
+	if _, err := uuid.Parse(id); err != nil || inContext != id {
+		t.Fatalf("header ID = %q, context ID = %q, want one server-made UUID", id, inContext)
 	}
-	if got := w.Header().Get("X-Request-ID-Context"); got != "req-123" {
-		t.Fatalf("expected context request ID to match, got %q", got)
+	var line map[string]any
+	if err := json.Unmarshal(logs.Bytes(), &line); err != nil {
+		t.Fatalf("%v: %s", err, logs)
+	}
+	if line["request_id"] != id {
+		t.Fatalf("logged request_id = %v, want %q", line["request_id"], id)
+	}
+	if sent, _ := line["client_request_id"].(string); !strings.HasPrefix(sent, "req-123") || len(sent) > 64 {
+		t.Fatalf("logged client_request_id = %q, want the caller's value cut to 64 bytes", sent)
+	}
+}
+
+func TestRecoveryAnswersWithTheLoggedRequestID(t *testing.T) {
+	logs := &bytes.Buffer{}
+	logger := logging.NewLogger()
+	logger.SetOutput(logs)
+	r := gin.New()
+	r.Use(RequestIDMiddleware(), RecoveryMiddleware(logger))
+	r.GET("/boom", func(*gin.Context) { panic("secret state") })
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequestWithContext(context.Background(), "GET", "/boom", nil)
+	r.ServeHTTP(w, req)
+
+	id := w.Header().Get("X-Request-ID")
+	if w.Code != http.StatusInternalServerError || !strings.Contains(w.Body.String(), id) || strings.Contains(w.Body.String(), "secret") {
+		t.Fatalf("answer = %d %s, want 500 naming request %s only", w.Code, w.Body, id)
+	}
+	if !strings.Contains(logs.String(), id) || !strings.Contains(logs.String(), "secret state") {
+		t.Fatalf("log = %s, want request %s and the panic", logs, id)
 	}
 }
 

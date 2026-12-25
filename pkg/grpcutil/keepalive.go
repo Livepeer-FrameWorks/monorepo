@@ -25,7 +25,7 @@ var serverKeepaliveEnforcement = keepalive.EnforcementPolicy{MinTime: KeepaliveM
 
 // NewServer builds every FrameWorks gRPC server, so all of them share one
 // keepalive and one ping enforcement policy that the clients in this package
-// are sized against. opts must not set keepalive options of their own.
+// are sized against, and all of them give handlers the caller's request ID. opts must not set keepalive options of their own.
 func NewServer(opts ...grpc.ServerOption) *grpc.Server {
 	return newServerWithEnforcement(serverKeepaliveEnforcement, opts...)
 }
@@ -34,6 +34,7 @@ func newServerWithEnforcement(enforcement keepalive.EnforcementPolicy, opts ...g
 	return grpc.NewServer(append([]grpc.ServerOption{
 		grpc.KeepaliveParams(serverKeepalive),
 		grpc.KeepaliveEnforcementPolicy(enforcement),
+		grpc.ChainUnaryInterceptor(requestIDUnaryServerInterceptor),
 	}, opts...)...)
 }
 

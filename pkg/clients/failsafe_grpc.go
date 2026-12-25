@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -309,6 +310,7 @@ func FailsafeUnaryInterceptorWithMethodIsolation(serviceName string, isolatedMet
 
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) (callErr error) {
 		defer func() { recordCallOutcome(ctx, callErr) }()
+		ctx = grpcutil.WithOutgoingRequestID(ctx)
 		policy := grpcUnaryPolicyForMethod(defaultPolicy, methodPolicies, method)
 		shortened := callerShortenedDeadline(ctx, config.rpcTimeout)
 		if IsSingleAttempt(ctx) {
