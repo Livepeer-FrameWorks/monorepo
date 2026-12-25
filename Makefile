@@ -1710,7 +1710,7 @@ verify-commodore-placement-test-selection:
 
 verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-purser-free-fallback-test-selection verify-purser-tier-downgrade-test-selection
 	@./scripts/check-go-test-selection.sh cli ./pkg/provisioner '$(CLI_PROVISIONER_REAL_ENGINE_TESTS)' '^Test' schema_verify
-	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_|TestCanonicalEmail_|TestRegisterRefusesMailboxAlias_).*RealPG$$'
+	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_|TestCanonicalEmail_|TestRegisterNotifiesTheOwnerOfAMailboxAlias_|TestEmailLinkRequestLimits_|TestRecoveryRequestOutbox_).*RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_TENANT_SUSPENSION_REALPG_TESTS)' '^TestTenantSuspension.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)' '^TestPlacementActivation.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_CELL_CAPABILITY_REALPG_TESTS)' '^(TestRecordCapability_|TestCapabilityAck_|TestReportCapability_|TestObligationLease).*_RealPG$$'
@@ -2071,7 +2071,7 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestVodOriginalS
 FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestPurgeIncludesRetainedVodOriginal_RealPG
 COMMODORE_QUERY_CATALOG_REALPG_TESTS := $(COMMODORE_QUERY_CATALOG_REALPG_TESTS)|TestVodOriginalDownloadsShareTenantBurst_RealPG
 COMMODORE_QUERY_CATALOG_REALYB_TESTS := $(COMMODORE_QUERY_CATALOG_REALYB_TESTS)|TestVodOriginalDownloadsShareTenantBurst_RealYugabyte
-COMMODORE_INGEST_CLAIM_REALPG_TESTS := $(COMMODORE_INGEST_CLAIM_REALPG_TESTS)|TestPublisherLease_RealPG|TestEveryPushTargetReasonIsStored_RealPG|TestCanonicalEmail_RealPG|TestRegisterRefusesMailboxAlias_RealPG
+COMMODORE_INGEST_CLAIM_REALPG_TESTS := $(COMMODORE_INGEST_CLAIM_REALPG_TESTS)|TestPublisherLease_RealPG|TestEveryPushTargetReasonIsStored_RealPG|TestCanonicalEmail_RealPG|TestRegisterNotifiesTheOwnerOfAMailboxAlias_RealPG|TestEmailLinkRequestLimits_RealPG|TestRecoveryRequestOutbox_RealPG
 
 .PHONY: verify-publisher-schema verify-publisher-schema-postgres verify-publisher-schema-yugabyte verify-publisher-schema-yugabyte-foghorn verify-publisher-schema-yugabyte-commodore
 verify-publisher-schema: verify-publisher-schema-postgres verify-publisher-schema-yugabyte
