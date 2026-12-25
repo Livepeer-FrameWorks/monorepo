@@ -58,15 +58,15 @@ func (a *API) Handler() http.Handler {
 	return mux
 }
 
-// ready answers 200 only while the database answers, the contract catalog
-// refreshes and the gateway consumer group is consuming; the body names every
-// failing condition.
+// ready answers 200 only while the database answers, a contract catalog is
+// stored or refreshes, and the gateway consumer group is consuming; the body
+// names every failing condition and every degraded one.
 func (a *API) ready(w http.ResponseWriter, r *http.Request) {
 	var report ReadinessReport
 	if a.Readiness != nil {
 		report = a.Readiness.Check(time.Now().UTC())
 	} else {
-		report = ReadinessReport{Ready: true, Reasons: []string{}}
+		report = ReadinessReport{Ready: true, Reasons: []string{}, Degraded: []string{}}
 	}
 	if err := a.Store.DB.PingContext(r.Context()); err != nil {
 		report.Ready = false

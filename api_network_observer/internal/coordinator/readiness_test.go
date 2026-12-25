@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"frameworks/api_network_observer/internal/store"
+	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	_ "github.com/lib/pq"
 	"github.com/twmb/franz-go/pkg/kadm"
 )
@@ -57,30 +59,116 @@ func TestReadinessHealthyCollectorIsReady(t *testing.T) {
 	assertReady(t, r, readinessStart.Add(2*time.Minute))
 }
 
-func TestReadinessCatalogNeverRefreshed(t *testing.T) {
+func assertDegraded(t *testing.T, r *Readiness, now time.Time, reason string) {
+	t.Helper()
+	report := r.Check(now)
+	if !report.Ready || len(report.Reasons) != 0 {
+		t.Fatalf("not ready at %s: %v", now.Sub(readinessStart), report.Reasons)
+	}
+	for _, got := range report.Degraded {
+		if strings.Contains(got, reason) {
+			return
+		}
+	}
+	t.Fatalf("degraded %v at %s lacks %q", report.Degraded, now.Sub(readinessStart), reason)
+}
+
+func TestReadinessCatalogNeverRefreshedWithoutInventory(t *testing.T) {
 	r := NewReadiness(testCatalogInterval, readinessStart)
 	r.KafkaSampled(readinessStart.Add(10*time.Second), healthyKafka())
 	assertNotReady(t, r, readinessStart.Add(time.Second), "catalog: waiting for the first contract catalog refresh")
-	r.CatalogRefreshed(readinessStart.Add(time.Minute), errors.New("livepeer RPC network mismatch"))
-	assertNotReady(t, r, readinessStart.Add(2*time.Minute), "livepeer RPC network mismatch")
+	r.CatalogRefreshed(readinessStart.Add(time.Minute), errors.New("429 Too Many Requests"))
+	assertNotReady(t, r, readinessStart.Add(2*time.Minute), "429 Too Many Requests")
 	// Past one interval and one refresh timeout the first refresh and its retry have both failed.
-	assertNotReady(t, r, readinessStart.Add(testCatalogInterval+CatalogRefreshTimeout+time.Second), "catalog: no successful contract catalog refresh since start: livepeer RPC network mismatch")
+	assertNotReady(t, r, readinessStart.Add(testCatalogInterval+CatalogRefreshTimeout+time.Second), "catalog: no successful contract catalog refresh since start: 429 Too Many Requests")
 }
 
-func TestReadinessCatalogStaleAfterTwoFailedRefreshes(t *testing.T) {
+// A restart while the chain provider refuses requests serves the stored
+// inventory: the outage is reported and does not fail the health check.
+func TestReadinessRestartDuringProviderOutageServesStoredInventory(t *testing.T) {
+	stored := readinessStart.Add(-6 * time.Hour)
+	r := NewReadiness(testCatalogInterval, readinessStart)
+	r.InventoryStored(stored)
+	r.KafkaSampled(readinessStart.Add(10*time.Second), healthyKafka())
+	r.CatalogRefreshed(readinessStart.Add(time.Second), errors.New("429 Too Many Requests"))
+	assertDegraded(t, r, readinessStart.Add(20*time.Second), "catalog: no successful refresh since "+stored.Format(time.RFC3339)+": 429 Too Many Requests")
+	if got := r.Check(readinessStart.Add(20 * time.Second)).Catalog.LastSuccess; got == nil || !got.Equal(stored) {
+		t.Fatalf("last success = %v, want the stored inventory's %v", got, stored)
+	}
+	r.CatalogRefreshed(readinessStart.Add(time.Minute), nil)
+	if report := r.Check(readinessStart.Add(2 * time.Minute)); !report.Ready || len(report.Degraded) != 0 {
+		t.Fatalf("report after recovery = %+v", report)
+	}
+}
+
+func TestCatalogReadIgnoresAdvertisedAndInactiveResources(t *testing.T) {
+	state := store.NewState()
+	if got := catalogRead(state); !got.IsZero() {
+		t.Fatalf("empty state read at %s", got)
+	}
+	state.Resources["advertised"] = obs.Resource{CatalogSource: "advertised", Active: true, CatalogSeen: readinessStart.Add(3 * time.Hour)}
+	state.Resources["inactive"] = obs.Resource{CatalogSource: "contract", CatalogSeen: readinessStart.Add(2 * time.Hour)}
+	if got := catalogRead(state); !got.IsZero() {
+		t.Fatalf("no active contract resource, read at %s", got)
+	}
+	state.Resources["contract"] = obs.Resource{CatalogSource: "contract", Active: true, CatalogSeen: readinessStart}
+	if got := catalogRead(state); !got.Equal(readinessStart) {
+		t.Fatalf("read at %s, want %s", got, readinessStart)
+	}
+}
+
+// A wrong chain is a configuration error, never an outage to wait out.
+func TestReadinessNetworkMismatchIsNotReadyWithStoredInventory(t *testing.T) {
+	r := readyAt(readinessStart.Add(time.Minute))
+	r.CatalogRefreshed(readinessStart.Add(2*time.Minute), fmt.Errorf("refresh: %w", obs.ErrNetworkMismatch))
+	assertNotReady(t, r, readinessStart.Add(3*time.Minute), "catalog: refresh: network mismatch")
+	// A later transport error does not clear the mismatch; only a refresh does.
+	r.CatalogRefreshed(readinessStart.Add(4*time.Minute), errors.New("i/o timeout"))
+	assertNotReady(t, r, readinessStart.Add(5*time.Minute), "network mismatch")
+	r.CatalogRefreshed(readinessStart.Add(6*time.Minute), nil)
+	assertReady(t, r, readinessStart.Add(7*time.Minute))
+}
+
+func TestReadinessCatalogDegradedAfterTwoFailedRefreshes(t *testing.T) {
 	success := readinessStart.Add(time.Minute)
 	r := readyAt(success)
-	// One failed refresh between two successful ones does not flip readiness.
 	r.CatalogRefreshed(success.Add(testCatalogInterval), errors.New("dial tcp: i/o timeout"))
 	keepKafka := func(at time.Time) { r.KafkaSampled(at, KafkaSample{Joined: true, Partitions: 3, Committed: 100}) }
-	keepKafka(success.Add(testCatalogInterval))
-	assertReady(t, r, success.Add(testCatalogInterval+time.Minute))
-	r.CatalogRefreshed(success.Add(2*testCatalogInterval), errors.New("dial tcp: i/o timeout"))
-	keepKafka(success.Add(2*testCatalogInterval + CatalogRefreshTimeout))
-	assertReady(t, r, success.Add(2*testCatalogInterval+CatalogRefreshTimeout))
-	assertNotReady(t, r, success.Add(2*testCatalogInterval+CatalogRefreshTimeout+time.Second), "catalog: no successful refresh since")
+	// One failed refresh between two successful ones is not reported.
+	at := success.Add(2*testCatalogInterval + CatalogRefreshTimeout)
+	keepKafka(at)
+	if report := r.Check(at); !report.Ready || len(report.Degraded) != 0 {
+		t.Fatalf("report inside the staleness window = %+v", report)
+	}
+	assertDegraded(t, r, at.Add(time.Second), "catalog: no successful refresh since")
 	r.CatalogRefreshed(success.Add(3*testCatalogInterval), nil)
-	assertReady(t, r, success.Add(3*testCatalogInterval))
+	if report := r.Check(success.Add(3 * testCatalogInterval)); !report.Ready || len(report.Degraded) != 0 {
+		t.Fatalf("report after recovery = %+v", report)
+	}
+}
+
+func TestMetricsReportCatalogAge(t *testing.T) {
+	db, err := sql.Open("postgres", "host=127.0.0.1 port=1 user=x dbname=x sslmode=disable connect_timeout=1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	r := NewReadiness(testCatalogInterval, readinessStart)
+	api := &API{Store: &store.Store{DB: db}, Readiness: r}
+	scrape := func() string {
+		recorder := httptest.NewRecorder()
+		api.metrics(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+		return recorder.Body.String()
+	}
+	// Without any refresh the process start bounds the age, so "never" alerts too.
+	if body := scrape(); !strings.Contains(body, fmt.Sprintf("network_observer_catalog_last_success_timestamp_seconds %g", float64(readinessStart.Unix()))) {
+		t.Fatalf("metrics before a refresh:\n%s", body)
+	}
+	stored := readinessStart.Add(-time.Hour)
+	r.InventoryStored(stored)
+	if body := scrape(); !strings.Contains(body, fmt.Sprintf("network_observer_catalog_last_success_timestamp_seconds %g", float64(stored.Unix()))) {
+		t.Fatalf("metrics with stored inventory:\n%s", body)
+	}
 }
 
 func TestReadinessKafkaConsumerStopped(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 type observationMetrics struct {
 	values                                                       []prometheus.Metric
 	health, inboxPending, inboxOldest, inboxRejected, lastWork   *prometheus.Desc
+	catalogSuccess                                               *prometheus.Desc
 	proberPending, dropped, quarantined, clockSkew, proberOldest *prometheus.Desc
 }
 
@@ -22,16 +23,17 @@ func observationDesc(opts prometheus.Opts, labels ...string) *prometheus.Desc {
 
 func newObservationMetrics() *observationMetrics {
 	return &observationMetrics{
-		health:        observationDesc(prometheus.Opts{Name: "network_observer_health_read_success", Help: "Whether the current collection-health snapshot was read successfully."}),
-		inboxPending:  observationDesc(prometheus.Opts{Name: "network_observer_inbox_pending_records", Help: "Durably received observations waiting for application."}, "observer"),
-		inboxOldest:   observationDesc(prometheus.Opts{Name: "network_observer_inbox_oldest_pending_seconds", Help: "Age of the oldest observation waiting for application."}, "observer"),
-		inboxRejected: observationDesc(prometheus.Opts{Name: "network_observer_inbox_rejected_records_total", Help: "Durable count of inbox observations rejected by application."}, "observer", "code"),
-		lastWork:      observationDesc(prometheus.Opts{Name: "network_observer_prober_last_work_timestamp_seconds", Help: "Most recent successful prober control poll."}, "observer", "region"),
-		proberPending: observationDesc(prometheus.Opts{Name: "network_observer_prober_pending_records", Help: "Observations pending delivery on the prober."}, "observer", "region"),
-		dropped:       observationDesc(prometheus.Opts{Name: "network_observer_prober_dropped_records_total", Help: "Durable count of observations dropped on the prober."}, "observer", "region"),
-		quarantined:   observationDesc(prometheus.Opts{Name: "network_observer_prober_quarantined_records_total", Help: "Durable count of observations quarantined on the prober."}, "observer", "region"),
-		clockSkew:     observationDesc(prometheus.Opts{Name: "network_observer_prober_clock_skew_seconds", Help: "Minimum clock offset proven by the control request interval."}, "observer", "region"),
-		proberOldest:  observationDesc(prometheus.Opts{Name: "network_observer_prober_oldest_pending_seconds", Help: "Age of the oldest observation pending delivery on the prober."}, "observer", "region"),
+		health:         observationDesc(prometheus.Opts{Name: "network_observer_health_read_success", Help: "Whether the current collection-health snapshot was read successfully."}),
+		catalogSuccess: observationDesc(prometheus.Opts{Name: "network_observer_catalog_last_success_timestamp_seconds", Help: "Most recent contract catalog read, or the process start when none is stored."}),
+		inboxPending:   observationDesc(prometheus.Opts{Name: "network_observer_inbox_pending_records", Help: "Durably received observations waiting for application."}, "observer"),
+		inboxOldest:    observationDesc(prometheus.Opts{Name: "network_observer_inbox_oldest_pending_seconds", Help: "Age of the oldest observation waiting for application."}, "observer"),
+		inboxRejected:  observationDesc(prometheus.Opts{Name: "network_observer_inbox_rejected_records_total", Help: "Durable count of inbox observations rejected by application."}, "observer", "code"),
+		lastWork:       observationDesc(prometheus.Opts{Name: "network_observer_prober_last_work_timestamp_seconds", Help: "Most recent successful prober control poll."}, "observer", "region"),
+		proberPending:  observationDesc(prometheus.Opts{Name: "network_observer_prober_pending_records", Help: "Observations pending delivery on the prober."}, "observer", "region"),
+		dropped:        observationDesc(prometheus.Opts{Name: "network_observer_prober_dropped_records_total", Help: "Durable count of observations dropped on the prober."}, "observer", "region"),
+		quarantined:    observationDesc(prometheus.Opts{Name: "network_observer_prober_quarantined_records_total", Help: "Durable count of observations quarantined on the prober."}, "observer", "region"),
+		clockSkew:      observationDesc(prometheus.Opts{Name: "network_observer_prober_clock_skew_seconds", Help: "Minimum clock offset proven by the control request interval."}, "observer", "region"),
+		proberOldest:   observationDesc(prometheus.Opts{Name: "network_observer_prober_oldest_pending_seconds", Help: "Age of the oldest observation pending delivery on the prober."}, "observer", "region"),
 	}
 }
 
@@ -59,6 +61,9 @@ func (a *API) metrics(w http.ResponseWriter, r *http.Request) {
 		health = 1
 	}
 	metrics.add(metrics.health, prometheus.GaugeValue, health)
+	if a.Readiness != nil {
+		metrics.add(metrics.catalogSuccess, prometheus.GaugeValue, float64(a.Readiness.CatalogSeen().Unix()))
+	}
 	registry := prometheus.NewRegistry()
 	registry.MustRegister(metrics)
 	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).ServeHTTP(w, r)

@@ -74,6 +74,15 @@ groups:
           summary: "Network observation delivery health cannot be read"
           description: "The observer cannot read delivery health from its owned database. A successful process scrape does not establish collection health."
 
+      - alert: NetworkObserverCatalogStale
+        expr: time() - network_observer_catalog_last_success_timestamp_seconds > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Network observer cannot refresh the contract catalog"
+          description: "The orchestrator inventory has not been read from the chain for over an hour, so the observer serves its stored inventory. Check the Ethereum RPC endpoint's quota and reachability; the observer's /ready body names the last error."
+
       # Media-authority and durable-trigger safety alerts
       - alert: MediaAuthorityDeliveryStuck
         expr: commodore_media_authority_oldest_pending_seconds > 300

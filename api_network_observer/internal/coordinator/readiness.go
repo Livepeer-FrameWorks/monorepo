@@ -2,10 +2,12 @@ package coordinator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	"github.com/twmb/franz-go/pkg/kadm"
 )
 
@@ -20,13 +22,15 @@ const KafkaSampleInterval = 30 * time.Second
 //   - startup grace: one refresh interval plus one refresh timeout, so the
 //     first refresh and its retry can complete before "never" is reported;
 //   - catalog staleness: two intervals plus one timeout, so one failed refresh
-//     between two successful ones never flips readiness;
+//     between two successful ones is not reported. A stale catalog is degraded,
+//     not unready: the stored inventory keeps being served and probed;
 //   - Kafka staleness: two intervals, the window in which a failed sample, a
 //     rebalance without partitions or a lag that is not being consumed is
 //     tolerated.
 //
-// Until the catalog has refreshed once and the consumer group has been
-// sampled with partitions, the observer is not ready.
+// Until a catalog is stored or refreshed once and the consumer group has been
+// sampled with partitions, the observer is not ready. A provider that serves
+// another chain is a configuration error and never ready.
 type Readiness struct {
 	mu              sync.Mutex
 	catalogInterval time.Duration
@@ -34,6 +38,8 @@ type Readiness struct {
 
 	catalogSuccess time.Time
 	catalogError   string
+	// catalogMismatch is the refusal of a provider that serves another chain.
+	catalogMismatch string
 
 	kafka           KafkaSample
 	kafkaSampledAt  time.Time
@@ -63,7 +69,9 @@ type KafkaSample struct {
 type ReadinessReport struct {
 	Ready   bool     `json:"ready"`
 	Reasons []string `json:"reasons"`
-	Catalog struct {
+	// Degraded names conditions the observer keeps working through.
+	Degraded []string `json:"degraded"`
+	Catalog  struct {
 		LastSuccess *time.Time `json:"last_success,omitempty"`
 		LastError   string     `json:"last_error,omitempty"`
 	} `json:"catalog"`
@@ -86,16 +94,46 @@ func (r *Readiness) catalogStale() time.Duration {
 }
 func (r *Readiness) kafkaStale() time.Duration { return 2 * r.catalogInterval }
 
+// InventoryStored records when the contract catalog in the database was read.
+func (r *Readiness) InventoryStored(at time.Time) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if at.After(r.catalogSuccess) {
+		r.catalogSuccess = at
+	}
+}
+
+// CatalogKnown reports whether any catalog read is on record.
+func (r *Readiness) CatalogKnown() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return !r.catalogSuccess.IsZero()
+}
+
+// CatalogSeen is the latest catalog read, or the process start without one.
+func (r *Readiness) CatalogSeen() time.Time {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.catalogSuccess.IsZero() {
+		return r.started
+	}
+	return r.catalogSuccess
+}
+
 // CatalogRefreshed records one refresh; err covers reading and persisting it.
 func (r *Readiness) CatalogRefreshed(at time.Time, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err != nil {
 		r.catalogError = err.Error()
+		if errors.Is(err, networkobservation.ErrNetworkMismatch) {
+			r.catalogMismatch = err.Error()
+		}
 		return
 	}
 	r.catalogSuccess = at
 	r.catalogError = ""
+	r.catalogMismatch = ""
 }
 
 // KafkaSampled records one consumer-group sample. Committed offsets that
@@ -142,7 +180,7 @@ func (r *Readiness) KafkaConsuming(stalled error) {
 func (r *Readiness) Check(now time.Time) ReadinessReport {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	report := ReadinessReport{Reasons: []string{}}
+	report := ReadinessReport{Reasons: []string{}, Degraded: []string{}}
 	starting := now.Sub(r.started) <= r.grace()
 	withError := func(reason, err string) string {
 		if err != "" {
@@ -152,12 +190,14 @@ func (r *Readiness) Check(now time.Time) ReadinessReport {
 	}
 
 	switch {
+	case r.catalogMismatch != "":
+		report.Reasons = append(report.Reasons, "catalog: "+r.catalogMismatch)
 	case r.catalogSuccess.IsZero() && starting:
 		report.Reasons = append(report.Reasons, withError("catalog: waiting for the first contract catalog refresh", r.catalogError))
 	case r.catalogSuccess.IsZero():
 		report.Reasons = append(report.Reasons, withError("catalog: no successful contract catalog refresh since start", r.catalogError))
 	case now.Sub(r.catalogSuccess) > r.catalogStale():
-		report.Reasons = append(report.Reasons, withError(fmt.Sprintf("catalog: no successful refresh since %s", r.catalogSuccess.Format(time.RFC3339)), r.catalogError))
+		report.Degraded = append(report.Degraded, withError(fmt.Sprintf("catalog: no successful refresh since %s", r.catalogSuccess.Format(time.RFC3339)), r.catalogError))
 	}
 
 	switch {

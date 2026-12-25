@@ -86,7 +86,7 @@ func (c *Catalog) List(ctx context.Context) ([]networkobservation.Resource, erro
 		return nil, err
 	}
 	if c.ExpectedNetwork != "" && network.String() != c.ExpectedNetwork {
-		return nil, fmt.Errorf("livepeer RPC network mismatch")
+		return nil, fmt.Errorf("livepeer RPC: %w", networkobservation.ErrNetworkMismatch)
 	}
 	if waitErr := c.waitForRPC(ctx); waitErr != nil {
 		return nil, waitErr

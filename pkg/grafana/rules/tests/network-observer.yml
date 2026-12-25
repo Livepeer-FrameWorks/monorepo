@@ -37,3 +37,22 @@ tests:
             exp_annotations:
               summary: Network observation delivery health cannot be read
               description: The observer cannot read delivery health from its owned database. A successful process scrape does not establish collection health.
+  - interval: 1m
+    input_series:
+      - series: network_observer_catalog_last_success_timestamp_seconds{instance="observer"}
+        values: "0x100"
+    alert_rule_test:
+      - eval_time: 55m
+        groupname: frameworks.rules
+        alertname: NetworkObserverCatalogStale
+        exp_alerts: []
+      - eval_time: 70m
+        groupname: frameworks.rules
+        alertname: NetworkObserverCatalogStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: observer
+            exp_annotations:
+              summary: Network observer cannot refresh the contract catalog
+              description: The orchestrator inventory has not been read from the chain for over an hour, so the observer serves its stored inventory. Check the Ethereum RPC endpoint's quota and reachability; the observer's /ready body names the last error.

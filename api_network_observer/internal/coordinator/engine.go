@@ -1,6 +1,7 @@
 package coordinator
 
 import (
+	"context"
 	"frameworks/api_network_observer/internal/store"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	"github.com/google/uuid"
@@ -49,6 +50,27 @@ func (e Engine) Catalog(s *store.State, resources []obs.Resource, now time.Time)
 		s.Endpoints[id] = p
 	}
 }
+
+// StoredCatalog is when the stored contract catalog was read from the chain;
+// zero when no active contract resource is stored.
+func (a *API) StoredCatalog(ctx context.Context) (time.Time, error) {
+	state, err := a.Store.Snapshot(ctx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return catalogRead(state), nil
+}
+
+func catalogRead(s *store.State) time.Time {
+	var read time.Time
+	for _, r := range s.Resources {
+		if r.CatalogSource == "contract" && r.Active && r.CatalogSeen.After(read) {
+			read = r.CatalogSeen
+		}
+	}
+	return read
+}
+
 func (e Engine) endpoint(s *store.State, r obs.Resource, ip string, now time.Time) {
 	p, err := obs.NewEndpoint(r, ip, now)
 	if err != nil {

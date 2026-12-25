@@ -173,6 +173,13 @@ func main() {
 		stop()
 		if refreshErr != nil {
 			logger.WithError(refreshErr).Warn("Catalog refresh failed; preserving inventory")
+			if !readiness.CatalogKnown() {
+				if stored, storedErr := api.StoredCatalog(ctx); storedErr != nil {
+					logger.WithError(storedErr).Warn("Stored catalog could not be read")
+				} else if !stored.IsZero() {
+					readiness.InventoryStored(stored)
+				}
+			}
 		} else if refreshErr = api.Store.Update(ctx, func(s *store.State, _ *sql.Tx) error { engine.Catalog(s, resources, time.Now().UTC()); return nil }); refreshErr != nil {
 			logger.WithError(refreshErr).Error("Catalog persistence failed")
 		}
