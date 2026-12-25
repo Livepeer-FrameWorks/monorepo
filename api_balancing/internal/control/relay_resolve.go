@@ -14,10 +14,13 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/presignurl"
@@ -327,6 +330,14 @@ func fillUploadResolve(ctx context.Context, req *ipcpb.RelayResolveRequest, resp
 		fillImportSourceResolve(req, resp, nodeID, row, logger)
 		return
 	}
+	if req.GetRedirectHost() != "" {
+		// Only an import follows redirects; there is nothing to answer for any other upload.
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			resp.Error = "db lookup failed"
+			logger.WithError(err).WithField("asset_hash", req.GetAssetHash()).Warn("RelayResolve import redirect lookup failed")
+		}
+		return
+	}
 	if errors.Is(err, sql.ErrNoRows) || !s3Key.Valid || s3Key.String == "" {
 		// Direct-dial: no local upload metadata. Source artifact for
 		// the processing input might be on a peer cluster — federate
@@ -364,17 +375,49 @@ func fillUploadResolve(ctx context.Context, req *ipcpb.RelayResolveRequest, resp
 	// server-assigned staged TriggerDtshSync attempt, never a direct relay PUT.
 }
 
+var importHostBlocklist atomic.Pointer[func(host string) (entryID string, blocked bool)]
+
+// SetImportHostBlocklist sets the in-memory blocklist that import sources and
+// their redirects are checked against. Nil refuses no host.
+func SetImportHostBlocklist(blocked func(host string) (entryID string, blocked bool)) {
+	if blocked == nil {
+		importHostBlocklist.Store(nil)
+		return
+	}
+	importHostBlocklist.Store(&blocked)
+}
+
 // fillImportSourceResolve answers the upload relay for a VOD imported from a
 // URL: the processing input is the tenant's source itself, which the relay
 // fetches through its public-destination client. Nothing is presigned; the
-// size is unknown here, so the relay probes it from the source.
+// size is unknown here, so the relay probes it from the source. A blocked
+// source answers SOURCE_MISSING, which fails the import. A request that names a
+// redirect host asks whether the import may continue there.
 func fillImportSourceResolve(req *ipcpb.RelayResolveRequest, resp *ipcpb.RelayResolveResponse, nodeID string, row foghorndb.GetRelayVodMetadataRow, logger logging.Logger) {
 	if !nodeMayServeTenant(nodeID, row.TenantID.String) {
 		logger.WithFields(logging.Fields{"asset_hash": req.GetAssetHash(), "node_id": nodeID, "artifact_tenant": row.TenantID.String}).
 			Warn("RelayResolve import denied: requesting node is not entitled to this artifact's tenant")
 		return
 	}
+	hosts := []string{blocklist.URIHost(row.SourceUrl.String)}
+	if redirectHost := req.GetRedirectHost(); redirectHost != "" {
+		hosts = append(hosts, redirectHost)
+	}
+	if blocked := importHostBlocklist.Load(); blocked != nil {
+		for _, host := range hosts {
+			if entryID, refused := (*blocked)(host); refused {
+				abuse.RecordBlocklistRefusal(row.TenantID.String)
+				logger.WithFields(logging.Fields{
+					"asset_hash": req.GetAssetHash(), "tenant_id": row.TenantID.String, "host": host, "blocklist_entry_id": entryID,
+				}).Warn("RelayResolve import denied: the host is blocked")
+				return
+			}
+		}
+	}
 	resp.State = ipcpb.AssetState_ASSET_STATE_PLAYABLE
+	if req.GetRedirectHost() != "" {
+		return
+	}
 	resp.TenantSourceUrl = row.SourceUrl.String
 	resp.PolicyHint = ipcpb.RelayResolveResponse_CACHE_HINT_PREFER_MEM
 }

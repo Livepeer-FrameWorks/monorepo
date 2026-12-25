@@ -170,6 +170,66 @@ func TestFillUploadResolveIncludesExpectedSize(t *testing.T) {
 
 // An imported VOD's processing input is its tenant source: the relay gets the
 // source URL, not an S3 presign, and only a node entitled to the tenant gets it.
+// A blocked host is refused each time an edge asks for the import, so an entry
+// added after the import was queued stops it, and so is a redirect to one.
+func TestFillUploadResolveRefusesBlockedImportHosts(t *testing.T) {
+	setup := func(t *testing.T, source string) (sqlmock.Sqlmock, *[]string) {
+		t.Helper()
+		mock, _, _ := setupArtifactTestDeps(t)
+		sm := freshStateManager(t)
+		sm.SetNodeInfo("node-1", "n", true, nil, nil, "", "", nil)
+		sm.SetNodeConnectionInfo(context.Background(), "node-1", "n", "", "platform-eu", nil)
+		AddPlatformSharedCluster("platform-eu")
+		sm.SetNodeInfo("node-other", "n", true, nil, nil, "", "", nil)
+		sm.SetNodeConnectionInfo(context.Background(), "node-other", "n", "tenant-other", "private-x", nil)
+		asked := &[]string{}
+		SetImportHostBlocklist(func(host string) (string, bool) {
+			*asked = append(*asked, host)
+			return "entry-1", host == "blocked.example"
+		})
+		t.Cleanup(func() { SetImportHostBlocklist(nil) })
+		mock.ExpectQuery("SELECT vm\\.s3_key, vm\\.source_url, a\\.size_bytes").WithArgs("import-hash").
+			WillReturnRows(sqlmock.NewRows([]string{"s3_key", "source_url", "size_bytes", "tenant_id"}).AddRow(nil, source, nil, "t1"))
+		return mock, asked
+	}
+	for _, tc := range []struct {
+		name, source, redirectHost, node string
+		playable, withURL                bool
+	}{
+		{name: "blocked source", source: "https://blocked.example:8443/v.mp4?sig=1", node: "node-1"},
+		{name: "allowed source", source: "https://cdn.example/v.mp4", node: "node-1", playable: true, withURL: true},
+		{name: "redirect to a blocked host", source: "https://cdn.example/v.mp4", redirectHost: "blocked.example", node: "node-1"},
+		{name: "redirect to an allowed host", source: "https://cdn.example/v.mp4", redirectHost: "store.example", node: "node-1", playable: true},
+		{name: "redirect asked by a foreign node", source: "https://cdn.example/v.mp4", redirectHost: "store.example", node: "node-other"},
+		{name: "redirect of a source blocked since", source: "https://blocked.example/v.mp4", redirectHost: "store.example", node: "node-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, asked := setup(t, tc.source)
+			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
+			fillUploadResolve(context.Background(), &ipcpb.RelayResolveRequest{AssetKind: "upload", AssetHash: "import-hash", RedirectHost: tc.redirectHost}, resp, tc.node, logging.NewLogger())
+			if playable := resp.GetState() == ipcpb.AssetState_ASSET_STATE_PLAYABLE; playable != tc.playable || (resp.GetTenantSourceUrl() != "") != tc.withURL || resp.GetError() != "" {
+				t.Fatalf("resolve = %+v (asked %v), want playable=%v with URL=%v", resp, *asked, tc.playable, tc.withURL)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// Only an import has redirects, so a redirect question about any other upload
+// is refused without a lookup in another cluster.
+func TestFillUploadResolveRedirectOfNonImport(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	mock.ExpectQuery("SELECT vm\\.s3_key, vm\\.source_url, a\\.size_bytes").WithArgs("upload-hash").
+		WillReturnRows(sqlmock.NewRows([]string{"s3_key", "source_url", "size_bytes", "tenant_id"}).AddRow("uploads/t1/v.mp4", nil, 10, "t1"))
+	resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
+	fillUploadResolve(context.Background(), &ipcpb.RelayResolveRequest{AssetKind: "upload", AssetHash: "upload-hash", RedirectHost: "store.example"}, resp, "node-1", logging.NewLogger())
+	if resp.GetState() != ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING || resp.GetMediaPresignedUrl() != "" {
+		t.Fatalf("resolve = %+v, want nothing", resp)
+	}
+}
+
 func TestFillUploadResolveAnswersImportWithTenantSource(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
 	sm := freshStateManager(t)

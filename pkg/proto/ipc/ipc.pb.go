@@ -12395,13 +12395,18 @@ func (x *CanDeleteResponse) GetWarmDurationMs() int64 {
 // mid-playback on TTL expiry to handle sessions outliving the first presigned
 // URL.
 type RelayResolveRequest struct {
-	state         protoimpl.MessageState        `protogen:"open.v1"`
-	RequestId     string                        `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	AssetKind     string                        `protobuf:"bytes,2,opt,name=asset_kind,json=assetKind,proto3" json:"asset_kind,omitempty"` // "vod" | "clip" | "dvr" | "upload"
-	AssetHash     string                        `protobuf:"bytes,3,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"` // artifact_hash / upload_hash / dvr_hash
-	Ext           string                        `protobuf:"bytes,5,opt,name=ext,proto3" json:"ext,omitempty"`                              // "mp4" | "mkv" | "m3u8" | ...
-	Hint          RelayResolveRequest_RelayHint `protobuf:"varint,6,opt,name=hint,proto3,enum=helmsmancontrol.RelayResolveRequest_RelayHint" json:"hint,omitempty"`
-	NodeId        string                        `protobuf:"bytes,7,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"` // For locality decisions
+	state     protoimpl.MessageState        `protogen:"open.v1"`
+	RequestId string                        `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	AssetKind string                        `protobuf:"bytes,2,opt,name=asset_kind,json=assetKind,proto3" json:"asset_kind,omitempty"` // "vod" | "clip" | "dvr" | "upload"
+	AssetHash string                        `protobuf:"bytes,3,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"` // artifact_hash / upload_hash / dvr_hash
+	Ext       string                        `protobuf:"bytes,5,opt,name=ext,proto3" json:"ext,omitempty"`                              // "mp4" | "mkv" | "m3u8" | ...
+	Hint      RelayResolveRequest_RelayHint `protobuf:"varint,6,opt,name=hint,proto3,enum=helmsmancontrol.RelayResolveRequest_RelayHint" json:"hint,omitempty"`
+	NodeId    string                        `protobuf:"bytes,7,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"` // For locality decisions
+	// Set for a VOD import (asset_kind "upload") whose source answered with a
+	// redirect: the host it points to. The answer carries no URL. Its state is
+	// ASSET_STATE_PLAYABLE when the import may follow the redirect and
+	// ASSET_STATE_SOURCE_MISSING when the host is refused.
+	RedirectHost  string `protobuf:"bytes,8,opt,name=redirect_host,json=redirectHost,proto3" json:"redirect_host,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -12474,6 +12479,13 @@ func (x *RelayResolveRequest) GetHint() RelayResolveRequest_RelayHint {
 func (x *RelayResolveRequest) GetNodeId() string {
 	if x != nil {
 		return x.NodeId
+	}
+	return ""
+}
+
+func (x *RelayResolveRequest) GetRedirectHost() string {
+	if x != nil {
+		return x.RedirectHost
 	}
 	return ""
 }
@@ -26914,7 +26926,7 @@ const file_ipc_proto_rawDesc = "" +
 	"asset_hash\x18\x01 \x01(\tR\tassetHash\x12$\n" +
 	"\x0esafe_to_delete\x18\x02 \x01(\bR\fsafeToDelete\x12\x16\n" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\x12(\n" +
-	"\x10warm_duration_ms\x18\x04 \x01(\x03R\x0ewarmDurationMs\"\xdd\x02\n" +
+	"\x10warm_duration_ms\x18\x04 \x01(\x03R\x0ewarmDurationMs\"\x82\x03\n" +
 	"\x13RelayResolveRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -26924,7 +26936,8 @@ const file_ipc_proto_rawDesc = "" +
 	"asset_hash\x18\x03 \x01(\tR\tassetHash\x12\x10\n" +
 	"\x03ext\x18\x05 \x01(\tR\x03ext\x12B\n" +
 	"\x04hint\x18\x06 \x01(\x0e2..helmsmancontrol.RelayResolveRequest.RelayHintR\x04hint\x12\x17\n" +
-	"\anode_id\x18\a \x01(\tR\x06nodeId\"h\n" +
+	"\anode_id\x18\a \x01(\tR\x06nodeId\x12#\n" +
+	"\rredirect_host\x18\b \x01(\tR\fredirectHost\"h\n" +
 	"\tRelayHint\x12\x1a\n" +
 	"\x16RELAY_HINT_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18RELAY_HINT_RANDOM_ACCESS\x10\x01\x12!\n" +

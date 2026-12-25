@@ -855,6 +855,7 @@ func main() {
 		return nil
 	}, logger, blocklist.PublisherCIDR, blocklist.TargetHost, blocklist.ReferrerHost)
 	triggers.SetPlaybackWebhookBlockedHost(platformBlocklist.RefusedHost)
+	control.SetImportHostBlocklist(platformBlocklist.BlockedTargetHost)
 	// The trigger processor, which holds each tenant's trust level, is built
 	// after the evaluator starts; it is bound once it exists.
 	abuseVerification := &abuse.DeferredVerification{}

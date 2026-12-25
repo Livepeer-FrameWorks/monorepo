@@ -15,8 +15,8 @@ import (
 // refusal reason containing "block" is a blocklist refusal.
 const (
 	ReasonAccountSuspended = "account_suspended"
-	// ReasonBlocklistedTarget names a push target or pull source refused
-	// because its host is blocklisted.
+	// ReasonBlocklistedTarget names a push target, pull source or import
+	// source refused because its host is blocklisted.
 	ReasonBlocklistedTarget = "blocklisted_target"
 )
 
@@ -46,8 +46,8 @@ func RecordPublishRefusal(reason, tenantID string) {
 	m.PublishRefusals.WithLabelValues(strings.TrimSpace(tenantID), reason).Inc()
 }
 
-// RecordBlocklistRefusal counts a push target or pull source Foghorn refused
-// to start, or a viewer it refused, because a host it names is blocklisted.
+// RecordBlocklistRefusal counts a push target, pull source or import source
+// Foghorn refused to start, or a viewer it refused, because a host it names is blocklisted.
 func RecordBlocklistRefusal(tenantID string) {
 	RecordPublishRefusal(ReasonBlocklistedTarget, tenantID)
 }

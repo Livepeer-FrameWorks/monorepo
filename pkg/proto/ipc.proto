@@ -1925,6 +1925,11 @@ message RelayResolveRequest {
   }
   RelayHint hint = 6;
   string node_id = 7;            // For locality decisions
+  // Set for a VOD import (asset_kind "upload") whose source answered with a
+  // redirect: the host it points to. The answer carries no URL. Its state is
+  // ASSET_STATE_PLAYABLE when the import may follow the redirect and
+  // ASSET_STATE_SOURCE_MISSING when the host is refused.
+  string redirect_host = 8;
 }
 
 // RelayResolveResponse carries the durable source plus optional sidecar/.dtsh

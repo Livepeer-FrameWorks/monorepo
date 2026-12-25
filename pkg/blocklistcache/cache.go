@@ -207,11 +207,16 @@ const errNoSource = sourceError("commodore is not connected")
 // is refused because it is a blocklisted target host or a subdomain of one. It
 // counts a match as a refusal.
 func (c *Cache) RefusedHost(host string) bool {
-	if c == nil {
-		return false
-	}
-	_, blocked := c.refused(c.snapshot.Load().MatchHost(blocklist.TargetHost, host))
+	_, blocked := c.BlockedTargetHost(host)
 	return blocked
+}
+
+// BlockedTargetHost is BlockedTarget for a bare host name.
+func (c *Cache) BlockedTargetHost(host string) (string, bool) {
+	if c == nil {
+		return "", false
+	}
+	return c.refused(c.snapshot.Load().MatchHost(blocklist.TargetHost, host))
 }
 
 // BlockedHost answers the same question for the abuse evaluator, which reads
