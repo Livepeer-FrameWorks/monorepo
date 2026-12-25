@@ -4278,7 +4278,7 @@ Types used by more than one domain are on [Shared types](/builders/api-schema/sh
 
 ### Query.accountVerification
 
-The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming and pull sources are off.
+The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming, pull sources and video imports from a URL are off.
 
 ```graphql
 accountVerification: AccountVerification!
@@ -4584,7 +4584,7 @@ walletLogin(
 
 **object**
 
-A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
+A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources, video imports from a URL and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
 
 - **verified**: `Boolean!`
 - **method**: `String!` — How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
@@ -12808,7 +12808,7 @@ deleteVodOriginal(
 
 ### Mutation.importVodAsset
 
-Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events.
+Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. Importing needs a verified account.
 
 ```graphql
 importVodAsset(
@@ -25332,7 +25332,8 @@ source (with its size), then `upload.ready` or `upload.failed`. A source that ca
 emits `upload.failed` without `upload.completed` (see [Events](/builders/events)).
 
 - **Account**: importing needs a [verified account](/builders/billing/#verify-your-account). Uploading
-  a file does not.
+  a file does not. An import that is still queued when the account loses its verification or is
+  suspended fails.
 - **Sources**: `https://` and `http://` URLs. For content on IPFS or Arweave, pass a public
   gateway's https link.
 - **Range requests**: the server must support HTTP range requests, as S3, CDNs, and IPFS
@@ -25345,7 +25346,8 @@ emits `upload.failed` without `upload.completed` (see [Events](/builders/events)
   redirects are followed. A host that is blocked on the platform is refused, also as the target of
   a redirect.
 - **Failures**: a source that cannot be read or processed fails the asset with `upload.failed`;
-  the asset's `errorMessage` has the detail.
+  the asset's `errorMessage` has the detail. For a refused host it says that the source is not
+  allowed.
 
 ### VOD Processing
 
@@ -43212,7 +43214,7 @@ check the actual listener before declaring playback ready.
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cert_issuing` | Quartermaster signaled entitled intent; Navigator is running ACME (LE primary, GTS fallback).                                                                      |
 | `cert_issued`  | Cert exists; tenant URLs become visible once Navigator has at least one ACK-gated DNS member.                                                                      |
-| `cert_failed`  | ACME error; check `last_error`. The worker retries on the next reconciliation pass.                                                                                |
+| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried on the next pass.                                                                        |
 | `tearing_down` | Tenant downgraded / cancelled; Navigator clears DNS, per-edge distribution, the tenant TLS bundle, and tenant certificates without active custom-domain authority. |
 
 Additions are ACK-gated: Helmsman applies the ConfigSeed, Foghorn reports
@@ -43264,8 +43266,8 @@ issued, then joins the bundle (`cert_issuing`) and becomes `cert_issued` once th
 edge-distributed bundle includes it. Only `cert_issuing` and `cert_issued` domains
 join bundle orders, so one broken custom domain cannot block issuance or renewal
 for the tenant alias and healthy SANs. A failed order marks only that domain
-`cert_failed` (check `last_error`) and retries after `next_attempt_at`, 15 minutes
-later. A domain whose CNAMEs have not verified within 7 days becomes
+`cert_failed` (Navigator logs the ACME error with the tenant and domain) and
+retries after `next_attempt_at`, 15 minutes later. A domain whose CNAMEs have not verified within 7 days becomes
 `verification_failed` and is no longer retried; a new `EnsureCustomDomain` for it,
 such as the tenant removing and adding the domain again, restarts verification. No bundle is rebuilt, because the serving bundle never contained the
 failed SAN. A failed renewal leaves every domain's status and SAN in place while

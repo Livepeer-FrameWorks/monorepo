@@ -318,7 +318,10 @@ Foghorn never fetches it.
 2. Foghorn `ImportVodAsset` (`api_balancing/internal/grpc/vod_import.go`) writes, in one
    transaction, the `vod` artifact in **`status='processing'`** with no `s3_url`, the
    `vod_metadata` row with `source_url`, a normal **`process`** job with no job `source_url`,
-   `upload.created`, and the ledger commit.
+   `upload.created`, and the ledger commit. When the dispatcher starts the job it asks for the
+   account's trust level and billing state again (`Processor.TenantMayImport`, from the media
+   authority or billing cache of this Foghorn) and fails the job of an account that may no longer
+   import.
 3. Mist's `STREAM_SOURCE` for `processing+<hash>` gets the node's relay URL
    `/internal/artifact/upload/<hash>.<ext>` (`resolveProcessSource`; `UploadedArtifactFormat`
    accepts an import's `source_url`). The job carries no source because a job source is handed to
@@ -327,7 +330,7 @@ Foghorn never fetches it.
    (`fillImportSourceResolve`) instead of a presign. The relay fetches it in block-aligned `Range`
    requests with its tenant-source client, which dials only public addresses on every connection
    and redirect (`api_sidecar/internal/relay/server.go`, `newTenantSourceClient`). Foghorn answers a
-   blocked host as a missing source, and the relay asks it about the host of every redirect first
+   blocked host as a refused source (`source_refused`), and the relay asks it about the host of every redirect first
    (`api_sidecar/internal/relay/tenant_source.go`); a refusal fails the job without a retry. The source must
    therefore support range requests. The relay records the source size it admitted to its block
    cache (`TakeProcessingInputSize`).

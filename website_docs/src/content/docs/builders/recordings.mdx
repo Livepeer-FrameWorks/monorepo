@@ -515,7 +515,8 @@ source (with its size), then `upload.ready` or `upload.failed`. A source that ca
 emits `upload.failed` without `upload.completed` (see [Events](/builders/events)).
 
 - **Account**: importing needs a [verified account](/builders/billing/#verify-your-account). Uploading
-  a file does not.
+  a file does not. An import that is still queued when the account loses its verification or is
+  suspended fails.
 - **Sources**: `https://` and `http://` URLs. For content on IPFS or Arweave, pass a public
   gateway's https link.
 - **Range requests**: the server must support HTTP range requests, as S3, CDNs, and IPFS
@@ -528,7 +529,8 @@ emits `upload.failed` without `upload.completed` (see [Events](/builders/events)
   redirects are followed. A host that is blocked on the platform is refused, also as the target of
   a redirect.
 - **Failures**: a source that cannot be read or processed fails the asset with `upload.failed`;
-  the asset's `errorMessage` has the detail.
+  the asset's `errorMessage` has the detail. For a refused host it says that the source is not
+  allowed.
 
 ### VOD Processing
 

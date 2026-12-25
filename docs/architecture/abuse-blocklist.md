@@ -214,8 +214,10 @@ its kind, or with the reason why no service connects to it. It recognizes fields
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
 - **Blocked import sources.** Every read of an import asks Foghorn for its source. Foghorn answers a
-  blocked host from the in-memory list as a missing source, so an entry added after the import was
-  queued fails it. Before the edge follows a redirect it asks Foghorn about the new host
+  blocked host from the in-memory list as a refused source (`RelayResolveResponse.source_refused`), so
+  an entry added after the import was queued fails it. The asset's error says that the source is not
+  allowed, without the rule; the entry is in Foghorn's log. An edge that does not know the field
+  reports a missing source. Before the edge follows a redirect it asks Foghorn about the new host
   (`RelayResolveRequest.redirect_host`) and reuses a yes for 15 seconds; a refusal fails the import,
   and no answer fails only the attempt. A Foghorn that does not know the field answers yes, and an
   edge that does not send it follows redirects under the public-destination policy alone.
