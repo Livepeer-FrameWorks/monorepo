@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"frameworks/api_dns/internal/store"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
 // AcmeDNSZoneLabel is the Navigator-owned subzone under {root} used for
@@ -105,23 +107,22 @@ func (m *CertManager) VerifyCustomDomain(ctx context.Context, row store.TenantCu
 	expectedTraffic := tenantSubdomain + "." + TenantAliasZoneLabel + "." + rootDomain + "."
 	expectedAcme := row.AcmeDNSSubdomain + "." + AcmeDNSZoneLabel + "." + rootDomain + "."
 
-	// Both lookups use the default resolver with the call's context so a
-	// stuck DNS server can't pin the verify worker. LookupCNAME returns the
+	// Both lookups use the call's context so a stuck DNS server can't pin the verify worker. LookupCNAME returns the
 	// final-target FQDN (already lowercased + trailing dot per Go's resolver
 	// contract). A non-matching target leaves the row pending and the next
 	// tick retries.
-	resolver := net.DefaultResolver
-	trafficCNAME, err := resolver.LookupCNAME(ctx, row.Domain)
+	trafficCNAME, err := m.lookupCNAME(ctx, row.Domain)
 	if err != nil {
-		return setVerifyFailure(ctx, m.store, row, fmt.Sprintf("traffic CNAME lookup failed: %v", err))
+		return setVerifyFailure(ctx, m.store, row, "traffic CNAME: "+m.lookupFailureText(row, row.Domain, err))
 	}
 	if !strings.EqualFold(trafficCNAME, expectedTraffic) {
 		return setVerifyFailure(ctx, m.store, row,
 			fmt.Sprintf("traffic CNAME mismatch: got %q, expected %q", trafficCNAME, expectedTraffic))
 	}
-	acmeCNAME, err := resolver.LookupCNAME(ctx, "_acme-challenge."+row.Domain)
+	acmeChallenge := "_acme-challenge." + row.Domain
+	acmeCNAME, err := m.lookupCNAME(ctx, acmeChallenge)
 	if err != nil {
-		return setVerifyFailure(ctx, m.store, row, fmt.Sprintf("acme-challenge CNAME lookup failed: %v", err))
+		return setVerifyFailure(ctx, m.store, row, "acme-challenge CNAME: "+m.lookupFailureText(row, acmeChallenge, err))
 	}
 	if !strings.EqualFold(acmeCNAME, expectedAcme) {
 		return setVerifyFailure(ctx, m.store, row,
@@ -129,6 +130,21 @@ func (m *CertManager) VerifyCustomDomain(ctx context.Context, row store.TenantCu
 	}
 	_, err = m.store.MarkTenantCustomDomainVerified(ctx, row.TenantID, row.Domain, row.Status)
 	return err
+}
+
+// lookupFailureText describes a failed lookup for the customer, who reads it as
+// last_error. The resolver's own error names the platform's DNS server, so it
+// is only logged.
+func (m *CertManager) lookupFailureText(row store.TenantCustomDomain, host string, err error) string {
+	if m.logger != nil {
+		m.logger.WithError(err).WithFields(logging.Fields{
+			"tenant_id": row.TenantID, "domain": row.Domain, "host": host,
+		}).Info("Custom domain CNAME lookup failed")
+	}
+	if dnsErr := (*net.DNSError)(nil); errors.As(err, &dnsErr) && dnsErr.IsNotFound {
+		return fmt.Sprintf("no record found for %s", host)
+	}
+	return fmt.Sprintf("the lookup of %s failed and will be retried", host)
 }
 
 func setVerifyFailure(ctx context.Context, st customDomainStore, row store.TenantCustomDomain, msg string) error {

@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"frameworks/api_dns/internal/store"
 
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/go-acme/lego/v4/certcrypto"
 	"github.com/go-acme/lego/v4/certificate"
 	"github.com/go-acme/lego/v4/challenge"
@@ -94,7 +96,13 @@ type CertManager struct {
 	settingsSource               func() IssuanceSettings
 	// acmeHTTPClient sends revocations; orders use the client of lego.Config.
 	acmeHTTPClient *http.Client
+	lookupCNAME    func(ctx context.Context, host string) (string, error)
+	logger         logging.Logger
 }
+
+// SetLogger installs the logger for lookup failures whose detail is not stored
+// on the custom domain. Without one the detail is dropped.
+func (m *CertManager) SetLogger(logger logging.Logger) { m.logger = logger }
 
 // SetIssuanceSettings installs the source CertManager consults on every
 // certificate order for the CA order, ACME environment, EAB credentials, and
@@ -117,6 +125,7 @@ func (m *CertManager) issuanceSettings() IssuanceSettings {
 func NewCertManager(s certStore) *CertManager {
 	return &CertManager{
 		store:             s,
+		lookupCNAME:       net.DefaultResolver.LookupCNAME,
 		acmeClientFactory: newLegoClient,
 		acmeHTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: http.DefaultTransport},
 		dnsProviderFactory: func() (challenge.Provider, error) {

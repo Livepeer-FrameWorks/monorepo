@@ -200,6 +200,7 @@ func main() {
 	dnsManager.SetProxyServices(cfg.ProxyServices)
 	dnsManager.SetBunnyClient(bunnyClient)
 	certManager := logic.NewCertManager(certStore)
+	certManager.SetLogger(logger)
 	certManager.SetIssuanceSettings(func() logic.IssuanceSettings { return issuanceSettings(liveConfig.Get()) })
 	if bunnyClient != nil {
 		certManager.UseBunnyForClusterZones(rootDomain)
