@@ -59,7 +59,7 @@ func TestRenderSeedPeers_MatchesAgentSchema(t *testing.T) {
 	}
 
 	var loaded loadedStaticPeers
-	if err := json.Unmarshal(body, &loaded); err != nil {
+	if err = json.Unmarshal(body, &loaded); err != nil {
 		t.Fatalf("unmarshal into agent schema: %v\n%s", err, body)
 	}
 	if loaded.Version == "" {
