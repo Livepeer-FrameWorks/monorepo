@@ -225,6 +225,15 @@ WITH teardown_authority AS MATERIALIZED (
     USING teardown_authority
     WHERE certificate.tenant_id = teardown_authority.tenant_id
       AND certificate.domain = teardown_authority.domain
+    RETURNING certificate.domain, certificate.tenant_id, certificate.cert_pem, certificate.key_pem,
+              certificate.expires_at, certificate.issuer_ca
+), superseded_certificate AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, tenant_id, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'certificate', deleted.domain, deleted.tenant_id, jsonb_build_array(deleted.domain), deleted.cert_pem,
+           deleted.key_pem, deleted.expires_at, deleted.issuer_ca
+    FROM deleted_certificate AS deleted
 ), deleted_accounts AS (
     DELETE FROM navigator.acme_accounts AS account
     USING teardown_authority

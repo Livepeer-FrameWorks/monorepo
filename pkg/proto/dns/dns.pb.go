@@ -21,6 +21,666 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// CertificateRef names one certificate by its subject and public key.
+type CertificateRef struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Kind     string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`                         // tls_bundle | certificate
+	Subject  string                 `protobuf:"bytes,2,opt,name=subject,proto3" json:"subject,omitempty"`                   // bundle ID of a tls_bundle, domain of a certificate
+	TenantId string                 `protobuf:"bytes,3,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // set only for a tenant's certificate
+	// Lowercase hex SHA-256 of the DER SubjectPublicKeyInfo.
+	PublicKeySha256 string `protobuf:"bytes,4,opt,name=public_key_sha256,json=publicKeySha256,proto3" json:"public_key_sha256,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *CertificateRef) Reset() {
+	*x = CertificateRef{}
+	mi := &file_dns_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateRef) ProtoMessage() {}
+
+func (x *CertificateRef) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateRef.ProtoReflect.Descriptor instead.
+func (*CertificateRef) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CertificateRef) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *CertificateRef) GetSubject() string {
+	if x != nil {
+		return x.Subject
+	}
+	return ""
+}
+
+func (x *CertificateRef) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *CertificateRef) GetPublicKeySha256() string {
+	if x != nil {
+		return x.PublicKeySha256
+	}
+	return ""
+}
+
+type CertificateRecord struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *CertificateRef        `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	State         string                 `protobuf:"bytes,2,opt,name=state,proto3" json:"state,omitempty"` // current | superseded | revoked
+	Domains       []string               `protobuf:"bytes,3,rep,name=domains,proto3" json:"domains,omitempty"`
+	Serial        string                 `protobuf:"bytes,4,opt,name=serial,proto3" json:"serial,omitempty"`                     // lowercase hex
+	IssuerCa      string                 `protobuf:"bytes,5,opt,name=issuer_ca,json=issuerCa,proto3" json:"issuer_ca,omitempty"` // ACME CA that issued it: letsencrypt | google-trust
+	Issuer        string                 `protobuf:"bytes,6,opt,name=issuer,proto3" json:"issuer,omitempty"`                     // distinguished name of the signing certificate
+	NotBefore     int64                  `protobuf:"varint,7,opt,name=not_before,json=notBefore,proto3" json:"not_before,omitempty"`
+	ExpiresAt     int64                  `protobuf:"varint,8,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	SupersededAt  int64                  `protobuf:"varint,9,opt,name=superseded_at,json=supersededAt,proto3" json:"superseded_at,omitempty"` // 0 while current
+	RevokedAt     int64                  `protobuf:"varint,10,opt,name=revoked_at,json=revokedAt,proto3" json:"revoked_at,omitempty"`         // 0 unless revoked
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertificateRecord) Reset() {
+	*x = CertificateRecord{}
+	mi := &file_dns_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateRecord) ProtoMessage() {}
+
+func (x *CertificateRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateRecord.ProtoReflect.Descriptor instead.
+func (*CertificateRecord) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *CertificateRecord) GetRef() *CertificateRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *CertificateRecord) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *CertificateRecord) GetDomains() []string {
+	if x != nil {
+		return x.Domains
+	}
+	return nil
+}
+
+func (x *CertificateRecord) GetSerial() string {
+	if x != nil {
+		return x.Serial
+	}
+	return ""
+}
+
+func (x *CertificateRecord) GetIssuerCa() string {
+	if x != nil {
+		return x.IssuerCa
+	}
+	return ""
+}
+
+func (x *CertificateRecord) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *CertificateRecord) GetNotBefore() int64 {
+	if x != nil {
+		return x.NotBefore
+	}
+	return 0
+}
+
+func (x *CertificateRecord) GetExpiresAt() int64 {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return 0
+}
+
+func (x *CertificateRecord) GetSupersededAt() int64 {
+	if x != nil {
+		return x.SupersededAt
+	}
+	return 0
+}
+
+func (x *CertificateRecord) GetRevokedAt() int64 {
+	if x != nil {
+		return x.RevokedAt
+	}
+	return 0
+}
+
+type ListCertificatesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCertificatesRequest) Reset() {
+	*x = ListCertificatesRequest{}
+	mi := &file_dns_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCertificatesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCertificatesRequest) ProtoMessage() {}
+
+func (x *ListCertificatesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCertificatesRequest.ProtoReflect.Descriptor instead.
+func (*ListCertificatesRequest) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{2}
+}
+
+type ListCertificatesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificates  []*CertificateRecord   `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListCertificatesResponse) Reset() {
+	*x = ListCertificatesResponse{}
+	mi := &file_dns_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListCertificatesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListCertificatesResponse) ProtoMessage() {}
+
+func (x *ListCertificatesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListCertificatesResponse.ProtoReflect.Descriptor instead.
+func (*ListCertificatesResponse) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListCertificatesResponse) GetCertificates() []*CertificateRecord {
+	if x != nil {
+		return x.Certificates
+	}
+	return nil
+}
+
+type ReplaceCertificateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *CertificateRef        `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplaceCertificateRequest) Reset() {
+	*x = ReplaceCertificateRequest{}
+	mi := &file_dns_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplaceCertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplaceCertificateRequest) ProtoMessage() {}
+
+func (x *ReplaceCertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplaceCertificateRequest.ProtoReflect.Descriptor instead.
+func (*ReplaceCertificateRequest) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ReplaceCertificateRequest) GetRef() *CertificateRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+type ReplaceCertificateResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Current *CertificateRecord     `protobuf:"bytes,1,opt,name=current,proto3" json:"current,omitempty"`
+	// False when the subject already had another key and nothing was issued.
+	Replaced      bool `protobuf:"varint,2,opt,name=replaced,proto3" json:"replaced,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReplaceCertificateResponse) Reset() {
+	*x = ReplaceCertificateResponse{}
+	mi := &file_dns_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReplaceCertificateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReplaceCertificateResponse) ProtoMessage() {}
+
+func (x *ReplaceCertificateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReplaceCertificateResponse.ProtoReflect.Descriptor instead.
+func (*ReplaceCertificateResponse) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *ReplaceCertificateResponse) GetCurrent() *CertificateRecord {
+	if x != nil {
+		return x.Current
+	}
+	return nil
+}
+
+func (x *ReplaceCertificateResponse) GetReplaced() bool {
+	if x != nil {
+		return x.Replaced
+	}
+	return false
+}
+
+type GetCertificateServingRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *CertificateRef        `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCertificateServingRequest) Reset() {
+	*x = GetCertificateServingRequest{}
+	mi := &file_dns_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCertificateServingRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCertificateServingRequest) ProtoMessage() {}
+
+func (x *GetCertificateServingRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCertificateServingRequest.ProtoReflect.Descriptor instead.
+func (*GetCertificateServingRequest) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *GetCertificateServingRequest) GetRef() *CertificateRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+type CertificateEndpoint struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`       // node ID
+	Role       string                 `protobuf:"bytes,2,opt,name=role,proto3" json:"role,omitempty"`       // edge | foghorn | ingress
+	Address    string                 `protobuf:"bytes,3,opt,name=address,proto3" json:"address,omitempty"` // host:port
+	ServerName string                 `protobuf:"bytes,4,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"`
+	// current: serves the subject's current key. replaced: still serves the key
+	// of the request. other: serves another certificate. none: refuses the name.
+	// unreachable: no TLS answer.
+	State           string `protobuf:"bytes,5,opt,name=state,proto3" json:"state,omitempty"`
+	PublicKeySha256 string `protobuf:"bytes,6,opt,name=public_key_sha256,json=publicKeySha256,proto3" json:"public_key_sha256,omitempty"`
+	// True when this endpoint is meant to serve the subject.
+	Expected      bool   `protobuf:"varint,7,opt,name=expected,proto3" json:"expected,omitempty"`
+	Detail        string `protobuf:"bytes,8,opt,name=detail,proto3" json:"detail,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CertificateEndpoint) Reset() {
+	*x = CertificateEndpoint{}
+	mi := &file_dns_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CertificateEndpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CertificateEndpoint) ProtoMessage() {}
+
+func (x *CertificateEndpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CertificateEndpoint.ProtoReflect.Descriptor instead.
+func (*CertificateEndpoint) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *CertificateEndpoint) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetRole() string {
+	if x != nil {
+		return x.Role
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetServerName() string {
+	if x != nil {
+		return x.ServerName
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetPublicKeySha256() string {
+	if x != nil {
+		return x.PublicKeySha256
+	}
+	return ""
+}
+
+func (x *CertificateEndpoint) GetExpected() bool {
+	if x != nil {
+		return x.Expected
+	}
+	return false
+}
+
+func (x *CertificateEndpoint) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+type GetCertificateServingResponse struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Endpoints []*CertificateEndpoint `protobuf:"bytes,1,rep,name=endpoints,proto3" json:"endpoints,omitempty"`
+	// Why the certificate cannot be revoked without force; empty when it can.
+	Blocker       string `protobuf:"bytes,2,opt,name=blocker,proto3" json:"blocker,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetCertificateServingResponse) Reset() {
+	*x = GetCertificateServingResponse{}
+	mi := &file_dns_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetCertificateServingResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetCertificateServingResponse) ProtoMessage() {}
+
+func (x *GetCertificateServingResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetCertificateServingResponse.ProtoReflect.Descriptor instead.
+func (*GetCertificateServingResponse) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *GetCertificateServingResponse) GetEndpoints() []*CertificateEndpoint {
+	if x != nil {
+		return x.Endpoints
+	}
+	return nil
+}
+
+func (x *GetCertificateServingResponse) GetBlocker() string {
+	if x != nil {
+		return x.Blocker
+	}
+	return ""
+}
+
+type RevokeCertificateRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *CertificateRef        `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	Force         bool                   `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeCertificateRequest) Reset() {
+	*x = RevokeCertificateRequest{}
+	mi := &file_dns_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeCertificateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeCertificateRequest) ProtoMessage() {}
+
+func (x *RevokeCertificateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeCertificateRequest.ProtoReflect.Descriptor instead.
+func (*RevokeCertificateRequest) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *RevokeCertificateRequest) GetRef() *CertificateRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *RevokeCertificateRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
+}
+
+type RevokeCertificateResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Certificate   *CertificateRecord     `protobuf:"bytes,1,opt,name=certificate,proto3" json:"certificate,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RevokeCertificateResponse) Reset() {
+	*x = RevokeCertificateResponse{}
+	mi := &file_dns_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RevokeCertificateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RevokeCertificateResponse) ProtoMessage() {}
+
+func (x *RevokeCertificateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_dns_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RevokeCertificateResponse.ProtoReflect.Descriptor instead.
+func (*RevokeCertificateResponse) Descriptor() ([]byte, []int) {
+	return file_dns_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *RevokeCertificateResponse) GetCertificate() *CertificateRecord {
+	if x != nil {
+		return x.Certificate
+	}
+	return nil
+}
+
 // EnsureTenantAliasRequest signals an intent. Navigator persists the
 // row and runs ACME asynchronously.
 type EnsureTenantAliasRequest struct {
@@ -36,7 +696,7 @@ type EnsureTenantAliasRequest struct {
 
 func (x *EnsureTenantAliasRequest) Reset() {
 	*x = EnsureTenantAliasRequest{}
-	mi := &file_dns_proto_msgTypes[0]
+	mi := &file_dns_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +708,7 @@ func (x *EnsureTenantAliasRequest) String() string {
 func (*EnsureTenantAliasRequest) ProtoMessage() {}
 
 func (x *EnsureTenantAliasRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[0]
+	mi := &file_dns_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +721,7 @@ func (x *EnsureTenantAliasRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureTenantAliasRequest.ProtoReflect.Descriptor instead.
 func (*EnsureTenantAliasRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{0}
+	return file_dns_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *EnsureTenantAliasRequest) GetTenantId() string {
@@ -89,7 +749,7 @@ type EnsureTenantAliasResponse struct {
 
 func (x *EnsureTenantAliasResponse) Reset() {
 	*x = EnsureTenantAliasResponse{}
-	mi := &file_dns_proto_msgTypes[1]
+	mi := &file_dns_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -101,7 +761,7 @@ func (x *EnsureTenantAliasResponse) String() string {
 func (*EnsureTenantAliasResponse) ProtoMessage() {}
 
 func (x *EnsureTenantAliasResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[1]
+	mi := &file_dns_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -114,7 +774,7 @@ func (x *EnsureTenantAliasResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureTenantAliasResponse.ProtoReflect.Descriptor instead.
 func (*EnsureTenantAliasResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{1}
+	return file_dns_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *EnsureTenantAliasResponse) GetAccepted() bool {
@@ -147,7 +807,7 @@ type RemoveTenantAliasRequest struct {
 
 func (x *RemoveTenantAliasRequest) Reset() {
 	*x = RemoveTenantAliasRequest{}
-	mi := &file_dns_proto_msgTypes[2]
+	mi := &file_dns_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -159,7 +819,7 @@ func (x *RemoveTenantAliasRequest) String() string {
 func (*RemoveTenantAliasRequest) ProtoMessage() {}
 
 func (x *RemoveTenantAliasRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[2]
+	mi := &file_dns_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -172,7 +832,7 @@ func (x *RemoveTenantAliasRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTenantAliasRequest.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{2}
+	return file_dns_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RemoveTenantAliasRequest) GetTenantId() string {
@@ -191,7 +851,7 @@ type RemoveTenantAliasResponse struct {
 
 func (x *RemoveTenantAliasResponse) Reset() {
 	*x = RemoveTenantAliasResponse{}
-	mi := &file_dns_proto_msgTypes[3]
+	mi := &file_dns_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -203,7 +863,7 @@ func (x *RemoveTenantAliasResponse) String() string {
 func (*RemoveTenantAliasResponse) ProtoMessage() {}
 
 func (x *RemoveTenantAliasResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[3]
+	mi := &file_dns_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -216,7 +876,7 @@ func (x *RemoveTenantAliasResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTenantAliasResponse.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{3}
+	return file_dns_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *RemoveTenantAliasResponse) GetAccepted() bool {
@@ -235,7 +895,7 @@ type GetTenantAliasStatusRequest struct {
 
 func (x *GetTenantAliasStatusRequest) Reset() {
 	*x = GetTenantAliasStatusRequest{}
-	mi := &file_dns_proto_msgTypes[4]
+	mi := &file_dns_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -247,7 +907,7 @@ func (x *GetTenantAliasStatusRequest) String() string {
 func (*GetTenantAliasStatusRequest) ProtoMessage() {}
 
 func (x *GetTenantAliasStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[4]
+	mi := &file_dns_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -260,7 +920,7 @@ func (x *GetTenantAliasStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantAliasStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantAliasStatusRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{4}
+	return file_dns_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *GetTenantAliasStatusRequest) GetTenantId() string {
@@ -292,7 +952,7 @@ type GetTenantAliasStatusResponse struct {
 
 func (x *GetTenantAliasStatusResponse) Reset() {
 	*x = GetTenantAliasStatusResponse{}
-	mi := &file_dns_proto_msgTypes[5]
+	mi := &file_dns_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -304,7 +964,7 @@ func (x *GetTenantAliasStatusResponse) String() string {
 func (*GetTenantAliasStatusResponse) ProtoMessage() {}
 
 func (x *GetTenantAliasStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[5]
+	mi := &file_dns_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -317,7 +977,7 @@ func (x *GetTenantAliasStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantAliasStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetTenantAliasStatusResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{5}
+	return file_dns_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *GetTenantAliasStatusResponse) GetFound() bool {
@@ -410,7 +1070,7 @@ type ReportConfigSeedApplyResultRequest struct {
 
 func (x *ReportConfigSeedApplyResultRequest) Reset() {
 	*x = ReportConfigSeedApplyResultRequest{}
-	mi := &file_dns_proto_msgTypes[6]
+	mi := &file_dns_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -422,7 +1082,7 @@ func (x *ReportConfigSeedApplyResultRequest) String() string {
 func (*ReportConfigSeedApplyResultRequest) ProtoMessage() {}
 
 func (x *ReportConfigSeedApplyResultRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[6]
+	mi := &file_dns_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -435,7 +1095,7 @@ func (x *ReportConfigSeedApplyResultRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use ReportConfigSeedApplyResultRequest.ProtoReflect.Descriptor instead.
 func (*ReportConfigSeedApplyResultRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{6}
+	return file_dns_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ReportConfigSeedApplyResultRequest) GetNodeId() string {
@@ -521,7 +1181,7 @@ type ReportConfigSeedApplyResultResponse struct {
 
 func (x *ReportConfigSeedApplyResultResponse) Reset() {
 	*x = ReportConfigSeedApplyResultResponse{}
-	mi := &file_dns_proto_msgTypes[7]
+	mi := &file_dns_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -533,7 +1193,7 @@ func (x *ReportConfigSeedApplyResultResponse) String() string {
 func (*ReportConfigSeedApplyResultResponse) ProtoMessage() {}
 
 func (x *ReportConfigSeedApplyResultResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[7]
+	mi := &file_dns_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -546,7 +1206,7 @@ func (x *ReportConfigSeedApplyResultResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use ReportConfigSeedApplyResultResponse.ProtoReflect.Descriptor instead.
 func (*ReportConfigSeedApplyResultResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{7}
+	return file_dns_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ReportConfigSeedApplyResultResponse) GetAccepted() bool {
@@ -577,7 +1237,7 @@ type RemoveTenantAliasClusterRequest struct {
 
 func (x *RemoveTenantAliasClusterRequest) Reset() {
 	*x = RemoveTenantAliasClusterRequest{}
-	mi := &file_dns_proto_msgTypes[8]
+	mi := &file_dns_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -589,7 +1249,7 @@ func (x *RemoveTenantAliasClusterRequest) String() string {
 func (*RemoveTenantAliasClusterRequest) ProtoMessage() {}
 
 func (x *RemoveTenantAliasClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[8]
+	mi := &file_dns_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -602,7 +1262,7 @@ func (x *RemoveTenantAliasClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTenantAliasClusterRequest.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasClusterRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{8}
+	return file_dns_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *RemoveTenantAliasClusterRequest) GetTenantId() string {
@@ -635,7 +1295,7 @@ type RemoveTenantAliasClusterResponse struct {
 
 func (x *RemoveTenantAliasClusterResponse) Reset() {
 	*x = RemoveTenantAliasClusterResponse{}
-	mi := &file_dns_proto_msgTypes[9]
+	mi := &file_dns_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -647,7 +1307,7 @@ func (x *RemoveTenantAliasClusterResponse) String() string {
 func (*RemoveTenantAliasClusterResponse) ProtoMessage() {}
 
 func (x *RemoveTenantAliasClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[9]
+	mi := &file_dns_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -660,7 +1320,7 @@ func (x *RemoveTenantAliasClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveTenantAliasClusterResponse.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasClusterResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{9}
+	return file_dns_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *RemoveTenantAliasClusterResponse) GetAccepted() bool {
@@ -682,7 +1342,7 @@ type EnsureTenantAliasClusterRequest struct {
 
 func (x *EnsureTenantAliasClusterRequest) Reset() {
 	*x = EnsureTenantAliasClusterRequest{}
-	mi := &file_dns_proto_msgTypes[10]
+	mi := &file_dns_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -694,7 +1354,7 @@ func (x *EnsureTenantAliasClusterRequest) String() string {
 func (*EnsureTenantAliasClusterRequest) ProtoMessage() {}
 
 func (x *EnsureTenantAliasClusterRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[10]
+	mi := &file_dns_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -707,7 +1367,7 @@ func (x *EnsureTenantAliasClusterRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureTenantAliasClusterRequest.ProtoReflect.Descriptor instead.
 func (*EnsureTenantAliasClusterRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{10}
+	return file_dns_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *EnsureTenantAliasClusterRequest) GetTenantId() string {
@@ -740,7 +1400,7 @@ type EnsureTenantAliasClusterResponse struct {
 
 func (x *EnsureTenantAliasClusterResponse) Reset() {
 	*x = EnsureTenantAliasClusterResponse{}
-	mi := &file_dns_proto_msgTypes[11]
+	mi := &file_dns_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -752,7 +1412,7 @@ func (x *EnsureTenantAliasClusterResponse) String() string {
 func (*EnsureTenantAliasClusterResponse) ProtoMessage() {}
 
 func (x *EnsureTenantAliasClusterResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[11]
+	mi := &file_dns_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -765,7 +1425,7 @@ func (x *EnsureTenantAliasClusterResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureTenantAliasClusterResponse.ProtoReflect.Descriptor instead.
 func (*EnsureTenantAliasClusterResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{11}
+	return file_dns_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *EnsureTenantAliasClusterResponse) GetAccepted() bool {
@@ -785,7 +1445,7 @@ type RemoveTenantAliasSubdomainRequest struct {
 
 func (x *RemoveTenantAliasSubdomainRequest) Reset() {
 	*x = RemoveTenantAliasSubdomainRequest{}
-	mi := &file_dns_proto_msgTypes[12]
+	mi := &file_dns_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -797,7 +1457,7 @@ func (x *RemoveTenantAliasSubdomainRequest) String() string {
 func (*RemoveTenantAliasSubdomainRequest) ProtoMessage() {}
 
 func (x *RemoveTenantAliasSubdomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[12]
+	mi := &file_dns_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -810,7 +1470,7 @@ func (x *RemoveTenantAliasSubdomainRequest) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use RemoveTenantAliasSubdomainRequest.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasSubdomainRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{12}
+	return file_dns_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RemoveTenantAliasSubdomainRequest) GetTenantId() string {
@@ -837,7 +1497,7 @@ type RemoveTenantAliasSubdomainResponse struct {
 
 func (x *RemoveTenantAliasSubdomainResponse) Reset() {
 	*x = RemoveTenantAliasSubdomainResponse{}
-	mi := &file_dns_proto_msgTypes[13]
+	mi := &file_dns_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -849,7 +1509,7 @@ func (x *RemoveTenantAliasSubdomainResponse) String() string {
 func (*RemoveTenantAliasSubdomainResponse) ProtoMessage() {}
 
 func (x *RemoveTenantAliasSubdomainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[13]
+	mi := &file_dns_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -862,7 +1522,7 @@ func (x *RemoveTenantAliasSubdomainResponse) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use RemoveTenantAliasSubdomainResponse.ProtoReflect.Descriptor instead.
 func (*RemoveTenantAliasSubdomainResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{13}
+	return file_dns_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *RemoveTenantAliasSubdomainResponse) GetAccepted() bool {
@@ -889,7 +1549,7 @@ type EnsureCustomDomainRequest struct {
 
 func (x *EnsureCustomDomainRequest) Reset() {
 	*x = EnsureCustomDomainRequest{}
-	mi := &file_dns_proto_msgTypes[14]
+	mi := &file_dns_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -901,7 +1561,7 @@ func (x *EnsureCustomDomainRequest) String() string {
 func (*EnsureCustomDomainRequest) ProtoMessage() {}
 
 func (x *EnsureCustomDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[14]
+	mi := &file_dns_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -914,7 +1574,7 @@ func (x *EnsureCustomDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureCustomDomainRequest.ProtoReflect.Descriptor instead.
 func (*EnsureCustomDomainRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{14}
+	return file_dns_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *EnsureCustomDomainRequest) GetTenantId() string {
@@ -948,7 +1608,7 @@ type EnsureCustomDomainResponse struct {
 
 func (x *EnsureCustomDomainResponse) Reset() {
 	*x = EnsureCustomDomainResponse{}
-	mi := &file_dns_proto_msgTypes[15]
+	mi := &file_dns_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -960,7 +1620,7 @@ func (x *EnsureCustomDomainResponse) String() string {
 func (*EnsureCustomDomainResponse) ProtoMessage() {}
 
 func (x *EnsureCustomDomainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[15]
+	mi := &file_dns_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -973,7 +1633,7 @@ func (x *EnsureCustomDomainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureCustomDomainResponse.ProtoReflect.Descriptor instead.
 func (*EnsureCustomDomainResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{15}
+	return file_dns_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *EnsureCustomDomainResponse) GetAccepted() bool {
@@ -1021,7 +1681,7 @@ type RemoveCustomDomainRequest struct {
 
 func (x *RemoveCustomDomainRequest) Reset() {
 	*x = RemoveCustomDomainRequest{}
-	mi := &file_dns_proto_msgTypes[16]
+	mi := &file_dns_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1033,7 +1693,7 @@ func (x *RemoveCustomDomainRequest) String() string {
 func (*RemoveCustomDomainRequest) ProtoMessage() {}
 
 func (x *RemoveCustomDomainRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[16]
+	mi := &file_dns_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1046,7 +1706,7 @@ func (x *RemoveCustomDomainRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveCustomDomainRequest.ProtoReflect.Descriptor instead.
 func (*RemoveCustomDomainRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{16}
+	return file_dns_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *RemoveCustomDomainRequest) GetTenantId() string {
@@ -1072,7 +1732,7 @@ type RemoveCustomDomainResponse struct {
 
 func (x *RemoveCustomDomainResponse) Reset() {
 	*x = RemoveCustomDomainResponse{}
-	mi := &file_dns_proto_msgTypes[17]
+	mi := &file_dns_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1084,7 +1744,7 @@ func (x *RemoveCustomDomainResponse) String() string {
 func (*RemoveCustomDomainResponse) ProtoMessage() {}
 
 func (x *RemoveCustomDomainResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[17]
+	mi := &file_dns_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1097,7 +1757,7 @@ func (x *RemoveCustomDomainResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveCustomDomainResponse.ProtoReflect.Descriptor instead.
 func (*RemoveCustomDomainResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{17}
+	return file_dns_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *RemoveCustomDomainResponse) GetAccepted() bool {
@@ -1117,7 +1777,7 @@ type GetCustomDomainStatusRequest struct {
 
 func (x *GetCustomDomainStatusRequest) Reset() {
 	*x = GetCustomDomainStatusRequest{}
-	mi := &file_dns_proto_msgTypes[18]
+	mi := &file_dns_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1129,7 +1789,7 @@ func (x *GetCustomDomainStatusRequest) String() string {
 func (*GetCustomDomainStatusRequest) ProtoMessage() {}
 
 func (x *GetCustomDomainStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[18]
+	mi := &file_dns_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1142,7 +1802,7 @@ func (x *GetCustomDomainStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCustomDomainStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetCustomDomainStatusRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{18}
+	return file_dns_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *GetCustomDomainStatusRequest) GetTenantId() string {
@@ -1185,7 +1845,7 @@ type GetCustomDomainStatusResponse struct {
 
 func (x *GetCustomDomainStatusResponse) Reset() {
 	*x = GetCustomDomainStatusResponse{}
-	mi := &file_dns_proto_msgTypes[19]
+	mi := &file_dns_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1197,7 +1857,7 @@ func (x *GetCustomDomainStatusResponse) String() string {
 func (*GetCustomDomainStatusResponse) ProtoMessage() {}
 
 func (x *GetCustomDomainStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[19]
+	mi := &file_dns_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1210,7 +1870,7 @@ func (x *GetCustomDomainStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCustomDomainStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetCustomDomainStatusResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{19}
+	return file_dns_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *GetCustomDomainStatusResponse) GetFound() bool {
@@ -1321,7 +1981,7 @@ type SyncDNSRequest struct {
 
 func (x *SyncDNSRequest) Reset() {
 	*x = SyncDNSRequest{}
-	mi := &file_dns_proto_msgTypes[20]
+	mi := &file_dns_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1993,7 @@ func (x *SyncDNSRequest) String() string {
 func (*SyncDNSRequest) ProtoMessage() {}
 
 func (x *SyncDNSRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[20]
+	mi := &file_dns_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +2006,7 @@ func (x *SyncDNSRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncDNSRequest.ProtoReflect.Descriptor instead.
 func (*SyncDNSRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{20}
+	return file_dns_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *SyncDNSRequest) GetTenantId() string {
@@ -1389,7 +2049,7 @@ type SyncDNSResponse struct {
 
 func (x *SyncDNSResponse) Reset() {
 	*x = SyncDNSResponse{}
-	mi := &file_dns_proto_msgTypes[21]
+	mi := &file_dns_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1401,7 +2061,7 @@ func (x *SyncDNSResponse) String() string {
 func (*SyncDNSResponse) ProtoMessage() {}
 
 func (x *SyncDNSResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[21]
+	mi := &file_dns_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1414,7 +2074,7 @@ func (x *SyncDNSResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SyncDNSResponse.ProtoReflect.Descriptor instead.
 func (*SyncDNSResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{21}
+	return file_dns_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *SyncDNSResponse) GetSuccess() bool {
@@ -1450,7 +2110,7 @@ type IssueCertificateRequest struct {
 
 func (x *IssueCertificateRequest) Reset() {
 	*x = IssueCertificateRequest{}
-	mi := &file_dns_proto_msgTypes[22]
+	mi := &file_dns_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1462,7 +2122,7 @@ func (x *IssueCertificateRequest) String() string {
 func (*IssueCertificateRequest) ProtoMessage() {}
 
 func (x *IssueCertificateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[22]
+	mi := &file_dns_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1475,7 +2135,7 @@ func (x *IssueCertificateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueCertificateRequest.ProtoReflect.Descriptor instead.
 func (*IssueCertificateRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{22}
+	return file_dns_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *IssueCertificateRequest) GetTenantId() string {
@@ -1516,7 +2176,7 @@ type IssueCertificateResponse struct {
 
 func (x *IssueCertificateResponse) Reset() {
 	*x = IssueCertificateResponse{}
-	mi := &file_dns_proto_msgTypes[23]
+	mi := &file_dns_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1528,7 +2188,7 @@ func (x *IssueCertificateResponse) String() string {
 func (*IssueCertificateResponse) ProtoMessage() {}
 
 func (x *IssueCertificateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[23]
+	mi := &file_dns_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1541,7 +2201,7 @@ func (x *IssueCertificateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueCertificateResponse.ProtoReflect.Descriptor instead.
 func (*IssueCertificateResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{23}
+	return file_dns_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *IssueCertificateResponse) GetSuccess() bool {
@@ -1609,7 +2269,7 @@ type GetTLSBundleRequest struct {
 
 func (x *GetTLSBundleRequest) Reset() {
 	*x = GetTLSBundleRequest{}
-	mi := &file_dns_proto_msgTypes[24]
+	mi := &file_dns_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1621,7 +2281,7 @@ func (x *GetTLSBundleRequest) String() string {
 func (*GetTLSBundleRequest) ProtoMessage() {}
 
 func (x *GetTLSBundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[24]
+	mi := &file_dns_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1634,7 +2294,7 @@ func (x *GetTLSBundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTLSBundleRequest.ProtoReflect.Descriptor instead.
 func (*GetTLSBundleRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{24}
+	return file_dns_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *GetTLSBundleRequest) GetBundleId() string {
@@ -1662,7 +2322,7 @@ type GetTLSBundleResponse struct {
 
 func (x *GetTLSBundleResponse) Reset() {
 	*x = GetTLSBundleResponse{}
-	mi := &file_dns_proto_msgTypes[25]
+	mi := &file_dns_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1674,7 +2334,7 @@ func (x *GetTLSBundleResponse) String() string {
 func (*GetTLSBundleResponse) ProtoMessage() {}
 
 func (x *GetTLSBundleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[25]
+	mi := &file_dns_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1687,7 +2347,7 @@ func (x *GetTLSBundleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTLSBundleResponse.ProtoReflect.Descriptor instead.
 func (*GetTLSBundleResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{25}
+	return file_dns_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *GetTLSBundleResponse) GetFound() bool {
@@ -1754,7 +2414,7 @@ type GetCABundleRequest struct {
 
 func (x *GetCABundleRequest) Reset() {
 	*x = GetCABundleRequest{}
-	mi := &file_dns_proto_msgTypes[26]
+	mi := &file_dns_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1766,7 +2426,7 @@ func (x *GetCABundleRequest) String() string {
 func (*GetCABundleRequest) ProtoMessage() {}
 
 func (x *GetCABundleRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[26]
+	mi := &file_dns_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1779,7 +2439,7 @@ func (x *GetCABundleRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCABundleRequest.ProtoReflect.Descriptor instead.
 func (*GetCABundleRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{26}
+	return file_dns_proto_rawDescGZIP(), []int{37}
 }
 
 type GetCABundleResponse struct {
@@ -1795,7 +2455,7 @@ type GetCABundleResponse struct {
 
 func (x *GetCABundleResponse) Reset() {
 	*x = GetCABundleResponse{}
-	mi := &file_dns_proto_msgTypes[27]
+	mi := &file_dns_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1807,7 +2467,7 @@ func (x *GetCABundleResponse) String() string {
 func (*GetCABundleResponse) ProtoMessage() {}
 
 func (x *GetCABundleResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[27]
+	mi := &file_dns_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1820,7 +2480,7 @@ func (x *GetCABundleResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetCABundleResponse.ProtoReflect.Descriptor instead.
 func (*GetCABundleResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{27}
+	return file_dns_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetCABundleResponse) GetFound() bool {
@@ -1855,7 +2515,7 @@ type IssueInternalCertRequest struct {
 
 func (x *IssueInternalCertRequest) Reset() {
 	*x = IssueInternalCertRequest{}
-	mi := &file_dns_proto_msgTypes[28]
+	mi := &file_dns_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1867,7 +2527,7 @@ func (x *IssueInternalCertRequest) String() string {
 func (*IssueInternalCertRequest) ProtoMessage() {}
 
 func (x *IssueInternalCertRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[28]
+	mi := &file_dns_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1880,7 +2540,7 @@ func (x *IssueInternalCertRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueInternalCertRequest.ProtoReflect.Descriptor instead.
 func (*IssueInternalCertRequest) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{28}
+	return file_dns_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *IssueInternalCertRequest) GetNodeId() string {
@@ -1919,7 +2579,7 @@ type IssueInternalCertResponse struct {
 
 func (x *IssueInternalCertResponse) Reset() {
 	*x = IssueInternalCertResponse{}
-	mi := &file_dns_proto_msgTypes[29]
+	mi := &file_dns_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1931,7 +2591,7 @@ func (x *IssueInternalCertResponse) String() string {
 func (*IssueInternalCertResponse) ProtoMessage() {}
 
 func (x *IssueInternalCertResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_dns_proto_msgTypes[29]
+	mi := &file_dns_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1944,7 +2604,7 @@ func (x *IssueInternalCertResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IssueInternalCertResponse.ProtoReflect.Descriptor instead.
 func (*IssueInternalCertResponse) Descriptor() ([]byte, []int) {
-	return file_dns_proto_rawDescGZIP(), []int{29}
+	return file_dns_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *IssueInternalCertResponse) GetSuccess() bool {
@@ -2000,7 +2660,55 @@ var File_dns_proto protoreflect.FileDescriptor
 
 const file_dns_proto_rawDesc = "" +
 	"\n" +
-	"\tdns.proto\x12\tnavigator\"U\n" +
+	"\tdns.proto\x12\tnavigator\"\x87\x01\n" +
+	"\x0eCertificateRef\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x18\n" +
+	"\asubject\x18\x02 \x01(\tR\asubject\x12\x1b\n" +
+	"\ttenant_id\x18\x03 \x01(\tR\btenantId\x12*\n" +
+	"\x11public_key_sha256\x18\x04 \x01(\tR\x0fpublicKeySha256\"\xbf\x02\n" +
+	"\x11CertificateRecord\x12+\n" +
+	"\x03ref\x18\x01 \x01(\v2\x19.navigator.CertificateRefR\x03ref\x12\x14\n" +
+	"\x05state\x18\x02 \x01(\tR\x05state\x12\x18\n" +
+	"\adomains\x18\x03 \x03(\tR\adomains\x12\x16\n" +
+	"\x06serial\x18\x04 \x01(\tR\x06serial\x12\x1b\n" +
+	"\tissuer_ca\x18\x05 \x01(\tR\bissuerCa\x12\x16\n" +
+	"\x06issuer\x18\x06 \x01(\tR\x06issuer\x12\x1d\n" +
+	"\n" +
+	"not_before\x18\a \x01(\x03R\tnotBefore\x12\x1d\n" +
+	"\n" +
+	"expires_at\x18\b \x01(\x03R\texpiresAt\x12#\n" +
+	"\rsuperseded_at\x18\t \x01(\x03R\fsupersededAt\x12\x1d\n" +
+	"\n" +
+	"revoked_at\x18\n" +
+	" \x01(\x03R\trevokedAt\"\x19\n" +
+	"\x17ListCertificatesRequest\"\\\n" +
+	"\x18ListCertificatesResponse\x12@\n" +
+	"\fcertificates\x18\x01 \x03(\v2\x1c.navigator.CertificateRecordR\fcertificates\"H\n" +
+	"\x19ReplaceCertificateRequest\x12+\n" +
+	"\x03ref\x18\x01 \x01(\v2\x19.navigator.CertificateRefR\x03ref\"p\n" +
+	"\x1aReplaceCertificateResponse\x126\n" +
+	"\acurrent\x18\x01 \x01(\v2\x1c.navigator.CertificateRecordR\acurrent\x12\x1a\n" +
+	"\breplaced\x18\x02 \x01(\bR\breplaced\"K\n" +
+	"\x1cGetCertificateServingRequest\x12+\n" +
+	"\x03ref\x18\x01 \x01(\v2\x19.navigator.CertificateRefR\x03ref\"\xee\x01\n" +
+	"\x13CertificateEndpoint\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n" +
+	"\x04role\x18\x02 \x01(\tR\x04role\x12\x18\n" +
+	"\aaddress\x18\x03 \x01(\tR\aaddress\x12\x1f\n" +
+	"\vserver_name\x18\x04 \x01(\tR\n" +
+	"serverName\x12\x14\n" +
+	"\x05state\x18\x05 \x01(\tR\x05state\x12*\n" +
+	"\x11public_key_sha256\x18\x06 \x01(\tR\x0fpublicKeySha256\x12\x1a\n" +
+	"\bexpected\x18\a \x01(\bR\bexpected\x12\x16\n" +
+	"\x06detail\x18\b \x01(\tR\x06detail\"w\n" +
+	"\x1dGetCertificateServingResponse\x12<\n" +
+	"\tendpoints\x18\x01 \x03(\v2\x1e.navigator.CertificateEndpointR\tendpoints\x12\x18\n" +
+	"\ablocker\x18\x02 \x01(\tR\ablocker\"]\n" +
+	"\x18RevokeCertificateRequest\x12+\n" +
+	"\x03ref\x18\x01 \x01(\v2\x19.navigator.CertificateRefR\x03ref\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"[\n" +
+	"\x19RevokeCertificateResponse\x12>\n" +
+	"\vcertificate\x18\x01 \x01(\v2\x1c.navigator.CertificateRecordR\vcertificate\"U\n" +
 	"\x18EnsureTenantAliasRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1c\n" +
 	"\tsubdomain\x18\x02 \x01(\tR\tsubdomain\"e\n" +
@@ -2163,7 +2871,7 @@ const file_dns_proto_rawDesc = "" +
 	"\akey_pem\x18\x05 \x01(\tR\x06keyPem\x12\x1d\n" +
 	"\n" +
 	"expires_at\x18\x06 \x01(\x03R\texpiresAt\x12\x14\n" +
-	"\x05error\x18\a \x01(\tR\x05error2\xee\v\n" +
+	"\x05error\x18\a \x01(\tR\x05error2\xfa\x0e\n" +
 	"\x10NavigatorService\x12@\n" +
 	"\aSyncDNS\x12\x19.navigator.SyncDNSRequest\x1a\x1a.navigator.SyncDNSResponse\x12[\n" +
 	"\x10IssueCertificate\x12\".navigator.IssueCertificateRequest\x1a#.navigator.IssueCertificateResponse\x12O\n" +
@@ -2179,7 +2887,11 @@ const file_dns_proto_rawDesc = "" +
 	"\x1aRemoveTenantAliasSubdomain\x12,.navigator.RemoveTenantAliasSubdomainRequest\x1a-.navigator.RemoveTenantAliasSubdomainResponse\x12a\n" +
 	"\x12EnsureCustomDomain\x12$.navigator.EnsureCustomDomainRequest\x1a%.navigator.EnsureCustomDomainResponse\x12a\n" +
 	"\x12RemoveCustomDomain\x12$.navigator.RemoveCustomDomainRequest\x1a%.navigator.RemoveCustomDomainResponse\x12j\n" +
-	"\x15GetCustomDomainStatus\x12'.navigator.GetCustomDomainStatusRequest\x1a(.navigator.GetCustomDomainStatusResponseB=Z;github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns;dnspbb\x06proto3"
+	"\x15GetCustomDomainStatus\x12'.navigator.GetCustomDomainStatusRequest\x1a(.navigator.GetCustomDomainStatusResponse\x12[\n" +
+	"\x10ListCertificates\x12\".navigator.ListCertificatesRequest\x1a#.navigator.ListCertificatesResponse\x12a\n" +
+	"\x12ReplaceCertificate\x12$.navigator.ReplaceCertificateRequest\x1a%.navigator.ReplaceCertificateResponse\x12j\n" +
+	"\x15GetCertificateServing\x12'.navigator.GetCertificateServingRequest\x1a(.navigator.GetCertificateServingResponse\x12^\n" +
+	"\x11RevokeCertificate\x12#.navigator.RevokeCertificateRequest\x1a$.navigator.RevokeCertificateResponseB=Z;github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns;dnspbb\x06proto3"
 
 var (
 	file_dns_proto_rawDescOnce sync.Once
@@ -2193,79 +2905,106 @@ func file_dns_proto_rawDescGZIP() []byte {
 	return file_dns_proto_rawDescData
 }
 
-var file_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_dns_proto_msgTypes = make([]protoimpl.MessageInfo, 43)
 var file_dns_proto_goTypes = []any{
-	(*EnsureTenantAliasRequest)(nil),            // 0: navigator.EnsureTenantAliasRequest
-	(*EnsureTenantAliasResponse)(nil),           // 1: navigator.EnsureTenantAliasResponse
-	(*RemoveTenantAliasRequest)(nil),            // 2: navigator.RemoveTenantAliasRequest
-	(*RemoveTenantAliasResponse)(nil),           // 3: navigator.RemoveTenantAliasResponse
-	(*GetTenantAliasStatusRequest)(nil),         // 4: navigator.GetTenantAliasStatusRequest
-	(*GetTenantAliasStatusResponse)(nil),        // 5: navigator.GetTenantAliasStatusResponse
-	(*ReportConfigSeedApplyResultRequest)(nil),  // 6: navigator.ReportConfigSeedApplyResultRequest
-	(*ReportConfigSeedApplyResultResponse)(nil), // 7: navigator.ReportConfigSeedApplyResultResponse
-	(*RemoveTenantAliasClusterRequest)(nil),     // 8: navigator.RemoveTenantAliasClusterRequest
-	(*RemoveTenantAliasClusterResponse)(nil),    // 9: navigator.RemoveTenantAliasClusterResponse
-	(*EnsureTenantAliasClusterRequest)(nil),     // 10: navigator.EnsureTenantAliasClusterRequest
-	(*EnsureTenantAliasClusterResponse)(nil),    // 11: navigator.EnsureTenantAliasClusterResponse
-	(*RemoveTenantAliasSubdomainRequest)(nil),   // 12: navigator.RemoveTenantAliasSubdomainRequest
-	(*RemoveTenantAliasSubdomainResponse)(nil),  // 13: navigator.RemoveTenantAliasSubdomainResponse
-	(*EnsureCustomDomainRequest)(nil),           // 14: navigator.EnsureCustomDomainRequest
-	(*EnsureCustomDomainResponse)(nil),          // 15: navigator.EnsureCustomDomainResponse
-	(*RemoveCustomDomainRequest)(nil),           // 16: navigator.RemoveCustomDomainRequest
-	(*RemoveCustomDomainResponse)(nil),          // 17: navigator.RemoveCustomDomainResponse
-	(*GetCustomDomainStatusRequest)(nil),        // 18: navigator.GetCustomDomainStatusRequest
-	(*GetCustomDomainStatusResponse)(nil),       // 19: navigator.GetCustomDomainStatusResponse
-	(*SyncDNSRequest)(nil),                      // 20: navigator.SyncDNSRequest
-	(*SyncDNSResponse)(nil),                     // 21: navigator.SyncDNSResponse
-	(*IssueCertificateRequest)(nil),             // 22: navigator.IssueCertificateRequest
-	(*IssueCertificateResponse)(nil),            // 23: navigator.IssueCertificateResponse
-	(*GetTLSBundleRequest)(nil),                 // 24: navigator.GetTLSBundleRequest
-	(*GetTLSBundleResponse)(nil),                // 25: navigator.GetTLSBundleResponse
-	(*GetCABundleRequest)(nil),                  // 26: navigator.GetCABundleRequest
-	(*GetCABundleResponse)(nil),                 // 27: navigator.GetCABundleResponse
-	(*IssueInternalCertRequest)(nil),            // 28: navigator.IssueInternalCertRequest
-	(*IssueInternalCertResponse)(nil),           // 29: navigator.IssueInternalCertResponse
-	nil,                                         // 30: navigator.ReportConfigSeedApplyResultRequest.BundleVersionsEntry
-	nil,                                         // 31: navigator.SyncDNSResponse.ErrorsEntry
+	(*CertificateRef)(nil),                      // 0: navigator.CertificateRef
+	(*CertificateRecord)(nil),                   // 1: navigator.CertificateRecord
+	(*ListCertificatesRequest)(nil),             // 2: navigator.ListCertificatesRequest
+	(*ListCertificatesResponse)(nil),            // 3: navigator.ListCertificatesResponse
+	(*ReplaceCertificateRequest)(nil),           // 4: navigator.ReplaceCertificateRequest
+	(*ReplaceCertificateResponse)(nil),          // 5: navigator.ReplaceCertificateResponse
+	(*GetCertificateServingRequest)(nil),        // 6: navigator.GetCertificateServingRequest
+	(*CertificateEndpoint)(nil),                 // 7: navigator.CertificateEndpoint
+	(*GetCertificateServingResponse)(nil),       // 8: navigator.GetCertificateServingResponse
+	(*RevokeCertificateRequest)(nil),            // 9: navigator.RevokeCertificateRequest
+	(*RevokeCertificateResponse)(nil),           // 10: navigator.RevokeCertificateResponse
+	(*EnsureTenantAliasRequest)(nil),            // 11: navigator.EnsureTenantAliasRequest
+	(*EnsureTenantAliasResponse)(nil),           // 12: navigator.EnsureTenantAliasResponse
+	(*RemoveTenantAliasRequest)(nil),            // 13: navigator.RemoveTenantAliasRequest
+	(*RemoveTenantAliasResponse)(nil),           // 14: navigator.RemoveTenantAliasResponse
+	(*GetTenantAliasStatusRequest)(nil),         // 15: navigator.GetTenantAliasStatusRequest
+	(*GetTenantAliasStatusResponse)(nil),        // 16: navigator.GetTenantAliasStatusResponse
+	(*ReportConfigSeedApplyResultRequest)(nil),  // 17: navigator.ReportConfigSeedApplyResultRequest
+	(*ReportConfigSeedApplyResultResponse)(nil), // 18: navigator.ReportConfigSeedApplyResultResponse
+	(*RemoveTenantAliasClusterRequest)(nil),     // 19: navigator.RemoveTenantAliasClusterRequest
+	(*RemoveTenantAliasClusterResponse)(nil),    // 20: navigator.RemoveTenantAliasClusterResponse
+	(*EnsureTenantAliasClusterRequest)(nil),     // 21: navigator.EnsureTenantAliasClusterRequest
+	(*EnsureTenantAliasClusterResponse)(nil),    // 22: navigator.EnsureTenantAliasClusterResponse
+	(*RemoveTenantAliasSubdomainRequest)(nil),   // 23: navigator.RemoveTenantAliasSubdomainRequest
+	(*RemoveTenantAliasSubdomainResponse)(nil),  // 24: navigator.RemoveTenantAliasSubdomainResponse
+	(*EnsureCustomDomainRequest)(nil),           // 25: navigator.EnsureCustomDomainRequest
+	(*EnsureCustomDomainResponse)(nil),          // 26: navigator.EnsureCustomDomainResponse
+	(*RemoveCustomDomainRequest)(nil),           // 27: navigator.RemoveCustomDomainRequest
+	(*RemoveCustomDomainResponse)(nil),          // 28: navigator.RemoveCustomDomainResponse
+	(*GetCustomDomainStatusRequest)(nil),        // 29: navigator.GetCustomDomainStatusRequest
+	(*GetCustomDomainStatusResponse)(nil),       // 30: navigator.GetCustomDomainStatusResponse
+	(*SyncDNSRequest)(nil),                      // 31: navigator.SyncDNSRequest
+	(*SyncDNSResponse)(nil),                     // 32: navigator.SyncDNSResponse
+	(*IssueCertificateRequest)(nil),             // 33: navigator.IssueCertificateRequest
+	(*IssueCertificateResponse)(nil),            // 34: navigator.IssueCertificateResponse
+	(*GetTLSBundleRequest)(nil),                 // 35: navigator.GetTLSBundleRequest
+	(*GetTLSBundleResponse)(nil),                // 36: navigator.GetTLSBundleResponse
+	(*GetCABundleRequest)(nil),                  // 37: navigator.GetCABundleRequest
+	(*GetCABundleResponse)(nil),                 // 38: navigator.GetCABundleResponse
+	(*IssueInternalCertRequest)(nil),            // 39: navigator.IssueInternalCertRequest
+	(*IssueInternalCertResponse)(nil),           // 40: navigator.IssueInternalCertResponse
+	nil,                                         // 41: navigator.ReportConfigSeedApplyResultRequest.BundleVersionsEntry
+	nil,                                         // 42: navigator.SyncDNSResponse.ErrorsEntry
 }
 var file_dns_proto_depIdxs = []int32{
-	30, // 0: navigator.ReportConfigSeedApplyResultRequest.bundle_versions:type_name -> navigator.ReportConfigSeedApplyResultRequest.BundleVersionsEntry
-	31, // 1: navigator.SyncDNSResponse.errors:type_name -> navigator.SyncDNSResponse.ErrorsEntry
-	20, // 2: navigator.NavigatorService.SyncDNS:input_type -> navigator.SyncDNSRequest
-	22, // 3: navigator.NavigatorService.IssueCertificate:input_type -> navigator.IssueCertificateRequest
-	24, // 4: navigator.NavigatorService.GetTLSBundle:input_type -> navigator.GetTLSBundleRequest
-	26, // 5: navigator.NavigatorService.GetCABundle:input_type -> navigator.GetCABundleRequest
-	28, // 6: navigator.NavigatorService.IssueInternalCert:input_type -> navigator.IssueInternalCertRequest
-	0,  // 7: navigator.NavigatorService.EnsureTenantAlias:input_type -> navigator.EnsureTenantAliasRequest
-	2,  // 8: navigator.NavigatorService.RemoveTenantAlias:input_type -> navigator.RemoveTenantAliasRequest
-	4,  // 9: navigator.NavigatorService.GetTenantAliasStatus:input_type -> navigator.GetTenantAliasStatusRequest
-	6,  // 10: navigator.NavigatorService.ReportConfigSeedApplyResult:input_type -> navigator.ReportConfigSeedApplyResultRequest
-	10, // 11: navigator.NavigatorService.EnsureTenantAliasCluster:input_type -> navigator.EnsureTenantAliasClusterRequest
-	8,  // 12: navigator.NavigatorService.RemoveTenantAliasCluster:input_type -> navigator.RemoveTenantAliasClusterRequest
-	12, // 13: navigator.NavigatorService.RemoveTenantAliasSubdomain:input_type -> navigator.RemoveTenantAliasSubdomainRequest
-	14, // 14: navigator.NavigatorService.EnsureCustomDomain:input_type -> navigator.EnsureCustomDomainRequest
-	16, // 15: navigator.NavigatorService.RemoveCustomDomain:input_type -> navigator.RemoveCustomDomainRequest
-	18, // 16: navigator.NavigatorService.GetCustomDomainStatus:input_type -> navigator.GetCustomDomainStatusRequest
-	21, // 17: navigator.NavigatorService.SyncDNS:output_type -> navigator.SyncDNSResponse
-	23, // 18: navigator.NavigatorService.IssueCertificate:output_type -> navigator.IssueCertificateResponse
-	25, // 19: navigator.NavigatorService.GetTLSBundle:output_type -> navigator.GetTLSBundleResponse
-	27, // 20: navigator.NavigatorService.GetCABundle:output_type -> navigator.GetCABundleResponse
-	29, // 21: navigator.NavigatorService.IssueInternalCert:output_type -> navigator.IssueInternalCertResponse
-	1,  // 22: navigator.NavigatorService.EnsureTenantAlias:output_type -> navigator.EnsureTenantAliasResponse
-	3,  // 23: navigator.NavigatorService.RemoveTenantAlias:output_type -> navigator.RemoveTenantAliasResponse
-	5,  // 24: navigator.NavigatorService.GetTenantAliasStatus:output_type -> navigator.GetTenantAliasStatusResponse
-	7,  // 25: navigator.NavigatorService.ReportConfigSeedApplyResult:output_type -> navigator.ReportConfigSeedApplyResultResponse
-	11, // 26: navigator.NavigatorService.EnsureTenantAliasCluster:output_type -> navigator.EnsureTenantAliasClusterResponse
-	9,  // 27: navigator.NavigatorService.RemoveTenantAliasCluster:output_type -> navigator.RemoveTenantAliasClusterResponse
-	13, // 28: navigator.NavigatorService.RemoveTenantAliasSubdomain:output_type -> navigator.RemoveTenantAliasSubdomainResponse
-	15, // 29: navigator.NavigatorService.EnsureCustomDomain:output_type -> navigator.EnsureCustomDomainResponse
-	17, // 30: navigator.NavigatorService.RemoveCustomDomain:output_type -> navigator.RemoveCustomDomainResponse
-	19, // 31: navigator.NavigatorService.GetCustomDomainStatus:output_type -> navigator.GetCustomDomainStatusResponse
-	17, // [17:32] is the sub-list for method output_type
-	2,  // [2:17] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	0,  // 0: navigator.CertificateRecord.ref:type_name -> navigator.CertificateRef
+	1,  // 1: navigator.ListCertificatesResponse.certificates:type_name -> navigator.CertificateRecord
+	0,  // 2: navigator.ReplaceCertificateRequest.ref:type_name -> navigator.CertificateRef
+	1,  // 3: navigator.ReplaceCertificateResponse.current:type_name -> navigator.CertificateRecord
+	0,  // 4: navigator.GetCertificateServingRequest.ref:type_name -> navigator.CertificateRef
+	7,  // 5: navigator.GetCertificateServingResponse.endpoints:type_name -> navigator.CertificateEndpoint
+	0,  // 6: navigator.RevokeCertificateRequest.ref:type_name -> navigator.CertificateRef
+	1,  // 7: navigator.RevokeCertificateResponse.certificate:type_name -> navigator.CertificateRecord
+	41, // 8: navigator.ReportConfigSeedApplyResultRequest.bundle_versions:type_name -> navigator.ReportConfigSeedApplyResultRequest.BundleVersionsEntry
+	42, // 9: navigator.SyncDNSResponse.errors:type_name -> navigator.SyncDNSResponse.ErrorsEntry
+	31, // 10: navigator.NavigatorService.SyncDNS:input_type -> navigator.SyncDNSRequest
+	33, // 11: navigator.NavigatorService.IssueCertificate:input_type -> navigator.IssueCertificateRequest
+	35, // 12: navigator.NavigatorService.GetTLSBundle:input_type -> navigator.GetTLSBundleRequest
+	37, // 13: navigator.NavigatorService.GetCABundle:input_type -> navigator.GetCABundleRequest
+	39, // 14: navigator.NavigatorService.IssueInternalCert:input_type -> navigator.IssueInternalCertRequest
+	11, // 15: navigator.NavigatorService.EnsureTenantAlias:input_type -> navigator.EnsureTenantAliasRequest
+	13, // 16: navigator.NavigatorService.RemoveTenantAlias:input_type -> navigator.RemoveTenantAliasRequest
+	15, // 17: navigator.NavigatorService.GetTenantAliasStatus:input_type -> navigator.GetTenantAliasStatusRequest
+	17, // 18: navigator.NavigatorService.ReportConfigSeedApplyResult:input_type -> navigator.ReportConfigSeedApplyResultRequest
+	21, // 19: navigator.NavigatorService.EnsureTenantAliasCluster:input_type -> navigator.EnsureTenantAliasClusterRequest
+	19, // 20: navigator.NavigatorService.RemoveTenantAliasCluster:input_type -> navigator.RemoveTenantAliasClusterRequest
+	23, // 21: navigator.NavigatorService.RemoveTenantAliasSubdomain:input_type -> navigator.RemoveTenantAliasSubdomainRequest
+	25, // 22: navigator.NavigatorService.EnsureCustomDomain:input_type -> navigator.EnsureCustomDomainRequest
+	27, // 23: navigator.NavigatorService.RemoveCustomDomain:input_type -> navigator.RemoveCustomDomainRequest
+	29, // 24: navigator.NavigatorService.GetCustomDomainStatus:input_type -> navigator.GetCustomDomainStatusRequest
+	2,  // 25: navigator.NavigatorService.ListCertificates:input_type -> navigator.ListCertificatesRequest
+	4,  // 26: navigator.NavigatorService.ReplaceCertificate:input_type -> navigator.ReplaceCertificateRequest
+	6,  // 27: navigator.NavigatorService.GetCertificateServing:input_type -> navigator.GetCertificateServingRequest
+	9,  // 28: navigator.NavigatorService.RevokeCertificate:input_type -> navigator.RevokeCertificateRequest
+	32, // 29: navigator.NavigatorService.SyncDNS:output_type -> navigator.SyncDNSResponse
+	34, // 30: navigator.NavigatorService.IssueCertificate:output_type -> navigator.IssueCertificateResponse
+	36, // 31: navigator.NavigatorService.GetTLSBundle:output_type -> navigator.GetTLSBundleResponse
+	38, // 32: navigator.NavigatorService.GetCABundle:output_type -> navigator.GetCABundleResponse
+	40, // 33: navigator.NavigatorService.IssueInternalCert:output_type -> navigator.IssueInternalCertResponse
+	12, // 34: navigator.NavigatorService.EnsureTenantAlias:output_type -> navigator.EnsureTenantAliasResponse
+	14, // 35: navigator.NavigatorService.RemoveTenantAlias:output_type -> navigator.RemoveTenantAliasResponse
+	16, // 36: navigator.NavigatorService.GetTenantAliasStatus:output_type -> navigator.GetTenantAliasStatusResponse
+	18, // 37: navigator.NavigatorService.ReportConfigSeedApplyResult:output_type -> navigator.ReportConfigSeedApplyResultResponse
+	22, // 38: navigator.NavigatorService.EnsureTenantAliasCluster:output_type -> navigator.EnsureTenantAliasClusterResponse
+	20, // 39: navigator.NavigatorService.RemoveTenantAliasCluster:output_type -> navigator.RemoveTenantAliasClusterResponse
+	24, // 40: navigator.NavigatorService.RemoveTenantAliasSubdomain:output_type -> navigator.RemoveTenantAliasSubdomainResponse
+	26, // 41: navigator.NavigatorService.EnsureCustomDomain:output_type -> navigator.EnsureCustomDomainResponse
+	28, // 42: navigator.NavigatorService.RemoveCustomDomain:output_type -> navigator.RemoveCustomDomainResponse
+	30, // 43: navigator.NavigatorService.GetCustomDomainStatus:output_type -> navigator.GetCustomDomainStatusResponse
+	3,  // 44: navigator.NavigatorService.ListCertificates:output_type -> navigator.ListCertificatesResponse
+	5,  // 45: navigator.NavigatorService.ReplaceCertificate:output_type -> navigator.ReplaceCertificateResponse
+	8,  // 46: navigator.NavigatorService.GetCertificateServing:output_type -> navigator.GetCertificateServingResponse
+	10, // 47: navigator.NavigatorService.RevokeCertificate:output_type -> navigator.RevokeCertificateResponse
+	29, // [29:48] is the sub-list for method output_type
+	10, // [10:29] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_dns_proto_init() }
@@ -2273,16 +3012,16 @@ func file_dns_proto_init() {
 	if File_dns_proto != nil {
 		return
 	}
-	file_dns_proto_msgTypes[20].OneofWrappers = []any{}
-	file_dns_proto_msgTypes[22].OneofWrappers = []any{}
-	file_dns_proto_msgTypes[23].OneofWrappers = []any{}
+	file_dns_proto_msgTypes[31].OneofWrappers = []any{}
+	file_dns_proto_msgTypes[33].OneofWrappers = []any{}
+	file_dns_proto_msgTypes[34].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_dns_proto_rawDesc), len(file_dns_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   32,
+			NumMessages:   43,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

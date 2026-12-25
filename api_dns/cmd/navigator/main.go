@@ -70,6 +70,7 @@ type NavigatorServer struct {
 	dnspb.UnimplementedNavigatorServiceServer
 	DNSManager          *logic.DNSManager
 	CertManager         *logic.CertManager
+	Certificates        certificateAdmin
 	ApplyResultRecorder configSeedApplyResultRecorder
 	InternalCAManager   *logic.InternalCAManager
 	AliasPublisher      tenantAliasWaker
@@ -253,6 +254,7 @@ func main() {
 	navigatorServer := &NavigatorServer{
 		DNSManager:         dnsManager,
 		CertManager:        certManager,
+		Certificates:       logic.NewCertificateAdmin(certManager, certStore, qmClient, rootDomain, acmeEmail),
 		InternalCAManager:  internalCAManager,
 		AliasPublisher:     aliasWorker,
 		Quartermaster:      qmClient,

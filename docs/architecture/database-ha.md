@@ -427,7 +427,7 @@ cluster for tables that hold a few hundred rows.
 | Database         | Layout      | Colocated tables   | Distributed tables |
 | ---------------- | ----------- | ------------------ | ------------------ |
 | quartermaster    | colocated   | 28                 | 7                  |
-| navigator        | colocated   | 11                 | 2                  |
+| navigator        | colocated   | 12                 | 2                  |
 | periscope        | colocated   | 6                  | 1                  |
 | commodore        | colocated   | 28, plus 1 retired | 39                 |
 | foghorn          | colocated   | 24                 | 37, plus 1 retired |

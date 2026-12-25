@@ -78,6 +78,51 @@ func (q *Queries) GetTLSBundleForIssuance(ctx context.Context, bundleID string) 
 	return i, err
 }
 
+const listAllTLSBundles = `-- name: ListAllTLSBundles :many
+SELECT bundle_id, domains, cert_pem, expires_at, issuer_ca, version
+FROM navigator.tls_bundles
+ORDER BY bundle_id
+`
+
+type ListAllTLSBundlesRow struct {
+	BundleID  string          `db:"bundle_id" json:"bundle_id"`
+	Domains   json.RawMessage `db:"domains" json:"domains"`
+	CertPem   string          `db:"cert_pem" json:"cert_pem"`
+	ExpiresAt time.Time       `db:"expires_at" json:"expires_at"`
+	IssuerCa  string          `db:"issuer_ca" json:"issuer_ca"`
+	Version   string          `db:"version" json:"version"`
+}
+
+func (q *Queries) ListAllTLSBundles(ctx context.Context) ([]ListAllTLSBundlesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllTLSBundles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllTLSBundlesRow{}
+	for rows.Next() {
+		var i ListAllTLSBundlesRow
+		if err := rows.Scan(
+			&i.BundleID,
+			&i.Domains,
+			&i.CertPem,
+			&i.ExpiresAt,
+			&i.IssuerCa,
+			&i.Version,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExpiringTLSBundles = `-- name: ListExpiringTLSBundles :many
 SELECT id, bundle_id, domains, cert_pem, key_pem, expires_at, created_at, updated_at, issuer_ca, version
 FROM navigator.tls_bundles
@@ -139,6 +184,15 @@ WITH tenant_authority AS MATERIALIZED (
         $9::text AS version
     WHERE $1::text NOT LIKE 'tenant:%'
        OR EXISTS (SELECT 1 FROM tenant_authority)
+), superseded_bundle AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'tls_bundle', bundle.bundle_id, bundle.domains, bundle.cert_pem, bundle.key_pem,
+           bundle.expires_at, bundle.issuer_ca
+    FROM navigator.tls_bundles AS bundle
+    JOIN bundle_write ON bundle_write.bundle_id = bundle.bundle_id
+    WHERE bundle.cert_pem <> bundle_write.cert_pem
 ), persisted_bundle AS (
     INSERT INTO navigator.tls_bundles (
         bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, updated_at

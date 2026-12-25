@@ -31,6 +31,7 @@ type renewalStore interface {
 	GetTenantAlias(ctx context.Context, tenantID string) (*store.TenantAlias, error)
 	RecordTenantCustomDomainRenewalFailure(ctx context.Context, tenantID, errMsg string) (int64, error)
 	DeleteExpiredCertificateIssuanceLeases(ctx context.Context) (int64, error)
+	DeleteExpiredSupersededCertificates(ctx context.Context) (int64, error)
 }
 
 type certIssuer interface {
@@ -88,6 +89,9 @@ func (w *RenewalWorker) Start(ctx context.Context) {
 func (w *RenewalWorker) renewCertificates(ctx context.Context) {
 	if _, err := w.store.DeleteExpiredCertificateIssuanceLeases(ctx); err != nil {
 		w.logger.WithError(err).Warn("Failed to clean expired certificate issuance leases")
+	}
+	if _, err := w.store.DeleteExpiredSupersededCertificates(ctx); err != nil {
+		w.logger.WithError(err).Warn("Failed to clean expired superseded certificates")
 	}
 	// Renew bundles expiring in the next 30 days
 	threshold := 30 * 24 * time.Hour

@@ -62,6 +62,96 @@ service NavigatorService {
   // for a single (tenant_id, domain) pair. Used by the dashboard to render
   // the per-CNAME instructions and verification progress.
   rpc GetCustomDomainStatus(GetCustomDomainStatusRequest) returns (GetCustomDomainStatusResponse);
+
+  // Operator certificate administration. Service or platform-operator
+  // credentials only; no response carries key material.
+  //
+  // ListCertificates returns every certificate Navigator holds, with the ones
+  // a newer certificate replaced and that have not expired.
+  rpc ListCertificates(ListCertificatesRequest) returns (ListCertificatesResponse);
+  // ReplaceCertificate issues a certificate on a new key for a subject whose
+  // current key is public_key_sha256. A subject that already has another key
+  // is left alone, so a repeated call never issues a second replacement.
+  rpc ReplaceCertificate(ReplaceCertificateRequest) returns (ReplaceCertificateResponse);
+  // GetCertificateServing connects to the edges and other TLS endpoints and
+  // reports which key each one serves for the certificate's names.
+  rpc GetCertificateServing(GetCertificateServingRequest) returns (GetCertificateServingResponse);
+  // RevokeCertificate revokes a replaced certificate with the ACME reason
+  // keyCompromise. It refuses a current certificate, and one whose replacement
+  // is not proven to be served unless force is set.
+  rpc RevokeCertificate(RevokeCertificateRequest) returns (RevokeCertificateResponse);
+}
+
+// CertificateRef names one certificate by its subject and public key.
+message CertificateRef {
+  string kind = 1;      // tls_bundle | certificate
+  string subject = 2;   // bundle ID of a tls_bundle, domain of a certificate
+  string tenant_id = 3; // set only for a tenant's certificate
+  // Lowercase hex SHA-256 of the DER SubjectPublicKeyInfo.
+  string public_key_sha256 = 4;
+}
+
+message CertificateRecord {
+  CertificateRef ref = 1;
+  string state = 2; // current | superseded | revoked
+  repeated string domains = 3;
+  string serial = 4;    // lowercase hex
+  string issuer_ca = 5; // ACME CA that issued it: letsencrypt | google-trust
+  string issuer = 6;    // distinguished name of the signing certificate
+  int64 not_before = 7;
+  int64 expires_at = 8;
+  int64 superseded_at = 9; // 0 while current
+  int64 revoked_at = 10;   // 0 unless revoked
+}
+
+message ListCertificatesRequest {}
+
+message ListCertificatesResponse {
+  repeated CertificateRecord certificates = 1;
+}
+
+message ReplaceCertificateRequest {
+  CertificateRef ref = 1;
+}
+
+message ReplaceCertificateResponse {
+  CertificateRecord current = 1;
+  // False when the subject already had another key and nothing was issued.
+  bool replaced = 2;
+}
+
+message GetCertificateServingRequest {
+  CertificateRef ref = 1;
+}
+
+message CertificateEndpoint {
+  string name = 1;    // node ID
+  string role = 2;    // edge | foghorn | ingress
+  string address = 3; // host:port
+  string server_name = 4;
+  // current: serves the subject's current key. replaced: still serves the key
+  // of the request. other: serves another certificate. none: refuses the name.
+  // unreachable: no TLS answer.
+  string state = 5;
+  string public_key_sha256 = 6;
+  // True when this endpoint is meant to serve the subject.
+  bool expected = 7;
+  string detail = 8;
+}
+
+message GetCertificateServingResponse {
+  repeated CertificateEndpoint endpoints = 1;
+  // Why the certificate cannot be revoked without force; empty when it can.
+  string blocker = 2;
+}
+
+message RevokeCertificateRequest {
+  CertificateRef ref = 1;
+  bool force = 2;
+}
+
+message RevokeCertificateResponse {
+  CertificateRecord certificate = 1;
 }
 
 // EnsureTenantAliasRequest signals an intent. Navigator persists the

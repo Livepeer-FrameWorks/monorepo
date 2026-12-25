@@ -46,6 +46,15 @@ WITH tenant_authority AS MATERIALIZED (
         sqlc.arg(version)::text AS version
     WHERE sqlc.arg(bundle_id)::text NOT LIKE 'tenant:%'
        OR EXISTS (SELECT 1 FROM tenant_authority)
+), superseded_bundle AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'tls_bundle', bundle.bundle_id, bundle.domains, bundle.cert_pem, bundle.key_pem,
+           bundle.expires_at, bundle.issuer_ca
+    FROM navigator.tls_bundles AS bundle
+    JOIN bundle_write ON bundle_write.bundle_id = bundle.bundle_id
+    WHERE bundle.cert_pem <> bundle_write.cert_pem
 ), persisted_bundle AS (
     INSERT INTO navigator.tls_bundles (
         bundle_id, domains, cert_pem, key_pem, expires_at, issuer_ca, version, updated_at
@@ -97,3 +106,8 @@ SELECT id, bundle_id, domains, cert_pem, key_pem, expires_at, created_at, update
 FROM navigator.tls_bundles
 WHERE expires_at < $1
 ORDER BY expires_at ASC;
+
+-- name: ListAllTLSBundles :many
+SELECT bundle_id, domains, cert_pem, expires_at, issuer_ca, version
+FROM navigator.tls_bundles
+ORDER BY bundle_id;

@@ -12,8 +12,18 @@ import (
 )
 
 const deletePlatformCertificate = `-- name: DeletePlatformCertificate :exec
-DELETE FROM navigator.certificates
-WHERE tenant_id IS NULL AND domain = $1
+WITH removed AS (
+    DELETE FROM navigator.certificates AS certificate
+    WHERE certificate.tenant_id IS NULL AND certificate.domain = $1
+    RETURNING certificate.domain, certificate.tenant_id, certificate.cert_pem, certificate.key_pem,
+              certificate.expires_at, certificate.issuer_ca
+)
+INSERT INTO navigator.superseded_certificates (
+    subject_kind, subject, tenant_id, domains, cert_pem, key_pem, expires_at, issuer_ca
+)
+SELECT 'certificate', removed.domain, removed.tenant_id, jsonb_build_array(removed.domain), removed.cert_pem,
+       removed.key_pem, removed.expires_at, removed.issuer_ca
+FROM removed
 `
 
 func (q *Queries) DeletePlatformCertificate(ctx context.Context, domain string) error {
@@ -22,8 +32,18 @@ func (q *Queries) DeletePlatformCertificate(ctx context.Context, domain string) 
 }
 
 const deleteTenantCertificate = `-- name: DeleteTenantCertificate :exec
-DELETE FROM navigator.certificates
-WHERE tenant_id = $1 AND domain = $2
+WITH removed AS (
+    DELETE FROM navigator.certificates AS certificate
+    WHERE certificate.tenant_id = $1 AND certificate.domain = $2
+    RETURNING certificate.domain, certificate.tenant_id, certificate.cert_pem, certificate.key_pem,
+              certificate.expires_at, certificate.issuer_ca
+)
+INSERT INTO navigator.superseded_certificates (
+    subject_kind, subject, tenant_id, domains, cert_pem, key_pem, expires_at, issuer_ca
+)
+SELECT 'certificate', removed.domain, removed.tenant_id, jsonb_build_array(removed.domain), removed.cert_pem,
+       removed.key_pem, removed.expires_at, removed.issuer_ca
+FROM removed
 `
 
 type DeleteTenantCertificateParams struct {
@@ -85,6 +105,49 @@ func (q *Queries) GetTenantCertificate(ctx context.Context, arg GetTenantCertifi
 		&i.IssuerCa,
 	)
 	return i, err
+}
+
+const listAllCertificates = `-- name: ListAllCertificates :many
+SELECT tenant_id, domain, cert_pem, expires_at, issuer_ca
+FROM navigator.certificates
+ORDER BY domain, tenant_id
+`
+
+type ListAllCertificatesRow struct {
+	TenantID  sql.NullString `db:"tenant_id" json:"tenant_id"`
+	Domain    string         `db:"domain" json:"domain"`
+	CertPem   string         `db:"cert_pem" json:"cert_pem"`
+	ExpiresAt time.Time      `db:"expires_at" json:"expires_at"`
+	IssuerCa  string         `db:"issuer_ca" json:"issuer_ca"`
+}
+
+func (q *Queries) ListAllCertificates(ctx context.Context) ([]ListAllCertificatesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAllCertificates)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAllCertificatesRow{}
+	for rows.Next() {
+		var i ListAllCertificatesRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.Domain,
+			&i.CertPem,
+			&i.ExpiresAt,
+			&i.IssuerCa,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPlatformCertificates = `-- name: ListPlatformCertificates :many
@@ -168,6 +231,15 @@ func (q *Queries) ListTenantCertificates(ctx context.Context, tenantID sql.NullS
 }
 
 const savePlatformCertificate = `-- name: SavePlatformCertificate :one
+WITH superseded_certificate AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'certificate', certificate.domain, jsonb_build_array(certificate.domain), certificate.cert_pem,
+           certificate.key_pem, certificate.expires_at, certificate.issuer_ca
+    FROM navigator.certificates AS certificate
+    WHERE certificate.tenant_id IS NULL AND certificate.domain = $1 AND certificate.cert_pem <> $2
+)
 INSERT INTO navigator.certificates (tenant_id, domain, cert_pem, key_pem, expires_at, updated_at, issuer_ca)
 VALUES (NULL, $1, $2, $3, $4, NOW(), $5)
 ON CONFLICT (domain) WHERE tenant_id IS NULL DO UPDATE SET
@@ -214,6 +286,15 @@ WITH custom_domain_authority AS MATERIALIZED (
       AND custom_domain.domain = $1
       AND custom_domain.status IN ('verified', 'pending_alias', 'cert_issuing', 'cert_issued', 'cert_failed')
     FOR UPDATE OF custom_domain
+), superseded_certificate AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, tenant_id, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'certificate', certificate.domain, certificate.tenant_id, jsonb_build_array(certificate.domain),
+           certificate.cert_pem, certificate.key_pem, certificate.expires_at, certificate.issuer_ca
+    FROM navigator.certificates AS certificate
+    JOIN custom_domain_authority ON custom_domain_authority.tenant_id = certificate.tenant_id
+    WHERE certificate.domain = $1 AND certificate.cert_pem <> $2
 )
 INSERT INTO navigator.certificates (tenant_id, domain, cert_pem, key_pem, expires_at, updated_at, issuer_ca)
 SELECT custom_domain_authority.tenant_id, $1, $2, $3,

@@ -49,25 +49,40 @@ type IssuanceSettings struct {
 	RootDomain      string
 }
 
-// resolveCAConfig returns the lego configuration for the given CA in the
-// configured ACME environment (production vs staging).
-func resolveCAConfig(p CAProvider, settings IssuanceSettings) (caConfig, error) {
+// caDirectoryURL returns the ACME directory of a CA. Revocation needs nothing
+// else: it is signed with the certificate's key, not with an ACME account.
+func caDirectoryURL(p CAProvider, settings IssuanceSettings) (string, error) {
 	staging := strings.EqualFold(strings.TrimSpace(settings.ACMEEnv), "staging")
 	switch p {
 	case CALetsEncrypt:
 		if staging {
-			return caConfig{Provider: CALetsEncrypt, DirectoryURL: lego.LEDirectoryStaging}, nil
+			return lego.LEDirectoryStaging, nil
 		}
-		return caConfig{Provider: CALetsEncrypt, DirectoryURL: lego.LEDirectoryProduction}, nil
+		return lego.LEDirectoryProduction, nil
 	case CAGoogleTrust:
-		dir := strings.TrimSpace(settings.GoogleTrustDirectoryURL)
-		if dir == "" {
-			if staging {
-				dir = "https://dv.acme-v02.test-api.pki.goog/directory"
-			} else {
-				dir = "https://dv.acme-v02.api.pki.goog/directory"
-			}
+		if dir := strings.TrimSpace(settings.GoogleTrustDirectoryURL); dir != "" {
+			return dir, nil
 		}
+		if staging {
+			return "https://dv.acme-v02.test-api.pki.goog/directory", nil
+		}
+		return "https://dv.acme-v02.api.pki.goog/directory", nil
+	default:
+		return "", fmt.Errorf("unknown CA provider %q", p)
+	}
+}
+
+// resolveCAConfig returns the lego configuration for the given CA in the
+// configured ACME environment (production vs staging).
+func resolveCAConfig(p CAProvider, settings IssuanceSettings) (caConfig, error) {
+	dir, err := caDirectoryURL(p, settings)
+	if err != nil {
+		return caConfig{}, err
+	}
+	switch p {
+	case CALetsEncrypt:
+		return caConfig{Provider: CALetsEncrypt, DirectoryURL: dir}, nil
+	case CAGoogleTrust:
 		kid := strings.TrimSpace(settings.GoogleTrustEABKeyID)
 		hmac := strings.TrimSpace(settings.GoogleTrustEABHMACKey)
 		if kid == "" || hmac == "" {

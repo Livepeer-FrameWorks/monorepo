@@ -13,6 +13,7 @@ import (
 type Querier interface {
 	CompleteTenantCustomDomainIssuance(ctx context.Context, arg CompleteTenantCustomDomainIssuanceParams) (int64, error)
 	DeleteExpiredCertificateIssuanceLeases(ctx context.Context) (int64, error)
+	DeleteExpiredSupersededCertificates(ctx context.Context) (int64, error)
 	DeletePlatformCertificate(ctx context.Context, domain string) error
 	DeleteTenantAlias(ctx context.Context, tenantID string) (int64, error)
 	DeleteTenantAliasRetirement(ctx context.Context, arg DeleteTenantAliasRetirementParams) error
@@ -37,6 +38,7 @@ type Querier interface {
 	GetInternalCertificate(ctx context.Context, arg GetInternalCertificateParams) (NavigatorInternalCertificate, error)
 	GetPlatformACMEAccount(ctx context.Context, arg GetPlatformACMEAccountParams) (NavigatorAcmeAccount, error)
 	GetPlatformCertificate(ctx context.Context, domain string) (NavigatorCertificate, error)
+	GetSupersededCertificateKey(ctx context.Context, id string) (string, error)
 	GetTLSBundle(ctx context.Context, bundleID string) (NavigatorTlsBundle, error)
 	GetTLSBundleForIssuance(ctx context.Context, bundleID string) (NavigatorTlsBundle, error)
 	GetTenantACMEAccount(ctx context.Context, arg GetTenantACMEAccountParams) (NavigatorAcmeAccount, error)
@@ -45,9 +47,12 @@ type Querier interface {
 	GetTenantCustomDomain(ctx context.Context, arg GetTenantCustomDomainParams) (NavigatorTenantCustomDomain, error)
 	GrantTenantAliasClusterAuthority(ctx context.Context, arg GrantTenantAliasClusterAuthorityParams) (bool, error)
 	InsertTenantAliasRetirement(ctx context.Context, arg InsertTenantAliasRetirementParams) error
+	ListAllCertificates(ctx context.Context) ([]ListAllCertificatesRow, error)
+	ListAllTLSBundles(ctx context.Context) ([]ListAllTLSBundlesRow, error)
 	ListExpiringTLSBundles(ctx context.Context, expiresAt time.Time) ([]NavigatorTlsBundle, error)
 	ListPendingTenantAliases(ctx context.Context) ([]NavigatorTenantAlias, error)
 	ListPlatformCertificates(ctx context.Context) ([]NavigatorCertificate, error)
+	ListSupersededCertificates(ctx context.Context) ([]ListSupersededCertificatesRow, error)
 	ListTenantAliasAuthorizedClusters(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantAliasRetirementLabels(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantAliasRetirements(ctx context.Context) ([]NavigatorTenantAliasRetirement, error)
@@ -57,6 +62,7 @@ type Querier interface {
 	ListTenantCustomDomainsByStatus(ctx context.Context, statuses []string) ([]NavigatorTenantCustomDomain, error)
 	ListTenantEdgeApplyState(ctx context.Context, tenantID string) ([]ListTenantEdgeApplyStateRow, error)
 	ListTenantEdgeApplyStateByState(ctx context.Context, arg ListTenantEdgeApplyStateByStateParams) ([]ListTenantEdgeApplyStateByStateRow, error)
+	MarkSupersededCertificateRevoked(ctx context.Context, id string) (int64, error)
 	MarkTenantEdgeInDNS(ctx context.Context, arg MarkTenantEdgeInDNSParams) (int64, error)
 	MarkTenantEdgeNotInDNS(ctx context.Context, arg MarkTenantEdgeNotInDNSParams) (int64, error)
 	RecordTenantAliasRetirementFailure(ctx context.Context, arg RecordTenantAliasRetirementFailureParams) error

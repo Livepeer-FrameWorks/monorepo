@@ -266,3 +266,23 @@ func (c *Client) IssueInternalCert(ctx context.Context, req *dnspb.IssueInternal
 	}
 	return resp, nil
 }
+
+// ListCertificates lists every certificate Navigator holds, without key material.
+func (c *Client) ListCertificates(ctx context.Context, req *dnspb.ListCertificatesRequest) (*dnspb.ListCertificatesResponse, error) {
+	return c.service.ListCertificates(ctx, req)
+}
+
+// ReplaceCertificate puts a certificate on a new key.
+func (c *Client) ReplaceCertificate(ctx context.Context, req *dnspb.ReplaceCertificateRequest) (*dnspb.ReplaceCertificateResponse, error) {
+	return c.service.ReplaceCertificate(ctx, req)
+}
+
+// GetCertificateServing reports which key each TLS endpoint serves for a certificate.
+func (c *Client) GetCertificateServing(ctx context.Context, req *dnspb.GetCertificateServingRequest) (*dnspb.GetCertificateServingResponse, error) {
+	return c.service.GetCertificateServing(ctx, req)
+}
+
+// RevokeCertificate revokes a replaced certificate for key compromise.
+func (c *Client) RevokeCertificate(ctx context.Context, req *dnspb.RevokeCertificateRequest) (*dnspb.RevokeCertificateResponse, error) {
+	return c.service.RevokeCertificate(ctx, req)
+}

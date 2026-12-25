@@ -34,6 +34,10 @@ const (
 	NavigatorService_EnsureCustomDomain_FullMethodName          = "/navigator.NavigatorService/EnsureCustomDomain"
 	NavigatorService_RemoveCustomDomain_FullMethodName          = "/navigator.NavigatorService/RemoveCustomDomain"
 	NavigatorService_GetCustomDomainStatus_FullMethodName       = "/navigator.NavigatorService/GetCustomDomainStatus"
+	NavigatorService_ListCertificates_FullMethodName            = "/navigator.NavigatorService/ListCertificates"
+	NavigatorService_ReplaceCertificate_FullMethodName          = "/navigator.NavigatorService/ReplaceCertificate"
+	NavigatorService_GetCertificateServing_FullMethodName       = "/navigator.NavigatorService/GetCertificateServing"
+	NavigatorService_RevokeCertificate_FullMethodName           = "/navigator.NavigatorService/RevokeCertificate"
 )
 
 // NavigatorServiceClient is the client API for NavigatorService service.
@@ -97,6 +101,23 @@ type NavigatorServiceClient interface {
 	// for a single (tenant_id, domain) pair. Used by the dashboard to render
 	// the per-CNAME instructions and verification progress.
 	GetCustomDomainStatus(ctx context.Context, in *GetCustomDomainStatusRequest, opts ...grpc.CallOption) (*GetCustomDomainStatusResponse, error)
+	// Operator certificate administration. Service or platform-operator
+	// credentials only; no response carries key material.
+	//
+	// ListCertificates returns every certificate Navigator holds, with the ones
+	// a newer certificate replaced and that have not expired.
+	ListCertificates(ctx context.Context, in *ListCertificatesRequest, opts ...grpc.CallOption) (*ListCertificatesResponse, error)
+	// ReplaceCertificate issues a certificate on a new key for a subject whose
+	// current key is public_key_sha256. A subject that already has another key
+	// is left alone, so a repeated call never issues a second replacement.
+	ReplaceCertificate(ctx context.Context, in *ReplaceCertificateRequest, opts ...grpc.CallOption) (*ReplaceCertificateResponse, error)
+	// GetCertificateServing connects to the edges and other TLS endpoints and
+	// reports which key each one serves for the certificate's names.
+	GetCertificateServing(ctx context.Context, in *GetCertificateServingRequest, opts ...grpc.CallOption) (*GetCertificateServingResponse, error)
+	// RevokeCertificate revokes a replaced certificate with the ACME reason
+	// keyCompromise. It refuses a current certificate, and one whose replacement
+	// is not proven to be served unless force is set.
+	RevokeCertificate(ctx context.Context, in *RevokeCertificateRequest, opts ...grpc.CallOption) (*RevokeCertificateResponse, error)
 }
 
 type navigatorServiceClient struct {
@@ -257,6 +278,46 @@ func (c *navigatorServiceClient) GetCustomDomainStatus(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *navigatorServiceClient) ListCertificates(ctx context.Context, in *ListCertificatesRequest, opts ...grpc.CallOption) (*ListCertificatesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListCertificatesResponse)
+	err := c.cc.Invoke(ctx, NavigatorService_ListCertificates_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *navigatorServiceClient) ReplaceCertificate(ctx context.Context, in *ReplaceCertificateRequest, opts ...grpc.CallOption) (*ReplaceCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReplaceCertificateResponse)
+	err := c.cc.Invoke(ctx, NavigatorService_ReplaceCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *navigatorServiceClient) GetCertificateServing(ctx context.Context, in *GetCertificateServingRequest, opts ...grpc.CallOption) (*GetCertificateServingResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetCertificateServingResponse)
+	err := c.cc.Invoke(ctx, NavigatorService_GetCertificateServing_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *navigatorServiceClient) RevokeCertificate(ctx context.Context, in *RevokeCertificateRequest, opts ...grpc.CallOption) (*RevokeCertificateResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RevokeCertificateResponse)
+	err := c.cc.Invoke(ctx, NavigatorService_RevokeCertificate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // NavigatorServiceServer is the server API for NavigatorService service.
 // All implementations must embed UnimplementedNavigatorServiceServer
 // for forward compatibility.
@@ -318,6 +379,23 @@ type NavigatorServiceServer interface {
 	// for a single (tenant_id, domain) pair. Used by the dashboard to render
 	// the per-CNAME instructions and verification progress.
 	GetCustomDomainStatus(context.Context, *GetCustomDomainStatusRequest) (*GetCustomDomainStatusResponse, error)
+	// Operator certificate administration. Service or platform-operator
+	// credentials only; no response carries key material.
+	//
+	// ListCertificates returns every certificate Navigator holds, with the ones
+	// a newer certificate replaced and that have not expired.
+	ListCertificates(context.Context, *ListCertificatesRequest) (*ListCertificatesResponse, error)
+	// ReplaceCertificate issues a certificate on a new key for a subject whose
+	// current key is public_key_sha256. A subject that already has another key
+	// is left alone, so a repeated call never issues a second replacement.
+	ReplaceCertificate(context.Context, *ReplaceCertificateRequest) (*ReplaceCertificateResponse, error)
+	// GetCertificateServing connects to the edges and other TLS endpoints and
+	// reports which key each one serves for the certificate's names.
+	GetCertificateServing(context.Context, *GetCertificateServingRequest) (*GetCertificateServingResponse, error)
+	// RevokeCertificate revokes a replaced certificate with the ACME reason
+	// keyCompromise. It refuses a current certificate, and one whose replacement
+	// is not proven to be served unless force is set.
+	RevokeCertificate(context.Context, *RevokeCertificateRequest) (*RevokeCertificateResponse, error)
 	mustEmbedUnimplementedNavigatorServiceServer()
 }
 
@@ -372,6 +450,18 @@ func (UnimplementedNavigatorServiceServer) RemoveCustomDomain(context.Context, *
 }
 func (UnimplementedNavigatorServiceServer) GetCustomDomainStatus(context.Context, *GetCustomDomainStatusRequest) (*GetCustomDomainStatusResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method GetCustomDomainStatus not implemented")
+}
+func (UnimplementedNavigatorServiceServer) ListCertificates(context.Context, *ListCertificatesRequest) (*ListCertificatesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListCertificates not implemented")
+}
+func (UnimplementedNavigatorServiceServer) ReplaceCertificate(context.Context, *ReplaceCertificateRequest) (*ReplaceCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReplaceCertificate not implemented")
+}
+func (UnimplementedNavigatorServiceServer) GetCertificateServing(context.Context, *GetCertificateServingRequest) (*GetCertificateServingResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetCertificateServing not implemented")
+}
+func (UnimplementedNavigatorServiceServer) RevokeCertificate(context.Context, *RevokeCertificateRequest) (*RevokeCertificateResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RevokeCertificate not implemented")
 }
 func (UnimplementedNavigatorServiceServer) mustEmbedUnimplementedNavigatorServiceServer() {}
 func (UnimplementedNavigatorServiceServer) testEmbeddedByValue()                          {}
@@ -664,6 +754,78 @@ func _NavigatorService_GetCustomDomainStatus_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _NavigatorService_ListCertificates_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListCertificatesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NavigatorServiceServer).ListCertificates(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NavigatorService_ListCertificates_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NavigatorServiceServer).ListCertificates(ctx, req.(*ListCertificatesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NavigatorService_ReplaceCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReplaceCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NavigatorServiceServer).ReplaceCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NavigatorService_ReplaceCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NavigatorServiceServer).ReplaceCertificate(ctx, req.(*ReplaceCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NavigatorService_GetCertificateServing_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetCertificateServingRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NavigatorServiceServer).GetCertificateServing(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NavigatorService_GetCertificateServing_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NavigatorServiceServer).GetCertificateServing(ctx, req.(*GetCertificateServingRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _NavigatorService_RevokeCertificate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevokeCertificateRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(NavigatorServiceServer).RevokeCertificate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: NavigatorService_RevokeCertificate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(NavigatorServiceServer).RevokeCertificate(ctx, req.(*RevokeCertificateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // NavigatorService_ServiceDesc is the grpc.ServiceDesc for NavigatorService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -730,6 +892,22 @@ var NavigatorService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetCustomDomainStatus",
 			Handler:    _NavigatorService_GetCustomDomainStatus_Handler,
+		},
+		{
+			MethodName: "ListCertificates",
+			Handler:    _NavigatorService_ListCertificates_Handler,
+		},
+		{
+			MethodName: "ReplaceCertificate",
+			Handler:    _NavigatorService_ReplaceCertificate_Handler,
+		},
+		{
+			MethodName: "GetCertificateServing",
+			Handler:    _NavigatorService_GetCertificateServing_Handler,
+		},
+		{
+			MethodName: "RevokeCertificate",
+			Handler:    _NavigatorService_RevokeCertificate_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -53,6 +53,10 @@ func (f *fakeRenewStore) RecordTenantCustomDomainRenewalFailure(_ context.Contex
 	return 1, nil
 }
 
+func (f *fakeRenewStore) DeleteExpiredSupersededCertificates(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeRenewStore) DeleteExpiredCertificateIssuanceLeases(context.Context) (int64, error) {
 	return 0, nil
 }

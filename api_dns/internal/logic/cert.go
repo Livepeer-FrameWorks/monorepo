@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -91,6 +92,8 @@ type CertManager struct {
 	bunnyDNSProviderFactory      func() (challenge.Provider, error)
 	dnsProviderForDomainsFactory func(domains []string) (challenge.Provider, error)
 	settingsSource               func() IssuanceSettings
+	// acmeHTTPClient sends revocations; orders use the client of lego.Config.
+	acmeHTTPClient *http.Client
 }
 
 // SetIssuanceSettings installs the source CertManager consults on every
@@ -115,6 +118,7 @@ func NewCertManager(s certStore) *CertManager {
 	return &CertManager{
 		store:             s,
 		acmeClientFactory: newLegoClient,
+		acmeHTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: http.DefaultTransport},
 		dnsProviderFactory: func() (challenge.Provider, error) {
 			return cloudflare.NewDNSProvider()
 		},
@@ -254,6 +258,34 @@ func normalizeDomains(domains []string) []string {
 //
 // tenantID is optional - empty string means platform-wide certificate.
 func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, email string) (certPEM, keyPEM string, expiresAt time.Time, err error) {
+	return m.issueCertificate(ctx, tenantID, domain, email, "")
+}
+
+// certificateFresh reports whether a stored certificate can be handed out
+// instead of ordering a new one. replaceKey is the public key an operator
+// wants gone, empty on every ordinary request.
+func certificateFresh(certPEM string, expiresAt time.Time, replaceKey string) bool {
+	if time.Until(expiresAt) <= 30*24*time.Hour {
+		return false
+	}
+	return replaceKey == "" || publicKeySHA256(certPEM) != replaceKey
+}
+
+// refuseReusedKey rejects a replacement that is not on a new key.
+func refuseReusedKey(certPEM, replaceKey string) error {
+	if replaceKey == "" {
+		return nil
+	}
+	switch publicKeySHA256(certPEM) {
+	case "":
+		return errors.New("the certificate authority returned no readable certificate")
+	case replaceKey:
+		return errors.New("the replacement certificate is on the same key")
+	}
+	return nil
+}
+
+func (m *CertManager) issueCertificate(ctx context.Context, tenantID, domain, email, replaceKey string) (certPEM, keyPEM string, expiresAt time.Time, err error) {
 	if domain == "" || email == "" {
 		return "", "", time.Time{}, fmt.Errorf("domain and email are required")
 	}
@@ -267,7 +299,7 @@ func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, em
 	cert, err := m.store.GetCertificate(ctx, tenantID, domain)
 	if err == nil {
 		// Check expiry (renew if < 30 days remaining)
-		if time.Until(cert.ExpiresAt) > 30*24*time.Hour {
+		if certificateFresh(cert.CertPEM, cert.ExpiresAt, replaceKey) {
 			return cert.CertPEM, cert.KeyPEM, cert.ExpiresAt, nil
 		}
 		// If expiring soon, proceed to renewal logic below, pinned to
@@ -286,7 +318,7 @@ func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, em
 	defer release()
 	cert, err = m.store.GetCertificate(ctx, tenantID, domain)
 	if err == nil {
-		if time.Until(cert.ExpiresAt) > 30*24*time.Hour {
+		if certificateFresh(cert.CertPEM, cert.ExpiresAt, replaceKey) {
 			return cert.CertPEM, cert.KeyPEM, cert.ExpiresAt, nil
 		}
 		if cert.IssuerCA != "" {
@@ -300,8 +332,12 @@ func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, em
 	if existingIssuer != "" {
 		// Renewal: pin to the original CA. No fallback: if the CA is
 		// down, we want to fail visibly rather than silently switching
-		// keys mid-renewal.
+		// keys mid-renewal. A replacement changes the key on purpose, so it
+		// may use the next CA when this one is rate limited.
 		cas = []CAProvider{existingIssuer}
+		if replaceKey != "" {
+			cas = pinnedCAOrder(existingIssuer, m.issuanceSettings())
+		}
 	}
 
 	var certificatePEM, privateKeyPEM string
@@ -323,6 +359,10 @@ func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, em
 		return "", "", time.Time{}, lastErr
 	}
 
+	if reuseErr := refuseReusedKey(certificatePEM, replaceKey); reuseErr != nil {
+		return "", "", time.Time{}, reuseErr
+	}
+
 	// 9. Save to DB with tenant context. Record which CA signed it
 	// so renewals route correctly.
 	newCert := &store.Certificate{
@@ -342,14 +382,30 @@ func (m *CertManager) IssueCertificate(ctx context.Context, tenantID, domain, em
 	return newCert.CertPEM, newCert.KeyPEM, expiry, nil
 }
 
-func (m *CertManager) EnsureTLSBundle(ctx context.Context, bundleID string, domains []string, email string) (*store.TLSBundle, error) {
-	if strings.HasPrefix(strings.TrimSpace(bundleID), "tenant:") && hasDomainOutsidePlatformAllowlist(domains, m.issuanceSettings()) {
-		return m.ensureTLSBundle(ctx, bundleID, domains, email, m.bunnyDNSProviderFactory, false)
+// pinnedCAOrder tries the CA that issued the current certificate first, then
+// one other.
+func pinnedCAOrder(pinned CAProvider, settings IssuanceSettings) []CAProvider {
+	cas := []CAProvider{pinned}
+	for _, other := range caOrder(settings) {
+		if other != pinned {
+			return append(cas, other)
+		}
 	}
-	return m.ensureTLSBundle(ctx, bundleID, domains, email, nil, true)
+	return cas
 }
 
-func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, domains []string, email string, providerFactory func() (challenge.Provider, error), enforceAllowlist bool) (*store.TLSBundle, error) {
+func (m *CertManager) EnsureTLSBundle(ctx context.Context, bundleID string, domains []string, email string) (*store.TLSBundle, error) {
+	return m.ensureTLSBundleReplacing(ctx, bundleID, domains, email, "")
+}
+
+func (m *CertManager) ensureTLSBundleReplacing(ctx context.Context, bundleID string, domains []string, email, replaceKey string) (*store.TLSBundle, error) {
+	if strings.HasPrefix(strings.TrimSpace(bundleID), "tenant:") && hasDomainOutsidePlatformAllowlist(domains, m.issuanceSettings()) {
+		return m.ensureTLSBundle(ctx, bundleID, domains, email, m.bunnyDNSProviderFactory, false, replaceKey)
+	}
+	return m.ensureTLSBundle(ctx, bundleID, domains, email, nil, true, replaceKey)
+}
+
+func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, domains []string, email string, providerFactory func() (challenge.Provider, error), enforceAllowlist bool, replaceKey string) (*store.TLSBundle, error) {
 	bundleID = strings.TrimSpace(bundleID)
 	domains = normalizeDomains(domains)
 	if bundleID == "" || len(domains) == 0 || strings.TrimSpace(email) == "" {
@@ -392,7 +448,7 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 	existing, err := m.store.GetTLSBundleForIssuance(ctx, bundleID)
 	switch {
 	case err == nil:
-		if slices.Equal(existing.Domains, domains) && time.Until(existing.ExpiresAt) > 30*24*time.Hour {
+		if slices.Equal(existing.Domains, domains) && certificateFresh(existing.CertPEM, existing.ExpiresAt, replaceKey) {
 			return existing, nil
 		}
 		// Pin renewals to the original issuing CA so the ACME account,
@@ -415,7 +471,7 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 	existing, err = m.store.GetTLSBundleForIssuance(ctx, bundleID)
 	switch {
 	case err == nil:
-		if slices.Equal(existing.Domains, domains) && time.Until(existing.ExpiresAt) > 30*24*time.Hour {
+		if slices.Equal(existing.Domains, domains) && certificateFresh(existing.CertPEM, existing.ExpiresAt, replaceKey) {
 			return existing, nil
 		}
 		if existing.IssuerCA != "" {
@@ -427,13 +483,7 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 
 	var cas []CAProvider
 	if pinnedCA != "" {
-		cas = []CAProvider{pinnedCA}
-		for _, other := range caOrder(m.issuanceSettings()) {
-			if other != pinnedCA {
-				cas = append(cas, other)
-				break
-			}
-		}
+		cas = pinnedCAOrder(pinnedCA, m.issuanceSettings())
 	} else {
 		cas = caOrder(m.issuanceSettings())
 	}
@@ -453,6 +503,9 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 	}
 	if lastErr != nil {
 		return nil, lastErr
+	}
+	if reuseErr := refuseReusedKey(certificatePEM, replaceKey); reuseErr != nil {
+		return nil, reuseErr
 	}
 
 	bundle := &store.TLSBundle{
@@ -762,6 +815,10 @@ const (
 // certificate serving them. Every produced or confirmed bundle refreshes their
 // served issuer/expiry and clears any recorded renewal failure.
 func (m *CertManager) EnsureTenantWildcardCertificate(ctx context.Context, tenantID, subdomain, tenantZone, rootDomain, email string) (*store.TLSBundle, error) {
+	return m.ensureTenantWildcard(ctx, tenantID, subdomain, tenantZone, rootDomain, email, "")
+}
+
+func (m *CertManager) ensureTenantWildcard(ctx context.Context, tenantID, subdomain, tenantZone, rootDomain, email, replaceKey string) (*store.TLSBundle, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	subdomain = strings.TrimSpace(strings.ToLower(subdomain))
 	tenantZone = strings.TrimSpace(strings.ToLower(strings.TrimSuffix(tenantZone, ".")))
@@ -779,9 +836,9 @@ func (m *CertManager) EnsureTenantWildcardCertificate(ctx context.Context, tenan
 	}
 	domains = append(domains, customDomains...)
 	if len(customDomains) == 0 {
-		return m.EnsureTLSBundle(ctx, bundleID, domains, email)
+		return m.ensureTLSBundleReplacing(ctx, bundleID, domains, email, replaceKey)
 	}
-	bundle, err := m.ensureTLSBundle(ctx, bundleID, domains, email, m.bunnyDNSProviderFactory, false)
+	bundle, err := m.ensureTLSBundle(ctx, bundleID, domains, email, m.bunnyDNSProviderFactory, false, replaceKey)
 	if err != nil {
 		return nil, err
 	}

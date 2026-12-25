@@ -25,6 +25,10 @@ type Interface interface {
 	GetCustomDomainStatus(ctx context.Context, req *dnspb.GetCustomDomainStatusRequest) (*dnspb.GetCustomDomainStatusResponse, error)
 	RemoveTenantAliasCluster(ctx context.Context, req *dnspb.RemoveTenantAliasClusterRequest) (*dnspb.RemoveTenantAliasClusterResponse, error)
 	RemoveTenantAliasSubdomain(ctx context.Context, req *dnspb.RemoveTenantAliasSubdomainRequest) (*dnspb.RemoveTenantAliasSubdomainResponse, error)
+	ListCertificates(ctx context.Context, req *dnspb.ListCertificatesRequest) (*dnspb.ListCertificatesResponse, error)
+	ReplaceCertificate(ctx context.Context, req *dnspb.ReplaceCertificateRequest) (*dnspb.ReplaceCertificateResponse, error)
+	GetCertificateServing(ctx context.Context, req *dnspb.GetCertificateServingRequest) (*dnspb.GetCertificateServingResponse, error)
+	RevokeCertificate(ctx context.Context, req *dnspb.RevokeCertificateRequest) (*dnspb.RevokeCertificateResponse, error)
 	IssueInternalCert(ctx context.Context, req *dnspb.IssueInternalCertRequest) (*dnspb.IssueInternalCertResponse, error)
 }
 

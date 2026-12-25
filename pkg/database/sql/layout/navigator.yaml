@@ -8,6 +8,7 @@ colocated_tables:
   - navigator.certificates
   - navigator.acme_accounts
   - navigator.tls_bundles
+  - navigator.superseded_certificates
   - navigator.certificate_issuance_leases
   - navigator.internal_ca
   - navigator.internal_certificates

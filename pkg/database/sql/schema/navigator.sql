@@ -75,6 +75,26 @@ ALTER TABLE navigator.tls_bundles
 
 CREATE INDEX IF NOT EXISTS idx_tls_bundles_expires_at_range ON navigator.tls_bundles(expires_at ASC);
 
+-- Certificates that a newer one replaced. The certificate and its key are kept
+-- until revocation or expiry, because revoking for keyCompromise is signed with
+-- the certificate's own key.
+CREATE TABLE IF NOT EXISTS navigator.superseded_certificates (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    subject_kind TEXT NOT NULL CHECK (subject_kind IN ('certificate', 'tls_bundle')),
+    subject TEXT NOT NULL, -- domain of a certificate, bundle_id of a TLS bundle
+    tenant_id UUID, -- set only for a tenant's certificate row; a tenant bundle is named by its subject
+    domains JSONB NOT NULL DEFAULT '[]'::jsonb,
+    cert_pem TEXT NOT NULL,
+    key_pem TEXT NOT NULL, -- encrypted like tls_bundles.key_pem; emptied once the certificate is revoked
+    expires_at TIMESTAMPTZ NOT NULL,
+    issuer_ca TEXT NOT NULL,
+    superseded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    revoked_at TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_superseded_certificates_subject
+    ON navigator.superseded_certificates(subject_kind, subject);
+
 -- Cross-replica ACME issuance lease. The lease is deliberately time-bounded:
 -- a crashed Navigator cannot strand renewal, and no database connection or
 -- transaction is held across the external ACME operation.

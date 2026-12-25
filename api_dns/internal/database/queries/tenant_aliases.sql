@@ -97,10 +97,27 @@ WITH teardown_authority AS MATERIALIZED (
             AND custom_domain.domain = certificate.domain
             AND custom_domain.status IN ('verified', 'pending_alias', 'cert_issuing', 'cert_issued', 'cert_failed')
       )
+    RETURNING certificate.domain, certificate.tenant_id, certificate.cert_pem, certificate.key_pem,
+              certificate.expires_at, certificate.issuer_ca
+), superseded_alias_certificates AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, tenant_id, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'certificate', deleted.domain, deleted.tenant_id, jsonb_build_array(deleted.domain), deleted.cert_pem,
+           deleted.key_pem, deleted.expires_at, deleted.issuer_ca
+    FROM deleted_alias_certificates AS deleted
 ), deleted_alias_bundle AS (
-    DELETE FROM navigator.tls_bundles
+    DELETE FROM navigator.tls_bundles AS bundle
     USING teardown_authority
-    WHERE bundle_id = 'tenant:' || teardown_authority.tenant_id::text
+    WHERE bundle.bundle_id = 'tenant:' || teardown_authority.tenant_id::text
+    RETURNING bundle.bundle_id, bundle.domains, bundle.cert_pem, bundle.key_pem, bundle.expires_at, bundle.issuer_ca
+), superseded_alias_bundle AS (
+    INSERT INTO navigator.superseded_certificates (
+        subject_kind, subject, domains, cert_pem, key_pem, expires_at, issuer_ca
+    )
+    SELECT 'tls_bundle', deleted.bundle_id, deleted.domains, deleted.cert_pem, deleted.key_pem,
+           deleted.expires_at, deleted.issuer_ca
+    FROM deleted_alias_bundle AS deleted
 ), deleted_unused_acme_accounts AS (
     DELETE FROM navigator.acme_accounts AS account
     USING teardown_authority

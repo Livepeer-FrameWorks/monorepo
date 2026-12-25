@@ -21,6 +21,7 @@ Automates public DNS records, TLS certificate issuance, and internal service cer
 - Issues TLS certificates via Let's Encrypt DNS-01 challenges using Cloudflare or Bunny based on the delegated zone
 - Issues and stores internal gRPC certificates from Navigator's internal CA
 - Auto-renewal via background worker
+- Replaces certificates on a new key and revokes the old ones for `frameworks admin certificates` (see [Replacing and revoking public certificates](../docs/architecture/tls.md#replacing-and-revoking-public-certificates))
 
 ## DNS and TLS Contract
 

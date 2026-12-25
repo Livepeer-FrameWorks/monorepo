@@ -233,3 +233,6 @@ releases:
     # ones the CLI writes to their env files. Bridge does not serve its agent
     # discovery files without them.
     min_cli_version: v0.3.24-rc3
+  - version: v0.3.25
+    # rc1 is the first CLI that embeds this release's migrations.
+    min_cli_version: v0.3.25-rc1

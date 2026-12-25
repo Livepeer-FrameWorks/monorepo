@@ -1132,8 +1132,8 @@ func assertNoTenantEdgeRows(t *testing.T, ctx context.Context, db *sql.DB, tenan
 func prepareNavigatorQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := navigatorGeneratedQueries(t)
-	if len(queries) != 58 {
-		t.Fatalf("found %d generated Navigator queries, want 58", len(queries))
+	if len(queries) != 64 {
+		t.Fatalf("found %d generated Navigator queries, want 64", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
