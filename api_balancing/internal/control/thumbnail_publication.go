@@ -298,12 +298,24 @@ func parentArtifactTombstoned(ctx context.Context, dbh *sql.DB, assetKey string)
 	return tombstoned.Bool, nil
 }
 
-// FailThumbnailAttempt terminally fails a non-terminal attempt.
+// FailThumbnailAttempt terminally fails a non-terminal attempt (a mint that could not prepare every presigned URL,
+// or a completion whose parent artifact is tombstoned) and enqueues its staging objects, which nothing reads once
+// the attempt is failed and nothing else enqueues. Staging objects are garbage in every state, so they are enqueued
+// even when the attempt was already terminal; version objects are never touched here. Idempotent.
 func FailThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string) error {
 	if dbh == nil {
 		return nil
 	}
-	return foghorndb.New(dbh).FailThumbnailAttempt(ctx, attemptID)
+	return database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
+		if err := foghorndb.New(tx).FailThumbnailAttempt(ctx, attemptID); err != nil {
+			return err
+		}
+		staging, _, err := reconstructAttemptObjectKeys(ctx, tx, attemptID)
+		if err != nil {
+			return err
+		}
+		return EnqueueThumbnailCleanup(ctx, tx, staging)
+	})
 }
 
 // AcquireThumbnailPublishLease claims a token-fenced publication lease for an attempt and returns the holder
@@ -356,11 +368,11 @@ func EnterThumbnailPublishingToken(ctx context.Context, dbh *sql.DB, attemptID, 
 // objects. Must run under the attempt row lock.
 func settleFailedWithVersionCleanup(ctx context.Context, tx *sql.Tx, attemptID string) error {
 	// Reconstruct the keys deterministically so a promoted-but-unrecorded object is still reclaimed.
-	_, versionKeys, kErr := reconstructAttemptObjectKeys(ctx, tx, attemptID)
+	stagingKeys, versionKeys, kErr := reconstructAttemptObjectKeys(ctx, tx, attemptID)
 	if kErr != nil {
 		return kErr
 	}
-	if eErr := EnqueueThumbnailCleanup(ctx, tx, versionKeys); eErr != nil {
+	if eErr := EnqueueThumbnailCleanup(ctx, tx, append(stagingKeys, versionKeys...)); eErr != nil {
 		return eErr
 	}
 	return foghorndb.New(tx).SettlePublishingThumbnailFailed(ctx, attemptID)

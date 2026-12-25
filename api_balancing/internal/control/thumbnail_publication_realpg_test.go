@@ -442,6 +442,13 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 		if cnt != 1 {
 			t.Fatalf("loser's version object must be enqueued for cleanup, got %d", cnt)
 		}
+		// Its staged upload is garbage too: nothing else ever enqueues a failed attempt's staging objects.
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1`, ThumbnailStagingKey(asset, older, "poster.jpg")).Scan(&cnt); err != nil {
+			t.Fatal(err)
+		}
+		if cnt != 1 {
+			t.Fatalf("loser's staging object must be enqueued for cleanup, got %d", cnt)
+		}
 		// Newer stays active.
 		if v, ok, _ := ResolveActiveThumbnailVersion(ctx, conn, asset); !ok || v != tokNewer {
 			t.Fatalf("winner must remain active: v=%q ok=%v", v, ok)
@@ -690,6 +697,55 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 		}
 		if cnt != 1 {
 			t.Fatalf("tombstoned attempt's version object must be enqueued, got %d", cnt)
+		}
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1`, ThumbnailStagingKey(asset, attempt, "poster.jpg")).Scan(&cnt); err != nil {
+			t.Fatal(err)
+		}
+		if cnt != 1 {
+			t.Fatalf("tombstoned attempt's staging object must be enqueued, got %d", cnt)
+		}
+	})
+
+	t.Run("failing an uploaded attempt before promotion enqueues its staged objects", func(t *testing.T) {
+		asset := "stream-fail-staged"
+		attempt := "att-fail-staged"
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", files, expiry); err != nil || !ok {
+			t.Fatalf("claim: ok=%v err=%v", ok, err)
+		}
+		if err := FailThumbnailAttempt(ctx, conn, attempt); err != nil {
+			t.Fatal(err)
+		}
+		var status string
+		if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&status); err != nil || status != "failed" {
+			t.Fatalf("status = %q (err=%v), want failed", status, err)
+		}
+		for _, f := range files {
+			var cnt int
+			if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1`, ThumbnailStagingKey(asset, attempt, f)).Scan(&cnt); err != nil {
+				t.Fatal(err)
+			}
+			if cnt != 1 {
+				t.Fatalf("staged %s must be enqueued for cleanup, got %d", f, cnt)
+			}
+		}
+		// A published attempt is left alone: its version is live.
+		published := "att-fail-published"
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, published, "tenant-a", "stream-fail-published", "node-1", "cluster-a", files, expiry); err != nil || !ok {
+			t.Fatalf("claim: ok=%v err=%v", ok, err)
+		}
+		tok, activated := drive(published, "stream-fail-published")
+		if !activated {
+			t.Fatal("publish must activate")
+		}
+		if err := FailThumbnailAttempt(ctx, conn, published); err != nil {
+			t.Fatal(err)
+		}
+		var cnt int
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1`, ThumbnailVersionKey("stream-fail-published", tok, "poster.jpg")).Scan(&cnt); err != nil {
+			t.Fatal(err)
+		}
+		if cnt != 0 {
+			t.Fatalf("a published attempt's live version must not be enqueued, got %d", cnt)
 		}
 	})
 
