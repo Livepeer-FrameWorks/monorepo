@@ -36,6 +36,7 @@ this state but never writes it.`,
 	wg.AddCommand(newMeshWgRotateCmd())
 	wg.AddCommand(newMeshWgAuditCmd())
 	wg.AddCommand(newMeshWgPromoteCmd())
+	wg.AddCommand(newMeshWgRecordCmd())
 	return wg
 }
 
