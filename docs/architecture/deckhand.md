@@ -73,6 +73,18 @@ under any other contact through the `tenant_id` attribute and matches their mess
 itself. Without the `tenant_id` attribute definition from the setup steps, that
 second part is left out and logged as an error.
 
+### Private notes
+
+Agents write private notes for each other in Chatwoot, and Deckhand adds one with
+customer context. None reaches a customer. `chatwootMsgToProto` is the only place
+that builds a message for a response and converts no private note. A
+conversation's last message, update time and place in the list follow the newest
+message the customer can read, `ListMessages` returns and counts only such
+messages, and a search hit needs a match in one of them. The webhook handler
+publishes no live event for a private note.
+
+### Contacts
+
 Chatwoot allows an email on one contact only. A tenant whose billing email is
 already on another contact gets a contact without an email.
 
@@ -111,7 +123,7 @@ Agents see:
 
 ### Real-Time Flow
 
-When an agent replies in Chatwoot:
+When an agent replies in Chatwoot (not with a private note):
 
 1. Chatwoot sends `message_created` webhook to Deckhand
 2. Deckhand creates a `ServiceEvent` (`message_received`)

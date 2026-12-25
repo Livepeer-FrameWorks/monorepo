@@ -161,7 +161,7 @@ func TestListMessages_InlinePayloadDecodeError(t *testing.T) {
 		return newJSONResponse(http.StatusOK, `{"payload":`), nil
 	}))
 
-	_, err := client.ListMessages(context.Background(), 42)
+	_, err := client.ListMessagesBefore(context.Background(), 42, 0)
 	if err == nil || !strings.Contains(err.Error(), "decode response") {
 		t.Fatalf("expected decode error, got %v", err)
 	}

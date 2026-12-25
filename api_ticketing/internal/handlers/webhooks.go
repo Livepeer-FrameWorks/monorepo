@@ -34,6 +34,7 @@ type ChatwootWebhookPayload struct {
 	Content          string                 `json:"content,omitempty"`
 	ContentType      string                 `json:"content_type,omitempty"`
 	MessageType      string                 `json:"message_type,omitempty"` // "incoming", "outgoing", "activity"
+	Private          bool                   `json:"private,omitempty"`      // agent note the customer must not learn of
 	// Nested conversation object for message events
 	Conversation *ChatwootConversation `json:"conversation,omitempty"`
 }
@@ -137,6 +138,12 @@ func HandleChatwootWebhook(c *gin.Context) {
 		"event":           payload.Event,
 		"conversation_id": payload.GetConversationID(),
 	}).Info("Received Chatwoot webhook")
+
+	// The live events below tell the customer's open pages that a message exists.
+	if payload.Private {
+		c.JSON(http.StatusOK, gin.H{"status": "private"})
+		return
+	}
 
 	switch payload.Event {
 	case "conversation_created":

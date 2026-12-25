@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,9 +127,13 @@ func (s *Server) ListConversations(ctx context.Context, req *deckhandpb.ListConv
 	result := make([]*deckhandpb.DeckhandConversation, 0, len(convs))
 	for _, conv := range convs {
 		if conversationBelongsTo(&conv, tenantID, contact) {
-			result = append(result, s.chatwootConvToProto(&conv))
+			result = append(result, s.customerConversation(ctx, &conv))
 		}
 	}
+	// Chatwoot orders by last activity, which a private note also moves.
+	slices.SortStableFunc(result, func(a, b *deckhandpb.DeckhandConversation) int {
+		return b.GetUpdatedAt().AsTime().Compare(a.GetUpdatedAt().AsTime())
+	})
 	total := len(result)
 
 	logEntry := s.logger.WithField("tenant_id", tenantID).
@@ -196,7 +201,7 @@ func (s *Server) SearchConversations(ctx context.Context, req *deckhandpb.Search
 	matches = matches[min((page-1)*perPage, len(matches)):min(page*perPage, len(matches))]
 	results := make([]*deckhandpb.DeckhandConversation, 0, len(matches))
 	for _, conv := range matches {
-		results = append(results, s.chatwootConvToProto(&conv))
+		results = append(results, s.customerConversation(ctx, &conv))
 	}
 
 	s.logger.WithField("tenant_id", tenantID).
@@ -231,7 +236,7 @@ func (s *Server) GetConversation(ctx context.Context, req *deckhandpb.GetConvers
 	}
 
 	s.metrics.GRPCRequests.WithLabelValues("GetConversation", "ok").Inc()
-	return s.chatwootConvToProto(conv), nil
+	return s.customerConversation(ctx, conv), nil
 }
 
 // CreateConversation creates a new conversation
@@ -289,7 +294,7 @@ func (s *Server) CreateConversation(ctx context.Context, req *deckhandpb.CreateC
 	}
 
 	s.metrics.GRPCRequests.WithLabelValues("CreateConversation", "ok").Inc()
-	return s.chatwootConvToProto(conv), nil
+	return s.customerConversation(ctx, conv), nil
 }
 
 // ListMessages returns messages for a conversation
@@ -310,22 +315,16 @@ func (s *Server) ListMessages(ctx context.Context, req *deckhandpb.ListMessagesR
 		return nil, err
 	}
 
-	msgs, err := s.chatwoot.ListMessages(ctx, convID)
+	msgs, err := s.newestCustomerMessages(ctx, convID, chatwoot.MessagePageSize)
 	if err != nil {
 		s.logger.WithError(err).Error("Failed to list messages")
 		s.metrics.GRPCRequests.WithLabelValues("ListMessages", "error").Inc()
 		return nil, status.Error(codes.Internal, "failed to list messages")
 	}
 
-	// Convert to proto
-	result := make([]*deckhandpb.DeckhandMessage, len(msgs))
-	for i, msg := range msgs {
-		result[i] = s.chatwootMsgToProto(&msg)
-	}
-
 	s.metrics.GRPCRequests.WithLabelValues("ListMessages", "ok").Inc()
 	return &deckhandpb.ListMessagesResponse{
-		Messages:   result,
+		Messages:   msgs,
 		TotalCount: int32(len(msgs)),
 	}, nil
 }
@@ -399,9 +398,18 @@ func (s *Server) chatwootConvToProto(conv *chatwoot.Conversation) *deckhandpb.De
 		result.UpdatedAt = timestamppb.New(time.Unix(conv.LastActivityAt, 0))
 	}
 
-	// Last message
-	if len(conv.Messages) > 0 {
-		result.LastMessage = s.chatwootMsgToProto(&conv.Messages[len(conv.Messages)-1])
+	// Last message. A private note moves the last activity in Chatwoot, so it does
+	// not decide the update time either.
+	if n := len(conv.Messages); n > 0 {
+		if readable := s.customerMessages(conv.Messages); len(readable) > 0 {
+			result.LastMessage = readable[len(readable)-1]
+		}
+		if conv.Messages[n-1].Private {
+			result.UpdatedAt = result.CreatedAt
+			if result.LastMessage != nil {
+				setLastMessage(result, result.LastMessage)
+			}
+		}
 	}
 
 	// Subject stored in custom attributes
@@ -414,8 +422,13 @@ func (s *Server) chatwootConvToProto(conv *chatwoot.Conversation) *deckhandpb.De
 	return result
 }
 
-// chatwootMsgToProto converts a Chatwoot message to proto
+// chatwootMsgToProto converts a Chatwoot message for a customer. It is the only
+// place that builds a DeckhandMessage and returns nil for a private note, so no
+// method can send one.
 func (s *Server) chatwootMsgToProto(msg *chatwoot.Message) *deckhandpb.DeckhandMessage {
+	if msg.Private {
+		return nil
+	}
 	result := &deckhandpb.DeckhandMessage{
 		Id:             fmt.Sprintf("%d", msg.ID),
 		ConversationId: fmt.Sprintf("%d", msg.ConversationID),

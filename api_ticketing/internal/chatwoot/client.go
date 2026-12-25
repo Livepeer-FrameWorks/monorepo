@@ -118,6 +118,9 @@ type messageListEnvelope struct {
 	Payload []Message `json:"payload"`
 }
 
+// MessagePageSize is how many messages Chatwoot returns per page.
+const MessagePageSize = 20
+
 // MessageType constants matching Chatwoot's enum
 const (
 	MessageTypeIncoming = 0 // From contact (customer)
@@ -367,11 +370,6 @@ func (c *Client) CreateConversation(ctx context.Context, contactID int64, subjec
 	return &conv, nil
 }
 
-// ListMessages returns the newest page of messages in a conversation
-func (c *Client) ListMessages(ctx context.Context, conversationID int64) ([]Message, error) {
-	return c.ListMessagesBefore(ctx, conversationID, 0)
-}
-
 // ListMessagesBefore returns the page of messages that precedes the message
 // beforeID, oldest first. Without beforeID it returns the newest page.
 func (c *Client) ListMessagesBefore(ctx context.Context, conversationID, beforeID int64) ([]Message, error) {
@@ -403,9 +401,14 @@ func (c *Client) ListMessagesBefore(ctx context.Context, conversationID, beforeI
 func (c *Client) SendMessage(ctx context.Context, conversationID int64, content string, private bool) (*Message, error) {
 	url := fmt.Sprintf("%s/api/v1/accounts/%d/conversations/%d/messages", c.baseURL, c.accountID, conversationID)
 
+	messageType := "incoming" // From customer to agent
+	if private {
+		// Chatwoot counts every incoming message as unread, private ones too.
+		messageType = "outgoing"
+	}
 	body := map[string]interface{}{
 		"content":      content,
-		"message_type": "incoming", // From customer to agent
+		"message_type": messageType,
 		"private":      private,
 	}
 

@@ -118,7 +118,15 @@ func (s *Server) searchTenantConversations(ctx context.Context, tenantID, query 
 			err = eachConversation(seen, func(page int) ([]chatwoot.Conversation, error) {
 				return s.chatwoot.SearchConversations(ctx, inbox.SourceID, query, page)
 			}, func(conv chatwoot.Conversation) (bool, error) {
-				if conversationBelongsTo(&conv, tenantID, contact) {
+				if !conversationBelongsTo(&conv, tenantID, contact) {
+					return true, nil
+				}
+				// Chatwoot also matches the text of private notes.
+				found, matchErr := s.conversationContains(ctx, conv.ID, query)
+				if matchErr != nil {
+					return false, matchErr
+				}
+				if found {
 					matches = append(matches, conv)
 				}
 				return len(matches) < limit, nil

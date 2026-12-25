@@ -40,6 +40,7 @@ type fakeMessage struct {
 	id      int64
 	content string
 	private bool
+	at      int64
 }
 
 type fakeConversation struct {
@@ -73,18 +74,19 @@ func (f *fakeChatwoot) contactJSON(id int64) map[string]any {
 }
 
 func (f *fakeChatwoot) conversationJSON(conv fakeConversation) map[string]any {
-	messages := []map[string]any{}
+	messages, lastActivity := []map[string]any{}, int64(0)
 	if n := len(conv.messages); n > 0 {
-		messages = append(messages, messageJSON(conv.id, conv.messages[n-1]))
+		messages, lastActivity = append(messages, messageJSON(conv.id, conv.messages[n-1])), conv.messages[n-1].at
 	}
 	return map[string]any{
 		"id": conv.id, "status": "open", "custom_attributes": conv.attrs,
 		"meta": map[string]any{"sender": f.contactJSON(conv.contact)}, "messages": messages,
+		"created_at": int64(1000), "last_activity_at": lastActivity,
 	}
 }
 
 func messageJSON(convID int64, msg fakeMessage) map[string]any {
-	return map[string]any{"id": msg.id, "conversation_id": convID, "content": msg.content, "message_type": 0, "private": msg.private}
+	return map[string]any{"id": msg.id, "conversation_id": convID, "content": msg.content, "message_type": 0, "private": msg.private, "created_at": msg.at}
 }
 
 func (f *fakeChatwoot) page(r *http.Request, convs []fakeConversation) []map[string]any {
