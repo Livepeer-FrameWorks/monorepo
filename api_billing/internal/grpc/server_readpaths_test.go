@@ -104,7 +104,7 @@ func TestGetClusterPricingMapsRow(t *testing.T) {
 		WithArgs("cluster-7").
 		WillReturnRows(row)
 
-	got, err := s.GetClusterPricing(context.Background(), &purserpb.GetClusterPricingRequest{ClusterId: "cluster-7"})
+	got, err := s.GetClusterPricing(serviceCallContext(), &purserpb.GetClusterPricingRequest{ClusterId: "cluster-7"})
 	if err != nil {
 		t.Fatalf("GetClusterPricing: %v", err)
 	}

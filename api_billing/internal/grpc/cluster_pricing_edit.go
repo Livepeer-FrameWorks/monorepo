@@ -131,7 +131,7 @@ func (s *PurserServer) SetClusterPricing(ctx context.Context, req *purserpb.SetC
 		}
 		return nil, status.Errorf(codes.Internal, "failed to set cluster pricing: %v", err)
 	}
-	return s.GetClusterPricing(ctx, &purserpb.GetClusterPricingRequest{ClusterId: clusterID})
+	return s.readClusterPricing(ctx, clusterID)
 }
 
 func lockClusterPricing(ctx context.Context, q *purserdb.Queries, clusterID string) (clusterPricingRow, bool, error) {

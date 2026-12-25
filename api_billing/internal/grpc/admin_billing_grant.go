@@ -305,7 +305,7 @@ func (s *PurserServer) fillGrantResponse(ctx context.Context, tenantID string, r
 	case !errors.Is(err, sql.ErrNoRows):
 		return status.Errorf(codes.Internal, "load subscription tier: %v", err)
 	}
-	admission, err := s.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+	admission, err := s.readTenantAdmissionStatus(ctx, tenantID)
 	if err != nil {
 		return err
 	}

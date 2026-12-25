@@ -117,3 +117,14 @@ func TestRequestTenantInterceptor(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestTenantInterceptorLeavesNamedMethodsToTheirHandler(t *testing.T) {
+	intercept := RequestTenantInterceptor("/svc/Decides")
+	for method, want := range map[string]codes.Code{"/svc/Decides": codes.OK, "/svc/Other": codes.PermissionDenied} {
+		_, err := intercept(requestTenantContext("jwt", "a", false), tenantRequest{"b"}, &grpc.UnaryServerInfo{FullMethod: method},
+			func(context.Context, any) (any, error) { return nil, nil })
+		if status.Code(err) != want {
+			t.Errorf("%s: %v, want %v", method, err, want)
+		}
+	}
+}

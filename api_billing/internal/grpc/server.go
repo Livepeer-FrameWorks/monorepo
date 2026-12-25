@@ -263,6 +263,9 @@ type ServerMetrics struct {
 	FreeFallbackReadFailures            *prometheus.CounterVec
 	OperatorGrantNoticeFailures         *prometheus.GaugeVec
 	OperatorGrantNoticeReadFailures     *prometheus.CounterVec
+	// ForeignTenantCompatReads counts reduced answers about another tenant that
+	// a user token of the previous gateway release still gets, by method.
+	ForeignTenantCompatReads *prometheus.CounterVec
 }
 
 type stripeBillingClient interface {
@@ -643,12 +646,29 @@ func mapTenantAdmissionStatus(row tenantAdmissionData) *purserpb.GetTenantAdmiss
 // GetTenantAdmissionStatus returns the bounded billing authority decision used
 // by latency-sensitive admission paths. It deliberately excludes entitlements,
 // allowance usage, retention, and storage pricing.
+//
+// A user token for another tenant gets foreignTenantAdmission.
 func (s *PurserServer) GetTenantAdmissionStatus(ctx context.Context, req *purserpb.GetTenantAdmissionStatusRequest) (*purserpb.GetTenantAdmissionStatusResponse, error) {
 	tenantID := req.GetTenantId()
 	if tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
 	}
+	callerTenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	response, err := s.readTenantAdmissionStatus(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if enforceTenant && callerTenantID != tenantID {
+		s.recordForeignTenantCompatRead(ctx, "GetTenantAdmissionStatus", tenantID)
+		return foreignTenantAdmission(response), nil
+	}
+	return response, nil
+}
 
+func (s *PurserServer) readTenantAdmissionStatus(ctx context.Context, tenantID string) (*purserpb.GetTenantAdmissionStatusResponse, error) {
 	var row purserdb.GetTenantAdmissionStatusRow
 	err := context.DeadlineExceeded
 	if budget := tenantAdmissionQueryBudget(ctx); budget > 0 {
@@ -3032,7 +3052,7 @@ func (s *PurserServer) GetBillingStatus(ctx context.Context, req *purserpb.GetBi
 		PaymentMethods:    s.getAvailablePaymentMethods(ctx),
 		SetupProviders:    s.getAvailablePostpaidProviders(),
 	}
-	admission, err := s.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+	admission, err := s.readTenantAdmissionStatus(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -3502,13 +3522,44 @@ func formatOptionalMoney(raw sql.NullString) (string, error) {
 	return value.Round(2).StringFixed(2), nil
 }
 
-// GetClusterPricing retrieves pricing configuration for a cluster
+// GetClusterPricing retrieves pricing configuration for a cluster. Every
+// customer may read the price; see hideStripeIDsFromOthers for the rest.
 func (s *PurserServer) GetClusterPricing(ctx context.Context, req *purserpb.GetClusterPricingRequest) (*purserpb.ClusterPricing, error) {
 	clusterID := req.GetClusterId()
 	if clusterID == "" {
 		return nil, status.Error(codes.InvalidArgument, "cluster_id required")
 	}
+	pricing, err := s.readClusterPricing(ctx, clusterID)
+	if err != nil {
+		return nil, err
+	}
+	s.hideStripeIDsFromOthers(ctx, pricing)
+	return pricing, nil
+}
 
+// hideStripeIDsFromOthers clears the Stripe product, price and meter of a
+// cluster unless the caller is a service, a platform operator or the tenant
+// that owns the cluster. They stay hidden when the owner cannot be read.
+func (s *PurserServer) hideStripeIDsFromOthers(ctx context.Context, pricing *purserpb.ClusterPricing) {
+	if pricing.StripeProductId == nil && pricing.StripePriceIdMonthly == nil && pricing.StripeMeterEventName == nil {
+		return
+	}
+	tenantID, enforce, err := middleware.CustomerTenant(ctx)
+	if err == nil && !enforce {
+		return
+	}
+	if err == nil && s.quartermasterClient != nil {
+		resp, ownerErr := s.quartermasterClient.GetClusterAsService(ctx, pricing.GetClusterId())
+		if ownerErr != nil {
+			s.logger.WithError(ownerErr).WithField("cluster_id", pricing.GetClusterId()).Warn("Cluster owner unavailable; Stripe IDs left out of its pricing")
+		} else if resp.GetCluster().GetOwnerTenantId() == tenantID {
+			return
+		}
+	}
+	pricing.StripeProductId, pricing.StripePriceIdMonthly, pricing.StripeMeterEventName = nil, nil, nil
+}
+
+func (s *PurserServer) readClusterPricing(ctx context.Context, clusterID string) (*purserpb.ClusterPricing, error) {
 	row, err := purserdb.New(s.db).GetClusterPricingConfig(ctx, clusterID)
 	if errors.Is(err, sql.ErrNoRows) {
 		// Return default pricing for clusters without explicit config
@@ -3661,6 +3712,7 @@ func (s *PurserServer) GetClustersPricingBatch(ctx context.Context, req *purserp
 	}
 	for _, p := range result {
 		s.applyCommercialEligibility(ctx, tenantID, tenantTierLevel, p)
+		s.hideStripeIDsFromOthers(ctx, p)
 	}
 
 	return &purserpb.GetClustersPricingBatchResponse{
@@ -3978,7 +4030,7 @@ func (s *PurserServer) CheckClusterAccess(ctx context.Context, req *purserpb.Che
 	}
 
 	// Get cluster pricing config
-	pricing, err := s.GetClusterPricing(ctx, &purserpb.GetClusterPricingRequest{ClusterId: clusterID})
+	pricing, err := s.readClusterPricing(ctx, clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -4097,7 +4149,7 @@ func (s *PurserServer) CreateClusterSubscription(ctx context.Context, req *purse
 	}
 
 	// Get cluster pricing to determine subscription type
-	pricing, err := s.GetClusterPricing(ctx, &purserpb.GetClusterPricingRequest{ClusterId: clusterID})
+	pricing, err := s.readClusterPricing(ctx, clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -4363,7 +4415,7 @@ func (s *PurserServer) CancelClusterSubscription(ctx context.Context, req *purse
 	}
 
 	// Get cluster pricing to check if there's a Stripe subscription to cancel
-	pricing, err := s.GetClusterPricing(ctx, &purserpb.GetClusterPricingRequest{ClusterId: clusterID})
+	pricing, err := s.readClusterPricing(ctx, clusterID)
 	if err != nil {
 		return nil, err
 	}
@@ -4652,7 +4704,7 @@ func purserUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor
 		middleware.GRPCMetricsInterceptor(requests, duration),
 		unaryInterceptor(cfg.Logger),
 		authInterceptor,
-		middleware.RequestTenantInterceptor(),
+		middleware.RequestTenantInterceptor(purserpb.BillingService_GetTenantAdmissionStatus_FullMethodName),
 		apiTokenAuthorizationInterceptor(),
 		billingMutationAuthorizationInterceptor(),
 		tenantSuspensionInterceptor(cfg.TenantStates),

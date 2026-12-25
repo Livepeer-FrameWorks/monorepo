@@ -49,14 +49,14 @@ func admissionRequest() *purserpb.GetTenantAdmissionStatusRequest {
 func TestGetTenantAdmissionStatusServesLastGoodWhenDatabaseIsSlow(t *testing.T) {
 	server, mock, hook := newAdmissionServer(t)
 	expectAdmissionRead(mock).WillReturnRows(admissionRows())
-	fresh, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	fresh, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest())
 	if err != nil {
 		t.Fatalf("fresh admission read: %v", err)
 	}
 
 	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
 	started := time.Now()
-	served, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	served, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest())
 	elapsed := time.Since(started)
 	if err != nil {
 		t.Fatalf("slow admission read returned %v, want the last-good decision", err)
@@ -89,13 +89,13 @@ func TestGetTenantAdmissionStatusExpiredLastGoodFailsClosed(t *testing.T) {
 	now := time.Now()
 	server.admissionLastGood.now = func() time.Time { return now }
 	expectAdmissionRead(mock).WillReturnRows(admissionRows())
-	if _, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest()); err != nil {
+	if _, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest()); err != nil {
 		t.Fatalf("fresh admission read: %v", err)
 	}
 
 	now = now.Add(tenantAdmissionLastGoodTTL + time.Second)
 	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
-	if _, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest()); status.Code(err) != codes.Internal {
+	if _, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest()); status.Code(err) != codes.Internal {
 		t.Fatalf("expired last-good read error = %v, want Internal", err)
 	}
 }
@@ -105,13 +105,13 @@ func TestGetTenantAdmissionStatusExpiredLastGoodFailsClosed(t *testing.T) {
 func TestGetTenantAdmissionStatusLastGoodKeepsSourceReadTime(t *testing.T) {
 	server, mock, _ := newAdmissionServer(t)
 	expectAdmissionRead(mock).WillReturnRows(admissionRows())
-	fresh, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	fresh, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest())
 	if err != nil || fresh.GetReadAt() == nil {
 		t.Fatalf("fresh admission read = %v, %v; want a read time", fresh, err)
 	}
 	time.Sleep(10 * time.Millisecond)
 	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
-	served, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	served, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest())
 	if err != nil {
 		t.Fatalf("slow admission read: %v", err)
 	}
@@ -125,17 +125,17 @@ func TestGetTenantAdmissionStatusLastGoodKeepsSourceReadTime(t *testing.T) {
 func TestGetTenantAdmissionStatusMissingSubscriptionDropsLastGood(t *testing.T) {
 	server, mock, _ := newAdmissionServer(t)
 	expectAdmissionRead(mock).WillReturnRows(admissionRows())
-	if _, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest()); err != nil {
+	if _, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest()); err != nil {
 		t.Fatalf("fresh admission read: %v", err)
 	}
 	expectAdmissionRead(mock).WillReturnError(sqlmockNoRows())
-	missing, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest())
+	missing, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest())
 	if err != nil || !missing.IsBalanceNegative {
 		t.Fatalf("missing subscription = %+v, %v; want fail-closed default", missing, err)
 	}
 
 	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
-	if _, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest()); status.Code(err) != codes.Internal {
+	if _, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest()); status.Code(err) != codes.Internal {
 		t.Fatalf("read after missing subscription error = %v, want Internal", err)
 	}
 }
@@ -145,12 +145,12 @@ func TestGetTenantAdmissionStatusMissingSubscriptionDropsLastGood(t *testing.T) 
 func TestGetTenantAdmissionStatusAnswersWithinCallerDeadline(t *testing.T) {
 	server, mock, _ := newAdmissionServer(t)
 	expectAdmissionRead(mock).WillReturnRows(admissionRows())
-	if _, err := server.GetTenantAdmissionStatus(context.Background(), admissionRequest()); err != nil {
+	if _, err := server.GetTenantAdmissionStatus(serviceCallContext(), admissionRequest()); err != nil {
 		t.Fatalf("fresh admission read: %v", err)
 	}
 
 	const callerBudget = 200 * time.Millisecond
-	ctx, cancel := context.WithTimeout(context.Background(), callerBudget)
+	ctx, cancel := context.WithTimeout(serviceCallContext(), callerBudget)
 	defer cancel()
 	expectAdmissionRead(mock).WillDelayFor(slowAdmissionRead).WillReturnRows(admissionRows())
 	served, err := server.GetTenantAdmissionStatus(ctx, admissionRequest())

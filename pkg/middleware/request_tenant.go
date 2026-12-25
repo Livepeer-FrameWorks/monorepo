@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
@@ -69,11 +70,12 @@ func CustomerTenant(ctx context.Context) (tenantID string, enforce bool, err err
 // RequestTenantInterceptor refuses a request whose tenant_id is not the tenant
 // of the caller's token, for every method of the server. It runs after the auth
 // interceptor. An omitted tenant_id is left to the handler, which resolves it
-// with RequestTenant.
-func RequestTenantInterceptor() grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+// with RequestTenant. So is every request of the methods named in
+// handlerDecides, whose handlers answer a foreign tenant_id themselves.
+func RequestTenantInterceptor(handlerDecides ...string) grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		// Methods that skip authentication carry no auth type.
-		if ctxkeys.GetAuthType(ctx) != "" {
+		if ctxkeys.GetAuthType(ctx) != "" && !slices.Contains(handlerDecides, info.FullMethod) {
 			if bound, ok := req.(interface{ GetTenantId() string }); ok && strings.TrimSpace(bound.GetTenantId()) != "" {
 				if _, err := RequestTenant(ctx, bound.GetTenantId()); err != nil {
 					return nil, err

@@ -35,6 +35,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 			purserpb.PrepaidService_GetPendingTopup_FullMethodName: &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: methodaccess.ObjectID}},
 		},
 		Proofs: map[string]func(*testing.T){
+			purserpb.BillingService_GetTenantAdmissionStatus_FullMethodName:   TestAdmissionStatusForAPayingViewer,
 			purserpb.PaymentService_CreatePayment_FullMethodName:              TestCreatePaymentRejectsSettledAndForeignInvoices,
 			purserpb.ClusterPricingService_SetClusterPricing_FullMethodName:   TestSetClusterPricingAuthorizationOverWire,
 			purserpb.ClusterPricingService_ListClusterPricings_FullMethodName: TestListClusterPricingsStaysWithTheCallersClusters,
@@ -106,7 +107,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 			{Kind: methodaccess.Public, Reason: "the payment methods the platform accepts, the same for every tenant", Methods: []string{
 				purserpb.PaymentService_GetPaymentMethods_FullMethodName,
 			}},
-			{Kind: methodaccess.Public, Reason: "the price a cluster asks of every tenant that considers it", Methods: []string{
+			{Kind: methodaccess.Public, Reason: "the price a cluster asks of every tenant that considers it, without the Stripe IDs of another owner", Methods: []string{
 				purserpb.ClusterPricingService_GetClusterPricing_FullMethodName,
 				purserpb.ClusterPricingService_GetClustersPricingBatch_FullMethodName,
 				purserpb.ClusterPricingService_ListMarketplaceClusterPricings_FullMethodName,

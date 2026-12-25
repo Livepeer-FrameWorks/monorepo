@@ -126,7 +126,7 @@ func TestOperatorTrialLifecycle_RealPG(t *testing.T) {
 	if _, err = server.AdminRevokeBillingGrant(op, &purserpb.AdminRevokeBillingGrantRequest{TenantId: tenantID, Reason: "trial finished"}); err != nil {
 		t.Fatal(err)
 	}
-	tier, err := server.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+	tier, err := server.GetTenantAdmissionStatus(serviceCallContext(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
 	if err != nil {
 		t.Fatal(err)
 	}

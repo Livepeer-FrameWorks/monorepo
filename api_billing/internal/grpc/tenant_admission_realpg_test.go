@@ -46,7 +46,7 @@ func TestTenantAdmissionStatus_RealPG(t *testing.T) {
 	}
 
 	server := &PurserServer{db: db, logger: logging.NewLogger()}
-	response, err := server.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+	response, err := server.GetTenantAdmissionStatus(serviceCallContext(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
 	if err != nil {
 		t.Fatalf("GetTenantAdmissionStatus: %v", err)
 	}
@@ -54,7 +54,7 @@ func TestTenantAdmissionStatus_RealPG(t *testing.T) {
 		t.Fatalf("unexpected admission response: %#v", response)
 	}
 
-	missing, err := server.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: uuid.NewString()})
+	missing, err := server.GetTenantAdmissionStatus(serviceCallContext(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: uuid.NewString()})
 	if err != nil {
 		t.Fatalf("GetTenantAdmissionStatus missing subscription: %v", err)
 	}

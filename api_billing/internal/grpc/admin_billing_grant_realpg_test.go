@@ -49,7 +49,7 @@ func TestOperatorBillingGrant_RealPG(t *testing.T) { //nolint:funlen // One data
 	}
 	admission := func(t *testing.T, tenantID string) (bool, string) {
 		t.Helper()
-		resp, err := server.GetTenantAdmissionStatus(ctx, &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
+		resp, err := server.GetTenantAdmissionStatus(serviceCallContext(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenantID})
 		if err != nil {
 			t.Fatalf("GetTenantAdmissionStatus: %v", err)
 		}
