@@ -46,16 +46,16 @@ referrer under the same reason with the stream's tenant. All these reasons conta
 
 ## Entry types
 
-| Type               | Normalized value                           | Enforced in                                                                                                                                                                       |
-| ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                                                                                                                     |
-| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip`                                                                                                      |
-| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                                                                                                                                 |
-| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                                                                                                                                 |
-| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`                                                                                                        |
-| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal                                                                                                      |
-| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target, pull source, video import and playback-auth webhook writes; Foghorn dispatch, import sources and playback-auth calls; Bosun endpoint writes and deliveries |
-| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)                                                                                                            |
+| Type               | Normalized value                           | Enforced in                                                                                                                                                                                                                    |
+| ------------------ | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                                                                                                                                                                  |
+| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip`                                                                                                                                                   |
+| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                                                                                                                                                                              |
+| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                                                                                                                                                                              |
+| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`                                                                                                                                                     |
+| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal                                                                                                                                                   |
+| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target, pull source, video import and playback-auth webhook writes; Foghorn dispatch, import sources and playback-auth calls; Bosun endpoint writes and deliveries; platform edges, for the addresses of pushes |
+| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)                                                                                                                                                         |
 
 `pkg/blocklist` owns parsing, normalization and matching, so the CLI, Commodore
 and Foghorn agree on what a value means. An entry has a reason, the operator
@@ -213,14 +213,39 @@ its kind, or with the reason why no service connects to it. It recognizes fields
   blocked host with status `failed` and reason `blocked_destination`, removes
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
+- **Blocked addresses behind a host name.** A `target_host` entry that is an IP address also refuses
+  every name that leads to it. Where the check sits depends on what connects:
+
+  | Connection       | Made by        | Check of the address                                                                                   |
+  | ---------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+  | Import, redirect | Helmsman       | Each connection asks Foghorn about the address it is made to, so a changed DNS answer is refused       |
+  | Webhook          | Foghorn, Bosun | Each connection, from the in-memory list                                                               |
+  | Push target      | Mist           | Foghorn before dispatch; on a platform edge also Helmsman before the start and Mist at each connection |
+  | Pull source      | Mist           | Foghorn only, right before it gives the source to the edge                                             |
+
+  Foghorn's own lookup (`blocklistcache.Cache.BlockedTargetAddress`) happens only while the list has an
+  address, takes at most two seconds, and refuses nothing when the name does not resolve there. For pushes
+  Foghorn sends the blocked addresses to its edges as `ControlMessage.blocked_addresses`, once per
+  connection and when the list changes. Helmsman keeps them for its next start, checks targets against
+  them, and writes them into `push_denied_cidrs` of the `live` and `pull` templates beside
+  `RESTREAM_DENIED_CIDRS`. A push that is already running is not cut. Only nodes of official clusters get
+  the addresses, because anyone can run a node of their own cluster and would read there what the
+  platform blocks; such a node gets an empty list and depends on Foghorn's lookup. Host names never
+  leave the platform.
+
+  Mist has no list of refused addresses for sources, so a pull whose DNS answer changes between Foghorn's
+  lookup and Mist's connection, or that is redirected, can still reach a blocked address.
+
 - **Blocked import sources.** Every read of an import asks Foghorn for its source. Foghorn answers a
   blocked host from the in-memory list as a refused source (`RelayResolveResponse.source_refused`), so
   an entry added after the import was queued fails it. The asset's error says that the source is not
   allowed, without the rule; the entry is in Foghorn's log. An edge that does not know the field
-  reports a missing source. Before the edge follows a redirect it asks Foghorn about the new host
-  (`RelayResolveRequest.redirect_host`) and reuses a yes for 15 seconds; a refusal fails the import,
+  reports a missing source. Before the edge connects to an address, and before it follows a redirect, it asks
+  Foghorn about that address or host (`RelayResolveRequest.redirect_host`) and reuses a yes for 15
+  seconds; a refusal fails the import,
   and no answer fails only the attempt. A Foghorn that does not know the field answers yes, and an
-  edge that does not send it follows redirects under the public-destination policy alone.
+  edge that does not send it connects under the public-destination policy alone. A
+  connection that an import keeps open is not asked about again.
 - **Blocked webhook receivers.** `DestinationPolicy.BlockedHost` answers from the in-memory
   list, without a lookup per call. Bosun's endpoint validation and the HTTP clients of Bosun and
   of Foghorn's playback-auth webhooks ask it for the host name and for the address of each

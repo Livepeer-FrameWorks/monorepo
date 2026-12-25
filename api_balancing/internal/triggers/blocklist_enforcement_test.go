@@ -104,6 +104,16 @@ func TestStreamBlockedRejectionMapsToBlockedIngestError(t *testing.T) {
 // A push target whose host is blocked is dropped from the activation and
 // marked failed with reason blocked_destination; other targets stay.
 func TestRetireBlockedPushTargetsDropsBlockedHosts(t *testing.T) {
+	testRetireBlockedPushTarget(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "pirate-cdn.example"}, "rtmp://ingest.pirate-cdn.example/live/key")
+}
+
+// A blocked address is also refused behind a host name that is not blocked.
+func TestRetireBlockedPushTargetsDropsNamesOfBlockedAddresses(t *testing.T) {
+	testRetireBlockedPushTarget(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "127.0.0.1"}, "rtmp://localhost/live/key")
+}
+
+func testRetireBlockedPushTarget(t *testing.T, entry blocklist.Entry, blockedURI string) {
+	t.Helper()
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -116,13 +126,13 @@ func TestRetireBlockedPushTargetsDropsBlockedHosts(t *testing.T) {
 		WithArgs("blocked", "tenant-1", "failed", pushstatusoutbox.ReasonBlockedDestination, sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	p := newTestProcessor(t)
-	p.SetBlocklist(blocklistWith(t, blocklist.Entry{ID: "entry-1", Type: blocklist.TargetHost, Value: "pirate-cdn.example"}))
+	p.SetBlocklist(blocklistWith(t, entry))
 	activation := &ipcpb.ActivatePushTargets{StreamName: "live+internal-1", Targets: []*ipcpb.PushTargetSpec{
-		{TargetId: "blocked", TargetUri: "rtmp://ingest.pirate-cdn.example/live/key"},
-		{TargetId: "allowed", TargetUri: "rtmp://live.twitch.tv/app/key"},
+		{TargetId: "blocked", TargetUri: blockedURI},
+		{TargetId: "allowed", TargetUri: "rtmp://198.51.100.8/app/key"},
 	}}
 	refusals := abuseRefusals(t)
-	_ = p.retireBlockedPushTargets(control.AdmissionEffect{TenantID: "tenant-1", NodeID: "edge-node-1"}, activation)
+	_ = p.retireBlockedPushTargets(t.Context(), control.AdmissionEffect{TenantID: "tenant-1", NodeID: "edge-node-1"}, activation)
 	if len(activation.GetTargets()) != 1 || activation.GetTargets()[0].GetTargetId() != "allowed" {
 		t.Fatalf("targets = %v, want only the allowed target", activation.GetTargets())
 	}

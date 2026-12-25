@@ -856,6 +856,7 @@ func main() {
 	}, logger, blocklist.PublisherCIDR, blocklist.TargetHost, blocklist.ReferrerHost)
 	triggers.SetPlaybackWebhookBlockedHost(platformBlocklist.RefusedHost)
 	control.SetImportHostBlocklist(platformBlocklist.BlockedTargetHost)
+	handlers.SetPullSourceBlocklist(platformBlocklist.BlockedTargetAddress)
 	// The trigger processor, which holds each tenant's trust level, is built
 	// after the evaluator starts; it is bound once it exists.
 	abuseVerification := &abuse.DeferredVerification{}
@@ -2204,6 +2205,7 @@ func main() {
 	go control.StartCertRefreshLoop(certRefreshCtx, 1*time.Hour, logger)
 	go control.StartCapacitySyncLoop(certRefreshCtx, time.Minute, logger)
 	go control.StartConnAuthorityLoop(certRefreshCtx, control.ConnAuthorityCheckInterval)
+	go control.StartBlockedAddressLoop(certRefreshCtx, blocklistcache.RefreshInterval, platformBlocklist.BlockedTargetAddresses, logger)
 	go control.StartTerminalNodeLoop(certRefreshCtx, control.TerminalNodeCheckInterval, logger)
 	go reportNodeAddressClaims(certRefreshCtx, metricsCollector.NewGauge(
 		"node_address_claims",

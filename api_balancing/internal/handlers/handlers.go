@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_balancing/internal/abuse"
 	"frameworks/api_balancing/internal/appconfig"
 	"frameworks/api_balancing/internal/artifactoutbox"
 	"frameworks/api_balancing/internal/balancer"
@@ -1180,6 +1181,14 @@ func pullUpstreamScore(upstream string) uint64 {
 	return 1
 }
 
+var pullSourceBlocklist func(ctx context.Context, sourceURI string) (entryID string, blocked bool)
+
+// SetPullSourceBlocklist sets the check of a pull source's host and the
+// addresses it resolves to. Foghorn calls it once at startup.
+func SetPullSourceBlocklist(blocked func(ctx context.Context, sourceURI string) (entryID string, blocked bool)) {
+	pullSourceBlocklist = blocked
+}
+
 func handleGetPullSource(c *gin.Context, streamName string, lat, lon float64, tagAdjust map[string]int, callerNodeID, clientIP string, ctx context.Context, start time.Time) {
 	servePullSourceLookup(c, streamName, resolvePullSourceForSource(ctx, streamName), lat, lon, tagAdjust, callerNodeID, clientIP, ctx, start)
 }
@@ -1271,6 +1280,19 @@ func servePullSourceLookup(c *gin.Context, streamName string, lookup pullSourceL
 		logger.WithField("stream", streamName).Warn("Source lookup: pull stream upstream URI failed validation")
 		c.String(http.StatusOK, control.OfflineInvalidUpstream)
 		return
+	}
+	// STREAM_SOURCE refused a blocked host name. The addresses behind the name
+	// are looked up here, right before the node connects.
+	if pullSourceBlocklist != nil {
+		if entryID, blocked := pullSourceBlocklist(ctx, upstream); blocked {
+			logger.WithFields(logging.Fields{
+				"stream": streamName, "tenant_id": src.GetTenantId(), "blocklist_entry_id": entryID,
+			}).Warn("Source lookup: refused pull from a blocked source")
+			abuse.RecordBlocklistRefusal(src.GetTenantId())
+			recordPullLookupEvent(src, streamName, "blocked_uri", "source host is not allowed on this platform")
+			c.String(http.StatusOK, control.OfflineNotPlaced)
+			return
+		}
 	}
 
 	if !lookup.usedLocal && !lookup.limitsKnown {

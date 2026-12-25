@@ -136,6 +136,7 @@ func InitManager(logger logging.Logger) {
 		mistClient: mist.NewClient(logger, appconfig.MistClient()),
 		logger:     logger,
 	}
+	loadBlockedAddresses(logger)
 	if seed, err := loadPersistedConfigSeed(); err != nil {
 		logger.WithError(err).Error("Refusing corrupt persisted ConfigSeed")
 	} else if seed != nil {
@@ -2271,7 +2272,7 @@ func streamConfigsFromSeed(seed *ipcpb.ConfigSeed, base, nodeID string) map[stri
 			entry["public_push_targets"] = true
 			entry["push_allow_private"] = restream.AllowPrivateValue(push.RestreamAllowPrivateDestinations)
 			entry["push_allowed_cidrs"] = strings.TrimSpace(push.RestreamAllowedPrivateCIDRs)
-			entry["push_denied_cidrs"] = strings.TrimSpace(push.RestreamDeniedCIDRs)
+			entry["push_denied_cidrs"] = withBlockedAddresses(push.RestreamDeniedCIDRs)
 		}
 		if def.GetName() == "dvr" {
 			entry["DVR"] = 120000

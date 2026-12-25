@@ -2446,6 +2446,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				}
 			case *ipcpb.ControlMessage_BalancerCapabilityUpdate:
 				sidecarcfg.ApplyBalancerCapability(x.BalancerCapabilityUpdate)
+			case *ipcpb.ControlMessage_BlockedAddresses:
+				sidecarcfg.ApplyBlockedAddresses(x.BlockedAddresses, logger)
 			case *ipcpb.ControlMessage_DesiredStateUpdate:
 				if reason := desiredStateUpdateRefusal(connection, msg); reason != "" {
 					logger.WithFields(logging.Fields{
@@ -4174,9 +4176,10 @@ var restreamDestinationPolicyFromEnvironment = func() (restream.DestinationPolic
 }
 
 // restreamDestinationPolicy is the operator's policy for this edge, which is
-// the host that connects to the targets.
+// the host that connects to the targets, with Foghorn's blocked addresses.
 func restreamDestinationPolicy(allowPrivate, allowedCIDRs, deniedCIDRs string) (restream.DestinationPolicy, error) {
 	policy, err := restream.DestinationPolicyFromValues(allowPrivate, allowedCIDRs, deniedCIDRs)
+	policy.BlockedHost = sidecarcfg.BlockedAddress
 	return policy.RefusePlatformAddresses(), err
 }
 

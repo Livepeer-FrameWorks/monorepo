@@ -467,6 +467,24 @@ func TestHandleActivatePushTargets(t *testing.T) {
 		}
 	})
 
+	t.Run("a name that leads to a blocked address is rejected", func(t *testing.T) {
+		appconfigtest.Setenv(t, "RESTREAM_ALLOWED_PRIVATE_CIDRS", "127.0.0.0/8,::1/128")
+		appconfigtest.Setenv(t, "HELMSMAN_STATE_DIR", t.TempDir())
+		sidecarcfg.ApplyBlockedAddresses(&ipcpb.BlockedAddresses{Addresses: []string{"127.0.0.1"}}, logging.NewLogger())
+		t.Cleanup(func() { sidecarcfg.ApplyBlockedAddresses(&ipcpb.BlockedAddresses{}, logging.NewLogger()) })
+		withConfig(t, &sidecarcfg.HelmsmanConfig{MistServerURL: "http://127.0.0.1:65535"})
+		RecordAdmittedIngestGeneration("live+blocked-address", "gen-blocked-address", 203)
+
+		var result *ipcpb.ActivatePushTargetsResult
+		activatePushTargetsForTest(t, logging.NewLogger(), &ipcpb.ActivatePushTargets{
+			StreamName: "live+blocked-address", SourceGeneration: "gen-blocked-address", TargetRevision: 4,
+			Targets: []*ipcpb.PushTargetSpec{{TargetId: "target", TargetUri: "rtmp://localhost/live/key"}},
+		}, func(message *ipcpb.ControlMessage) { result = message.GetActivatePushTargetsResult() })
+		if result == nil || len(result.GetTargets()) != 1 || result.GetTargets()[0].GetReason() != ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED {
+			t.Fatalf("outcome = %+v, want destination rejected", result)
+		}
+	})
+
 	t.Run("one DNS failure preserves the complete installed set", func(t *testing.T) {
 		url, calls := pushListMistServer(t, nil)
 		withConfig(t, &sidecarcfg.HelmsmanConfig{MistServerURL: url})

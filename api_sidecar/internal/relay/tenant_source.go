@@ -16,34 +16,36 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 )
 
-// importRedirectLifetime is how long Foghorn's admission of a redirect host is
-// reused. Every block of an import is a request that is redirected again.
-const importRedirectLifetime = 15 * time.Second
+// importHostLifetime is how long Foghorn's admission of a host is reused. Every
+// block of an import is a request that can be redirected again.
+const importHostLifetime = 15 * time.Second
 
 // sourceNotAllowed is the import's error for a refused source or redirect. It
 // names no rule; the log has the cause.
 const sourceNotAllowed = "the source is not allowed"
 
-// errRedirectUnchecked is a redirect Foghorn gave no answer about. The next
-// attempt asks again.
-var errRedirectUnchecked = errors.New("the redirect of the source could not be checked")
+// errSourceUnchecked is a redirect or address Foghorn gave no answer about. The
+// next attempt asks again.
+var errSourceUnchecked = errors.New("the source could not be checked")
 
 type importAssetKey struct{}
 
-// importRedirects asks Foghorn whether an import may follow a redirect.
-type importRedirects struct {
+// importHosts asks Foghorn whether an import may read from a host: one it is
+// redirected to, or the IP address it connects to.
+type importHosts struct {
 	ask func(ctx context.Context, assetHash, host string) (bool, error)
 
 	mu       sync.Mutex
 	admitted map[string]time.Time
 }
 
-// admit is the redirect check of the tenant-source client. A refused host is
-// an error of the destination policy; only an admission is remembered.
-func (r *importRedirects) admit(ctx context.Context, host string) error {
+// admit is the redirect and address check of the tenant-source client. A
+// refused host is an error of the destination policy; only an admission is
+// remembered.
+func (r *importHosts) admit(ctx context.Context, host string) error {
 	assetHash, ok := ctx.Value(importAssetKey{}).(string)
 	if !ok || assetHash == "" {
-		return fmt.Errorf("%w: the request names no import", errRedirectUnchecked)
+		return fmt.Errorf("%w: the request names no import", errSourceUnchecked)
 	}
 	key := assetHash + "\x00" + host
 	r.mu.Lock()
@@ -54,7 +56,7 @@ func (r *importRedirects) admit(ctx context.Context, host string) error {
 	}
 	allowed, err := r.ask(ctx, assetHash, host)
 	if err != nil {
-		return fmt.Errorf("%w: %w", errRedirectUnchecked, err)
+		return fmt.Errorf("%w: %w", errSourceUnchecked, err)
 	}
 	if !allowed {
 		return &restream.DialBlockedError{Reason: restream.ErrBlockedHost}
@@ -70,12 +72,12 @@ func (r *importRedirects) admit(ctx context.Context, host string) error {
 			delete(r.admitted, other)
 		}
 	}
-	r.admitted[key] = now.Add(importRedirectLifetime)
+	r.admitted[key] = now.Add(importHostLifetime)
 	return nil
 }
 
-// askImportRedirect asks Foghorn over the control stream.
-func askImportRedirect(ctx context.Context, assetHash, host string) (bool, error) {
+// askImportHost asks Foghorn over the control stream.
+func askImportHost(ctx context.Context, assetHash, host string) (bool, error) {
 	id, err := newRequestID()
 	if err != nil {
 		return false, err
@@ -100,7 +102,7 @@ type tenantSourceClient struct {
 	logger    logging.Logger
 }
 
-// Do names the import in the request's context for importRedirects and returns
+// Do names the import in the request's context for importHosts and returns
 // errors as tenantSourceError, those of the response body included.
 func (c tenantSourceClient) Do(req *http.Request) (*http.Response, error) {
 	resp, err := c.base.Do(req.WithContext(context.WithValue(req.Context(), importAssetKey{}, c.assetHash)))
@@ -153,7 +155,7 @@ func (e tenantSourceError) reason() string {
 	if errors.Is(e.cause, restream.ErrDialBlocked) {
 		return sourceNotAllowed
 	}
-	for _, known := range []error{errRedirectUnchecked, errUpstreamStalled} {
+	for _, known := range []error{errSourceUnchecked, errUpstreamStalled} {
 		if errors.Is(e.cause, known) {
 			return known.Error()
 		}

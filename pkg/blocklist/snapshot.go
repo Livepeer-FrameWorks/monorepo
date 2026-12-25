@@ -123,6 +123,21 @@ func (s *Snapshot) MatchHost(t Type, host string) (string, bool) {
 	return "", err != nil && !hostname.IsASCII(host)
 }
 
+// Addresses returns the IP addresses among the host entries of type t, sorted.
+func (s *Snapshot) Addresses(t Type) []string {
+	if s == nil {
+		return nil
+	}
+	var addresses []string
+	for host := range s.hosts[t] {
+		if _, err := netip.ParseAddr(host); err == nil {
+			addresses = append(addresses, host)
+		}
+	}
+	slices.Sort(addresses)
+	return addresses
+}
+
 // Len is the number of indexed entries.
 func (s *Snapshot) Len() int {
 	if s == nil {

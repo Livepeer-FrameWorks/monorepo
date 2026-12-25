@@ -5,12 +5,15 @@ package blocklistcache
 
 import (
 	"context"
+	"net"
 	"sync/atomic"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -43,12 +46,13 @@ type Cache struct {
 	snapshot atomic.Pointer[blocklist.Snapshot]
 	loadedAt atomic.Int64
 	hits     blocklist.HitCounter
+	lookupIP func(ctx context.Context, network, host string) ([]net.IP, error)
 }
 
 // New returns a cache of the entries of the given types that reads through
 // source, which may return nil while Commodore is not connected.
 func New(source func() Source, logger logging.Logger, types ...blocklist.Type) *Cache {
-	c := &Cache{source: source, logger: logger}
+	c := &Cache{source: source, logger: logger, lookupIP: net.DefaultResolver.LookupIP}
 	for _, entryType := range types {
 		c.types = append(c.types, string(entryType))
 	}
@@ -195,6 +199,58 @@ func (c *Cache) BlockedReferrer(origin, referer string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// targetLookupTimeout bounds the lookup of BlockedTargetAddress. Its callers
+// hold up the start of a stream or push.
+const targetLookupTimeout = 2 * time.Second
+
+// BlockedTargetAddress is BlockedTarget that also matches the addresses the
+// host resolves to now. A host that cannot be resolved here is not refused, as
+// it may only resolve in the network of the node that connects. Without an
+// address entry nothing is looked up.
+func (c *Cache) BlockedTargetAddress(ctx context.Context, rawURI string) (string, bool) {
+	if id, blocked := c.BlockedTarget(rawURI); blocked {
+		return id, true
+	}
+	if c == nil {
+		return "", false
+	}
+	snapshot := c.snapshot.Load()
+	host := hostname.Comparable(blocklist.URIHost(rawURI))
+	if host == "" || len(snapshot.Addresses(blocklist.TargetHost)) == 0 {
+		return "", false
+	}
+	addresses := []net.IP{net.ParseIP(host)}
+	if addresses[0] == nil {
+		lookupCtx, cancel := context.WithTimeout(ctx, targetLookupTimeout)
+		defer cancel()
+		var err error
+		if addresses, err = c.lookupIP(lookupCtx, "ip", host); err != nil {
+			return "", false
+		}
+	}
+	for _, address := range addresses {
+		for _, reached := range []net.IP{address, restream.TranslatedIPv4(address)} {
+			if reached == nil {
+				continue
+			}
+			if id, blocked := snapshot.MatchHost(blocklist.TargetHost, reached.String()); blocked {
+				return c.refused(id, true)
+			}
+		}
+	}
+	return "", false
+}
+
+// BlockedTargetAddresses returns the target entries that are IP addresses, and
+// false until the first list was loaded.
+func (c *Cache) BlockedTargetAddresses() ([]string, bool) {
+	if c == nil {
+		return nil, false
+	}
+	snapshot := c.snapshot.Load()
+	return snapshot.Addresses(blocklist.TargetHost), snapshot != nil
 }
 
 type sourceError string

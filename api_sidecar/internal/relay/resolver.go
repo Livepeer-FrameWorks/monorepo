@@ -60,7 +60,7 @@ type ResolveResult struct {
 	// read it.
 	SourceRefused bool
 	// AssetHash is the asset this resolution is for. Foghorn answers for the
-	// redirects of an import source by it.
+	// redirects and addresses of an import source by it.
 	AssetHash string
 	cachedAt  time.Time
 }

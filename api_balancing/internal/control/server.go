@@ -202,6 +202,9 @@ type conn struct {
 	fence int64
 	// identityDigest names the node key this connection proved at registration.
 	identityDigest string
+	// blockedAddresses is the list last sent on this connection, nil before the
+	// first.
+	blockedAddresses atomic.Pointer[[]string]
 	// mistRequestLogin is what this connection reported in Register.mist_request_login.
 	// It is never stored anywhere that outlives the connection.
 	mistRequestLogin bool

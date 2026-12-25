@@ -319,6 +319,9 @@ message ControlMessage {
     // Foghorn -> Helmsman: rotate only the node-bound Mist source lookup
     // capability without replaying TLS, Caddy, protocols, or baseline config.
     BalancerCapabilityUpdate balancer_capability_update = 169;
+    // Foghorn -> Helmsman: the full list of IP addresses that push targets
+    // must not reach. Sent when it changes and once per connection.
+    BlockedAddresses blocked_addresses = 193;
     // Helmsman to Foghorn: per-seed apply result for TLS/Caddy activation.
     // Gates Navigator's DNS membership decisions.
     ConfigSeedApplyResult config_seed_apply_result = 34;
@@ -1925,10 +1928,10 @@ message RelayResolveRequest {
   }
   RelayHint hint = 6;
   string node_id = 7;            // For locality decisions
-  // Set for a VOD import (asset_kind "upload") whose source answered with a
-  // redirect: the host it points to. The answer carries no URL. Its state is
-  // ASSET_STATE_PLAYABLE when the import may follow the redirect and
-  // ASSET_STATE_SOURCE_MISSING when the host is refused.
+  // Set for a VOD import (asset_kind "upload"): a host its source redirects
+  // to, or the IP address the node is about to connect to. The answer carries
+  // no URL. Its state is ASSET_STATE_PLAYABLE when the import may read from the
+  // host and ASSET_STATE_SOURCE_MISSING when the host is refused.
   string redirect_host = 8;
 }
 
@@ -3656,6 +3659,12 @@ message ConfigSeed {
   repeated TLSCertBundle tls_bundles = 26;
   NodeBandwidthCapacity capacity = 27;
   ProcessingMemoryReservation processing_memory_reservation = 28;
+}
+
+// BlockedAddresses replaces the IP addresses this node's outgoing tenant
+// connections must not reach. Foghorn sends it to nodes of platform clusters.
+message BlockedAddresses {
+  repeated string addresses = 1;
 }
 
 message BalancerCapabilityUpdate {

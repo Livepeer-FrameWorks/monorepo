@@ -178,8 +178,8 @@ func New(opts Options) *Server {
 	}
 	tenantClient := opts.TenantSourceHTTPClient
 	if tenantClient == nil {
-		redirects := &importRedirects{ask: askImportRedirect}
-		tenantClient = newTenantSourceClient(tenantSourcePolicy(), redirects.admit)
+		hosts := &importHosts{ask: askImportHost}
+		tenantClient = newTenantSourceClient(tenantSourcePolicy(), hosts.admit)
 	}
 	return &Server{
 		basePath:     opts.BasePath,
@@ -227,14 +227,16 @@ func tenantSourcePolicy() restream.DestinationPolicy {
 // is applied to every address connected to, so a redirect or a name that now
 // resolves to a private, loopback, or metadata address is refused. It uses no
 // proxy and follows at most tenantSourceMaxRedirects http(s) redirects, each
-// only after admitRedirect admitted its host.
-func newTenantSourceClient(policy restream.DestinationPolicy, admitRedirect func(ctx context.Context, host string) error) *http.Client {
+// only after admit admitted its host. admit is also asked about the address of
+// each connection, which is the one a blocked address is compared with.
+func newTenantSourceClient(policy restream.DestinationPolicy, admit func(ctx context.Context, host string) error) *http.Client {
 	client := policy.HTTPClient(restream.ClientOptions{
 		DialTimeout:           tenantSourceDialTimeout,
 		TLSHandshakeTimeout:   tenantSourceTLSDialTimeout,
 		ResponseHeaderTimeout: tenantSourceHeaderTimeout,
 		MaxRedirects:          tenantSourceMaxRedirects,
-		AdmitRedirect:         admitRedirect,
+		AdmitRedirect:         admit,
+		AdmitAddress:          admit,
 		KeepAlive:             true,
 	})
 	client.Transport = &stallBoundTransport{base: client.Transport, readStall: tenantSourceReadStall, singleTry: true}

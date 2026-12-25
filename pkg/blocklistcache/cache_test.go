@@ -3,6 +3,7 @@ package blocklistcache
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
@@ -119,5 +120,59 @@ func TestCacheReportsRefusalsInBatches(t *testing.T) {
 	}
 	if err := cache.ReportHits(context.Background()); err != nil || len(source.reports) != 1 {
 		t.Fatalf("an idle interval was reported: %v, %d reports", err, len(source.reports))
+	}
+}
+
+// An address entry blocks every name that leads to it, and a name is looked up
+// only when there is such an entry.
+func TestBlockedTargetAddressLooksNamesUp(t *testing.T) {
+	answers := map[string][]net.IP{
+		"behind.example": {net.ParseIP("198.51.100.1"), net.ParseIP("198.51.100.7")},
+		"nat64.example":  {net.ParseIP("64:ff9b::198.51.100.7")},
+		"other.example":  {net.ParseIP("198.51.100.8")},
+	}
+	lookups := 0
+	cache := New(nil, logging.NewLogger())
+	cache.lookupIP = func(_ context.Context, _, host string) ([]net.IP, error) {
+		lookups++
+		if found, ok := answers[host]; ok {
+			return found, nil
+		}
+		return nil, errors.New("no such host")
+	}
+	blocked := func(uri string) string {
+		id, ok := cache.BlockedTargetAddress(t.Context(), uri)
+		if ok != (id != "") {
+			t.Errorf("%s: id %q with blocked=%v", uri, id, ok)
+		}
+		return id
+	}
+	if addresses, loaded := cache.BlockedTargetAddresses(); loaded || addresses != nil {
+		t.Errorf("unloaded cache returned %v, %v", addresses, loaded)
+	}
+	cache.Store(blocklist.NewSnapshot([]blocklist.Entry{{ID: "name", Type: blocklist.TargetHost, Value: "blocked.example"}}))
+	if blocked("rtmp://behind.example/live") != "" || lookups != 0 {
+		t.Errorf("%d lookups without an address entry, want none", lookups)
+	}
+	cache.Store(blocklist.NewSnapshot([]blocklist.Entry{
+		{ID: "name", Type: blocklist.TargetHost, Value: "blocked.example"},
+		{ID: "address", Type: blocklist.TargetHost, Value: "198.51.100.7"},
+	}))
+	for uri, want := range map[string]string{
+		"rtmp://cdn.blocked.example/live":     "name",
+		"rtmp://behind.example/live":          "address",
+		"srt://nat64.example:9000":            "address",
+		"rtmp://198.51.100.7/live":            "address",
+		"rtmp://[64:ff9b::198.51.100.7]/live": "address",
+		"rtmp://other.example/live":           "",
+		"rtmp://unknown.example/live":         "",
+		"":                                    "",
+	} {
+		if got := blocked(uri); got != want {
+			t.Errorf("%q blocked by %q, want %q", uri, got, want)
+		}
+	}
+	if addresses, loaded := cache.BlockedTargetAddresses(); !loaded || len(addresses) != 1 || addresses[0] != "198.51.100.7" {
+		t.Errorf("addresses = %v, %v", addresses, loaded)
 	}
 }

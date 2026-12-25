@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"strings"
 	"syscall"
 	"time"
@@ -33,6 +34,11 @@ type ClientOptions struct {
 	// AdmitRedirect, when set, is asked about the host of every redirect before
 	// it is followed, after the policy admitted it. Its error ends the request.
 	AdmitRedirect func(ctx context.Context, host string) error
+	// AdmitAddress, when set, is asked about the IP address of every connection
+	// before it is made, after the policy admitted it, and about the IPv4
+	// address behind a NAT64 or 6to4 address. ctx has the values of the
+	// request's context. Its error ends the connection.
+	AdmitAddress func(ctx context.Context, address string) error
 	// HTTP2 offers HTTP/2.
 	HTTP2 bool
 	// KeepAlive reuses connections. Without it every request resolves and
@@ -48,11 +54,11 @@ type ClientOptions struct {
 
 // HTTPClient returns the client for requests to a URL a tenant controls. The
 // policy's blocked hosts are applied to the name of every connection, and the
-// policy to its address after DNS resolution, redirects included. It never uses the proxy settings of the environment: a
-// proxy would connect in its place, to an address the policy never sees. The
-// request keeps the host name for TLS.
+// policy to its address after DNS resolution, redirects included. It never uses
+// the proxy settings of the environment: a proxy would connect in its place, to
+// an address the policy never sees. The request keeps the host name for TLS.
 func (p DestinationPolicy) HTTPClient(opts ClientOptions) *http.Client {
-	dialer := &net.Dialer{Timeout: opts.DialTimeout, KeepAlive: 30 * time.Second, Control: p.dialControlFor(opts.OnlyAddress)}
+	dialer := &net.Dialer{Timeout: opts.DialTimeout, KeepAlive: 30 * time.Second, ControlContext: p.dialControlFor(opts)}
 	return &http.Client{
 		Transport: &http.Transport{
 			Proxy:                  nil,
@@ -85,16 +91,29 @@ func (p DestinationPolicy) dialUnblocked(dial func(context.Context, string, stri
 	}
 }
 
-func (p DestinationPolicy) dialControlFor(onlyAddress string) func(network, address string, c syscall.RawConn) error {
+func (p DestinationPolicy) dialControlFor(opts ClientOptions) func(ctx context.Context, network, address string, c syscall.RawConn) error {
 	control := p.DialControl()
-	if onlyAddress == "" {
-		return control
-	}
-	return func(network, address string, c syscall.RawConn) error {
-		if address != onlyAddress {
+	return func(ctx context.Context, network, address string, c syscall.RawConn) error {
+		if opts.OnlyAddress != "" && address != opts.OnlyAddress {
 			return &DialBlockedError{Reason: fmt.Errorf("%s is not the pinned address", address)}
 		}
-		return control(network, address, c)
+		if err := control(network, address, c); err != nil || opts.AdmitAddress == nil {
+			return err
+		}
+		connected, err := netip.ParseAddrPort(address)
+		if err != nil {
+			return &DialBlockedError{Reason: err}
+		}
+		ip := net.IP(connected.Addr().Unmap().AsSlice())
+		for _, reached := range []net.IP{ip, TranslatedIPv4(ip)} {
+			if reached == nil {
+				continue
+			}
+			if err := opts.AdmitAddress(ctx, reached.String()); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 }
 

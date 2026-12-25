@@ -6028,26 +6028,33 @@ func inferredStreamEnd(effect control.OfflineEffect, vanish *ipcpb.MistTrigger, 
 // sendOnConnBounded, while a stalled underlying gRPC write may outlive that caller and is made safe
 // by the receiver's age/generation fences. Decklog is bounded by ctx; no lock is held here in any
 // case (the worker's phase split). All legs are idempotent; errors release the lease for retry.
-// retireBlockedPushTargets removes the targets whose host is on the platform
-// blocklist from activation, releases their capacity and marks them failed.
+// retireBlockedPushTargets removes the targets whose host, or an address it
+// resolves to, is on the platform blocklist from activation, releases their
+// capacity and marks them failed.
 // They are removed even when that bookkeeping fails, which is then returned
 // so the leg retries it.
-func (p *Processor) retireBlockedPushTargets(effect control.AdmissionEffect, activation *ipcpb.ActivatePushTargets) error {
+func (p *Processor) retireBlockedPushTargets(ctx context.Context, effect control.AdmissionEffect, activation *ipcpb.ActivatePushTargets) error {
 	if p.blocklist == nil {
 		return nil
 	}
 	var retireErr error
-	allowed := make([]*ipcpb.PushTargetSpec, 0, len(activation.GetTargets()))
-	for _, target := range activation.GetTargets() {
-		entryID, blocked := p.blocklist.BlockedTarget(target.GetTargetUri())
-		if !blocked {
+	targets := activation.GetTargets()
+	entryIDs, blocked := make([]string, len(targets)), make([]bool, len(targets))
+	var lookups sync.WaitGroup
+	for i, target := range targets {
+		lookups.Go(func() { entryIDs[i], blocked[i] = p.blocklist.BlockedTargetAddress(ctx, target.GetTargetUri()) })
+	}
+	lookups.Wait()
+	allowed := make([]*ipcpb.PushTargetSpec, 0, len(targets))
+	for i, target := range targets {
+		if !blocked[i] {
 			allowed = append(allowed, target)
 			continue
 		}
 		p.logger.WithFields(logging.Fields{
 			"tenant_id":          effect.TenantID,
 			"push_target_id":     target.GetTargetId(),
-			"blocklist_entry_id": entryID,
+			"blocklist_entry_id": entryIDs[i],
 		}).Warn("Refused push to a blocked destination host")
 		abuse.RecordBlocklistRefusal(effect.TenantID)
 		message := "destination host is not allowed on this platform"
@@ -6178,7 +6185,7 @@ func (p *Processor) ApplyAdmissionEffect(ctx context.Context, effect control.Adm
 				activation.SourceGeneration = effect.SourceGeneration
 				// A target whose host was blocked after it was saved is failed
 				// here instead of being pushed to.
-				if blockedErr := p.retireBlockedPushTargets(effect, &activation); blockedErr != nil {
+				if blockedErr := p.retireBlockedPushTargets(ctx, effect, &activation); blockedErr != nil {
 					effectErr = errors.Join(effectErr, blockedErr)
 				}
 				if excessErr := p.retireExcessPushTargets(effect, &activation); excessErr != nil {

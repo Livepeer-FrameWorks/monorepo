@@ -330,7 +330,7 @@ Foghorn never fetches it.
    (`fillImportSourceResolve`) instead of a presign. The relay fetches it in block-aligned `Range`
    requests with its tenant-source client, which dials only public addresses on every connection
    and redirect (`api_sidecar/internal/relay/server.go`, `newTenantSourceClient`). Foghorn answers a
-   blocked host as a refused source (`source_refused`), and the relay asks it about the host of every redirect first
+   blocked host as a refused source (`source_refused`), and the relay asks it about the host of every redirect and the address of every connection first
    (`api_sidecar/internal/relay/tenant_source.go`); a refusal fails the job without a retry. The source must
    therefore support range requests. The relay records the source size it admitted to its block
    cache (`TakeProcessingInputSize`).

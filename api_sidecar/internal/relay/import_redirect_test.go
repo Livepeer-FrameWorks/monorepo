@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,7 +44,7 @@ func redirectedImport(t *testing.T, hash string, store http.HandlerFunc, answers
 	t.Cleanup(target.Close)
 	source := httptest.NewServer(http.RedirectHandler(target.URL+"/v.mp4?signature=secret", http.StatusFound))
 	t.Cleanup(source.Close)
-	redirects := &importRedirects{ask: answers.ask}
+	redirects := &importHosts{ask: answers.ask}
 	s := New(Options{
 		BasePath: t.TempDir(),
 		Admitter: &fakeAdmitter{decision: admission.CacheToDisk},
@@ -91,7 +92,7 @@ func TestImportRedirectRefusal(t *testing.T) {
 		wantTransient   string
 	}{
 		{name: "refused", answers: &redirectAnswers{}, wantUnavailable: "the source is not allowed"},
-		{name: "unanswered", answers: &redirectAnswers{err: errors.New("stream to 10.0.0.7 lost")}, wantTransient: "the redirect of the source could not be checked"},
+		{name: "unanswered", answers: &redirectAnswers{err: errors.New("stream to 10.0.0.7 lost")}, wantTransient: "the source could not be checked"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var hits atomic.Int32
@@ -112,6 +113,46 @@ func TestImportRedirectRefusal(t *testing.T) {
 				t.Errorf("unavailable = %q, transient = %q; want %q and %q", unavailable, transient, tc.wantUnavailable, tc.wantTransient)
 			}
 		})
+	}
+}
+
+// An allowed host name does not lead an import to a blocked address: Foghorn is
+// asked about the address the connection is made to.
+func TestImportFromBlockedAddressIsRefused(t *testing.T) {
+	var hits atomic.Int32
+	target := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer target.Close()
+	byName := strings.Replace(target.URL, "127.0.0.1", "localhost", 1) + "/v.mp4"
+	const hash = "importblockedaddress1"
+	t.Cleanup(func() { TakeProcessingInputUnavailable(hash) })
+	var asked []string
+	asker := &importHosts{ask: func(_ context.Context, assetHash, host string) (bool, error) {
+		asked = append(asked, assetHash+" "+host)
+		return host != "127.0.0.1", nil
+	}}
+	s := New(Options{
+		BasePath: t.TempDir(),
+		Admitter: &fakeAdmitter{decision: admission.CacheToDisk},
+		Resolver: &fakeResolver{out: map[string]*ResolveResult{"upload/" + hash: {
+			State: ipcpb.AssetState_ASSET_STATE_PLAYABLE, TenantSourceURL: byName, AssetHash: hash,
+		}}},
+		HTTPClient:             &http.Client{Transport: failingTransport{}},
+		TenantSourceHTTPClient: newTenantSourceClient(loopbackPolicy(), asker.admit),
+		BlockSize:              64,
+	})
+	ts := mount(t, s)
+	defer ts.Close()
+	resp, err := doMistGet(t, ts.URL+"/internal/artifact/upload/"+hash+".mp4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	reason, _ := TakeProcessingInputUnavailable(hash)
+	if hits.Load() != 0 || reason != "the source is not allowed" {
+		t.Fatalf("%d requests reached the blocked address, reason %q; want none and the refusal", hits.Load(), reason)
+	}
+	if !slices.Contains(asked, hash+" 127.0.0.1") {
+		t.Fatalf("Foghorn was asked %q, want the address", asked)
 	}
 }
 
@@ -148,7 +189,7 @@ func TestRefusedImportSourceFailsTheImport(t *testing.T) {
 // followed.
 func TestImportRedirectWithoutImportIsRefused(t *testing.T) {
 	answers := &redirectAnswers{allowed: true}
-	if err := (&importRedirects{ask: answers.ask}).admit(t.Context(), "store.example"); err == nil || len(answers.asked) != 0 {
+	if err := (&importHosts{ask: answers.ask}).admit(t.Context(), "store.example"); err == nil || len(answers.asked) != 0 {
 		t.Fatalf("admit = %v after %q, want a refusal without a question", err, answers.asked)
 	}
 }

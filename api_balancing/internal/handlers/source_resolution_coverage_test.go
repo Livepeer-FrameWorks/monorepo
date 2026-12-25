@@ -267,6 +267,32 @@ func TestHandleGetSourcePullDispatchReturnsUpstream(t *testing.T) {
 	}
 }
 
+// A pull source on the blocklist is not handed to the node that would connect
+// to it. The check gets the whole URI, so it can look the host up.
+func TestHandleGetPullSourceRefusesBlockedSource(t *testing.T) {
+	withSeededBalancer(t)
+	withLoggerSourceRes(t)
+	t.Cleanup(control.SetupTestRegistry("", nil))
+	seedSourceNodeCluster("edgeA", "cluster-local")
+	const upstream = "srt://origin.example.com:9000"
+	startPullCommodoreSourceRes(t, &pullSourceFakeSourceRes{
+		resolvePull: func(_ context.Context, _ *commodorepb.ResolvePullSourceByInternalNameRequest) (*commodorepb.ResolvePullSourceByInternalNameResponse, error) {
+			return &commodorepb.ResolvePullSourceByInternalNameResponse{
+				Found: true, Enabled: true, SourceUri: upstream,
+				TenantId: "tenant-pull", StreamId: "6cb1c1de-0000-4000-8000-000000000009",
+			}, nil
+		},
+	})
+	SetPullSourceBlocklist(func(_ context.Context, uri string) (string, bool) { return "entry-1", uri == upstream })
+	t.Cleanup(func() { SetPullSourceBlocklist(nil) })
+
+	c, w := newSourceCtxSourceRes("source=pull%2Bcam-blocked")
+	handleGetPullSource(c, "pull+cam-blocked", 0, 0, nil, "edgeA", "203.0.113.5", c.Request.Context(), time.Now())
+	if got := w.Body.String(); w.Code != http.StatusOK || got != control.OfflineNotPlaced {
+		t.Fatalf("status %d, body %q; want %q", w.Code, got, control.OfflineNotPlaced)
+	}
+}
+
 // Invariant: a pull source pinned to a DIFFERENT cluster (allowed_cluster_ids
 // excludes this one) is NOT placeable locally. With no federation client wired
 // (no allowed peer is pulling), the resolver must fail closed with the explicit
