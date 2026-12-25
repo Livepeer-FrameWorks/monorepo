@@ -7,6 +7,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
@@ -395,5 +396,30 @@ func TestTransportAvailabilityKeepsAuthorityFailuresTerminal(t *testing.T) {
 		if got := IsUnavailable(test.err); got != test.want {
 			t.Errorf("%s availability=%v want%v", test.name, got, test.want)
 		}
+	}
+}
+
+// A session caches its tunnels for every later caller, so a tunnel must not
+// end with the request that happened to open it: the ssh forwarder runs under
+// the context the opener receives.
+func TestSessionTunnelOutlivesTheRequestThatOpenedIt(t *testing.T) {
+	t.Parallel()
+	sess, _ := OpenSession(Options{Manifest: newTestManifest()})
+	t.Cleanup(func() { _ = sess.Close() })
+	var tunnelCtx context.Context
+	sess.openTunnel = func(ctx context.Context, opts ssh.LocalForwardOptions) (*ssh.Tunnel, error) {
+		tunnelCtx = ctx
+		return fakeTunnel("127.0.0.1:50101", opts.RemotePort), nil
+	}
+	request, finish := context.WithTimeout(context.Background(), time.Minute)
+	if _, err := sess.Endpoint(request, ServiceTarget{Name: "quartermaster", DefaultGRPCPort: 19002}); err != nil {
+		t.Fatalf("endpoint: %v", err)
+	}
+	finish()
+	if tunnelCtx.Err() != nil {
+		t.Fatalf("the cached tunnel ended with its opening request: %v", tunnelCtx.Err())
+	}
+	if _, ok := tunnelCtx.Deadline(); ok {
+		t.Fatal("the cached tunnel inherited its opening request's deadline")
 	}
 }

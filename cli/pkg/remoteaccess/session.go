@@ -261,7 +261,10 @@ func (s *Session) dialHost(ctx context.Context, hostKey string, remotePort int) 
 		HostName: hostKey,
 		Timeout:  s.sshTimeout,
 	}
-	tun, err := s.openTunnel(ctx, ssh.LocalForwardOptions{
+	// The session caches the tunnel for every later caller and tears it down
+	// in Close, so its forwarder must not end with the request that opened
+	// it. ReadyTimeout still bounds the wait for it to come up.
+	tun, err := s.openTunnel(context.WithoutCancel(ctx), ssh.LocalForwardOptions{
 		Config:       cfg,
 		RemoteHost:   "127.0.0.1",
 		RemotePort:   remotePort,
