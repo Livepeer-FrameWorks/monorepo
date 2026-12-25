@@ -124,12 +124,12 @@ if [ "${STACK_MAIL_MODE:-mailpit}" = imap ]; then
   done
 fi
 # Without a mailbox, a default selection leaves out what reads sign-up mail;
-# the summary names it.
-mailbox=1 skipped=()
+# the summary names it. It also counts the scenarios that never run on staging.
+mailbox=1 skipped=() left_out=''
 [ "${STACK_MAIL_MODE:-mailpit}" = imap ] || mailbox=0
 selection=$(STACK_HAS_MAILBOX=$mailbox STACK_SCENARIOS="${STACK_SCENARIOS:-default}" bash "$here/scenarios/list.sh" 2>"$STACK_STATE_DIR/skipped.log") || exit 1
 while IFS= read -r line; do
-  case "$line" in 'skipped on staging: '*) skipped+=("${line#skipped on staging: }") ;; esac
+  case "$line" in 'skipped on staging: '*) skipped+=("${line#skipped on staging: }") ;; 'left out on staging: '*) left_out=${line#left out on staging: } ;; esac
 done <"$STACK_STATE_DIR/skipped.log"
 scenarios=()
 while IFS= read -r path; do
@@ -379,6 +379,7 @@ sweep_windows="$STACK_STATE_DIR/sweep-scenarios.tsv"
 : >"$sweep_windows"
 failed=0 blocked=0 summary=()
 for name in ${skipped[@]+"${skipped[@]}"}; do summary+=("SKIPPED  $name"); done
+[ -z "$left_out" ] || summary+=("LEFT OUT  $left_out")
 # schedule.py runs the "concurrency: parallel" scenarios on $workers workers,
 # then the exclusive ones alone; run-one.sh runs each as its declared tenant.
 # The workers share the cluster's QA customer and test tenant (and their

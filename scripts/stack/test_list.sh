@@ -54,6 +54,12 @@ expect "staging refuses a named unsafe scenario" refuses 01,02 02-restarts.sh
 expect "staging refuses a named undeclared scenario" refuses 03 03-undeclared.sh
 expect "stack runs a named unsafe scenario" selects stack 02 "02-restarts.sh "
 
+counts_unsafe() { list staging "$1" >/dev/null && grep -qx "left out on staging: $2 scenarios not safe to run there" "$work/err"; }
+expect "a staging selection counts the scenarios it leaves out as unsafe" counts_unsafe default 2
+says_nothing_left_out() { list "$1" "$2" >/dev/null && ! grep -q 'left out on staging' "$work/err"; }
+expect "a named staging selection leaves nothing out" says_nothing_left_out staging 01
+expect "the stack leaves nothing out" says_nothing_left_out stack default
+
 fixture 00-disruptive.sh default 'disruptive, stops a service and starts it again'
 fixture 05-no-reason.sh default disruptive
 expect "staging runs the safe scenarios first, then the disruptive ones" selects staging default "01-safe.sh 00-disruptive.sh "

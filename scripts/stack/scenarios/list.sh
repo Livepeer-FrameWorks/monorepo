@@ -22,7 +22,8 @@
 # With STACK_TARGET=staging the safe scenarios are printed first and then the
 # disruptive ones, which verify-target.sh runs one at a time and only on the
 # staging cluster itself. STACK_DISRUPTIVE=0 leaves the disruptive ones out.
-# Unsafe and undeclared ones never run there; naming one, or a disruptive one
+# Unsafe and undeclared ones never run there, and the selection says how many
+# it left out; naming one, or a disruptive one
 # with STACK_DISRUPTIVE=0, exits 1.
 #
 # A scenario that reads sign-up mail declares "staging-needs: mailbox". With
@@ -54,6 +55,7 @@ esac
 staging=0
 [ "${STACK_TARGET:-stack}" = staging ] && staging=1
 refused=0
+unsafe=0
 disruptive=()
 # Two-digit scenarios first, then three-digit ones (100 and up).
 for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
@@ -87,10 +89,13 @@ for f in "$dir"/[0-9][0-9]-*.sh "$dir"/[0-9][0-9][0-9]-*.sh; do
     if [ "$named" = 1 ]; then
       echo "refused on staging: $(basename "$f") (${safety:-no staging declaration})" >&2
       refused=1
+    else
+      case "$safety" in 'disruptive, '*) ;; *) unsafe=$((unsafe + 1)) ;; esac
     fi
     continue
   fi
   echo "$f"
 done
+[ "$unsafe" = 0 ] || echo "left out on staging: $unsafe scenarios not safe to run there" >&2
 [ "${#disruptive[@]}" -eq 0 ] || printf '%s\n' "${disruptive[@]}"
 exit "$refused"
