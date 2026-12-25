@@ -273,7 +273,7 @@ func handleImportVodAsset(ctx context.Context, args ImportVodAssetInput, resolve
 	})
 	if err != nil {
 		logger.WithError(err).Warn("Failed to import VOD asset")
-		return toolAddressError(err, "Failed to import VOD asset")
+		return toolRPCError(err, "")
 	}
 	switch r := result.(type) {
 	case *model.ValidationError:

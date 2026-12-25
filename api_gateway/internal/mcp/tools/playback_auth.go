@@ -282,7 +282,7 @@ func handleSetPlaybackPolicy(ctx context.Context, args SetPlaybackPolicyInput, c
 	resp, err := c.Commodore.SetPlaybackPolicy(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("set_playback_policy failed")
-		return toolAddressError(err, "set playback policy")
+		return toolRPCError(err, "set playback policy")
 	}
 	return toolSuccess(playbackPolicyResult(resp))
 }

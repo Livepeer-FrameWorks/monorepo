@@ -126,7 +126,7 @@ func handleCreatePushTarget(ctx context.Context, args CreatePushTargetInput, c *
 	})
 	if err != nil {
 		logger.WithError(err).Warn("create_push_target failed")
-		return toolAddressError(err, "create push target")
+		return toolRPCError(err, "create push target")
 	}
 	return toolSuccess(pushTargetToResult(t))
 }
@@ -149,7 +149,7 @@ func handleUpdatePushTarget(ctx context.Context, args UpdatePushTargetInput, c *
 	t, err := c.Commodore.UpdatePushTarget(ctx, req)
 	if err != nil {
 		logger.WithError(err).Warn("update_push_target failed")
-		return toolAddressError(err, "update push target")
+		return toolRPCError(err, "update push target")
 	}
 	return toolSuccess(pushTargetToResult(t))
 }

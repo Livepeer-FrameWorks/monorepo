@@ -28,13 +28,6 @@ func toolRPCError(err error, operation string) (*mcp.CallToolResult, any, error)
 	return toolFailure(err, message)
 }
 
-// toolAddressError is toolRPCError for a call that checks an address the
-// customer supplied: the answer names the kind of refusal, not the service's
-// message.
-func toolAddressError(err error, operation string) (*mcp.CallToolResult, any, error) {
-	return toolRPCError(gatewayerrors.WithPublicMessage(gatewayerrors.SanitizeErrorMessage(err, "request failed"), err), operation)
-}
-
 // toolFailure answers with message and keeps err for the server's log.
 func toolFailure(err error, message string) (*mcp.CallToolResult, any, error) {
 	result := &mcp.CallToolResult{}
