@@ -7045,7 +7045,7 @@ func (s *QuartermasterServer) bindResolvedNodeIdentityKey(_ context.Context, _ *
 		if s.metrics != nil && s.metrics.NodeIdentityRejections != nil {
 			s.metrics.NodeIdentityRejections.WithLabelValues("key_mismatch").Inc()
 		}
-		return resolved, status.Error(codes.PermissionDenied, "node identity key does not match enrolled fingerprint")
+		return resolved, grpcutil.NodeIdentityKeyMismatchError()
 	}
 	return resolved, nil
 }
@@ -7132,7 +7132,7 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 		tokenRow, err = txQueries.LockEdgeEnrollmentToken(ctx, hashBootstrapToken(token))
 
 		if errors.Is(err, sql.ErrNoRows) {
-			return status.Error(codes.Unauthenticated, "invalid or already used token")
+			return s.refuseEnrollmentToken(ctx, txQueries, token)
 		}
 		if err != nil {
 			return txStatusErrorf(err, codes.Internal, "database error: %v", err)
@@ -7140,7 +7140,7 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 
 		// Check expiration
 		if time.Now().After(tokenRow.ExpiresAt) {
-			return status.Error(codes.Unauthenticated, "token expired")
+			return s.refuseEnrollmentToken(ctx, txQueries, token)
 		}
 
 		clientIP := extractClientIP(ctx)
@@ -7207,8 +7207,8 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 				return status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
 			}
 			if existing.ClusterID != resolvedClusterID {
-				return status.Errorf(codes.FailedPrecondition,
-					"node %s already exists in cluster %s", nodeID, existing.ClusterID)
+				s.logEnrollmentConflict(ctx, nodeID, existing.ClusterID, resolvedClusterID)
+				return status.Errorf(codes.FailedPrecondition, "node %s already exists in another cluster", nodeID)
 			}
 			binding, bindingErr := txQueries.GetEdgeNodeFingerprintBindingForUpdate(ctx, nodeID)
 			if bindingErr != nil {
@@ -7228,7 +7228,7 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 			}
 			keyMatches := bytes.Equal(binding.PublicKeyEd25519, req.GetNodeIdentityPublicKeyEd25519())
 			if !keyMatches && !req.GetRotateNodeIdentity() {
-				return status.Errorf(codes.PermissionDenied, "node %s identity key does not match enrollment; explicit rotation is required", nodeID)
+				return grpcutil.NodeIdentityRotationRequiredError()
 			}
 			if keyMatches {
 				if upsertErr := upsertEdgeNodeFingerprint(ctx, tx, tokenRow.TenantID.String, nodeID, req); upsertErr != nil {
@@ -7236,7 +7236,10 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 				}
 			} else {
 				if rotateErr := txQueries.RotateEdgeNodeIdentityKey(ctx, tokenRow.TenantID.String, nodeID, req.GetMachineIdSha256(), req.GetMacsSha256(), req.GetNodeIdentityPublicKeyEd25519()); rotateErr != nil {
-					return txStatusErrorf(rotateErr, codes.FailedPrecondition, "rotate node identity: %v", rotateErr)
+					if errors.Is(rotateErr, quartermasterdb.ErrNodeIdentityRotationFenced) {
+						return status.Errorf(codes.FailedPrecondition, "rotate node identity: %v", rotateErr)
+					}
+					return txStatusErrorf(rotateErr, codes.Internal, "rotate node identity: %v", rotateErr)
 				}
 				if usageErr := txQueries.IncrementBootstrapTokenUsage(ctx, tokenRow.ID); usageErr != nil {
 					return txStatusErrorf(usageErr, codes.Internal, "record node identity rotation token use: %v", usageErr)
@@ -7374,14 +7377,14 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		var err error
 		tokenRow, err = txQueries.LockInfrastructureEnrollmentToken(ctx, hashBootstrapToken(token))
 		if errors.Is(err, sql.ErrNoRows) {
-			return status.Error(codes.Unauthenticated, "invalid or already used token")
+			return s.refuseEnrollmentToken(ctx, txQueries, token)
 		}
 		if err != nil {
 			return txStatusErrorf(err, codes.Internal, "database error: %v", err)
 		}
 
 		if time.Now().After(tokenRow.ExpiresAt) {
-			return status.Error(codes.Unauthenticated, "token expired")
+			return s.refuseEnrollmentToken(ctx, txQueries, token)
 		}
 		// A purpose-bound token, such as Privateer's cert_sync issuance token, is
 		// validated by its consumer without being spent, so it stays unused on
@@ -7434,7 +7437,8 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 				return status.Errorf(codes.PermissionDenied, "node %s is evicted or retired", nodeID)
 			}
 			if existingNode.ClusterID != resolvedClusterID {
-				return status.Errorf(codes.FailedPrecondition, "node already exists in cluster %s", existingNode.ClusterID)
+				s.logEnrollmentConflict(ctx, nodeID, existingNode.ClusterID, resolvedClusterID)
+				return status.Errorf(codes.FailedPrecondition, "node %s already exists in another cluster", nodeID)
 			}
 			if strings.TrimSpace(tokenRow.Metadata) != "" && tokenRow.Metadata != "{}" {
 				if updateErr := txQueries.MergeInfrastructureNodeMetadata(ctx, nodeID, tokenRow.Metadata); updateErr != nil {
@@ -7744,7 +7748,7 @@ func (s *QuartermasterServer) bootstrapReplay(ctx context.Context, tx *sql.Tx, t
 		return nil, txStatusErrorf(err, codes.Internal, "replay: token lookup: %v", err)
 	}
 	if time.Now().After(tokenRow.ExpiresAt) {
-		return nil, status.Error(codes.Unauthenticated, "token expired")
+		return nil, s.refuseEnrollmentToken(ctx, txQueries, token)
 	}
 	if !validateExpectedIP(tokenRow.ExpectedIP, extractClientIP(ctx)) {
 		return nil, status.Error(codes.PermissionDenied, "client IP does not match token expected_ip")
@@ -8339,6 +8343,17 @@ func (s *QuartermasterServer) ValidateBootstrapToken(ctx context.Context, req *q
 	if err := requireServiceOrPlatformOperator(ctx, "ValidateBootstrapToken"); err != nil {
 		return nil, err
 	}
+	resp, err := s.validateBootstrapToken(ctx, req)
+	if err == nil && !resp.GetValid() {
+		// The services that ask answer the token's holder without the reason.
+		s.logger.WithFields(logging.Fields{
+			"reason": resp.GetReason(), "kind": resp.GetKind(), "request_id": ctxkeys.GetRequestID(ctx),
+		}).Warn("Refused an enrollment token")
+	}
+	return resp, err
+}
+
+func (s *QuartermasterServer) validateBootstrapToken(ctx context.Context, req *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {
 	token := strings.TrimSpace(req.GetToken())
 	if token == "" {
 		return nil, status.Error(codes.InvalidArgument, "token required")
@@ -8359,18 +8374,8 @@ func (s *QuartermasterServer) ValidateBootstrapToken(ctx context.Context, req *q
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
 	}
 
-	// Single-use tokens (usage_limit IS NULL) are consumed when used_at is set
-	if !tokenRow.UsageLimit.Valid && tokenRow.UsedAt.Valid {
-		return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "already_used"}, nil
-	}
-
-	// Multi-use tokens: reject when usage_count >= usage_limit
-	if tokenRow.UsageLimit.Valid && tokenRow.UsageLimit.Int32 > 0 && tokenRow.UsageCount >= tokenRow.UsageLimit.Int32 {
-		return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "usage_exceeded"}, nil
-	}
-
-	if time.Now().After(tokenRow.ExpiresAt) {
-		return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: "expired"}, nil
+	if spent := spentTokenReason(tokenRow); spent != "" {
+		return &quartermasterpb.ValidateBootstrapTokenResponse{Valid: false, Kind: tokenRow.Kind, Reason: spent}, nil
 	}
 
 	// IP binding: if client_ip is provided and token has expected_ip, validate match
@@ -11728,11 +11733,12 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	opts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(
 			middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
+			grpcutil.SanitizeLoggedUnaryServerInterceptor(cfg.Logger),
 			authInterceptor,
 			middleware.DelegatedJWTReplayInterceptor(cfg.DB, "quartermaster"),
-			unaryInterceptor(cfg.Logger),
 		),
 		grpc.ChainStreamInterceptor(
+			grpcutil.SanitizeLoggedStreamServerInterceptor(cfg.Logger),
 			streamAuthInterceptor,
 			middleware.DelegatedJWTStreamReplayInterceptor(cfg.DB, "quartermaster"),
 		),
@@ -11798,18 +11804,4 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	reflection.Register(server)
 
 	return server, nil
-}
-
-// unaryInterceptor logs gRPC requests
-func unaryInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
-	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		start := time.Now()
-		resp, err := handler(ctx, req)
-		logger.WithFields(logging.Fields{
-			"method":   info.FullMethod,
-			"duration": time.Since(start),
-			"error":    err,
-		}).Debug("gRPC request processed")
-		return resp, err
-	}
 }

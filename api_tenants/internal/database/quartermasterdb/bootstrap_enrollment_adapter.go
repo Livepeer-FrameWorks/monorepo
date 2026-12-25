@@ -256,6 +256,10 @@ func (q *Queries) GetEdgeNodeFingerprintBindingForUpdate(ctx context.Context, no
 	return out, err
 }
 
+// ErrNodeIdentityRotationFenced refuses a key rotation whose node no longer has
+// the tenant and stable fingerprint the caller proved.
+var ErrNodeIdentityRotationFenced = errors.New("node identity rotation lost its ownership or stable-fingerprint fence")
+
 func (q *Queries) RotateEdgeNodeIdentityKey(ctx context.Context, tenantID, nodeID, machineIDSHA, macsSHA string, publicKey []byte) error {
 	result, err := q.db.ExecContext(ctx, `
 		UPDATE quartermaster.node_fingerprints
@@ -272,7 +276,7 @@ func (q *Queries) RotateEdgeNodeIdentityKey(ctx context.Context, tenantID, nodeI
 		return err
 	}
 	if rows != 1 {
-		return errors.New("node identity rotation lost its ownership or stable-fingerprint fence")
+		return ErrNodeIdentityRotationFenced
 	}
 	return nil
 }
