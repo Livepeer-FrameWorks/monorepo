@@ -104,6 +104,35 @@ func (q *Queries) BackoffCatalogProjection(ctx context.Context, arg BackoffCatal
 	return err
 }
 
+const deferArtifactFreeze = `-- name: DeferArtifactFreeze :execrows
+UPDATE foghorn.artifacts
+SET sync_status = 'failed', sync_error = $1::text,
+    last_sync_attempt = NOW(), failure_count = failure_count + 1, updated_at = NOW()
+WHERE artifact_hash = $2
+  AND tenant_id::text = $3::text
+  AND status = 'ready'
+  AND artifact_type != 'dvr'
+  AND sync_status IN ('pending', 'failed')
+`
+
+type DeferArtifactFreezeParams struct {
+	SyncError    string `db:"sync_error" json:"sync_error"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// Records a freeze the reconciler could not assign as a failed attempt carrying
+// the reason. The failed-retry list then waits its backoff and orders the
+// artifact behind those not yet tried, so artifacts that cannot be frozen never
+// fill the age-ordered batches. An attempt in progress is left as it is.
+func (q *Queries) DeferArtifactFreeze(ctx context.Context, arg DeferArtifactFreezeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deferArtifactFreeze, arg.SyncError, arg.ArtifactHash, arg.TenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteFreezePublicationLedgerRow = `-- name: DeleteFreezePublicationLedgerRow :exec
 DELETE FROM foghorn.freeze_publication_ledger WHERE object_key = $1
 `

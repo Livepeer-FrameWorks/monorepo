@@ -3079,9 +3079,9 @@ QUARTERMASTER_EDGE_UPDATES_REALPG_TESTS := $(QUARTERMASTER_EDGE_UPDATES_REALPG_T
 
 .PHONY: verify-freeze-retry-db
 verify-freeze-retry-db:
-	@$(CONTRACT_GO_TEST) api_balancing postgres/freeze-retry -tags schema_verify -run '^TestFreezeRetryAgesAttemptInsteadOfInventory_RealPG$$' -count=1 -timeout 180s ./internal/jobs/
+	@$(CONTRACT_GO_TEST) api_balancing postgres/freeze-retry -tags schema_verify -run '^Test(FreezeRetryAgesAttemptInsteadOfInventory|DeferredFreezeLetsNewerArtifactsFreeze)_RealPG$$' -count=1 -timeout 180s ./internal/jobs/
 
-FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestFreezeRetryAgesAttemptInsteadOfInventory_RealPG
+FOGHORN_JOBS_REALPG_TESTS := $(FOGHORN_JOBS_REALPG_TESTS)|TestFreezeRetryAgesAttemptInsteadOfInventory_RealPG|TestDeferredFreezeLetsNewerArtifactsFreeze_RealPG
 
 .PHONY: verify-operator-credit-reference-db
 verify-operator-credit-reference-db:

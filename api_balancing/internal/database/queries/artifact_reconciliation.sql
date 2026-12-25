@@ -209,6 +209,20 @@ WHERE a.sync_status = 'pending'
 ORDER BY a.created_at ASC
 LIMIT $1;
 
+-- name: DeferArtifactFreeze :execrows
+-- Records a freeze the reconciler could not assign as a failed attempt carrying
+-- the reason. The failed-retry list then waits its backoff and orders the
+-- artifact behind those not yet tried, so artifacts that cannot be frozen never
+-- fill the age-ordered batches. An attempt in progress is left as it is.
+UPDATE foghorn.artifacts
+SET sync_status = 'failed', sync_error = sqlc.arg(sync_error)::text,
+    last_sync_attempt = NOW(), failure_count = failure_count + 1, updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)
+  AND tenant_id::text = sqlc.arg(tenant_id)::text
+  AND status = 'ready'
+  AND artifact_type != 'dvr'
+  AND sync_status IN ('pending', 'failed');
+
 -- name: ExistingArtifactHashes :many
 SELECT artifact_hash FROM foghorn.artifacts WHERE artifact_hash = ANY($1::text[]);
 

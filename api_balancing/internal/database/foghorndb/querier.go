@@ -213,6 +213,11 @@ type Querier interface {
 	DVRRecordingState(ctx context.Context, arg DVRRecordingStateParams) (DVRRecordingStateRow, error)
 	DVRRecordingTenant(ctx context.Context, internalName sql.NullString) (string, error)
 	DVRTerminalChapterMaterialized(ctx context.Context, arg DVRTerminalChapterMaterializedParams) (bool, error)
+	// Records a freeze the reconciler could not assign as a failed attempt carrying
+	// the reason. The failed-retry list then waits its backoff and orders the
+	// artifact behind those not yet tried, so artifacts that cannot be frozen never
+	// fill the age-ordered batches. An attempt in progress is left as it is.
+	DeferArtifactFreeze(ctx context.Context, arg DeferArtifactFreezeParams) (int64, error)
 	// Deterministic evidence gaps need operator/data repair rather than immediate
 	// retry churn. Retain token ownership and move only its retry timestamp.
 	DeferFederatedArtifactPointerPurgeClaim(ctx context.Context, arg DeferFederatedArtifactPointerPurgeClaimParams) (int64, error)

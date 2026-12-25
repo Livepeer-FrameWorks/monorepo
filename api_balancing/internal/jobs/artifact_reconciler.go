@@ -136,6 +136,9 @@ type ArtifactReconciler struct {
 	ledgerTriggerCh   chan struct{}
 	wg                sync.WaitGroup
 
+	// refusals limits the warnings about freezes that were not assigned.
+	refusals freezeRefusalLog
+
 	// lockLosses counts consecutive owed passes that lost the projection lock; only run touches it.
 	lockLosses int
 }
@@ -1011,20 +1014,31 @@ type freezeCandidate struct {
 // freezeArtifact freezes the artifact from a copy the freeze contract authorizes: one on a node of the
 // artifact's origin cluster. A finalized chapter whose every copy sits on a node of another cluster can
 // never be frozen from those copies; it is finalized again from its stored segments, which the
-// finalization queue does on a node of the origin cluster.
+// finalization queue does on a node of the origin cluster. A clip or VOD in that position is not
+// produced again (a clip's live or rolling-recording source has usually moved past its range, and a
+// ready artifact must not be failed by a second run): the reason is recorded on the artifact for an
+// operator and the freeze is retried under the failed-retry backoff, which succeeds once a copy is on a
+// node of the origin cluster.
 func (r *ArtifactReconciler) freezeArtifact(ctx context.Context, c freezeCandidate) (dispatched bool, err error) {
 	nodeID, filePath, outsideOrigin := r.chooseFreezeCopy(c.originClusterID, c.nodeIDs, c.filePaths)
+	fields := logging.Fields{"origin_cluster": c.originClusterID, "nodes": c.nodeIDs}
 	if outsideOrigin && c.chapterID != "" && c.recordingHash != "" && r.requeueChapter != nil {
 		reset, rErr := r.requeueChapter(ctx, c.tenantID, c.recordingHash, c.chapterID)
 		if rErr != nil {
 			return false, fmt.Errorf("finalize chapter %s again: %w", c.chapterID, rErr)
 		}
-		fields := logging.Fields{"artifact_hash": c.hash, "chapter_id": c.chapterID, "dvr_hash": c.recordingHash, "origin_cluster": c.originClusterID, "nodes": c.nodeIDs}
+		fields["chapter_id"], fields["dvr_hash"] = c.chapterID, c.recordingHash
 		if len(reset) > 0 {
-			r.logger.WithFields(fields).Warn("Chapter copies are all outside the origin cluster; finalizing the chapter again from its stored segments")
-		} else {
-			r.logger.WithFields(fields).Warn("Chapter copies are all outside the origin cluster and its segments are not all stored; it cannot be frozen yet")
+			r.logger.WithFields(fields).WithField("artifact_hash", c.hash).
+				Warn("Chapter copies are all outside the origin cluster; finalizing the chapter again from its stored segments")
+			return false, nil
 		}
+		r.deferFreeze(ctx, c.hash, c.tenantID, freezeRefusalChapterNotStored,
+			copiesOutsideOriginDetail(c.originClusterID, c.nodeIDs)+"; the chapter is finalized again once its segments are all stored", fields)
+		return false, nil
+	}
+	if outsideOrigin {
+		r.deferFreeze(ctx, c.hash, c.tenantID, freezeRefusalCopiesOutsideOrigin, copiesOutsideOriginDetail(c.originClusterID, c.nodeIDs), fields)
 		return false, nil
 	}
 	if nodeID == "" {
@@ -1232,8 +1246,7 @@ func (r *ArtifactReconciler) sendFreezeForArtifact(ctx context.Context, hash, as
 	// session-bound admission is the authority there.
 	if r.nodeFreezeProtocolOK != nil {
 		if ok, known := r.nodeFreezeProtocolOK(nodeID); known && !ok {
-			r.logger.WithFields(map[string]interface{}{"artifact_hash": hash, "node_id": nodeID}).
-				Debug("Proactive freeze skipped: sidecar control-protocol predates staged freeze")
+			r.deferFreeze(ctx, hash, tenantID, freezeRefusalSidecarProtocolStale, "", logging.Fields{"node_id": nodeID, "origin_cluster": originClusterID})
 			return false, nil
 		}
 	}
@@ -1242,10 +1255,11 @@ func (r *ArtifactReconciler) sendFreezeForArtifact(ctx context.Context, hash, as
 	assignment, reason, ok := r.prepareFreeze(ctx, assetType, hash, tenantID, streamName, format, originClusterID, nodeID, expiry)
 	if !ok {
 		// Not assigned (unknown origin / node outside the origin cluster / origin storage remote / not eligible / etc.): NOTHING was dispatched,
-		// so the caller must not count this as retried/advanced. Left for a later pass; not a loop error.
-		r.logger.WithFields(map[string]interface{}{"artifact_hash": hash, "reason": reason}).Debug("Proactive freeze not assigned")
+		// so the caller must not count this as retried/advanced. Recorded for the failed-freeze retry; not a loop error.
+		r.deferFreeze(ctx, hash, tenantID, reason, "", logging.Fields{"node_id": nodeID, "origin_cluster": originClusterID})
 		return false, nil
 	}
+	r.refusals.forget(hash)
 
 	req := &ipcpb.FreezeRequest{
 		RequestId:           assignment.AttemptID, // server-minted; the node echoes it at completion
