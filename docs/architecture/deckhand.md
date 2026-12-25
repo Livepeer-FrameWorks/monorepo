@@ -77,7 +77,8 @@ second part is left out and logged as an error.
 
 Customers see what they and the agents wrote to each other, automatic messages
 from Chatwoot, and the conversation's status. `chatwoot.Message.ForCustomer`
-decides which messages those are:
+decides which messages those are, and the message type decides the sender:
+incoming is `USER`, outgoing is `AGENT`, an automatic message is `SYSTEM`.
 
 - Private notes are for agents. Deckhand adds one with customer context.
 - Activity messages (assignment, priority, label, status, anything newer) stay

@@ -302,10 +302,10 @@
                           </div>
                           {#if conv.lastMessage}
                             <p class="text-sm text-muted-foreground truncate">
-                              {#if conv.lastMessage.sender === "AGENT"}
-                                <span class="text-primary">Support:</span>
-                              {:else}
+                              {#if conv.lastMessage.sender === "USER"}
                                 <span class="text-foreground">You:</span>
+                              {:else}
+                                <span class="text-primary">Support:</span>
                               {/if}
                               {conv.lastMessage.content
                                 ? truncateMessage(conv.lastMessage.content)

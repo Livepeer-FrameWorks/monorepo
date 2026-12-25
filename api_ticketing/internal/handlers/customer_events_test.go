@@ -22,6 +22,22 @@ func TestActivityLinesPublishNoLiveEvent(t *testing.T) {
 	}
 }
 
+func TestLiveMessageSenderFollowsTheType(t *testing.T) {
+	for _, event := range []string{"message_created", "message_updated"} {
+		for kind, want := range map[string]string{"outgoing": "AGENT", "template": "SYSTEM"} {
+			recorded := initWithEvents(t, "")
+			postWebhook(t, `{"event":"`+event+`","id":5,"message_type":"`+kind+`","conversation":{"id":7,"custom_attributes":{"tenant_id":"tenant-a"}}}`)
+			var published ipcpb.ServiceEvent
+			if err := proto.Unmarshal(recorded.last, &published); err != nil {
+				t.Fatal(err)
+			}
+			if got := published.GetSupportEvent().GetSender(); got != want {
+				t.Errorf("%s of type %s is from %q, want %q", event, kind, got, want)
+			}
+		}
+	}
+}
+
 // Of what agents change on a conversation, only its status is the customer's.
 func TestOnlyStatusChangesPublishAConversationUpdate(t *testing.T) {
 	for changed, want := range map[string]int{

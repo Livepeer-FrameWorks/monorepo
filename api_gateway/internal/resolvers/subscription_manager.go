@@ -1209,6 +1209,8 @@ func mapMessageLifecycleToMessage(ml *ipcpb.MessageLifecycleData) *model.Message
 			sender = deckhandpb.MessageSender_MESSAGE_SENDER_USER
 		case "AGENT":
 			sender = deckhandpb.MessageSender_MESSAGE_SENDER_AGENT
+		case "SYSTEM":
+			sender = deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM
 		}
 	}
 

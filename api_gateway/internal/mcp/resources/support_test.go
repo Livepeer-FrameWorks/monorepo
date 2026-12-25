@@ -20,6 +20,11 @@ func TestConvertSender(t *testing.T) {
 			want: "user",
 		},
 		{
+			name: "system",
+			in:   deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM,
+			want: "system",
+		},
+		{
 			name: "agent",
 			in:   deckhandpb.MessageSender_MESSAGE_SENDER_AGENT,
 			want: "agent",

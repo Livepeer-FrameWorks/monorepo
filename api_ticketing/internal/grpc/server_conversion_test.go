@@ -161,6 +161,30 @@ func TestChatwootMsgToProto_OnlyConversationMessages(t *testing.T) {
 	}
 }
 
+// The sender follows from the message type, whoever Chatwoot names or leaves out.
+func TestChatwootMsgToProto_SenderFollowsTheType(t *testing.T) {
+	s := newTestServer()
+	for kind, want := range map[int]deckhandpb.MessageSender{
+		chatwoot.MessageTypeIncoming: deckhandpb.MessageSender_MESSAGE_SENDER_USER,
+		chatwoot.MessageTypeOutgoing: deckhandpb.MessageSender_MESSAGE_SENDER_AGENT,
+		chatwoot.MessageTypeTemplate: deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM,
+	} {
+		for _, sender := range []string{"", "user", "contact", "agent_bot"} {
+			msg := &chatwoot.Message{ID: 30, MessageType: kind}
+			if sender != "" {
+				msg.Sender = &struct {
+					ID   int64  `json:"id"`
+					Type string `json:"type"`
+					Name string `json:"name"`
+				}{Type: sender}
+			}
+			if got := s.chatwootMsgToProto(msg).GetSender(); got != want {
+				t.Errorf("type %d with sender %q is from %v, want %v", kind, sender, got, want)
+			}
+		}
+	}
+}
+
 func TestChatwootConvToProto_SnoozedIsPending(t *testing.T) {
 	result := newTestServer().chatwootConvToProto(&chatwoot.Conversation{ID: 1, Status: "snoozed"})
 	if result.Status != deckhandpb.ConversationStatus_CONVERSATION_STATUS_PENDING {

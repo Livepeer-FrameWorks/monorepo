@@ -190,6 +190,8 @@ func convertSender(sender deckhandpb.MessageSender) string {
 		return "user"
 	case deckhandpb.MessageSender_MESSAGE_SENDER_AGENT:
 		return "agent"
+	case deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM:
+		return "system"
 	default:
 		return "unknown"
 	}

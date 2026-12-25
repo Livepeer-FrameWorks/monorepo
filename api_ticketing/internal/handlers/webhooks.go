@@ -92,6 +92,14 @@ func (p *ChatwootWebhookPayload) fromCustomer() bool {
 	return p.MessageType == "incoming"
 }
 
+// messageSender names who wrote a message that did not come from the customer.
+func (p *ChatwootWebhookPayload) messageSender() string {
+	if p.MessageType == "outgoing" {
+		return "AGENT"
+	}
+	return "SYSTEM"
+}
+
 // GetConversationID returns the conversation ID, handling different payload structures.
 // For conversation events, the ID is at the root level.
 // For message events, it's nested in the conversation object.
@@ -365,7 +373,7 @@ func handleMessageCreated(c *gin.Context, payload ChatwootWebhookPayload) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 		return
 	}
-	sender := "AGENT"
+	sender := payload.messageSender()
 
 	// Broadcast agent messages to webapp via Decklog → Signalman
 	tenantID, _ := payload.GetCustomAttributes()["tenant_id"].(string)
@@ -447,7 +455,7 @@ func handleMessageUpdated(c *gin.Context, payload ChatwootWebhookPayload) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 		return
 	}
-	sender := "AGENT"
+	sender := payload.messageSender()
 
 	tenantID, _ := payload.GetCustomAttributes()["tenant_id"].(string)
 	if tenantID != "" && deps.QuartermasterEvents != nil {

@@ -436,18 +436,15 @@ func (s *Server) chatwootMsgToProto(msg *chatwoot.Message) *deckhandpb.DeckhandM
 		Content:        msg.Content,
 	}
 
-	// Map sender type based on message_type and sender info
-	if msg.Sender != nil {
-		switch msg.Sender.Type {
-		case "user":
-			result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_AGENT
-		case "contact":
-			result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_USER
-		}
-	} else if msg.MessageType == chatwoot.MessageTypeOutgoing {
-		result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_AGENT
-	} else {
+	// The type says who wrote it. Chatwoot leaves the sender out of automatic
+	// messages and names bots and agents in more ways than one.
+	switch msg.MessageType {
+	case chatwoot.MessageTypeIncoming:
 		result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_USER
+	case chatwoot.MessageTypeOutgoing:
+		result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_AGENT
+	default:
+		result.Sender = deckhandpb.MessageSender_MESSAGE_SENDER_SYSTEM
 	}
 
 	// Timestamp
