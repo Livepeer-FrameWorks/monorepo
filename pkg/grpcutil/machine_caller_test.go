@@ -30,6 +30,8 @@ func TestCalledFromMachine(t *testing.T) {
 		{"IPv6 address", "[fd00::7]:40112", "fd00::7", true},
 		{"IPv6 address written differently", "[fd00::7]:40112", "fd00:0:0::0007", true},
 		{"link-local address with a zone", "[fe80::7%eth0]:40112", "fe80::7", true},
+		{"recorded as a prefix of one address", "10.88.0.7:40112", "10.88.0.7/32", true},
+		{"recorded as a network", "10.88.0.7:40112", "10.88.0.7/24", false},
 		{"no recorded address", "10.88.0.7:40112", "", false},
 		{"malformed recorded address", "10.88.0.7:40112", "10.88.0", false},
 		{"a name instead of an address", "machine:40112", recorded, false},

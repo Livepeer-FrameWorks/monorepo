@@ -30,13 +30,18 @@ func MachineCallerAddr(ctx context.Context) netip.Addr {
 }
 
 // CalledFromMachine reports whether the call's connection came from the
-// machine whose private network address is recorded. An empty or malformed
+// machine whose private network address is recorded. The address
+// may be written as a prefix of that one address. An empty or malformed
 // recorded address matches no caller.
 func CalledFromMachine(ctx context.Context, recorded string) bool {
 	caller := MachineCallerAddr(ctx)
 	if !caller.IsValid() {
 		return false
 	}
-	want, err := netip.ParseAddr(strings.TrimSpace(recorded))
+	recorded = strings.TrimSpace(recorded)
+	want, err := netip.ParseAddr(recorded)
+	if prefix, prefixErr := netip.ParsePrefix(recorded); prefixErr == nil && prefix.IsSingleIP() {
+		want, err = prefix.Addr(), nil
+	}
 	return err == nil && want.Unmap() == caller
 }

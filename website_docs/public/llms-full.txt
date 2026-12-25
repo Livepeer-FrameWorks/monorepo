@@ -45089,7 +45089,7 @@ hosts:
 - Stuck on seed after QM is up: `grep QUARTERMASTER /etc/privateer/privateer.env`; `ss -tnlp | grep 19002` on the QM host
 - Stale peer IP after rotation: `cat /var/lib/privateer/last_known_mesh.json`; restart privateer on the affected host
 - A peer is missing from `wg0` and `privateer_mesh_peers_refused_total` rises: Quartermaster returns another key for an address in the seed file, or this machine's own address. `journalctl -u frameworks-privateer` names the peer. Compare `frameworks mesh wg audit` with the manifest
-- Quartermaster refuses a machine ("only from its recorded private network address"): the machine's mesh address differs from the recorded one. See [Key rotation](#key-rotation)
+- Quartermaster or Navigator refuses a machine ("only from its recorded private network address"), and its certificates are not renewed: the machine's mesh address differs from the recorded one. See [Key rotation](#key-rotation)
 - A service cannot register or get its certificate ("the manifest does not run service"): it runs on a host that `cluster.yaml` does not name for it, or the manifest changed and Quartermaster has not been provisioned since. Correct the manifest and run `frameworks cluster provision`
 - Which layer is live right now: `curl -s localhost:18012/metrics | grep privateer_layer_applied`
 - GitOps identity drifted from Quartermaster: `frameworks mesh wg audit --cluster-filter <cluster_id>` — reports per-host differences and exits non-zero on any `gitops_seed` / `adopted_local` mismatch

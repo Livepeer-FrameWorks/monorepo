@@ -8180,6 +8180,10 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 	if kind == "edge_node" && strings.TrimSpace(req.GetClusterId()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "cluster_id required for edge_node tokens")
 	}
+	certificateNodeID, err := certificateTokenNode(ctx, req)
+	if err != nil {
+		return nil, err
+	}
 
 	tokenID := uuid.New().String()
 	tokenValue, err := generateSecureToken(32)
@@ -8197,7 +8201,11 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 	if err != nil {
 		duration = 24 * time.Hour
 	}
+	if certificateNodeID != "" {
+		duration = min(duration, certificateTokenMaxLifetime)
+	}
 	expiresAt := time.Now().Add(duration)
+	expectedIP := req.ExpectedIp
 
 	var metadataJSON any = nil
 	if metadata := req.GetMetadata(); metadata != nil && len(metadata.GetFields()) > 0 {
@@ -8213,9 +8221,18 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 		if suspendedErr := s.refuseSuspended(ctx, txQueries, codes.FailedPrecondition, []string{req.GetClusterId()}, req.GetTenantId()); suspendedErr != nil {
 			return suspendedErr
 		}
+		if certificateNodeID != "" {
+			address, addressErr := s.certificateTokenAddress(ctx, txQueries, certificateNodeID)
+			if addressErr != nil {
+				return addressErr
+			}
+			if address != "" {
+				expectedIP = &address
+			}
+		}
 		if createErr := txQueries.CreateBootstrapToken(ctx, quartermasterdb.CreateBootstrapTokenParams{
 			ID: tokenID, Name: name, TokenHash: hashBootstrapToken(tokenValue), TokenPrefix: tokenPrefix(tokenValue),
-			Kind: kind, TenantID: req.TenantId, ClusterID: req.ClusterId, ExpectedIP: req.ExpectedIp,
+			Kind: kind, TenantID: req.TenantId, ClusterID: req.ClusterId, ExpectedIP: expectedIP,
 			Metadata: metadataJSON, UsageLimit: req.UsageLimit, ExpiresAt: expiresAt,
 		}); createErr != nil {
 			return txStatusErrorf(createErr, codes.Internal, "failed to create token: %v", createErr)
@@ -8239,7 +8256,7 @@ func (s *QuartermasterServer) CreateBootstrapToken(ctx context.Context, req *qua
 			Kind:       kind,
 			TenantId:   req.TenantId,
 			ClusterId:  req.ClusterId,
-			ExpectedIp: req.ExpectedIp,
+			ExpectedIp: expectedIP,
 			Metadata:   req.GetMetadata(),
 			UsageLimit: req.UsageLimit,
 			UsageCount: 0,

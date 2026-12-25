@@ -17,10 +17,11 @@ type issueTokenQuartermaster struct {
 	nodeStatus string
 	nodeErr    error
 	services   []string
+	address    string
 }
 
 func (q issueTokenQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
-	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: "node-a", Status: q.nodeStatus, PlatformServices: q.services}}, q.nodeErr
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: "node-a", Status: q.nodeStatus, PlatformServices: q.services, WireguardIp: &q.address}}, q.nodeErr
 }
 
 func (q issueTokenQuartermaster) ValidateBootstrapTokenEx(context.Context, *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {
@@ -40,8 +41,8 @@ func (issueTokenQuartermaster) ListServiceInstances(context.Context, string, str
 // tenants mint for their own edges, which never join the mesh.
 func TestAuthorizeIssueAcceptsOnlyInfrastructureNodeTokens(t *testing.T) {
 	for kind, allowed := range map[string]bool{"infrastructure_node": true, "edge_node": false, "service": false} {
-		manager := NewInternalCAManager(nil, issueTokenQuartermaster{kind: kind}, logging.NewLogger(), "example.test")
-		_, err := manager.authorizeIssue(context.Background(), "node-a", "foghorn", "token")
+		manager := NewInternalCAManager(nil, issueTokenQuartermaster{kind: kind, address: testMachineAddress}, logging.NewLogger(), "example.test")
+		_, err := manager.authorizeIssue(fromMachine(testMachineAddress), "node-a", "foghorn", "token")
 		if (err == nil) != allowed {
 			t.Errorf("kind %s: authorized=%v, want %v (err=%v)", kind, err == nil, allowed, err)
 		}
@@ -64,8 +65,8 @@ func TestAuthorizeIssueRefusesTerminalNode(t *testing.T) {
 		"unreadable":  {status: quartermasterpb.NodeStatusActive, err: errors.New("unavailable")},
 	} {
 		t.Run(name, func(t *testing.T) {
-			qm := issueTokenQuartermaster{kind: "infrastructure_node", nodeStatus: tc.status, nodeErr: tc.err}
-			_, err := NewInternalCAManager(nil, qm, logging.NewLogger(), "example.test").authorizeIssue(context.Background(), "node-a", "foghorn", "token")
+			qm := issueTokenQuartermaster{kind: "infrastructure_node", nodeStatus: tc.status, nodeErr: tc.err, address: testMachineAddress}
+			_, err := NewInternalCAManager(nil, qm, logging.NewLogger(), "example.test").authorizeIssue(fromMachine(testMachineAddress), "node-a", "foghorn", "token")
 			if (err == nil) != tc.allowed {
 				t.Fatalf("authorized=%v, want %v (err=%v)", err == nil, tc.allowed, err)
 			}

@@ -34,6 +34,8 @@ func (s *leafStore) SaveInternalCertificate(_ context.Context, cert *store.Inter
 	return nil
 }
 
+var testMachineAddress = "10.88.0.7"
+
 type certSyncQuartermaster struct{ nodeID, clusterID, service string }
 
 func (q certSyncQuartermaster) ValidateBootstrapTokenEx(context.Context, *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {
@@ -49,7 +51,7 @@ func (q certSyncQuartermaster) ListServiceInstances(context.Context, string, str
 }
 
 func (q certSyncQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
-	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: q.nodeID, Status: "active", PlatformServices: []string{q.service}}}, nil
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: q.nodeID, Status: "active", PlatformServices: []string{q.service}, WireguardIp: &testMachineAddress}}, nil
 }
 
 func newIdentityCAManager(t *testing.T) (*InternalCAManager, *leafStore, *x509.CertPool) {
@@ -78,7 +80,7 @@ func newIdentityCAManager(t *testing.T) (*InternalCAManager, *leafStore, *x509.C
 // client, so a peer cell can bind a federation caller to that node.
 func TestIssueInternalCertCarriesVerifiableServiceIdentity(t *testing.T) {
 	manager, _, pool := newIdentityCAManager(t)
-	issued, err := manager.IssueInternalCert(context.Background(), "regional-eu-1", "foghorn", "token")
+	issued, err := manager.IssueInternalCert(fromMachine(testMachineAddress), "regional-eu-1", "foghorn", "token")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,14 +114,14 @@ func TestIssueInternalCertReplacesStoredLeafWithoutIdentity(t *testing.T) {
 		t.Fatal(saveErr)
 	}
 
-	issued, err := manager.IssueInternalCert(context.Background(), "regional-eu-1", "foghorn", "token")
+	issued, err := manager.IssueInternalCert(fromMachine(testMachineAddress), "regional-eu-1", "foghorn", "token")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if issued.CertPEM == legacyPEM {
 		t.Fatal("stored leaf without a service identity was returned instead of re-issued")
 	}
-	again, err := manager.IssueInternalCert(context.Background(), "regional-eu-1", "foghorn", "token")
+	again, err := manager.IssueInternalCert(fromMachine(testMachineAddress), "regional-eu-1", "foghorn", "token")
 	if err != nil {
 		t.Fatal(err)
 	}

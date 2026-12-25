@@ -62,6 +62,8 @@ Loopback never counts as a machine: every program on Quartermaster's own host an
 arrives that way. The mesh has only IPv4 addresses; an IPv4 address on an IPv6 socket is compared
 as IPv4.
 
+A certificate token and an internal certificate follow the same address check (`tls.md`).
+
 A refusal answers `FailedPrecondition` with the names of the fields. It is counted in
 `quartermaster_machine_caller_refusals_total{operation,reason}` and logged with the node and the
 caller's address.

@@ -41,7 +41,7 @@ func TestIssueInternalCertRenewsInsideTheFinalThirtySixHours(t *testing.T) {
 				t.Fatal(saveErr)
 			}
 
-			issued, err := manager.IssueInternalCert(context.Background(), "regional-eu-1", "foghorn", "token")
+			issued, err := manager.IssueInternalCert(fromMachine(testMachineAddress), "regional-eu-1", "foghorn", "token")
 			if err != nil {
 				t.Fatal(err)
 			}

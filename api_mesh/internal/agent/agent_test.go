@@ -2665,3 +2665,19 @@ func TestSyncIngressCertificatesNoBundleIDsIsNoOp(t *testing.T) {
 		t.Fatalf("expected no GetTLSBundle calls; got %d", len(navigator.tlsBundleRequests))
 	}
 }
+
+// Navigator's refusals that a new issue token does not change.
+func TestPermanentCertificateRefusalsKeepTheIssueToken(t *testing.T) {
+	for _, message := range []string{
+		`node "core-1" can get certificates only from its recorded private network address`,
+		`the manifest does not run service "purser" on node "core-1"`,
+		`service "purser" is not registered on node "core-1"`,
+	} {
+		if isRefreshableIssueTokenRejection(message) {
+			t.Errorf("%q replaces the issue token", message)
+		}
+	}
+	if !isRefreshableIssueTokenRejection("issue token rejected: expired") {
+		t.Error("an expired token is not replaced")
+	}
+}

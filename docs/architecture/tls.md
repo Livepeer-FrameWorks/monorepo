@@ -40,6 +40,23 @@ Privateer uses two distinct credentials during internal certificate renewal:
   issue a particular node's service leaves. Privateer mints this credential from
   Quartermaster and sends it in each `IssueInternalCert` request.
 
+`SERVICE_TOKEN` is the same on every machine, so both sides also check where the
+request comes from (`node-enrollment.md`, "Who can change a machine's identity"):
+
+- Quartermaster makes a `cert_sync` token only for the machine at whose recorded
+  mesh address the call arrives, or for a platform operator's login. The token
+  lives 30 days at most and stores that address in `expected_ip`. Services can
+  bind a token to no other purpose.
+- Navigator compares the address of its own caller with the node's recorded mesh
+  address on every `IssueInternalCert`, whichever token it carries and also when
+  it returns a stored leaf. It then checks the node's service list. Loopback is
+  refused: the agent on Navigator's host connects to that host's mesh address.
+
+Navigator counts these refusals in
+`navigator_internal_certificate_refusals_total{reason}` (`wrong_address`,
+`unlisted_service`). Their text contains none of the phrases after which
+Privateer replaces its token, because a new token does not change the answer.
+
 Internal service leaves are valid for 72 hours and Privateer renews them inside
 the final 36 hours. Privateer asks Navigator on every certificate sync, and
 Navigator returns the stored leaf until 36 hours or less remain, then issues a

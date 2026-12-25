@@ -159,4 +159,31 @@ func verifyMachineIdentity(t *testing.T, db *sql.DB) {
 			t.Errorf("node = %+v, %v", node.GetNode().GetPlatformServices(), err)
 		}
 	})
+
+	t.Run("a certificate token is made only for the calling machine", func(t *testing.T) {
+		first := identity{"10.88.5.1", "key-t", "203.0.113.6"}
+		if err := register("10.88.5.1", "core-t", first); err != nil {
+			t.Fatal(err)
+		}
+		mint := func(caller string) (*quartermasterpb.CreateBootstrapTokenResponse, error) {
+			return server.CreateBootstrapToken(fromAddress(serviceCtx(), caller), &quartermasterpb.CreateBootstrapTokenRequest{
+				Name: "certificates", Kind: "infrastructure_node", ClusterId: ptr("machines"), Ttl: "9000h",
+				Metadata: certificateTokenRequest(t, map[string]any{"purpose": "cert_sync", "node_id": "core-t"}, "").GetMetadata(),
+			})
+		}
+		if _, err := mint("10.88.5.2"); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("another machine made the token: %v", err)
+		}
+		made, err := mint("10.88.5.1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Navigator releases that do not send the caller's address still accept it.
+		for clientIP, valid := range map[string]bool{"": true, "10.88.5.1": true, "10.88.5.2": false} {
+			answer, err := server.ValidateBootstrapToken(serviceCtx(), &quartermasterpb.ValidateBootstrapTokenRequest{Token: made.GetToken().GetToken(), ClientIp: clientIP})
+			if err != nil || answer.GetValid() != valid {
+				t.Errorf("token from %q: %+v, %v", clientIP, answer, err)
+			}
+		}
+	})
 }

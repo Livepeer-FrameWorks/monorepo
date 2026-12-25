@@ -456,7 +456,10 @@ func (m *InternalCAManager) authorizeIssue(ctx context.Context, nodeID, serviceT
 	if quartermasterpb.NodeStatusIsTerminal(node.GetNode().GetStatus()) {
 		return "", fmt.Errorf("node %q is evicted or retired", nodeID)
 	}
-	if err := m.refuseUnlistedService(node.GetNode(), nodeID, serviceType); err != nil {
+	if err := m.refuseOtherMachine(ctx, node.GetNode(), nodeID, serviceType); err != nil {
+		return "", err
+	}
+	if err := m.refuseUnlistedService(ctx, node.GetNode(), nodeID, serviceType); err != nil {
 		return "", err
 	}
 	if err := m.ensureServiceAllowedOnNode(ctx, clusterID, nodeID, serviceType); err != nil {
