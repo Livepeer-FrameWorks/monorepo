@@ -757,6 +757,12 @@ func TestCleanerKeepsTheRecordOfAVODWithoutRecordedKeyWhoseDirectoryHoldsObjects
 		t.Fatalf("deleted %v %v; a guessed object must not be deleted", store.deleteCalls, store.deletePrefixCalls)
 	}
 
+	// A cell without a local store cannot list the directory; the row has nothing this cell could free.
+	err = (&Cleaner{LocalBackendID: "backend"}).Delete(t.Context(), ArtifactRef{Type: "vod", TenantID: "tenant", Hash: "asset", BackendID: "backend"})
+	if !errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrMissingTarget on a cell without a local store", err)
+	}
+
 	empty := &attemptListingStore{keys: []string{"vod/tenant/asset-other/asset-other.mp4", "vod/tenant/asset/sub/asset.mp4"}}
 	err = (&Cleaner{S3: empty, LocalBackendID: "backend"}).Delete(t.Context(), ArtifactRef{Type: "chapter", TenantID: "tenant", Hash: "asset", BackendID: "backend"})
 	if !errors.Is(err, ErrMissingTarget) {

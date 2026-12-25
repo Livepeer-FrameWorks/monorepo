@@ -295,8 +295,8 @@ func sweepUnrecordedVODAttempts(ctx context.Context, s3 S3Client, ref ArtifactRe
 }
 
 // unrecordedVODObjects counts the objects directly in a locally stored VOD's own directory, which only that
-// artifact writes to. It is zero for other kinds, peer-owned rows, rows on a store this cell does not have, and
-// stores that cannot list.
+// artifact writes to. It is zero for other kinds, peer-owned rows, cells without the row's store, and stores
+// that cannot list.
 func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (int, error) {
 	if kind := strings.ToLower(strings.TrimSpace(ref.Type)); (kind != "vod" && kind != "chapter") || c.isRemote(ref) {
 		return 0, nil
@@ -306,8 +306,8 @@ func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (in
 		return 0, nil
 	}
 	s3, err := c.localAdapterFor(ref.BackendID)
-	if errors.Is(err, ErrRecordedBackendMismatch) {
-		// The row names no store this cell can read, so none of its objects can be listed here.
+	if errors.Is(err, ErrRecordedBackendMismatch) || errors.Is(err, ErrLocalS3Missing) {
+		// This cell has no store holding the row's objects, so none of them can be listed or freed here.
 		return 0, nil
 	}
 	if err != nil {
