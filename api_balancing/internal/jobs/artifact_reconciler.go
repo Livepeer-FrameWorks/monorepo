@@ -118,17 +118,23 @@ type ArtifactReconciler struct {
 	// nodeFreezeProtocolOK reports whether a locally-connected node supports staged freeze (control.NodeFreezeProtocolOK);
 	// a seam so the reconciler can pre-skip a known-old local sidecar without a live registry in tests.
 	nodeFreezeProtocolOK func(nodeID string) (ok bool, known bool)
-	logger               logging.Logger
-	interval             time.Duration
-	lockRetryInterval    time.Duration
-	batchSize            int
-	clusterID            string
-	servedClusterIDs     func() []string
-	onNodeIndexed        func(ctx context.Context, artifactHash, nodeID string)
-	stopCh               chan struct{}
-	triggerCh            chan struct{}
-	ledgerTriggerCh      chan struct{}
-	wg                   sync.WaitGroup
+	// nodeCluster reports a node's cluster from the node state the freeze contract authorizes against;
+	// known is false for a node absent from that state. Nil reads state.DefaultManager().
+	nodeCluster func(nodeID string) (cluster string, known bool)
+	// requeueChapter returns a finalized chapter to the finalization queue to be finalized again from its
+	// stored segments (control.RequeueDVRChapterFromStoredSource). Nil leaves such a chapter as it is.
+	requeueChapter    func(ctx context.Context, tenantID, dvrHash, chapterID string) ([]control.ResetChapter, error)
+	logger            logging.Logger
+	interval          time.Duration
+	lockRetryInterval time.Duration
+	batchSize         int
+	clusterID         string
+	servedClusterIDs  func() []string
+	onNodeIndexed     func(ctx context.Context, artifactHash, nodeID string)
+	stopCh            chan struct{}
+	triggerCh         chan struct{}
+	ledgerTriggerCh   chan struct{}
+	wg                sync.WaitGroup
 
 	// lockLosses counts consecutive owed passes that lost the projection lock; only run touches it.
 	lockLosses int
@@ -150,6 +156,7 @@ func NewArtifactReconciler(cfg ArtifactReconcilerConfig) *ArtifactReconciler {
 		sendFreeze:           cfg.SendFreeze,
 		prepareFreeze:        control.PrepareLocalFreezeAssignment,
 		nodeFreezeProtocolOK: control.NodeFreezeProtocolOK,
+		requeueChapter:       control.RequeueDVRChapterFromStoredSource,
 		logger:               cfg.Logger,
 		interval:             interval,
 		batchSize:            batchSize,
@@ -952,7 +959,11 @@ func (r *ArtifactReconciler) retryFailed(ctx context.Context) int {
 	}
 	count := 0
 	for _, row := range rows {
-		dispatched, err := r.sendFreezeForArtifact(ctx, row.ArtifactHash, row.ArtifactType, row.StreamInternalName, row.TenantID, row.Format.String, row.OriginClusterID, row.NodeID, row.FilePath.String)
+		dispatched, err := r.freezeArtifact(ctx, freezeCandidate{
+			hash: row.ArtifactHash, assetType: row.ArtifactType, streamName: row.StreamInternalName, tenantID: row.TenantID,
+			format: row.Format.String, originClusterID: row.OriginClusterID, nodeIDs: row.NodeIds, filePaths: row.FilePaths,
+			chapterID: row.ChapterID, recordingHash: row.ChapterRecordingHash,
+		})
 		if err != nil {
 			r.logger.WithError(err).WithField("artifact_hash", row.ArtifactHash).Warn("Failed to send freeze retry")
 			continue
@@ -973,7 +984,11 @@ func (r *ArtifactReconciler) advancePending(ctx context.Context) int {
 	}
 	count := 0
 	for _, row := range rows {
-		dispatched, err := r.sendFreezeForArtifact(ctx, row.ArtifactHash, row.ArtifactType, row.StreamInternalName, row.TenantID, row.Format.String, row.OriginClusterID, row.NodeID, row.FilePath.String)
+		dispatched, err := r.freezeArtifact(ctx, freezeCandidate{
+			hash: row.ArtifactHash, assetType: row.ArtifactType, streamName: row.StreamInternalName, tenantID: row.TenantID,
+			format: row.Format.String, originClusterID: row.OriginClusterID, nodeIDs: row.NodeIds, filePaths: row.FilePaths,
+			chapterID: row.ChapterID, recordingHash: row.ChapterRecordingHash,
+		})
 		if err != nil {
 			r.logger.WithError(err).WithField("artifact_hash", row.ArtifactHash).Warn("Failed to send freeze for pending artifact")
 			continue
@@ -983,6 +998,84 @@ func (r *ArtifactReconciler) advancePending(ctx context.Context) int {
 		}
 	}
 	return count
+}
+
+// freezeCandidate is one artifact awaiting a freeze with every complete copy of it.
+type freezeCandidate struct {
+	hash, assetType, streamName, tenantID, format, originClusterID string
+	nodeIDs, filePaths                                             []string
+	// chapterID and recordingHash name the finalized chapter the artifact plays; empty for other artifacts.
+	chapterID, recordingHash string
+}
+
+// freezeArtifact freezes the artifact from a copy the freeze contract authorizes: one on a node of the
+// artifact's origin cluster. A finalized chapter whose every copy sits on a node of another cluster can
+// never be frozen from those copies; it is finalized again from its stored segments, which the
+// finalization queue does on a node of the origin cluster.
+func (r *ArtifactReconciler) freezeArtifact(ctx context.Context, c freezeCandidate) (dispatched bool, err error) {
+	nodeID, filePath, outsideOrigin := r.chooseFreezeCopy(c.originClusterID, c.nodeIDs, c.filePaths)
+	if outsideOrigin && c.chapterID != "" && c.recordingHash != "" && r.requeueChapter != nil {
+		reset, rErr := r.requeueChapter(ctx, c.tenantID, c.recordingHash, c.chapterID)
+		if rErr != nil {
+			return false, fmt.Errorf("finalize chapter %s again: %w", c.chapterID, rErr)
+		}
+		fields := logging.Fields{"artifact_hash": c.hash, "chapter_id": c.chapterID, "dvr_hash": c.recordingHash, "origin_cluster": c.originClusterID, "nodes": c.nodeIDs}
+		if len(reset) > 0 {
+			r.logger.WithFields(fields).Warn("Chapter copies are all outside the origin cluster; finalizing the chapter again from its stored segments")
+		} else {
+			r.logger.WithFields(fields).Warn("Chapter copies are all outside the origin cluster and its segments are not all stored; it cannot be frozen yet")
+		}
+		return false, nil
+	}
+	if nodeID == "" {
+		return false, nil
+	}
+	return r.sendFreezeForArtifact(ctx, c.hash, c.assetType, c.streamName, c.tenantID, c.format, c.originClusterID, nodeID, filePath)
+}
+
+// chooseFreezeCopy returns the first copy on a node of the origin cluster. Without one it returns the
+// first copy on a node whose cluster is unknown here (its owning instance decides), else the first copy;
+// outsideOrigin reports that every copy is on a known node of another cluster.
+func (r *ArtifactReconciler) chooseFreezeCopy(originClusterID string, nodeIDs, filePaths []string) (nodeID, filePath string, outsideOrigin bool) {
+	clusterOf := r.nodeCluster
+	if clusterOf == nil {
+		clusterOf = stateNodeCluster
+	}
+	origin := strings.TrimSpace(originClusterID)
+	pathAt := func(i int) string {
+		if i < len(filePaths) {
+			return filePaths[i]
+		}
+		return ""
+	}
+	unknown := -1
+	for i, id := range nodeIDs {
+		cluster, known := clusterOf(id)
+		if !known {
+			if unknown < 0 {
+				unknown = i
+			}
+			continue
+		}
+		if origin != "" && cluster == origin {
+			return id, pathAt(i), false
+		}
+	}
+	if unknown >= 0 {
+		return nodeIDs[unknown], pathAt(unknown), false
+	}
+	if len(nodeIDs) == 0 {
+		return "", "", false
+	}
+	return nodeIDs[0], pathAt(0), origin != ""
+}
+
+func stateNodeCluster(nodeID string) (string, bool) {
+	ns := state.DefaultManager().GetNodeState(nodeID)
+	if ns == nil || strings.TrimSpace(ns.ClusterID) == "" {
+		return "", false
+	}
+	return strings.TrimSpace(ns.ClusterID), true
 }
 
 // reconcileOrphaned ensures edge-reported artifacts are tracked in the cluster

@@ -108,8 +108,8 @@ func TestRetryFailed_QueriesFailedArtifacts(t *testing.T) {
 	fc := &freezeCapture{}
 	r := newTestReconciler(t, mockDB, s3, nil, fc.send)
 
-	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}).
-		AddRow("hash1", "clip", "stream1", "tenant1", "mp4", "node-1", "/data/hash1.mp4", "platform-eu")
+	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}).
+		AddRow("hash1", "clip", "stream1", "tenant1", "mp4", "{node-1}", "{/data/hash1.mp4}", "platform-eu", "", "")
 
 	mock.ExpectQuery("SELECT.*FROM foghorn.artifacts.*sync_status = 'failed'").
 		WithArgs(50).
@@ -145,8 +145,8 @@ func TestRetryFailed_RetriesSchemaVersionMismatch(t *testing.T) {
 	fc := &freezeCapture{}
 	r := newTestReconciler(t, mockDB, s3, nil, fc.send)
 
-	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}).
-		AddRow("hash1", "clip", "stream1", "tenant1", "mp4", "node-1", "/data/hash1.mp4", "platform-eu")
+	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}).
+		AddRow("hash1", "clip", "stream1", "tenant1", "mp4", "{node-1}", "{/data/hash1.mp4}", "platform-eu", "", "")
 
 	mock.ExpectQuery("SELECT.*FROM foghorn.artifacts.*sync_status = 'failed'").
 		WithArgs(50).
@@ -195,7 +195,7 @@ func TestRetryFailed_RespectsBatchLimit(t *testing.T) {
 
 	mock.ExpectQuery("SELECT.*FROM foghorn.artifacts.*sync_status = 'failed'").
 		WithArgs(3).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}))
 
 	r.retryFailed(context.Background())
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -215,8 +215,8 @@ func TestAdvancePending_QueriesPendingLocal(t *testing.T) {
 	fc := &freezeCapture{}
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
 
-	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}).
-		AddRow("hash2", "vod", "stream2", "tenant2", "mp4", "node-2", "/data/hash2.mp4", "platform-eu")
+	rows := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}).
+		AddRow("hash2", "vod", "stream2", "tenant2", "mp4", "{node-2}", "{/data/hash2.mp4}", "platform-eu", "", "")
 
 	mock.ExpectQuery("SELECT.*FROM foghorn.artifacts.*sync_status = 'pending'.*storage_location = 'local'").
 		WithArgs(50).
@@ -384,8 +384,8 @@ func TestAdvancePending_PassesArtifactOriginToAssignment(t *testing.T) {
 	defer mockDB.Close()
 
 	mock.ExpectQuery("SELECT a.artifact_hash").
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}).
-			AddRow("hash-eu", "clip", "stream1", "tenant1", "mp4", "node-eu", "/data/hash-eu.mp4", "platform-eu"))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}).
+			AddRow("hash-eu", "clip", "stream1", "tenant1", "mp4", "{node-eu}", "{/data/hash-eu.mp4}", "platform-eu", "", ""))
 	var gotOrigin, gotNode string
 	fc := &freezeCapture{}
 	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
@@ -603,7 +603,7 @@ func TestRetryFailed_SQLExcludesDVR(t *testing.T) {
 	// Match SQL containing the DVR filter clause; sqlmock uses regex.
 	mock.ExpectQuery(`artifact_type != 'dvr'`).
 		WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}))
 
 	r.retryFailed(context.Background())
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -622,7 +622,7 @@ func TestAdvancePending_SQLExcludesDVR(t *testing.T) {
 
 	mock.ExpectQuery(`artifact_type != 'dvr'`).
 		WithArgs(50).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_id", "file_path", "origin_cluster_id"}))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}))
 
 	r.advancePending(context.Background())
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -1457,5 +1457,112 @@ func TestProjectCommodoreArtifactState_ThumbnailServingClusterAck(t *testing.T) 
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func freezeRowColumns() []string {
+	return []string{"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "format", "node_ids", "file_paths", "origin_cluster_id", "chapter_id", "chapter_recording_hash"}
+}
+
+func clustersOf(clusters map[string]string) func(string) (string, bool) {
+	return func(nodeID string) (string, bool) {
+		cluster, ok := clusters[nodeID]
+		return cluster, ok
+	}
+}
+
+// The freeze authorizes only nodes of the artifact's origin cluster, so a copy
+// on a node of another cluster that sorts first must not be the one the freeze
+// is sent to while a copy in the origin cluster exists.
+func TestAdvancePending_FreezesFromTheOriginClusterCopy(t *testing.T) {
+	mockDB, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mockDB.Close()
+	mock.ExpectQuery("SELECT a.artifact_hash").
+		WillReturnRows(sqlmock.NewRows(freezeRowColumns()).
+			AddRow("chapter-pb", "vod", "", "tenant1", "mkv", "{byoc-node,origin-node}", "{vod/byoc.mkv,vod/origin.mkv}", "origin-cluster", "chapter-1", "dvr-1"))
+	fc := &freezeCapture{}
+	r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
+	r.nodeCluster = clustersOf(map[string]string{"byoc-node": "byoc-cluster", "origin-node": "origin-cluster"})
+	r.requeueChapter = func(context.Context, string, string, string) ([]control.ResetChapter, error) {
+		t.Fatal("requeued a chapter that has a copy in its origin cluster")
+		return nil, nil
+	}
+	var gotNode string
+	r.prepareFreeze = func(_ context.Context, _, hash, _, _, _, origin, nodeID string, _ time.Duration) (control.FreezeAssignment, string, bool) {
+		gotNode = nodeID
+		return control.FreezeAssignment{AttemptID: "att-" + hash, DestCluster: origin}, "", true
+	}
+
+	if n := r.advancePending(context.Background()); n != 1 {
+		t.Fatalf("advanced = %d, want 1", n)
+	}
+	if gotNode != "origin-node" || fc.last().NodeID != "origin-node" || fc.last().Req.LocalPath != "vod/origin.mkv" {
+		t.Fatalf("freeze assigned to %q, sent to %q with %q; want origin-node with vod/origin.mkv", gotNode, fc.last().NodeID, fc.last().Req.LocalPath)
+	}
+}
+
+// A finalized chapter whose only copies sit on nodes outside the recording's
+// origin cluster can never be frozen from them (a recording stored on a
+// tenant-operated node of another cluster than its stream's). The pass
+// finalizes the chapter again from its stored segments instead of asking for a
+// freeze the contract refuses on every pass.
+func TestAdvancePending_FinalizesAgainAChapterWithEveryCopyOutsideItsOrigin(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		mockDB, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := sqlmock.NewRows(freezeRowColumns()).
+			AddRow("chapter-pb", "vod", "", "tenant1", "mkv", "{byoc-node}", "{vod/chapter-pb.mkv}", "origin-cluster", "chapter-1", "dvr-1")
+		fc := &freezeCapture{}
+		r := newTestReconciler(t, mockDB, &mockReconcilerS3Client{}, nil, fc.send)
+		r.nodeCluster = clustersOf(map[string]string{"byoc-node": "byoc-cluster"})
+		var requeued []string
+		r.requeueChapter = func(_ context.Context, tenantID, dvrHash, chapterID string) ([]control.ResetChapter, error) {
+			requeued = append(requeued, tenantID+"/"+dvrHash+"/"+chapterID)
+			return []control.ResetChapter{{ChapterID: chapterID, FinalizeAttempts: 1}}, nil
+		}
+		r.prepareFreeze = func(_ context.Context, _, _, _, _, _, _, nodeID string, _ time.Duration) (control.FreezeAssignment, string, bool) {
+			t.Fatalf("asked for a freeze from %s, a node outside the origin cluster", nodeID)
+			return control.FreezeAssignment{}, "", false
+		}
+		if failed {
+			mock.ExpectQuery("SELECT.*FROM foghorn.artifacts.*sync_status = 'failed'").WillReturnRows(rows)
+			r.retryFailed(context.Background())
+		} else {
+			mock.ExpectQuery("SELECT a.artifact_hash").WillReturnRows(rows)
+			r.advancePending(context.Background())
+		}
+		mockDB.Close()
+		if len(requeued) != 1 || requeued[0] != "tenant1/dvr-1/chapter-1" {
+			t.Fatalf("failed=%v: requeued %v, want the chapter once", failed, requeued)
+		}
+		if fc.count() != 0 {
+			t.Fatalf("failed=%v: sent %d freezes, want none", failed, fc.count())
+		}
+	}
+}
+
+// Copies on nodes this instance does not know are left to the freeze contract,
+// and an artifact that plays no chapter is never finalized again.
+func TestChooseFreezeCopy(t *testing.T) {
+	r := &ArtifactReconciler{nodeCluster: clustersOf(map[string]string{"a": "other", "b": "origin", "c": "other"})}
+	for name, tt := range map[string]struct {
+		nodes       []string
+		wantNode    string
+		wantOutside bool
+	}{
+		"origin copy after another cluster's":   {[]string{"a", "b"}, "b", false},
+		"unknown node before another cluster's": {[]string{"a", "x"}, "x", false},
+		"every copy in another cluster":         {[]string{"a", "c"}, "a", true},
+		"no copy":                               {nil, "", false},
+	} {
+		node, _, outside := r.chooseFreezeCopy("origin", tt.nodes, nil)
+		if node != tt.wantNode || outside != tt.wantOutside {
+			t.Errorf("%s: got (%q, outside=%v), want (%q, outside=%v)", name, node, outside, tt.wantNode, tt.wantOutside)
+		}
 	}
 }

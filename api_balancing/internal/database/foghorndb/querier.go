@@ -697,10 +697,16 @@ type Querier interface {
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
 	ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error)
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
+	// Every complete copy of each artifact, ordered by node: the caller freezes
+	// from a copy on a node of the artifact's origin cluster, the only nodes the
+	// freeze authorizes. chapter_id names a finalized chapter the artifact plays.
 	ListFailedArtifactsForFreezeRetry(ctx context.Context, limit int32) ([]ListFailedArtifactsForFreezeRetryRow, error)
 	ListFederatedTenantArtifacts(ctx context.Context, tenantID string) ([]ListFederatedTenantArtifactsRow, error)
 	// A node copy of another size is a previous version of the chapter, whose
-	// index describes other bytes; it is never asked for the index.
+	// index describes other bytes; it is never asked for the index. Only a chapter
+	// whose media is stored is listed: the index is stored beside the media's
+	// object, and a chapter whose media is not stored yet gets its index with the
+	// media's freeze.
 	ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error)
 	// Every node that can be asked for the artifact now, most recently seen first.
 	// The caller picks the first one whose cluster may hold the tenant's media.
@@ -766,6 +772,7 @@ type Querier interface {
 	// The jobs are read as two sets, not per asset, and the latest job only for
 	// the assets that are returned: all assets can be outdated at once.
 	ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdatedMediaIndexesParams) ([]ListOutdatedMediaIndexesRow, error)
+	// The copies and chapter as in ListFailedArtifactsForFreezeRetry.
 	ListPendingArtifactsForFreeze(ctx context.Context, limit int32) ([]ListPendingArtifactsForFreezeRow, error)
 	ListPendingDVRSegments(ctx context.Context, arg ListPendingDVRSegmentsParams) ([]FoghornDvrSegment, error)
 	ListProcessingMemoryReservations(ctx context.Context) ([]ListProcessingMemoryReservationsRow, error)

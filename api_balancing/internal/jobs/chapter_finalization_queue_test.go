@@ -259,7 +259,8 @@ func TestBuildSegmentRefs_LostSegmentsAreGaps(t *testing.T) {
 
 // recordingOriginProcessing mirrors routeProcessingJob eligibility: the queue
 // sends a chapter to its recording origin only when that node is alive,
-// healthy, processing-capable, and has a free transcode slot. An origin that
+// healthy, processing-capable, in the recording's origin cluster (the only
+// nodes that may store the chapter), and has a free transcode slot. An origin that
 // could run it but has no free slot is full, and the chapter waits for it
 // instead of going to another node.
 func TestRecordingOriginProcessing(t *testing.T) {
@@ -322,6 +323,15 @@ func TestRecordingOriginProcessing(t *testing.T) {
 			wantUsable: true,
 		},
 		{
+			name: "alive, capable, free slot, outside the recording's origin cluster",
+			setup: func(sm *state.StreamStateManager) {
+				sm.TouchNode("node-1", true)
+				setNodeProcessing(sm, "node-1", true, 4, 1)
+				sm.SetNodeConnectionInfo(context.Background(), "node-1", "", "", "byoc-cluster", nil)
+			},
+			query: "node-1",
+		},
+		{
 			name: "no reported slot total is bounded, not unbounded",
 			setup: func(sm *state.StreamStateManager) {
 				sm.TouchNode("node-1", true)
@@ -344,8 +354,9 @@ func TestRecordingOriginProcessing(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			sm := state.ResetDefaultManagerForTests()
 			t.Cleanup(sm.Shutdown)
+			sm.SetNodeConnectionInfo(context.Background(), "node-1", "", "", "origin-cluster", nil)
 			tt.setup(sm)
-			if usable, full := recordingOriginProcessing(tt.query); usable != tt.wantUsable || full != tt.wantFull {
+			if usable, full := recordingOriginProcessing(tt.query, "origin-cluster"); usable != tt.wantUsable || full != tt.wantFull {
 				t.Errorf("recordingOriginProcessing(%q) = usable %v full %v, want usable %v full %v", tt.query, usable, full, tt.wantUsable, tt.wantFull)
 			}
 		})

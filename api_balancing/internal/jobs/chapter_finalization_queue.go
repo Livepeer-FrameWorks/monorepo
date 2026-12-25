@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -273,12 +274,14 @@ func (q *ChapterFinalizationQueue) dispatchChapterAttempt(ctx context.Context, c
 	// the S3 recovery fetch, and only it can read a segment not yet in
 	// storage. A stale artifact_nodes row pointing at a dead node must not
 	// let dispatch repeatedly hit a node that can't process the job, so the
-	// origin counts only while alive and processing-capable. An origin that
-	// can process but has no free slot is waited for: sending the chapter to
-	// another node would leave out its segments that are only on the origin.
+	// origin counts only while alive, processing-capable and in the
+	// recording's origin cluster, whose nodes alone may store the chapter. An
+	// origin that can process but has no free slot is waited for: sending the
+	// chapter to another node would leave out its segments that are only on
+	// the origin.
 	originUsable, originFull := false, false
 	if parent.recordingNode != "" {
-		originUsable, originFull = recordingOriginProcessing(parent.recordingNode)
+		originUsable, originFull = recordingOriginProcessing(parent.recordingNode, parent.originClusterID)
 	}
 	if originFull {
 		q.logger.WithFields(logging.Fields{
@@ -378,7 +381,7 @@ func (q *ChapterFinalizationQueue) dispatchChapterAttempt(ctx context.Context, c
 				"chapter_id":     c.ChapterID,
 				"dvr_hash":       c.ArtifactHash,
 				"recording_node": targetNode,
-			}).Info("Chapter finalize: recording origin offline/non-processing; falling back to alternate node via S3 recovery")
+			}).Info("Chapter finalize: recording origin offline, non-processing or outside the origin cluster; falling back to alternate node via S3 recovery")
 		}
 		// Thread the DVR's tenant so the alternate node is entitled for it: chapter finalization for tenant
 		// A's recording must not land on a cluster not entitled to A (nil tenant would drop the gate).
@@ -755,12 +758,14 @@ func chapterInternalName(playbackHash string) string {
 }
 
 // recordingOriginProcessing reports whether the node can take the chapter's
-// finalize now (usable: alive, healthy, processing-capable and with a free
-// video_transcode slot) or could but has no free slot (full). A node that is
-// neither is gone for the chapter, which then goes to another node. Mirrors
-// routeProcessingJob's filtering.
-func recordingOriginProcessing(nodeID string) (usable, full bool) {
-	if nodeID == "" {
+// finalize now (usable: alive, healthy, processing-capable, in the recording's
+// origin cluster and with a free video_transcode slot) or could but has no free
+// slot (full). A node that is neither is gone for the chapter, which then goes
+// to another node. Only nodes of the origin cluster may store the chapter
+// (authorizeStorageReplication): a chapter finalized elsewhere could never be
+// frozen. Mirrors routeProcessingJob's filtering.
+func recordingOriginProcessing(nodeID, originCluster string) (usable, full bool) {
+	if nodeID == "" || strings.TrimSpace(originCluster) == "" {
 		return false, false
 	}
 	sm := state.DefaultManager()
@@ -769,7 +774,7 @@ func recordingOriginProcessing(nodeID string) (usable, full bool) {
 			continue
 		}
 		n := sm.GetNodeState(id)
-		if n == nil || !n.IsHealthy || !n.CapProcessing {
+		if n == nil || !n.IsHealthy || !n.CapProcessing || n.ClusterID != strings.TrimSpace(originCluster) {
 			return false, false
 		}
 		if _, advertised := n.ProcessingClasses[mist.ProcessingClassVideoTranscode]; !advertised {

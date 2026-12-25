@@ -147,20 +147,29 @@ SET catalog_quarantined_rev = $1, catalog_quarantine_error = $3
 WHERE artifact_hash = $2 AND catalog_quarantined_rev < $1;
 
 -- name: ListFailedArtifactsForFreezeRetry :many
+-- Every complete copy of each artifact, ordered by node: the caller freezes
+-- from a copy on a node of the artifact's origin cluster, the only nodes the
+-- freeze authorizes. chapter_id names a finalized chapter the artifact plays.
 SELECT a.artifact_hash, a.artifact_type,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
-       a.tenant_id::text AS tenant_id, a.format, an.node_id, an.file_path,
-       COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id
+       a.tenant_id::text AS tenant_id, a.format, an.node_ids, an.file_paths,
+       COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
+       COALESCE(c.chapter_id, '')::text AS chapter_id,
+       COALESCE(c.artifact_hash, '')::text AS chapter_recording_hash
 FROM foghorn.artifacts AS a
 JOIN LATERAL (
-    SELECT node_id, file_path
+    SELECT array_agg(node_id::text ORDER BY node_id)::text[] AS node_ids,
+           array_agg(COALESCE(file_path, '')::text ORDER BY node_id)::text[] AS file_paths
     FROM foghorn.artifact_nodes
     WHERE artifact_hash = a.artifact_hash
       AND is_orphaned = false
       AND is_complete = true
-    ORDER BY node_id
-    LIMIT 1
+    HAVING count(*) > 0
 ) AS an ON true
+LEFT JOIN foghorn.dvr_chapters AS c
+  ON a.origin_type = 'dvr_chapter'
+ AND c.playback_artifact_hash = a.artifact_hash
+ AND c.state = 'finalized'
 WHERE a.sync_status = 'failed'
   AND a.artifact_type != 'dvr'
   AND COALESCE(a.last_sync_attempt, a.created_at) < NOW() - LEAST(
@@ -172,20 +181,27 @@ ORDER BY COALESCE(a.last_sync_attempt, a.created_at) ASC, a.artifact_hash ASC
 LIMIT $1;
 
 -- name: ListPendingArtifactsForFreeze :many
+-- The copies and chapter as in ListFailedArtifactsForFreezeRetry.
 SELECT a.artifact_hash, a.artifact_type,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
-       a.tenant_id::text AS tenant_id, a.format, an.node_id, an.file_path,
-       COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id
+       a.tenant_id::text AS tenant_id, a.format, an.node_ids, an.file_paths,
+       COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
+       COALESCE(c.chapter_id, '')::text AS chapter_id,
+       COALESCE(c.artifact_hash, '')::text AS chapter_recording_hash
 FROM foghorn.artifacts AS a
 JOIN LATERAL (
-    SELECT node_id, file_path
+    SELECT array_agg(node_id::text ORDER BY node_id)::text[] AS node_ids,
+           array_agg(COALESCE(file_path, '')::text ORDER BY node_id)::text[] AS file_paths
     FROM foghorn.artifact_nodes
     WHERE artifact_hash = a.artifact_hash
       AND is_orphaned = false
       AND is_complete = true
-    ORDER BY node_id
-    LIMIT 1
+    HAVING count(*) > 0
 ) AS an ON true
+LEFT JOIN foghorn.dvr_chapters AS c
+  ON a.origin_type = 'dvr_chapter'
+ AND c.playback_artifact_hash = a.artifact_hash
+ AND c.state = 'finalized'
 WHERE a.sync_status = 'pending'
   AND a.artifact_type != 'dvr'
   AND a.storage_location = 'local'

@@ -1,6 +1,9 @@
 -- name: ListFinalizedChaptersMissingDTSH :many
 -- A node copy of another size is a previous version of the chapter, whose
--- index describes other bytes; it is never asked for the index.
+-- index describes other bytes; it is never asked for the index. Only a chapter
+-- whose media is stored is listed: the index is stored beside the media's
+-- object, and a chapter whose media is not stored yet gets its index with the
+-- media's freeze.
 SELECT c.playback_artifact_hash, COALESCE(an.node_id, '')::text AS node_id
 FROM foghorn.dvr_chapters AS c
 JOIN foghorn.artifacts AS a ON a.artifact_hash = c.playback_artifact_hash
@@ -12,6 +15,8 @@ WHERE c.state = 'finalized'
   AND c.finalize_started_at IS NOT NULL
   AND c.finalize_started_at < NOW() - INTERVAL '5 minutes'
   AND a.origin_type = 'dvr_chapter'
+  AND a.sync_status = 'synced'
+  AND COALESCE(a.sync_object_key, '') <> ''
   AND COALESCE(a.dtsh_synced, false) = false
 LIMIT 50;
 

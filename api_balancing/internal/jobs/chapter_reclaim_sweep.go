@@ -194,13 +194,14 @@ func (s *ChapterReclaimSweep) tick() {
 	s.repairMisreclaimedSegments(repairCtx)
 	repairCancel()
 
-	// Catch finalized chapters that never flipped dtsh_synced. The
-	// Helmsman-side retry goroutine survives only that process; if
-	// Helmsman restarted between finalize and DTSH success, the
-	// chapter stays in 'finalized' indefinitely. Foghorn re-triggers
-	// here so the freeze pipeline runs even across restarts. Helmsman's
+	// Catch finalized chapters whose media is stored but whose index
+	// never was. The Helmsman-side retry goroutine survives only that
+	// process; if Helmsman restarted between the freeze and DTSH success,
+	// the chapter stays in 'finalized' indefinitely. Foghorn re-triggers
+	// the index sync here so it runs even across restarts. Helmsman's
 	// vod SyncDtshOnly branch regenerates the sidecar on demand when
-	// it isn't already on disk.
+	// it isn't already on disk. A chapter whose media is not stored yet
+	// gets its index with the media's freeze (artifact reconciler).
 	dtshCtx, dtshCancel := context.WithTimeout(ctx, chapterReclaimRequestTimeout)
 	defer dtshCancel()
 	s.retryFinalizedChapterDTSH(dtshCtx)
