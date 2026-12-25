@@ -16,7 +16,7 @@ func newClusterDiagnoseThumbnailsCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "thumbnails",
 		Short: "Inspect thumbnail recovery query plans and database waits in every cell",
-		Long:  "Run read-only, five-second-bounded SQL probes against each Foghorn database. Reports recovery indexes, database waits and the actual publishing, expiry and superseded-version query plans. No media objects or tenant rows are returned.",
+		Long:  "Run read-only, five-second-bounded SQL probes against each Foghorn database. Reports recovery indexes, database waits and the actual publishing, expiry and superseded-version query plans, and counts thumbnail attempts by state and cleanup-queue rows by state and error. No media objects or tenant rows are returned.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			rc, err := resolveClusterManifest(cmd)
@@ -91,7 +91,7 @@ func thumbnailRecoveryDatabaseProbes(databases []string) []mediaAuthorityDatabas
 		if database != "foghorn" && !strings.HasPrefix(database, "foghorn_") {
 			continue
 		}
-		for _, sql := range []string{thumbnailRecoveryMetadataSQL, thumbnailPublishingPlanSQL, thumbnailExpiryPlanSQL, thumbnailSupersededPlanSQL} {
+		for _, sql := range []string{thumbnailRecoveryMetadataSQL, thumbnailPublishingPlanSQL, thumbnailExpiryPlanSQL, thumbnailSupersededPlanSQL, thumbnailStorageBacklogSQL} {
 			probes = append(probes, mediaAuthorityDatabaseProbe{Database: database, SQL: "SET default_transaction_read_only = on;\nSET statement_timeout = '5s';\n\\timing on\n" + sql})
 		}
 	}
@@ -128,4 +128,18 @@ JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
 WHERE a.status = 'published' AND a.version <> p.active_version
 AND a.superseded_at IS NOT NULL AND a.superseded_at < NOW() - INTERVAL '5 minutes'
 ORDER BY a.superseded_at LIMIT 18;
+`
+
+// thumbnailStorageBacklogSQL counts the rows whose objects are still in storage
+// awaiting reclamation. Object keys in queue errors are masked.
+const thumbnailStorageBacklogSQL = `\echo == thumbnail attempts and storage cleanup backlog ==
+SELECT a.status, a.superseded_at IS NOT NULL AS superseded,
+       COALESCE(p.active_version = a.attempt_id, false) AS active, count(*) AS attempts
+FROM foghorn.thumbnail_task_assignment a
+LEFT JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
+GROUP BY 1, 2, 3 ORDER BY attempts DESC;
+SELECT next_attempt_at <= NOW() AS due, COALESCE(leased_until > NOW(), false) AS leased, attempts > 0 AS retried,
+       left(regexp_replace(COALESCE(last_error, ''), '[^ ]*/[^ ]*', '<key>', 'g'), 100) AS error, count(*) AS rows
+FROM foghorn.staging_cleanup_queue
+GROUP BY 1, 2, 3, 4 ORDER BY rows DESC LIMIT 20;
 `
