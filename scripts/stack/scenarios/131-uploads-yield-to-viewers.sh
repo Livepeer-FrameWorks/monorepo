@@ -1,42 +1,39 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: unsafe, lowers the bandwidth budget of both edges while it runs
+# staging: disruptive, lowers the bandwidth budget of both edges to 300 Mbit/s for up to 25 minutes; its exit trap restores them
 # tenant: test
 # concurrency: exclusive
-# services: bridge commodore edge foghorn livepeer quartermaster
+# services: bridge cli commodore edge foghorn livepeer quartermaster
 # Saving a large finished recording to object storage stays inside the edge's
 # bandwidth budget, and viewers are admitted the whole time.
-# Measures: the save's average rate, every node report during it, and a viewer
-# request per second for an already saved recording.
+# Measures: the save's average rate, the edge's outgoing traffic every two
+# seconds during it, and a viewer request per second for an already saved recording.
 # Catches: an upload that filled the outgoing budget by itself, so Foghorn
 # called an edge without viewers full and refused them until it ended.
 . "$(dirname "$0")/../lib.sh"
+. "$STACK_LIB_DIR/operator-cli.sh"
 
-need ffmpeg jq curl python3 docker psql || finish
+need ffmpeg jq curl python3 || finish
+if [ "${STACK_TARGET:-stack}" = stack ]; then
+  stack_cli_cluster_context "$STACK_STATE_DIR/yield-cli" "$CELL_A_CLUSTER" || { fail 'write the stack CLI cluster context'; finish; }
+fi
 BUDGET=37500000        # 300 Mbit/s
+BUDGET_MBPS=300
 SAVE_CEILING=28125000  # 75 %: uploads stop at 70 %, the rest is measurement slack
 USABLE_MBPS=255        # 85 %, where admission refuses viewers
 SEED="$STACK_STATE_DIR/yield-seed.mp4" LARGE="$STACK_STATE_DIR/yield-large.mp4" SMALL="$STACK_STATE_DIR/yield-small.mp4"
-REPORTS="$STACK_STATE_DIR/yield-reports.jsonl" CODES="$STACK_STATE_DIR/yield-codes"
+TRAFFIC="$STACK_STATE_DIR/yield-traffic" CODES="$STACK_STATE_DIR/yield-codes"
 VIDS=() NODES=() watcher='' viewer=''
 
-rpc() {
-  printf '%s\n' "$SERVICE_TOKEN" | stack_exec commodore sh -c '
-    read -r token
-    grpcurl -cacert "$GRPC_TLS_CA_PATH" -max-time 10 -H "authorization: Bearer $token" -d "$3" "$1" "$2"
-  ' sh "$1" "$2" "$3"
+node_capacity() { operator_cli edge capacity show "$1" --output json; }
+set_budget() { operator_cli edge capacity set "$1" --egress-mbps "$2" --output json >/dev/null; } # set_budget <node> <Mbit/s, or default>
+# egress_counter <edge service>: "<uptime seconds> <bytes sent>" of the
+# interface that carries the edge's default route.
+egress_counter() {
+  # shellcheck disable=SC2016 # the edge's shell expands it
+  stack_exec "$1" sh -c 'link=$(awk '"'"'$2 == "00000000" {print $1; exit}'"'"' /proc/net/route)
+    [ -n "$link" ] && echo "$(cut -d" " -f1 /proc/uptime) $(cat "/sys/class/net/$link/statistics/tx_bytes")"'
 }
-node_capacity() { rpc "$STACK_QUARTERMASTER_GRPC_ADDR" quartermaster.NodeService/GetNodeCapacity "$(jq -cn --arg id "$1" '{nodeId:$id}')"; }
-# set_budget <node> <egress bytes/s, or empty for the default>
-set_budget() {
-  local now
-  now=$(node_capacity "$1") || return 1
-  rpc "$STACK_QUARTERMASTER_GRPC_ADDR" quartermaster.NodeService/SetNodeCapacity "$(echo "$now" | jq -c --arg id "$1" --arg e "$2" \
-    '{nodeId:$id,expectedRevision:(.revision // "0")}
-      + (if $e == "" then {} else {egressBudgetBytesPerSec:$e} end)
-      + (if .ingressBudgetBytesPerSec == null then {} else {ingressBudgetBytesPerSec:.ingressBudgetBytesPerSec} end)')" >/dev/null
-}
-node_health() { rpc "foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}" foghorn.NodeControlService/GetNodeHealth "$(jq -cn --arg id "$1" '{nodeId:$id}')"; }
 
 declare -A BEFORE=()
 cleanup() {
@@ -85,21 +82,20 @@ small_db=$(owner_db "$small_hash")
 eventually 180 'the small recording is saved' synced_with_index "$small_db" "$small_hash" || finish
 
 for service in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
-  id=$(stack_exec "$service" printenv NODE_ID) && [ -n "$id" ] || { fail "node of $service"; finish; }
-  before=$(node_capacity "$id") || { fail "read the budget of $id"; finish; }
-  BEFORE[$id]=$(echo "$before" | jq -r '.egressBudgetBytesPerSec // empty')
-  set_budget "$id" "$BUDGET" || { fail "lower the budget of $id"; finish; }
+  id=$(edge_node_id "$service") && [ -n "$id" ] || { fail "node of $service"; finish; }
+  before=$(node_capacity "$id" | jq -er 'if .egress_source == "OPERATOR" then .egress_budget_bytes_per_sec / 125000 | tostring else "default" end') ||
+    { fail "read the budget of $id"; finish; }
+  BEFORE[$id]=$before
+  set_budget "$id" "$BUDGET_MBPS" || { fail "lower the budget of $id"; finish; }
   NODES+=("$id")
 done
-budget_applied() { node_health "$1" | jq -e '.bwLimitMbps==300 and .capacityRevisionComposed==.capacityRevisionApplied' >/dev/null; }
-budgeted=0
-for id in "${NODES[@]}"; do
-  # A node of the other cell is unknown to this Foghorn; its Helmsman applies the same seed.
-  node_health "$id" >/dev/null 2>&1 || continue
-  eventually 120 "$id applies the lower budget" budget_applied "$id" || finish
-  budgeted=$((budgeted + 1))
-done
-check 'Foghorn reports the lower budget of at least one edge' [ "$budgeted" -gt 0 ]
+budget_applied() { node_capacity "$1" | jq -e --argjson b "$BUDGET" '.egress_budget_bytes_per_sec == $b and .applied_revision == .revision' >/dev/null; }
+eventually 120 "${NODES[0]} applies the lower budget" budget_applied "${NODES[0]}" || finish
+# The stack's CLI context names cell A's Foghorn only, so nothing there reports
+# what cell B's edge applied.
+if [ "${STACK_TARGET:-stack}" = staging ]; then
+  eventually 120 "${NODES[1]} applies the lower budget" budget_applied "${NODES[1]}" || finish
+fi
 
 admitted() {
   local base
@@ -116,10 +112,12 @@ VIDS+=("$(echo "$large" | jq -r .id)")
 large_hash=$(echo "$large" | jq -r .artifactHash)
 eventually 900 'the large recording is processed' ready "${VIDS[1]}" || finish
 large_db=$(owner_db "$large_hash")
-: >"$REPORTS"
+: >"$TRAFFIC"
 : >"$CODES"
 (while :; do
-  for id in "${NODES[@]}"; do node_health "$id" 2>/dev/null | jq -c '{node:"'"$id"'",up:(.bandwidthUpMbps // 0),at:.lastHeartbeat}' >>"$REPORTS"; done
+  for service in "$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE"; do
+    counter=$(egress_counter "$service" 2>/dev/null) && echo "$service $counter" >>"$TRAFFIC"
+  done
   sleep 2
 done) &
 watcher=$!
@@ -129,7 +127,7 @@ watcher=$!
 done) &
 viewer=$!
 eventually 300 'the large recording is saved with its index' synced_with_index "$large_db" "$large_hash" || finish
-sleep 12 # the report that covers the end of the save
+sleep 5 # the sample that covers the end of the save
 kill "$watcher" "$viewer" 2>/dev/null || true
 watcher='' viewer=''
 
@@ -149,9 +147,22 @@ PY
 echo "    save: ${save:-none} = $rate bytes/s, budget $BUDGET"
 check 'the large recording was big enough to fill the budget' [ "$(echo "${save%% *}" | cut -d. -f1)" -gt 400 ]
 check 'the save stayed inside the share left for uploads' [ "$rate" -gt 0 -a "$rate" -le "$SAVE_CEILING" ]
-peak=$(jq -s 'map(.up)|max // 0' "$REPORTS")
-echo "    highest reported outgoing rate: $peak Mbit/s, viewers are refused at $USABLE_MBPS"
-check 'no edge report reached the refusal threshold during the save' jq -en --argjson p "$peak" --argjson u "$USABLE_MBPS" '$p > 0 and $p < $u'
+traffic=$(python3 - "$TRAFFIC" <<'PY'
+import sys
+last, rates = {}, []
+for line in open(sys.argv[1]):
+    edge, at, sent = line.split()
+    at, sent = float(at), int(sent)
+    if edge in last and at > last[edge][0] and sent >= last[edge][1]:
+        rates.append((sent - last[edge][1]) * 8 / 1e6 / (at - last[edge][0]))
+    last[edge] = (at, sent)
+print(len(rates), round(max(rates, default=0), 1))
+PY
+) || traffic='0 0'
+samples=${traffic% *} peak=${traffic#* }
+echo "    highest outgoing rate: $peak Mbit/s in $samples samples, viewers are refused at $USABLE_MBPS"
+check 'the outgoing traffic stayed below the refusal threshold during the save' \
+  jq -en --argjson n "$samples" --argjson p "$peak" --argjson u "$USABLE_MBPS" '$n >= 5 and $p > 0 and $p < $u'
 sort "$CODES" | uniq -c | sed 's/^/    /'
 check 'every viewer request during the save was admitted' [ -s "$CODES" -a "$(grep -cvE '^(200|302|307)$' "$CODES")" = 0 ]
 finish
