@@ -69,7 +69,7 @@ func TestEnrollmentPauseRefusesNewClustersAndMachines(t *testing.T) {
 			mock.ExpectBegin()
 			expectSuspension(mock, false)
 		}, func(mock sqlmock.Sqlmock) {
-			mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).WithArgs("node-new").WillReturnError(sql.ErrNoRows)
+			expectNewNode(mock)
 		}, func(s *QuartermasterServer) error {
 			_, err := s.CreateNode(serviceCtx(), &quartermasterpb.CreateNodeRequest{NodeId: "node-new", ClusterId: "cluster-1"})
 			return err
@@ -124,12 +124,11 @@ func TestEnrollmentPauseLetsAnExistingNodeRegisterAgain(t *testing.T) {
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
 	expectEnrollmentPause(mock, true)
-	mock.ExpectQuery(lockEdgeEnrollmentNodeQuery).WithArgs("node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "status"}).AddRow("cluster-1", "active"))
+	expectRecordedNode(mock, "10.88.0.7")
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectQuery(`SELECT n\.id, n\.node_id`).WillReturnError(sql.ErrNoRows)
-	if _, err := srv.CreateNode(serviceCtx(), &quartermasterpb.CreateNodeRequest{NodeId: "node-1", ClusterId: "cluster-1"}); status.Code(err) == codes.FailedPrecondition {
+	if _, err := srv.CreateNode(serviceCtx(), registrationOf(nil)); status.Code(err) == codes.FailedPrecondition {
 		t.Fatalf("existing node was refused: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

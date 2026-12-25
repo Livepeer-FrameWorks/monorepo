@@ -113,13 +113,13 @@ func upsertNode(ctx context.Context, exec DBTX, n Node, opts NodeOptions) (strin
 	}
 
 	if !sameHostIP(current.ExternalIp, n.ExternalIP) {
-		return "", fmt.Errorf("external_ip drift: db=%q desired=%q (stable; refusing rewrite)", current.ExternalIp, n.ExternalIP)
+		return "", fmt.Errorf("external_ip drift: db=%q desired=%q (stable; to change it, provision the mesh and run `frameworks mesh wg record %s`)", current.ExternalIp, n.ExternalIP, n.ID)
 	}
 	if !sameHostIP(current.WireguardIp, n.WireGuard.IP) {
-		return "", fmt.Errorf("wireguard.ip drift: db=%q desired=%q (stable; refusing rewrite)", current.WireguardIp, n.WireGuard.IP)
+		return "", fmt.Errorf("wireguard.ip drift: db=%q desired=%q (stable; to change it, provision the mesh and run `frameworks mesh wg record %s`)", current.WireguardIp, n.WireGuard.IP, n.ID)
 	}
 	if current.WireguardPublicKey != n.WireGuard.PublicKey {
-		return "", fmt.Errorf("wireguard.public_key drift: db=<set> desired=<different> (stable; refusing rewrite)")
+		return "", fmt.Errorf("wireguard.public_key drift: db=<set> desired=<different> (stable; to change it, provision the mesh and run `frameworks mesh wg record %s`)", n.ID)
 	}
 
 	desiredName := n.ID

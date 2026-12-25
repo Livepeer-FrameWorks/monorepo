@@ -211,7 +211,7 @@ nodes:
 ```
 
 `id` is the probe key. Stable: `external_ip`, `wireguard.ip`, `wireguard.public_key` —
-drift on any of these = fail (refusing rewrite). `cluster_id` is not unconditionally
+drift on any of these = fail; `frameworks mesh wg record` changes them. `cluster_id` is not unconditionally
 stable: for nodes bootstrap owns (`gitops_seed` / `adopted_local`) the reconciler moves
 the node to the desired cluster (`moveBootstrapOwnedNodeCluster`); drift fails only for
 `runtime_enrolled` nodes.

@@ -38,6 +38,34 @@ identity without consuming a fresh token), and Quartermaster inserts the row wit
 Privateer's managed sync loop also re-registers from local identity if QM loses the
 row (`CreateNode` on `NotFound`) — the re-created row is again `runtime_enrolled`.
 
+## Who can change a machine's identity
+
+Every machine has the same `SERVICE_TOKEN`, so the token does not show which machine calls. The
+private network does: a packet from a mesh address was encrypted with that machine's key.
+`CreateNode` and `SyncMesh` therefore compare the address of the connection with the recorded
+`wireguard_ip` (`api_tenants/internal/grpc/machine_identity.go`). Request metadata is not used.
+
+- **A recorded machine.** Its mesh address, public key, port, external and internal address, name
+  and type change only from its recorded mesh address. A registration that changes nothing is
+  accepted from anywhere, because the agent repeats it.
+- **A recorded machine without a mesh address** can record the address it is calling from. Its
+  other fields do not change without that. The unique index on `wireguard_ip` keeps it from taking
+  another machine's address.
+- **A machine without a row** can claim a mesh address only by calling from it. The other machines
+  accept that address only after an operator or an enrollment gave them its key. A machine that
+  claims no mesh address is not part of the mesh and registers as before.
+- **`SyncMesh`** answers only the recorded address.
+- **A platform operator's login** is accepted from anywhere. `frameworks mesh wg record` uses it
+  after it checked that every peer has the new identity.
+
+Loopback never counts as a machine: every program on Quartermaster's own host and every SSH tunnel
+arrives that way. The mesh has only IPv4 addresses; an IPv4 address on an IPv6 socket is compared
+as IPv4.
+
+A refusal answers `FailedPrecondition` with the names of the fields. It is counted in
+`quartermaster_machine_caller_refusals_total{operation,reason}` and logged with the node and the
+caller's address.
+
 ## Enrollment pause
 
 An operator can pause new clusters and first-time machines with `frameworks admin enrollment pause`.

@@ -227,7 +227,7 @@ func verifyUnchangedNodeLivenessLeavesNodeRowsAlone(t *testing.T, db *sql.DB) { 
 	// Privateer syncs.
 	sync := func(t *testing.T, revision string, cpu float32) {
 		t.Helper()
-		if _, err := server.SyncMesh(serviceCtx, &quartermasterpb.InfrastructureSyncRequest{
+		if _, err := server.SyncMesh(fromAddress(serviceCtx, "10.88.0.52"), &quartermasterpb.InfrastructureSyncRequest{
 			NodeId: "liveness-core", PublicKey: "liveness-core-key", ListenPort: 51820, AppliedMeshRevision: revision,
 			ResourceSnapshot: &quartermasterpb.NodeResourceSnapshot{
 				CpuPercent: cpu, RamUsedBytes: 512, RamTotalBytes: 1024, DiskUsedBytes: 2048, DiskTotalBytes: 4096, UptimeSeconds: 99,

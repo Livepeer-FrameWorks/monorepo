@@ -6723,28 +6723,28 @@ func (s *QuartermasterServer) CreateNode(ctx context.Context, req *quartermaster
 	}
 
 	lat, lng := s.geoForExternalIP(req.ExternalIp)
-	// A registration that loses a race to another transaction is retried, so
-	// the caller gets the refusal below instead of a serialization failure.
-	var written bool
-	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	var recorded, written bool
+	register := func(tx *sql.Tx) error {
 		txQueries := quartermasterdb.New(tx)
 		if suspendedErr := s.refuseSuspended(ctx, txQueries, codes.FailedPrecondition, []string{clusterID}); suspendedErr != nil {
 			return suspendedErr
 		}
-		// The mesh agent registers its node again at every start, so only a
-		// node without a row is new.
 		paused, pausedErr := s.enrollmentPaused(ctx, txQueries, clusterID)
 		if pausedErr != nil {
 			return pausedErr
 		}
-		if paused {
-			_, lookupErr := txQueries.LockEdgeEnrollmentNode(ctx, nodeID)
-			if errors.Is(lookupErr, sql.ErrNoRows) {
-				return s.enrollmentPauseRefusal(clusterID, nil)
-			}
-			if lookupErr != nil {
-				return fmt.Errorf("look up node: %w", lookupErr)
-			}
+		// The mesh agent registers its node again at every start, so only a
+		// node without a row is new.
+		node, lookupErr := txQueries.LockNodeMachineIdentity(ctx, nodeID)
+		if lookupErr != nil && !errors.Is(lookupErr, sql.ErrNoRows) {
+			return fmt.Errorf("look up node: %w", lookupErr)
+		}
+		recorded = lookupErr == nil
+		if paused && !recorded {
+			return s.enrollmentPauseRefusal(clusterID, nil)
+		}
+		if identityErr := s.refuseForeignNodeIdentity(ctx, node, recorded, req); identityErr != nil {
+			return identityErr
 		}
 		var upsertErr error
 		written, upsertErr = txQueries.UpsertInfrastructureNode(ctx, quartermasterdb.UpsertInfrastructureNodeParams{
@@ -6752,12 +6752,19 @@ func (s *QuartermasterServer) CreateNode(ctx context.Context, req *quartermaster
 			InternalIP: req.InternalIp, ExternalIP: req.ExternalIp, WireguardIP: req.WireguardIp,
 			WireguardPublicKey: req.WireguardPublicKey, WireguardListenPort: wgPort,
 			Region: req.Region, AvailabilityZone: req.AvailabilityZone, Latitude: lat, Longitude: lng,
-			CPUCores: req.CpuCores, MemoryGB: req.MemoryGb, DiskGB: req.DiskGb, Now: now,
+			CPUCores: req.CpuCores, MemoryGB: req.MemoryGb, DiskGB: req.DiskGb, Now: now, Recorded: recorded,
 		})
 		return upsertErr
-	})
+	}
+	// A registration that loses a race to another transaction is retried, so
+	// the caller gets the refusal below instead of a serialization failure.
+	err = database.WithRetryablePostgresTx(ctx, s.db, nil, register)
+	if err == nil && !written && !recorded {
+		// Another transaction created the row after this one found none.
+		err = database.WithRetryablePostgresTx(ctx, s.db, nil, register)
+	}
 
-	if errors.Is(err, errTenantSuspended) || errors.Is(err, errEnrollmentPaused) {
+	if errors.Is(err, errTenantSuspended) || errors.Is(err, errEnrollmentPaused) || errors.Is(err, errNotFromMachine) {
 		return nil, err
 	}
 	if err != nil {
@@ -8624,6 +8631,10 @@ func (s *QuartermasterServer) SyncMesh(ctx context.Context, req *quartermasterpb
 		return nil, status.Errorf(codes.FailedPrecondition, "node %q has no recorded wireguard_ip; gitops_seed nodes need `frameworks mesh wg generate` + provision, runtime_enrolled nodes need `frameworks mesh join`", nodeID)
 	}
 	wireguardIP := identity.WireguardIP.String
+	if !callerMaySpeakFor(ctx, wireguardIP) {
+		s.recordMachineCallerRefusal(ctx, "sync_mesh", "wrong_address", logging.Fields{"node_id": nodeID, "cluster_id": clusterID})
+		return nil, status.Errorf(codes.FailedPrecondition, "node %q can sync only from its recorded private network address", nodeID)
+	}
 	if !identity.PublicKey.Valid || strings.TrimSpace(identity.PublicKey.String) == "" {
 		return nil, status.Errorf(codes.FailedPrecondition, "node %q has no recorded wireguard_public_key; gitops_seed nodes need `frameworks mesh wg generate` + provision, runtime_enrolled nodes need `frameworks mesh join`", nodeID)
 	}
@@ -11687,6 +11698,9 @@ type ServerMetrics struct {
 	MediaAuthorityRefreshPending  *prometheus.GaugeVec
 	MediaAuthorityRefreshOldest   *prometheus.GaugeVec
 	MediaAuthorityRefreshFailures *prometheus.CounterVec
+	// MachineCallerRefusals counts requests refused because the machine they
+	// came from may not make them, by operation and reason.
+	MachineCallerRefusals *prometheus.CounterVec
 }
 
 // NewGRPCServer creates a new gRPC server for Quartermaster

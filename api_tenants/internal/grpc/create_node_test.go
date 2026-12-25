@@ -63,6 +63,7 @@ func TestCreateNode_Success(t *testing.T) {
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
 	expectEnrollmentPause(mock, false)
+	expectNewNode(mock)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -71,6 +72,7 @@ func TestCreateNode_Success(t *testing.T) {
 			nil, nil, // latitude, longitude
 			nil, nil, nil, // cpu_cores, memory_gb, disk_gb
 			sqlmock.AnyArg(), // now
+			false,            // recorded
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -175,6 +177,13 @@ func TestCreateNode_Idempotent(t *testing.T) {
 		mock.ExpectBegin()
 		expectSuspension(mock, false)
 		expectEnrollmentPause(mock, false)
+		if i == 0 {
+			expectNewNode(mock)
+		} else {
+			mock.ExpectQuery(lockNodeMachineIdentityQuery).WithArgs("node-1").
+				WillReturnRows(sqlmock.NewRows(nodeMachineIdentityColumns).
+					AddRow("cluster-1", "active", "my-node", "core", nil, extIP, nil, nil, nil))
+		}
 		mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 			WithArgs(
 				"node-1", "cluster-1", "my-node", "core",
@@ -183,6 +192,7 @@ func TestCreateNode_Idempotent(t *testing.T) {
 				nil, nil,
 				nil, nil, nil,
 				sqlmock.AnyArg(),
+				i == 1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
@@ -235,6 +245,7 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
 	expectEnrollmentPause(mock, false)
+	expectNewNode(mock)
 	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 		WithArgs(
 			"node-1", "cluster-1", "my-node", "core",
@@ -243,6 +254,7 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 			nil, nil,
 			nil, nil, nil,
 			sqlmock.AnyArg(),
+			false,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -299,6 +311,9 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 			mock.ExpectBegin()
 			expectSuspension(mock, false)
 			expectEnrollmentPause(mock, false)
+			mock.ExpectQuery(lockNodeMachineIdentityQuery).WithArgs("node-1").
+				WillReturnRows(sqlmock.NewRows(nodeMachineIdentityColumns).
+					AddRow("cluster-1", "active", "my-node", "core", nil, nil, nil, nil, nil))
 			mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).
 				WithArgs(
 					"node-1", "cluster-1", "my-node", "core",
@@ -307,6 +322,7 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 					nil, nil,
 					nil, nil, nil,
 					sqlmock.AnyArg(),
+					true,
 				).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()

@@ -35763,6 +35763,7 @@ Displays node IDs, roles, internal/WireGuard IPs, last heartbeat, and agent stat
 | `frameworks mesh reconcile`         | Adopt `runtime_enrolled` nodes into GitOps. Use `--write-gitops` to mutate `cluster.yaml` and `hosts.enc.yaml`.     |
 | `frameworks mesh wg audit`          | Compare GitOps WireGuard identity against Quartermaster node state; exits non-zero on authoritative divergence.     |
 | `frameworks mesh wg promote <host>` | Finish `adopted_local` to `gitops_seed` promotion after `mesh wg rotate` and `cluster provision` converge.          |
+| `frameworks mesh wg record <host>`  | Store a host's changed mesh identity in Quartermaster after every peer has it. Needs a platform-operator login.     |
 
 **Examples:**
 
@@ -35775,6 +35776,7 @@ frameworks mesh join root@edge-2 \
   --cluster-id production
 frameworks mesh reconcile --write-gitops --gitops-dir gitops --cluster production
 frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
+frameworks mesh wg record core-2 --gitops-dir gitops --cluster production
 ```
 
 ---
@@ -44962,7 +44964,7 @@ Promotion paths:
 - `runtime_enrolled` → `adopted_local` via `frameworks mesh reconcile --write-gitops`. The node's public identity lands in `cluster.yaml`; `hosts.enc.yaml` records `wireguard_private_key_managed: false` so Ansible preserves the on-disk key.
 - `adopted_local` → `gitops_seed` is a three-step promotion, intentionally split so Quartermaster doesn't claim GitOps authority before the running node has adopted the new key:
   1. `frameworks mesh wg rotate <host>` — writes a fresh SOPS-managed private key and strips the preserve-key markers from `hosts.enc.yaml`. Does **not** touch Quartermaster.
-  2. `frameworks cluster provision` — Ansible renders the new `/etc/privateer/wg.key` and Privateer restarts with it. The node's next `SyncMesh` propagates the new public key.
+  2. `frameworks cluster provision` — Ansible renders the new `/etc/privateer/wg.key` and Privateer restarts with it. The node then records its new public key in Quartermaster.
   3. `frameworks mesh wg promote <host>` — verifies that Quartermaster's recorded public key now matches the manifest, then flips `enrollment_origin` to `gitops_seed`. If the key hasn't converged yet, promote fails with a retry-after-SyncMesh message rather than claiming stale authority.
 
 Cold-boot-critical nodes (DB, Quartermaster itself, Kafka quorum) must be
@@ -45086,6 +45088,8 @@ hosts:
 - `.internal` does not resolve: `systemctl status systemd-resolved`; `getent hosts quartermaster.internal`
 - Stuck on seed after QM is up: `grep QUARTERMASTER /etc/privateer/privateer.env`; `ss -tnlp | grep 19002` on the QM host
 - Stale peer IP after rotation: `cat /var/lib/privateer/last_known_mesh.json`; restart privateer on the affected host
+- A peer is missing from `wg0` and `privateer_mesh_peers_refused_total` rises: Quartermaster returns another key for an address in the seed file, or this machine's own address. `journalctl -u frameworks-privateer` names the peer. Compare `frameworks mesh wg audit` with the manifest
+- Quartermaster refuses a machine ("only from its recorded private network address"): the machine's mesh address differs from the recorded one. See [Key rotation](#key-rotation)
 - Which layer is live right now: `curl -s localhost:18012/metrics | grep privateer_layer_applied`
 - GitOps identity drifted from Quartermaster: `frameworks mesh wg audit --cluster-filter <cluster_id>` — reports per-host differences and exits non-zero on any `gitops_seed` / `adopted_local` mismatch
 
@@ -45098,10 +45102,24 @@ git push
 frameworks cluster provision --gitops-dir gitops --cluster <cluster>
 ```
 
-Peers converge across the cluster within two sync intervals: seed is
-re-rendered first, Quartermaster picks up the new public key from the next
-provision's self-seed, and every other node's next `SyncMesh` returns the
-new peer entry.
+Every machine takes the new key from its seed file, even while Quartermaster
+still returns the old one. The rotated machine then records its new key in
+Quartermaster itself.
+
+A machine can do that only from the mesh address Quartermaster has for it. If
+provisioning stops with a `wireguard.ip`, `wireguard.public_key` or
+`external_ip` drift, for example after `--readdress` or a changed external
+address, record the new identity with your own login and provision again:
+
+```sh
+frameworks login
+frameworks mesh wg record core-2 --gitops-dir gitops --cluster <cluster>
+frameworks cluster provision --gitops-dir gitops --cluster <cluster>
+```
+
+`mesh wg record` first checks over SSH that the machine runs the new identity
+and that every peer has it in its seed file. If one does not, it names the
+machine and changes nothing. Use `--dry-run` to see the change first.
 
 
 ---

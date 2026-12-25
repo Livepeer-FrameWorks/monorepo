@@ -2352,6 +2352,7 @@ Displays node IDs, roles, internal/WireGuard IPs, last heartbeat, and agent stat
 | `frameworks mesh reconcile`         | Adopt `runtime_enrolled` nodes into GitOps. Use `--write-gitops` to mutate `cluster.yaml` and `hosts.enc.yaml`.     |
 | `frameworks mesh wg audit`          | Compare GitOps WireGuard identity against Quartermaster node state; exits non-zero on authoritative divergence.     |
 | `frameworks mesh wg promote <host>` | Finish `adopted_local` to `gitops_seed` promotion after `mesh wg rotate` and `cluster provision` converge.          |
+| `frameworks mesh wg record <host>`  | Store a host's changed mesh identity in Quartermaster after every peer has it. Needs a platform-operator login.     |
 
 **Examples:**
 
@@ -2364,6 +2365,7 @@ frameworks mesh join root@edge-2 \
   --cluster-id production
 frameworks mesh reconcile --write-gitops --gitops-dir gitops --cluster production
 frameworks mesh wg promote edge-2 --gitops-dir gitops --cluster production
+frameworks mesh wg record core-2 --gitops-dir gitops --cluster production
 ```
 
 ---

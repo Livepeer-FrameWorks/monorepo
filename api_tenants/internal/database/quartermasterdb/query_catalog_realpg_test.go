@@ -769,6 +769,12 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 		AvailabilityZone: &zone, Latitude: 52.1, Longitude: 4.3, CPUCores: &cpu, MemoryGB: &memory, DiskGB: &disk, Now: now}); err != nil {
 		t.Fatalf("upsert infrastructure node: %v", err)
 	}
+	machine, err := queries.LockNodeMachineIdentity(ctx, "contract-runtime-node")
+	if err != nil || machine.ClusterID != "demo-media" || machine.Status != "active" || machine.WireguardIP.String != wireguardIP ||
+		machine.ExternalIP.String != externalIP || machine.InternalIP.String != internalIP ||
+		machine.WireguardPublicKey.String != publicKey || machine.WireguardListenPort.Int32 != 51820 {
+		t.Fatalf("lock node machine identity: %+v, %v", machine, err)
+	}
 	if _, err := queries.GetExistingInfrastructureNode(ctx, "contract-runtime-node"); err != nil {
 		t.Fatalf("get existing infrastructure node: %v", err)
 	}

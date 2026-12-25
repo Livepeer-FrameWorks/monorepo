@@ -26,12 +26,39 @@ type UpsertInfrastructureNodeParams struct {
 	Latitude, Longitude                   any
 	CPUCores, MemoryGB, DiskGB            *int32
 	Now                                   time.Time
+	// Recorded is whether LockNodeMachineIdentity found the node in this
+	// transaction.
+	Recorded bool
+}
+
+type NodeMachineIdentityRow struct {
+	ClusterID, Status, NodeName, NodeType string
+	InternalIP, ExternalIP, WireguardIP   sql.NullString
+	WireguardPublicKey                    sql.NullString
+	WireguardListenPort                   sql.NullInt32
+}
+
+// LockNodeMachineIdentity reads what the registry holds a node to be and keeps
+// it unchanged until the transaction ends.
+func (q *Queries) LockNodeMachineIdentity(ctx context.Context, nodeID string) (NodeMachineIdentityRow, error) {
+	var out NodeMachineIdentityRow
+	err := q.db.QueryRowContext(ctx, `
+		SELECT cluster_id, COALESCE(status, ''), node_name, node_type,
+		       host(internal_ip), host(external_ip), host(wireguard_ip),
+		       wireguard_public_key, wireguard_listen_port
+		FROM quartermaster.infrastructure_nodes
+		WHERE node_id = $1
+		FOR UPDATE
+	`, nodeID).Scan(&out.ClusterID, &out.Status, &out.NodeName, &out.NodeType,
+		&out.InternalIP, &out.ExternalIP, &out.WireguardIP, &out.WireguardPublicKey, &out.WireguardListenPort)
+	return out, err
 }
 
 // UpsertInfrastructureNode registers a node, or registers it again in the
 // cluster it is already in, and reports whether it wrote the row. It never
 // moves a node to another cluster or returns an evicted or retired node to
-// service. The conflict clause checks the locked row, so concurrent
+// service, and it leaves a row alone that the caller did not lock and check
+// first. The conflict clause checks the locked row, so concurrent
 // registrations cannot bypass it.
 func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfrastructureNodeParams) (bool, error) {
 	result, err := q.db.ExecContext(ctx, `
@@ -63,9 +90,10 @@ func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfras
 			updated_at            = EXCLUDED.updated_at
 		WHERE quartermaster.infrastructure_nodes.cluster_id = EXCLUDED.cluster_id
 		  AND COALESCE(quartermaster.infrastructure_nodes.status, '') NOT IN ('retired', 'evicted')
+		  AND $18::boolean
 	`, arg.NodeID, arg.ClusterID, arg.NodeName, arg.NodeType, arg.InternalIP, arg.ExternalIP,
 		arg.WireguardIP, arg.WireguardPublicKey, arg.WireguardListenPort, arg.Region, arg.AvailabilityZone,
-		arg.Latitude, arg.Longitude, arg.CPUCores, arg.MemoryGB, arg.DiskGB, arg.Now)
+		arg.Latitude, arg.Longitude, arg.CPUCores, arg.MemoryGB, arg.DiskGB, arg.Now, arg.Recorded)
 	if err != nil {
 		return false, err
 	}
