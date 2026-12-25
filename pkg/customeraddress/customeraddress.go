@@ -1,7 +1,7 @@
 // Package customeraddress names the kinds of address a customer gives the
 // platform to connect to. The service that stores a kind admits it by that
-// kind's rule, and every URL-like field of the public API is registered under
-// one (api_gateway/internal/customeraddress).
+// kind's rule, and TestCustomerAddressInventory in the gateway's resolvers
+// registers every URL-like field of the public API under one.
 package customeraddress
 
 // Kind is what the platform connects to an address for.
