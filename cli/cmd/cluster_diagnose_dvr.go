@@ -79,7 +79,10 @@ Finalize job IDs keep counting up from the last attempt.
 
 Commodore resolves the hash to its tenant and origin cluster; the manifest
 Foghorn entry whose clusters include it serves the request. --service names
-the entry instead. Requires a platform-operator login; every --refinalize and
+the entry instead. A recording Commodore no longer lists (its deletion was
+projected, or its catalog row is gone) is read from the --service entry
+alone, so a deleted Foghorn row that still holds storage is visible; the
+repairs need the Commodore record. Requires a platform-operator login; every --refinalize and
 --reset-failed-chapters is recorded in Commodore's operator audit log first,
 and does not run when the record cannot be written.`,
 		Example: `  frameworks cluster diagnose dvr 5f0c2a9e8b7d4c1e9a3b6d2f7e8c1a4b
@@ -148,7 +151,10 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 		return fmt.Errorf("resolve DVR hash in Commodore: %w", err)
 	}
 	if !resolved.GetFound() {
-		return fmt.Errorf("commodore has no DVR recording with hash %s", dvrHash)
+		if service == "" || repair.Refinalize || repair.ResetFailedChapters {
+			return fmt.Errorf("commodore has no DVR recording with hash %s (pass --service to read the Foghorn row of a deleted recording)", dvrHash)
+		}
+		resolved = nil
 	}
 
 	manifest, err := src.Manifest(ctx)
@@ -225,10 +231,27 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			Refinalized     json.RawMessage `json:"refinalized,omitempty"`
 			ResetChapters   json.RawMessage `json:"reset_failed_chapters,omitempty"`
 			Diagnosis       json.RawMessage `json:"diagnosis"`
-		}{dvrHash, resolved.GetTenantId(), resolved.GetOriginClusterId(), entry, refinalizedBody, resetBody, body})
+			CatalogFound    bool            `json:"catalog_found"`
+		}{dvrHash, dvrDiagnosisTenant(resolved, diagnosis), dvrDiagnosisOrigin(resolved, diagnosis), entry, refinalizedBody, resetBody, body, resolved != nil})
 	}
 	renderDVRDiagnosis(w, resolved, entry, diagnosis)
 	return nil
+}
+
+// dvrDiagnosisTenant names the recording's tenant: Commodore's record when it
+// has one, else the Foghorn row's.
+func dvrDiagnosisTenant(resolved *commodorepb.ResolveDVRHashResponse, d *foghornpb.DiagnoseDVRResponse) string {
+	if resolved != nil {
+		return resolved.GetTenantId()
+	}
+	return d.GetRecording().GetTenantId()
+}
+
+func dvrDiagnosisOrigin(resolved *commodorepb.ResolveDVRHashResponse, d *foghornpb.DiagnoseDVRResponse) string {
+	if resolved != nil {
+		return resolved.GetOriginClusterId()
+	}
+	return d.GetRecording().GetOriginClusterId()
 }
 
 func writeDVRRepairOutcome(w io.Writer, refinalized *foghornpb.RefinalizeDVRResponse, reset *foghornpb.ResetFailedDVRChaptersResponse) {
@@ -323,11 +346,14 @@ func foghornEntryLabel(entry string) string {
 func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashResponse, entry string, d *foghornpb.DiagnoseDVRResponse) {
 	rec := d.GetRecording()
 	ux.Heading(w, fmt.Sprintf("DVR %s on %s", rec.GetDvrHash(), foghornEntryLabel(entry)))
-	origin := resolved.GetOriginClusterId()
+	if resolved == nil {
+		_, _ = fmt.Fprintln(w, "  commodore: no catalog record; this is the Foghorn row alone")
+	}
+	origin := dvrDiagnosisOrigin(resolved, d)
 	if origin == "" {
 		origin = "-"
 	}
-	_, _ = fmt.Fprintf(w, "  tenant=%s stream=%s origin_cluster=%s\n", resolved.GetTenantId(), rec.GetStreamInternalName(), origin)
+	_, _ = fmt.Fprintf(w, "  tenant=%s stream=%s origin_cluster=%s\n", dvrDiagnosisTenant(resolved, d), rec.GetStreamInternalName(), origin)
 	_, _ = fmt.Fprintf(w, "  status=%s", rec.GetStatus())
 	if rec.GetErrorMessage() != "" {
 		_, _ = fmt.Fprintf(w, " error=%q", rec.GetErrorMessage())

@@ -208,6 +208,34 @@ func TestRunDVRDiagnoseServiceOverrideAndRefusals(t *testing.T) {
 	}
 }
 
+func TestRunDVRDiagnoseReadsFoghornRowWithoutCatalogRecordOnNamedService(t *testing.T) {
+	src := &fakeDVRDiagnosisSource{
+		resolved:  &commodorepb.ResolveDVRHashResponse{},
+		manifest:  perCellFoghornManifest(),
+		diagnosis: sampleDVRDiagnosis(),
+	}
+	src.diagnosis.Recording.Status = "deleted"
+	src.diagnosis.Recording.TenantId = "tenant-from-foghorn"
+	var out bytes.Buffer
+	if err := runDVRDiagnose(context.Background(), &out, src, "jwt", "dvrhash1", "foghorn-eu", false, dvrRepair{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(src.entries) != 1 || src.entries[0] != "foghorn-eu" {
+		t.Fatalf("entries = %v", src.entries)
+	}
+	for _, want := range []string{"no catalog record", "tenant=tenant-from-foghorn", "status=deleted"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+	for _, repair := range []dvrRepair{{Refinalize: true}, {ResetFailedChapters: true}} {
+		err := runDVRDiagnose(context.Background(), &bytes.Buffer{}, src, "jwt", "dvrhash1", "foghorn-eu", false, repair)
+		if err == nil || !strings.Contains(err.Error(), "no DVR recording") {
+			t.Fatalf("repair %+v without a catalog record: err = %v", repair, err)
+		}
+	}
+}
+
 func TestFoghornEntryForDVR(t *testing.T) {
 	single := &inventory.Manifest{Services: map[string]inventory.ServiceConfig{"foghorn": {Enabled: true}}}
 	for _, tc := range []struct {
