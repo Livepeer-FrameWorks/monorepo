@@ -33,7 +33,7 @@ func TestPrepaidPaymentGrace_RealPG(t *testing.T) {
 	server := &PurserServer{db: db, logger: logging.NewLogger()}
 	read := func() *purserpb.GetTenantAdmissionStatusResponse {
 		t.Helper()
-		v, err := server.GetTenantAdmissionStatus(t.Context(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenant})
+		v, err := server.GetTenantAdmissionStatus(serviceCallContext(), &purserpb.GetTenantAdmissionStatusRequest{TenantId: tenant})
 		if err != nil {
 			t.Fatal(err)
 		}

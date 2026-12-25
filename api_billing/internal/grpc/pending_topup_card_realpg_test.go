@@ -32,12 +32,12 @@ VALUES($1,$2,'stripe',$3,1000,'EUR','completed',NOW(),1000,'EUR',1000,1,'identit
 			t.Fatalf("%s card = %+v, want visa 4242 12/2030", label, card)
 		}
 	}
-	byID, err := server.GetPendingTopup(t.Context(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: paid}})
+	byID, err := server.GetPendingTopup(serviceCallContext(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: paid}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	want("by id", byID.GetCard())
-	byCheckout, err := server.GetPendingTopup(t.Context(), &purserpb.GetPendingTopupRequest{Provider: "stripe", Lookup: &purserpb.GetPendingTopupRequest_CheckoutId{CheckoutId: "cs_paid"}})
+	byCheckout, err := server.GetPendingTopup(serviceCallContext(), &purserpb.GetPendingTopupRequest{Provider: "stripe", Lookup: &purserpb.GetPendingTopupRequest_CheckoutId{CheckoutId: "cs_paid"}})
 	if err != nil {
 		t.Fatal(err)
 	}

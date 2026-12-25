@@ -166,7 +166,7 @@ func TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG(t *testing.T) { /
 			t.Fatalf("%s response FX = %+v, want (%d %s, %d EUR, %s)",
 				tc.currency, responseFX, tc.wantGrossCents, tc.currency, tc.wantGrossEUR, tc.wantUnits)
 		}
-		pending, err := server.GetPendingTopup(ctx, &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: response.GetTopupId()}})
+		pending, err := server.GetPendingTopup(serviceCallContext(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: response.GetTopupId()}})
 		if err != nil {
 			t.Fatalf("%s GetPendingTopup: %v", tc.currency, err)
 		}

@@ -277,13 +277,13 @@ func TestPrepaidBalanceRepository_RealPG(t *testing.T) { //nolint:funlen // One 
 	`, pendingTopupID, completedTopupID, tenantID, results[0].GetId()); err != nil {
 		t.Fatal(err)
 	}
-	pendingTopup, err := server.GetPendingTopup(ctx, &purserpb.GetPendingTopupRequest{
+	pendingTopup, err := server.GetPendingTopup(serviceCallContext(), &purserpb.GetPendingTopupRequest{
 		Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: pendingTopupID},
 	})
 	if err != nil || pendingTopup.GetCheckoutId() != "" || pendingTopup.GetCompletedAt() != nil {
 		t.Fatalf("pending top-up by id = %+v / %v", pendingTopup, err)
 	}
-	completedTopup, err := server.GetPendingTopup(ctx, &purserpb.GetPendingTopupRequest{
+	completedTopup, err := server.GetPendingTopup(serviceCallContext(), &purserpb.GetPendingTopupRequest{
 		Provider: "mollie", Lookup: &purserpb.GetPendingTopupRequest_CheckoutId{CheckoutId: "tr_contract"},
 	})
 	if err != nil || completedTopup.GetId() != completedTopupID || completedTopup.GetBalanceTransactionId() != results[0].GetId() {
