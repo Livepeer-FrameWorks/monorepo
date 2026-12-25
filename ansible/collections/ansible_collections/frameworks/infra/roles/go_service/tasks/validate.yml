@@ -6,6 +6,7 @@
         url: "http://{{ go_service_health_host }}:{{ go_service_port }}/healthz"
         method: GET
         status_code: 200
+        return_content: true
       register: go_service_validate_livepeer_health
       retries: "{{ ((go_service_validate_timeout | int) / 2) | round(0, 'ceil') | int }}"
       delay: 2
@@ -21,6 +22,7 @@
         url: "http://{{ go_service_health_host }}:{{ go_service_port }}{{ go_service_health_path }}"
         method: GET
         status_code: 200
+        return_content: true
       register: go_service_validate_readiness
       retries: "{{ ((go_service_validate_timeout | int) / 2) | round(0, 'ceil') | int }}"
       delay: 2
@@ -137,9 +139,21 @@
       when: go_service_livepeer_expected_keystore_dir | length > 0
 
     - name: Fail with go_service diagnostics
+      vars:
+        go_service_validate_answer: >-
+          {{ go_service_validate_livepeer_health
+          if (go_service_livepeer_expected_keystore_dir | length > 0)
+          else go_service_validate_readiness }}
       ansible.builtin.fail:
         msg: |-
-          frameworks-{{ go_service_name }} did not listen on {{ go_service_health_host }}:{{ go_service_port }}
+          {% if go_service_validate_answer.status | default(-1) | int == 200 %}
+          frameworks-{{ go_service_name }} is healthy, but a later check failed: {{ ansible_failed_result.msg | default('(no message)') }}
+          {% elif go_service_validate_answer.status | default(-1) | int > 0 %}
+          frameworks-{{ go_service_name }} answered HTTP {{ go_service_validate_answer.status }} on {{ go_service_validate_answer.url }}, expected 200:
+          {{ go_service_validate_answer.content | default('') | string | truncate(2000) }}
+          {% else %}
+          frameworks-{{ go_service_name }} did not answer on {{ go_service_health_host }}:{{ go_service_port }}
+          {% endif %}
           systemctl status:
           {{ go_service_validate_status.stdout | default('(no output)') }}
 
