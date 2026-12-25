@@ -344,6 +344,13 @@ func newTestMetrics() *Metrics {
 			},
 			[]string{"layer", "reason"},
 		),
+		MeshPeersRefused: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "test_mesh_peers_refused_total",
+				Help: "refused peers",
+			},
+			[]string{"reason"},
+		),
 		MeshPeerCount: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: "test_mesh_peer_count",

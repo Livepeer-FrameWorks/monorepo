@@ -125,6 +125,7 @@ func main() {
 		LayerApplied:      metricsCollector.NewGauge("layer_applied", "Currently-applied mesh layer (1 = active). Labels: managed (Quartermaster-fresh), last_known (disk cache), seed (GitOps substrate).", []string{"layer"}),
 		MeshApplyDuration: metricsCollector.NewHistogram("mesh_apply_duration_seconds", "Time spent applying a mesh config to wg0, by layer.", []string{"layer"}, nil),
 		MeshApplyFailures: metricsCollector.NewCounter("mesh_apply_failures_total", "Mesh apply attempts that did not reach a configured device, by layer and reason.", []string{"layer", "reason"}),
+		MeshPeersRefused:  metricsCollector.NewCounter("mesh_peers_refused_total", "Mesh peers left out because their address belongs to another machine, by reason.", []string{"reason"}),
 		MeshPeerCount:     metricsCollector.NewGauge("mesh_peer_count", "Peers in the last successful mesh apply, by layer.", []string{"layer"}),
 	}
 

@@ -65,7 +65,8 @@ func ValidateIdentity(cfg Config) error {
 
 // ValidatePeers enforces peer-set rules against a known self public key:
 // no zero/self/duplicate keys, every peer has an endpoint, AllowedIPs are
-// IPv4 /32 with no host bits, keep_alive is non-negative.
+// IPv4 /32 with no host bits and belong to one peer, keep_alive is
+// non-negative.
 //
 // selfPub is taken as a parameter so callers without a private key (e.g.
 // 'mesh doctor' simulating a hypothetical apply from the manifest's
@@ -73,6 +74,7 @@ func ValidateIdentity(cfg Config) error {
 func ValidatePeers(peers []Peer, selfPub wgtypes.Key) error {
 	zeroKey := wgtypes.Key{}
 	seen := make(map[wgtypes.Key]struct{}, len(peers))
+	owners := make(map[netip.Addr]wgtypes.Key, len(peers))
 	for i, p := range peers {
 		if p.PublicKey == zeroKey {
 			return fmt.Errorf("peer %d: public key is the zero key", i)
@@ -108,6 +110,11 @@ func ValidatePeers(peers []Peer, selfPub wgtypes.Key) error {
 			if pfx.Masked() != pfx {
 				return fmt.Errorf("peer %d (%s): allowed_ips[%d] %s has non-zero host bits", i, p.PublicKey, j, ipnet)
 			}
+			// The kernel gives a repeated address to the last peer that lists it.
+			if owner, taken := owners[addr]; taken && owner != p.PublicKey {
+				return fmt.Errorf("peer %d (%s): allowed_ips[%d] %s already belongs to peer %s", i, p.PublicKey, j, ipnet, owner)
+			}
+			owners[addr] = p.PublicKey
 		}
 
 		if p.KeepAlive < 0 {
@@ -117,7 +124,8 @@ func ValidatePeers(peers []Peer, selfPub wgtypes.Key) error {
 	return nil
 }
 
-// ValidateForApply runs both identity and peer-set validation. selfPub is
+// ValidateForApply runs both identity and peer-set validation and refuses a
+// peer that lists the device's own address. selfPub is
 // derived from cfg.PrivateKey, so this is the right entrypoint for the
 // runtime apply path; tooling that only has a public key should call
 // ValidateIdentity / ValidatePeers directly.
@@ -125,5 +133,15 @@ func ValidateForApply(cfg Config) error {
 	if err := ValidateIdentity(cfg); err != nil {
 		return err
 	}
-	return ValidatePeers(cfg.Peers, cfg.PrivateKey.PublicKey())
+	if err := ValidatePeers(cfg.Peers, cfg.PrivateKey.PublicKey()); err != nil {
+		return err
+	}
+	for i, p := range cfg.Peers {
+		for j, ipnet := range p.AllowedIPs {
+			if ipnet.Contains(cfg.Address.Addr().AsSlice()) {
+				return fmt.Errorf("peer %d (%s): allowed_ips[%d] %s is this machine's own address", i, p.PublicKey, j, ipnet)
+			}
+		}
+	}
+	return nil
 }

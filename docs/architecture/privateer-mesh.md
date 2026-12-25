@@ -52,9 +52,27 @@ Startup precedence (`Agent.applyStartupMesh`):
 The managed loop then takes over: each successful `SyncMesh` applies the dynamic peer
 set merged over the seed peers (seed entries act as a floor; dynamic entries with the
 same public key win), updates `.internal` DNS records, and atomically rewrites
-`last_known_mesh.json`. The result is that the mesh comes up on a fresh boot or while
+`last_known_mesh.json`. A snapshot that cannot be applied gives way to the seed file.
+The result is that the mesh comes up on a fresh boot or while
 Quartermaster is down, and converges to managed state as soon as the control plane is
 reachable.
+
+## One machine per address
+
+An address belongs to one key. The seed file decides which one: a peer from a `SyncMesh`
+response or a snapshot is left out when the seed gives its address to another key, or when
+its address is this machine's own (`withoutForeignAddresses`). Its name does not resolve
+either. The rest of the network is applied, so one wrong peer does not stop the sync, and a
+key change works as soon as the seed file has the new key, whatever the registry still
+returns. `privateer_mesh_peers_refused_total{reason}` counts the peers left out
+(`seed_address`, `own_address`).
+
+`wgpolicy.ValidatePeers` refuses a peer set in which two peers still claim one address. The
+sync then fails with reason `policy` and the previous network stays.
+
+A seed file that enrollment wrote (`frameworks mesh join`) only repeats what Quartermaster
+returned at that moment, and nothing updates it. It does not decide anything: a later
+answer replaces its peers. The agent recognizes such a file by its version.
 
 ## Identity is never read from the snapshot
 
@@ -87,7 +105,7 @@ rollback never reports peers that are no longer on the device).
 
 If `SyncMesh` returns `NotFound`/`FailedPrecondition`, the agent re-registers its node
 from local identity (`CreateNode`) and retries — see `node-enrollment.md` for how the
-resulting row's provenance is tracked.
+resulting row's provenance is tracked and which changes Quartermaster accepts.
 
 ## Revision reporting
 

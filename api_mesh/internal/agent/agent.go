@@ -75,6 +75,10 @@ type Metrics struct {
 	// device configuration, labelled by layer and reason. Reasons are the
 	// stable enum documented on Agent.recordApplyFailure.
 	MeshApplyFailures *prometheus.CounterVec
+	// MeshPeersRefused counts returned or saved peers left out of an applied
+	// network because their address belongs to another machine. Reasons are
+	// the constants of refusedPeer.
+	MeshPeersRefused *prometheus.CounterVec
 	// MeshPeerCount reports the peer count that was applied in the last
 	// successful Apply, per layer. Updated only on success — failure paths
 	// leave the previous value in place.
@@ -180,6 +184,8 @@ type Agent struct {
 	aliasClient   aliasedTenantsClient
 	lastAliasSync atomic.Int64
 	aliasVersions map[string]string
+	// refusedPeersLogged is the last set of refused peers written to the log.
+	refusedPeersLogged string
 	// Startup substrate inputs and persisted managed cache.
 	staticPeersFile string
 	privateKeyFile  string
@@ -520,7 +526,12 @@ func (a *Agent) applyStartupMesh() {
 	case lk != nil && lk.Source == "dynamic":
 		// Cache of a prior Quartermaster sync — applied at startup, before
 		// the live SyncMesh loop takes over with layer="managed".
-		a.applyPersistedMesh(mergeLastKnownWithSeed(lk, sp), "last_known")
+		var refused []refusedPeer
+		lk.Peers, refused = withoutForeignAddresses(lk.Peers, sp, a.wireguardIP)
+		a.recordRefusedPeers(refused)
+		if !a.applyPersistedMesh(mergeLastKnownWithSeed(lk, sp), "last_known") && sp != nil && a.privateKeyFile != "" && a.wireguardIP != "" {
+			a.applyStatic(sp)
+		}
 	case lk != nil && sp != nil && lk.Source == "seed" && lk.Version == sp.Version:
 		a.applyPersistedMesh(lk, "seed")
 	case sp != nil && a.privateKeyFile != "" && a.wireguardIP != "":
@@ -602,29 +613,30 @@ func (a *Agent) applyStatic(sp *staticPeersFile) {
 // Self identity always comes from the agent's configured identity layer
 // (wireguardIP + listenPort + private key on disk) — the cached snapshot's
 // copy of those fields is ignored so a GitOps key rotation propagates.
-func (a *Agent) applyPersistedMesh(lk *lastKnownMesh, layer string) {
+// Reports whether the snapshot is now the applied network.
+func (a *Agent) applyPersistedMesh(lk *lastKnownMesh, layer string) bool {
 	priv, err := readPrivateKey(a.privateKeyFile)
 	if err != nil {
 		a.logger.WithError(err).Warn("Persisted mesh: private key unavailable")
 		a.recordApplyFailure(layer, "private_key")
-		return
+		return false
 	}
 	cfg, err := lastKnownToWireGuard(lk, priv, a.wireguardIP, a.listenPort)
 	if err != nil {
 		a.logger.WithError(err).Error("Persisted mesh: invalid snapshot")
 		a.recordApplyFailure(layer, "invalid_peer")
-		return
+		return false
 	}
 	if err := wireguard.ValidateForApply(cfg); err != nil {
 		a.logger.WithError(err).Error("Persisted mesh: policy validation failed")
 		a.recordApplyFailure(layer, "policy")
-		return
+		return false
 	}
 	applyStart := time.Now()
 	if err := a.wgManager.Apply(cfg); err != nil {
 		a.logger.WithError(err).Error("Persisted mesh: apply failed")
 		a.recordApplyFailure(layer, "configure")
-		return
+		return false
 	}
 	a.observeApplyDuration(layer, applyStart)
 	a.setPeerCountMetric(layer, len(cfg.Peers))
@@ -644,6 +656,28 @@ func (a *Agent) applyPersistedMesh(lk *lastKnownMesh, layer string) {
 	}
 	a.setLayerMetric(layer)
 	a.logger.Infof("Applied %s mesh layer from %s", layer, a.lastKnownPath)
+	return true
+}
+
+// recordRefusedPeers counts the peers left out of a network. It logs them when
+// the set changes, not at every sync that returns them again.
+func (a *Agent) recordRefusedPeers(refused []refusedPeer) {
+	var logged strings.Builder
+	for _, r := range refused {
+		if a.metrics != nil && a.metrics.MeshPeersRefused != nil {
+			a.metrics.MeshPeersRefused.WithLabelValues(r.reason).Inc()
+		}
+		fmt.Fprintf(&logged, "%s %s %s\n", r.reason, r.address, r.peer.PublicKey)
+	}
+	if logged.String() == a.refusedPeersLogged {
+		return
+	}
+	a.refusedPeersLogged = logged.String()
+	for _, r := range refused {
+		a.logger.WithFields(logging.Fields{
+			"peer_name": r.peer.Name, "peer_public_key": r.peer.PublicKey, "address": r.address.String(), "reason": r.reason,
+		}).Warn("Left a mesh peer out because its address belongs to another machine")
+	}
 }
 
 func (a *Agent) setLayerMetric(layer string) {
@@ -831,11 +865,13 @@ func (a *Agent) sync() {
 	if seedErr != nil {
 		a.logger.WithError(seedErr).Warn("Managed apply: failed to load seed peers; applying dynamic mesh only")
 	}
+	returned, refused := withoutForeignAddresses(dynamicPeersToLastKnown(resp.Peers), seed, a.wireguardIP)
+	a.recordRefusedPeers(refused)
 	merged := mergeLastKnownWithSeed(&lastKnownMesh{
 		Source:  "dynamic",
 		Version: resp.MeshRevision,
-		Peers:   dynamicPeersToLastKnown(resp.Peers),
-		DNS:     dynamicDNSRecords(resp),
+		Peers:   returned,
+		DNS:     dynamicDNSRecords(returned, resp.ServiceEndpoints),
 	}, seed)
 
 	peers, err := lastKnownPeersToWireGuard(merged.Peers)
@@ -981,22 +1017,19 @@ func dynamicPeersToLastKnown(peers []*quartermasterpb.InfrastructurePeer) []last
 	return out
 }
 
-func dynamicDNSRecords(resp *quartermasterpb.InfrastructureSyncResponse) map[string][]string {
+func dynamicDNSRecords(peers []lastKnownPeer, serviceEndpoints map[string]*quartermasterpb.ServiceEndpoints) map[string][]string {
 	records := make(map[string][]string)
-	if resp == nil {
-		return records
-	}
-	for _, p := range resp.Peers {
-		if p.GetNodeName() == "" || len(p.GetAllowedIps()) == 0 {
+	for _, p := range peers {
+		if p.Name == "" || len(p.AllowedIPs) == 0 {
 			continue
 		}
-		_, cidr, err := net.ParseCIDR(p.GetAllowedIps()[0])
+		_, cidr, err := net.ParseCIDR(p.AllowedIPs[0])
 		if err != nil {
 			continue
 		}
-		records[p.GetNodeName()] = []string{cidr.IP.String()}
+		records[p.Name] = []string{cidr.IP.String()}
 	}
-	for name, endpoints := range resp.ServiceEndpoints {
+	for name, endpoints := range serviceEndpoints {
 		records[name] = append([]string(nil), endpoints.GetIps()...)
 	}
 	return records

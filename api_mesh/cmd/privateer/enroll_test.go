@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"frameworks/api_mesh/internal/agent"
 )
 
 // loadedStaticPeers is the minimum shape of static-peers.json as
@@ -62,6 +64,17 @@ func TestRenderSeedPeers_MatchesAgentSchema(t *testing.T) {
 	}
 	if loaded.Version == "" {
 		t.Fatal("expected non-empty version")
+	}
+	// The agent recognizes the file as enrollment's by hashing it again after
+	// reading it.
+	unversioned := loaded
+	unversioned.Version = ""
+	again, err := json.Marshal(unversioned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := agent.SeedContentHash(again); got != loaded.Version {
+		t.Fatalf("version %s does not match the content read back (%s)", loaded.Version, got)
 	}
 	if len(loaded.Peers) != 2 {
 		t.Fatalf("expected 2 peers, got %d", len(loaded.Peers))

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,11 +19,30 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 )
 
-// staticPeersFile is the JSON shape produced by Ansible's privateer role.
+// staticPeersFile is the JSON shape produced by Ansible's privateer role and
+// by enrollment.
 type staticPeersFile struct {
 	Version string              `json:"version"`
 	Peers   []staticPeer        `json:"peers"`
 	DNS     map[string][]string `json:"dns,omitempty"`
+}
+
+// SeedContentHash is the version enrollment gives the seed file it writes: the
+// hash of the file's JSON without a version.
+func SeedContentHash(body []byte) string {
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+// fromEnrollment reports whether enrollment wrote this file. Such a file
+// repeats what the registry returned when the machine joined and nothing keeps
+// it current, so it cannot overrule what the registry returns later. The
+// Ansible role hashes other JSON, so its files never match.
+func (sp *staticPeersFile) fromEnrollment() bool {
+	unversioned := *sp
+	unversioned.Version = ""
+	body, err := json.Marshal(unversioned)
+	return err == nil && sp.Version == SeedContentHash(body)
 }
 
 type staticPeer struct {
@@ -77,19 +97,96 @@ func loadStaticPeers(path string) (*staticPeersFile, error) {
 	return &sp, nil
 }
 
+// refusedPeer is a returned or saved peer that is left out of the network
+// because its address belongs to another machine.
+type refusedPeer struct {
+	peer    lastKnownPeer
+	address netip.Addr
+	reason  string
+}
+
+const (
+	refusedSeedAddress = "seed_address" // the seed file gives the address to another key
+	refusedOwnAddress  = "own_address"  // the address is this machine's own
+)
+
+// withoutForeignAddresses returns the peers that claim no address the seed
+// file gives to another key and not this machine's own address, and the ones
+// that do. The seed file comes from the operator's manifest, so it decides
+// which key an address belongs to. This also carries a key change: the seed
+// has the new key before the registry stops returning the old one. A seed file
+// written by enrollment decides nothing.
+func withoutForeignAddresses(peers []lastKnownPeer, sp *staticPeersFile, selfIP string) (kept []lastKnownPeer, refused []refusedPeer) {
+	owners := map[netip.Addr]string{}
+	if sp != nil && !sp.fromEnrollment() {
+		for _, seeded := range sp.Peers {
+			for _, allowed := range seeded.AllowedIPs {
+				if addr, err := parseWireGuardIdentityIP(allowed); err == nil {
+					owners[addr] = strings.TrimSpace(seeded.PublicKey)
+				}
+			}
+		}
+	}
+	self, selfErr := parseWireGuardIdentityIP(selfIP)
+	refusal := func(peer lastKnownPeer) (netip.Addr, string) {
+		for _, allowed := range peer.AllowedIPs {
+			addr, err := parseWireGuardIdentityIP(allowed)
+			if err != nil {
+				continue
+			}
+			if selfErr == nil && addr == self {
+				return addr, refusedOwnAddress
+			}
+			if owner, seeded := owners[addr]; seeded && owner != strings.TrimSpace(peer.PublicKey) {
+				return addr, refusedSeedAddress
+			}
+		}
+		return netip.Addr{}, ""
+	}
+	for _, peer := range peers {
+		if addr, reason := refusal(peer); reason != "" {
+			refused = append(refused, refusedPeer{peer: peer, address: addr, reason: reason})
+			continue
+		}
+		kept = append(kept, peer)
+	}
+	return kept, refused
+}
+
 func mergeLastKnownWithSeed(lk *lastKnownMesh, sp *staticPeersFile) *lastKnownMesh {
 	if lk == nil {
 		lk = &lastKnownMesh{}
+	}
+	seeds := staticToLastKnownPeers(staticSeedPeers(sp))
+	if sp != nil && sp.fromEnrollment() {
+		seeds = withoutReplacedPeers(seeds, lk.Peers)
 	}
 	merged := &lastKnownMesh{
 		Source:      lk.Source,
 		Version:     lk.Version,
 		WireguardIP: lk.WireguardIP,
 		ListenPort:  lk.ListenPort,
-		Peers:       mergeLastKnownPeers(staticToLastKnownPeers(staticSeedPeers(sp)), lk.Peers),
+		Peers:       mergeLastKnownPeers(seeds, lk.Peers),
 		DNS:         mergeDNSRecords(staticSeedDNS(sp), lk.DNS),
 	}
 	return merged
+}
+
+// withoutReplacedPeers drops the seeds whose address a newer peer has under
+// another key.
+func withoutReplacedPeers(seeds, newer []lastKnownPeer) []lastKnownPeer {
+	owners := map[string]string{}
+	for _, peer := range newer {
+		for _, allowed := range peer.AllowedIPs {
+			owners[strings.TrimSpace(allowed)] = strings.TrimSpace(peer.PublicKey)
+		}
+	}
+	return slices.DeleteFunc(seeds, func(seed lastKnownPeer) bool {
+		return slices.ContainsFunc(seed.AllowedIPs, func(allowed string) bool {
+			owner, claimed := owners[strings.TrimSpace(allowed)]
+			return claimed && owner != strings.TrimSpace(seed.PublicKey)
+		})
+	})
 }
 
 func staticSeedPeers(sp *staticPeersFile) []staticPeer {

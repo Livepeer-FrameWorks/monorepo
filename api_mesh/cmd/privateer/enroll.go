@@ -3,9 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"crypto/tls"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,17 +13,13 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_mesh/internal/agent"
 	"frameworks/api_mesh/internal/appconfig"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	pkgmesh "github.com/Livepeer-FrameWorks/monorepo/pkg/mesh"
 
 	"github.com/google/uuid"
 )
-
-func contentHash(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:])
-}
 
 // enrollmentState is the mesh identity the control plane assigned to this
 // node. Persisted on disk after a successful enrollment so subsequent
@@ -567,14 +561,12 @@ func renderSeedPeers(resp *bootstrapResponse) ([]byte, error) {
 		}
 	}
 
-	// Deterministic version: sha256 of peers+dns to match Ansible's
-	// to_json | hash('sha256') pattern close enough for the loader, which
-	// only uses version as an opaque etag.
+	// The agent recognizes a file written here by this version.
 	body, err := json.Marshal(out)
 	if err != nil {
 		return nil, err
 	}
-	out.Version = contentHash(body)
+	out.Version = agent.SeedContentHash(body)
 
 	final, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
