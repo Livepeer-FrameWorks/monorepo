@@ -48,6 +48,9 @@ func LoggingMiddleware(logger logging.Logger) gin.HandlerFunc {
 			"user_id":    c.GetString(string(ctxkeys.KeyUserID)),
 			"request_id": c.GetString(string(ctxkeys.KeyRequestID)),
 		}
+		if len(c.Errors) > 0 {
+			fields["error"] = c.Errors.String()
+		}
 		if sent := c.GetHeader(requestIDHeader); sent != "" {
 			fields["client_request_id"] = strings.ToValidUTF8(sent[:min(len(sent), maxLoggedClientRequestID)], "")
 		}

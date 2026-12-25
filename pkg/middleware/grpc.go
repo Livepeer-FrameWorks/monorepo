@@ -651,6 +651,9 @@ func GRPCLoggingInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
 		fields := logging.Fields{
 			"method": info.FullMethod,
 		}
+		if requestID := ctxkeys.GetRequestID(ctx); requestID != "" {
+			fields["request_id"] = requestID
+		}
 		if userID := ctxkeys.GetUserID(ctx); userID != "" {
 			fields["user_id"] = userID
 		}
