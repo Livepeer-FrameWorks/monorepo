@@ -82,6 +82,7 @@ type ProcessingDispatcher struct {
 	wg              sync.WaitGroup
 	configCacher    ProcessConfigCacher
 	gatewayResolver GatewayResolver
+	importAdmission ImportAdmission
 	onCatalogDirty  func()
 	// random returns a number in [0, 1); nil uses math/rand.
 	random          func() float64
@@ -105,6 +106,12 @@ type ProcessConfigCacher interface {
 type GatewayResolver interface {
 	ApplyLivepeerBroadcasters(processesJSON string) string
 	ApplyLivepeerWorkload(processesJSON, workload string) string
+}
+
+// ImportAdmission reports whether a tenant may import videos from a URL now.
+// Implemented by triggers.Processor.
+type ImportAdmission interface {
+	TenantMayImport(ctx context.Context, tenantID string) bool
 }
 
 type processingJob struct {
@@ -194,6 +201,12 @@ func (d *ProcessingDispatcher) SetProcessConfigCacher(c ProcessConfigCacher) {
 
 func (d *ProcessingDispatcher) SetGatewayResolver(r GatewayResolver) {
 	d.gatewayResolver = r
+}
+
+// SetImportAdmission installs the check of a VOD import's account at the start
+// of its job. Without one every queued import starts.
+func (d *ProcessingDispatcher) SetImportAdmission(a ImportAdmission) {
+	d.importAdmission = a
 }
 
 func (d *ProcessingDispatcher) Start() {
@@ -372,6 +385,29 @@ func processingJobDeadline(job *processingJob) time.Time {
 	return start.Time.UTC().Add(24 * time.Hour)
 }
 
+// importNotAllowedReason is the asset's error when its account may no longer
+// import videos.
+const importNotAllowedReason = "the account may not import videos from a URL"
+
+// importMayStart judges the account of a VOD import again when its job is about
+// to start, because the import can have waited in the queue since Commodore
+// admitted it. Every other job may start.
+func (d *ProcessingDispatcher) importMayStart(ctx context.Context, job *processingJob) (bool, error) {
+	if d.importAdmission == nil || job.JobType != "process" || job.ArtifactType.String != "vod" || job.ArtifactHash.String == "" {
+		return true, nil
+	}
+	_, err := foghorndb.New(d.db).GetImportedVodForTenant(ctx, foghorndb.GetImportedVodForTenantParams{
+		ArtifactHash: job.ArtifactHash.String, TenantID: job.TenantID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return d.importAdmission.TenantMayImport(ctx, job.TenantID), nil
+}
+
 func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job *processingJob, tick *processingTickInventory) {
 	deadline := processingJobDeadline(job)
 	if !deadline.IsZero() && !deadline.After(time.Now()) {
@@ -407,6 +443,20 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 		}).Debug("No processing node available for job")
 		d.deferUnroutable(ctx, job.JobID, job.TenantID, waitReason)
 		d.markArtifactQueued(ctx, job, "no processing node available")
+		return
+	}
+
+	mayStart, err := d.importMayStart(ctx, job)
+	if err != nil {
+		d.logger.WithError(err).WithField("job_id", job.JobID).Warn("Failed to check whether the processing job is an import")
+		d.revertToQueued(ctx, job.JobID)
+		d.markArtifactQueued(ctx, job, "import check failed")
+		return
+	}
+	if !mayStart {
+		if err := control.FailUnplaceableProcessingJob(ctx, d.db, job.JobID, job.TenantID, importNotAllowedReason, d.logger); err != nil {
+			d.logger.WithError(err).WithField("job_id", job.JobID).Warn("Failed to settle a refused import")
+		}
 		return
 	}
 

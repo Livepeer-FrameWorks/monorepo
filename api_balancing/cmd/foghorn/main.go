@@ -2618,6 +2618,7 @@ func main() {
 	})
 	processingDispatcher.SetProcessConfigCacher(triggerProcessor)
 	processingDispatcher.SetGatewayResolver(triggerProcessor)
+	processingDispatcher.SetImportAdmission(triggerProcessor)
 
 	// Initialize VOD processing pipeline. Completed/failed results are handled atomically in
 	// control.processProcessingJobResult — there is no duplicate result callback.
