@@ -426,7 +426,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Signalman, logger logging
 
 	serverOpts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(
-			grpcutil.SanitizeUnaryServerInterceptor(),
+			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			middleware.GRPCAuthInterceptor(authConfig),
 		),
 		grpc.ChainStreamInterceptor(middleware.GRPCStreamAuthInterceptor(authConfig)),

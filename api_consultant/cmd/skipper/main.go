@@ -677,7 +677,7 @@ func main() {
 	}
 	serverOpts := []grpc.ServerOption{
 		grpc.ChainUnaryInterceptor(
-			grpcutil.SanitizeUnaryServerInterceptor(),
+			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			middleware.GRPCAuthInterceptor(grpcAuthCfg),
 		),
 		grpc.ChainStreamInterceptor(

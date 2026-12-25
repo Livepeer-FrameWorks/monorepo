@@ -968,11 +968,7 @@ func unaryInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		start := time.Now()
 		resp, err := handler(ctx, req)
-		logger.WithFields(logging.Fields{
-			"method":   info.FullMethod,
-			"duration": time.Since(start),
-			"error":    err,
-		}).Debug("gRPC request processed")
+		grpcutil.LogCall(ctx, logger, info.FullMethod, start, err)
 		return resp, grpcutil.SanitizeError(err)
 	}
 }

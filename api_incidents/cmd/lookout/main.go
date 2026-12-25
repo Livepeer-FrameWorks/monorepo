@@ -356,7 +356,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.L
 		// are counted in lookout_grpc_requests_total.
 		grpc.ChainUnaryInterceptor(
 			middleware.GRPCMetricsInterceptor(requests, duration),
-			grpcutil.SanitizeUnaryServerInterceptor(),
+			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			authInterceptor,
 		),
 	}

@@ -4796,11 +4796,18 @@ func unaryInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		start := time.Now()
 		resp, err := handler(ctx, req)
-		logger.WithFields(logging.Fields{
-			"method":   info.FullMethod,
-			"duration": time.Since(start),
-			"error":    err,
-		}).Info("gRPC request processed")
+		entry := logger.WithFields(logging.Fields{
+			"method":     info.FullMethod,
+			"duration":   time.Since(start),
+			"error":      err,
+			"request_id": ctxkeys.GetRequestID(ctx),
+		})
+		// SanitizeError hides the cause of a server fault from the caller.
+		if grpcutil.IsServerFault(err) {
+			entry.Warn("gRPC request failed")
+		} else {
+			entry.Info("gRPC request processed")
+		}
 		return resp, grpcutil.SanitizeError(err)
 	}
 }

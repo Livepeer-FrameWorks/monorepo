@@ -5175,7 +5175,7 @@ func registerHealthAndReflection(srv *grpc.Server, serviceNames ...string) {
 
 func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []grpc.ServerOption {
 	unaryInterceptors := []grpc.UnaryServerInterceptor{
-		grpcutil.SanitizeUnaryServerInterceptor(),
+		grpcutil.SanitizeLoggedUnaryServerInterceptor(cfg.Logger),
 	}
 
 	nodeControlMethods := jwtCapableMethods()
@@ -12403,7 +12403,7 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		return nil, status.Errorf(codes.Unavailable, "token validation failed: %v", valErr)
 	}
 	if !valResp.GetValid() {
-		return nil, status.Errorf(codes.Unauthenticated, "invalid enrollment token: %s", valResp.GetReason())
+		return nil, status.Error(codes.Unauthenticated, "invalid enrollment token")
 	}
 	if valResp.GetKind() != "edge_node" {
 		return nil, status.Errorf(codes.PermissionDenied, "token kind %q is not valid for edge enrollment", valResp.GetKind())

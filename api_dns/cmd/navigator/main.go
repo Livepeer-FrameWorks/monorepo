@@ -324,7 +324,7 @@ func main() {
 		serverOpts := []grpc.ServerOption{
 			grpc.ChainUnaryInterceptor(
 				middleware.GRPCMetricsInterceptor(serverMetrics.GRPCRequests, serverMetrics.GRPCDuration),
-				grpcutil.SanitizeUnaryServerInterceptor(),
+				grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 				authInterceptor,
 				requirePrivatePeerUnaryInterceptor(),
 			),
