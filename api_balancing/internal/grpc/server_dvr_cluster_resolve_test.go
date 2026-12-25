@@ -5,26 +5,43 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/state"
-	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
 // The DVR origin cluster is resolved ONCE and reused for both the Commodore intent and
-// Foghorn's artifact row. An explicit cluster_id on the request wins outright.
-func TestResolveDVROriginCluster_ExplicitWins(t *testing.T) {
+// Foghorn's artifact row. The requested cluster applies while the storage node's cluster is unknown.
+func TestResolveDVROriginCluster_RequestedWithoutNodeCluster(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 
 	srv := &FoghornGRPCServer{clusterID: "local-cell"}
-	req := &sharedpb.StartDVRRequest{ClusterId: "cluster-x", InternalName: "live+s1", TenantId: "tenant-a"}
 
-	got, ok := srv.resolveDVROriginCluster(req, "node-a")
+	got, ok := srv.resolveDVROriginCluster("cluster-x", "node-a")
 	if !ok || got != "cluster-x" {
 		t.Fatalf("expected (cluster-x, true), got (%q, %v)", got, ok)
 	}
 }
 
-// When enrichment yields nothing (no stream identity) the resolver falls back to the storage
-// node's cluster before this Foghorn's own cell.
+// The recording's origin is the cluster of the node that records it, also when the
+// request or the stream names another cluster: only nodes of the origin cluster may
+// store the recording's chapters.
+func TestResolveDVROriginCluster_StorageNodeClusterWins(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+
+	nodeID := "node-a"
+	sm.SetNodeInfo(nodeID, "", true, nil, nil, "", "", nil)
+	sm.SetNodeConnectionInfo(context.Background(), nodeID, "", "tenant-a", "cluster-node", nil)
+
+	srv := &FoghornGRPCServer{clusterID: "local-cell"}
+
+	got, ok := srv.resolveDVROriginCluster("stream-cluster", nodeID)
+	if !ok || got != "cluster-node" {
+		t.Fatalf("expected (cluster-node, true), got (%q, %v)", got, ok)
+	}
+}
+
+// With no requested cluster the resolver takes the storage node's cluster before this
+// Foghorn's own cell.
 func TestResolveDVROriginCluster_StorageNodeFallback(t *testing.T) {
 	sm := state.ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
@@ -34,10 +51,8 @@ func TestResolveDVROriginCluster_StorageNodeFallback(t *testing.T) {
 	sm.SetNodeConnectionInfo(context.Background(), nodeID, "", "tenant-a", "cluster-node", nil)
 
 	srv := &FoghornGRPCServer{clusterID: "local-cell"}
-	// Empty InternalName makes enrichClusterID return "" immediately, forcing the fallback.
-	req := &sharedpb.StartDVRRequest{InternalName: "", TenantId: "tenant-a"}
 
-	got, ok := srv.resolveDVROriginCluster(req, nodeID)
+	got, ok := srv.resolveDVROriginCluster("", nodeID)
 	if !ok || got != "cluster-node" {
 		t.Fatalf("expected (cluster-node, true), got (%q, %v)", got, ok)
 	}
@@ -50,9 +65,8 @@ func TestResolveDVROriginCluster_CellFallback(t *testing.T) {
 	t.Cleanup(sm.Shutdown)
 
 	srv := &FoghornGRPCServer{clusterID: "local-cell"}
-	req := &sharedpb.StartDVRRequest{InternalName: "", TenantId: "tenant-a"}
 
-	got, ok := srv.resolveDVROriginCluster(req, "unknown-node")
+	got, ok := srv.resolveDVROriginCluster("", "unknown-node")
 	if !ok || got != "local-cell" {
 		t.Fatalf("expected (local-cell, true), got (%q, %v)", got, ok)
 	}
@@ -65,9 +79,8 @@ func TestResolveDVROriginCluster_AllEmptyFailsClosed(t *testing.T) {
 	t.Cleanup(sm.Shutdown)
 
 	srv := &FoghornGRPCServer{clusterID: ""}
-	req := &sharedpb.StartDVRRequest{InternalName: "", TenantId: "tenant-a"}
 
-	got, ok := srv.resolveDVROriginCluster(req, "unknown-node")
+	got, ok := srv.resolveDVROriginCluster("", "unknown-node")
 	if ok || got != "" {
 		t.Fatalf("expected (\"\", false), got (%q, %v)", got, ok)
 	}

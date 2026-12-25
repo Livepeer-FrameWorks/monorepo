@@ -331,3 +331,60 @@ func TestStartDVRRefusedWhenNoStorageMayReadTheSource(t *testing.T) {
 		t.Errorf("saved a start: %v", err)
 	}
 }
+
+// A recording is stored in the cluster its stream belongs to when a storage
+// node there may read the source, and its origin is its storage node's cluster.
+// A better-scored storage node of another cluster that the tenant may use must
+// not record it under the stream's origin: only nodes of the origin cluster may
+// store the recording's chapters, so every chapter would stay unstored.
+func TestStartDVRStoresInTheStreamsClusterAndRecordsItsStorageCluster(t *testing.T) {
+	const tenant, private = "10000000-0000-0000-0000-000000000001", "10.1.2.3"
+	startCommodoreIngestFake(t, &commodoreIngestFake{})
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	seedRecordingNode(t, sm, "source", private, "source-cluster", true)
+	sm.UpdateNodeMetrics("source", state.NodeMetrics{
+		CPU: 70, RAMMax: 16_000_000_000, BWLimit: 1_000_000_000, UpSpeed: 1_000, CapStorage: true,
+		StorageCapacityBytes: 1 << 40,
+	})
+	seedRecordingNode(t, sm, "storage", "10.9.9.9", "dest-cluster", true)
+	sourceStream, storageStream := &fakeControlStream{}, &fakeControlStream{}
+	t.Cleanup(control.SetupTestRegistryNodes(map[string]ipcpb.HelmsmanControl_ConnectServer{"source": sourceStream, "storage": storageStream}))
+	previousRegistry := control.StreamRegistryInstance
+	control.SetStreamRegistry(nil)
+	t.Cleanup(func() { control.SetStreamRegistry(previousRegistry) })
+	authority := relayAuthorityDB(t)
+	authority.MatchExpectationsInOrder(false)
+	for range 4 {
+		authority.ExpectQuery("GetLocalTenantSourceAuthority").WillReturnRows(relayAuthorityRows(t, tenant, "owner"))
+	}
+	database, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	mock.ExpectQuery("FindActiveDVRForStream").WillReturnError(sql.ErrNoRows)
+	mock.ExpectBegin()
+	mock.ExpectExec("AcquireDVRStartLock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("FindDVRStartRaceWinner").WillReturnError(sql.ErrNoRows)
+	any := sqlmock.AnyArg()
+	mock.ExpectExec("InsertRequestedDVRArtifact").
+		WithArgs(any, any, any, any, any, any, any, sql.NullString{String: "source-cluster", Valid: true}, any, any, any, any, any, any, any).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	mock.ExpectExec("MarkDVRStarting").WillReturnResult(sqlmock.NewResult(0, 1))
+	lb := balancer.NewLoadBalancer(logging.NewLogger())
+	lb.SetClusterAccessAuthorizer(func(string, string) bool { return true })
+	server := NewFoghornGRPCServer(database, logging.NewLogger(), lb, nil, nil, nil, nil, nil)
+
+	resp, err := server.StartDVRWithSourceHint(t.Context(), &sharedpb.StartDVRRequest{TenantId: tenant, InternalName: "stream", ClusterId: "source-cluster"}, "source")
+	if err != nil {
+		t.Fatalf("start refused: %v", err)
+	}
+	if resp.GetStorageNodeId() != "source" {
+		t.Errorf("stored on %q, want the storage node of the stream's cluster", resp.GetStorageNodeId())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("recorded origin, want source-cluster: %v", err)
+	}
+}

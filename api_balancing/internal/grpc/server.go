@@ -310,17 +310,20 @@ func (s *FoghornGRPCServer) enrichClusterID(explicit, streamName, tenantID strin
 
 // resolveDVROriginCluster resolves the SINGLE origin cluster reused for both the
 // Commodore intent/business row (via RegisterDVR) and Foghorn's own artifact row,
-// so the two planes never record different origins. It must be non-empty: an
-// empty-origin intent can never converge (the ack drain's Foghorn resolver rejects
-// an empty cluster), so it falls back to the storage node's cluster, then this
-// Foghorn's own cell. ok is false only when all three are empty — the caller then
-// fails the create instead of persisting an unconvergeable intent.
-func (s *FoghornGRPCServer) resolveDVROriginCluster(req *sharedpb.StartDVRRequest, storageNodeID string) (cluster string, ok bool) {
-	cluster = s.enrichClusterID(req.GetClusterId(), req.InternalName, req.GetTenantId())
+// so the two planes never record different origins. The origin is the cluster
+// that produces the recording: the storage node's cluster. Only nodes of the
+// origin cluster may store the recording's chapters (authorizeStorageReplication),
+// so an origin other than the recorder's cluster would leave every chapter
+// unstorable. requested (the request's or the stream's cluster) applies only
+// while the storage node's cluster is unknown, then this Foghorn's own cell.
+// ok is false only when all three are empty — the caller then fails the create
+// instead of persisting an unconvergeable intent.
+func (s *FoghornGRPCServer) resolveDVROriginCluster(requested, storageNodeID string) (cluster string, ok bool) {
+	if ns := state.DefaultManager().GetNodeState(storageNodeID); ns != nil && ns.ClusterID != "" {
+		cluster = ns.ClusterID
+	}
 	if cluster == "" {
-		if ns := state.DefaultManager().GetNodeState(storageNodeID); ns != nil && ns.ClusterID != "" {
-			cluster = ns.ClusterID
-		}
+		cluster = requested
 	}
 	if cluster == "" {
 		cluster = s.clusterID
@@ -1985,7 +1988,10 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	if req.TenantId != "" {
 		sctx = context.WithValue(sctx, ctxkeys.KeyClusterScope, req.TenantId)
 	}
-	storageHost, storageNodeID, err := s.selectDVRStorageNode(sctx, req, sourceNodeID)
+	// The recording is stored in the cluster the request or the stream names when one of its storage nodes
+	// may read the source; another cluster's node records it otherwise, and its cluster becomes the origin.
+	requestedCluster := s.enrichClusterID(req.GetClusterId(), req.InternalName, req.GetTenantId())
+	storageHost, storageNodeID, err := s.selectDVRStorageNode(sctx, req, sourceNodeID, requestedCluster)
 	if err != nil {
 		s.emitDVRStartFailure(req, fmt.Sprintf("no storage node available: %v", err))
 		return nil, status.Errorf(codes.Unavailable, "no storage node available: %v", err)
@@ -1997,7 +2003,7 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 
 	// Resolve the origin cluster ONCE; both the Commodore intent (RegisterDVR below)
 	// and Foghorn's artifact row use this exact value so the two planes never diverge.
-	dvrCluster, clusterOK := s.resolveDVROriginCluster(req, storageNodeID)
+	dvrCluster, clusterOK := s.resolveDVROriginCluster(requestedCluster, storageNodeID)
 	if !clusterOK {
 		s.emitDVRStartFailure(req, "unable to resolve DVR origin cluster")
 		return nil, status.Error(codes.FailedPrecondition, "unable to resolve DVR origin cluster")
@@ -5728,17 +5734,21 @@ func storageCapDecision(currentBytes, additionalBytes, limitBytes int64) error {
 const dvrStorageCandidates = 8
 
 // selectDVRStorageNode returns the best-scored storage node that may read the
-// recording's source. The source address rules allow a private address only
-// between nodes of one owner, so a node of another owner with a better score
-// can be unable to read a source that the source's own storage can. Only a
-// refusal skips a candidate; a decision that cannot be read leaves it to the
-// source address check of the start. When no candidate may read the source,
-// the best one is returned and that check refuses the start.
-func (s *FoghornGRPCServer) selectDVRStorageNode(ctx context.Context, req *sharedpb.StartDVRRequest, sourceNodeID string) (string, string, error) {
-	nodes, err := s.lb.GetTopNodesWithScores(ctx, "", 0, 0, map[string]int{}, "", dvrStorageCandidates, false)
+// recording's source, taking the nodes of requestedCluster before those of
+// other clusters: the recording's origin is its storage node's cluster, and
+// the request or the stream names the cluster it belongs to. The source
+// address rules allow a private address only between nodes of one owner, so a
+// node of another owner with a better score can be unable to read a source
+// that the source's own storage can. Only a refusal skips a candidate; a
+// decision that cannot be read leaves it to the source address check of the
+// start. When no candidate may read the source, the first one is returned and
+// that check refuses the start.
+func (s *FoghornGRPCServer) selectDVRStorageNode(ctx context.Context, req *sharedpb.StartDVRRequest, sourceNodeID, requestedCluster string) (string, string, error) {
+	scored, err := s.lb.GetTopNodesWithScores(ctx, "", 0, 0, map[string]int{}, "", 0, false)
 	if err != nil {
 		return "", "", err
 	}
+	nodes := dvrStorageCandidateOrder(scored, requestedCluster)
 	if len(nodes) == 0 {
 		return "", "", fmt.Errorf("no suitable nodes found")
 	}
@@ -5765,4 +5775,27 @@ func (s *FoghornGRPCServer) selectDVRStorageNode(ctx context.Context, req *share
 		}
 	}
 	return nodes[0].Host, s.lb.GetNodeIDByHost(nodes[0].Host), nil
+}
+
+// dvrStorageCandidateOrder returns the dvrStorageCandidates best-scored nodes,
+// those of requestedCluster first, each group in score order.
+func dvrStorageCandidateOrder(scored []balancer.NodeWithScore, requestedCluster string) []balancer.NodeWithScore {
+	requestedCluster = strings.TrimSpace(requestedCluster)
+	ordered := make([]balancer.NodeWithScore, 0, len(scored))
+	if requestedCluster != "" {
+		for _, node := range scored {
+			if node.ClusterID == requestedCluster {
+				ordered = append(ordered, node)
+			}
+		}
+	}
+	for _, node := range scored {
+		if requestedCluster == "" || node.ClusterID != requestedCluster {
+			ordered = append(ordered, node)
+		}
+	}
+	if len(ordered) > dvrStorageCandidates {
+		ordered = ordered[:dvrStorageCandidates]
+	}
+	return ordered
 }
