@@ -3386,6 +3386,51 @@ curl -H "Authorization: Bearer $READ_TOKEN" "https://bridge.example.com/v1/admin
 The query parameters are `since`, `until` (RFC 3339), `limit`, `cursor`, `tenant_id`, `action` and
 `result`. Creating, listing and revoking require a platform-operator session.
 
+### frameworks admin certificates
+
+List, replace and revoke the public TLS certificates Navigator holds: cluster wildcards, the shared
+edge bundle, ingress bundles, tenant bundles with their custom domains, and single certificates. No
+command prints key material. All four need the platform's service token, which the CLI reads from the
+context or the manifest.
+
+| Command   | What it does                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `list`    | Shows subject, state, public key SHA-256, serial, issuer, expiry and names                     |
+| `replace` | Orders a certificate on a new key and stores it; the old one stays valid                       |
+| `status`  | Connects to the edges, Foghorn and ingress hosts and shows which key each one serves           |
+| `revoke`  | Revokes a replaced certificate with the reason `keyCompromise`, once its replacement is served |
+
+Select certificates with `--bundle <id>`, `--domain <name>` (a name on the certificate, such as a
+custom domain), `--public-key-file <file>` or `--all`. The key file holds PEM public keys or
+certificates, or one SHA-256 fingerprint of the DER public key in hex per line. Keys that no
+certificate has are listed at the end.
+
+`replace` and `revoke` only preview until you pass `--apply`, which asks you to type `replace <N>` or
+`revoke <N>`, or pass `--yes`. One failure does not stop the others, and the exit status is non-zero
+unless every selected certificate is done. Run the same command again to finish: with
+`--public-key-file`, a certificate that is already on another key is left alone. With `--bundle`,
+`--domain` or `--all`, each `replace --apply` orders new certificates. Certificate authorities limit
+how many certificates they issue for the same names in a week, so preview first.
+
+A replacement reaches Foghorn within 30 seconds, ingress hosts at their next certificate sync, and
+edges within an hour or when they reconnect. Viewers keep playing. A WebSocket through an edge drops
+once when the edge loads the new certificate, and players reconnect.
+
+`revoke` refuses a certificate that an endpoint still serves or whose replacement is not served
+everywhere it belongs. `--force` revokes it anyway, and clients that check revocation then fail on an
+endpoint that still serves it. Revocation cannot be undone.
+
+If the keys on a node may be exposed, rotate the node's identity first, then replace, then revoke.
+Otherwise the old identity can still receive the replacements.
+
+```bash
+frameworks admin certificates list
+frameworks admin certificates replace --public-key-file keys.txt
+frameworks admin certificates replace --public-key-file keys.txt --apply
+frameworks admin certificates status --public-key-file keys.txt
+frameworks admin certificates revoke --public-key-file keys.txt --apply
+```
+
 ### frameworks admin blocklist
 
 Add, list and remove platform blocklist entries. Requires a platform-operator

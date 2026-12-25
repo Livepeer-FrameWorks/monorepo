@@ -149,6 +149,13 @@ after the node-specific local acceptance receipt exists. A fresh explicit
 rotation still uses its fresh token. Operators should verify the managed token
 file is empty after a successful reconnect; unmanaged deployments must remove
 the bearer secret themselves.
+
+Accepting a rotation refuses the previous key at once. Quartermaster rejects a
+registration that proves it, and Foghorn marks it refused for the whole control
+cell before it admits the new key. Open connections that proved the previous key
+end within seconds, and each ConfigSeed is checked against the node's current
+identity before it is sent, so they receive no further certificates.
+
 During a Quartermaster outage, Foghorn may restore only a previously persisted,
 unexpired admission whose stable fingerprint digest and Ed25519 public key both
 match; a stale configured enrollment token does not disable that local recovery.
@@ -164,6 +171,36 @@ new enrollment identity; knowing the old node ID or observed IP is insufficient.
 
 `frameworks mesh wg audit` cross-checks manifest identity, QM state, and each
 agent's reported `applied_mesh_revision` (see `privateer-mesh.md`).
+
+## Node whose keys may be exposed
+
+A node holds its identity key and the private keys of every certificate its
+cluster serves. When someone else may have read them, work in this order:
+
+1. Close the way the keys were read.
+2. Rotate the node identity. Until then, whoever holds the old identity key can
+   register as the node and receive the replacement certificates.
+3. Replace the certificates the node received with
+   `frameworks admin certificates replace`.
+4. Wait until `frameworks admin certificates status` shows the new key on every
+   endpoint, then revoke the old certificates with
+   `frameworks admin certificates revoke`.
+
+A running native Linux edge needs only a Helmsman restart for step 2. MistServer
+and Caddy keep running, so there is no drain and no reinstall. Issue a token for
+the node's own cluster and tenant with `frameworks admin clusters enrollment-token`,
+then on the node:
+
+```bash
+sudo install -o frameworks -g frameworks -m 0600 /dev/stdin /etc/frameworks/helmsman-enroll.env <<< "EDGE_ENROLLMENT_TOKEN=<fresh-token>"
+sudo sed -i 's/^HELMSMAN_ROTATE_NODE_IDENTITY=.*/HELMSMAN_ROTATE_NODE_IDENTITY=true/' /etc/frameworks/helmsman.env
+sudo systemctl restart frameworks-helmsman
+```
+
+Helmsman empties the token and clears the flag once Foghorn has accepted the new
+key. `frameworks edge provision --force-reenroll` also rotates the identity, but
+it puts the bootstrap Caddyfile back as well, so HTTPS on the node fails until
+the next ConfigSeed is applied. Use it for a node that lost its state.
 
 ## Key Files
 

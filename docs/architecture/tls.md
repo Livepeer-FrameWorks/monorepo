@@ -504,6 +504,47 @@ through each published playback address. The automatic reconciliation
 and proxy convergence must both be deployed; a Go gRPC listener change cannot
 repair TLS terminated upstream by Nginx.
 
+## Replacing and revoking public certificates
+
+`frameworks admin certificates` lists, replaces and revokes the certificates in
+`navigator.tls_bundles` and `navigator.certificates`. Navigator accepts these
+calls only with a service credential or a platform-operator session, and never
+returns key material.
+
+- **Replace.** `ReplaceCertificate` names the public key to get rid of. Navigator
+  uses the normal issuance path (domain checks, issuance lease, the issuing CA
+  first) but does not count a stored certificate on that key as fresh. lego
+  generates a key for every order, and Navigator refuses to store a certificate
+  that comes back on the replaced key. A subject that is already on another key
+  is left alone, so a repeated request orders nothing. When the CA refuses the
+  order or Navigator stops before storing it, the current certificate stays.
+- **Keep the old one.** The statement that stores or deletes a certificate also
+  copies the previous one, with its encrypted key, to
+  `navigator.superseded_certificates`. This includes ordinary renewals. The daily
+  renewal worker deletes rows whose certificate has expired.
+- **Distribute.** Consumers read a replacement as they read a renewal: Foghorn's
+  external listener within 30 seconds, edges through the hourly ConfigSeed or
+  their next reconnect, ingress hosts at the next Privateer certificate sync.
+  Certificate files on an edge keep their path, so Helmsman makes Caddy load
+  them again whenever their content changed. A certificate that
+  `frameworks edge provision --fetch-cert` placed on a host is not distributed;
+  provision that host again.
+- **Check.** `GetCertificateServing` opens a TLS connection from Navigator to
+  every edge, the healthy Foghorn hosts of the subject's clusters and its ingress
+  hosts, and compares the public key each one presents. Nodes that are retired
+  or evicted are not checked.
+- **Revoke.** Navigator signs the revocation with the old certificate's own key,
+  gives the reason `keyCompromise`, then deletes that key. It refuses while an
+  endpoint serves the old key, or an expected endpoint does not serve the new
+  one, unless the operator forces it. A current certificate is always refused.
+
+`platform:pool-multi` has no endpoint this check knows, so revoking it needs
+`--force`.
+
+A node identity decides who receives certificates over ConfigSeed. When a node's
+keys may be exposed, rotate its identity before replacing the certificates it
+received; see [node enrollment](node-enrollment.md#node-whose-keys-may-be-exposed).
+
 ## Private-edge bootstrap and persistent control identity
 
 Quartermaster returns two public endpoint roles for a cluster-bound edge token.
