@@ -159,8 +159,8 @@ func withControlDBRpcMore(t *testing.T) (*FoghornGRPCServer, sqlmock.Sqlmock) {
 
 // TestRetrieveDVRChapter_HappyPathReturnsRow drives RetrieveDVRChapter all the
 // way past the validation/mode arms into the chapter read. Invariant: with a
-// concrete fixed_interval mode at/above the floor, an empty tenant_id (the
-// internal-caller bypass) and a materialized chapter row, the RPC returns the
+// concrete fixed_interval mode at/above the floor, the owner's
+// tenant_id and a materialized chapter row, the RPC returns the
 // row mapped field-for-field including the nullable playback_id and the actual
 // media span. The chapter is found by its range start, and the stored id is
 // returned as-is.
@@ -176,6 +176,7 @@ func TestRetrieveDVRChapter_HappyPathReturnsRow(t *testing.T) {
 	// An id written by an older derivation is still the chapter's id.
 	const wantChapterID = "0123456789abcdef0123456789abcdef"
 
+	expectChapterTenant(mock, artifactID)
 	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 		WithArgs(artifactID, control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()).AddRow(
@@ -190,12 +191,12 @@ func TestRetrieveDVRChapter_HappyPathReturnsRow(t *testing.T) {
 		))
 
 	resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:        chapterTenant,
 		DvrArtifactId:   artifactID,
 		Mode:            control.ChapterModeFixedInterval,
 		IntervalSeconds: interval,
 		StartMs:         startMs,
 		EndMs:           endMs,
-		// TenantId empty: internal-caller bypass, no assertChapterTenant query.
 	})
 	if err != nil {
 		t.Fatalf("RetrieveDVRChapter: %v", err)
@@ -223,7 +224,7 @@ func TestRetrieveDVRChapter_DefaultPolicyUsesConfiguredInterval(t *testing.T) {
 	const tenantID = "tenant-owner"
 	const startMs = int64(3600000)
 	const endMs = int64(7200000)
-	mock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs(artifactID).
+	mock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs(artifactID, tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(tenantID))
 	mock.ExpectQuery(`FROM foghorn\.artifacts`).WithArgs(artifactID).
 		WillReturnRows(sqlmock.NewRows([]string{"mode", "interval_seconds", "started_at_ms", "ended_at_ms", "window_seconds"}).
@@ -251,6 +252,7 @@ func TestRetrieveDVRChapter_NotFound(t *testing.T) {
 
 	const interval = int32(3600)
 
+	expectChapterTenant(mock, "dvr-x")
 	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 		WithArgs("dvr-x", control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
@@ -261,6 +263,7 @@ func TestRetrieveDVRChapter_NotFound(t *testing.T) {
 		}))
 
 	_, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:        chapterTenant,
 		DvrArtifactId:   "dvr-x",
 		Mode:            control.ChapterModeFixedInterval,
 		IntervalSeconds: interval,
@@ -282,6 +285,7 @@ func TestRetrieveDVRChapterReturnsListedVirtualWindow(t *testing.T) {
 	const interval = int32(3600)
 	const endMs = startMs + int64(interval)*1000
 
+	expectChapterTenant(mock, artifactID)
 	mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 		WithArgs(artifactID, control.ChapterModeFixedInterval, interval, sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
@@ -301,6 +305,7 @@ func TestRetrieveDVRChapterReturnsListedVirtualWindow(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
 
 	resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval,
 		IntervalSeconds: interval, StartMs: startMs, EndMs: endMs,
 	})
@@ -320,9 +325,9 @@ func TestRetrieveDVRChapterReturnsListedVirtualWindow(t *testing.T) {
 // window_sized policy spanning exactly two intervals and an explicit forward
 // range, the RPC computes both virtual chapters (anchored at started_at),
 // overlays any materialized rows, and returns them in ascending order with
-// canonical IDs. Empty tenant_id is the internal bypass (no tenant query).
+// canonical IDs.
 //
-// Query order on this path: ReadDVRChapterPolicy, the last recorded segment
+// Query order on this path: the ownership check, ReadDVRChapterPolicy, the last recorded segment
 // start, DVRArtifactStillRecording, then chaptersByStart(ANY) for the overlay.
 func TestListDVRChapters_VirtualWindowPagination(t *testing.T) {
 	srv, mock := withControlDBRpcMore(t)
@@ -338,6 +343,7 @@ func TestListDVRChapters_VirtualWindowPagination(t *testing.T) {
 	// ReadDVRChapterPolicy: mode/interval/started/ended/window. window_sized with a
 	// non-zero window yields EffectiveIntervalSeconds == window, so the policy is
 	// "valid" (mode set, started>0, effective interval>0).
+	expectChapterTenant(mock, artifactID)
 	mock.ExpectQuery(`FROM foghorn\.artifacts`).
 		WithArgs(artifactID).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -365,11 +371,11 @@ func TestListDVRChapters_VirtualWindowPagination(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()))
 
 	resp, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID,
 		RangeStartMs:  startedAtMs,
 		RangeEndMs:    endedAtMs,
 		PageSize:      200,
-		// TenantId empty: internal bypass, no assertChapterTenant query.
 	})
 	if err != nil {
 		t.Fatalf("ListDVRChapters: %v", err)
@@ -399,14 +405,14 @@ func TestListDVRChapters_VirtualWindowPagination(t *testing.T) {
 
 // TestListDVRChapters_NoPolicyReturnsEmpty pins the empty-overlay terminal: when
 // the artifact has no usable chapter policy, the enumerator short-circuits to an
-// empty list (no error, no enumeration), and the RPC returns zero chapters. This
-// is the internal-bypass tenant path reaching ListVirtualChaptersForArtifact.
+// empty list (no error, no enumeration), and the RPC returns zero chapters.
 func TestListDVRChapters_NoPolicyReturnsEmpty(t *testing.T) {
 	srv, mock := withControlDBRpcMore(t)
 
 	const artifactID = "dvr-nopolicy"
 	// Policy row with empty mode -> ReadDVRChapterPolicy reports !ok ->
 	// ListVirtualChaptersForArtifact returns (nil, "", nil) before any further query.
+	expectChapterTenant(mock, artifactID)
 	mock.ExpectQuery(`FROM foghorn\.artifacts`).
 		WithArgs(artifactID).
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -414,6 +420,7 @@ func TestListDVRChapters_NoPolicyReturnsEmpty(t *testing.T) {
 		}).AddRow("", int32(0), int64(0), int64(0), int32(0)))
 
 	resp, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID,
 		RangeStartMs:  1,
 		RangeEndMs:    2,

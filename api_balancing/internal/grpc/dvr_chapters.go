@@ -198,20 +198,21 @@ func (s *FoghornGRPCServer) ListDVRChapters(ctx context.Context, req *foghorncon
 	}, nil
 }
 
-// assertChapterTenant verifies the tenant_id on the request matches the
-// artifact's owner. Empty tenant_id on the request is allowed for
-// internal callers (federation / sweeper); external HTTP exposure
-// should always pass a tenant_id (api_gateway enforces).
-func (s *FoghornGRPCServer) assertChapterTenant(ctx context.Context, artifactHash, claimedTenantID string) error {
-	if claimedTenantID == "" {
-		return nil
+// assertChapterTenant admits a request only for a recording of the tenant it
+// names. A recording of another tenant answers as if it did not exist.
+func (s *FoghornGRPCServer) assertChapterTenant(ctx context.Context, artifactHash, tenantID string) error {
+	if tenantID == "" {
+		return status.Error(codes.InvalidArgument, "tenant_id is required")
 	}
-	tenantID, err := foghorndb.New(s.db).GetDVRArtifactTenantID(ctx, artifactHash)
-	if err != nil {
+	_, err := foghorndb.New(s.db).GetDVRArtifactTenantID(ctx, foghorndb.GetDVRArtifactTenantIDParams{
+		ArtifactHash: artifactHash, TenantID: tenantID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
 		return status.Error(codes.NotFound, "DVR artifact not found")
 	}
-	if tenantID != claimedTenantID {
-		return status.Error(codes.PermissionDenied, "tenant mismatch")
+	if err != nil {
+		s.logger.WithError(err).WithField("dvr_artifact_id", artifactHash).Error("Failed to read DVR artifact owner")
+		return status.Error(codes.Internal, "failed to read DVR artifact")
 	}
 	return nil
 }

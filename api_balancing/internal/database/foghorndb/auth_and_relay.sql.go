@@ -46,10 +46,16 @@ const getDVRArtifactTenantID = `-- name: GetDVRArtifactTenantID :one
 SELECT tenant_id::text
 FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND artifact_type = 'dvr'
+  AND tenant_id::text = $2::text
 `
 
-func (q *Queries) GetDVRArtifactTenantID(ctx context.Context, artifactHash string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getDVRArtifactTenantID, artifactHash)
+type GetDVRArtifactTenantIDParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) GetDVRArtifactTenantID(ctx context.Context, arg GetDVRArtifactTenantIDParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, getDVRArtifactTenantID, arg.ArtifactHash, arg.TenantID)
 	var tenant_id string
 	err := row.Scan(&tenant_id)
 	return tenant_id, err

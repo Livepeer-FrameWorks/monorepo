@@ -20,6 +20,16 @@ import (
 
 const hourMs = int64(3600) * 1000
 
+const chapterTenant = "tenant-owner"
+
+// expectChapterTenant expects the ownership check for chapterTenant and
+// answers that the recording is its own.
+func expectChapterTenant(mock sqlmock.Sqlmock, artifactID string) {
+	mock.ExpectQuery("GetDVRArtifactTenantID").
+		WithArgs(artifactID, chapterTenant).
+		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow(chapterTenant))
+}
+
 func expectChapterPolicy(mock sqlmock.Sqlmock, artifactID, mode string, interval int32, startedAtMs, endedAtMs int64, windowSeconds int32) {
 	mock.ExpectQuery(`FROM foghorn\.artifacts`).
 		WithArgs(artifactID).
@@ -85,12 +95,14 @@ func TestRetrieveDVRChapterOffPolicyGridNotFound(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, mock := withControlDBRpcMore(t)
 			const artifactID = "dvr-off-policy"
+			expectChapterTenant(mock, artifactID)
 			expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, tc.reqInterval)
 			expectChapterPolicy(mock, artifactID, tc.policyMode, tc.policyInterval, startedAtMs, 0, tc.windowSeconds)
 			expectRecordingStatus(mock, artifactID, "recording")
 			expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, tc.reqInterval)
 
 			resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+				TenantId:      chapterTenant,
 				DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval,
 				IntervalSeconds: tc.reqInterval, StartMs: prevHour, EndMs: tc.reqEndMs,
 			})
@@ -108,12 +120,14 @@ func TestRetrieveDVRChapterFutureStartNotFound(t *testing.T) {
 	nextHour := (nowMs/hourMs)*hourMs + hourMs
 	startedAtMs := nextHour - 4*hourMs
 
+	expectChapterTenant(mock, artifactID)
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeFixedInterval, 3600, startedAtMs, 0, 3600)
 	expectRecordingStatus(mock, artifactID, "recording")
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600)
 
 	resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval,
 		IntervalSeconds: 3600, StartMs: nextHour, EndMs: nextHour + hourMs,
 	})
@@ -129,11 +143,13 @@ func TestListDVRChaptersStopsAtNow(t *testing.T) {
 	currentHour := (nowMs / hourMs) * hourMs
 	startedAtMs := currentHour - 3*hourMs
 
+	expectChapterTenant(mock, artifactID)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeFixedInterval, 3600, startedAtMs, 0, 3600)
 	expectRecordingStatus(mock, artifactID, "recording")
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600)
 
 	resp, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID,
 		RangeStartMs:  currentHour - hourMs,
 		RangeEndMs:    currentHour + 3*hourMs,
@@ -168,11 +184,12 @@ func TestListedDVRChaptersAreRetrievable(t *testing.T) {
 	stored := storedChapterRow(storedID, artifactID, control.ChapterModeWindowSized, window,
 		startedAtMs, startedAtMs+hourMs, control.ChapterStateFinalized, "pb-stored")
 
+	expectChapterTenant(mock, artifactID)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeWindowSized, 0, startedAtMs, 0, window)
 	expectRecordingStatus(mock, artifactID, "recording")
 	expectChaptersByStart(mock, artifactID, control.ChapterModeWindowSized, window, stored)
 
-	listed, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{DvrArtifactId: artifactID})
+	listed, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{TenantId: chapterTenant, DvrArtifactId: artifactID})
 	if err != nil {
 		t.Fatalf("ListDVRChapters: %v", err)
 	}
@@ -181,9 +198,11 @@ func TestListedDVRChaptersAreRetrievable(t *testing.T) {
 	}
 
 	// Stored row: found by start with the listed end.
+	expectChapterTenant(mock, artifactID)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeWindowSized, 0, startedAtMs, 0, window)
 	expectChaptersByStart(mock, artifactID, control.ChapterModeWindowSized, window, stored)
 	// Virtual current chapter: no row yet, resolved through the listing.
+	expectChapterTenant(mock, artifactID)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeWindowSized, 0, startedAtMs, 0, window)
 	expectChaptersByStart(mock, artifactID, control.ChapterModeWindowSized, window)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeWindowSized, 0, startedAtMs, 0, window)
@@ -192,6 +211,7 @@ func TestListedDVRChaptersAreRetrievable(t *testing.T) {
 
 	for _, ref := range listed.GetChapters() {
 		got, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+			TenantId:      chapterTenant,
 			DvrArtifactId: artifactID, StartMs: ref.GetStartMs(), EndMs: ref.GetEndMs(),
 		})
 		if err != nil {
@@ -226,6 +246,7 @@ func TestRetrieveDVRChapterStaleEndNotFound(t *testing.T) {
 	stored := storedChapterRow("truncated-1", artifactID, control.ChapterModeFixedInterval, 3600,
 		startMs, stoppedAtMs, control.ChapterStateClosed, "")
 
+	expectChapterTenant(mock, artifactID)
 	expectChapterPolicy(mock, artifactID, control.ChapterModeFixedInterval, 3600, startMs, stoppedAtMs, 3600)
 	mock.ExpectQuery(`MAX\(media_start_ms\)`).
 		WithArgs(artifactID).
@@ -233,6 +254,7 @@ func TestRetrieveDVRChapterStaleEndNotFound(t *testing.T) {
 	expectRecordingStatus(mock, artifactID, "completed")
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600, stored)
 	listed, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID, RangeStartMs: startMs, RangeEndMs: startMs + hourMs,
 	})
 	if err != nil {
@@ -242,8 +264,10 @@ func TestRetrieveDVRChapterStaleEndNotFound(t *testing.T) {
 		t.Fatalf("listing = %+v, want the stored truncated range only", listed.GetChapters())
 	}
 
+	expectChapterTenant(mock, artifactID)
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600, stored)
 	_, err = srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: 3600,
 		StartMs: startMs, EndMs: startMs + hourMs,
 	})
@@ -251,8 +275,10 @@ func TestRetrieveDVRChapterStaleEndNotFound(t *testing.T) {
 		t.Fatalf("scheduled end of a truncated chapter must be NotFound, got %v", err)
 	}
 
+	expectChapterTenant(mock, artifactID)
 	expectChaptersByStart(mock, artifactID, control.ChapterModeFixedInterval, 3600, stored)
 	got, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+		TenantId:      chapterTenant,
 		DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: 3600,
 		StartMs: startMs, EndMs: stoppedAtMs,
 	})

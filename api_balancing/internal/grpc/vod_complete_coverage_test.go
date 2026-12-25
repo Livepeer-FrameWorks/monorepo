@@ -742,14 +742,15 @@ func TestListDVRChapters_RequiresArtifactID(t *testing.T) {
 
 // Invariant: fixed_interval listing requires an interval_seconds within the
 // dvrpolicy chapter bounds. Both guards fire after the
-// tenant assertion passes (empty tenant_id is the internal-caller bypass) but
-// before any control-plane enumeration call. We pin both arms.
+// tenant assertion passes but before any control-plane enumeration call. We pin both arms.
 func TestListDVRChapters_FixedIntervalGuards(t *testing.T) {
-	srv, _, cleanup := newCompleteVodServer(t, &completeVodS3Stub{})
+	srv, mock, cleanup := newCompleteVodServer(t, &completeVodS3Stub{})
 	defer cleanup()
 
 	// interval_seconds <= 0
+	expectChapterTenant(mock, "dvr-1")
 	_, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+		TenantId:        chapterTenant,
 		DvrArtifactId:   "dvr-1",
 		Mode:            control.ChapterModeFixedInterval,
 		IntervalSeconds: 0,
@@ -760,7 +761,9 @@ func TestListDVRChapters_FixedIntervalGuards(t *testing.T) {
 
 	// interval_seconds shorter than a segment or past the platform maximum
 	for _, interval := range []int32{dvrpolicy.MinChapterIntervalSeconds - 1, dvrpolicy.MaxChapterIntervalSeconds + 1} {
+		expectChapterTenant(mock, "dvr-1")
 		_, err = srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+			TenantId:        chapterTenant,
 			DvrArtifactId:   "dvr-1",
 			Mode:            control.ChapterModeFixedInterval,
 			IntervalSeconds: interval,
@@ -771,40 +774,21 @@ func TestListDVRChapters_FixedIntervalGuards(t *testing.T) {
 	}
 }
 
-// Invariant: assertChapterTenant denies a caller whose claimed tenant_id does
-// not match the artifact's owner (PermissionDenied), and reports NotFound when
-// the artifact row is absent. Empty tenant_id is the documented internal bypass.
-// This guard runs ahead of any chapter enumeration in ListDVRChapters.
+// A recording of another tenant and a missing one answer alike, and a request
+// without a tenant never reaches the recordings.
 func TestListDVRChapters_TenantGuard(t *testing.T) {
 	srv, mock, cleanup := newCompleteVodServer(t, &completeVodS3Stub{})
 	defer cleanup()
 
-	// Wrong tenant -> PermissionDenied (artifact owned by someone else).
-	mock.ExpectQuery(`SELECT tenant_id::text FROM foghorn\.artifacts WHERE artifact_hash = \$1 AND artifact_type = 'dvr'`).
-		WithArgs("dvr-1").
-		WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("owner-tenant"))
-
-	_, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
-		DvrArtifactId: "dvr-1",
-		TenantId:      "intruder-tenant",
-	})
-	if got := status.Code(err); got != codes.PermissionDenied {
-		t.Fatalf("expected PermissionDenied for tenant mismatch, got %s", got)
-	}
-
-	// Missing artifact -> NotFound.
-	mock.ExpectQuery(`SELECT tenant_id::text FROM foghorn\.artifacts WHERE artifact_hash = \$1 AND artifact_type = 'dvr'`).
-		WithArgs("dvr-missing").
+	mock.ExpectQuery(`FROM foghorn\.artifacts WHERE artifact_hash = \$1 AND artifact_type = 'dvr' AND tenant_id::text = \$2`).
+		WithArgs("dvr-1", "other-tenant").
 		WillReturnError(sql.ErrNoRows)
-
-	_, err = srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
-		DvrArtifactId: "dvr-missing",
-		TenantId:      "any-tenant",
-	})
-	if got := status.Code(err); got != codes.NotFound {
-		t.Fatalf("expected NotFound for missing artifact, got %s", got)
+	for tenantID, want := range map[string]codes.Code{"other-tenant": codes.NotFound, "": codes.InvalidArgument} {
+		_, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{DvrArtifactId: "dvr-1", TenantId: tenantID})
+		if got := status.Code(err); got != want {
+			t.Fatalf("tenant %q: got %s, want %s", tenantID, got, want)
+		}
 	}
-
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet SQL expectations: %v", err)
 	}

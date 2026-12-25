@@ -11,7 +11,7 @@ import (
 
 func TestSavedDVRChapterConnectionReadsOnlyMaterializedRows(t *testing.T) {
 	server, mock := withControlDBRpcMore(t)
-	mock.ExpectQuery("GetDVRArtifactTenantID").WithArgs("recording").WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant"))
+	mock.ExpectQuery("GetDVRArtifactTenantID").WithArgs("recording", "tenant").WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant"))
 	mock.ExpectQuery("CountSavedDVRChapters").WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(0))
 	mock.ExpectQuery("ListSavedDVRChapters").WillReturnRows(sqlmock.NewRows([]string{"chapter_id"}))
 	response, err := server.ListDVRChapters(context.Background(), &pb.ListDVRChaptersRequest{DvrArtifactId: "recording", TenantId: "tenant", Pagination: &commonpb.CursorPaginationRequest{First: 2}})

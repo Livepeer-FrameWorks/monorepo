@@ -23,8 +23,10 @@ func TestListDVRChaptersAcceptsIntervalsIndependentOfTheLiveWindow(t *testing.T)
 		srv, mock := withControlDBRpcMore(t)
 		// A recording that has not started yet lists no chapters, which keeps
 		// the enumeration out of this test.
+		expectChapterTenant(mock, artifactID)
 		expectChapterPolicy(mock, artifactID, control.ChapterModeFixedInterval, interval, 0, 0, 3600)
 		resp, err := srv.ListDVRChapters(context.Background(), &foghorncontrolpb.ListDVRChaptersRequest{
+			TenantId:      chapterTenant,
 			DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: interval,
 		})
 		if err != nil || len(resp.GetChapters()) != 0 {
@@ -60,6 +62,7 @@ func TestRetrieveDVRChapterByItsListedRange(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			srv, mock := withControlDBRpcMore(t)
+			expectChapterTenant(mock, artifactID)
 			mock.ExpectQuery(`FROM foghorn\.dvr_chapters`).
 				WithArgs(artifactID, control.ChapterModeFixedInterval, interval, tc.startMs).
 				WillReturnRows(sqlmock.NewRows(chapterRowColsRpcMore()).AddRow(
@@ -73,6 +76,7 @@ func TestRetrieveDVRChapterByItsListedRange(t *testing.T) {
 					time.Unix(0, 0), int32(0), sql.NullString{}, sql.NullTime{}, sql.NullInt64{}, "{}",
 				))
 			resp, err := srv.RetrieveDVRChapter(context.Background(), &foghorncontrolpb.RetrieveDVRChapterRequest{
+				TenantId:      chapterTenant,
 				DvrArtifactId: artifactID, Mode: control.ChapterModeFixedInterval, IntervalSeconds: interval,
 				StartMs: tc.startMs, EndMs: tc.endMs,
 			})

@@ -246,64 +246,38 @@ func TestLatestPlayableChapterForDVR(t *testing.T) {
 	})
 }
 
-// assertChapterTenant is a cross-tenant isolation gate for DVR chapter access.
+// assertChapterTenant keeps DVR chapters inside the tenant that owns the recording.
 func TestAssertChapterTenant(t *testing.T) {
-	t.Run("empty claimed tenant is an internal caller, allowed", func(t *testing.T) {
-		s := &FoghornGRPCServer{}
-		if err := s.assertChapterTenant(context.Background(), "hash", ""); err != nil {
-			t.Fatalf("empty tenant should be allowed, got %v", err)
-		}
-	})
-
-	t.Run("missing artifact returns NotFound", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock.New: %v", err)
-		}
-		defer db.Close()
-		mock.ExpectQuery(`FROM foghorn.artifacts`).
-			WithArgs("hash").
-			WillReturnError(sql.ErrNoRows)
-
-		s := &FoghornGRPCServer{db: db, logger: logging.NewLogger()}
-		err = s.assertChapterTenant(context.Background(), "hash", "tenant-a")
-		if status.Code(err) != codes.NotFound {
-			t.Fatalf("got %v, want NotFound", err)
-		}
-	})
-
-	t.Run("tenant mismatch returns PermissionDenied", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock.New: %v", err)
-		}
-		defer db.Close()
-		mock.ExpectQuery(`FROM foghorn.artifacts`).
-			WithArgs("hash").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-b"))
-
-		s := &FoghornGRPCServer{db: db, logger: logging.NewLogger()}
-		err = s.assertChapterTenant(context.Background(), "hash", "tenant-a")
-		if status.Code(err) != codes.PermissionDenied {
-			t.Fatalf("got %v, want PermissionDenied", err)
-		}
-	})
-
-	t.Run("matching tenant is allowed", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock.New: %v", err)
-		}
-		defer db.Close()
-		mock.ExpectQuery(`FROM foghorn.artifacts`).
-			WithArgs("hash").
-			WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-a"))
-
-		s := &FoghornGRPCServer{db: db, logger: logging.NewLogger()}
-		if err := s.assertChapterTenant(context.Background(), "hash", "tenant-a"); err != nil {
-			t.Fatalf("matching tenant should be allowed, got %v", err)
-		}
-	})
+	for _, tc := range []struct {
+		name, tenantID string
+		answer         func(*sqlmock.ExpectedQuery)
+		want           codes.Code
+	}{
+		{"a request without a tenant is refused before any query", "", nil, codes.InvalidArgument},
+		{"a missing or foreign recording is not found", "tenant-a", func(q *sqlmock.ExpectedQuery) { q.WillReturnError(sql.ErrNoRows) }, codes.NotFound},
+		{"a failed lookup is not an answer about the recording", "tenant-a", func(q *sqlmock.ExpectedQuery) { q.WillReturnError(sql.ErrConnDone) }, codes.Internal},
+		{"the owner is allowed", "tenant-a", func(q *sqlmock.ExpectedQuery) {
+			q.WillReturnRows(sqlmock.NewRows([]string{"tenant_id"}).AddRow("tenant-a"))
+		}, codes.OK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatalf("sqlmock.New: %v", err)
+			}
+			defer db.Close()
+			if tc.answer != nil {
+				tc.answer(mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("hash", tc.tenantID))
+			}
+			s := &FoghornGRPCServer{db: db, logger: logging.NewLogger()}
+			if err := s.assertChapterTenant(context.Background(), "hash", tc.tenantID); status.Code(err) != tc.want {
+				t.Fatalf("got %v, want %v", err, tc.want)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }
 
 func TestArtifactSessionName(t *testing.T) {

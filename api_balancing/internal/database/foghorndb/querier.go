@@ -394,7 +394,7 @@ type Querier interface {
 	GetConfigSeedApplyAckSeedVersion(ctx context.Context, nodeID string) (int64, error)
 	GetCurrentDVRChapter(ctx context.Context, artifactHash string) (GetCurrentDVRChapterRow, error)
 	GetDVRArtifactStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
-	GetDVRArtifactTenantID(ctx context.Context, artifactHash string) (string, error)
+	GetDVRArtifactTenantID(ctx context.Context, arg GetDVRArtifactTenantIDParams) (string, error)
 	GetDVRChapter(ctx context.Context, chapterID string) (GetDVRChapterRow, error)
 	GetDVRChapterPolicy(ctx context.Context, artifactHash string) (GetDVRChapterPolicyRow, error)
 	GetDVRChaptersByID(ctx context.Context, dollar_1 []string) ([]GetDVRChaptersByIDRow, error)

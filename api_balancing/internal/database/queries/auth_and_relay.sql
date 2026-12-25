@@ -38,7 +38,8 @@ LIMIT 1;
 -- name: GetDVRArtifactTenantID :one
 SELECT tenant_id::text
 FROM foghorn.artifacts
-WHERE artifact_hash = $1 AND artifact_type = 'dvr';
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND artifact_type = 'dvr'
+  AND tenant_id::text = sqlc.arg(tenant_id)::text;
 
 -- name: GetArtifactRelayDescriptor :one
 SELECT format,
