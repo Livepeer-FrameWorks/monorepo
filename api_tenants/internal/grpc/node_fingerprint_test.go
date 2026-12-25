@@ -127,7 +127,9 @@ func TestResolveNodeFingerprint(t *testing.T) {
 		mock.ExpectQuery("FROM quartermaster.node_fingerprints nf").
 			WithArgs("machine-hash").
 			WillReturnRows(sqlmock.NewRows(nodeFingerprintColumns).AddRow("tenant-1", "node-1", testNodeIdentityPublicKey(), "active", true, false))
-		mock.ExpectExec("UPDATE quartermaster.node_fingerprints").
+		// Every registration records its time, also from an address seen before,
+		// and moves that address to the end of seen_ips.
+		mock.ExpectExec(`(?s)UPDATE quartermaster\.node_fingerprints\s+SET last_seen = NOW\(\), seen_ips = array_append\(array_remove\(seen_ips, \$1::inet\), \$1::inet\)\s+WHERE node_id = \$2\s*$`).
 			WithArgs("203.0.113.10", "node-1").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 

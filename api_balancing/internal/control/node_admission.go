@@ -16,6 +16,7 @@ import (
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/nodeidentity"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -93,6 +94,16 @@ func controlPeerIP(peerAddr string) string {
 		return ""
 	}
 	return addr.Unmap().WithZone("").String()
+}
+
+// registrationLogFields names where a registration came from and which node key
+// it presented. The key is only a claim until the proof is verified.
+func registrationLogFields(nodeID, peerAddr string, register *ipcpb.Register) logging.Fields {
+	fields := logging.Fields{"node_id": nodeID, "peer_addr": peerAddr, "identity_key_sha256": "", "identity_proven": false}
+	if key := register.GetNodeIdentityPublicKeyEd25519(); len(key) > 0 {
+		fields["identity_key_sha256"] = nodeIdentityDigest(key)
+	}
+	return fields
 }
 
 // exactNodeFingerprint reports that the fingerprint's digests are as Helmsman

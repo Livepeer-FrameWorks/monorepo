@@ -1790,7 +1790,7 @@ type Server struct {
 // refreshes its node's conn_owner key.
 var connOwnerMessageRefreshInterval = 15 * time.Second
 
-func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
+func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) (err error) {
 	// An instance that is draining has told its nodes to reconnect elsewhere.
 	// Its listener is already closed, so this only catches a stream that was
 	// being opened at that moment.
@@ -1830,6 +1830,14 @@ func (s *Server) Connect(stream ipcpb.HelmsmanControl_ConnectServer) error {
 	var registeredConn *conn
 	supersededStream := false
 	releasedToControlCell := false
+	// registering has the log fields of a registration without an outcome yet.
+	// Every return before "Helmsman registered" refuses it.
+	var registering logging.Fields
+	defer func() {
+		if registering != nil {
+			registry.log.WithFields(registering).WithField("code", status.Code(err).String()).Warn("Helmsman registration refused")
+		}
+	}()
 	received := receiveControlMessages(stream)
 	work := newControlWork(stream.Context(), func() string { return nodeID })
 	// On initial message we expect a Register
@@ -1943,6 +1951,7 @@ receiveLoop:
 			if p, _ := peer.FromContext(stream.Context()); p != nil {
 				peerAddr = p.Addr.String()
 			}
+			registering = registrationLogFields(nodeID, peerAddr, x.Register)
 			// HARD PROTOCOL CUT: reject any sidecar below the minimum at the EARLIEST point — before fence allocation,
 			// fingerprint authentication, ownership acquisition, or registry publication — so a not-yet-upgraded (or
 			// third-party) sidecar mutates NO state and simply fails closed with FailedPrecondition. There is no code
@@ -1962,6 +1971,7 @@ receiveLoop:
 				registry.log.WithError(proofErr).WithField("node_id", nodeID).Warn("Rejecting control registration without valid node proof")
 				return status.Error(codes.Unauthenticated, "node identity proof is invalid")
 			}
+			registering["identity_proven"] = true
 			if !exactNodeFingerprint(x.Register.GetFingerprint()) {
 				registry.log.WithField("node_id", nodeID).Warn("Rejecting control registration with an invalid fingerprint format")
 				return status.Error(codes.InvalidArgument, "node fingerprint digests must be lowercase SHA-256 hex")
@@ -2372,7 +2382,9 @@ receiveLoop:
 			if retire != nil {
 				retireConn(retire)
 			}
-			registry.log.WithField("node_id", canonicalNodeID).Info("Helmsman registered")
+			registering["node_id"] = canonicalNodeID
+			registry.log.WithFields(registering).Info("Helmsman registered")
+			registering = nil
 			if len(newConn.admissionToken) > 0 {
 				if err := sendConnCredential(canonicalNodeID, newConn, &ipcpb.ControlMessage{Payload: &ipcpb.ControlMessage_PublisherAdmissionSession{PublisherAdmissionSession: &ipcpb.PublisherAdmissionSession{NodeId: canonicalNodeID, Token: newConn.admissionToken}}}); err != nil {
 					cleanup()

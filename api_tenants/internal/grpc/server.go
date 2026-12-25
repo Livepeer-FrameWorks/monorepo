@@ -6904,7 +6904,7 @@ func geoDistanceKm(lat, lon float64, candidateLat, candidateLon sql.NullFloat64)
 // 1. Exact match by machine_id_sha256
 // 2. Match by macs_sha256
 // 3. Match by peer_ip in seen_ips array
-// On match, updates seen_ips with current peer_ip.
+// On match, last_seen gets the current time and peer_ip becomes the last entry of seen_ips.
 // Returns NotFound if no match - does not create new mappings to avoid bypassing enrollment.
 func (s *QuartermasterServer) ResolveNodeFingerprint(ctx context.Context, req *quartermasterpb.ResolveNodeFingerprintRequest) (*quartermasterpb.ResolveNodeFingerprintResponse, error) {
 	if err := requireServiceOrPlatformOperator(ctx, "ResolveNodeFingerprint"); err != nil {
@@ -7050,7 +7050,8 @@ func (s *QuartermasterServer) bindResolvedNodeIdentityKey(_ context.Context, _ *
 	return resolved, nil
 }
 
-// upsertSeenIP updates the node_fingerprints with the current peer IP if not already present
+// upsertSeenIP records the time and address of a node's registration. Foghorn
+// resolves a fingerprint once per registration, not per heartbeat.
 func (s *QuartermasterServer) upsertSeenIP(ctx context.Context, nodeID, peerIP string) error {
 	if peerIP == "" {
 		return nil

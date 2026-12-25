@@ -162,11 +162,13 @@ func (q *Queries) ResolveNodeFingerprint(ctx context.Context, kind NodeFingerpri
 	return out, nil
 }
 
+// UpsertFingerprintSeenIP records a registration: last_seen is its time and the
+// last entry of seen_ips its address.
 func (q *Queries) UpsertFingerprintSeenIP(ctx context.Context, nodeID, peerIP string) error {
 	_, err := q.db.ExecContext(ctx, `
 		UPDATE quartermaster.node_fingerprints
-		SET last_seen = NOW(), seen_ips = array_append(seen_ips, $1::inet)
-		WHERE node_id = $2 AND NOT ($1::inet = ANY(seen_ips))
+		SET last_seen = NOW(), seen_ips = array_append(array_remove(seen_ips, $1::inet), $1::inet)
+		WHERE node_id = $2
 	`, peerIP, nodeID)
 	return err
 }

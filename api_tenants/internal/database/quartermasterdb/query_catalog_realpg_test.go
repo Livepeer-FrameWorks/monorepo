@@ -793,8 +793,19 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if err != nil || !bytes.Equal(rotatedBinding.PublicKeyEd25519, rotatedNodeIdentityKey) {
 		t.Fatalf("rotated edge fingerprint binding mismatch: %+v err=%v", rotatedBinding, err)
 	}
-	if err := queries.UpsertFingerprintSeenIP(ctx, "contract-runtime-node", "192.0.2.21"); err != nil {
-		t.Fatalf("upsert fingerprint seen IP: %v", err)
+	for _, address := range []string{"192.0.2.22", "192.0.2.21", "192.0.2.22", "192.0.2.21"} {
+		if err := queries.UpsertFingerprintSeenIP(ctx, "contract-runtime-node", address); err != nil {
+			t.Fatalf("upsert fingerprint seen IP: %v", err)
+		}
+	}
+	var lastAddress string
+	var repeats int
+	if err := db.QueryRowContext(ctx, `SELECT host(seen_ips[array_upper(seen_ips, 1)]), cardinality(array_positions(seen_ips, '192.0.2.21'::inet))
+		FROM quartermaster.node_fingerprints WHERE node_id = 'contract-runtime-node'`).Scan(&lastAddress, &repeats); err != nil {
+		t.Fatalf("read seen IPs: %v", err)
+	}
+	if lastAddress != "192.0.2.21" || repeats != 1 {
+		t.Fatalf("last seen address = %s (%d entries), want 192.0.2.21 once", lastAddress, repeats)
 	}
 	for _, lookup := range []struct {
 		kind  NodeFingerprintLookup
