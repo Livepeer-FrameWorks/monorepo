@@ -216,10 +216,7 @@ func handleLinkEmail(ctx context.Context, args LinkEmailInput, serviceClients *c
 	resp, err := serviceClients.Commodore.LinkEmail(ctx, email, args.Password)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to link email from MCP")
-		if _, _, refused := grpcutil.PublicRefusal(err); refused {
-			return toolRPCError(err, "link refused")
-		}
-		return toolError("Failed to link email; verify the address is valid and not already linked")
+		return toolRPCError(err, "Failed to link email")
 	}
 	return toolSuccess(EmailLinkResult{
 		Success: resp.GetSuccess(), VerificationSent: resp.GetVerificationSent(), Message: resp.GetMessage(),

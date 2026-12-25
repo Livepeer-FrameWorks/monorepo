@@ -445,7 +445,7 @@ never a login credential.
 - `link_email` takes `email` and `password` and mails a confirmation link. The account gets the
   address and password when the link is opened. The answer does not say whether the address already
   belongs to another account; its owner is told by email.
-  Throwaway mail domains are refused.
+  Throwaway mail domains are refused, and one account can request 5 links a day; a refusal says why.
 - Follow that message once; verification is required before activation.
 - `activate_free_tier` takes no fields and selects the active canonical Free tier. It also records a choice to retain Free limits and wallet credit when the account is already Free.
 - Free produces an itemized monthly EUR 0 usage statement and needs neither a billing profile nor Stripe/Mollie.
