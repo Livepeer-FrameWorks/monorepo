@@ -35,9 +35,11 @@ func TestImportLadderReachesOwnerAndCatalog(t *testing.T) {
 			defer done()
 			server.purserClient = startPurserEntitlementFake(t, ladderPurser(t, ladderTier(true)))
 			owner := connectImportLadderOwner(t, server)
+			server.streamAdmissionBilling = trustBilling{}
 			if choice == "" {
 				expectTenantLadder(mock, "standard")
 			}
+			expectBlockedValue(mock, "target_host", "unrelated.example")
 			for range 2 {
 				mock.ExpectQuery("ArtifactIdentifierExists").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 			}

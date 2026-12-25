@@ -12,7 +12,8 @@ const (
 	// TrustErrorDomain scopes errors about a tenant's trust level.
 	TrustErrorDomain = "trust.frameworks.network"
 	// AccountVerificationRequiredReason refuses an action an unverified
-	// account may not take: restreaming or using a pull source.
+	// account may not take: restreaming, using a pull source or
+	// importing a video.
 	AccountVerificationRequiredReason = "ACCOUNT_VERIFICATION_REQUIRED"
 	// TenantUnverifiedPlaybackReason is the machine-readable reason media
 	// playback refusals carry for an unverified tenant's public viewers.
@@ -29,6 +30,8 @@ const (
 	VerifiedRestream VerifiedAction = "restream to other platforms"
 	// VerifiedPullSource is ingesting from a pull source.
 	VerifiedPullSource VerifiedAction = "use a pull source"
+	// VerifiedImport is importing a video from a URL.
+	VerifiedImport VerifiedAction = "import videos from a URL"
 )
 
 // AccountVerificationMessage is the public text of the refusal of action.

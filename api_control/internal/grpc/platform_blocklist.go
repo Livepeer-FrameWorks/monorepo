@@ -38,6 +38,7 @@ const (
 	blocklistPointWallet            = "wallet"
 	blocklistPointPushTarget        = "push_target"
 	blocklistPointPullSource        = "pull_source"
+	blocklistPointVideoImport       = "video_import"
 	blocklistPointPlaybackWebhook   = "playback_webhook"
 )
 
@@ -626,8 +627,9 @@ func requestClientIP(ctx context.Context) string {
 	return ""
 }
 
-// refuseBlockedTargetURI refuses a push target, pull source or playback-auth
-// webhook URI whose host is blocked.
+// refuseBlockedTargetURI refuses a customer-supplied address whose host is
+// blocked. admitCustomerAddress calls it for a new address, and a handler that
+// puts a stored address back to use calls it directly.
 func (s *CommodoreServer) refuseBlockedTargetURI(ctx context.Context, point, rawURI string) error {
 	host := blocklist.URIHost(rawURI)
 	if host == "" {

@@ -42,6 +42,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/customeraddress"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
@@ -6809,16 +6810,10 @@ func (s *CommodoreServer) CreateStream(ctx context.Context, req *commodorepb.Cre
 		if req.GetPullSource() == nil || strings.TrimSpace(req.GetPullSource().GetSourceUri()) == "" {
 			return nil, status.Error(codes.InvalidArgument, "pull_source.source_uri required for pull streams")
 		}
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedPullSource); verifyErr != nil {
-			return nil, verifyErr
-		}
-		if pullSourceURI, err = normalizeSourceURI(req.GetPullSource().GetSourceUri()); err != nil {
+		if pullSourceURI, err = s.admitCustomerAddress(ctx, tenantID, customeraddress.PullSource, req.GetPullSource().GetSourceUri()); err != nil {
 			return nil, err
 		}
 		if pullClass, err = classifyPullSourceURI(pullSourceURI); err != nil {
-			return nil, err
-		}
-		if err = s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, pullSourceURI); err != nil {
 			return nil, err
 		}
 		legacyPins = req.GetPullSource().GetAllowedClusters()
@@ -7269,8 +7264,9 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 	if pullSource != nil && currentState.IngestMode != "pull" {
 		return nil, status.Error(codes.InvalidArgument, "pull_source can only be updated on pull streams")
 	}
-	if pullSource != nil && (pullSource.Enabled == nil || pullSource.GetEnabled()) {
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedPullSource); verifyErr != nil {
+	// A source_uri is checked in full below, whether or not it is enabled.
+	if pullSource != nil && (pullSource.Enabled == nil || pullSource.GetEnabled()) && strings.TrimSpace(pullSource.GetSourceUri()) == "" {
+		if verifyErr := s.requireVerifiedForAddress(ctx, tenantID, customeraddress.PullSource); verifyErr != nil {
 			return nil, verifyErr
 		}
 	}
@@ -7299,14 +7295,10 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 			return nil, loadErr
 		}
 
-		rawSourceURI, uriErr := normalizeSourceURI(pullSource.GetSourceUri())
-		if uriErr != nil {
-			return nil, uriErr
-		}
-		sourceURIChanged := rawSourceURI != ""
 		newURI := currentURI
+		sourceURIChanged := strings.TrimSpace(pullSource.GetSourceUri()) != ""
 		if sourceURIChanged {
-			newURI = rawSourceURI
+			newURI = pullSource.GetSourceUri()
 		}
 
 		newEnabled := currentEnabled
@@ -7316,7 +7308,12 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 			enabledChanged = true
 		}
 
-		if sourceURIChanged || (enabledChanged && newEnabled) {
+		switch {
+		case sourceURIChanged:
+			if newURI, err = s.admitCustomerAddress(ctx, tenantID, customeraddress.PullSource, newURI); err != nil {
+				return nil, err
+			}
+		case enabledChanged && newEnabled:
 			if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPullSource, newURI); blockedErr != nil {
 				return nil, blockedErr
 			}
@@ -8123,22 +8120,13 @@ func (s *CommodoreServer) CreatePushTarget(ctx context.Context, req *commodorepb
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
 	}
-	if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedRestream); verifyErr != nil {
-		return nil, verifyErr
-	}
 	name, validationErr := normalizePushTargetName(req.GetName())
 	if validationErr != nil {
 		return nil, status.Error(codes.InvalidArgument, validationErr.Error())
 	}
-	targetURI, uriErr := normalizeTargetURI(req.GetTargetUri())
-	if uriErr != nil {
-		return nil, uriErr
-	}
-	if uriErr = validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); uriErr != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", uriErr)
-	}
-	if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPushTarget, targetURI); blockedErr != nil {
-		return nil, blockedErr
+	targetURI, err := s.admitCustomerAddress(ctx, tenantID, customeraddress.PushTarget, req.GetTargetUri())
+	if err != nil {
+		return nil, err
 	}
 	platform, validationErr := normalizePushTargetPlatform(req.GetPlatform())
 	if validationErr != nil {
@@ -8287,9 +8275,10 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id required")
 	}
-	// Disabling or renaming a target stays open; enabling one restreams.
-	if req.IsEnabled != nil && req.GetIsEnabled() {
-		if verifyErr := s.requireVerifiedAccount(ctx, tenantID, grpcutil.VerifiedRestream); verifyErr != nil {
+	// Disabling or renaming a target stays open; enabling one restreams. A new
+	// address is checked below, whether or not it is enabled.
+	if req.IsEnabled != nil && req.GetIsEnabled() && req.TargetUri == nil {
+		if verifyErr := s.requireVerifiedForAddress(ctx, tenantID, customeraddress.PushTarget); verifyErr != nil {
 			return nil, verifyErr
 		}
 	}
@@ -8305,15 +8294,9 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 		params.Name = name
 	}
 	if req.TargetUri != nil {
-		targetURI, uriErr := normalizeTargetURI(req.GetTargetUri())
-		if uriErr != nil {
-			return nil, uriErr
-		}
-		if validationErr := validatePushTargetURIWithPolicy(targetURI, s.destinationPolicy); validationErr != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "invalid target_uri: %v", validationErr)
-		}
-		if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPushTarget, targetURI); blockedErr != nil {
-			return nil, blockedErr
+		targetURI, admitErr := s.admitCustomerAddress(ctx, tenantID, customeraddress.PushTarget, req.GetTargetUri())
+		if admitErr != nil {
+			return nil, admitErr
 		}
 		siblings, siblingErr := commodoredb.New(s.db).ListPushTargetSiblingsForOwner(ctx, commodoredb.ListPushTargetSiblingsForOwnerParams{
 			ID: id, TenantID: tenantID, UserID: userID, TenantManager: tenantManager,

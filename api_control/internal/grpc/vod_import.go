@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/customeraddress"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
@@ -50,16 +52,17 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 		return nil, status.Errorf(codes.Unavailable, "resolve import processing: %v", err)
 	}
 
-	if validationErr := validatePublicDestinationHost(ctx, s.importDestinationPolicy, source); validationErr != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "invalid import URL: %v", validationErr)
+	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "import videos"); suspendErr != nil {
+		return nil, suspendErr
+	}
+	sourceURL, err := s.admitCustomerAddress(ctx, tenantID, customeraddress.VideoImport, source.String())
+	if err != nil {
+		return nil, err
 	}
 
 	foghornClient, vodRoute, err := s.resolveFoghornForTenant(ctx, tenantID)
 	if err != nil {
 		return nil, err
-	}
-	if suspendErr := s.refuseBillingSuspended(ctx, tenantID, "import videos"); suspendErr != nil {
-		return nil, suspendErr
 	}
 
 	vodHash, err := generateVodHash()
@@ -117,7 +120,7 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 	foghornReq := &sharedpb.ImportVodAssetRequest{
 		TenantId:      tenantID,
 		UserId:        userID,
-		SourceUrl:     source.String(),
+		SourceUrl:     sourceURL,
 		Filename:      filename,
 		Title:         req.Title,
 		Description:   req.Description,
@@ -158,8 +161,10 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 	return resp, nil
 }
 
-// parseVODImportSource accepts an http or https URL without credentials. The
-// query is kept (presigned links need it); the fragment is never sent.
+// parseVODImportSource accepts an http or https URL without credentials and
+// returns it with its host in the form of hostname.NormalizeURI, the one the
+// blocklist and the edge compare. The query is kept (presigned links need it);
+// the fragment is never sent.
 func parseVODImportSource(raw string) (*url.URL, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -168,7 +173,11 @@ func parseVODImportSource(raw string) (*url.URL, error) {
 	if len(raw) > maxVODImportURLBytes {
 		return nil, fmt.Errorf("url is longer than %d bytes", maxVODImportURLBytes)
 	}
-	u, err := url.Parse(raw)
+	normalized, err := hostname.NormalizeURI(raw)
+	if err != nil {
+		return nil, errors.New("the host is not a valid name")
+	}
+	u, err := url.Parse(normalized)
 	if err != nil {
 		return nil, errors.New("url does not parse")
 	}

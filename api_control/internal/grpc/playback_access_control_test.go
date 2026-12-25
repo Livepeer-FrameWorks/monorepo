@@ -180,8 +180,8 @@ func TestValidateWebhookURLResolvedAddresses(t *testing.T) {
 	failing := restream.DestinationPolicy{LookupIP: func(context.Context, string) ([]net.IP, error) {
 		return nil, errors.New("SERVFAIL")
 	}}
-	if err := validateWebhookURL(context.Background(), failing, raw); err == nil || !strings.Contains(err.Error(), "dns lookup failed") {
-		t.Fatalf("resolver failure: err = %v, want dns lookup failed", err)
+	if err := validateWebhookURL(context.Background(), failing, raw); err == nil || err.Error() != "the host name could not be resolved" || !strings.Contains(fmt.Sprint(restream.ResolutionCause(err)), "SERVFAIL") {
+		t.Fatalf("resolver failure: err = %v, want the lookup failure with its cause kept apart", err)
 	}
 }
 

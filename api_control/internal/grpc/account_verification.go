@@ -24,7 +24,7 @@ func (s *CommodoreServer) accountVerificationURL() string {
 }
 
 // requireVerifiedAccount refuses a write an unverified account may not make:
-// a restream target or a pull source. It fails closed when Purser cannot say.
+// a restream target, a pull source or a video import. It fails closed when Purser cannot say.
 func (s *CommodoreServer) requireVerifiedAccount(ctx context.Context, tenantID string, action grpcutil.VerifiedAction) error {
 	if s.streamAdmissionBilling == nil {
 		return status.Error(codes.Unavailable, "account verification status unavailable")

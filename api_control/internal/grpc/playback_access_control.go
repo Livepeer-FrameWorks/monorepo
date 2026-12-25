@@ -15,6 +15,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/customeraddress"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -323,11 +324,8 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 	}
 	// The URL check resolves DNS, so it runs before a transaction is open.
 	if policyType == "webhook" {
-		if blockedErr := s.refuseBlockedTargetURI(ctx, blocklistPointPlaybackWebhook, req.GetWebhook().GetUrl()); blockedErr != nil {
-			return nil, blockedErr
-		}
-		if vErr := validateWebhookURL(ctx, s.webhookDestinationPolicy, req.GetWebhook().GetUrl()); vErr != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "invalid webhook url: %v", vErr)
+		if _, admitErr := s.admitCustomerAddress(ctx, tenantID, customeraddress.PlaybackWebhook, req.GetWebhook().GetUrl()); admitErr != nil {
+			return nil, admitErr
 		}
 	}
 
@@ -877,13 +875,19 @@ func buildPolicyJSON(policyType string, req *commodorepb.SetPlaybackPolicyReques
 // what refuses a name that later resolves elsewhere.
 func validateWebhookURL(ctx context.Context, policy restream.DestinationPolicy, raw string) error {
 	if _, err := restream.ValidateWebhookURL(ctx, policy, raw); err != nil {
-		if errors.Is(err, restream.ErrDestinationResolution) {
-			return fmt.Errorf("dns lookup failed: %w", err)
+		if restream.ResolutionCause(err) != nil {
+			return unresolvedHostError(err)
 		}
 		// The caller already labels the error as an invalid webhook URL.
 		return errors.New(strings.TrimPrefix(err.Error(), restream.ErrInvalidWebhookURL.Error()+": "))
 	}
 	return nil
+}
+
+// unresolvedHostError is the public form of a failed lookup, with the
+// resolver's answer kept for the log.
+func unresolvedHostError(err error) error {
+	return restream.NewResolutionError("the host name could not be resolved", restream.ResolutionCause(err), restream.ErrDestinationResolution)
 }
 
 // validatePublicDestinationHost is the save-time check for a tenant-supplied
@@ -900,8 +904,8 @@ func validatePublicDestinationHost(ctx context.Context, policy restream.Destinat
 		return errors.New("host is operator-internal")
 	}
 	if err := policy.ValidateURI(ctx, u); err != nil {
-		if errors.Is(err, restream.ErrDestinationResolution) {
-			return fmt.Errorf("dns lookup failed: %w", err)
+		if restream.ResolutionCause(err) != nil {
+			return unresolvedHostError(err)
 		}
 		return fmt.Errorf("host is not a public destination: %w", err)
 	}
