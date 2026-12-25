@@ -869,7 +869,7 @@ export type MediaViewerProtocol =
 export type MessageSender =
   /** Message from a support agent. */
   | 'AGENT'
-  /** System activity message (assigned, resolved, etc.). */
+  /** Automatic message from the support system, such as a greeting. */
   | 'SYSTEM'
   /** Message from the user (customer). */
   | 'USER'

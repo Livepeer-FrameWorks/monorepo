@@ -3263,7 +3263,7 @@ message MessageLifecycleData {
   string conversation_id = 2;           // Chatwoot conversation ID
   optional string message_id = 3;       // Chatwoot message ID (for message events)
   optional string content = 4;          // Message content (for message_created)
-  optional string sender = 5;           // "USER" or "AGENT"
+  optional string sender = 5;           // "USER", "AGENT" or "SYSTEM"
   optional string status = 6;           // Conversation status: "OPEN", "RESOLVED", "PENDING"
   optional string subject = 7;          // Conversation subject
   int64 timestamp = 8;                  // When event occurred

@@ -80,7 +80,7 @@ const (
 	MessageSender_MESSAGE_SENDER_UNSPECIFIED MessageSender = 0
 	MessageSender_MESSAGE_SENDER_USER        MessageSender = 1
 	MessageSender_MESSAGE_SENDER_AGENT       MessageSender = 2
-	MessageSender_MESSAGE_SENDER_SYSTEM      MessageSender = 3 // Activity messages (assigned, resolved, etc.)
+	MessageSender_MESSAGE_SENDER_SYSTEM      MessageSender = 3 // Automatic messages, such as a greeting
 )
 
 // Enum value maps for MessageSender.

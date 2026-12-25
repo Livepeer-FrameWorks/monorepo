@@ -442,8 +442,10 @@ never a login credential.
 
 **link_email / activate_free_tier**
 
-- `link_email` takes `email` and `password`, then sends the normal verification message.
-  Throwaway mail domains are refused.
+- `link_email` takes `email` and `password` and mails a confirmation link. The account gets the
+  address and password when the link is opened. The answer does not say whether the address already
+  belongs to another account; its owner is told by email.
+  Throwaway mail domains are refused, and one account can request 5 links a day; a refusal says why.
 - Follow that message once; verification is required before activation.
 - `activate_free_tier` takes no fields and selects the active canonical Free tier. It also records a choice to retain Free limits and wallet credit when the account is already Free.
 - Free produces an itemized monthly EUR 0 usage statement and needs neither a billing profile nor Stripe/Mollie.
@@ -3373,6 +3375,12 @@ A document spends one request from your rate limit, plus one for each further mu
 | `UNAVAILABLE`                                       | A service behind the gateway is unavailable or timed out; retry. |
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
+
+A failure on our side also carries `extensions.request_id`. Quote it to support, who can find the
+failure with it. An error inside a typed result, such as a `ValidationError`, ends its message with
+`(reference: …)` instead. The same ID is in the `X-Request-ID` response header of every HTTP response
+and in the `request_id` field of a JSON answer with a 5xx status. The gateway makes the ID; one you
+send in `X-Request-ID` does not replace it.
 
 A `FORBIDDEN` error refused because the API token lacks a scope names that scope in
 `extensions.required_scope`, for example `"analytics:read"`. Grant it to the token, or create a token
@@ -14219,7 +14227,7 @@ Who sent a message.
 
 - `USER` — Message from the user (customer).
 - `AGENT` — Message from a support agent.
-- `SYSTEM` — System activity message (assigned, resolved, etc.).
+- `SYSTEM` — Automatic message from the support system, such as a greeting.
 
 ## MonitoringToggle
 
@@ -26727,7 +26735,8 @@ mutation WalletLogin {
 
 If the wallet isn't yet linked to a tenant, the mutation creates one. To bind an
 email address to an existing wallet-only tenant later, use GraphQL `linkEmail`
-or MCP `link_email`. After verification, GraphQL `promoteToPaid` with the Free
+or MCP `link_email`. The address and password work once you open the link mailed to
+that address. After verification, GraphQL `promoteToPaid` with the Free
 tier or MCP `activate_free_tier` enables Free without billing details or a
 payment provider. Paid postpaid tiers still require confirmed provider collection.
 
@@ -27575,9 +27584,9 @@ When Helmsman stops, Foghorn stops receiving heartbeats. Foghorn's health sync r
 
 ## Troubleshooting Enrollment
 
-**"Invalid token"**
+**"Bootstrap token not accepted"**
 
-The token was already used or expired. Get a fresh one.
+The token is unknown, revoked, expired or already used. Create a new enrollment token and try again. The answer does not say which it was.
 
 **"Network unreachable"**
 
@@ -36787,6 +36796,51 @@ curl -H "Authorization: Bearer $READ_TOKEN" "https://bridge.example.com/v1/admin
 
 The query parameters are `since`, `until` (RFC 3339), `limit`, `cursor`, `tenant_id`, `action` and
 `result`. Creating, listing and revoking require a platform-operator session.
+
+### frameworks admin certificates
+
+List, replace and revoke the public TLS certificates Navigator holds: cluster wildcards, the shared
+edge bundle, ingress bundles, tenant bundles with their custom domains, and single certificates. No
+command prints key material. All four need the platform's service token, which the CLI reads from the
+context or the manifest.
+
+| Command   | What it does                                                                                   |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `list`    | Shows subject, state, public key SHA-256, serial, issuer, expiry and names                     |
+| `replace` | Orders a certificate on a new key and stores it; the old one stays valid                       |
+| `status`  | Connects to the edges, Foghorn and ingress hosts and shows which key each one serves           |
+| `revoke`  | Revokes a replaced certificate with the reason `keyCompromise`, once its replacement is served |
+
+Select certificates with `--bundle <id>`, `--domain <name>` (a name on the certificate, such as a
+custom domain), `--public-key-file <file>` or `--all`. The key file holds PEM public keys or
+certificates, or one SHA-256 fingerprint of the DER public key in hex per line. Keys that no
+certificate has are listed at the end.
+
+`replace` and `revoke` only preview until you pass `--apply`, which asks you to type `replace <N>` or
+`revoke <N>`, or pass `--yes`. One failure does not stop the others, and the exit status is non-zero
+unless every selected certificate is done. Run the same command again to finish: with
+`--public-key-file`, a certificate that is already on another key is left alone. With `--bundle`,
+`--domain` or `--all`, each `replace --apply` orders new certificates. Certificate authorities limit
+how many certificates they issue for the same names in a week, so preview first.
+
+A replacement reaches Foghorn within 30 seconds, ingress hosts at their next certificate sync, and
+edges within an hour or when they reconnect. Viewers keep playing. A WebSocket through an edge drops
+once when the edge loads the new certificate, and players reconnect.
+
+`revoke` refuses a certificate that an endpoint still serves or whose replacement is not served
+everywhere it belongs. `--force` revokes it anyway, and clients that check revocation then fail on an
+endpoint that still serves it. Revocation cannot be undone.
+
+If the keys on a node may be exposed, rotate the node's identity first, then replace, then revoke.
+Otherwise the old identity can still receive the replacements.
+
+```bash
+frameworks admin certificates list
+frameworks admin certificates replace --public-key-file keys.txt
+frameworks admin certificates replace --public-key-file keys.txt --apply
+frameworks admin certificates status --public-key-file keys.txt
+frameworks admin certificates revoke --public-key-file keys.txt --apply
+```
 
 ### frameworks admin blocklist
 

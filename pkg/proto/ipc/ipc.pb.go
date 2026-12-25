@@ -19336,7 +19336,7 @@ type MessageLifecycleData struct {
 	ConversationId string                         `protobuf:"bytes,2,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"` // Chatwoot conversation ID
 	MessageId      *string                        `protobuf:"bytes,3,opt,name=message_id,json=messageId,proto3,oneof" json:"message_id,omitempty"`          // Chatwoot message ID (for message events)
 	Content        *string                        `protobuf:"bytes,4,opt,name=content,proto3,oneof" json:"content,omitempty"`                               // Message content (for message_created)
-	Sender         *string                        `protobuf:"bytes,5,opt,name=sender,proto3,oneof" json:"sender,omitempty"`                                 // "USER" or "AGENT"
+	Sender         *string                        `protobuf:"bytes,5,opt,name=sender,proto3,oneof" json:"sender,omitempty"`                                 // "USER", "AGENT" or "SYSTEM"
 	Status         *string                        `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`                                 // Conversation status: "OPEN", "RESOLVED", "PENDING"
 	Subject        *string                        `protobuf:"bytes,7,opt,name=subject,proto3,oneof" json:"subject,omitempty"`                               // Conversation subject
 	Timestamp      int64                          `protobuf:"varint,8,opt,name=timestamp,proto3" json:"timestamp,omitempty"`                                // When event occurred

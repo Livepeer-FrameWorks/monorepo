@@ -8956,7 +8956,7 @@ enum MessageSender {
   """
   AGENT
   """
-  System activity message (assigned, resolved, etc.).
+  Automatic message from the support system, such as a greeting.
   """
   SYSTEM
 }

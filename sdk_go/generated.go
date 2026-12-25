@@ -84603,7 +84603,7 @@ const (
 	MessageSenderUser MessageSender = "USER"
 	// Message from a support agent.
 	MessageSenderAgent MessageSender = "AGENT"
-	// System activity message (assigned, resolved, etc.).
+	// Automatic message from the support system, such as a greeting.
 	MessageSenderSystem MessageSender = "SYSTEM"
 )
 
