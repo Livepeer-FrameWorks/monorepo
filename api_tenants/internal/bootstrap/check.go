@@ -86,6 +86,17 @@ func Check(qm QuartermasterSection) error {
 		nodeIDs[n.ID] = n.ClusterID
 	}
 
+	listed := make(map[string]struct{})
+	for _, m := range qm.MachineServices {
+		if _, ok := nodeIDs[m.NodeID]; !ok {
+			return fmt.Errorf("machine_services: node_id %q not defined in this file", m.NodeID)
+		}
+		if _, dup := listed[m.NodeID]; dup {
+			return fmt.Errorf("machine_services: node_id %q duplicated", m.NodeID)
+		}
+		listed[m.NodeID] = struct{}{}
+	}
+
 	bundleIDs := make(map[string]struct{})
 	for _, b := range qm.Ingress.TLSBundles {
 		if err := validateTLSBundle(b); err != nil {

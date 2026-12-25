@@ -8,6 +8,8 @@ package quartermasterdb
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const getBootstrapNode = `-- name: GetBootstrapNode :one
@@ -211,6 +213,27 @@ type MoveBootstrapNodeTLSBundlesParams struct {
 func (q *Queries) MoveBootstrapNodeTLSBundles(ctx context.Context, arg MoveBootstrapNodeTLSBundlesParams) error {
 	_, err := q.db.ExecContext(ctx, moveBootstrapNodeTLSBundles, arg.NodeID, arg.ToClusterID, arg.FromClusterID)
 	return err
+}
+
+const setNodePlatformServices = `-- name: SetNodePlatformServices :execrows
+UPDATE quartermaster.infrastructure_nodes
+SET platform_services = $1::text[],
+    updated_at = NOW()
+WHERE node_id = $2::text
+  AND platform_services IS DISTINCT FROM $1::text[]
+`
+
+type SetNodePlatformServicesParams struct {
+	PlatformServices []string `db:"platform_services" json:"platform_services"`
+	NodeID           string   `db:"node_id" json:"node_id"`
+}
+
+func (q *Queries) SetNodePlatformServices(ctx context.Context, arg SetNodePlatformServicesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setNodePlatformServices, pq.Array(arg.PlatformServices), arg.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateBootstrapNodeMutableFields = `-- name: UpdateBootstrapNodeMutableFields :exec

@@ -119,7 +119,8 @@ SELECT n.id, n.node_id, n.cluster_id, n.node_name, n.node_type, n.internal_ip, n
        n.snapshot_cpu_percent, n.snapshot_ram_used_bytes, n.snapshot_ram_total_bytes,
        n.snapshot_disk_used_bytes, n.snapshot_disk_total_bytes, n.snapshot_uptime_seconds, n.snapshot_at,
        b.egress_budget_bytes_per_sec, b.ingress_budget_bytes_per_sec,
-       b.revision AS capacity_revision, b.updated_by AS capacity_updated_by, b.updated_at AS capacity_updated_at
+       b.revision AS capacity_revision, b.updated_by AS capacity_updated_by, b.updated_at AS capacity_updated_at,
+       n.platform_services
 FROM quartermaster.infrastructure_nodes n
 LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id
 WHERE n.node_id = $1 OR n.id::text = $1
@@ -164,6 +165,7 @@ type GetInfrastructureNodeRow struct {
 	CapacityRevision         sql.NullInt64   `db:"capacity_revision" json:"capacity_revision"`
 	CapacityUpdatedBy        sql.NullString  `db:"capacity_updated_by" json:"capacity_updated_by"`
 	CapacityUpdatedAt        sql.NullTime    `db:"capacity_updated_at" json:"capacity_updated_at"`
+	PlatformServices         []string        `db:"platform_services" json:"platform_services"`
 }
 
 // node_id is the logical node ID or the registry UUID. A logical ID that spells
@@ -209,6 +211,7 @@ func (q *Queries) GetInfrastructureNode(ctx context.Context, nodeID string) (Get
 		&i.CapacityRevision,
 		&i.CapacityUpdatedBy,
 		&i.CapacityUpdatedAt,
+		pq.Array(&i.PlatformServices),
 	)
 	return i, err
 }

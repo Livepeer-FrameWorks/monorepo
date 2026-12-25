@@ -51,17 +51,18 @@ func TestBootstrapRepositoryReplay_RealPG(t *testing.T) {
 			HealthEndpoint: "/health", Metadata: map[string]string{"contract": "true"},
 		}},
 		SystemTenantClusterAccess: &SystemTenantClusterAccess{DefaultClusters: true, PlatformOfficialClusters: true},
+		MachineServices:           []MachineServices{{NodeID: "core-test-1", Services: []string{"privateer", "commodore"}}},
 	}
 
 	first := reconcileQuartermasterInTransaction(t, ctx, db, desired)
-	if len(first.Tenants.Created) != 1 || len(first.Clusters.Created) != 1 || len(first.Nodes.Created) != 1 ||
+	if len(first.Tenants.Created) != 1 || len(first.Clusters.Created) != 1 || len(first.Nodes.Created) != 1 || len(first.MachineServices.Updated) != 1 ||
 		len(first.Ingress.Created) != 2 || len(first.ServiceRegistry.Created) != 1 || len(first.SystemTenantAccess.Created) != 1 {
 		t.Fatalf("unexpected first reconcile: %+v", first)
 	}
 	// Replaying identical desired state is a noop for every section, including
 	// the default cluster, so it emits no cluster events.
 	second := reconcileQuartermasterInTransaction(t, ctx, db, desired)
-	if len(second.Tenants.Noop) != 1 || len(second.Clusters.Noop) != 1 || len(second.Nodes.Noop) != 1 ||
+	if len(second.Tenants.Noop) != 1 || len(second.Clusters.Noop) != 1 || len(second.Nodes.Noop) != 1 || len(second.MachineServices.Noop) != 1 ||
 		len(second.Ingress.Noop) != 2 || len(second.ServiceRegistry.Noop) != 1 || len(second.SystemTenantAccess.Noop) != 1 {
 		t.Fatalf("unexpected replay reconcile: %+v", second)
 	}
@@ -69,8 +70,10 @@ func TestBootstrapRepositoryReplay_RealPG(t *testing.T) {
 	changed.Clusters = append([]Cluster(nil), desired.Clusters...)
 	changed.Clusters[0].IsPlatformOfficial = false
 	changed.Clusters[0].Class = "tenant_private"
-	if third := reconcileQuartermasterInTransaction(t, ctx, db, changed); len(third.Clusters.Updated) != 1 {
-		t.Fatalf("unexpected changed-cluster reconcile: %+v", third.Clusters)
+	// Without a list for the node, its stored list is emptied.
+	changed.MachineServices = nil
+	if third := reconcileQuartermasterInTransaction(t, ctx, db, changed); len(third.Clusters.Updated) != 1 || len(third.MachineServices.Updated) != 1 {
+		t.Fatalf("unexpected changed-cluster reconcile: %+v %+v", third.Clusters, third.MachineServices)
 	}
 	// Bootstrap writes cluster events through the outbox like the gRPC handlers:
 	// one per created or updated cluster, none for a noop.

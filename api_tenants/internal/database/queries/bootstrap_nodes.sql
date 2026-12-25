@@ -109,3 +109,10 @@ SET cluster_id = input.to_cluster_id,
 FROM input
 WHERE infrastructure_nodes.node_id = input.node_id
   AND infrastructure_nodes.cluster_id = input.from_cluster_id;
+
+-- name: SetNodePlatformServices :execrows
+UPDATE quartermaster.infrastructure_nodes
+SET platform_services = sqlc.arg(platform_services)::text[],
+    updated_at = NOW()
+WHERE node_id = sqlc.arg(node_id)::text
+  AND platform_services IS DISTINCT FROM sqlc.arg(platform_services)::text[];

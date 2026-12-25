@@ -16,10 +16,11 @@ type issueTokenQuartermaster struct {
 	kind       string
 	nodeStatus string
 	nodeErr    error
+	services   []string
 }
 
 func (q issueTokenQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
-	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: "node-a", Status: q.nodeStatus}}, q.nodeErr
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: "node-a", Status: q.nodeStatus, PlatformServices: q.services}}, q.nodeErr
 }
 
 func (q issueTokenQuartermaster) ValidateBootstrapTokenEx(context.Context, *quartermasterpb.ValidateBootstrapTokenRequest) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {

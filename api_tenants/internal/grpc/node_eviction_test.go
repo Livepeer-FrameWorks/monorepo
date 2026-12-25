@@ -101,6 +101,7 @@ func TestBootstrapServiceRefusesTerminalNode(t *testing.T) {
 			mock.ExpectCommit()
 			mock.ExpectQuery(`(?s)SELECT node_id.*ORDER BY COALESCE\(status, ''\) IN \('retired', 'evicted'\), node_id`).
 				WithArgs("cluster-1", "10.0.0.1").WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("edge-1"))
+			expectServicePolicy(mock, "edge-1", "10.0.0.1", "{}")
 			instances := sqlmock.NewRows([]string{"id", "instance_id"})
 			if existing {
 				instances.AddRow("uuid-1", "inst-1")

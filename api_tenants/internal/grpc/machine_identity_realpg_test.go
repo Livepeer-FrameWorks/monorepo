@@ -5,11 +5,14 @@ package grpc
 import (
 	"database/sql"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"frameworks/api_tenants/internal/database/quartermasterdb"
 
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
@@ -113,6 +116,47 @@ func verifyMachineIdentity(t *testing.T, db *sql.DB) {
 			if got := stored(t, node); registered != 1 || got.key != "key-"+got.address {
 				t.Fatalf("%d registrations succeeded and the row is %+v, want one", registered, got)
 			}
+		}
+	})
+
+	t.Run("a machine registers only the services on its list", func(t *testing.T) {
+		if err := register("10.88.4.1", "core-l", identity{"10.88.4.1", "key-l", "203.0.113.5"}); err != nil {
+			t.Fatal(err)
+		}
+		registerService := func(caller, service string) error {
+			cluster, node := "machines", "core-l"
+			_, err := server.BootstrapService(fromAddress(serviceCtx(), caller), &quartermasterpb.BootstrapServiceRequest{
+				Type: service, ClusterId: &cluster, NodeId: &node, Port: 18001, Protocol: "http", Version: "v1",
+			})
+			return err
+		}
+		if err := registerService("10.88.4.9", "commodore"); err != nil {
+			t.Fatalf("a machine without a list: %v", err)
+		}
+		if _, err := quartermasterdb.New(db).SetNodePlatformServices(t.Context(), quartermasterdb.SetNodePlatformServicesParams{
+			NodeID: "core-l", PlatformServices: []string{"commodore", "privateer"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		// The machine's own registration leaves the list as it is.
+		if err := register("10.88.4.1", "core-l", identity{"10.88.4.1", "key-l2", "203.0.113.5"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := registerService("10.88.4.1", "commodore"); err != nil {
+			t.Errorf("a listed service from its machine: %v", err)
+		}
+		if err := registerService("10.88.4.9", "commodore"); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("a listed service from another machine: %v", err)
+		}
+		if err := registerService("10.88.4.1", "purser"); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("a service that is not on the list: %v", err)
+		}
+		if err := registerService("10.88.4.9", "edge-egress"); err != nil {
+			t.Errorf("a capability Foghorn reports: %v", err)
+		}
+		node, err := server.GetNode(serviceCtx(), &quartermasterpb.GetNodeRequest{NodeId: "core-l"})
+		if err != nil || !slices.Equal(node.GetNode().GetPlatformServices(), []string{"commodore", "privateer"}) {
+			t.Errorf("node = %+v, %v", node.GetNode().GetPlatformServices(), err)
 		}
 	})
 }

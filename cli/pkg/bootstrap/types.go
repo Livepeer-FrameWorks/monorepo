@@ -566,6 +566,8 @@ type Derived struct {
 	Purser        PurserSection        `yaml:"purser,omitempty"`
 	Commodore     CommodoreSection     `yaml:"commodore,omitempty"`
 	Accounts      []AccountDerived     `yaml:"accounts,omitempty"`
+
+	MachineServices []MachineServices `yaml:"machine_services,omitempty"`
 }
 
 // Overlay is the hand-authored GitOps overlay layered onto the manifest-derived state.
@@ -586,6 +588,16 @@ type Rendered struct {
 	Purser        PurserSection            `yaml:"purser,omitempty"`
 	Commodore     CommodoreRenderedSection `yaml:"commodore,omitempty"`
 	Accounts      []AccountRendered        `yaml:"accounts,omitempty"`
+
+	MachineServices []MachineServices `yaml:"machine_services,omitempty"`
+}
+
+// MachineServices names the platform services the manifest runs on one mesh
+// machine. Quartermaster owns it, but a Quartermaster release that does not know
+// it refuses unknown fields inside quartermaster:, so it is a section of its own.
+type MachineServices struct {
+	NodeID   string   `yaml:"node_id"`
+	Services []string `yaml:"services"`
 }
 
 // ServiceRegistryScope is an explicit ownership boundary for a complete manifest.

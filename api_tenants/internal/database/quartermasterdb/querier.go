@@ -113,6 +113,7 @@ type Querier interface {
 	GetNodeCapacity(ctx context.Context, arg GetNodeCapacityParams) (GetNodeCapacityRow, error)
 	GetNodeIDByRegistryID(ctx context.Context, registryID string) (string, error)
 	GetNodeOwnerRecord(ctx context.Context, nodeID string) (GetNodeOwnerRecordRow, error)
+	GetNodeServicePolicy(ctx context.Context, nodeID string) (GetNodeServicePolicyRow, error)
 	GetOwnedMediaCapacityConsent(ctx context.Context, arg GetOwnedMediaCapacityConsentParams) (GetOwnedMediaCapacityConsentRow, error)
 	GetOwnedMediaCapacityConsentChange(ctx context.Context, arg GetOwnedMediaCapacityConsentChangeParams) (QuartermasterMediaCapacityConsentChange, error)
 	GetPendingInviteByToken(ctx context.Context, inviteToken string) (GetPendingInviteByTokenRow, error)
@@ -292,6 +293,7 @@ type Querier interface {
 	// Covers invites the tenant issued and invites it received.
 	RevokeTenantPendingClusterInvites(ctx context.Context, tenantID string) ([]RevokeTenantPendingClusterInvitesRow, error)
 	SetGeneratedTenantSubdomain(ctx context.Context, arg SetGeneratedTenantSubdomainParams) error
+	SetNodePlatformServices(ctx context.Context, arg SetNodePlatformServicesParams) (int64, error)
 	SetTenantOfficialCluster(ctx context.Context, arg SetTenantOfficialClusterParams) error
 	SetTenantOperatorSuspension(ctx context.Context, arg SetTenantOperatorSuspensionParams) error
 	// Manifest inventory is cluster-scoped, not tenant resource data.

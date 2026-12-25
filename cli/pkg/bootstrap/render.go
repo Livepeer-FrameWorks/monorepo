@@ -168,6 +168,7 @@ func Derive(m *inventory.Manifest, opts DeriveOptions) (*Derived, error) {
 
 	// Service registry + ingress sites + TLS bundles, derived from manifest.Services.
 	deriveIngressAndRegistry(d, m, opts)
+	deriveMachineServices(d, m)
 
 	if opts.BootstrapAdmin != nil {
 		role := opts.BootstrapAdmin.Role
@@ -833,7 +834,7 @@ func Render(derived *Derived, overlay *Overlay, resolver Resolver) (*Rendered, e
 		return nil, fmt.Errorf("bootstrap.Render: nil derived")
 	}
 
-	r := &Rendered{}
+	r := &Rendered{MachineServices: derived.MachineServices}
 
 	r.Quartermaster = derived.Quartermaster
 	if overlay != nil {

@@ -271,6 +271,7 @@ func TestBootstrapServicePoolServiceRegistersInPhysicalNodeCluster(t *testing.T)
 		WithArgs("foghorn").
 		WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("foghorn"))
 	mock.ExpectCommit()
+	expectServicePolicy(mock, "node-1", "10.88.0.2", "{}")
 	mock.ExpectQuery("SELECT id::text, instance_id FROM quartermaster.service_instances").
 		WithArgs("foghorn", "regional-eu-1", "http", int32(18008), "node-1").
 		WillReturnError(sql.ErrNoRows)
@@ -332,6 +333,7 @@ func TestBootstrapServiceFoghornControlListenerKeysByAdvertiseHost(t *testing.T)
 		WithArgs("foghorn").
 		WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("foghorn"))
 	mock.ExpectCommit()
+	expectServicePolicy(mock, "node-1", "10.88.0.2", "{}")
 	mock.ExpectQuery("SELECT id::text, instance_id FROM quartermaster.service_instances").
 		WithArgs("foghorn", "regional-eu-1", "grpc", int32(18019), "node-1", "foghorn-2").
 		WillReturnError(sql.ErrNoRows)
@@ -399,6 +401,7 @@ func TestBootstrapServiceFoghornControlListenerClaimsStableInstanceID(t *testing
 		WithArgs("foghorn").
 		WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("foghorn"))
 	mock.ExpectCommit()
+	expectServicePolicy(mock, "node-1", "10.88.0.2", "{}")
 	mock.ExpectQuery("SELECT id::text, instance_id FROM quartermaster.service_instances").
 		WithArgs("foghorn", "regional-eu-1", "grpc", "foghorn-2").
 		WillReturnRows(sqlmock.NewRows([]string{"id", "instance_id"}).AddRow("uuid-foghorn-2", "foghorn-2"))
@@ -531,6 +534,7 @@ func TestBootstrapServiceDerivesAdvertiseHostFromNodeID(t *testing.T) {
 		WithArgs("commodore").
 		WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("commodore"))
 	mock.ExpectCommit()
+	expectServicePolicy(mock, "node-1", "10.88.0.2", "{}")
 	mock.ExpectQuery("SELECT id::text, instance_id FROM quartermaster.service_instances").
 		WithArgs("commodore", "cluster-1", "http", int32(18005), "node-1").
 		WillReturnError(sql.ErrNoRows)
@@ -593,6 +597,7 @@ func TestBootstrapServiceUsesAdvertiseHostWhenNodeAddressIsLoopback(t *testing.T
 		WithArgs("commodore").
 		WillReturnRows(sqlmock.NewRows([]string{"service_id"}).AddRow("commodore"))
 	mock.ExpectCommit()
+	expectServicePolicy(mock, "node-1", "10.88.0.2", "{}")
 	mock.ExpectQuery("SELECT id::text, instance_id FROM quartermaster.service_instances").
 		WithArgs("commodore", "cluster-1", "http", int32(18005), "node-1").
 		WillReturnError(sql.ErrNoRows)

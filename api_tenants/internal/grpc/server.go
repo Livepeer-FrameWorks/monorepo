@@ -1102,6 +1102,12 @@ func (s *QuartermasterServer) BootstrapService(ctx context.Context, req *quarter
 			}
 		}
 
+		if resolvedNodeID != nil {
+			if err = s.refuseForeignService(ctx, queries, *resolvedNodeID, serviceID, serviceType); err != nil {
+				return err
+			}
+		}
+
 		// 5b. Idempotent registration: check for existing instance
 		var existingID, existingInstanceID string
 		var existingErr error
@@ -6392,6 +6398,7 @@ func nodeFromRecord(row quartermasterdb.GetInfrastructureNodeRow) *quartermaster
 	node := &quartermasterpb.InfrastructureNode{
 		Id: row.ID, NodeId: row.NodeID, ClusterId: row.ClusterID, NodeName: row.NodeName, NodeType: row.NodeType,
 		EnrollmentOrigin: row.EnrollmentOrigin,
+		PlatformServices: row.PlatformServices,
 		Capacity: nodeCapacityFromRecord(quartermasterdb.GetNodeCapacityRow{
 			EgressBudgetBytesPerSec: row.EgressBudgetBytesPerSec, IngressBudgetBytesPerSec: row.IngressBudgetBytesPerSec,
 			Revision: row.CapacityRevision, UpdatedBy: row.CapacityUpdatedBy, UpdatedAt: row.CapacityUpdatedAt,
@@ -11701,6 +11708,9 @@ type ServerMetrics struct {
 	// MachineCallerRefusals counts requests refused because the machine they
 	// came from may not make them, by operation and reason.
 	MachineCallerRefusals *prometheus.CounterVec
+	// MachineServiceUnknown counts registrations from machines whose service
+	// list is empty, by service.
+	MachineServiceUnknown *prometheus.CounterVec
 }
 
 // NewGRPCServer creates a new gRPC server for Quartermaster

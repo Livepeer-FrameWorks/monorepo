@@ -14,6 +14,7 @@ import (
 //  1. tenants                       — establishes alias→UUID mapping.
 //  2. clusters                      — references owner_tenant via alias.
 //  3. nodes                         — references cluster_id.
+//     machine services              — the platform services of those nodes.
 //  4. ingress (TLS bundles, sites)  — references cluster_id and node_id.
 //  5. service_registry              — references cluster_id, node_id; depends
 //     on infrastructure_nodes for advertise_host.
@@ -26,6 +27,7 @@ type Sections struct {
 	Tenants            Result
 	Clusters           Result
 	Nodes              Result
+	MachineServices    Result
 	Ingress            Result
 	ServiceRegistry    Result
 	SystemTenantAccess Result
@@ -62,6 +64,12 @@ func ReconcileWithOptions(ctx context.Context, exec DBTX, qm QuartermasterSectio
 	out.Nodes = nodesRes
 	if err != nil {
 		return out, fmt.Errorf("nodes: %w", err)
+	}
+
+	servicesRes, err := ReconcileMachineServices(ctx, exec, qm.Nodes, qm.MachineServices)
+	out.MachineServices = servicesRes
+	if err != nil {
+		return out, fmt.Errorf("machine_services: %w", err)
 	}
 
 	ingressRes, err := ReconcileIngress(ctx, exec, qm.Ingress)

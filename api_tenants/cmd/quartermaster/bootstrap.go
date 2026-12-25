@@ -93,6 +93,7 @@ func runBootstrapCommand(args []string) int {
 		printSection("tenants", out.Tenants)
 		printSection("clusters", out.Clusters)
 		printSection("nodes", out.Nodes)
+		printSection("machine_services", out.MachineServices)
 		printSection("ingress", out.Ingress)
 		printSection("service_registry", out.ServiceRegistry)
 		printSection("system_tenant_cluster_access", out.SystemTenantAccess)
@@ -145,7 +146,8 @@ func printSection(name string, r bootstrap.Result) {
 // loadBootstrapDesiredState reads + decodes the rendered bootstrap YAML for
 // Quartermaster. Two-pass decode: lenient on unknown top-level sections (e.g.
 // purser:, accounts:), strict (KnownFields(true)) inside the quartermaster:
-// section so typos in QM-owned fields fail parse.
+// section so typos in QM-owned fields fail parse. machine_services: is a
+// top-level section of its own.
 func loadBootstrapDesiredState(path string) (*bootstrap.DesiredState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -168,6 +170,11 @@ func loadBootstrapDesiredState(path string) (*bootstrap.DesiredState, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&out.Quartermaster); err != nil && !errors.Is(err, io.EOF) {
 		return nil, fmt.Errorf("parse quartermaster section in %s: %w", path, err)
+	}
+	if machines, listed := top["machine_services"]; listed {
+		if err := machines.Decode(&out.Quartermaster.MachineServices); err != nil {
+			return nil, fmt.Errorf("parse machine_services section in %s: %w", path, err)
+		}
 	}
 	return out, nil
 }

@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const consumeServiceBootstrapToken = `-- name: ConsumeServiceBootstrapToken :execrows
@@ -264,6 +266,25 @@ func (q *Queries) GetClusterOwnerTenantID(ctx context.Context, clusterID string)
 	var owner_tenant_id sql.NullString
 	err := row.Scan(&owner_tenant_id)
 	return owner_tenant_id, err
+}
+
+const getNodeServicePolicy = `-- name: GetNodeServicePolicy :one
+SELECT COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
+       platform_services
+FROM quartermaster.infrastructure_nodes
+WHERE node_id = $1::text
+`
+
+type GetNodeServicePolicyRow struct {
+	WireguardIp      string   `db:"wireguard_ip" json:"wireguard_ip"`
+	PlatformServices []string `db:"platform_services" json:"platform_services"`
+}
+
+func (q *Queries) GetNodeServicePolicy(ctx context.Context, nodeID string) (GetNodeServicePolicyRow, error) {
+	row := q.db.QueryRowContext(ctx, getNodeServicePolicy, nodeID)
+	var i GetNodeServicePolicyRow
+	err := row.Scan(&i.WireguardIp, pq.Array(&i.PlatformServices))
+	return i, err
 }
 
 const listActivePlatformClusterIDs = `-- name: ListActivePlatformClusterIDs :many

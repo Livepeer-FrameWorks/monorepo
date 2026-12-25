@@ -9103,8 +9103,12 @@ type InfrastructureNode struct {
 	// Owning tenant of the node's cluster, resolved by Quartermaster.
 	OwnerTenantId *string                            `protobuf:"bytes,27,opt,name=owner_tenant_id,json=ownerTenantId,proto3,oneof" json:"owner_tenant_id,omitempty"` // json:"owner_tenant_id,omitempty"
 	Capacity      *quartermaster_values.NodeCapacity `protobuf:"bytes,28,opt,name=capacity,proto3" json:"capacity,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Platform services the operator's manifest runs on this machine. Empty when
+	// the manifest does not say; then any service may register from it. Lists of
+	// nodes leave it out; GetNode sets it.
+	PlatformServices []string `protobuf:"bytes,29,rep,name=platform_services,json=platformServices,proto3" json:"platform_services,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *InfrastructureNode) Reset() {
@@ -9329,6 +9333,13 @@ func (x *InfrastructureNode) GetOwnerTenantId() string {
 func (x *InfrastructureNode) GetCapacity() *quartermaster_values.NodeCapacity {
 	if x != nil {
 		return x.Capacity
+	}
+	return nil
+}
+
+func (x *InfrastructureNode) GetPlatformServices() []string {
+	if x != nil {
+		return x.PlatformServices
 	}
 	return nil
 }
@@ -18254,7 +18265,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tH\x00R\x06reason\x88\x01\x01B\t\n" +
 	"\a_reason\")\n" +
 	"\x0eGetNodeRequest\x12\x17\n" +
-	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xba\v\n" +
+	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"\xe7\v\n" +
 	"\x12InfrastructureNode\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x17\n" +
 	"\anode_id\x18\x02 \x01(\tR\x06nodeId\x12\x1d\n" +
@@ -18290,7 +18301,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x06status\x18\x19 \x01(\tR\x06status\x12P\n" +
 	"\x11resource_snapshot\x18\x1a \x01(\v2#.quartermaster.NodeResourceSnapshotR\x10resourceSnapshot\x12+\n" +
 	"\x0fowner_tenant_id\x18\x1b \x01(\tH\x0eR\rownerTenantId\x88\x01\x01\x127\n" +
-	"\bcapacity\x18\x1c \x01(\v2\x1b.quartermaster.NodeCapacityR\bcapacityB\x0e\n" +
+	"\bcapacity\x18\x1c \x01(\v2\x1b.quartermaster.NodeCapacityR\bcapacity\x12+\n" +
+	"\x11platform_services\x18\x1d \x03(\tR\x10platformServicesB\x0e\n" +
 	"\f_internal_ipB\x0e\n" +
 	"\f_external_ipB\x0f\n" +
 	"\r_wireguard_ipB\x17\n" +

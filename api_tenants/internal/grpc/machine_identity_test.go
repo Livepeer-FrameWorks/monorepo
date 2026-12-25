@@ -109,7 +109,7 @@ func expectNodeWritten(mock sqlmock.Sqlmock) {
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil,
 		nil, "gitops_seed", nil, "active", now, now, "tenant-1",
 		nil, nil, nil, nil, nil, nil, nil,
-		nil, nil, nil, nil, nil))
+		nil, nil, nil, nil, nil, "{}"))
 }
 
 func assertRegistration(t *testing.T, err error, allowed bool, names string) {

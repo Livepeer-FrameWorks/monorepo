@@ -251,6 +251,11 @@ func main() {
 		GRPCDuration: metricsCollector.NewHistogram("grpc_request_duration_seconds", "gRPC request duration", []string{"method"}, nil),
 	}
 
+	internalCAManager.Metrics = logic.InternalCAMetrics{
+		Refusals:           metricsCollector.NewCounter("internal_certificate_refusals_total", "Internal certificate requests refused because of the machine they are for", []string{"reason"}),
+		ServiceListMissing: metricsCollector.NewCounter("machine_service_list_missing_total", "Internal certificate requests answered for a machine without a service list", []string{"service"}),
+	}
+
 	// === Server Setup ===
 	navigatorServer := &NavigatorServer{
 		DNSManager:         dnsManager,

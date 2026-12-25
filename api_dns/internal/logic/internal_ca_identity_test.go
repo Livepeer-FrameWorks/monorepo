@@ -49,7 +49,7 @@ func (q certSyncQuartermaster) ListServiceInstances(context.Context, string, str
 }
 
 func (q certSyncQuartermaster) GetNode(context.Context, string) (*quartermasterpb.NodeResponse, error) {
-	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: q.nodeID, Status: "active"}}, nil
+	return &quartermasterpb.NodeResponse{Node: &quartermasterpb.InfrastructureNode{NodeId: q.nodeID, Status: "active", PlatformServices: []string{q.service}}}, nil
 }
 
 func newIdentityCAManager(t *testing.T) (*InternalCAManager, *leafStore, *x509.CertPool) {

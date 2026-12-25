@@ -156,6 +156,27 @@ func DeliveryClassFor(deployName string) DeliveryClass {
 	return DeliveryPlatformArtifact
 }
 
+// IsPlatformService reports whether id is a FrameWorks service of the catalog.
+// Managed dependencies, host infrastructure and edge capabilities are not.
+func IsPlatformService(id string) bool {
+	_, known := Services[id]
+	return known && DeliveryClassFor(id) == DeliveryPlatformArtifact
+}
+
+// selfRegistering are the platform services that register themselves with
+// Quartermaster when they start (pkg/qmbootstrap).
+var selfRegistering = map[string]bool{
+	"bosun": true, "bridge": true, "chandler": true, "commodore": true, "deckhand": true, "decklog": true,
+	"foghorn": true, "lookout": true, "navigator": true, "network-observer": true, "periscope-ingest": true,
+	"periscope-query": true, "purser": true, "quartermaster": true, "signalman": true, "skipper": true,
+}
+
+// RegistersItself reports whether a platform service registers itself with
+// Quartermaster when it starts.
+func RegistersItself(id string) bool {
+	return selfRegistering[id]
+}
+
 // ReadinessPath is the fleet-wide readiness endpoint for consumers that do not
 // know which release the probed binary runs: Quartermaster's health poller and
 // registration, Navigator's load-balancer monitors, the rendered bootstrap

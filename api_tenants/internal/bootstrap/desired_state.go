@@ -24,6 +24,17 @@ type QuartermasterSection struct {
 	Ingress                   IngressSection             `yaml:"ingress,omitempty"`
 	ServiceRegistry           []ServiceRegistryEntry     `yaml:"service_registry,omitempty"`
 	SystemTenantClusterAccess *SystemTenantClusterAccess `yaml:"system_tenant_cluster_access,omitempty"`
+
+	// MachineServices is the file's top-level machine_services section. It is
+	// not part of quartermaster:, so a release that does not know it skips it.
+	MachineServices []MachineServices `yaml:"-"`
+}
+
+// MachineServices names the platform services the manifest runs on a node. A
+// node of the file without an entry gets an empty list, which refuses nothing.
+type MachineServices struct {
+	NodeID   string   `yaml:"node_id"`
+	Services []string `yaml:"services"`
 }
 
 // Tenant is reconciled into quartermaster.tenants. Stable key: Alias (mapped to

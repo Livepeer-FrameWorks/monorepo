@@ -113,6 +113,8 @@ accounts:
   - kind: customer
     tenant: { ref: quartermaster.tenants[<alias>] }
     users: [ ... ]
+
+machine_services: [ ... ]          # platform services per mesh machine, derived only
 ```
 
 The `accounts:` array creates users for a tenant. Billing tier membership is
@@ -340,6 +342,33 @@ system_tenant_cluster_access:
 Reconciled **after** clusters exist (per plan §System-tenant timing). Idempotent upsert
 against `tenant_cluster_access`. No customer access is reconciled here — Purser owns
 that.
+
+---
+
+## Section: `machine_services`
+
+```yaml
+machine_services:
+  - node_id: core-eu-1
+    services: [commodore, privateer, quartermaster]
+```
+
+The CLI derives which FrameWorks services the manifest runs on each mesh machine
+(`cli/pkg/bootstrap/machine_services.go`); an overlay cannot change it. Managed
+dependencies and host infrastructure are not listed. Every machine runs
+Privateer, so a machine with only a database has a list too.
+
+`quartermaster bootstrap` stores the list in
+`infrastructure_nodes.platform_services`. It empties the list of a node that is in
+the file without an entry, and leaves nodes that are not in the file alone.
+`node-enrollment.md` describes what the list decides.
+
+It is a top-level section because `quartermaster:` is decoded strictly: a
+Quartermaster release that does not know the section skips it.
+
+A machine that runs Quartermaster gets no entry while Quartermaster or another
+service that registers itself runs there in a container. Quartermaster sees such a
+service at a container address and could not tell that it is on this machine.
 
 ---
 

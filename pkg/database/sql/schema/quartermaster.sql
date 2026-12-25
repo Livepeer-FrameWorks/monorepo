@@ -355,6 +355,10 @@ CREATE TABLE IF NOT EXISTS quartermaster.infrastructure_nodes (
     control_cell_id VARCHAR(100),
     control_cell_observed_at TIMESTAMPTZ,
 
+    -- The platform services the operator's manifest runs on this machine. Empty
+    -- means the manifest does not say, and any service may register from it.
+    platform_services TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+
     -- ===== METADATA & CONFIGURATION =====
     tags JSONB DEFAULT '{}',
     metadata JSONB DEFAULT '{}',

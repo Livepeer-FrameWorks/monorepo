@@ -48,6 +48,12 @@ WHERE cluster_id = sqlc.arg(cluster_id)::text
 ORDER BY COALESCE(status, '') IN ('retired', 'evicted'), node_id
 LIMIT 1;
 
+-- name: GetNodeServicePolicy :one
+SELECT COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
+       platform_services
+FROM quartermaster.infrastructure_nodes
+WHERE node_id = sqlc.arg(node_id)::text;
+
 -- name: FindServiceInstanceByRequestedID :one
 SELECT id::text, instance_id
 FROM quartermaster.service_instances

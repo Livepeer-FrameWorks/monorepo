@@ -66,6 +66,30 @@ A refusal answers `FailedPrecondition` with the names of the fields. It is count
 `quartermaster_machine_caller_refusals_total{operation,reason}` and logged with the node and the
 caller's address.
 
+## Which services a machine can run
+
+`infrastructure_nodes.platform_services` lists the platform services the operator's manifest runs
+on the machine (`bootstrap-desired-state.md`, `machine_services`). With a list:
+
+- `BootstrapService` registers a platform service only when it is on the list and the call comes
+  from the machine's recorded mesh address, or with a platform operator's login. That also holds
+  for a registration without a node ID whose address belongs to the machine.
+- Navigator issues an internal certificate for a platform service only when it is on the list.
+
+Services that are not FrameWorks platform services are not checked. Foghorn registers the
+capabilities of edges (`edge-egress`, `edge-ingest`, `edge-storage`, `edge-processing`) that way.
+
+An empty list refuses nothing. Machines enrolled with `frameworks mesh join`, installations without
+a mesh and an older CLI have one. Quartermaster and Navigator count the calls they accepted without
+a list in `quartermaster_machine_service_list_missing_total{service}` and
+`navigator_machine_service_list_missing_total{service}`, and log the machine and service.
+
+The list changes with `quartermaster bootstrap`, which `cluster provision` runs before it starts the
+other services. A service that starts on a machine before that keeps asking and registers after it.
+Refusals answer `FailedPrecondition` and are counted with operation `bootstrap_service` and reason
+`unlisted_service` or `wrong_address`; Navigator counts them in
+`navigator_internal_certificate_refusals_total{reason}`.
+
 ## Enrollment pause
 
 An operator can pause new clusters and first-time machines with `frameworks admin enrollment pause`.

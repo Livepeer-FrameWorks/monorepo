@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_dns/internal/store"
@@ -54,6 +55,12 @@ type InternalCAManager struct {
 	qm         internalCAQuartermaster
 	logger     logging.Logger
 	rootDomain string
+
+	// Metrics is optional.
+	Metrics InternalCAMetrics
+
+	// missingListLogged holds each node and service logged as having no list.
+	missingListLogged sync.Map
 }
 
 func NewInternalCAManager(store internalCAStore, qm internalCAQuartermaster, logger logging.Logger, rootDomain string) *InternalCAManager {
@@ -448,6 +455,9 @@ func (m *InternalCAManager) authorizeIssue(ctx context.Context, nodeID, serviceT
 	}
 	if quartermasterpb.NodeStatusIsTerminal(node.GetNode().GetStatus()) {
 		return "", fmt.Errorf("node %q is evicted or retired", nodeID)
+	}
+	if err := m.refuseUnlistedService(node.GetNode(), nodeID, serviceType); err != nil {
+		return "", err
 	}
 	if err := m.ensureServiceAllowedOnNode(ctx, clusterID, nodeID, serviceType); err != nil {
 		return "", err

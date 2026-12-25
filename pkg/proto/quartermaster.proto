@@ -1580,6 +1580,10 @@ message InfrastructureNode {
   // Owning tenant of the node's cluster, resolved by Quartermaster.
   optional string owner_tenant_id = 27;  // json:"owner_tenant_id,omitempty"
   NodeCapacity capacity = 28;
+  // Platform services the operator's manifest runs on this machine. Empty when
+  // the manifest does not say; then any service may register from it. Lists of
+  // nodes leave it out; GetNode sets it.
+  repeated string platform_services = 29;
 }
 
 message NodeResponse {

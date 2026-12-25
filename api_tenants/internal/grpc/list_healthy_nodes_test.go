@@ -44,7 +44,7 @@ var queryNodeColumns = append(append([]string{
 	"cpu_cores", "memory_gb", "disk_gb",
 	"last_heartbeat", "enrollment_origin", "applied_mesh_revision", "status", "created_at", "updated_at",
 	"owner_tenant_id",
-}, nodeSnapshotTestColumns...), "egress_budget_bytes_per_sec", "ingress_budget_bytes_per_sec", "capacity_revision", "capacity_updated_by", "capacity_updated_at")
+}, nodeSnapshotTestColumns...), "egress_budget_bytes_per_sec", "ingress_budget_bytes_per_sec", "capacity_revision", "capacity_updated_by", "capacity_updated_at", "platform_services")
 
 func newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP string) []driver.Value {
 	now := time.Now()
@@ -780,5 +780,5 @@ func TestListHealthyNodesForDNS_QueriesCastInetAddressesForAdvertiseHost(t *test
 }
 
 func newQueryNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP string) []driver.Value {
-	return newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP)
+	return append(newNodeRow(id, nodeID, clusterID, nodeName, nodeType, externalIP), "{}")
 }

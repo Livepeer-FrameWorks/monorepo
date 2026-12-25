@@ -178,6 +178,7 @@ func main() {
 		MediaAuthorityRefreshOldest:   metricsCollector.NewGauge("media_authority_refresh_oldest_pending_seconds", "Age of the oldest pending media-authority refresh obligation", nil),
 		MediaAuthorityRefreshFailures: metricsCollector.NewCounter("media_authority_refresh_failures_total", "Media-authority refresh failures", []string{"stage"}),
 		MachineCallerRefusals:         metricsCollector.NewCounter("machine_caller_refusals_total", "Requests refused because of the machine they came from", []string{"operation", "reason"}),
+		MachineServiceUnknown:         metricsCollector.NewCounter("machine_service_list_missing_total", "Platform service registrations accepted from a machine without a service list", []string{"service"}),
 	}
 	for _, stage := range []string{"commodore_delivery", "complete", "superseded_release", "completion_fence_miss", "observe"} {
 		serverMetrics.MediaAuthorityRefreshFailures.WithLabelValues(stage).Add(0)

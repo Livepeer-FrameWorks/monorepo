@@ -4,6 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"frameworks/api_tenants/internal/bootstrap"
@@ -84,5 +87,27 @@ func TestBootstrapTransactionStopsOnPermanentFailure(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoadBootstrapDesiredStateReadsMachineServices(t *testing.T) {
+	load := func(body string) []bootstrap.MachineServices {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "bootstrap.yaml")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		desired, err := loadBootstrapDesiredState(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return desired.Quartermaster.MachineServices
+	}
+	got := load("quartermaster: {}\nmachine_services:\n  - node_id: core-1\n    services: [commodore, privateer]\n")
+	if len(got) != 1 || got[0].NodeID != "core-1" || !slices.Equal(got[0].Services, []string{"commodore", "privateer"}) {
+		t.Fatalf("machine services = %+v", got)
+	}
+	if got := load("quartermaster: {}\n"); len(got) != 0 {
+		t.Fatalf("a file without the section gave %+v", got)
 	}
 }
