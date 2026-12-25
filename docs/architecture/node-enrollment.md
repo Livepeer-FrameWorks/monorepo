@@ -187,7 +187,8 @@ cluster serves. When someone else may have read them, work in this order:
    `frameworks admin certificates revoke`.
 
 A running native Linux edge needs only a Helmsman restart for step 2. MistServer
-and Caddy keep running, so there is no drain and no reinstall. Issue a token for
+and Caddy keep running, so sessions continue without a drain or reinstall; new
+viewers and publishers are refused for the seconds Helmsman is down. Issue a token for
 the node's own cluster and tenant with `frameworks admin clusters enrollment-token`,
 then on the node:
 
