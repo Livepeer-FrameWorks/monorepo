@@ -1024,9 +1024,11 @@ func (e *ThumbnailRecoveryError) Unwrap() error { return e.Cause }
 // left in 'publishing' — the idempotent pointer CAS completes a crash between promote and commit — and (2)
 // FAILS + SWEEPS every attempt still in an earlier non-terminal state (assigned/uploading/verifying) past its
 // lease expiry: its staging + any promoted version objects are enqueued for deletion and the attempt is marked
-// 'failed'. A failed attempt never activated, so enqueueing its version objects can never delete a live one.
-// Returns counts for observability (gced counts superseded versions reclaimed this pass). `limit` bounds each
-// phase per pass; RecoverStuckThumbnailAttemptsPass also reports whether a phase selected a full batch.
+// 'failed'. A failed attempt never activated, so enqueueing its version objects can never delete a live one. It
+// then GCs superseded published versions and (4) deletes failed attempts past their settle window with their objects
+// enqueued (RecoverStuckThumbnailAttemptsPass reports those as Discarded). Returns counts for observability (gced
+// counts superseded versions reclaimed this pass). `limit` bounds each phase per pass;
+// RecoverStuckThumbnailAttemptsPass also reports whether a phase selected a full batch.
 //
 // A row that fails is backed off (recovery_next_attempt_at), which every phase's selection skips, and the pass
 // goes on with the next row and phase, so one row that always fails cannot stop the others. The returned error
@@ -1043,7 +1045,9 @@ func RecoverStuckThumbnailAttempts(ctx context.Context, dbh *sql.DB, now time.Ti
 // replica settled from the same selection are not counted here.
 type ThumbnailRecoveryPass struct {
 	Redriven, Failed, Collected int
-	Backlog                     bool
+	// Discarded counts failed attempts whose rows were deleted with their objects enqueued for cleanup.
+	Discarded int
+	Backlog   bool
 }
 
 // RecoverStuckThumbnailAttemptsPass is RecoverStuckThumbnailAttempts with the
@@ -1171,6 +1175,17 @@ func RecoverStuckThumbnailAttemptsPass(ctx context.Context, dbh *sql.DB, now tim
 		if collected {
 			gced++
 		}
+	}
+
+	// Phase 4: discard failed attempts. Nothing reads a failed attempt again, so once its uploads and promotion copies
+	// can no longer land (failedThumbnailAttemptSettle past its expiry) its row is deleted and its staging and
+	// candidate objects are enqueued in the same transaction. Bounded by limit like the other phases, so a large
+	// backlog drains over the drain passes of successive ticks.
+	discarded, discardFull, stop := collectFailedThumbnailAttemptsPhase(ctx, dbh, q, limit, rowFailed, phaseError)
+	pass.Discarded = discarded
+	pass.Backlog = pass.Backlog || discardFull
+	if stop {
+		return result(), errors.Join(errs...)
 	}
 
 	// Re-driving published-but-UNPROJECTED attempts (a crash between the publish CAS and the deterministic copy, or an

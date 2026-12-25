@@ -96,3 +96,38 @@ WHERE status IN ('assigned', 'uploading', 'verifying')
 UPDATE foghorn.thumbnail_task_assignment
 SET recovery_leased_until = NOW() + (sqlc.arg(lease_seconds)::bigint * INTERVAL '1 second')
 WHERE attempt_id = sqlc.arg(attempt_id) AND recovery_lease_token = sqlc.arg(lease_token);
+
+-- name: ListCollectableFailedThumbnailAttempts :many
+-- Failed attempts recorded on this cell's store whose uploads and promotion copies can no longer land, oldest expiry
+-- first, from the (status, expiry) index.
+SELECT a.attempt_id, a.asset_key FROM foghorn.thumbnail_task_assignment a
+WHERE a.status = 'failed'
+  AND a.expiry < NOW() - (sqlc.arg(settle_seconds)::bigint * INTERVAL '1 second')
+  AND a.backend_id = sqlc.arg(backend_id)::text
+  AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+ORDER BY a.expiry ASC
+LIMIT sqlc.arg(row_limit);
+
+-- name: TryLockThumbnailAsset :one
+-- The asset fence of LockThumbnailAsset, taken without waiting.
+SELECT pg_try_advisory_xact_lock(sqlc.arg(lock_namespace)::integer, hashtext(sqlc.arg(asset_key)::text))::boolean AS locked;
+
+-- name: ListHeldThumbnailObjectKeys :many
+-- The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
+-- candidate segment its keys derive from, beside the active pointer's token.
+SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version)::text AS version,
+       COALESCE(o.version_key, '')::text AS version_key, o.file_name
+FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
+WHERE a.asset_key = sqlc.arg(asset_key) AND a.status <> 'failed';
+
+-- name: GetThumbnailActivePointer :one
+SELECT active_version, COALESCE(active_token, '')::text AS active_token
+FROM foghorn.thumbnail_active_pointer WHERE asset_key = sqlc.arg(asset_key);
+
+-- name: DeleteCollectableFailedThumbnailAttempt :execrows
+-- Its objects and nothing else cascade; an attempt the active pointer names is never deleted.
+DELETE FROM foghorn.thumbnail_task_assignment a
+WHERE a.attempt_id = sqlc.arg(attempt_id) AND a.asset_key = sqlc.arg(asset_key) AND a.status = 'failed'
+  AND a.expiry < NOW() - (sqlc.arg(settle_seconds)::bigint * INTERVAL '1 second')
+  AND a.backend_id = sqlc.arg(backend_id)::text
+  AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id);

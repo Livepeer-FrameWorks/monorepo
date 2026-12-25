@@ -218,6 +218,142 @@ func (q *Queries) ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context
 	return items, nil
 }
 
+const deleteCollectableFailedThumbnailAttempt = `-- name: DeleteCollectableFailedThumbnailAttempt :execrows
+DELETE FROM foghorn.thumbnail_task_assignment a
+WHERE a.attempt_id = $1 AND a.asset_key = $2 AND a.status = 'failed'
+  AND a.expiry < NOW() - ($3::bigint * INTERVAL '1 second')
+  AND a.backend_id = $4::text
+  AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
+`
+
+type DeleteCollectableFailedThumbnailAttemptParams struct {
+	AttemptID     string `db:"attempt_id" json:"attempt_id"`
+	AssetKey      string `db:"asset_key" json:"asset_key"`
+	SettleSeconds int64  `db:"settle_seconds" json:"settle_seconds"`
+	BackendID     string `db:"backend_id" json:"backend_id"`
+}
+
+// Its objects and nothing else cascade; an attempt the active pointer names is never deleted.
+func (q *Queries) DeleteCollectableFailedThumbnailAttempt(ctx context.Context, arg DeleteCollectableFailedThumbnailAttemptParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteCollectableFailedThumbnailAttempt,
+		arg.AttemptID,
+		arg.AssetKey,
+		arg.SettleSeconds,
+		arg.BackendID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const getThumbnailActivePointer = `-- name: GetThumbnailActivePointer :one
+SELECT active_version, COALESCE(active_token, '')::text AS active_token
+FROM foghorn.thumbnail_active_pointer WHERE asset_key = $1
+`
+
+type GetThumbnailActivePointerRow struct {
+	ActiveVersion string `db:"active_version" json:"active_version"`
+	ActiveToken   string `db:"active_token" json:"active_token"`
+}
+
+func (q *Queries) GetThumbnailActivePointer(ctx context.Context, assetKey string) (GetThumbnailActivePointerRow, error) {
+	row := q.db.QueryRowContext(ctx, getThumbnailActivePointer, assetKey)
+	var i GetThumbnailActivePointerRow
+	err := row.Scan(&i.ActiveVersion, &i.ActiveToken)
+	return i, err
+}
+
+const listCollectableFailedThumbnailAttempts = `-- name: ListCollectableFailedThumbnailAttempts :many
+SELECT a.attempt_id, a.asset_key FROM foghorn.thumbnail_task_assignment a
+WHERE a.status = 'failed'
+  AND a.expiry < NOW() - ($1::bigint * INTERVAL '1 second')
+  AND a.backend_id = $2::text
+  AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+ORDER BY a.expiry ASC
+LIMIT $3
+`
+
+type ListCollectableFailedThumbnailAttemptsParams struct {
+	SettleSeconds int64  `db:"settle_seconds" json:"settle_seconds"`
+	BackendID     string `db:"backend_id" json:"backend_id"`
+	RowLimit      int32  `db:"row_limit" json:"row_limit"`
+}
+
+type ListCollectableFailedThumbnailAttemptsRow struct {
+	AttemptID string `db:"attempt_id" json:"attempt_id"`
+	AssetKey  string `db:"asset_key" json:"asset_key"`
+}
+
+// Failed attempts recorded on this cell's store whose uploads and promotion copies can no longer land, oldest expiry
+// first, from the (status, expiry) index.
+func (q *Queries) ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]ListCollectableFailedThumbnailAttemptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCollectableFailedThumbnailAttempts, arg.SettleSeconds, arg.BackendID, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCollectableFailedThumbnailAttemptsRow{}
+	for rows.Next() {
+		var i ListCollectableFailedThumbnailAttemptsRow
+		if err := rows.Scan(&i.AttemptID, &i.AssetKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHeldThumbnailObjectKeys = `-- name: ListHeldThumbnailObjectKeys :many
+SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version)::text AS version,
+       COALESCE(o.version_key, '')::text AS version_key, o.file_name
+FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
+WHERE a.asset_key = $1 AND a.status <> 'failed'
+`
+
+type ListHeldThumbnailObjectKeysRow struct {
+	AttemptID  string `db:"attempt_id" json:"attempt_id"`
+	Version    string `db:"version" json:"version"`
+	VersionKey string `db:"version_key" json:"version_key"`
+	FileName   string `db:"file_name" json:"file_name"`
+}
+
+// The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
+// candidate segment its keys derive from, beside the active pointer's token.
+func (q *Queries) ListHeldThumbnailObjectKeys(ctx context.Context, assetKey string) ([]ListHeldThumbnailObjectKeysRow, error) {
+	rows, err := q.db.QueryContext(ctx, listHeldThumbnailObjectKeys, assetKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListHeldThumbnailObjectKeysRow{}
+	for rows.Next() {
+		var i ListHeldThumbnailObjectKeysRow
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.Version,
+			&i.VersionKey,
+			&i.FileName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renewThumbnailRecoveryLease = `-- name: RenewThumbnailRecoveryLease :execrows
 UPDATE foghorn.thumbnail_task_assignment
 SET recovery_leased_until = NOW() + ($1::bigint * INTERVAL '1 second')
@@ -269,6 +405,23 @@ func (q *Queries) ThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.T
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const tryLockThumbnailAsset = `-- name: TryLockThumbnailAsset :one
+SELECT pg_try_advisory_xact_lock($1::integer, hashtext($2::text))::boolean AS locked
+`
+
+type TryLockThumbnailAssetParams struct {
+	LockNamespace int32  `db:"lock_namespace" json:"lock_namespace"`
+	AssetKey      string `db:"asset_key" json:"asset_key"`
+}
+
+// The asset fence of LockThumbnailAsset, taken without waiting.
+func (q *Queries) TryLockThumbnailAsset(ctx context.Context, arg TryLockThumbnailAssetParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, tryLockThumbnailAsset, arg.LockNamespace, arg.AssetKey)
+	var locked bool
+	err := row.Scan(&locked)
+	return locked, err
 }
 
 const unprojectedThumbnailRecoveryBacklog = `-- name: UnprojectedThumbnailRecoveryBacklog :one

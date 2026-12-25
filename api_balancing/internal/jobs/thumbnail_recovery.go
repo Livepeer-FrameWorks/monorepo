@@ -189,47 +189,55 @@ func (j *ThumbnailRecoveryJob) reconcile() {
 	// transitions are idempotent under concurrency and terminalize/delete their rows, so they need no lease; the
 	// drain bounds a high-frequency-publication GC backlog. Each pass is oldest-first, so progress is fair. A row
 	// that fails is backed off by the pass and left out of the next one, so the drain goes on past it.
-	redriven, failed, gced, rowErrors := j.drainGuardedRecovery()
-	if completed > 0 || backedOff > 0 || redriven > 0 || failed > 0 || gced > 0 || backlog > 0 || rowErrors > 0 {
+	drained := j.drainGuardedRecovery()
+	if completed > 0 || backedOff > 0 || drained.redriven > 0 || drained.failed > 0 || drained.gced > 0 || drained.discarded > 0 || backlog > 0 || drained.rowErrors > 0 {
 		j.logger.WithFields(logging.Fields{
-			"completed": completed, "backed_off": backedOff, "redriven": redriven,
-			"failed": failed, "gced": gced, "backlog": backlog, "errors": rowErrors,
+			"completed": completed, "backed_off": backedOff, "redriven": drained.redriven,
+			"failed": drained.failed, "gced": drained.gced, "discarded": drained.discarded,
+			"backlog": backlog, "errors": drained.rowErrors,
 		}).Info("Thumbnail recovery pass complete")
 	}
 }
 
-// logThumbnailRecoveryErrors logs each error of a recovery pass with its phase and attempt, and returns how many
-// there were.
 // thumbnailRecoveryMaxDrainPasses bounds the guarded passes of one reconcile.
 const thumbnailRecoveryMaxDrainPasses = 20
 
+// guardedRecoveryTotals sums the guarded passes of one reconcile.
+type guardedRecoveryTotals struct {
+	redriven, failed, gced, discarded, rowErrors int
+}
+
 // drainGuardedRecovery runs guarded recovery passes while they leave rows due
 // and settle some, at most thumbnailRecoveryMaxDrainPasses times.
-func (j *ThumbnailRecoveryJob) drainGuardedRecovery() (redriven, failed, gced, rowErrors int) {
+func (j *ThumbnailRecoveryJob) drainGuardedRecovery() guardedRecoveryTotals {
 	recoverPass := j.recoverPass
 	if recoverPass == nil {
 		recoverPass = control.RecoverStuckThumbnailAttemptsPass
 	}
+	var totals guardedRecoveryTotals
 	for pass := 0; pass < thumbnailRecoveryMaxDrainPasses; pass++ {
 		drainCtx, drainCancel := stoppable(j.stopCh, 30*time.Second)
 		outcome, err := recoverPass(drainCtx, j.db, time.Now(), j.batch)
 		drainCancel()
-		redriven += outcome.Redriven
-		failed += outcome.Failed
-		gced += outcome.Collected
-		rowErrors += j.logThumbnailRecoveryErrors(err)
+		totals.redriven += outcome.Redriven
+		totals.failed += outcome.Failed
+		totals.gced += outcome.Collected
+		totals.discarded += outcome.Discarded
+		totals.rowErrors += j.logThumbnailRecoveryErrors(err)
 		select {
 		case <-j.stopCh:
-			return redriven, failed, gced, rowErrors
+			return totals
 		default:
 		}
-		if !outcome.Backlog || outcome.Redriven+outcome.Failed+outcome.Collected == 0 {
-			return redriven, failed, gced, rowErrors
+		if !outcome.Backlog || outcome.Redriven+outcome.Failed+outcome.Collected+outcome.Discarded == 0 {
+			return totals
 		}
 	}
-	return redriven, failed, gced, rowErrors
+	return totals
 }
 
+// logThumbnailRecoveryErrors logs each error of a recovery pass with its phase and attempt, and returns how many
+// there were.
 func (j *ThumbnailRecoveryJob) logThumbnailRecoveryErrors(err error) int {
 	if err == nil {
 		return 0

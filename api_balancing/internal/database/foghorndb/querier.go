@@ -228,6 +228,8 @@ type Querier interface {
 	DeleteArtifactNode(ctx context.Context, arg DeleteArtifactNodeParams) error
 	DeleteArtifactNodeIfNotNewer(ctx context.Context, arg DeleteArtifactNodeIfNotNewerParams) (string, error)
 	DeleteClipCatalog(ctx context.Context, arg DeleteClipCatalogParams) (int64, error)
+	// Its objects and nothing else cascade; an attempt the active pointer names is never deleted.
+	DeleteCollectableFailedThumbnailAttempt(ctx context.Context, arg DeleteCollectableFailedThumbnailAttemptParams) (int64, error)
 	// Fenced on the version that was found collectable and on its still being past
 	// its validity: an apply that advanced the authority in between keeps it.
 	DeleteCollectedMediaAuthority(ctx context.Context, arg DeleteCollectedMediaAuthorityParams) (int64, error)
@@ -507,6 +509,7 @@ type Querier interface {
 	// originals without charging the same source object twice. One statement keeps
 	// completion from hiding an unknown-size artifact between separate reads.
 	GetTenantMediaFootprint(ctx context.Context, arg GetTenantMediaFootprintParams) (GetTenantMediaFootprintRow, error)
+	GetThumbnailActivePointer(ctx context.Context, assetKey string) (GetThumbnailActivePointerRow, error)
 	GetThumbnailActiveVersion(ctx context.Context, assetKey string) (string, error)
 	GetThumbnailAssetBackendSnapshot(ctx context.Context, arg GetThumbnailAssetBackendSnapshotParams) (GetThumbnailAssetBackendSnapshotRow, error)
 	GetThumbnailAssignment(ctx context.Context, attemptID string) (GetThumbnailAssignmentRow, error)
@@ -633,6 +636,9 @@ type Querier interface {
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
 	ListColdStorageUsage(ctx context.Context) ([]ListColdStorageUsageRow, error)
+	// Failed attempts recorded on this cell's store whose uploads and promotion copies can no longer land, oldest expiry
+	// first, from the (status, expiry) index.
+	ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]ListCollectableFailedThumbnailAttemptsRow, error)
 	// Authorities this cell can forget: past their validity, and issued so long ago
 	// that no older signed version of them can still verify, so forgetting the
 	// version fence cannot let one back in. A tombstone is never forgotten: it is
@@ -724,6 +730,9 @@ type Querier interface {
 	// What this cell holds as valid at as_of, to tell the control plane whether it
 	// has anything to repeat.
 	ListHeldMediaAuthorityVersions(ctx context.Context, asOf time.Time) ([]ListHeldMediaAuthorityVersionsRow, error)
+	// The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
+	// candidate segment its keys derive from, beside the active pointer's token.
+	ListHeldThumbnailObjectKeys(ctx context.Context, assetKey string) ([]ListHeldThumbnailObjectKeysRow, error)
 	ListInspectedAssetNodes(ctx context.Context, arg ListInspectedAssetNodesParams) ([]string, error)
 	ListInspectedChapters(ctx context.Context, arg ListInspectedChaptersParams) ([]ListInspectedChaptersRow, error)
 	ListInspectedTrackedObjects(ctx context.Context, arg ListInspectedTrackedObjectsParams) ([]ListInspectedTrackedObjectsRow, error)
@@ -1404,6 +1413,8 @@ type Querier interface {
 	TouchStartedDVR(ctx context.Context, arg TouchStartedDVRParams) (int64, error)
 	TouchVodOriginalCatalog(ctx context.Context, arg TouchVodOriginalCatalogParams) error
 	TryAcquireRestreamCapacityRearmLock(ctx context.Context) (bool, error)
+	// The asset fence of LockThumbnailAsset, taken without waiting.
+	TryLockThumbnailAsset(ctx context.Context, arg TryLockThumbnailAssetParams) (bool, error)
 	// Background recovery takes the asset fence without waiting: a held fence means a live completion or another
 	// replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
 	TryLockThumbnailAttemptAsset(ctx context.Context, arg TryLockThumbnailAttemptAssetParams) (bool, error)

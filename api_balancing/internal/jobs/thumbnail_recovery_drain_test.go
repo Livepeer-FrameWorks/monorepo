@@ -25,7 +25,7 @@ func TestThumbnailRecoveryKeepsDrainingWhileRowsAreLeftDue(t *testing.T) {
 			}
 			return control.ThumbnailRecoveryPass{Collected: 2}, nil
 		}}
-	_, _, gced, _ := job.drainGuardedRecovery()
+	gced := job.drainGuardedRecovery().gced
 	if passes != 6 || gced != 22 {
 		t.Fatalf("passes = %d, collected = %d; want 6 passes collecting 22", passes, gced)
 	}
@@ -44,5 +44,23 @@ func TestThumbnailRecoveryStopsWhenAFullSelectionSettlesNothing(t *testing.T) {
 	job.drainGuardedRecovery()
 	if passes != 1 {
 		t.Fatalf("passes = %d, want 1", passes)
+	}
+}
+
+// A backlog of failed attempts is drained across passes like the other guarded phases: a pass that only discarded
+// failed attempts from a full selection is progress, so the drain goes on.
+func TestThumbnailRecoveryKeepsDrainingFailedAttemptsWhileRowsAreLeftDue(t *testing.T) {
+	logger, _ := logrustest.NewNullLogger()
+	passes := 0
+	job := &ThumbnailRecoveryJob{logger: logger, batch: 20, stopCh: make(chan struct{}),
+		recoverPass: func(context.Context, *sql.DB, time.Time, int) (control.ThumbnailRecoveryPass, error) {
+			passes++
+			if passes <= 5 {
+				return control.ThumbnailRecoveryPass{Discarded: 20, Backlog: true}, nil
+			}
+			return control.ThumbnailRecoveryPass{Discarded: 3}, nil
+		}}
+	if discarded := job.drainGuardedRecovery().discarded; passes != 6 || discarded != 103 {
+		t.Fatalf("passes = %d, discarded = %d; want 6 passes discarding 103", passes, discarded)
 	}
 }

@@ -362,7 +362,8 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 	t.Run("recovery fails + sweeps an attempt abandoned past its lease", func(t *testing.T) {
 		asset := "stream-rec-aband"
 		attempt := "att-rec-aband"
-		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(-time.Hour)); err != nil || !ok {
+		// Expired just now, so the failed row stays inside its settle window and is not discarded by the same pass.
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(-time.Minute)); err != nil || !ok {
 			t.Fatalf("claim: %v", err)
 		}
 		_, failedN, _, err := RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 100)
@@ -1245,5 +1246,164 @@ func TestThumbnailRecoveryRedrivesOnlyCrashedPublishes_RealPG(t *testing.T) {
 	redriven, _, _, err = RecoverStuckThumbnailAttempts(ctx, conn, time.Now(), 10)
 	if err != nil || redriven != 0 {
 		t.Fatalf("recovery with nothing left to publish: redriven=%d err=%v, want 0 so the drain stops", redriven, err)
+	}
+}
+
+// The recovery pass deletes failed attempts whose uploads and promotion copies can no longer land and enqueues their
+// staging and candidate objects in the same transaction. It leaves a failed attempt that is still inside its settle
+// window, one recorded on another store, and one the active pointer names; it never enqueues a key the published
+// version or an in-flight attempt owns, even when a failed attempt's token or recorded key names it; and it takes at
+// most one batch per pass.
+func TestThumbnailRecoveryDiscardsFailedAttemptsKeepingHeldKeys_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	ctx := context.Background()
+	files := []string{"poster.jpg", "sprite.jpg"}
+	asset := "stream-failed-gc"
+	claim := func(attempt, assetKey string) {
+		t.Helper()
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", assetKey, "node-1", "cluster-a", files, time.Now().Add(time.Hour)); err != nil || !ok {
+			t.Fatalf("claim %s: ok=%v err=%v", attempt, ok, err)
+		}
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	publish := func(attempt, assetKey string) string {
+		t.Helper()
+		tok, err := AcquireThumbnailPublishLease(ctx, conn, attempt, 2*time.Minute)
+		if err != nil || tok == "" {
+			t.Fatalf("lease %s: %q %v", attempt, tok, err)
+		}
+		for _, step := range [][2]string{{"assigned", "uploading"}, {"uploading", "verifying"}} {
+			if ok, err := TransitionThumbnailStatus(ctx, conn, attempt, step[0], step[1]); err != nil || !ok {
+				t.Fatalf("%s %s->%s: ok=%v err=%v", attempt, step[0], step[1], ok, err)
+			}
+		}
+		for _, f := range files {
+			if _, err := MarkThumbnailObjectVerifiedToken(ctx, conn, attempt, f, ThumbnailVersionKey(assetKey, tok, f), "etag", 1, tok); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ok, err := EnterThumbnailPublishingToken(ctx, conn, attempt, tok); err != nil || !ok {
+			t.Fatalf("enter publishing %s: ok=%v err=%v", attempt, ok, err)
+		}
+		if activated, err := PublishThumbnailAttemptToken(ctx, conn, attempt, tok); err != nil || !activated {
+			t.Fatalf("publish %s: activated=%v err=%v", attempt, activated, err)
+		}
+		return tok
+	}
+	// fail marks an attempt failed past its settle window the way rows failed before their staging was enqueued.
+	fail := func(attempt string, expiredFor time.Duration) {
+		t.Helper()
+		exec(`UPDATE foghorn.thumbnail_task_assignment SET status = 'failed', expiry = NOW() - make_interval(secs => $2) WHERE attempt_id = $1`,
+			attempt, expiredFor.Seconds())
+	}
+
+	claim("att-live", asset)
+	liveToken := publish("att-live", asset)
+	claim("att-inflight", asset)
+	inflightToken, err := AcquireThumbnailPublishLease(ctx, conn, "att-inflight", 2*time.Minute)
+	if err != nil || inflightToken == "" {
+		t.Fatalf("lease in-flight: %q %v", inflightToken, err)
+	}
+
+	old := failedThumbnailAttemptSettle + time.Hour
+	for _, a := range []string{"att-collides", "att-old-1", "att-old-2"} {
+		claim(a, asset)
+		fail(a, old)
+	}
+	// att-collides carries the live token and records the live and in-flight candidates as its own.
+	exec(`UPDATE foghorn.thumbnail_task_assignment SET publish_lease_token = $2 WHERE attempt_id = $1`, "att-collides", liveToken)
+	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $2 WHERE attempt_id = $1 AND file_name = 'poster.jpg'`, "att-collides", ThumbnailVersionKey(asset, liveToken, "poster.jpg"))
+	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $2 WHERE attempt_id = $1 AND file_name = 'sprite.jpg'`, "att-collides", ThumbnailVersionKey(asset, inflightToken, "sprite.jpg"))
+	exec(`UPDATE foghorn.thumbnail_task_assignment SET publish_lease_token = 'tok-old-1' WHERE attempt_id = 'att-old-1'`)
+
+	claim("att-settling", asset)
+	fail("att-settling", failedThumbnailAttemptSettle-time.Minute)
+	claim("att-elsewhere", asset)
+	fail("att-elsewhere", old)
+	exec(`UPDATE foghorn.thumbnail_task_assignment SET backend_id = 'another-store' WHERE attempt_id = 'att-elsewhere'`)
+	// A failed row the active pointer names cannot be deleted: the pointer would cascade with it.
+	claim("att-pointed", "stream-failed-gc-pointed")
+	pointedToken := publish("att-pointed", "stream-failed-gc-pointed")
+	fail("att-pointed", old)
+	exec(`DELETE FROM foghorn.staging_cleanup_queue`)
+
+	exists := func(attempt string) bool {
+		t.Helper()
+		var n int
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	queued := func(key string) bool {
+		t.Helper()
+		var n int
+		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1 AND backend_id = $2`, key, testCellBackendID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+
+	pass, err := RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pass.Discarded != 2 || !pass.Backlog {
+		t.Fatalf("first pass = %+v, want 2 discarded from a full selection", pass)
+	}
+	pass, err = RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pass.Discarded != 1 {
+		t.Fatalf("second pass = %+v, want the third collectable attempt discarded", pass)
+	}
+
+	for _, a := range []string{"att-collides", "att-old-1", "att-old-2"} {
+		if exists(a) {
+			t.Fatalf("%s must be deleted", a)
+		}
+		for _, f := range files {
+			if !queued(ThumbnailStagingKey(asset, a, f)) {
+				t.Fatalf("staged %s of %s must be enqueued", f, a)
+			}
+		}
+	}
+	for _, f := range files {
+		if !queued(ThumbnailVersionKey(asset, "tok-old-1", f)) || !queued(ThumbnailVersionKey(asset, "tok-old-1.3", f)) {
+			t.Fatalf("candidate %s of att-old-1 must be enqueued", f)
+		}
+		for _, held := range []string{
+			ThumbnailVersionKey(asset, liveToken, f), ThumbnailVersionKey(asset, liveToken+".2", f),
+			ThumbnailVersionKey(asset, inflightToken, f), ThumbnailDeterministicKey(asset, f),
+			ThumbnailStagingKey(asset, "att-live", f), ThumbnailStagingKey(asset, "att-inflight", f),
+		} {
+			if queued(held) {
+				t.Fatalf("%s is held by the published or in-flight attempt and must not be enqueued", held)
+			}
+		}
+		if queued(ThumbnailVersionKey("stream-failed-gc-pointed", pointedToken, f)) {
+			t.Fatalf("the pointed attempt's live version %s must not be enqueued", f)
+		}
+	}
+	for _, a := range []string{"att-live", "att-inflight", "att-settling", "att-elsewhere", "att-pointed"} {
+		if !exists(a) {
+			t.Fatalf("%s must be kept", a)
+		}
+	}
+	if v, ok, err := ResolveActiveThumbnailVersion(ctx, conn, asset); err != nil || !ok || v != liveToken {
+		t.Fatalf("active version = %q ok=%v err=%v, want the published token", v, ok, err)
+	}
+	if v, ok, err := ResolveActiveThumbnailVersion(ctx, conn, "stream-failed-gc-pointed"); err != nil || !ok || v != pointedToken {
+		t.Fatalf("pointed asset version = %q ok=%v err=%v, want its pointer kept", v, ok, err)
+	}
+	pass, err = RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 2)
+	if err != nil || pass.Discarded != 0 {
+		t.Fatalf("pass with nothing collectable = %+v err=%v, want 0", pass, err)
 	}
 }

@@ -286,6 +286,13 @@ swept, a `published`-but-unprojected attempt (crash between CAS and copy) is re-
 recovery phase so a persistently-failing source can't starve healthy projections — and a superseded version is GC'd only
 after a reader-safety horizon so an in-flight read of the old version can't 404.
 
+A failed attempt is never read again. Once its uploads and promotion copies can no longer land (expiry plus the
+2 min completion deadline and the 5 min provider copy window), recovery deletes its row and enqueues its staging
+and candidate objects in the same transaction, a bounded batch per pass, so a backlog of failed rows drains over
+successive ticks. Only rows recorded on this cell's store are taken, a row the active pointer names is never
+deleted, and a key that the published version, an in-flight attempt or the active pointer's token still owns is
+never enqueued.
+
 Recovery only re-drives attempts that exist. A published clip or VOD whose one processing run produced no
 attempt at all (the Thumbs process failed, the mint was refused, the upload never landed) is picked up by the
 thumbnail backfill, which queues a thumbnail-only processing job from the asset's stored media; see
