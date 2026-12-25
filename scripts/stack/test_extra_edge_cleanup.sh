@@ -95,6 +95,14 @@ expect "every scenario that enrolls an extra edge retires it on exit" every_extr
 # retires an extra edge needs it for the eviction even when it never names it.
 # shellcheck source=scripts/stack/needs_cli.sh
 . "$here/needs_cli.sh"
+operator_cli_scenarios_get_the_binary() {
+  local f missed=0
+  while IFS= read -r f; do
+    stack_scenario_needs_cli "$f" || { echo "    $(basename "$f") sources operator-cli.sh without the CLI being built"; missed=1; }
+  done < <(grep -l 'operator-cli\.sh' "$here"/scenarios/*.sh)
+  return "$missed"
+}
+expect 'every scenario that sources operator-cli.sh gets the CLI built' operator_cli_scenarios_get_the_binary
 every_retiring_scenario_builds_cli() {
   local f ok=0
   for f in "$here"/scenarios/*.sh; do
