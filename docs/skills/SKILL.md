@@ -272,7 +272,7 @@ Two management paths: use `set_node_mode` / `get_node_health` MCP tools when you
 
 - Available balance is below €5 with active streams
 - An operation returns `ACCOUNT_SUSPENDED` or `PAYMENT_SETUP_REQUIRED`
-- An operation returns `ACCOUNT_VERIFICATION_REQUIRED`: the account is not verified yet, so its streams play only as the owner's preview and restream targets and pull sources are refused. A human opens the error's `verify_url` and adds a card (no charge) or tops up any amount; a top-up through `topup_balance` or x402 also verifies it. Do not retry until then
+- An operation returns `ACCOUNT_VERIFICATION_REQUIRED`: the account is not verified yet, so its streams play only as the owner's preview and restream targets, pull sources and video imports from a URL are refused. A human opens the error's `verify_url` and adds a card (no charge) or tops up any amount; a top-up through `topup_balance` or x402 also verifies it. Do not retry until then
 - Viewers get `STREAM_NOT_PUBLIC` with reason `tenant_unverified`: the same unverified account; the player shows "This stream isn't public yet"
 - A GraphQL WebSocket closes with code `4403` and reason `account deactivated`, or sign-in answers `ACCOUNT_SUSPENDED` or `ACCOUNT_INACTIVE`: an operator deactivated the user, or suspended or closed the account, so stop reconnecting
 - A diagnosis tool (`diagnose_rebuffering`, `diagnose_buffer_health`, `diagnose_packet_loss`) reports `critical`

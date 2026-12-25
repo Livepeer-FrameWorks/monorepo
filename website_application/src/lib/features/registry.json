@@ -3884,7 +3884,7 @@
           "area": "",
           "kind": "product",
           "audience": "product",
-          "description": "New free accounts ingest and preview their own streams; public playback, restreaming, pull sources and the full free tier start once the account saves a card (no charge) or pays. One card verifies one free account, and operators can verify or hold an account with an audited reason.",
+          "description": "New free accounts ingest and preview their own streams; public playback, restreaming, pull sources, video imports from a URL and the full free tier start once the account saves a card (no charge) or pays. One card verifies one free account, and operators can verify or hold an account with an audited reason.",
           "status": "shipped",
           "horizon": "now",
           "required_surfaces": {

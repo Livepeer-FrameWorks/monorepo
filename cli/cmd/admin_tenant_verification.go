@@ -20,10 +20,10 @@ type tenantVerificationClient interface {
 }
 
 const tenantVerificationLong = `An unverified tenant ingests, and its owner previews its streams in the
-dashboard. Public playback, restreaming, pull sources and the full free tier
-start once it is verified: by a saved card (no charge), by any payment or
-top-up, by a paid plan or operator grant, or by an operator. Zero-balance pay
-as you go does not verify a tenant.`
+dashboard. Public playback, restreaming, pull sources, video imports from a
+URL and the full free tier start once it is verified: by a saved card (no
+charge), by any payment or top-up, by a paid plan or operator grant, or by an
+operator. Zero-balance pay as you go does not verify a tenant.`
 
 func newAdminTenantsVerifyCmd() *cobra.Command {
 	cmd := &cobra.Command{

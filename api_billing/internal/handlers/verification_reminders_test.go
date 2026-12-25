@@ -94,7 +94,7 @@ func TestVerificationReminderTemplate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Verify your account to go public", "only you can watch them until you verify", "Add a card (no charge)", "https://app.example.test/account/verify", "Verify now"} {
+	for _, want := range []string{"Verify your account to go public", "only you can watch them until you verify", "Add a card (no charge)", "video imports from a URL", "https://app.example.test/account/verify", "Verify now"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("reminder lacks %q", want)
 		}

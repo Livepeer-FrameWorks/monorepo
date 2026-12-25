@@ -221,7 +221,7 @@ var billingEmailTemplates = map[string]string{
 	"verification_reminder": `
 <p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">{{if .TenantName}}Hello {{.TenantName}},{{else}}Hello,{{end}}</p>
 <p style="margin:0 0 16px; color:#24283b; font-size:15px; line-height:23px;">Your streams work, but only you can watch them until you verify: in your dashboard they play as a preview, and viewers of your public links see that the stream isn't public yet.</p>
-<p style="margin:0 0 18px; color:#24283b; font-size:15px; line-height:23px;">Add a card (no charge) or top up any amount to turn on public playback, restreaming and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card. This keeps free streaming available by stopping abuse.</p>
+<p style="margin:0 0 18px; color:#24283b; font-size:15px; line-height:23px;">Add a card (no charge) or top up any amount to turn on public playback, restreaming, video imports from a URL and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card. This keeps free streaming available by stopping abuse.</p>
 {{template "action" (action .LoginURL "Verify now")}}`,
 
 	"account_suspended": `

@@ -14,7 +14,7 @@ import (
 const PurposeAccountVerification = "account_verification"
 
 // verificationSubmitMessage is shown beside Stripe's confirmation button.
-const verificationSubmitMessage = "No charge is made. Saving a card verifies your FrameWorks account and turns on public playback, restreaming and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card."
+const verificationSubmitMessage = "No charge is made. Saving a card verifies your FrameWorks account and turns on public playback, restreaming, video imports from a URL and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card."
 
 // VerificationCheckoutParams describes a card verification Checkout Session.
 type VerificationCheckoutParams struct {
