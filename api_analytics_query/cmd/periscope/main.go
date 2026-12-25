@@ -121,12 +121,33 @@ func main() {
 		DebugConfigOptions: configOptions,
 	})
 
+	// Quartermaster registers this service and says which clusters a customer
+	// owns. Without it, cluster statistics are refused to customers.
+	quartermaster, qmErr := qmclient.NewGRPCClient(qmclient.GRPCConfig{
+		GRPCAddr:           cfg.QuartermasterGRPCAddr,
+		Timeout:            10 * time.Second,
+		Logger:             logger,
+		ServiceToken:       cfg.ServiceToken,
+		PreferServiceToken: true,
+		AllowInsecure:      cfg.AllowInsecure,
+		CACertFile:         cfg.CAPath,
+		ServerName:         cfg.QuartermasterGRPCTLSServerName,
+	})
+	var clusterOwnership periscopegrpc.ClusterOwnership
+	if qmErr != nil {
+		logger.WithError(qmErr).Warn("Failed to create Quartermaster gRPC client")
+	} else {
+		clusterOwnership = quartermaster
+		defer func() { _ = quartermaster.Close() }()
+	}
+
 	// NewGRPCServer waits for the gRPC TLS files, so the server builds in the
 	// background while HTTP health already serves.
 	buildGRPCServer := func(buildCtx context.Context) (*grpc.Server, error) {
 		return periscopegrpc.NewGRPCServer(buildCtx, periscopegrpc.GRPCServerConfig{
 			ClickHouse:           clickhouse,
 			ReplayDB:             replayDB,
+			ClusterOwnership:     clusterOwnership,
 			Logger:               logger,
 			ServiceToken:         cfg.ServiceToken,
 			ServiceTokenAccepted: cfg.ServiceTokenAccepted,
@@ -144,20 +165,9 @@ func main() {
 
 	// Best-effort service registration in Quartermaster (using gRPC)
 	go func() {
-		qc, qcErr := qmclient.NewGRPCClient(qmclient.GRPCConfig{
-			GRPCAddr:      cfg.QuartermasterGRPCAddr,
-			Timeout:       10 * time.Second,
-			Logger:        logger,
-			ServiceToken:  cfg.ServiceToken,
-			AllowInsecure: cfg.AllowInsecure,
-			CACertFile:    cfg.CAPath,
-			ServerName:    cfg.QuartermasterGRPCTLSServerName,
-		})
-		if qcErr != nil {
-			logger.WithError(qcErr).Warn("Failed to create Quartermaster gRPC client")
+		if quartermaster == nil {
 			return
 		}
-		defer func() { _ = qc.Close() }()
 		req, reqErr := qmbootstrap.NewServiceRequest(qmbootstrap.ServiceRegistration{
 			ServiceType:   "periscope-query",
 			Port:          cfg.HTTPListen.Port,
@@ -169,7 +179,7 @@ func main() {
 			logger.WithError(reqErr).Warn("Quartermaster bootstrap skipped")
 			return
 		}
-		if _, bootstrapErr := qmbootstrap.BootstrapServiceWithRetry(ctx, qc, req, logger, qmbootstrap.DefaultRetryConfig("periscope-query")); bootstrapErr != nil {
+		if _, bootstrapErr := qmbootstrap.BootstrapServiceWithRetry(ctx, quartermaster, req, logger, qmbootstrap.DefaultRetryConfig("periscope-query")); bootstrapErr != nil {
 			logger.WithError(bootstrapErr).Warn("Quartermaster bootstrap (periscope-query) failed")
 		} else {
 			logger.Info("Quartermaster bootstrap (periscope-query) ok")

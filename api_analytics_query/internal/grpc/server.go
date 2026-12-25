@@ -54,9 +54,10 @@ type PeriscopeServer struct {
 	periscopepb.UnimplementedOrchestratorAnalyticsServiceServer
 	periscopepb.UnimplementedNetworkObservationServiceServer
 
-	clickhouse database.ClickHouseConn
-	logger     logging.Logger
-	metrics    *metrics.Metrics
+	clickhouse       database.ClickHouseConn
+	clusterOwnership ClusterOwnership
+	logger           logging.Logger
+	metrics          *metrics.Metrics
 }
 
 // NewPeriscopeServer creates a new Periscope gRPC server
@@ -85,6 +86,8 @@ func parseEventPayload(eventData string) *structpb.Struct {
 
 // requireTenantID extracts tenant_id from request or context.
 // Ensures authenticated tenant IDs cannot be overridden by request payloads.
+// RequestTenantInterceptor has already refused a user token without a tenant
+// that names one, so a request tenant is taken as is from service calls only.
 func requireTenantID(ctx context.Context, reqTenantID string) (string, error) {
 	ctxTenantID := middleware.GetTenantID(ctx)
 	if ctxTenantID != "" {
@@ -3279,6 +3282,9 @@ func (s *PeriscopeServer) ListTenantActivity(ctx context.Context, req *periscope
 
 // GetNetworkLiveStats returns platform-wide live stats per cluster (no tenant filter).
 func (s *PeriscopeServer) GetNetworkLiveStats(ctx context.Context, _ *periscopepb.GetNetworkLiveStatsRequest) (*periscopepb.GetNetworkLiveStatsResponse, error) {
+	if err := requirePlatformReader(ctx); err != nil {
+		return nil, err
+	}
 	type clusterStats struct {
 		activeStreams      int32
 		viewers            int32
@@ -5464,10 +5470,10 @@ func (s *PeriscopeServer) GetPlayerBootTimeSeries(ctx context.Context, req *peri
 // GetClusterBootOps returns the operator-facing boot aggregate for clusters the
 // caller owns. It reads ONLY token-attributed rows (cluster_attributed = 1) and
 // projects no content/stream/session/url/tenant identifiers — it is intentionally
-// redacted. Cluster ownership is authorized at the API layer; this method trusts
-// the cluster_ids it is given.
+// redacted. A customer must own every requested cluster.
 func (s *PeriscopeServer) GetClusterBootOps(ctx context.Context, req *periscopepb.GetClusterBootOpsRequest) (*periscopepb.GetClusterBootOpsResponse, error) {
-	if _, err := requireTenantID(ctx, req.GetTenantId()); err != nil {
+	tenantID, err := requireTenantID(ctx, req.GetTenantId())
+	if err != nil {
 		return nil, err
 	}
 
@@ -5480,6 +5486,9 @@ func (s *PeriscopeServer) GetClusterBootOps(ctx context.Context, req *periscopep
 	if len(clusterIDs) == 0 {
 		// No owned clusters → nothing to aggregate.
 		return &periscopepb.GetClusterBootOpsResponse{}, nil
+	}
+	if err = s.authorizeClusterStatistics(ctx, tenantID, clusterIDs); err != nil {
+		return nil, err
 	}
 
 	placeholders := make([]string, len(clusterIDs))
@@ -5981,7 +5990,8 @@ func (s *PeriscopeServer) GetSessionQoeTimeSeries(ctx context.Context, req *peri
 // caller owns — token-attributed rows only (cluster_attributed = 1), redacted to
 // serving cluster/node/protocol. Ratios are over the deduped (FINAL) beacon sums.
 func (s *PeriscopeServer) GetClusterQoeOps(ctx context.Context, req *periscopepb.GetClusterQoeOpsRequest) (*periscopepb.GetClusterQoeOpsResponse, error) {
-	if _, err := requireTenantID(ctx, req.GetTenantId()); err != nil {
+	tenantID, err := requireTenantID(ctx, req.GetTenantId())
+	if err != nil {
 		return nil, err
 	}
 	startTime, endTime, err := validateTimeRangeProto(req.GetTimeRange())
@@ -5991,6 +6001,9 @@ func (s *PeriscopeServer) GetClusterQoeOps(ctx context.Context, req *periscopepb
 	clusterIDs := req.GetClusterIds()
 	if len(clusterIDs) == 0 {
 		return &periscopepb.GetClusterQoeOpsResponse{}, nil
+	}
+	if err = s.authorizeClusterStatistics(ctx, tenantID, clusterIDs); err != nil {
+		return nil, err
 	}
 
 	placeholders := make([]string, len(clusterIDs))
@@ -8335,6 +8348,7 @@ func (s *PeriscopeServer) GetAPIUsage(ctx context.Context, req *periscopepb.GetA
 type GRPCServerConfig struct {
 	ClickHouse           database.ClickHouseConn
 	ReplayDB             *sql.DB
+	ClusterOwnership     ClusterOwnership
 	Logger               logging.Logger
 	ServiceToken         string
 	ServiceTokenAccepted string
@@ -8346,12 +8360,8 @@ type GRPCServerConfig struct {
 	AllowInsecure        bool
 }
 
-// NewGRPCServer creates the Periscope gRPC server. It waits up to two minutes
-// for the TLS files, returning early when ctx is cancelled, and returns TLS
-// errors instead of exiting, so server.Run owns the shutdown.
-func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, error) {
-	// Chain auth interceptor with logging interceptor
-	grpcAuthCfg := middleware.GRPCAuthConfig{
+func periscopeAuthConfig(cfg GRPCServerConfig) middleware.GRPCAuthConfig {
+	return middleware.GRPCAuthConfig{
 		ServiceToken:             cfg.ServiceToken,
 		ServiceTokenAccepted:     cfg.ServiceTokenAccepted,
 		JWTSecret:                cfg.JWTSecret,
@@ -8365,21 +8375,30 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 			"/grpc.health.v1.Health/Watch",
 		},
 	}
-	authInterceptor := middleware.GRPCAuthInterceptor(grpcAuthCfg)
+}
 
+func periscopeUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor {
 	// GRPCMetricsInterceptor sits outermost so Unauthenticated /
-	// PermissionDenied rejections from authInterceptor still show up in
+	// PermissionDenied rejections from the auth interceptor still show up in
 	// periscope_query_grpc_requests_total.
+	return []grpc.UnaryServerInterceptor{
+		middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
+		unaryInterceptor(cfg.Logger),
+		middleware.GRPCAuthInterceptor(periscopeAuthConfig(cfg)),
+		middleware.RequestTenantInterceptor(),
+		apiTokenAuthorizationInterceptor(),
+		middleware.DelegatedJWTReplayInterceptor(cfg.ReplayDB, "periscope"),
+	}
+}
+
+// NewGRPCServer creates the Periscope gRPC server. It waits up to two minutes
+// for the TLS files, returning early when ctx is cancelled, and returns TLS
+// errors instead of exiting, so server.Run owns the shutdown.
+func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, error) {
 	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(
-			middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
-			unaryInterceptor(cfg.Logger),
-			authInterceptor,
-			apiTokenAuthorizationInterceptor(),
-			middleware.DelegatedJWTReplayInterceptor(cfg.ReplayDB, "periscope"),
-		),
+		grpc.ChainUnaryInterceptor(periscopeUnaryInterceptors(cfg)...),
 		grpc.ChainStreamInterceptor(
-			middleware.GRPCStreamAuthInterceptor(grpcAuthCfg),
+			middleware.GRPCStreamAuthInterceptor(periscopeAuthConfig(cfg)),
 			middleware.DelegatedJWTStreamReplayInterceptor(cfg.ReplayDB, "periscope"),
 		),
 	}
@@ -8403,12 +8422,23 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 
 	server := grpcutil.NewServer(opts...)
 	periscopeServer := &PeriscopeServer{
-		clickhouse: cfg.ClickHouse,
-		logger:     cfg.Logger,
-		metrics:    cfg.Metrics,
+		clickhouse:       cfg.ClickHouse,
+		clusterOwnership: cfg.ClusterOwnership,
+		logger:           cfg.Logger,
+		metrics:          cfg.Metrics,
 	}
 
-	// Register all services
+	registerPeriscopeServices(server, periscopeServer)
+
+	// Register gRPC health checking service
+	hs := health.NewServer()
+	fwserver.RegisterHealthServer(server, hs)
+	reflection.Register(server)
+
+	return server, nil
+}
+
+func registerPeriscopeServices(server *grpc.Server, periscopeServer *PeriscopeServer) {
 	periscopepb.RegisterStreamAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterViewerAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterTrackAnalyticsServiceServer(server, periscopeServer)
@@ -8421,13 +8451,6 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	periscopepb.RegisterAggregatedAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterOrchestratorAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterNetworkObservationServiceServer(server, periscopeServer)
-
-	// Register gRPC health checking service
-	hs := health.NewServer()
-	fwserver.RegisterHealthServer(server, hs)
-	reflection.Register(server)
-
-	return server, nil
 }
 
 // unaryInterceptor logs gRPC requests
@@ -8442,6 +8465,9 @@ func unaryInterceptor(logger logging.Logger) grpc.UnaryServerInterceptor {
 
 // GetNetworkUsage returns network-wide usage totals grouped by period.
 func (s *PeriscopeServer) GetNetworkUsage(ctx context.Context, req *periscopepb.GetNetworkUsageRequest) (*periscopepb.GetNetworkUsageResponse, error) {
+	if err := requirePlatformReader(ctx); err != nil {
+		return nil, err
+	}
 	startTime, endTime, err := validateTimeRangeProto(req.GetTimeRange())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid time range: %v", err)
@@ -8554,6 +8580,9 @@ func (s *PeriscopeServer) GetNetworkUsage(ctx context.Context, req *periscopepb.
 
 // GetAcquisitionFunnel returns signup counts grouped by channel/method/UTM/referral.
 func (s *PeriscopeServer) GetAcquisitionFunnel(ctx context.Context, req *periscopepb.GetAcquisitionFunnelRequest) (*periscopepb.GetAcquisitionFunnelResponse, error) {
+	if err := requirePlatformReader(ctx); err != nil {
+		return nil, err
+	}
 	startTime, endTime, err := validateTimeRangeProto(req.GetTimeRange())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid time range: %v", err)
@@ -8612,6 +8641,9 @@ func (s *PeriscopeServer) GetAcquisitionFunnel(ctx context.Context, req *perisco
 
 // GetAcquisitionCohortUsage returns usage totals grouped by acquisition cohorts.
 func (s *PeriscopeServer) GetAcquisitionCohortUsage(ctx context.Context, req *periscopepb.GetAcquisitionCohortUsageRequest) (*periscopepb.GetAcquisitionCohortUsageResponse, error) {
+	if err := requirePlatformReader(ctx); err != nil {
+		return nil, err
+	}
 	startTime, endTime, err := validateTimeRangeProto(req.GetTimeRange())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid time range: %v", err)

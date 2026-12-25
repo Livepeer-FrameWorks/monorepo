@@ -406,7 +406,7 @@ func TestTenantDailyStatsIncludesRestreamEgressWithoutInventingViewers_RealClick
 		t.Fatalf("delivery-only daily history was not preserved: %+v", deliveryDay)
 	}
 
-	network, err := server.GetNetworkUsage(ctx, &periscopepb.GetNetworkUsageRequest{
+	network, err := server.GetNetworkUsage(context.WithValue(ctx, ctxkeys.KeyAuthType, "service"), &periscopepb.GetNetworkUsageRequest{
 		TimeRange: timeRange, GroupBy: periscopepb.NetworkUsageGroupBy_NETWORK_USAGE_GROUP_BY_DAY,
 	})
 	if err != nil {
@@ -420,7 +420,7 @@ func TestTenantDailyStatsIncludesRestreamEgressWithoutInventingViewers_RealClick
 		t.Fatalf("network history dropped a one-sided usage period: %+v", network.GetRecords())
 	}
 
-	cohort, err := server.GetAcquisitionCohortUsage(ctx, &periscopepb.GetAcquisitionCohortUsageRequest{TimeRange: timeRange})
+	cohort, err := server.GetAcquisitionCohortUsage(context.WithValue(ctx, ctxkeys.KeyAuthType, "service"), &periscopepb.GetAcquisitionCohortUsageRequest{TimeRange: timeRange})
 	if err != nil {
 		t.Fatal(err)
 	}

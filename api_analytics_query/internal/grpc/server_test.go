@@ -312,7 +312,7 @@ func TestGetNetworkLiveStatsEgressCapacity(t *testing.T) {
 			AddRow("edge-b", int32(1)),
 	)
 
-	resp, err := server.GetNetworkLiveStats(context.Background(), &periscopepb.GetNetworkLiveStatsRequest{})
+	resp, err := server.GetNetworkLiveStats(serviceTestContext(), &periscopepb.GetNetworkLiveStatsRequest{})
 	if err != nil {
 		t.Fatalf("GetNetworkLiveStats: %v", err)
 	}
@@ -1771,7 +1771,7 @@ func TestNetworkLiveStatsFailsOnStorageErrors(t *testing.T) {
 				}
 				expected.WillReturnRows(row)
 			}
-			_, err = server.GetNetworkLiveStats(context.Background(), &periscopepb.GetNetworkLiveStatsRequest{})
+			_, err = server.GetNetworkLiveStats(serviceTestContext(), &periscopepb.GetNetworkLiveStatsRequest{})
 			if status.Code(err) != codes.Unavailable {
 				t.Fatalf("%s failure returned %v, want Unavailable", failure, err)
 			}
