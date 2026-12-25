@@ -73,7 +73,8 @@ needs credit before it can go live, and its first settled top-up verifies it. Un
 - Viewers of your streams see "This stream isn't public yet", and direct HLS, DASH and WebRTC
   requests are refused. At most 3 preview sessions can watch a stream at once.
 - Restream (multistream) targets and pull sources are held; the API refuses them with
-  `ACCOUNT_VERIFICATION_REQUIRED`.
+  `ACCOUNT_VERIFICATION_REQUIRED`. Importing a video from a URL is refused the same way; uploading
+  a file is not.
 
 Verify on **Account â†’ Verification** in one of two ways:
 
@@ -108,7 +109,7 @@ Free closes on the normal monthly accounting cadence and produces an itemized â‚
 - **Storage cap.** At the 10 GB durable limit, new recordings, VOD uploads, and clip exports are rejected. Existing artifacts remain available until their effective retention deadline; the Free tier caps retention at 30 days.
 - Load is computed per media cluster as `max(avg(CPU%), uplink utilization %)` across healthy edge nodes.
 
-Public playback, restreaming and pull sources need a [verified account](#verify-your-account).
+Public playback, restreaming, pull sources and video imports from a URL need a [verified account](#verify-your-account).
 
 **Not included:**
 

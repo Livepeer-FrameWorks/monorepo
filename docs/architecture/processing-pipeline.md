@@ -309,8 +309,9 @@ loopback-only); `STACK_LIVE_MKV_INGEST_URL` can override that endpoint.
 An import is a VOD upload whose processing input is a tenant http(s) URL instead of an S3 object.
 Foghorn never fetches it.
 
-1. Commodore `ImportVodAsset` (`api_control/internal/grpc/vod_import.go`) validates the URL
-   (http/https, no credentials, public destination via `validatePublicDestinationHost`) and the
+1. Commodore `ImportVodAsset` (`api_control/internal/grpc/vod_import.go`) admits the URL as a
+   customer-supplied address (http/https, no credentials, verified account, host not blocked, public
+   destination; see [abuse-blocklist.md](abuse-blocklist.md#customer-supplied-addresses)) and checks the
    filename extension (mp4, mov, mkv, webm, ts, m2ts, mts: the relay-safe formats; avi/flv/m4v need a local
    file and are refused), registers the asset and its creation intent like an upload, and calls
    Foghorn.
@@ -325,7 +326,9 @@ Foghorn never fetches it.
 4. On a relay miss, `RelayResolve` for the upload answers with `tenant_source_url`
    (`fillImportSourceResolve`) instead of a presign. The relay fetches it in block-aligned `Range`
    requests with its tenant-source client, which dials only public addresses on every connection
-   and redirect (`api_sidecar/internal/relay/server.go`, `newTenantSourceClient`). The source must
+   and redirect (`api_sidecar/internal/relay/server.go`, `newTenantSourceClient`). Foghorn answers a
+   blocked host as a missing source, and the relay asks it about the host of every redirect first
+   (`api_sidecar/internal/relay/tenant_source.go`); a refusal fails the job without a retry. The source must
    therefore support range requests. The relay records the source size it admitted to its block
    cache (`TakeProcessingInputSize`).
 5. Once Mist has opened the source, Helmsman's first `ProcessingJobProgress` carries

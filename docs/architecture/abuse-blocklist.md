@@ -16,12 +16,13 @@ Commodore ── platform_blocklist (+ append-only platform_blocklist_audit)
    │
    ├─ sign-up, email linking, wallet sign-in/sign-up/linking,
    │  API-token validation, push target / pull source /
-   │  playback-auth webhook writes                              (checked in-process)
+   │  video import / playback-auth webhook writes               (checked in-process)
    ├─ media authority: operator-blocked stream → denied publish and play
    │
    ├─ ListEnforcedBlocklist (service-only) ──► blocklistcache in Foghorn and Bosun, every 15 s
    │      publisher_cidr  → PUSH_REWRITE refused, refusal reason `blocked_network`
    │      target_host     → saved push targets failed, pull sources not placed,
+   │                        import sources and their redirects refused,
    │                        webhook and playback-auth connections refused
    │      referrer_host   → viewer refused at playback admission
    │
@@ -38,23 +39,23 @@ endpoint on a blocklisted `target_host` like a seed restream pattern: its
 `Blocked` lookup is the blocklist cache. Every blocklist refusal is counted in
 `foghorn_abuse_publish_refusals_total`: a refused publisher network with
 reason `blocked_network` and no tenant, a publish to an operator-blocked stream
-with `blocked_stream`, a refused push target or pull source with
+with `blocked_stream`, a refused push target, pull source or import source with
 reason `blocklisted_target` and its tenant, and a viewer refused for its
 referrer under the same reason with the stream's tenant. All these reasons contain
 `block`, which `AbuseBlocklistRefusal` keys on.
 
 ## Entry types
 
-| Type               | Normalized value                           | Enforced in                                                                                                                                         |
-| ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                                                                                       |
-| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip`                                                                        |
-| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                                                                                                   |
-| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                                                                                                   |
-| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`                                                                          |
-| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal                                                                        |
-| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target, pull source and playback-auth webhook writes; Foghorn dispatch and playback-auth calls; Bosun endpoint writes and deliveries |
-| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)                                                                              |
+| Type               | Normalized value                           | Enforced in                                                                                                                                                                       |
+| ------------------ | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publisher_cidr`   | network (`/32`, `/128` for one address)    | Foghorn `ProcessPublisher`, before the stream key is resolved                                                                                                                     |
+| `signup_cidr`      | network                                    | Commodore `Register` and wallet sign-up, against gRPC metadata `x-client-ip`                                                                                                      |
+| `email`            | canonical mailbox (`+tag` cut, Gmail dots) | Commodore `Register`, `LinkEmail`                                                                                                                                                 |
+| `email_domain`     | domain; subdomains match                   | Commodore `Register`, `LinkEmail`                                                                                                                                                 |
+| `wallet_address`   | EIP-55 address                             | Commodore wallet sign-in, wallet sign-up, `LinkWallet`, `ValidateAPIToken`                                                                                                        |
+| `card_fingerprint` | opaque fingerprint                         | Purser card verification refuses the card; the tenant sees a generic refusal                                                                                                      |
+| `target_host`      | host; subdomains match, IP literals exact  | Commodore push target, pull source, video import and playback-auth webhook writes; Foghorn dispatch, import sources and playback-auth calls; Bosun endpoint writes and deliveries |
+| `referrer_host`    | host; subdomains match                     | Foghorn playback admission (USER_NEW and the PLAY_REWRITE policy path)                                                                                                            |
 
 `pkg/blocklist` owns parsing, normalization and matching, so the CLI, Commodore
 and Foghorn agree on what a value means. An entry has a reason, the operator
@@ -162,6 +163,35 @@ tenants that may match, counted apart from those that do.
 most 90 days. No admission, authority or billing path reads it and no tenant API returns it. Every
 change writes the private operator history.
 
+## Customer-supplied addresses
+
+`admitCustomerAddress` in Commodore is the one check for an address the platform will connect to for
+a customer. `pkg/customeraddress` names the kinds, and `customerAddressRules` holds a rule for each:
+
+| Kind               | Account must be verified | Host is looked up on write                                |
+| ------------------ | ------------------------ | --------------------------------------------------------- |
+| `video_import`     | yes                      | yes; public addresses only, also on a self-hosted cluster |
+| `pull_source`      | yes                      | no; the edge that pulls checks it                         |
+| `push_target`      | yes                      | no; the edge that pushes checks it                        |
+| `playback_webhook` | no                       | yes                                                       |
+
+A playback webhook is open to unverified accounts because an integration is built and tested before
+the account is verified, and the webhook only decides who may watch. Bosun admits the fifth kind,
+`event_webhook`, with its own validation, also for unverified accounts.
+
+The checks run in the order form, account, blocklist, lookup, so a refused account or host never
+makes the platform resolve a name. A changed address passes all of them whether or not it is
+enabled. Putting a stored address back to use needs a verified account; for a pull source it also
+checks the blocklist again. Disabling and renaming stay open.
+
+A failed lookup answers that the host name could not be resolved. The resolver's own error names
+the platform's DNS server, so `restream.ResolutionError` keeps it out of the text and the services
+log it.
+
+`TestCustomerAddressInventory` in `api_gateway/internal/resolvers` walks the public schema and the
+requests of the services the gateway calls. A URL-like input fails it until it is registered with
+its kind, or with the reason why no service connects to it. It recognizes fields by name.
+
 ## Enforcement rules
 
 - **Fail closed in Commodore.** A blocklist read failure refuses the request
@@ -183,6 +213,12 @@ change writes the private operator history.
   blocked host with status `failed` and reason `blocked_destination`, removes
   it from the activation, and records a pull source on a blocked host as
   `blocked_uri` without placing it.
+- **Blocked import sources.** Every read of an import asks Foghorn for its source. Foghorn answers a
+  blocked host from the in-memory list as a missing source, so an entry added after the import was
+  queued fails it. Before the edge follows a redirect it asks Foghorn about the new host
+  (`RelayResolveRequest.redirect_host`) and reuses a yes for 15 seconds; a refusal fails the import,
+  and no answer fails only the attempt. A Foghorn that does not know the field answers yes, and an
+  edge that does not send it follows redirects under the public-destination policy alone.
 - **Blocked webhook receivers.** `DestinationPolicy.BlockedHost` answers from the in-memory
   list, without a lookup per call. Bosun's endpoint validation and the HTTP clients of Bosun and
   of Foghorn's playback-auth webhooks ask it for the host name and for the address of each
@@ -286,6 +322,8 @@ platform-operator JWT and a reason.
 - `api_balancing/internal/triggers/playback_auth.go` - referrer host refusal at playback admission
 - `pkg/blocklistcache/` - the cached copy in Foghorn and Bosun
 - `pkg/restream/policy.go`, `pkg/restream/client.go` - blocked webhook receivers
+- `pkg/customeraddress/`, `api_control/internal/grpc/customer_address.go` - kinds of customer address and their rules
+- `api_balancing/internal/control/relay_resolve.go`, `api_sidecar/internal/relay/tenant_source.go` - import sources and redirects
 - `api_balancing/internal/triggers/processor.go` - publisher, push target and pull source checks
 - `api_assets/internal/withheld/` and `api_assets/internal/handlers/assets.go` - Chandler withholding
 - `cli/cmd/admin_abuse.go`, `admin_signup_networks.go`, `admin_blocklist_preview.go`, `admin_signups.go`,

@@ -514,6 +514,8 @@ upload: `upload.created` fires on acceptance, `upload.completed` once the node h
 source (with its size), then `upload.ready` or `upload.failed`. A source that cannot be fetched
 emits `upload.failed` without `upload.completed` (see [Events](/builders/events)).
 
+- **Account**: importing needs a [verified account](/builders/billing/#verify-your-account). Uploading
+  a file does not.
 - **Sources**: `https://` and `http://` URLs. For content on IPFS or Arweave, pass a public
   gateway's https link.
 - **Range requests**: the server must support HTTP range requests, as S3, CDNs, and IPFS
@@ -523,7 +525,8 @@ emits `upload.failed` without `upload.completed` (see [Events](/builders/events)
   a local file (`avi`, `flv`, `m4v`) are not importable; upload them instead.
 - **Reachability**: the URL must be publicly reachable. Private, loopback, and cloud-metadata
   addresses are refused on every connection, including after a redirect. Up to 5 http(s)
-  redirects are followed.
+  redirects are followed. A host that is blocked on the platform is refused, also as the target of
+  a redirect.
 - **Failures**: a source that cannot be read or processed fails the asset with `upload.failed`;
   the asset's `errorMessage` has the detail.
 

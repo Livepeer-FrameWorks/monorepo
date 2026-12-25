@@ -3415,8 +3415,8 @@ as a preview in the dashboard. Public playback, restreaming, pull sources and th
 start once the account is verified: by saving a card (no charge) on the account's verification page,
 by any top-up or payment, or by support. One card verifies one free account.
 
-Operations an unverified account cannot use yet, such as adding a restream target or creating a
-pull stream, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
+Operations an unverified account cannot use yet, such as adding a restream target, creating a
+pull stream or importing a video from a URL, refuse with `extensions.code` `ACCOUNT_VERIFICATION_REQUIRED`:
 
 ```json
 {
@@ -16849,7 +16849,8 @@ needs credit before it can go live, and its first settled top-up verifies it. Un
 - Viewers of your streams see "This stream isn't public yet", and direct HLS, DASH and WebRTC
   requests are refused. At most 3 preview sessions can watch a stream at once.
 - Restream (multistream) targets and pull sources are held; the API refuses them with
-  `ACCOUNT_VERIFICATION_REQUIRED`.
+  `ACCOUNT_VERIFICATION_REQUIRED`. Importing a video from a URL is refused the same way; uploading
+  a file is not.
 
 Verify on **Account â†’ Verification** in one of two ways:
 
@@ -16884,7 +16885,7 @@ Free closes on the normal monthly accounting cadence and produces an itemized â‚
 - **Storage cap.** At the 10 GB durable limit, new recordings, VOD uploads, and clip exports are rejected. Existing artifacts remain available until their effective retention deadline; the Free tier caps retention at 30 days.
 - Load is computed per media cluster as `max(avg(CPU%), uplink utilization %)` across healthy edge nodes.
 
-Public playback, restreaming and pull sources need a [verified account](#verify-your-account).
+Public playback, restreaming, pull sources and video imports from a URL need a [verified account](#verify-your-account).
 
 **Not included:**
 
@@ -25330,6 +25331,8 @@ upload: `upload.created` fires on acceptance, `upload.completed` once the node h
 source (with its size), then `upload.ready` or `upload.failed`. A source that cannot be fetched
 emits `upload.failed` without `upload.completed` (see [Events](/builders/events)).
 
+- **Account**: importing needs a [verified account](/builders/billing/#verify-your-account). Uploading
+  a file does not.
 - **Sources**: `https://` and `http://` URLs. For content on IPFS or Arweave, pass a public
   gateway's https link.
 - **Range requests**: the server must support HTTP range requests, as S3, CDNs, and IPFS
@@ -25339,7 +25342,8 @@ emits `upload.failed` without `upload.completed` (see [Events](/builders/events)
   a local file (`avi`, `flv`, `m4v`) are not importable; upload them instead.
 - **Reachability**: the URL must be publicly reachable. Private, loopback, and cloud-metadata
   addresses are refused on every connection, including after a redirect. Up to 5 http(s)
-  redirects are followed.
+  redirects are followed. A host that is blocked on the platform is refused, also as the target of
+  a redirect.
 - **Failures**: a source that cannot be read or processed fails the asset with `upload.failed`;
   the asset's `errorMessage` has the detail.
 

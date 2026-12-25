@@ -2,8 +2,8 @@
 
 A tenant is either unverified or verified. A new tenant starts unverified, on Free and on a wallet
 account's zero-balance pay as you go alike. A free tenant ingests, and its
-owner previews its streams in the dashboard. Public playback, restreaming, pull sources and the full
-free tier need a verified tenant. The trust level stops throwaway free accounts from relaying
+owner previews its streams in the dashboard. Public playback, restreaming, pull sources, video
+imports from a URL and the full free tier need a verified tenant. The trust level stops throwaway free accounts from relaying
 pirated or abusive streams to an audience, without charging honest users.
 
 ## How a tenant becomes verified
@@ -109,8 +109,10 @@ as unverified.
 | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ingest           | Admitted, unless its prepaid balance is empty, as for a wallet account that never paid.                                                                                                                                                                                                                                           |
 | Playback         | Only with an owner preview token. Foghorn refuses others with `STREAM_NOT_PUBLIC`, reason `tenant_unverified`, on gRPC and HTTP resolve, `PLAY_REWRITE` and `USER_NEW`. The playback grant blocks new edge-local sessions, and Purser caps the tenant's concurrent viewers at 3 so a leaked preview URL cannot serve an audience. |
-| Restream targets | Commodore refuses creating or enabling them with `ACCOUNT_VERIFICATION_REQUIRED`. The signed live-stream secret carries no push target. Stream key validation, authority reconciliation and local ingest leave the target set empty.                                                                                              |
-| Pull sources     | Commodore refuses creating or enabling them, and the signed live-stream secret carries the source as disabled without its address. Stream context admission and Foghorn's source decision refuse resolving them.                                                                                                                  |
+| Restream targets | Commodore refuses creating or enabling them, or changing their address, with `ACCOUNT_VERIFICATION_REQUIRED`. The signed live-stream secret carries no push target. Stream key validation, authority reconciliation and local ingest leave the target set empty.                                                                  |
+| Pull sources     | Commodore refuses creating or enabling them, or changing their address, and the signed live-stream secret carries the source as disabled without its address. Stream context admission and Foghorn's source decision refuse resolving them.                                                                                       |
+| Video imports    | Commodore refuses importing from a URL with `ACCOUNT_VERIFICATION_REQUIRED`. Uploads stay open. An import accepted earlier keeps running.                                                                                                                                                                                         |
+| Webhooks         | Open: playback-auth and event webhooks may be set up before verification.                                                                                                                                                                                                                                                         |
 | Abuse rules      | Foghorn's abuse evaluator reads the trust level through the trigger processor; an unverified tenant with an audience matches `young_account_audience`.                                                                                                                                                                            |
 
 ### Owner preview tokens
@@ -126,8 +128,8 @@ of an unverified tenant is refused.
 ## Customer surfaces
 
 - API, GraphQL and MCP refusals: code `ACCOUNT_VERIFICATION_REQUIRED`, message "Verify your account
-  (add a card with no charge, or top up) to restream to other platforms." or "... to use a pull
-  source.", and `verify_url`
+  (add a card with no charge, or top up) to restream to other platforms.", "... to use a pull
+  source." or "... to import videos from a URL.", and `verify_url`
   (`grpcutil.AccountVerificationRequiredError`, mapped by the gateway's `PublicGRPCError`).
 - Web app: a banner on the dashboard and stream pages that cannot be dismissed, `/account/verify`
   with the card and top-up options, a preview badge on the stream page, and the share, embed,

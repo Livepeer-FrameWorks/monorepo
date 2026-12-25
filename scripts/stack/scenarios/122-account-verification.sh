@@ -7,9 +7,9 @@
 # services: bridge cli commodore edge foghorn quartermaster
 # A fresh Free signup ingests but is unverified: its sign-up email explains
 # that, viewers are refused with STREAM_NOT_PUBLIC (reason tenant_unverified)
-# while its owner's preview plays, and restream targets and pull streams are
-# refused with ACCOUNT_VERIFICATION_REQUIRED and the verify URL. An operator
-# verification opens public playback and restream targets; an operator
+# while its owner's preview plays, and restream targets, pull streams and video
+# imports are refused with ACCOUNT_VERIFICATION_REQUIRED and the verify URL. An
+# operator verification opens public playback and restream targets; an operator
 # unverify holds the account and closes public playback again.
 # Catches: a trust level that never reaches the media plane, an owner who
 # cannot preview, a verification refusal that loses its code or verify URL,
@@ -110,6 +110,9 @@ check 'a restream target is refused with ACCOUNT_VERIFICATION_REQUIRED and the v
 pull=$(gql 'mutation($i:CreateStreamInput!){createStream(input:$i){__typename ... on Stream{id} ... on ValidationError{message}}}' \
   "$(jq -cn --arg name "stack-verify-pull-$run" '{i:{name:$name,record:false,liveVideoAbr:"OFF",ingestMode:"PULL",pullSource:{sourceUri:"https://example.com/live.m3u8",enabled:true}}}')")
 check 'a pull stream is refused with ACCOUNT_VERIFICATION_REQUIRED' json_has "$pull" "$verification_refusal"
+import=$(gql 'mutation($i:ImportVodAssetInput!){importVodAsset(input:$i){__typename ... on VodAsset{id} ... on ValidationError{message}}}' \
+  "$(jq -cn --arg title "stack-verify-import-$run" '{i:{url:"https://example.com/video.mp4",title:$title}}')")
+check 'a video import is refused with ACCOUNT_VERIFICATION_REQUIRED' json_has "$import" "$verification_refusal"
 pull_id=$(echo "$pull" | jq -r '.data.createStream.id // empty')
 [ -z "$pull_id" ] || delete_stream "$pull_id"
 
