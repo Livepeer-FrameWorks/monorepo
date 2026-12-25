@@ -54,23 +54,7 @@ func (q *Queries) LockNodeMachineIdentity(ctx context.Context, nodeID string) (N
 	return out, err
 }
 
-// UpsertInfrastructureNode registers a node, or registers it again in the
-// cluster it is already in, and reports whether it wrote the row. It never
-// moves a node to another cluster or returns an evicted or retired node to
-// service, and it leaves a row alone that the caller did not lock and check
-// first. The conflict clause checks the locked row, so concurrent
-// registrations cannot bypass it.
-func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfrastructureNodeParams) (bool, error) {
-	result, err := q.db.ExecContext(ctx, `
-		INSERT INTO quartermaster.infrastructure_nodes (id, node_id, cluster_id, node_name, node_type,
-		                                                internal_ip, external_ip, wireguard_ip, wireguard_public_key,
-		                                                wireguard_listen_port,
-		                                                region, availability_zone,
-		                                                latitude, longitude,
-		                                                cpu_cores, memory_gb, disk_gb, status,
-		                                                enrollment_origin,
-		                                                created_at, updated_at)
-		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'active', 'runtime_enrolled', $17, $17)
+const updateRecordedNode = `
 		ON CONFLICT (node_id) DO UPDATE SET
 			node_name             = EXCLUDED.node_name,
 			node_type             = EXCLUDED.node_type,
@@ -90,10 +74,34 @@ func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfras
 			updated_at            = EXCLUDED.updated_at
 		WHERE quartermaster.infrastructure_nodes.cluster_id = EXCLUDED.cluster_id
 		  AND COALESCE(quartermaster.infrastructure_nodes.status, '') NOT IN ('retired', 'evicted')
-		  AND $18::boolean
-	`, arg.NodeID, arg.ClusterID, arg.NodeName, arg.NodeType, arg.InternalIP, arg.ExternalIP,
+`
+
+// UpsertInfrastructureNode registers a node, or registers it again in the
+// cluster it is already in, and reports whether it wrote the row. It never
+// moves a node to another cluster or returns an evicted or retired node to
+// service, and it leaves a row alone that the caller did not lock and check
+// first. The conflict clause checks the locked row, so concurrent
+// registrations cannot bypass it. A node that was not recorded is only
+// inserted, and yields to a conflict on any unique constraint: naming node_id
+// alone lets a simultaneous insert fail on the (node_id, cluster_id) one.
+func (q *Queries) UpsertInfrastructureNode(ctx context.Context, arg UpsertInfrastructureNodeParams) (bool, error) {
+	onConflict := "ON CONFLICT DO NOTHING"
+	if arg.Recorded {
+		onConflict = updateRecordedNode
+	}
+	result, err := q.db.ExecContext(ctx, `
+		INSERT INTO quartermaster.infrastructure_nodes (id, node_id, cluster_id, node_name, node_type,
+		                                                internal_ip, external_ip, wireguard_ip, wireguard_public_key,
+		                                                wireguard_listen_port,
+		                                                region, availability_zone,
+		                                                latitude, longitude,
+		                                                cpu_cores, memory_gb, disk_gb, status,
+		                                                enrollment_origin,
+		                                                created_at, updated_at)
+		VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'active', 'runtime_enrolled', $17, $17)
+	`+onConflict, arg.NodeID, arg.ClusterID, arg.NodeName, arg.NodeType, arg.InternalIP, arg.ExternalIP,
 		arg.WireguardIP, arg.WireguardPublicKey, arg.WireguardListenPort, arg.Region, arg.AvailabilityZone,
-		arg.Latitude, arg.Longitude, arg.CPUCores, arg.MemoryGB, arg.DiskGB, arg.Now, arg.Recorded)
+		arg.Latitude, arg.Longitude, arg.CPUCores, arg.MemoryGB, arg.DiskGB, arg.Now)
 	if err != nil {
 		return false, err
 	}

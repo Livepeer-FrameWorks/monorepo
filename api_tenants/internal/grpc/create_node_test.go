@@ -72,7 +72,6 @@ func TestCreateNode_Success(t *testing.T) {
 			nil, nil, // latitude, longitude
 			nil, nil, nil, // cpu_cores, memory_gb, disk_gb
 			sqlmock.AnyArg(), // now
-			false,            // recorded
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -192,7 +191,6 @@ func TestCreateNode_Idempotent(t *testing.T) {
 				nil, nil,
 				nil, nil, nil,
 				sqlmock.AnyArg(),
-				i == 1,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectCommit()
@@ -254,7 +252,6 @@ func TestCreateNode_StampsRuntimeEnrolled(t *testing.T) {
 			nil, nil,
 			nil, nil, nil,
 			sqlmock.AnyArg(),
-			false,
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
@@ -322,7 +319,6 @@ func TestCreateNode_PreservesExistingOrigin(t *testing.T) {
 					nil, nil,
 					nil, nil, nil,
 					sqlmock.AnyArg(),
-					true,
 				).
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectCommit()

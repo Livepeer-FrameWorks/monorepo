@@ -198,7 +198,8 @@ func TestCreateNodeClaimsAPrivateAddressOnlyFromIt(t *testing.T) {
 }
 
 // Two first registrations of one node can both find no record. The one that
-// finds the row written by the other is judged against that row.
+// finds the row written by the other is judged against that row, whichever
+// unique constraint of the row it met.
 func TestCreateNodeJudgesARaceAgainstTheRowThatWon(t *testing.T) {
 	srv, _, mock := newMockQuartermasterServer(t)
 	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
@@ -206,7 +207,7 @@ func TestCreateNodeJudgesARaceAgainstTheRowThatWon(t *testing.T) {
 	expectSuspension(mock, false)
 	expectEnrollmentPause(mock, false)
 	expectNewNode(mock)
-	mock.ExpectExec(`INSERT INTO quartermaster\.infrastructure_nodes`).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec(`(?s)INSERT INTO quartermaster\.infrastructure_nodes.*ON CONFLICT DO NOTHING$`).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 	mock.ExpectBegin()
 	expectSuspension(mock, false)
