@@ -412,6 +412,9 @@ func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashRespons
 		}
 		if c.GetPlaybackArtifactHash() != "" {
 			_, _ = fmt.Fprintf(w, " artifact=%s sync=%s index=%s", c.GetPlaybackArtifactHash(), dashIfEmpty(c.GetPlaybackSyncStatus()), chapterIndexState(c))
+			if c.GetPlaybackSyncError() != "" {
+				_, _ = fmt.Fprintf(w, " sync_error=%q", c.GetPlaybackSyncError())
+			}
 		}
 		_, _ = fmt.Fprintln(w)
 	}

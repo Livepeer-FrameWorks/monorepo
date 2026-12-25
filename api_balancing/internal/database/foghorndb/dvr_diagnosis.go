@@ -198,6 +198,8 @@ type DVRDiagnosisChapter struct {
 	PlaybackDtshSynced  sql.NullBool
 	PlaybackDtshVersion sql.NullInt64
 	PlaybackDtshStatus  string
+	// PlaybackSyncError is why the playback artifact's media is not stored yet.
+	PlaybackSyncError string
 }
 
 const dvrDiagnosisChapterColumns = `
@@ -206,7 +208,8 @@ const dvrDiagnosisChapterColumns = `
 	c.finalize_started_at, c.frozen_at, c.reclaim_started_at, c.created_at,
 	c.segment_count, c.has_gaps, COALESCE(c.playback_artifact_hash, ''),
 	c.actual_media_start_ms, c.actual_media_end_ms,
-	COALESCE(pa.sync_status, ''), CASE WHEN pa.artifact_hash IS NULL THEN NULL ELSE COALESCE(pa.dtsh_synced, false) END, pa.dtsh_version, COALESCE(pa.dtsh_status, '')`
+	COALESCE(pa.sync_status, ''), CASE WHEN pa.artifact_hash IS NULL THEN NULL ELSE COALESCE(pa.dtsh_synced, false) END, pa.dtsh_version, COALESCE(pa.dtsh_status, ''),
+	COALESCE(pa.sync_error, '')`
 
 const dvrDiagnosisChapterSource = `
 	foghorn.dvr_chapters c
@@ -255,6 +258,7 @@ func (q *Queries) listDVRDiagnosisChapters(ctx context.Context, query, dvrHash s
 			&c.SegmentCount, &c.HasGaps, &c.PlaybackArtifactHash,
 			&c.ActualMediaStartMs, &c.ActualMediaEndMs,
 			&c.PlaybackSyncStatus, &c.PlaybackDtshSynced, &c.PlaybackDtshVersion, &c.PlaybackDtshStatus,
+			&c.PlaybackSyncError,
 		); err != nil {
 			return nil, err
 		}

@@ -280,6 +280,11 @@ message InspectAssetResponse {
   string inventory_status = 21;
   string dvr_hash = 22;
   google.protobuf.Timestamp operator_retain_until = 23;
+  // The latest failed or refused attempt to store the media, such as a freeze
+  // no node may perform; empty once it is stored.
+  string sync_error = 24;
+  int32 sync_failure_count = 25;
+  google.protobuf.Timestamp last_sync_attempt = 26;
 }
 
 message InspectedChapter {
@@ -469,6 +474,9 @@ message DVRChapterDiagnosis {
   optional bool playback_dtsh_synced = 21;
   optional int64 playback_dtsh_version = 22;
   string playback_dtsh_status = 23;
+  // Why the playback artifact's media is not stored yet; see
+  // InspectAssetResponse.sync_error.
+  string playback_sync_error = 24;
 }
 
 message DVRPendingFinalize {

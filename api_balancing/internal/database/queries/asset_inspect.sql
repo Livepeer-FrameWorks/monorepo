@@ -5,6 +5,7 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.storage_cluster_id, '')::text AS storage_cluster_id,
        COALESCE(a.status, '')::text AS status, COALESCE(a.sync_status, '')::text AS sync_status,
+       COALESCE(a.sync_error, '')::text AS sync_error, a.failure_count, a.last_sync_attempt,
        a.size_bytes, a.retention_until, a.operator_retain_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
        a.durable_backend_local, a.federated_pointer, COALESCE(a.backend_id, '')::text AS backend_id,
        COALESCE(a.active_object_key, '')::text AS active_object_key,

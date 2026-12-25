@@ -49,10 +49,10 @@ type inspectedAsset struct {
 
 func (a inspectedAsset) rows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "stream_id", "format", "stream_internal_name", "origin_cluster_id",
-		"storage_cluster_id", "status", "sync_status", "size_bytes", "retention_until", "operator_retain_until", "dtsh_version", "dtsh_synced",
+		"storage_cluster_id", "status", "sync_status", "sync_error", "failure_count", "last_sync_attempt", "size_bytes", "retention_until", "operator_retain_until", "dtsh_version", "dtsh_synced",
 		"durable_backend_local", "federated_pointer", "backend_id", "active_object_key", "active_dtsh_key", "sync_object_key", "sync_request_id",
 		"dtsh_sync_request_id", "s3_url", "vod_key", "original_key"}).
-		AddRow(a.hash, a.kind, "", "mkv", a.stream, "", "", a.status, a.sync, int64(5<<30), a.retention, a.operatorRetain, nil, true,
+		AddRow(a.hash, a.kind, "", "mkv", a.stream, "", "", a.status, a.sync, "", int32(0), nil, int64(5<<30), a.retention, a.operatorRetain, nil, true,
 			true, a.federated, a.backend, a.key, "", "", "", "", "", "", "")
 }
 

@@ -173,6 +173,9 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	fmt.Fprintf(&body, "  Playback %s  DVR %s  Chapter %s\n", dashIfEmpty(identity.GetPlaybackId()), dashIfEmpty(report.GetDvrHash()), dashIfEmpty(identity.GetChapterId()))
 	fmt.Fprintf(&body, "  Stream %s  Origin %s  Storage %s\n", dashIfEmpty(report.GetStreamId()), dashIfEmpty(report.GetOriginClusterId()), dashIfEmpty(report.GetStorageClusterId()))
 	fmt.Fprintf(&body, "  Status %s  Sync %s\n", dashIfEmpty(report.GetStatus()), dashIfEmpty(report.GetSyncStatus()))
+	if report.GetSyncError() != "" {
+		fmt.Fprintf(&body, "  Sync error %q  attempts %d  last %s\n", report.GetSyncError(), report.GetSyncFailureCount(), formatOptionalTime(report.GetLastSyncAttempt()))
+	}
 	fmt.Fprintf(&body, "  Media %q  Index %q\n", report.GetActiveObjectKey(), report.GetActiveDtshKey())
 	if report.SizeBytes != nil {
 		fmt.Fprintf(&body, "  Size %d bytes\n", report.GetSizeBytes())

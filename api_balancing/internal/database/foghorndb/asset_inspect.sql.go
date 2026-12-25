@@ -19,6 +19,7 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.storage_cluster_id, '')::text AS storage_cluster_id,
        COALESCE(a.status, '')::text AS status, COALESCE(a.sync_status, '')::text AS sync_status,
+       COALESCE(a.sync_error, '')::text AS sync_error, a.failure_count, a.last_sync_attempt,
        a.size_bytes, a.retention_until, a.operator_retain_until, a.dtsh_version, COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
        a.durable_backend_local, a.federated_pointer, COALESCE(a.backend_id, '')::text AS backend_id,
        COALESCE(a.active_object_key, '')::text AS active_object_key,
@@ -48,6 +49,9 @@ type GetInspectedAssetRow struct {
 	StorageClusterID    string        `db:"storage_cluster_id" json:"storage_cluster_id"`
 	Status              string        `db:"status" json:"status"`
 	SyncStatus          string        `db:"sync_status" json:"sync_status"`
+	SyncError           string        `db:"sync_error" json:"sync_error"`
+	FailureCount        int32         `db:"failure_count" json:"failure_count"`
+	LastSyncAttempt     sql.NullTime  `db:"last_sync_attempt" json:"last_sync_attempt"`
 	SizeBytes           sql.NullInt64 `db:"size_bytes" json:"size_bytes"`
 	RetentionUntil      sql.NullTime  `db:"retention_until" json:"retention_until"`
 	OperatorRetainUntil sql.NullTime  `db:"operator_retain_until" json:"operator_retain_until"`
@@ -79,6 +83,9 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.StorageClusterID,
 		&i.Status,
 		&i.SyncStatus,
+		&i.SyncError,
+		&i.FailureCount,
+		&i.LastSyncAttempt,
 		&i.SizeBytes,
 		&i.RetentionUntil,
 		&i.OperatorRetainUntil,

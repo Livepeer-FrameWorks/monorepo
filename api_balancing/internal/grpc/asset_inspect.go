@@ -52,6 +52,7 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 		Status: a.Status, SyncStatus: a.SyncStatus, RetentionUntil: optionalTimestamp(a.RetentionUntil),
 		OperatorRetainUntil: optionalTimestamp(a.OperatorRetainUntil),
 		ActiveObjectKey:     a.ActiveObjectKey, ActiveDtshKey: a.ActiveDtshKey,
+		SyncError: a.SyncError, SyncFailureCount: a.FailureCount, LastSyncAttempt: optionalTimestamp(a.LastSyncAttempt),
 	}
 	if a.SizeBytes.Valid {
 		report.SizeBytes = &a.SizeBytes.Int64
