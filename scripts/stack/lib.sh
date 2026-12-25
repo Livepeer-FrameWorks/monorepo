@@ -563,16 +563,19 @@ register_account() {
   printf '%s\n' "$code"
 }
 # healthy_gateways <a|b>: how many Livepeer gateways assigned to the cell's
-# cluster Quartermaster has probed healthy recently, so Foghorn's discovery
-# offers them. A restarted gateway is only offered again after the next health
-# poll (every 30 s).
+# cluster Quartermaster's discovery offers Foghorn: a healthy verdict younger
+# than Quartermaster's own freshness bound (300 seconds unless configured). The
+# poller rewrites an unchanged verdict only near that bound, so the time of the
+# last check does not say when the gateway was last probed.
 healthy_gateways() {
-  local cluster=$CELL_A_CLUSTER
+  local cluster=$CELL_A_CLUSTER stale
   [ "$1" = b ] && cluster=$CELL_B_CLUSTER
+  stale=$(service_env quartermaster NAVIGATOR_DNS_HEALTH_STALE_SECONDS 2>/dev/null) || stale=''
+  case "$stale" in '' | *[!0-9]*) stale=300 ;; esac
   pg quartermaster "SELECT count(DISTINCT si.id) FROM quartermaster.service_instances si
     JOIN quartermaster.service_cluster_assignments sca ON sca.service_instance_id = si.id AND sca.is_active
-    WHERE si.service_id = 'livepeer-gateway' AND sca.cluster_id = '$cluster' AND si.status = 'running'
-      AND si.health_status = 'healthy' AND si.last_health_check > NOW() - INTERVAL '45 seconds'"
+    WHERE si.service_id = 'livepeer-gateway' AND sca.cluster_id = '$cluster' AND si.status IN ('running','starting','active')
+      AND si.health_status = 'healthy' AND si.last_health_check > NOW() - INTERVAL '$stale seconds'"
 }
 gateway_discoverable() {
   local n

@@ -313,10 +313,13 @@ for domain in edge-node-1.demo-media.frameworks.network edge-node-b.demo-media-u
   wait_for 120 "$domain serving the production Caddyfile over HTTPS" edge_public_answering "$domain"
 done
 
-# Foghorn fans out only to healthy, freshly probed gateway instances; the
-# Quartermaster poller probes every 30 s.
+# Foghorn fans out only to gateway instances whose healthy verdict is younger
+# than Quartermaster's freshness bound (300 seconds unless configured).
 gateways_healthy() {
-  [ "$(psql_db quartermaster -Atc "SELECT count(*) FROM quartermaster.service_instances WHERE instance_id IN ('stack-livepeer-gateway-a','stack-livepeer-gateway-b') AND health_status = 'healthy' AND last_health_check > NOW() - INTERVAL '120 seconds'")" = 2 ]
+  local stale
+  stale=$(stack_compose exec -T quartermaster printenv NAVIGATOR_DNS_HEALTH_STALE_SECONDS 2>/dev/null) || stale=''
+  case "$stale" in '' | *[!0-9]*) stale=300 ;; esac
+  [ "$(psql_db quartermaster -Atc "SELECT count(*) FROM quartermaster.service_instances WHERE instance_id IN ('stack-livepeer-gateway-a','stack-livepeer-gateway-b') AND health_status = 'healthy' AND last_health_check > NOW() - INTERVAL '$stale seconds'")" = 2 ]
 }
 wait_for 180 "both Livepeer gateways healthy in Quartermaster" gateways_healthy
 

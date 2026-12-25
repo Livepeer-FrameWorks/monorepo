@@ -1680,6 +1680,23 @@ internal_name_refuses_relay_id() (
 )
 expect 'internal_name_of refuses a Relay stream ID and an unknown stream' internal_name_refuses_relay_id
 
+# The poller rewrites an unchanged verdict only near discovery's own bound, so a
+# healthy gateway's row is minutes old while discovery still offers it.
+healthy_gateways_uses_the_discovery_bound() (
+  local query="$work/healthy-gateways-query" bound CELL_A_CLUSTER=cell-a CELL_B_CLUSTER=cell-b
+  pg() { printf '%s' "$2" >"$query"; echo 1; }
+  service_env() { [ "$1 $2" = 'quartermaster NAVIGATOR_DNS_HEALTH_STALE_SECONDS' ] && printf '%s' "${STALE:-}"; }
+  window() { sed -n "s/.*INTERVAL '\([0-9]*\) seconds'.*/\1/p" "$query"; }
+  gateway_discoverable a || return 1
+  bound=$(window)
+  [ "$bound" = 300 ] || { echo "    default window ${bound:-none} seconds, discovery uses 300"; return 1; }
+  STALE=420
+  gateway_discoverable b || return 1
+  [ "$(window)" = 420 ] || { echo "    window $(window) seconds ignores the configured 420"; return 1; }
+  grep -q "si.status IN ('running','starting','active')" "$query"
+)
+expect 'healthy_gateways counts what gateway discovery offers' healthy_gateways_uses_the_discovery_bound
+
 # Scenario 117 names the stream by its UUID wherever it reads databases.
 abuse_blocklist_reads_internal_name_by_uuid() {
   grep -q 'INTERNAL=$(internal_name_of "$UUID")' "$here/scenarios/117-abuse-blocklist.sh" &&
