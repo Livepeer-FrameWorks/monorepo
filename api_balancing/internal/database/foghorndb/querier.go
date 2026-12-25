@@ -65,6 +65,13 @@ type Querier interface {
 	ArtifactLifecycleStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
 	AssetTombstoned(ctx context.Context, assetKey string) (bool, error)
 	AssignProcessingJobNode(ctx context.Context, arg AssignProcessingJobNodeParams) (int64, error)
+	// updated_at is the purge's retention anchor, read in the session time zone the purge compares it in. A row
+	// without one never matches the purge.
+	AuditStorageArtifactRecords(ctx context.Context, assetKeys []string) ([]AuditStorageArtifactRecordsRow, error)
+	AuditStorageCatalogTombstones(ctx context.Context, assetKeys []string) ([]string, error)
+	AuditStorageStreamCleanupObligations(ctx context.Context, assetKeys []string) ([]AuditStorageStreamCleanupObligationsRow, error)
+	AuditStorageThumbnailInFlight(ctx context.Context, assetKeys []string) ([]AuditStorageThumbnailInFlightRow, error)
+	AuditStorageThumbnailPointers(ctx context.Context, assetKeys []string) ([]AuditStorageThumbnailPointersRow, error)
 	BackfillArtifactOriginCluster(ctx context.Context, arg BackfillArtifactOriginClusterParams) error
 	BackfillCatalogRevisions(ctx context.Context, arg BackfillCatalogRevisionsParams) (int64, error)
 	BackfillFederatedArtifactLifecycleBatch(ctx context.Context, batchSize int32) (BackfillFederatedArtifactLifecycleBatchRow, error)

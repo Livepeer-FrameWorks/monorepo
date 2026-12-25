@@ -2542,7 +2542,7 @@ func main() {
 		DB:                      bgDB,
 		Logger:                  logger,
 		Interval:                24 * time.Hour,
-		RetentionAge:            30 * 24 * time.Hour, // 30 days
+		RetentionAge:            artifacts.DeletedArtifactRetention,
 		Cleaner:                 purgeCleaner,
 		AllowCrossClusterDelete: federationServer != nil,
 	})

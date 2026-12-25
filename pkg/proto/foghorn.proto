@@ -169,6 +169,41 @@ message AuditStorageAttemptsRequest {
   string namespace = 2;
   string cursor = 3;
   bool reclaim = 4;
+  // records classifies the listed objects of namespace dvr, thumbnails or vod
+  // (every vod object except .att- attempts) by the Foghorn record of the
+  // asset they belong to, and returns them as assets. It only reports:
+  // reclaim must be false.
+  bool records = 5;
+}
+
+// AuditedStorageAsset is the objects of one asset on one listed page, with
+// the Foghorn record of that asset.
+message AuditedStorageAsset {
+  // The tenant the object keys name, or for thumbnails the record's tenant;
+  // empty when neither names one.
+  string tenant_id = 1;
+  // The artifact hash, or for thumbnails the asset key (an artifact hash or
+  // a live stream id). Empty for objects whose key names no asset.
+  string asset_key = 2;
+  string namespace = 3;
+  // live | deleted_awaiting_purge | catalog_tombstone | no_record |
+  // retained | in_progress | unattributed
+  string record = 4;
+  // The artifact row's status, or for a stream's thumbnails the cleanup
+  // obligation's status; empty without one.
+  string status = 5;
+  int32 object_count = 6;
+  int64 size_bytes = 7;
+  // When a deleted record becomes eligible for its purge. The purge also
+  // waits for the catalog deletion and for node copies to go.
+  google.protobuf.Timestamp purge_eligible_at = 8;
+  // The end of an asset retain hold.
+  google.protobuf.Timestamp retain_until = 9;
+  google.protobuf.Timestamp newest_modified_at = 10;
+  // Thumbnail objects under the asset's .staging/ directory, a subset of
+  // object_count.
+  int32 staging_object_count = 11;
+  int64 staging_size_bytes = 12;
 }
 
 message AuditedStorageAttempt {
@@ -182,6 +217,7 @@ message AuditStorageAttemptsResponse {
   string next_cursor = 2;
   int32 scanned_objects = 3;
   repeated AuditedStorageAttempt attempts = 4;
+  repeated AuditedStorageAsset assets = 5;
 }
 
 message ShareAssetRequest {

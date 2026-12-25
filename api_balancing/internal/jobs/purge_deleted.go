@@ -79,7 +79,7 @@ func NewPurgeDeletedJob(cfg PurgeDeletedConfig) *PurgeDeletedJob {
 	}
 	retentionAge := cfg.RetentionAge
 	if retentionAge == 0 {
-		retentionAge = 30 * 24 * time.Hour
+		retentionAge = artifacts.DeletedArtifactRetention
 	}
 	return &PurgeDeletedJob{
 		db:                        cfg.DB,

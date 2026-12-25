@@ -18,6 +18,7 @@ import (
 	"fmt"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	"strings"
+	"time"
 )
 
 // BuildClipS3Key formats a clip's deterministic S3 key. Pure string
@@ -117,6 +118,10 @@ type Cleaner struct {
 	// rather than swept. Cross-backend repointing is not supported.
 	LocalBackendID string
 }
+
+// DeletedArtifactRetention is how long a deleted artifact row stays, counted from its last update, before the purge
+// frees its bytes and removes it.
+const DeletedArtifactRetention = 30 * 24 * time.Hour
 
 // Sentinel errors callers can switch on. Keep stable: the purge job uses
 // them to decide whether to retry next cycle vs. drop the row.

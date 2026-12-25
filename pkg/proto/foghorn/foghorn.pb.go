@@ -410,11 +410,16 @@ func (x *RetainAssetResponse) GetChaptersExtended() int64 {
 }
 
 type AuditStorageAttemptsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	Namespace     string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
-	Cursor        string                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
-	Reclaim       bool                   `protobuf:"varint,4,opt,name=reclaim,proto3" json:"reclaim,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	TenantId  string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Namespace string                 `protobuf:"bytes,2,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	Cursor    string                 `protobuf:"bytes,3,opt,name=cursor,proto3" json:"cursor,omitempty"`
+	Reclaim   bool                   `protobuf:"varint,4,opt,name=reclaim,proto3" json:"reclaim,omitempty"`
+	// records classifies the listed objects of namespace dvr, thumbnails or vod
+	// (every vod object except .att- attempts) by the Foghorn record of the
+	// asset they belong to, and returns them as assets. It only reports:
+	// reclaim must be false.
+	Records       bool `protobuf:"varint,5,opt,name=records,proto3" json:"records,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -477,6 +482,160 @@ func (x *AuditStorageAttemptsRequest) GetReclaim() bool {
 	return false
 }
 
+func (x *AuditStorageAttemptsRequest) GetRecords() bool {
+	if x != nil {
+		return x.Records
+	}
+	return false
+}
+
+// AuditedStorageAsset is the objects of one asset on one listed page, with
+// the Foghorn record of that asset.
+type AuditedStorageAsset struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The tenant the object keys name, or for thumbnails the record's tenant;
+	// empty when neither names one.
+	TenantId string `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// The artifact hash, or for thumbnails the asset key (an artifact hash or
+	// a live stream id). Empty for objects whose key names no asset.
+	AssetKey  string `protobuf:"bytes,2,opt,name=asset_key,json=assetKey,proto3" json:"asset_key,omitempty"`
+	Namespace string `protobuf:"bytes,3,opt,name=namespace,proto3" json:"namespace,omitempty"`
+	// live | deleted_awaiting_purge | catalog_tombstone | no_record |
+	// retained | in_progress | unattributed
+	Record string `protobuf:"bytes,4,opt,name=record,proto3" json:"record,omitempty"`
+	// The artifact row's status, or for a stream's thumbnails the cleanup
+	// obligation's status; empty without one.
+	Status      string `protobuf:"bytes,5,opt,name=status,proto3" json:"status,omitempty"`
+	ObjectCount int32  `protobuf:"varint,6,opt,name=object_count,json=objectCount,proto3" json:"object_count,omitempty"`
+	SizeBytes   int64  `protobuf:"varint,7,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	// When a deleted record becomes eligible for its purge. The purge also
+	// waits for the catalog deletion and for node copies to go.
+	PurgeEligibleAt *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=purge_eligible_at,json=purgeEligibleAt,proto3" json:"purge_eligible_at,omitempty"`
+	// The end of an asset retain hold.
+	RetainUntil      *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=retain_until,json=retainUntil,proto3" json:"retain_until,omitempty"`
+	NewestModifiedAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=newest_modified_at,json=newestModifiedAt,proto3" json:"newest_modified_at,omitempty"`
+	// Thumbnail objects under the asset's .staging/ directory, a subset of
+	// object_count.
+	StagingObjectCount int32 `protobuf:"varint,11,opt,name=staging_object_count,json=stagingObjectCount,proto3" json:"staging_object_count,omitempty"`
+	StagingSizeBytes   int64 `protobuf:"varint,12,opt,name=staging_size_bytes,json=stagingSizeBytes,proto3" json:"staging_size_bytes,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
+}
+
+func (x *AuditedStorageAsset) Reset() {
+	*x = AuditedStorageAsset{}
+	mi := &file_foghorn_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuditedStorageAsset) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuditedStorageAsset) ProtoMessage() {}
+
+func (x *AuditedStorageAsset) ProtoReflect() protoreflect.Message {
+	mi := &file_foghorn_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuditedStorageAsset.ProtoReflect.Descriptor instead.
+func (*AuditedStorageAsset) Descriptor() ([]byte, []int) {
+	return file_foghorn_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *AuditedStorageAsset) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *AuditedStorageAsset) GetAssetKey() string {
+	if x != nil {
+		return x.AssetKey
+	}
+	return ""
+}
+
+func (x *AuditedStorageAsset) GetNamespace() string {
+	if x != nil {
+		return x.Namespace
+	}
+	return ""
+}
+
+func (x *AuditedStorageAsset) GetRecord() string {
+	if x != nil {
+		return x.Record
+	}
+	return ""
+}
+
+func (x *AuditedStorageAsset) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *AuditedStorageAsset) GetObjectCount() int32 {
+	if x != nil {
+		return x.ObjectCount
+	}
+	return 0
+}
+
+func (x *AuditedStorageAsset) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *AuditedStorageAsset) GetPurgeEligibleAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.PurgeEligibleAt
+	}
+	return nil
+}
+
+func (x *AuditedStorageAsset) GetRetainUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RetainUntil
+	}
+	return nil
+}
+
+func (x *AuditedStorageAsset) GetNewestModifiedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.NewestModifiedAt
+	}
+	return nil
+}
+
+func (x *AuditedStorageAsset) GetStagingObjectCount() int32 {
+	if x != nil {
+		return x.StagingObjectCount
+	}
+	return 0
+}
+
+func (x *AuditedStorageAsset) GetStagingSizeBytes() int64 {
+	if x != nil {
+		return x.StagingSizeBytes
+	}
+	return 0
+}
+
 type AuditedStorageAttempt struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
 	TenantId      string                  `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -488,7 +647,7 @@ type AuditedStorageAttempt struct {
 
 func (x *AuditedStorageAttempt) Reset() {
 	*x = AuditedStorageAttempt{}
-	mi := &file_foghorn_proto_msgTypes[6]
+	mi := &file_foghorn_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -500,7 +659,7 @@ func (x *AuditedStorageAttempt) String() string {
 func (*AuditedStorageAttempt) ProtoMessage() {}
 
 func (x *AuditedStorageAttempt) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[6]
+	mi := &file_foghorn_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -513,7 +672,7 @@ func (x *AuditedStorageAttempt) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditedStorageAttempt.ProtoReflect.Descriptor instead.
 func (*AuditedStorageAttempt) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{6}
+	return file_foghorn_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *AuditedStorageAttempt) GetTenantId() string {
@@ -543,13 +702,14 @@ type AuditStorageAttemptsResponse struct {
 	NextCursor     string                   `protobuf:"bytes,2,opt,name=next_cursor,json=nextCursor,proto3" json:"next_cursor,omitempty"`
 	ScannedObjects int32                    `protobuf:"varint,3,opt,name=scanned_objects,json=scannedObjects,proto3" json:"scanned_objects,omitempty"`
 	Attempts       []*AuditedStorageAttempt `protobuf:"bytes,4,rep,name=attempts,proto3" json:"attempts,omitempty"`
+	Assets         []*AuditedStorageAsset   `protobuf:"bytes,5,rep,name=assets,proto3" json:"assets,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AuditStorageAttemptsResponse) Reset() {
 	*x = AuditStorageAttemptsResponse{}
-	mi := &file_foghorn_proto_msgTypes[7]
+	mi := &file_foghorn_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -561,7 +721,7 @@ func (x *AuditStorageAttemptsResponse) String() string {
 func (*AuditStorageAttemptsResponse) ProtoMessage() {}
 
 func (x *AuditStorageAttemptsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[7]
+	mi := &file_foghorn_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -574,7 +734,7 @@ func (x *AuditStorageAttemptsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuditStorageAttemptsResponse.ProtoReflect.Descriptor instead.
 func (*AuditStorageAttemptsResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{7}
+	return file_foghorn_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *AuditStorageAttemptsResponse) GetBackendId() string {
@@ -605,6 +765,13 @@ func (x *AuditStorageAttemptsResponse) GetAttempts() []*AuditedStorageAttempt {
 	return nil
 }
 
+func (x *AuditStorageAttemptsResponse) GetAssets() []*AuditedStorageAsset {
+	if x != nil {
+		return x.Assets
+	}
+	return nil
+}
+
 type ShareAssetRequest struct {
 	state          protoimpl.MessageState    `protogen:"open.v1"`
 	TenantId       string                    `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -617,7 +784,7 @@ type ShareAssetRequest struct {
 
 func (x *ShareAssetRequest) Reset() {
 	*x = ShareAssetRequest{}
-	mi := &file_foghorn_proto_msgTypes[8]
+	mi := &file_foghorn_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -629,7 +796,7 @@ func (x *ShareAssetRequest) String() string {
 func (*ShareAssetRequest) ProtoMessage() {}
 
 func (x *ShareAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[8]
+	mi := &file_foghorn_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -642,7 +809,7 @@ func (x *ShareAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShareAssetRequest.ProtoReflect.Descriptor instead.
 func (*ShareAssetRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{8}
+	return file_foghorn_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ShareAssetRequest) GetTenantId() string {
@@ -685,7 +852,7 @@ type ShareAssetResponse struct {
 
 func (x *ShareAssetResponse) Reset() {
 	*x = ShareAssetResponse{}
-	mi := &file_foghorn_proto_msgTypes[9]
+	mi := &file_foghorn_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -697,7 +864,7 @@ func (x *ShareAssetResponse) String() string {
 func (*ShareAssetResponse) ProtoMessage() {}
 
 func (x *ShareAssetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[9]
+	mi := &file_foghorn_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -710,7 +877,7 @@ func (x *ShareAssetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ShareAssetResponse.ProtoReflect.Descriptor instead.
 func (*ShareAssetResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{9}
+	return file_foghorn_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ShareAssetResponse) GetDownloadUrl() string {
@@ -755,7 +922,7 @@ type ReindexAssetRequest struct {
 
 func (x *ReindexAssetRequest) Reset() {
 	*x = ReindexAssetRequest{}
-	mi := &file_foghorn_proto_msgTypes[10]
+	mi := &file_foghorn_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -767,7 +934,7 @@ func (x *ReindexAssetRequest) String() string {
 func (*ReindexAssetRequest) ProtoMessage() {}
 
 func (x *ReindexAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[10]
+	mi := &file_foghorn_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -780,7 +947,7 @@ func (x *ReindexAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReindexAssetRequest.ProtoReflect.Descriptor instead.
 func (*ReindexAssetRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{10}
+	return file_foghorn_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ReindexAssetRequest) GetTenantId() string {
@@ -815,7 +982,7 @@ type ReindexAssetResponse struct {
 
 func (x *ReindexAssetResponse) Reset() {
 	*x = ReindexAssetResponse{}
-	mi := &file_foghorn_proto_msgTypes[11]
+	mi := &file_foghorn_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -827,7 +994,7 @@ func (x *ReindexAssetResponse) String() string {
 func (*ReindexAssetResponse) ProtoMessage() {}
 
 func (x *ReindexAssetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[11]
+	mi := &file_foghorn_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -840,7 +1007,7 @@ func (x *ReindexAssetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReindexAssetResponse.ProtoReflect.Descriptor instead.
 func (*ReindexAssetResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{11}
+	return file_foghorn_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ReindexAssetResponse) GetArtifactHash() string {
@@ -880,7 +1047,7 @@ type BeginAssetRestoreRequest struct {
 
 func (x *BeginAssetRestoreRequest) Reset() {
 	*x = BeginAssetRestoreRequest{}
-	mi := &file_foghorn_proto_msgTypes[12]
+	mi := &file_foghorn_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -892,7 +1059,7 @@ func (x *BeginAssetRestoreRequest) String() string {
 func (*BeginAssetRestoreRequest) ProtoMessage() {}
 
 func (x *BeginAssetRestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[12]
+	mi := &file_foghorn_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -905,7 +1072,7 @@ func (x *BeginAssetRestoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginAssetRestoreRequest.ProtoReflect.Descriptor instead.
 func (*BeginAssetRestoreRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{12}
+	return file_foghorn_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *BeginAssetRestoreRequest) GetTenantId() string {
@@ -963,7 +1130,7 @@ type BeginAssetRestoreResponse struct {
 
 func (x *BeginAssetRestoreResponse) Reset() {
 	*x = BeginAssetRestoreResponse{}
-	mi := &file_foghorn_proto_msgTypes[13]
+	mi := &file_foghorn_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -975,7 +1142,7 @@ func (x *BeginAssetRestoreResponse) String() string {
 func (*BeginAssetRestoreResponse) ProtoMessage() {}
 
 func (x *BeginAssetRestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[13]
+	mi := &file_foghorn_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -988,7 +1155,7 @@ func (x *BeginAssetRestoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BeginAssetRestoreResponse.ProtoReflect.Descriptor instead.
 func (*BeginAssetRestoreResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{13}
+	return file_foghorn_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *BeginAssetRestoreResponse) GetAttemptId() string {
@@ -1040,7 +1207,7 @@ type CompleteAssetRestoreRequest struct {
 
 func (x *CompleteAssetRestoreRequest) Reset() {
 	*x = CompleteAssetRestoreRequest{}
-	mi := &file_foghorn_proto_msgTypes[14]
+	mi := &file_foghorn_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1052,7 +1219,7 @@ func (x *CompleteAssetRestoreRequest) String() string {
 func (*CompleteAssetRestoreRequest) ProtoMessage() {}
 
 func (x *CompleteAssetRestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[14]
+	mi := &file_foghorn_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1065,7 +1232,7 @@ func (x *CompleteAssetRestoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteAssetRestoreRequest.ProtoReflect.Descriptor instead.
 func (*CompleteAssetRestoreRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{14}
+	return file_foghorn_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *CompleteAssetRestoreRequest) GetTenantId() string {
@@ -1108,7 +1275,7 @@ type CompleteAssetRestoreResponse struct {
 
 func (x *CompleteAssetRestoreResponse) Reset() {
 	*x = CompleteAssetRestoreResponse{}
-	mi := &file_foghorn_proto_msgTypes[15]
+	mi := &file_foghorn_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1120,7 +1287,7 @@ func (x *CompleteAssetRestoreResponse) String() string {
 func (*CompleteAssetRestoreResponse) ProtoMessage() {}
 
 func (x *CompleteAssetRestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[15]
+	mi := &file_foghorn_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1133,7 +1300,7 @@ func (x *CompleteAssetRestoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompleteAssetRestoreResponse.ProtoReflect.Descriptor instead.
 func (*CompleteAssetRestoreResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{15}
+	return file_foghorn_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *CompleteAssetRestoreResponse) GetArtifactHash() string {
@@ -1176,7 +1343,7 @@ type InspectAssetRequest struct {
 
 func (x *InspectAssetRequest) Reset() {
 	*x = InspectAssetRequest{}
-	mi := &file_foghorn_proto_msgTypes[16]
+	mi := &file_foghorn_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1188,7 +1355,7 @@ func (x *InspectAssetRequest) String() string {
 func (*InspectAssetRequest) ProtoMessage() {}
 
 func (x *InspectAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[16]
+	mi := &file_foghorn_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1201,7 +1368,7 @@ func (x *InspectAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectAssetRequest.ProtoReflect.Descriptor instead.
 func (*InspectAssetRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{16}
+	return file_foghorn_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *InspectAssetRequest) GetTenantId() string {
@@ -1269,7 +1436,7 @@ type InspectAssetResponse struct {
 
 func (x *InspectAssetResponse) Reset() {
 	*x = InspectAssetResponse{}
-	mi := &file_foghorn_proto_msgTypes[17]
+	mi := &file_foghorn_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1281,7 +1448,7 @@ func (x *InspectAssetResponse) String() string {
 func (*InspectAssetResponse) ProtoMessage() {}
 
 func (x *InspectAssetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[17]
+	mi := &file_foghorn_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1294,7 +1461,7 @@ func (x *InspectAssetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectAssetResponse.ProtoReflect.Descriptor instead.
 func (*InspectAssetResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{17}
+	return file_foghorn_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *InspectAssetResponse) GetTenantId() string {
@@ -1493,7 +1660,7 @@ type InspectedChapter struct {
 
 func (x *InspectedChapter) Reset() {
 	*x = InspectedChapter{}
-	mi := &file_foghorn_proto_msgTypes[18]
+	mi := &file_foghorn_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1505,7 +1672,7 @@ func (x *InspectedChapter) String() string {
 func (*InspectedChapter) ProtoMessage() {}
 
 func (x *InspectedChapter) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[18]
+	mi := &file_foghorn_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1518,7 +1685,7 @@ func (x *InspectedChapter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectedChapter.ProtoReflect.Descriptor instead.
 func (*InspectedChapter) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{18}
+	return file_foghorn_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *InspectedChapter) GetChapterId() string {
@@ -1576,7 +1743,7 @@ type InspectedStorageObject struct {
 
 func (x *InspectedStorageObject) Reset() {
 	*x = InspectedStorageObject{}
-	mi := &file_foghorn_proto_msgTypes[19]
+	mi := &file_foghorn_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1588,7 +1755,7 @@ func (x *InspectedStorageObject) String() string {
 func (*InspectedStorageObject) ProtoMessage() {}
 
 func (x *InspectedStorageObject) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[19]
+	mi := &file_foghorn_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1601,7 +1768,7 @@ func (x *InspectedStorageObject) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectedStorageObject.ProtoReflect.Descriptor instead.
 func (*InspectedStorageObject) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{19}
+	return file_foghorn_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *InspectedStorageObject) GetKey() string {
@@ -1641,7 +1808,7 @@ type RefinalizeDVRRequest struct {
 
 func (x *RefinalizeDVRRequest) Reset() {
 	*x = RefinalizeDVRRequest{}
-	mi := &file_foghorn_proto_msgTypes[20]
+	mi := &file_foghorn_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1653,7 +1820,7 @@ func (x *RefinalizeDVRRequest) String() string {
 func (*RefinalizeDVRRequest) ProtoMessage() {}
 
 func (x *RefinalizeDVRRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[20]
+	mi := &file_foghorn_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1666,7 +1833,7 @@ func (x *RefinalizeDVRRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefinalizeDVRRequest.ProtoReflect.Descriptor instead.
 func (*RefinalizeDVRRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{20}
+	return file_foghorn_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *RefinalizeDVRRequest) GetDvrHash() string {
@@ -1687,7 +1854,7 @@ type RefinalizeDVRResponse struct {
 
 func (x *RefinalizeDVRResponse) Reset() {
 	*x = RefinalizeDVRResponse{}
-	mi := &file_foghorn_proto_msgTypes[21]
+	mi := &file_foghorn_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1699,7 +1866,7 @@ func (x *RefinalizeDVRResponse) String() string {
 func (*RefinalizeDVRResponse) ProtoMessage() {}
 
 func (x *RefinalizeDVRResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[21]
+	mi := &file_foghorn_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1712,7 +1879,7 @@ func (x *RefinalizeDVRResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RefinalizeDVRResponse.ProtoReflect.Descriptor instead.
 func (*RefinalizeDVRResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{21}
+	return file_foghorn_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RefinalizeDVRResponse) GetStatus() string {
@@ -1746,7 +1913,7 @@ type DiagnoseMediaIndexesRequest struct {
 
 func (x *DiagnoseMediaIndexesRequest) Reset() {
 	*x = DiagnoseMediaIndexesRequest{}
-	mi := &file_foghorn_proto_msgTypes[22]
+	mi := &file_foghorn_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1758,7 +1925,7 @@ func (x *DiagnoseMediaIndexesRequest) String() string {
 func (*DiagnoseMediaIndexesRequest) ProtoMessage() {}
 
 func (x *DiagnoseMediaIndexesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[22]
+	mi := &file_foghorn_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1771,7 +1938,7 @@ func (x *DiagnoseMediaIndexesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseMediaIndexesRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseMediaIndexesRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{22}
+	return file_foghorn_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *DiagnoseMediaIndexesRequest) GetRebuild() bool {
@@ -1798,7 +1965,7 @@ type MediaIndexRequirement struct {
 
 func (x *MediaIndexRequirement) Reset() {
 	*x = MediaIndexRequirement{}
-	mi := &file_foghorn_proto_msgTypes[23]
+	mi := &file_foghorn_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1810,7 +1977,7 @@ func (x *MediaIndexRequirement) String() string {
 func (*MediaIndexRequirement) ProtoMessage() {}
 
 func (x *MediaIndexRequirement) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[23]
+	mi := &file_foghorn_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1823,7 +1990,7 @@ func (x *MediaIndexRequirement) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaIndexRequirement.ProtoReflect.Descriptor instead.
 func (*MediaIndexRequirement) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{23}
+	return file_foghorn_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *MediaIndexRequirement) GetFormat() string {
@@ -1853,7 +2020,7 @@ type MediaIndexCount struct {
 
 func (x *MediaIndexCount) Reset() {
 	*x = MediaIndexCount{}
-	mi := &file_foghorn_proto_msgTypes[24]
+	mi := &file_foghorn_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1865,7 +2032,7 @@ func (x *MediaIndexCount) String() string {
 func (*MediaIndexCount) ProtoMessage() {}
 
 func (x *MediaIndexCount) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[24]
+	mi := &file_foghorn_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1878,7 +2045,7 @@ func (x *MediaIndexCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaIndexCount.ProtoReflect.Descriptor instead.
 func (*MediaIndexCount) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{24}
+	return file_foghorn_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *MediaIndexCount) GetFormat() string {
@@ -1933,7 +2100,7 @@ type OutdatedMediaIndex struct {
 
 func (x *OutdatedMediaIndex) Reset() {
 	*x = OutdatedMediaIndex{}
-	mi := &file_foghorn_proto_msgTypes[25]
+	mi := &file_foghorn_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1945,7 +2112,7 @@ func (x *OutdatedMediaIndex) String() string {
 func (*OutdatedMediaIndex) ProtoMessage() {}
 
 func (x *OutdatedMediaIndex) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[25]
+	mi := &file_foghorn_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1958,7 +2125,7 @@ func (x *OutdatedMediaIndex) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OutdatedMediaIndex.ProtoReflect.Descriptor instead.
 func (*OutdatedMediaIndex) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{25}
+	return file_foghorn_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *OutdatedMediaIndex) GetArtifactHash() string {
@@ -2037,7 +2204,7 @@ type DiagnoseMediaIndexesResponse struct {
 
 func (x *DiagnoseMediaIndexesResponse) Reset() {
 	*x = DiagnoseMediaIndexesResponse{}
-	mi := &file_foghorn_proto_msgTypes[26]
+	mi := &file_foghorn_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2049,7 +2216,7 @@ func (x *DiagnoseMediaIndexesResponse) String() string {
 func (*DiagnoseMediaIndexesResponse) ProtoMessage() {}
 
 func (x *DiagnoseMediaIndexesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[26]
+	mi := &file_foghorn_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2062,7 +2229,7 @@ func (x *DiagnoseMediaIndexesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseMediaIndexesResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseMediaIndexesResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{26}
+	return file_foghorn_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *DiagnoseMediaIndexesResponse) GetRequirements() []*MediaIndexRequirement {
@@ -2102,7 +2269,7 @@ type DiagnoseDVRRequest struct {
 
 func (x *DiagnoseDVRRequest) Reset() {
 	*x = DiagnoseDVRRequest{}
-	mi := &file_foghorn_proto_msgTypes[27]
+	mi := &file_foghorn_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2114,7 +2281,7 @@ func (x *DiagnoseDVRRequest) String() string {
 func (*DiagnoseDVRRequest) ProtoMessage() {}
 
 func (x *DiagnoseDVRRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[27]
+	mi := &file_foghorn_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2127,7 +2294,7 @@ func (x *DiagnoseDVRRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseDVRRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseDVRRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{27}
+	return file_foghorn_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DiagnoseDVRRequest) GetDvrHash() string {
@@ -2149,7 +2316,7 @@ type ResetFailedDVRChaptersRequest struct {
 
 func (x *ResetFailedDVRChaptersRequest) Reset() {
 	*x = ResetFailedDVRChaptersRequest{}
-	mi := &file_foghorn_proto_msgTypes[28]
+	mi := &file_foghorn_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2161,7 +2328,7 @@ func (x *ResetFailedDVRChaptersRequest) String() string {
 func (*ResetFailedDVRChaptersRequest) ProtoMessage() {}
 
 func (x *ResetFailedDVRChaptersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[28]
+	mi := &file_foghorn_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2174,7 +2341,7 @@ func (x *ResetFailedDVRChaptersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetFailedDVRChaptersRequest.ProtoReflect.Descriptor instead.
 func (*ResetFailedDVRChaptersRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{28}
+	return file_foghorn_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *ResetFailedDVRChaptersRequest) GetTenantId() string {
@@ -2215,7 +2382,7 @@ type ResetDVRChapter struct {
 
 func (x *ResetDVRChapter) Reset() {
 	*x = ResetDVRChapter{}
-	mi := &file_foghorn_proto_msgTypes[29]
+	mi := &file_foghorn_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2227,7 +2394,7 @@ func (x *ResetDVRChapter) String() string {
 func (*ResetDVRChapter) ProtoMessage() {}
 
 func (x *ResetDVRChapter) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[29]
+	mi := &file_foghorn_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2240,7 +2407,7 @@ func (x *ResetDVRChapter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetDVRChapter.ProtoReflect.Descriptor instead.
 func (*ResetDVRChapter) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{29}
+	return file_foghorn_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ResetDVRChapter) GetChapterId() string {
@@ -2266,7 +2433,7 @@ type ResetFailedDVRChaptersResponse struct {
 
 func (x *ResetFailedDVRChaptersResponse) Reset() {
 	*x = ResetFailedDVRChaptersResponse{}
-	mi := &file_foghorn_proto_msgTypes[30]
+	mi := &file_foghorn_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2278,7 +2445,7 @@ func (x *ResetFailedDVRChaptersResponse) String() string {
 func (*ResetFailedDVRChaptersResponse) ProtoMessage() {}
 
 func (x *ResetFailedDVRChaptersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[30]
+	mi := &file_foghorn_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2291,7 +2458,7 @@ func (x *ResetFailedDVRChaptersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetFailedDVRChaptersResponse.ProtoReflect.Descriptor instead.
 func (*ResetFailedDVRChaptersResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{30}
+	return file_foghorn_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ResetFailedDVRChaptersResponse) GetChapters() []*ResetDVRChapter {
@@ -2317,7 +2484,7 @@ type DiagnoseDVRResponse struct {
 
 func (x *DiagnoseDVRResponse) Reset() {
 	*x = DiagnoseDVRResponse{}
-	mi := &file_foghorn_proto_msgTypes[31]
+	mi := &file_foghorn_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2329,7 +2496,7 @@ func (x *DiagnoseDVRResponse) String() string {
 func (*DiagnoseDVRResponse) ProtoMessage() {}
 
 func (x *DiagnoseDVRResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[31]
+	mi := &file_foghorn_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2342,7 +2509,7 @@ func (x *DiagnoseDVRResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseDVRResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseDVRResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{31}
+	return file_foghorn_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *DiagnoseDVRResponse) GetRecording() *DVRRecordingDiagnosis {
@@ -2414,7 +2581,7 @@ type DVRRecordingDiagnosis struct {
 
 func (x *DVRRecordingDiagnosis) Reset() {
 	*x = DVRRecordingDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[32]
+	mi := &file_foghorn_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2426,7 +2593,7 @@ func (x *DVRRecordingDiagnosis) String() string {
 func (*DVRRecordingDiagnosis) ProtoMessage() {}
 
 func (x *DVRRecordingDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[32]
+	mi := &file_foghorn_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2439,7 +2606,7 @@ func (x *DVRRecordingDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRRecordingDiagnosis.ProtoReflect.Descriptor instead.
 func (*DVRRecordingDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{32}
+	return file_foghorn_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DVRRecordingDiagnosis) GetDvrHash() string {
@@ -2655,7 +2822,7 @@ type DVRSegmentStatusCount struct {
 
 func (x *DVRSegmentStatusCount) Reset() {
 	*x = DVRSegmentStatusCount{}
-	mi := &file_foghorn_proto_msgTypes[33]
+	mi := &file_foghorn_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2667,7 +2834,7 @@ func (x *DVRSegmentStatusCount) String() string {
 func (*DVRSegmentStatusCount) ProtoMessage() {}
 
 func (x *DVRSegmentStatusCount) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[33]
+	mi := &file_foghorn_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2680,7 +2847,7 @@ func (x *DVRSegmentStatusCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSegmentStatusCount.ProtoReflect.Descriptor instead.
 func (*DVRSegmentStatusCount) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{33}
+	return file_foghorn_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *DVRSegmentStatusCount) GetStatus() string {
@@ -2710,7 +2877,7 @@ type DVRSegmentGap struct {
 
 func (x *DVRSegmentGap) Reset() {
 	*x = DVRSegmentGap{}
-	mi := &file_foghorn_proto_msgTypes[34]
+	mi := &file_foghorn_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2722,7 +2889,7 @@ func (x *DVRSegmentGap) String() string {
 func (*DVRSegmentGap) ProtoMessage() {}
 
 func (x *DVRSegmentGap) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[34]
+	mi := &file_foghorn_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2735,7 +2902,7 @@ func (x *DVRSegmentGap) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSegmentGap.ProtoReflect.Descriptor instead.
 func (*DVRSegmentGap) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{34}
+	return file_foghorn_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *DVRSegmentGap) GetStartMs() int64 {
@@ -2776,7 +2943,7 @@ type DVRSegmentSummary struct {
 
 func (x *DVRSegmentSummary) Reset() {
 	*x = DVRSegmentSummary{}
-	mi := &file_foghorn_proto_msgTypes[35]
+	mi := &file_foghorn_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2788,7 +2955,7 @@ func (x *DVRSegmentSummary) String() string {
 func (*DVRSegmentSummary) ProtoMessage() {}
 
 func (x *DVRSegmentSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[35]
+	mi := &file_foghorn_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2801,7 +2968,7 @@ func (x *DVRSegmentSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRSegmentSummary.ProtoReflect.Descriptor instead.
 func (*DVRSegmentSummary) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{35}
+	return file_foghorn_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *DVRSegmentSummary) GetCount() int64 {
@@ -2900,7 +3067,7 @@ type DVRChapterDiagnosis struct {
 
 func (x *DVRChapterDiagnosis) Reset() {
 	*x = DVRChapterDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[36]
+	mi := &file_foghorn_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2912,7 +3079,7 @@ func (x *DVRChapterDiagnosis) String() string {
 func (*DVRChapterDiagnosis) ProtoMessage() {}
 
 func (x *DVRChapterDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[36]
+	mi := &file_foghorn_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2925,7 +3092,7 @@ func (x *DVRChapterDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRChapterDiagnosis.ProtoReflect.Descriptor instead.
 func (*DVRChapterDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{36}
+	return file_foghorn_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *DVRChapterDiagnosis) GetChapterId() string {
@@ -3112,7 +3279,7 @@ type DVRPendingFinalize struct {
 
 func (x *DVRPendingFinalize) Reset() {
 	*x = DVRPendingFinalize{}
-	mi := &file_foghorn_proto_msgTypes[37]
+	mi := &file_foghorn_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3124,7 +3291,7 @@ func (x *DVRPendingFinalize) String() string {
 func (*DVRPendingFinalize) ProtoMessage() {}
 
 func (x *DVRPendingFinalize) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[37]
+	mi := &file_foghorn_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3137,7 +3304,7 @@ func (x *DVRPendingFinalize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DVRPendingFinalize.ProtoReflect.Descriptor instead.
 func (*DVRPendingFinalize) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{37}
+	return file_foghorn_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *DVRPendingFinalize) GetChapterId() string {
@@ -3207,7 +3374,7 @@ type PreRegisterEdgeRequest struct {
 
 func (x *PreRegisterEdgeRequest) Reset() {
 	*x = PreRegisterEdgeRequest{}
-	mi := &file_foghorn_proto_msgTypes[38]
+	mi := &file_foghorn_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3219,7 +3386,7 @@ func (x *PreRegisterEdgeRequest) String() string {
 func (*PreRegisterEdgeRequest) ProtoMessage() {}
 
 func (x *PreRegisterEdgeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[38]
+	mi := &file_foghorn_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3232,7 +3399,7 @@ func (x *PreRegisterEdgeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreRegisterEdgeRequest.ProtoReflect.Descriptor instead.
 func (*PreRegisterEdgeRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{38}
+	return file_foghorn_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *PreRegisterEdgeRequest) GetEnrollmentToken() string {
@@ -3276,7 +3443,7 @@ type PreRegisterEdgeResponse struct {
 
 func (x *PreRegisterEdgeResponse) Reset() {
 	*x = PreRegisterEdgeResponse{}
-	mi := &file_foghorn_proto_msgTypes[39]
+	mi := &file_foghorn_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3288,7 +3455,7 @@ func (x *PreRegisterEdgeResponse) String() string {
 func (*PreRegisterEdgeResponse) ProtoMessage() {}
 
 func (x *PreRegisterEdgeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[39]
+	mi := &file_foghorn_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3301,7 +3468,7 @@ func (x *PreRegisterEdgeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PreRegisterEdgeResponse.ProtoReflect.Descriptor instead.
 func (*PreRegisterEdgeResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{39}
+	return file_foghorn_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *PreRegisterEdgeResponse) GetNodeId() string {
@@ -3386,7 +3553,7 @@ type DiagnoseOperationsRequest struct {
 
 func (x *DiagnoseOperationsRequest) Reset() {
 	*x = DiagnoseOperationsRequest{}
-	mi := &file_foghorn_proto_msgTypes[40]
+	mi := &file_foghorn_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3398,7 +3565,7 @@ func (x *DiagnoseOperationsRequest) String() string {
 func (*DiagnoseOperationsRequest) ProtoMessage() {}
 
 func (x *DiagnoseOperationsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[40]
+	mi := &file_foghorn_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3411,7 +3578,7 @@ func (x *DiagnoseOperationsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseOperationsRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseOperationsRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{40}
+	return file_foghorn_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *DiagnoseOperationsRequest) GetWindowSeconds() int64 {
@@ -3440,7 +3607,7 @@ type OperationSignal struct {
 
 func (x *OperationSignal) Reset() {
 	*x = OperationSignal{}
-	mi := &file_foghorn_proto_msgTypes[41]
+	mi := &file_foghorn_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3452,7 +3619,7 @@ func (x *OperationSignal) String() string {
 func (*OperationSignal) ProtoMessage() {}
 
 func (x *OperationSignal) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[41]
+	mi := &file_foghorn_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3465,7 +3632,7 @@ func (x *OperationSignal) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OperationSignal.ProtoReflect.Descriptor instead.
 func (*OperationSignal) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{41}
+	return file_foghorn_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *OperationSignal) GetName() string {
@@ -3508,7 +3675,7 @@ type DiagnoseOperationsResponse struct {
 
 func (x *DiagnoseOperationsResponse) Reset() {
 	*x = DiagnoseOperationsResponse{}
-	mi := &file_foghorn_proto_msgTypes[42]
+	mi := &file_foghorn_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3520,7 +3687,7 @@ func (x *DiagnoseOperationsResponse) String() string {
 func (*DiagnoseOperationsResponse) ProtoMessage() {}
 
 func (x *DiagnoseOperationsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[42]
+	mi := &file_foghorn_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3533,7 +3700,7 @@ func (x *DiagnoseOperationsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseOperationsResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseOperationsResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{42}
+	return file_foghorn_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *DiagnoseOperationsResponse) GetObservedAt() *timestamppb.Timestamp {
@@ -3575,7 +3742,7 @@ type ReportedNodeVersions struct {
 
 func (x *ReportedNodeVersions) Reset() {
 	*x = ReportedNodeVersions{}
-	mi := &file_foghorn_proto_msgTypes[43]
+	mi := &file_foghorn_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3587,7 +3754,7 @@ func (x *ReportedNodeVersions) String() string {
 func (*ReportedNodeVersions) ProtoMessage() {}
 
 func (x *ReportedNodeVersions) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[43]
+	mi := &file_foghorn_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3600,7 +3767,7 @@ func (x *ReportedNodeVersions) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportedNodeVersions.ProtoReflect.Descriptor instead.
 func (*ReportedNodeVersions) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{43}
+	return file_foghorn_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *ReportedNodeVersions) GetNodeId() string {
@@ -3632,7 +3799,7 @@ type DiagnoseInventoryRequest struct {
 
 func (x *DiagnoseInventoryRequest) Reset() {
 	*x = DiagnoseInventoryRequest{}
-	mi := &file_foghorn_proto_msgTypes[44]
+	mi := &file_foghorn_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3644,7 +3811,7 @@ func (x *DiagnoseInventoryRequest) String() string {
 func (*DiagnoseInventoryRequest) ProtoMessage() {}
 
 func (x *DiagnoseInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[44]
+	mi := &file_foghorn_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3657,7 +3824,7 @@ func (x *DiagnoseInventoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseInventoryRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{44}
+	return file_foghorn_proto_rawDescGZIP(), []int{45}
 }
 
 type InventoryPoolStats struct {
@@ -3678,7 +3845,7 @@ type InventoryPoolStats struct {
 
 func (x *InventoryPoolStats) Reset() {
 	*x = InventoryPoolStats{}
-	mi := &file_foghorn_proto_msgTypes[45]
+	mi := &file_foghorn_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3690,7 +3857,7 @@ func (x *InventoryPoolStats) String() string {
 func (*InventoryPoolStats) ProtoMessage() {}
 
 func (x *InventoryPoolStats) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[45]
+	mi := &file_foghorn_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3703,7 +3870,7 @@ func (x *InventoryPoolStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventoryPoolStats.ProtoReflect.Descriptor instead.
 func (*InventoryPoolStats) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{45}
+	return file_foghorn_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *InventoryPoolStats) GetName() string {
@@ -3786,7 +3953,7 @@ type InventoryFailureCount struct {
 
 func (x *InventoryFailureCount) Reset() {
 	*x = InventoryFailureCount{}
-	mi := &file_foghorn_proto_msgTypes[46]
+	mi := &file_foghorn_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3798,7 +3965,7 @@ func (x *InventoryFailureCount) String() string {
 func (*InventoryFailureCount) ProtoMessage() {}
 
 func (x *InventoryFailureCount) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[46]
+	mi := &file_foghorn_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3811,7 +3978,7 @@ func (x *InventoryFailureCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventoryFailureCount.ProtoReflect.Descriptor instead.
 func (*InventoryFailureCount) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{46}
+	return file_foghorn_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *InventoryFailureCount) GetKind() string {
@@ -3848,7 +4015,7 @@ type InventoryNodeDiagnosis struct {
 
 func (x *InventoryNodeDiagnosis) Reset() {
 	*x = InventoryNodeDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[47]
+	mi := &file_foghorn_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3860,7 +4027,7 @@ func (x *InventoryNodeDiagnosis) String() string {
 func (*InventoryNodeDiagnosis) ProtoMessage() {}
 
 func (x *InventoryNodeDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[47]
+	mi := &file_foghorn_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3873,7 +4040,7 @@ func (x *InventoryNodeDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventoryNodeDiagnosis.ProtoReflect.Descriptor instead.
 func (*InventoryNodeDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{47}
+	return file_foghorn_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *InventoryNodeDiagnosis) GetNodeId() string {
@@ -3973,7 +4140,7 @@ type InventoryReplicaDiagnosis struct {
 
 func (x *InventoryReplicaDiagnosis) Reset() {
 	*x = InventoryReplicaDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[48]
+	mi := &file_foghorn_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3985,7 +4152,7 @@ func (x *InventoryReplicaDiagnosis) String() string {
 func (*InventoryReplicaDiagnosis) ProtoMessage() {}
 
 func (x *InventoryReplicaDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[48]
+	mi := &file_foghorn_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3998,7 +4165,7 @@ func (x *InventoryReplicaDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InventoryReplicaDiagnosis.ProtoReflect.Descriptor instead.
 func (*InventoryReplicaDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{48}
+	return file_foghorn_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *InventoryReplicaDiagnosis) GetReplicaId() string {
@@ -4049,7 +4216,7 @@ type DiagnoseInventoryResponse struct {
 
 func (x *DiagnoseInventoryResponse) Reset() {
 	*x = DiagnoseInventoryResponse{}
-	mi := &file_foghorn_proto_msgTypes[49]
+	mi := &file_foghorn_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4061,7 +4228,7 @@ func (x *DiagnoseInventoryResponse) String() string {
 func (*DiagnoseInventoryResponse) ProtoMessage() {}
 
 func (x *DiagnoseInventoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[49]
+	mi := &file_foghorn_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4074,7 +4241,7 @@ func (x *DiagnoseInventoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseInventoryResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseInventoryResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{49}
+	return file_foghorn_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *DiagnoseInventoryResponse) GetAnsweringReplicaId() string {
@@ -4121,7 +4288,7 @@ type PushNodeCapacityRequest struct {
 
 func (x *PushNodeCapacityRequest) Reset() {
 	*x = PushNodeCapacityRequest{}
-	mi := &file_foghorn_proto_msgTypes[50]
+	mi := &file_foghorn_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4133,7 +4300,7 @@ func (x *PushNodeCapacityRequest) String() string {
 func (*PushNodeCapacityRequest) ProtoMessage() {}
 
 func (x *PushNodeCapacityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[50]
+	mi := &file_foghorn_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4146,7 +4313,7 @@ func (x *PushNodeCapacityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushNodeCapacityRequest.ProtoReflect.Descriptor instead.
 func (*PushNodeCapacityRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{50}
+	return file_foghorn_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *PushNodeCapacityRequest) GetNodeId() string {
@@ -4166,7 +4333,7 @@ type PushNodeCapacityResponse struct {
 
 func (x *PushNodeCapacityResponse) Reset() {
 	*x = PushNodeCapacityResponse{}
-	mi := &file_foghorn_proto_msgTypes[51]
+	mi := &file_foghorn_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4178,7 +4345,7 @@ func (x *PushNodeCapacityResponse) String() string {
 func (*PushNodeCapacityResponse) ProtoMessage() {}
 
 func (x *PushNodeCapacityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[51]
+	mi := &file_foghorn_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4191,7 +4358,7 @@ func (x *PushNodeCapacityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PushNodeCapacityResponse.ProtoReflect.Descriptor instead.
 func (*PushNodeCapacityResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{51}
+	return file_foghorn_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *PushNodeCapacityResponse) GetComposedRevision() uint64 {
@@ -4218,7 +4385,7 @@ type GetTenantMediaFootprintRequest struct {
 
 func (x *GetTenantMediaFootprintRequest) Reset() {
 	*x = GetTenantMediaFootprintRequest{}
-	mi := &file_foghorn_proto_msgTypes[52]
+	mi := &file_foghorn_proto_msgTypes[53]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4230,7 +4397,7 @@ func (x *GetTenantMediaFootprintRequest) String() string {
 func (*GetTenantMediaFootprintRequest) ProtoMessage() {}
 
 func (x *GetTenantMediaFootprintRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[52]
+	mi := &file_foghorn_proto_msgTypes[53]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4243,7 +4410,7 @@ func (x *GetTenantMediaFootprintRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTenantMediaFootprintRequest.ProtoReflect.Descriptor instead.
 func (*GetTenantMediaFootprintRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{52}
+	return file_foghorn_proto_rawDescGZIP(), []int{53}
 }
 
 func (x *GetTenantMediaFootprintRequest) GetTenantId() string {
@@ -4273,7 +4440,7 @@ type TenantMediaFootprint struct {
 
 func (x *TenantMediaFootprint) Reset() {
 	*x = TenantMediaFootprint{}
-	mi := &file_foghorn_proto_msgTypes[53]
+	mi := &file_foghorn_proto_msgTypes[54]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4285,7 +4452,7 @@ func (x *TenantMediaFootprint) String() string {
 func (*TenantMediaFootprint) ProtoMessage() {}
 
 func (x *TenantMediaFootprint) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[53]
+	mi := &file_foghorn_proto_msgTypes[54]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4298,7 +4465,7 @@ func (x *TenantMediaFootprint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantMediaFootprint.ProtoReflect.Descriptor instead.
 func (*TenantMediaFootprint) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{53}
+	return file_foghorn_proto_rawDescGZIP(), []int{54}
 }
 
 func (x *TenantMediaFootprint) GetStorageBytes() int64 {
@@ -4345,7 +4512,7 @@ type ApplyMediaAuthorityRequest struct {
 
 func (x *ApplyMediaAuthorityRequest) Reset() {
 	*x = ApplyMediaAuthorityRequest{}
-	mi := &file_foghorn_proto_msgTypes[54]
+	mi := &file_foghorn_proto_msgTypes[55]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4357,7 +4524,7 @@ func (x *ApplyMediaAuthorityRequest) String() string {
 func (*ApplyMediaAuthorityRequest) ProtoMessage() {}
 
 func (x *ApplyMediaAuthorityRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[54]
+	mi := &file_foghorn_proto_msgTypes[55]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4370,7 +4537,7 @@ func (x *ApplyMediaAuthorityRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyMediaAuthorityRequest.ProtoReflect.Descriptor instead.
 func (*ApplyMediaAuthorityRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{54}
+	return file_foghorn_proto_rawDescGZIP(), []int{55}
 }
 
 func (x *ApplyMediaAuthorityRequest) GetAuthority() *media_authority.SignedAuthorityEnvelope {
@@ -4397,7 +4564,7 @@ type ApplyMediaAuthorityResponse struct {
 
 func (x *ApplyMediaAuthorityResponse) Reset() {
 	*x = ApplyMediaAuthorityResponse{}
-	mi := &file_foghorn_proto_msgTypes[55]
+	mi := &file_foghorn_proto_msgTypes[56]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4409,7 +4576,7 @@ func (x *ApplyMediaAuthorityResponse) String() string {
 func (*ApplyMediaAuthorityResponse) ProtoMessage() {}
 
 func (x *ApplyMediaAuthorityResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[55]
+	mi := &file_foghorn_proto_msgTypes[56]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4422,7 +4589,7 @@ func (x *ApplyMediaAuthorityResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyMediaAuthorityResponse.ProtoReflect.Descriptor instead.
 func (*ApplyMediaAuthorityResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{55}
+	return file_foghorn_proto_rawDescGZIP(), []int{56}
 }
 
 func (x *ApplyMediaAuthorityResponse) GetOutcome() MediaAuthorityApplyOutcome {
@@ -4498,7 +4665,7 @@ type MediaCellPlacementCapability struct {
 
 func (x *MediaCellPlacementCapability) Reset() {
 	*x = MediaCellPlacementCapability{}
-	mi := &file_foghorn_proto_msgTypes[56]
+	mi := &file_foghorn_proto_msgTypes[57]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4510,7 +4677,7 @@ func (x *MediaCellPlacementCapability) String() string {
 func (*MediaCellPlacementCapability) ProtoMessage() {}
 
 func (x *MediaCellPlacementCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[56]
+	mi := &file_foghorn_proto_msgTypes[57]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4523,7 +4690,7 @@ func (x *MediaCellPlacementCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MediaCellPlacementCapability.ProtoReflect.Descriptor instead.
 func (*MediaCellPlacementCapability) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{56}
+	return file_foghorn_proto_rawDescGZIP(), []int{57}
 }
 
 func (x *MediaCellPlacementCapability) GetSupportedSchemaVersions() []uint32 {
@@ -4595,7 +4762,7 @@ type InvalidatePlaybackAuthRequest struct {
 
 func (x *InvalidatePlaybackAuthRequest) Reset() {
 	*x = InvalidatePlaybackAuthRequest{}
-	mi := &file_foghorn_proto_msgTypes[57]
+	mi := &file_foghorn_proto_msgTypes[58]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4607,7 +4774,7 @@ func (x *InvalidatePlaybackAuthRequest) String() string {
 func (*InvalidatePlaybackAuthRequest) ProtoMessage() {}
 
 func (x *InvalidatePlaybackAuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[57]
+	mi := &file_foghorn_proto_msgTypes[58]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4620,7 +4787,7 @@ func (x *InvalidatePlaybackAuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidatePlaybackAuthRequest.ProtoReflect.Descriptor instead.
 func (*InvalidatePlaybackAuthRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{57}
+	return file_foghorn_proto_rawDescGZIP(), []int{58}
 }
 
 func (x *InvalidatePlaybackAuthRequest) GetTenantId() string {
@@ -4671,7 +4838,7 @@ type InvalidatePlaybackAuthResponse struct {
 
 func (x *InvalidatePlaybackAuthResponse) Reset() {
 	*x = InvalidatePlaybackAuthResponse{}
-	mi := &file_foghorn_proto_msgTypes[58]
+	mi := &file_foghorn_proto_msgTypes[59]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4683,7 +4850,7 @@ func (x *InvalidatePlaybackAuthResponse) String() string {
 func (*InvalidatePlaybackAuthResponse) ProtoMessage() {}
 
 func (x *InvalidatePlaybackAuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[58]
+	mi := &file_foghorn_proto_msgTypes[59]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4696,7 +4863,7 @@ func (x *InvalidatePlaybackAuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InvalidatePlaybackAuthResponse.ProtoReflect.Descriptor instead.
 func (*InvalidatePlaybackAuthResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{58}
+	return file_foghorn_proto_rawDescGZIP(), []int{59}
 }
 
 func (x *InvalidatePlaybackAuthResponse) GetStreamsInvalidated() int32 {
@@ -4750,7 +4917,7 @@ type FindClipChapterCoverageRequest struct {
 
 func (x *FindClipChapterCoverageRequest) Reset() {
 	*x = FindClipChapterCoverageRequest{}
-	mi := &file_foghorn_proto_msgTypes[59]
+	mi := &file_foghorn_proto_msgTypes[60]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4762,7 +4929,7 @@ func (x *FindClipChapterCoverageRequest) String() string {
 func (*FindClipChapterCoverageRequest) ProtoMessage() {}
 
 func (x *FindClipChapterCoverageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[59]
+	mi := &file_foghorn_proto_msgTypes[60]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4775,7 +4942,7 @@ func (x *FindClipChapterCoverageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindClipChapterCoverageRequest.ProtoReflect.Descriptor instead.
 func (*FindClipChapterCoverageRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{59}
+	return file_foghorn_proto_rawDescGZIP(), []int{60}
 }
 
 func (x *FindClipChapterCoverageRequest) GetTenantId() string {
@@ -4819,7 +4986,7 @@ type FindClipChapterCoverageResponse struct {
 
 func (x *FindClipChapterCoverageResponse) Reset() {
 	*x = FindClipChapterCoverageResponse{}
-	mi := &file_foghorn_proto_msgTypes[60]
+	mi := &file_foghorn_proto_msgTypes[61]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4831,7 +4998,7 @@ func (x *FindClipChapterCoverageResponse) String() string {
 func (*FindClipChapterCoverageResponse) ProtoMessage() {}
 
 func (x *FindClipChapterCoverageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[60]
+	mi := &file_foghorn_proto_msgTypes[61]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4844,7 +5011,7 @@ func (x *FindClipChapterCoverageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FindClipChapterCoverageResponse.ProtoReflect.Descriptor instead.
 func (*FindClipChapterCoverageResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{60}
+	return file_foghorn_proto_rawDescGZIP(), []int{61}
 }
 
 func (x *FindClipChapterCoverageResponse) GetPlaybackArtifactHash() string {
@@ -4892,7 +5059,7 @@ type OverrideArtifactRetentionRequest struct {
 
 func (x *OverrideArtifactRetentionRequest) Reset() {
 	*x = OverrideArtifactRetentionRequest{}
-	mi := &file_foghorn_proto_msgTypes[61]
+	mi := &file_foghorn_proto_msgTypes[62]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4904,7 +5071,7 @@ func (x *OverrideArtifactRetentionRequest) String() string {
 func (*OverrideArtifactRetentionRequest) ProtoMessage() {}
 
 func (x *OverrideArtifactRetentionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[61]
+	mi := &file_foghorn_proto_msgTypes[62]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -4917,7 +5084,7 @@ func (x *OverrideArtifactRetentionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OverrideArtifactRetentionRequest.ProtoReflect.Descriptor instead.
 func (*OverrideArtifactRetentionRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{61}
+	return file_foghorn_proto_rawDescGZIP(), []int{62}
 }
 
 func (x *OverrideArtifactRetentionRequest) GetTenantId() string {
@@ -4979,7 +5146,7 @@ type OverrideArtifactRetentionResponse struct {
 
 func (x *OverrideArtifactRetentionResponse) Reset() {
 	*x = OverrideArtifactRetentionResponse{}
-	mi := &file_foghorn_proto_msgTypes[62]
+	mi := &file_foghorn_proto_msgTypes[63]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -4991,7 +5158,7 @@ func (x *OverrideArtifactRetentionResponse) String() string {
 func (*OverrideArtifactRetentionResponse) ProtoMessage() {}
 
 func (x *OverrideArtifactRetentionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[62]
+	mi := &file_foghorn_proto_msgTypes[63]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5004,7 +5171,7 @@ func (x *OverrideArtifactRetentionResponse) ProtoReflect() protoreflect.Message 
 
 // Deprecated: Use OverrideArtifactRetentionResponse.ProtoReflect.Descriptor instead.
 func (*OverrideArtifactRetentionResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{62}
+	return file_foghorn_proto_rawDescGZIP(), []int{63}
 }
 
 func (x *OverrideArtifactRetentionResponse) GetApplied() bool {
@@ -5032,7 +5199,7 @@ type DiagnoseStreamRequest struct {
 
 func (x *DiagnoseStreamRequest) Reset() {
 	*x = DiagnoseStreamRequest{}
-	mi := &file_foghorn_proto_msgTypes[63]
+	mi := &file_foghorn_proto_msgTypes[64]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5044,7 +5211,7 @@ func (x *DiagnoseStreamRequest) String() string {
 func (*DiagnoseStreamRequest) ProtoMessage() {}
 
 func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[63]
+	mi := &file_foghorn_proto_msgTypes[64]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5057,7 +5224,7 @@ func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{63}
+	return file_foghorn_proto_rawDescGZIP(), []int{64}
 }
 
 func (x *DiagnoseStreamRequest) GetTenantId() string {
@@ -5096,7 +5263,7 @@ type DiagnosePlaybackRequest struct {
 
 func (x *DiagnosePlaybackRequest) Reset() {
 	*x = DiagnosePlaybackRequest{}
-	mi := &file_foghorn_proto_msgTypes[64]
+	mi := &file_foghorn_proto_msgTypes[65]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5108,7 +5275,7 @@ func (x *DiagnosePlaybackRequest) String() string {
 func (*DiagnosePlaybackRequest) ProtoMessage() {}
 
 func (x *DiagnosePlaybackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[64]
+	mi := &file_foghorn_proto_msgTypes[65]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5121,7 +5288,7 @@ func (x *DiagnosePlaybackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosePlaybackRequest.ProtoReflect.Descriptor instead.
 func (*DiagnosePlaybackRequest) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{64}
+	return file_foghorn_proto_rawDescGZIP(), []int{65}
 }
 
 func (x *DiagnosePlaybackRequest) GetStreamNames() []string {
@@ -5161,7 +5328,7 @@ type DiagnosePlaybackResponse struct {
 
 func (x *DiagnosePlaybackResponse) Reset() {
 	*x = DiagnosePlaybackResponse{}
-	mi := &file_foghorn_proto_msgTypes[65]
+	mi := &file_foghorn_proto_msgTypes[66]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5173,7 +5340,7 @@ func (x *DiagnosePlaybackResponse) String() string {
 func (*DiagnosePlaybackResponse) ProtoMessage() {}
 
 func (x *DiagnosePlaybackResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[65]
+	mi := &file_foghorn_proto_msgTypes[66]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5186,7 +5353,7 @@ func (x *DiagnosePlaybackResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnosePlaybackResponse.ProtoReflect.Descriptor instead.
 func (*DiagnosePlaybackResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{65}
+	return file_foghorn_proto_rawDescGZIP(), []int{66}
 }
 
 func (x *DiagnosePlaybackResponse) GetCounts() []*PlaybackOutcomeCount {
@@ -5241,7 +5408,7 @@ type PlaybackOutcomeCount struct {
 
 func (x *PlaybackOutcomeCount) Reset() {
 	*x = PlaybackOutcomeCount{}
-	mi := &file_foghorn_proto_msgTypes[66]
+	mi := &file_foghorn_proto_msgTypes[67]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5253,7 +5420,7 @@ func (x *PlaybackOutcomeCount) String() string {
 func (*PlaybackOutcomeCount) ProtoMessage() {}
 
 func (x *PlaybackOutcomeCount) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[66]
+	mi := &file_foghorn_proto_msgTypes[67]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5266,7 +5433,7 @@ func (x *PlaybackOutcomeCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackOutcomeCount.ProtoReflect.Descriptor instead.
 func (*PlaybackOutcomeCount) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{66}
+	return file_foghorn_proto_rawDescGZIP(), []int{67}
 }
 
 func (x *PlaybackOutcomeCount) GetReplica() string {
@@ -5335,7 +5502,7 @@ type PlaybackReplicaError struct {
 
 func (x *PlaybackReplicaError) Reset() {
 	*x = PlaybackReplicaError{}
-	mi := &file_foghorn_proto_msgTypes[67]
+	mi := &file_foghorn_proto_msgTypes[68]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5347,7 +5514,7 @@ func (x *PlaybackReplicaError) String() string {
 func (*PlaybackReplicaError) ProtoMessage() {}
 
 func (x *PlaybackReplicaError) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[67]
+	mi := &file_foghorn_proto_msgTypes[68]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5360,7 +5527,7 @@ func (x *PlaybackReplicaError) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PlaybackReplicaError.ProtoReflect.Descriptor instead.
 func (*PlaybackReplicaError) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{67}
+	return file_foghorn_proto_rawDescGZIP(), []int{68}
 }
 
 func (x *PlaybackReplicaError) GetReplica() string {
@@ -5390,7 +5557,7 @@ type DiagnoseStreamResponse struct {
 
 func (x *DiagnoseStreamResponse) Reset() {
 	*x = DiagnoseStreamResponse{}
-	mi := &file_foghorn_proto_msgTypes[68]
+	mi := &file_foghorn_proto_msgTypes[69]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5402,7 +5569,7 @@ func (x *DiagnoseStreamResponse) String() string {
 func (*DiagnoseStreamResponse) ProtoMessage() {}
 
 func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[68]
+	mi := &file_foghorn_proto_msgTypes[69]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5415,7 +5582,7 @@ func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamResponse) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{68}
+	return file_foghorn_proto_rawDescGZIP(), []int{69}
 }
 
 func (x *DiagnoseStreamResponse) GetTenantId() string {
@@ -5469,7 +5636,7 @@ type StreamIngestDiagnosis struct {
 
 func (x *StreamIngestDiagnosis) Reset() {
 	*x = StreamIngestDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[69]
+	mi := &file_foghorn_proto_msgTypes[70]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5481,7 +5648,7 @@ func (x *StreamIngestDiagnosis) String() string {
 func (*StreamIngestDiagnosis) ProtoMessage() {}
 
 func (x *StreamIngestDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[69]
+	mi := &file_foghorn_proto_msgTypes[70]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5494,7 +5661,7 @@ func (x *StreamIngestDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamIngestDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamIngestDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{69}
+	return file_foghorn_proto_rawDescGZIP(), []int{70}
 }
 
 func (x *StreamIngestDiagnosis) GetId() string {
@@ -5570,7 +5737,7 @@ type StreamHeldAuthorityDiagnosis struct {
 
 func (x *StreamHeldAuthorityDiagnosis) Reset() {
 	*x = StreamHeldAuthorityDiagnosis{}
-	mi := &file_foghorn_proto_msgTypes[70]
+	mi := &file_foghorn_proto_msgTypes[71]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5582,7 +5749,7 @@ func (x *StreamHeldAuthorityDiagnosis) String() string {
 func (*StreamHeldAuthorityDiagnosis) ProtoMessage() {}
 
 func (x *StreamHeldAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_foghorn_proto_msgTypes[70]
+	mi := &file_foghorn_proto_msgTypes[71]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5595,7 +5762,7 @@ func (x *StreamHeldAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamHeldAuthorityDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamHeldAuthorityDiagnosis) Descriptor() ([]byte, []int) {
-	return file_foghorn_proto_rawDescGZIP(), []int{70}
+	return file_foghorn_proto_rawDescGZIP(), []int{71}
 }
 
 func (x *StreamHeldAuthorityDiagnosis) GetKind() string {
@@ -5693,23 +5860,40 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x0fparent_dvr_hash\x18\x02 \x01(\tR\rparentDvrHash\x12N\n" +
 	"\x15operator_retain_until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x13operatorRetainUntil\x12\x18\n" +
 	"\achanged\x18\x04 \x01(\bR\achanged\x12+\n" +
-	"\x11chapters_extended\x18\x05 \x01(\x03R\x10chaptersExtended\"\x8a\x01\n" +
+	"\x11chapters_extended\x18\x05 \x01(\x03R\x10chaptersExtended\"\xa4\x01\n" +
 	"\x1bAuditStorageAttemptsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x16\n" +
 	"\x06cursor\x18\x03 \x01(\tR\x06cursor\x12\x18\n" +
-	"\areclaim\x18\x04 \x01(\bR\areclaim\"\x92\x01\n" +
+	"\areclaim\x18\x04 \x01(\bR\areclaim\x12\x18\n" +
+	"\arecords\x18\x05 \x01(\bR\arecords\"\x90\x04\n" +
+	"\x13AuditedStorageAsset\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
+	"\tasset_key\x18\x02 \x01(\tR\bassetKey\x12\x1c\n" +
+	"\tnamespace\x18\x03 \x01(\tR\tnamespace\x12\x16\n" +
+	"\x06record\x18\x04 \x01(\tR\x06record\x12\x16\n" +
+	"\x06status\x18\x05 \x01(\tR\x06status\x12!\n" +
+	"\fobject_count\x18\x06 \x01(\x05R\vobjectCount\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\a \x01(\x03R\tsizeBytes\x12F\n" +
+	"\x11purge_eligible_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\x0fpurgeEligibleAt\x12=\n" +
+	"\fretain_until\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\vretainUntil\x12H\n" +
+	"\x12newest_modified_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\x10newestModifiedAt\x120\n" +
+	"\x14staging_object_count\x18\v \x01(\x05R\x12stagingObjectCount\x12,\n" +
+	"\x12staging_size_bytes\x18\f \x01(\x03R\x10stagingSizeBytes\"\x92\x01\n" +
 	"\x15AuditedStorageAttempt\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x127\n" +
-	"\x06object\x18\x03 \x01(\v2\x1f.foghorn.InspectedStorageObjectR\x06object\"\xc3\x01\n" +
+	"\x06object\x18\x03 \x01(\v2\x1f.foghorn.InspectedStorageObjectR\x06object\"\xf9\x01\n" +
 	"\x1cAuditStorageAttemptsResponse\x12\x1d\n" +
 	"\n" +
 	"backend_id\x18\x01 \x01(\tR\tbackendId\x12\x1f\n" +
 	"\vnext_cursor\x18\x02 \x01(\tR\n" +
 	"nextCursor\x12'\n" +
 	"\x0fscanned_objects\x18\x03 \x01(\x05R\x0escannedObjects\x12:\n" +
-	"\battempts\x18\x04 \x03(\v2\x1e.foghorn.AuditedStorageAttemptR\battempts\"\xad\x01\n" +
+	"\battempts\x18\x04 \x03(\v2\x1e.foghorn.AuditedStorageAttemptR\battempts\x124\n" +
+	"\x06assets\x18\x05 \x03(\v2\x1c.foghorn.AuditedStorageAssetR\x06assets\"\xad\x01\n" +
 	"\x11ShareAssetRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12'\n" +
@@ -6277,7 +6461,7 @@ func file_foghorn_proto_rawDescGZIP() []byte {
 }
 
 var file_foghorn_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_foghorn_proto_msgTypes = make([]protoimpl.MessageInfo, 72)
+var file_foghorn_proto_msgTypes = make([]protoimpl.MessageInfo, 73)
 var file_foghorn_proto_goTypes = []any{
 	(MediaAuthorityApplyOutcome)(0),                            // 0: foghorn.MediaAuthorityApplyOutcome
 	(*ListTenantMediaExportRequest)(nil),                       // 1: foghorn.ListTenantMediaExportRequest
@@ -6286,315 +6470,320 @@ var file_foghorn_proto_goTypes = []any{
 	(*RetainAssetRequest)(nil),                                 // 4: foghorn.RetainAssetRequest
 	(*RetainAssetResponse)(nil),                                // 5: foghorn.RetainAssetResponse
 	(*AuditStorageAttemptsRequest)(nil),                        // 6: foghorn.AuditStorageAttemptsRequest
-	(*AuditedStorageAttempt)(nil),                              // 7: foghorn.AuditedStorageAttempt
-	(*AuditStorageAttemptsResponse)(nil),                       // 8: foghorn.AuditStorageAttemptsResponse
-	(*ShareAssetRequest)(nil),                                  // 9: foghorn.ShareAssetRequest
-	(*ShareAssetResponse)(nil),                                 // 10: foghorn.ShareAssetResponse
-	(*ReindexAssetRequest)(nil),                                // 11: foghorn.ReindexAssetRequest
-	(*ReindexAssetResponse)(nil),                               // 12: foghorn.ReindexAssetResponse
-	(*BeginAssetRestoreRequest)(nil),                           // 13: foghorn.BeginAssetRestoreRequest
-	(*BeginAssetRestoreResponse)(nil),                          // 14: foghorn.BeginAssetRestoreResponse
-	(*CompleteAssetRestoreRequest)(nil),                        // 15: foghorn.CompleteAssetRestoreRequest
-	(*CompleteAssetRestoreResponse)(nil),                       // 16: foghorn.CompleteAssetRestoreResponse
-	(*InspectAssetRequest)(nil),                                // 17: foghorn.InspectAssetRequest
-	(*InspectAssetResponse)(nil),                               // 18: foghorn.InspectAssetResponse
-	(*InspectedChapter)(nil),                                   // 19: foghorn.InspectedChapter
-	(*InspectedStorageObject)(nil),                             // 20: foghorn.InspectedStorageObject
-	(*RefinalizeDVRRequest)(nil),                               // 21: foghorn.RefinalizeDVRRequest
-	(*RefinalizeDVRResponse)(nil),                              // 22: foghorn.RefinalizeDVRResponse
-	(*DiagnoseMediaIndexesRequest)(nil),                        // 23: foghorn.DiagnoseMediaIndexesRequest
-	(*MediaIndexRequirement)(nil),                              // 24: foghorn.MediaIndexRequirement
-	(*MediaIndexCount)(nil),                                    // 25: foghorn.MediaIndexCount
-	(*OutdatedMediaIndex)(nil),                                 // 26: foghorn.OutdatedMediaIndex
-	(*DiagnoseMediaIndexesResponse)(nil),                       // 27: foghorn.DiagnoseMediaIndexesResponse
-	(*DiagnoseDVRRequest)(nil),                                 // 28: foghorn.DiagnoseDVRRequest
-	(*ResetFailedDVRChaptersRequest)(nil),                      // 29: foghorn.ResetFailedDVRChaptersRequest
-	(*ResetDVRChapter)(nil),                                    // 30: foghorn.ResetDVRChapter
-	(*ResetFailedDVRChaptersResponse)(nil),                     // 31: foghorn.ResetFailedDVRChaptersResponse
-	(*DiagnoseDVRResponse)(nil),                                // 32: foghorn.DiagnoseDVRResponse
-	(*DVRRecordingDiagnosis)(nil),                              // 33: foghorn.DVRRecordingDiagnosis
-	(*DVRSegmentStatusCount)(nil),                              // 34: foghorn.DVRSegmentStatusCount
-	(*DVRSegmentGap)(nil),                                      // 35: foghorn.DVRSegmentGap
-	(*DVRSegmentSummary)(nil),                                  // 36: foghorn.DVRSegmentSummary
-	(*DVRChapterDiagnosis)(nil),                                // 37: foghorn.DVRChapterDiagnosis
-	(*DVRPendingFinalize)(nil),                                 // 38: foghorn.DVRPendingFinalize
-	(*PreRegisterEdgeRequest)(nil),                             // 39: foghorn.PreRegisterEdgeRequest
-	(*PreRegisterEdgeResponse)(nil),                            // 40: foghorn.PreRegisterEdgeResponse
-	(*DiagnoseOperationsRequest)(nil),                          // 41: foghorn.DiagnoseOperationsRequest
-	(*OperationSignal)(nil),                                    // 42: foghorn.OperationSignal
-	(*DiagnoseOperationsResponse)(nil),                         // 43: foghorn.DiagnoseOperationsResponse
-	(*ReportedNodeVersions)(nil),                               // 44: foghorn.ReportedNodeVersions
-	(*DiagnoseInventoryRequest)(nil),                           // 45: foghorn.DiagnoseInventoryRequest
-	(*InventoryPoolStats)(nil),                                 // 46: foghorn.InventoryPoolStats
-	(*InventoryFailureCount)(nil),                              // 47: foghorn.InventoryFailureCount
-	(*InventoryNodeDiagnosis)(nil),                             // 48: foghorn.InventoryNodeDiagnosis
-	(*InventoryReplicaDiagnosis)(nil),                          // 49: foghorn.InventoryReplicaDiagnosis
-	(*DiagnoseInventoryResponse)(nil),                          // 50: foghorn.DiagnoseInventoryResponse
-	(*PushNodeCapacityRequest)(nil),                            // 51: foghorn.PushNodeCapacityRequest
-	(*PushNodeCapacityResponse)(nil),                           // 52: foghorn.PushNodeCapacityResponse
-	(*GetTenantMediaFootprintRequest)(nil),                     // 53: foghorn.GetTenantMediaFootprintRequest
-	(*TenantMediaFootprint)(nil),                               // 54: foghorn.TenantMediaFootprint
-	(*ApplyMediaAuthorityRequest)(nil),                         // 55: foghorn.ApplyMediaAuthorityRequest
-	(*ApplyMediaAuthorityResponse)(nil),                        // 56: foghorn.ApplyMediaAuthorityResponse
-	(*MediaCellPlacementCapability)(nil),                       // 57: foghorn.MediaCellPlacementCapability
-	(*InvalidatePlaybackAuthRequest)(nil),                      // 58: foghorn.InvalidatePlaybackAuthRequest
-	(*InvalidatePlaybackAuthResponse)(nil),                     // 59: foghorn.InvalidatePlaybackAuthResponse
-	(*FindClipChapterCoverageRequest)(nil),                     // 60: foghorn.FindClipChapterCoverageRequest
-	(*FindClipChapterCoverageResponse)(nil),                    // 61: foghorn.FindClipChapterCoverageResponse
-	(*OverrideArtifactRetentionRequest)(nil),                   // 62: foghorn.OverrideArtifactRetentionRequest
-	(*OverrideArtifactRetentionResponse)(nil),                  // 63: foghorn.OverrideArtifactRetentionResponse
-	(*DiagnoseStreamRequest)(nil),                              // 64: foghorn.DiagnoseStreamRequest
-	(*DiagnosePlaybackRequest)(nil),                            // 65: foghorn.DiagnosePlaybackRequest
-	(*DiagnosePlaybackResponse)(nil),                           // 66: foghorn.DiagnosePlaybackResponse
-	(*PlaybackOutcomeCount)(nil),                               // 67: foghorn.PlaybackOutcomeCount
-	(*PlaybackReplicaError)(nil),                               // 68: foghorn.PlaybackReplicaError
-	(*DiagnoseStreamResponse)(nil),                             // 69: foghorn.DiagnoseStreamResponse
-	(*StreamIngestDiagnosis)(nil),                              // 70: foghorn.StreamIngestDiagnosis
-	(*StreamHeldAuthorityDiagnosis)(nil),                       // 71: foghorn.StreamHeldAuthorityDiagnosis
-	nil,                                                        // 72: foghorn.DiagnoseOperationsResponse.UnavailableEntry
-	(*timestamppb.Timestamp)(nil),                              // 73: google.protobuf.Timestamp
-	(*shared.MediaDownloadName)(nil),                           // 74: shared.MediaDownloadName
-	(*common.EdgeTelemetryConfig)(nil),                         // 75: common.EdgeTelemetryConfig
-	(*media_authority.SignedAuthorityEnvelope)(nil),            // 76: media_authority.SignedAuthorityEnvelope
-	(media_authority.AuthorityKind)(0),                         // 77: media_authority.AuthorityKind
-	(*media_placement.CapacityPreviewQuery)(nil),               // 78: media_placement.CapacityPreviewQuery
-	(*media_placement.PushSourcePreviewQuery)(nil),             // 79: media_placement.PushSourcePreviewQuery
-	(*shared.CreateClipRequest)(nil),                           // 80: shared.CreateClipRequest
-	(*shared.DeleteClipRequest)(nil),                           // 81: shared.DeleteClipRequest
-	(*shared.DeleteStreamThumbnailsRequest)(nil),               // 82: shared.DeleteStreamThumbnailsRequest
-	(*shared.StartDVRRequest)(nil),                             // 83: shared.StartDVRRequest
-	(*shared.StopDVRRequest)(nil),                              // 84: shared.StopDVRRequest
-	(*shared.DeleteDVRRequest)(nil),                            // 85: shared.DeleteDVRRequest
-	(*foghorn_control.RetrieveDVRChapterRequest)(nil),          // 86: foghorn_control.RetrieveDVRChapterRequest
-	(*foghorn_control.ListDVRChaptersRequest)(nil),             // 87: foghorn_control.ListDVRChaptersRequest
-	(*foghorn_control.TestPlaybackAccessRequest)(nil),          // 88: foghorn_control.TestPlaybackAccessRequest
-	(*shared.ViewerEndpointRequest)(nil),                       // 89: shared.ViewerEndpointRequest
-	(*shared.IngestEndpointRequest)(nil),                       // 90: shared.IngestEndpointRequest
-	(*shared.CreateVodUploadRequest)(nil),                      // 91: shared.CreateVodUploadRequest
-	(*shared.ImportVodAssetRequest)(nil),                       // 92: shared.ImportVodAssetRequest
-	(*shared.CompleteVodUploadRequest)(nil),                    // 93: shared.CompleteVodUploadRequest
-	(*shared.AbortVodUploadRequest)(nil),                       // 94: shared.AbortVodUploadRequest
-	(*shared.GetVodUploadStatusRequest)(nil),                   // 95: shared.GetVodUploadStatusRequest
-	(*shared.DeleteVodAssetRequest)(nil),                       // 96: shared.DeleteVodAssetRequest
-	(*shared.CreateVodOriginalDownloadRequest)(nil),            // 97: shared.CreateVodOriginalDownloadRequest
-	(*shared.DeleteVodOriginalRequest)(nil),                    // 98: shared.DeleteVodOriginalRequest
-	(*shared.CreateMediaDownloadRequest)(nil),                  // 99: shared.CreateMediaDownloadRequest
-	(*foghorn_control.SetNodeModeRequest)(nil),                 // 100: foghorn_control.SetNodeModeRequest
-	(*foghorn_control.GetNodeHealthRequest)(nil),               // 101: foghorn_control.GetNodeHealthRequest
-	(*foghorn_control.ListNodeUpdateStatusRequest)(nil),        // 102: foghorn_control.ListNodeUpdateStatusRequest
-	(*foghorn_control.RetryNodeUpdateRequest)(nil),             // 103: foghorn_control.RetryNodeUpdateRequest
-	(*foghorn_control.GetClusterUpdateCompletionRequest)(nil),  // 104: foghorn_control.GetClusterUpdateCompletionRequest
-	(*foghorn_control.GetStreamIngestStatesRequest)(nil),       // 105: foghorn_control.GetStreamIngestStatesRequest
-	(*foghorn_control.TerminateTenantStreamsRequest)(nil),      // 106: foghorn_control.TerminateTenantStreamsRequest
-	(*foghorn_control.TerminateStreamSessionsRequest)(nil),     // 107: foghorn_control.TerminateStreamSessionsRequest
-	(*foghorn_control.InvalidateTenantCacheRequest)(nil),       // 108: foghorn_control.InvalidateTenantCacheRequest
-	(*emptypb.Empty)(nil),                                      // 109: google.protobuf.Empty
-	(*media_placement.CapacityPreviewObservation)(nil),         // 110: media_placement.CapacityPreviewObservation
-	(*media_placement.PushSourcePreviewObservation)(nil),       // 111: media_placement.PushSourcePreviewObservation
-	(*shared.CreateClipResponse)(nil),                          // 112: shared.CreateClipResponse
-	(*shared.DeleteClipResponse)(nil),                          // 113: shared.DeleteClipResponse
-	(*shared.DeleteStreamThumbnailsResponse)(nil),              // 114: shared.DeleteStreamThumbnailsResponse
-	(*shared.StartDVRResponse)(nil),                            // 115: shared.StartDVRResponse
-	(*shared.StopDVRResponse)(nil),                             // 116: shared.StopDVRResponse
-	(*shared.DeleteDVRResponse)(nil),                           // 117: shared.DeleteDVRResponse
-	(*foghorn_control.RetrieveDVRChapterResponse)(nil),         // 118: foghorn_control.RetrieveDVRChapterResponse
-	(*foghorn_control.ListDVRChaptersResponse)(nil),            // 119: foghorn_control.ListDVRChaptersResponse
-	(*foghorn_control.TestPlaybackAccessResponse)(nil),         // 120: foghorn_control.TestPlaybackAccessResponse
-	(*shared.ViewerEndpointResponse)(nil),                      // 121: shared.ViewerEndpointResponse
-	(*shared.IngestEndpointResponse)(nil),                      // 122: shared.IngestEndpointResponse
-	(*shared.CreateVodUploadResponse)(nil),                     // 123: shared.CreateVodUploadResponse
-	(*shared.ImportVodAssetResponse)(nil),                      // 124: shared.ImportVodAssetResponse
-	(*shared.CompleteVodUploadResponse)(nil),                   // 125: shared.CompleteVodUploadResponse
-	(*shared.AbortVodUploadResponse)(nil),                      // 126: shared.AbortVodUploadResponse
-	(*shared.GetVodUploadStatusResponse)(nil),                  // 127: shared.GetVodUploadStatusResponse
-	(*shared.DeleteVodAssetResponse)(nil),                      // 128: shared.DeleteVodAssetResponse
-	(*shared.CreateVodOriginalDownloadResponse)(nil),           // 129: shared.CreateVodOriginalDownloadResponse
-	(*shared.DeleteVodOriginalResponse)(nil),                   // 130: shared.DeleteVodOriginalResponse
-	(*shared.CreateMediaDownloadResponse)(nil),                 // 131: shared.CreateMediaDownloadResponse
-	(*foghorn_control.SetNodeModeResponse)(nil),                // 132: foghorn_control.SetNodeModeResponse
-	(*foghorn_control.GetNodeHealthResponse)(nil),              // 133: foghorn_control.GetNodeHealthResponse
-	(*foghorn_control.ListNodeUpdateStatusResponse)(nil),       // 134: foghorn_control.ListNodeUpdateStatusResponse
-	(*foghorn_control.RetryNodeUpdateResponse)(nil),            // 135: foghorn_control.RetryNodeUpdateResponse
-	(*foghorn_control.GetClusterUpdateCompletionResponse)(nil), // 136: foghorn_control.GetClusterUpdateCompletionResponse
-	(*foghorn_control.GetStreamIngestStatesResponse)(nil),      // 137: foghorn_control.GetStreamIngestStatesResponse
-	(*foghorn_control.TerminateTenantStreamsResponse)(nil),     // 138: foghorn_control.TerminateTenantStreamsResponse
-	(*foghorn_control.InvalidateTenantCacheResponse)(nil),      // 139: foghorn_control.InvalidateTenantCacheResponse
+	(*AuditedStorageAsset)(nil),                                // 7: foghorn.AuditedStorageAsset
+	(*AuditedStorageAttempt)(nil),                              // 8: foghorn.AuditedStorageAttempt
+	(*AuditStorageAttemptsResponse)(nil),                       // 9: foghorn.AuditStorageAttemptsResponse
+	(*ShareAssetRequest)(nil),                                  // 10: foghorn.ShareAssetRequest
+	(*ShareAssetResponse)(nil),                                 // 11: foghorn.ShareAssetResponse
+	(*ReindexAssetRequest)(nil),                                // 12: foghorn.ReindexAssetRequest
+	(*ReindexAssetResponse)(nil),                               // 13: foghorn.ReindexAssetResponse
+	(*BeginAssetRestoreRequest)(nil),                           // 14: foghorn.BeginAssetRestoreRequest
+	(*BeginAssetRestoreResponse)(nil),                          // 15: foghorn.BeginAssetRestoreResponse
+	(*CompleteAssetRestoreRequest)(nil),                        // 16: foghorn.CompleteAssetRestoreRequest
+	(*CompleteAssetRestoreResponse)(nil),                       // 17: foghorn.CompleteAssetRestoreResponse
+	(*InspectAssetRequest)(nil),                                // 18: foghorn.InspectAssetRequest
+	(*InspectAssetResponse)(nil),                               // 19: foghorn.InspectAssetResponse
+	(*InspectedChapter)(nil),                                   // 20: foghorn.InspectedChapter
+	(*InspectedStorageObject)(nil),                             // 21: foghorn.InspectedStorageObject
+	(*RefinalizeDVRRequest)(nil),                               // 22: foghorn.RefinalizeDVRRequest
+	(*RefinalizeDVRResponse)(nil),                              // 23: foghorn.RefinalizeDVRResponse
+	(*DiagnoseMediaIndexesRequest)(nil),                        // 24: foghorn.DiagnoseMediaIndexesRequest
+	(*MediaIndexRequirement)(nil),                              // 25: foghorn.MediaIndexRequirement
+	(*MediaIndexCount)(nil),                                    // 26: foghorn.MediaIndexCount
+	(*OutdatedMediaIndex)(nil),                                 // 27: foghorn.OutdatedMediaIndex
+	(*DiagnoseMediaIndexesResponse)(nil),                       // 28: foghorn.DiagnoseMediaIndexesResponse
+	(*DiagnoseDVRRequest)(nil),                                 // 29: foghorn.DiagnoseDVRRequest
+	(*ResetFailedDVRChaptersRequest)(nil),                      // 30: foghorn.ResetFailedDVRChaptersRequest
+	(*ResetDVRChapter)(nil),                                    // 31: foghorn.ResetDVRChapter
+	(*ResetFailedDVRChaptersResponse)(nil),                     // 32: foghorn.ResetFailedDVRChaptersResponse
+	(*DiagnoseDVRResponse)(nil),                                // 33: foghorn.DiagnoseDVRResponse
+	(*DVRRecordingDiagnosis)(nil),                              // 34: foghorn.DVRRecordingDiagnosis
+	(*DVRSegmentStatusCount)(nil),                              // 35: foghorn.DVRSegmentStatusCount
+	(*DVRSegmentGap)(nil),                                      // 36: foghorn.DVRSegmentGap
+	(*DVRSegmentSummary)(nil),                                  // 37: foghorn.DVRSegmentSummary
+	(*DVRChapterDiagnosis)(nil),                                // 38: foghorn.DVRChapterDiagnosis
+	(*DVRPendingFinalize)(nil),                                 // 39: foghorn.DVRPendingFinalize
+	(*PreRegisterEdgeRequest)(nil),                             // 40: foghorn.PreRegisterEdgeRequest
+	(*PreRegisterEdgeResponse)(nil),                            // 41: foghorn.PreRegisterEdgeResponse
+	(*DiagnoseOperationsRequest)(nil),                          // 42: foghorn.DiagnoseOperationsRequest
+	(*OperationSignal)(nil),                                    // 43: foghorn.OperationSignal
+	(*DiagnoseOperationsResponse)(nil),                         // 44: foghorn.DiagnoseOperationsResponse
+	(*ReportedNodeVersions)(nil),                               // 45: foghorn.ReportedNodeVersions
+	(*DiagnoseInventoryRequest)(nil),                           // 46: foghorn.DiagnoseInventoryRequest
+	(*InventoryPoolStats)(nil),                                 // 47: foghorn.InventoryPoolStats
+	(*InventoryFailureCount)(nil),                              // 48: foghorn.InventoryFailureCount
+	(*InventoryNodeDiagnosis)(nil),                             // 49: foghorn.InventoryNodeDiagnosis
+	(*InventoryReplicaDiagnosis)(nil),                          // 50: foghorn.InventoryReplicaDiagnosis
+	(*DiagnoseInventoryResponse)(nil),                          // 51: foghorn.DiagnoseInventoryResponse
+	(*PushNodeCapacityRequest)(nil),                            // 52: foghorn.PushNodeCapacityRequest
+	(*PushNodeCapacityResponse)(nil),                           // 53: foghorn.PushNodeCapacityResponse
+	(*GetTenantMediaFootprintRequest)(nil),                     // 54: foghorn.GetTenantMediaFootprintRequest
+	(*TenantMediaFootprint)(nil),                               // 55: foghorn.TenantMediaFootprint
+	(*ApplyMediaAuthorityRequest)(nil),                         // 56: foghorn.ApplyMediaAuthorityRequest
+	(*ApplyMediaAuthorityResponse)(nil),                        // 57: foghorn.ApplyMediaAuthorityResponse
+	(*MediaCellPlacementCapability)(nil),                       // 58: foghorn.MediaCellPlacementCapability
+	(*InvalidatePlaybackAuthRequest)(nil),                      // 59: foghorn.InvalidatePlaybackAuthRequest
+	(*InvalidatePlaybackAuthResponse)(nil),                     // 60: foghorn.InvalidatePlaybackAuthResponse
+	(*FindClipChapterCoverageRequest)(nil),                     // 61: foghorn.FindClipChapterCoverageRequest
+	(*FindClipChapterCoverageResponse)(nil),                    // 62: foghorn.FindClipChapterCoverageResponse
+	(*OverrideArtifactRetentionRequest)(nil),                   // 63: foghorn.OverrideArtifactRetentionRequest
+	(*OverrideArtifactRetentionResponse)(nil),                  // 64: foghorn.OverrideArtifactRetentionResponse
+	(*DiagnoseStreamRequest)(nil),                              // 65: foghorn.DiagnoseStreamRequest
+	(*DiagnosePlaybackRequest)(nil),                            // 66: foghorn.DiagnosePlaybackRequest
+	(*DiagnosePlaybackResponse)(nil),                           // 67: foghorn.DiagnosePlaybackResponse
+	(*PlaybackOutcomeCount)(nil),                               // 68: foghorn.PlaybackOutcomeCount
+	(*PlaybackReplicaError)(nil),                               // 69: foghorn.PlaybackReplicaError
+	(*DiagnoseStreamResponse)(nil),                             // 70: foghorn.DiagnoseStreamResponse
+	(*StreamIngestDiagnosis)(nil),                              // 71: foghorn.StreamIngestDiagnosis
+	(*StreamHeldAuthorityDiagnosis)(nil),                       // 72: foghorn.StreamHeldAuthorityDiagnosis
+	nil,                                                        // 73: foghorn.DiagnoseOperationsResponse.UnavailableEntry
+	(*timestamppb.Timestamp)(nil),                              // 74: google.protobuf.Timestamp
+	(*shared.MediaDownloadName)(nil),                           // 75: shared.MediaDownloadName
+	(*common.EdgeTelemetryConfig)(nil),                         // 76: common.EdgeTelemetryConfig
+	(*media_authority.SignedAuthorityEnvelope)(nil),            // 77: media_authority.SignedAuthorityEnvelope
+	(media_authority.AuthorityKind)(0),                         // 78: media_authority.AuthorityKind
+	(*media_placement.CapacityPreviewQuery)(nil),               // 79: media_placement.CapacityPreviewQuery
+	(*media_placement.PushSourcePreviewQuery)(nil),             // 80: media_placement.PushSourcePreviewQuery
+	(*shared.CreateClipRequest)(nil),                           // 81: shared.CreateClipRequest
+	(*shared.DeleteClipRequest)(nil),                           // 82: shared.DeleteClipRequest
+	(*shared.DeleteStreamThumbnailsRequest)(nil),               // 83: shared.DeleteStreamThumbnailsRequest
+	(*shared.StartDVRRequest)(nil),                             // 84: shared.StartDVRRequest
+	(*shared.StopDVRRequest)(nil),                              // 85: shared.StopDVRRequest
+	(*shared.DeleteDVRRequest)(nil),                            // 86: shared.DeleteDVRRequest
+	(*foghorn_control.RetrieveDVRChapterRequest)(nil),          // 87: foghorn_control.RetrieveDVRChapterRequest
+	(*foghorn_control.ListDVRChaptersRequest)(nil),             // 88: foghorn_control.ListDVRChaptersRequest
+	(*foghorn_control.TestPlaybackAccessRequest)(nil),          // 89: foghorn_control.TestPlaybackAccessRequest
+	(*shared.ViewerEndpointRequest)(nil),                       // 90: shared.ViewerEndpointRequest
+	(*shared.IngestEndpointRequest)(nil),                       // 91: shared.IngestEndpointRequest
+	(*shared.CreateVodUploadRequest)(nil),                      // 92: shared.CreateVodUploadRequest
+	(*shared.ImportVodAssetRequest)(nil),                       // 93: shared.ImportVodAssetRequest
+	(*shared.CompleteVodUploadRequest)(nil),                    // 94: shared.CompleteVodUploadRequest
+	(*shared.AbortVodUploadRequest)(nil),                       // 95: shared.AbortVodUploadRequest
+	(*shared.GetVodUploadStatusRequest)(nil),                   // 96: shared.GetVodUploadStatusRequest
+	(*shared.DeleteVodAssetRequest)(nil),                       // 97: shared.DeleteVodAssetRequest
+	(*shared.CreateVodOriginalDownloadRequest)(nil),            // 98: shared.CreateVodOriginalDownloadRequest
+	(*shared.DeleteVodOriginalRequest)(nil),                    // 99: shared.DeleteVodOriginalRequest
+	(*shared.CreateMediaDownloadRequest)(nil),                  // 100: shared.CreateMediaDownloadRequest
+	(*foghorn_control.SetNodeModeRequest)(nil),                 // 101: foghorn_control.SetNodeModeRequest
+	(*foghorn_control.GetNodeHealthRequest)(nil),               // 102: foghorn_control.GetNodeHealthRequest
+	(*foghorn_control.ListNodeUpdateStatusRequest)(nil),        // 103: foghorn_control.ListNodeUpdateStatusRequest
+	(*foghorn_control.RetryNodeUpdateRequest)(nil),             // 104: foghorn_control.RetryNodeUpdateRequest
+	(*foghorn_control.GetClusterUpdateCompletionRequest)(nil),  // 105: foghorn_control.GetClusterUpdateCompletionRequest
+	(*foghorn_control.GetStreamIngestStatesRequest)(nil),       // 106: foghorn_control.GetStreamIngestStatesRequest
+	(*foghorn_control.TerminateTenantStreamsRequest)(nil),      // 107: foghorn_control.TerminateTenantStreamsRequest
+	(*foghorn_control.TerminateStreamSessionsRequest)(nil),     // 108: foghorn_control.TerminateStreamSessionsRequest
+	(*foghorn_control.InvalidateTenantCacheRequest)(nil),       // 109: foghorn_control.InvalidateTenantCacheRequest
+	(*emptypb.Empty)(nil),                                      // 110: google.protobuf.Empty
+	(*media_placement.CapacityPreviewObservation)(nil),         // 111: media_placement.CapacityPreviewObservation
+	(*media_placement.PushSourcePreviewObservation)(nil),       // 112: media_placement.PushSourcePreviewObservation
+	(*shared.CreateClipResponse)(nil),                          // 113: shared.CreateClipResponse
+	(*shared.DeleteClipResponse)(nil),                          // 114: shared.DeleteClipResponse
+	(*shared.DeleteStreamThumbnailsResponse)(nil),              // 115: shared.DeleteStreamThumbnailsResponse
+	(*shared.StartDVRResponse)(nil),                            // 116: shared.StartDVRResponse
+	(*shared.StopDVRResponse)(nil),                             // 117: shared.StopDVRResponse
+	(*shared.DeleteDVRResponse)(nil),                           // 118: shared.DeleteDVRResponse
+	(*foghorn_control.RetrieveDVRChapterResponse)(nil),         // 119: foghorn_control.RetrieveDVRChapterResponse
+	(*foghorn_control.ListDVRChaptersResponse)(nil),            // 120: foghorn_control.ListDVRChaptersResponse
+	(*foghorn_control.TestPlaybackAccessResponse)(nil),         // 121: foghorn_control.TestPlaybackAccessResponse
+	(*shared.ViewerEndpointResponse)(nil),                      // 122: shared.ViewerEndpointResponse
+	(*shared.IngestEndpointResponse)(nil),                      // 123: shared.IngestEndpointResponse
+	(*shared.CreateVodUploadResponse)(nil),                     // 124: shared.CreateVodUploadResponse
+	(*shared.ImportVodAssetResponse)(nil),                      // 125: shared.ImportVodAssetResponse
+	(*shared.CompleteVodUploadResponse)(nil),                   // 126: shared.CompleteVodUploadResponse
+	(*shared.AbortVodUploadResponse)(nil),                      // 127: shared.AbortVodUploadResponse
+	(*shared.GetVodUploadStatusResponse)(nil),                  // 128: shared.GetVodUploadStatusResponse
+	(*shared.DeleteVodAssetResponse)(nil),                      // 129: shared.DeleteVodAssetResponse
+	(*shared.CreateVodOriginalDownloadResponse)(nil),           // 130: shared.CreateVodOriginalDownloadResponse
+	(*shared.DeleteVodOriginalResponse)(nil),                   // 131: shared.DeleteVodOriginalResponse
+	(*shared.CreateMediaDownloadResponse)(nil),                 // 132: shared.CreateMediaDownloadResponse
+	(*foghorn_control.SetNodeModeResponse)(nil),                // 133: foghorn_control.SetNodeModeResponse
+	(*foghorn_control.GetNodeHealthResponse)(nil),              // 134: foghorn_control.GetNodeHealthResponse
+	(*foghorn_control.ListNodeUpdateStatusResponse)(nil),       // 135: foghorn_control.ListNodeUpdateStatusResponse
+	(*foghorn_control.RetryNodeUpdateResponse)(nil),            // 136: foghorn_control.RetryNodeUpdateResponse
+	(*foghorn_control.GetClusterUpdateCompletionResponse)(nil), // 137: foghorn_control.GetClusterUpdateCompletionResponse
+	(*foghorn_control.GetStreamIngestStatesResponse)(nil),      // 138: foghorn_control.GetStreamIngestStatesResponse
+	(*foghorn_control.TerminateTenantStreamsResponse)(nil),     // 139: foghorn_control.TerminateTenantStreamsResponse
+	(*foghorn_control.InvalidateTenantCacheResponse)(nil),      // 140: foghorn_control.InvalidateTenantCacheResponse
 }
 var file_foghorn_proto_depIdxs = []int32{
 	3,   // 0: foghorn.ListTenantMediaExportResponse.objects:type_name -> foghorn.TenantMediaExportObject
-	73,  // 1: foghorn.TenantMediaExportObject.modified_at:type_name -> google.protobuf.Timestamp
-	73,  // 2: foghorn.RetainAssetRequest.until:type_name -> google.protobuf.Timestamp
-	73,  // 3: foghorn.RetainAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
-	20,  // 4: foghorn.AuditedStorageAttempt.object:type_name -> foghorn.InspectedStorageObject
-	7,   // 5: foghorn.AuditStorageAttemptsResponse.attempts:type_name -> foghorn.AuditedStorageAttempt
-	74,  // 6: foghorn.ShareAssetRequest.name:type_name -> shared.MediaDownloadName
-	73,  // 7: foghorn.ShareAssetResponse.expires_at:type_name -> google.protobuf.Timestamp
-	73,  // 8: foghorn.InspectAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
-	19,  // 9: foghorn.InspectAssetResponse.chapters:type_name -> foghorn.InspectedChapter
-	20,  // 10: foghorn.InspectAssetResponse.objects:type_name -> foghorn.InspectedStorageObject
-	73,  // 11: foghorn.InspectAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
-	73,  // 12: foghorn.InspectAssetResponse.last_sync_attempt:type_name -> google.protobuf.Timestamp
-	73,  // 13: foghorn.InspectedStorageObject.modified_at:type_name -> google.protobuf.Timestamp
-	24,  // 14: foghorn.DiagnoseMediaIndexesResponse.requirements:type_name -> foghorn.MediaIndexRequirement
-	25,  // 15: foghorn.DiagnoseMediaIndexesResponse.counts:type_name -> foghorn.MediaIndexCount
-	26,  // 16: foghorn.DiagnoseMediaIndexesResponse.outdated:type_name -> foghorn.OutdatedMediaIndex
-	30,  // 17: foghorn.ResetFailedDVRChaptersResponse.chapters:type_name -> foghorn.ResetDVRChapter
-	33,  // 18: foghorn.DiagnoseDVRResponse.recording:type_name -> foghorn.DVRRecordingDiagnosis
-	36,  // 19: foghorn.DiagnoseDVRResponse.segments:type_name -> foghorn.DVRSegmentSummary
-	37,  // 20: foghorn.DiagnoseDVRResponse.chapters:type_name -> foghorn.DVRChapterDiagnosis
-	38,  // 21: foghorn.DiagnoseDVRResponse.pending_finalize:type_name -> foghorn.DVRPendingFinalize
-	73,  // 22: foghorn.DVRRecordingDiagnosis.last_sync_attempt:type_name -> google.protobuf.Timestamp
-	73,  // 23: foghorn.DVRRecordingDiagnosis.started_at:type_name -> google.protobuf.Timestamp
-	73,  // 24: foghorn.DVRRecordingDiagnosis.ended_at:type_name -> google.protobuf.Timestamp
-	73,  // 25: foghorn.DVRRecordingDiagnosis.retention_until:type_name -> google.protobuf.Timestamp
-	73,  // 26: foghorn.DVRRecordingDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
-	34,  // 27: foghorn.DVRSegmentSummary.by_status:type_name -> foghorn.DVRSegmentStatusCount
-	35,  // 28: foghorn.DVRSegmentSummary.gaps:type_name -> foghorn.DVRSegmentGap
-	73,  // 29: foghorn.DVRChapterDiagnosis.finalize_started_at:type_name -> google.protobuf.Timestamp
-	73,  // 30: foghorn.DVRChapterDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
-	73,  // 31: foghorn.DVRChapterDiagnosis.reclaim_started_at:type_name -> google.protobuf.Timestamp
-	73,  // 32: foghorn.DVRChapterDiagnosis.created_at:type_name -> google.protobuf.Timestamp
-	73,  // 33: foghorn.DVRPendingFinalize.finalize_started_at:type_name -> google.protobuf.Timestamp
-	73,  // 34: foghorn.DVRPendingFinalize.queued_at:type_name -> google.protobuf.Timestamp
-	75,  // 35: foghorn.PreRegisterEdgeResponse.telemetry:type_name -> common.EdgeTelemetryConfig
-	73,  // 36: foghorn.DiagnoseOperationsResponse.observed_at:type_name -> google.protobuf.Timestamp
-	42,  // 37: foghorn.DiagnoseOperationsResponse.signals:type_name -> foghorn.OperationSignal
-	72,  // 38: foghorn.DiagnoseOperationsResponse.unavailable:type_name -> foghorn.DiagnoseOperationsResponse.UnavailableEntry
-	44,  // 39: foghorn.DiagnoseOperationsResponse.edge_versions:type_name -> foghorn.ReportedNodeVersions
-	47,  // 40: foghorn.InventoryNodeDiagnosis.failures:type_name -> foghorn.InventoryFailureCount
-	44,  // 41: foghorn.InventoryNodeDiagnosis.component_versions:type_name -> foghorn.ReportedNodeVersions
-	46,  // 42: foghorn.InventoryReplicaDiagnosis.pools:type_name -> foghorn.InventoryPoolStats
-	49,  // 43: foghorn.DiagnoseInventoryResponse.replicas:type_name -> foghorn.InventoryReplicaDiagnosis
-	48,  // 44: foghorn.DiagnoseInventoryResponse.nodes:type_name -> foghorn.InventoryNodeDiagnosis
-	76,  // 45: foghorn.ApplyMediaAuthorityRequest.authority:type_name -> media_authority.SignedAuthorityEnvelope
-	0,   // 46: foghorn.ApplyMediaAuthorityResponse.outcome:type_name -> foghorn.MediaAuthorityApplyOutcome
-	77,  // 47: foghorn.ApplyMediaAuthorityResponse.authority_kind:type_name -> media_authority.AuthorityKind
-	57,  // 48: foghorn.ApplyMediaAuthorityResponse.placement_capability:type_name -> foghorn.MediaCellPlacementCapability
-	73,  // 49: foghorn.OverrideArtifactRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
-	73,  // 50: foghorn.OverrideArtifactRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
-	73,  // 51: foghorn.DiagnosePlaybackRequest.since:type_name -> google.protobuf.Timestamp
-	67,  // 52: foghorn.DiagnosePlaybackResponse.counts:type_name -> foghorn.PlaybackOutcomeCount
-	68,  // 53: foghorn.DiagnosePlaybackResponse.replica_errors:type_name -> foghorn.PlaybackReplicaError
-	73,  // 54: foghorn.PlaybackOutcomeCount.last:type_name -> google.protobuf.Timestamp
-	70,  // 55: foghorn.DiagnoseStreamResponse.sessions:type_name -> foghorn.StreamIngestDiagnosis
-	71,  // 56: foghorn.DiagnoseStreamResponse.authorities:type_name -> foghorn.StreamHeldAuthorityDiagnosis
-	64,  // 57: foghorn.MediaPlacementControlService.DiagnoseStream:input_type -> foghorn.DiagnoseStreamRequest
-	65,  // 58: foghorn.MediaPlacementControlService.DiagnosePlayback:input_type -> foghorn.DiagnosePlaybackRequest
-	78,  // 59: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:input_type -> media_placement.CapacityPreviewQuery
-	79,  // 60: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:input_type -> media_placement.PushSourcePreviewQuery
-	80,  // 61: foghorn.ClipControlService.CreateClip:input_type -> shared.CreateClipRequest
-	81,  // 62: foghorn.ClipControlService.DeleteClip:input_type -> shared.DeleteClipRequest
-	82,  // 63: foghorn.ClipControlService.DeleteStreamThumbnails:input_type -> shared.DeleteStreamThumbnailsRequest
-	83,  // 64: foghorn.DVRControlService.StartDVR:input_type -> shared.StartDVRRequest
-	84,  // 65: foghorn.DVRControlService.StopDVR:input_type -> shared.StopDVRRequest
-	85,  // 66: foghorn.DVRControlService.DeleteDVR:input_type -> shared.DeleteDVRRequest
-	86,  // 67: foghorn.DVRControlService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
-	87,  // 68: foghorn.DVRControlService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
-	60,  // 69: foghorn.DVRControlService.FindClipChapterCoverage:input_type -> foghorn.FindClipChapterCoverageRequest
-	62,  // 70: foghorn.DVRControlService.OverrideArtifactRetention:input_type -> foghorn.OverrideArtifactRetentionRequest
-	88,  // 71: foghorn.DVRControlService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
-	28,  // 72: foghorn.DVRControlService.DiagnoseDVR:input_type -> foghorn.DiagnoseDVRRequest
-	17,  // 73: foghorn.DVRControlService.InspectAsset:input_type -> foghorn.InspectAssetRequest
-	1,   // 74: foghorn.DVRControlService.ListTenantMediaExport:input_type -> foghorn.ListTenantMediaExportRequest
-	4,   // 75: foghorn.DVRControlService.RetainAsset:input_type -> foghorn.RetainAssetRequest
-	6,   // 76: foghorn.DVRControlService.AuditStorageAttempts:input_type -> foghorn.AuditStorageAttemptsRequest
-	9,   // 77: foghorn.DVRControlService.ShareAsset:input_type -> foghorn.ShareAssetRequest
-	11,  // 78: foghorn.DVRControlService.ReindexAsset:input_type -> foghorn.ReindexAssetRequest
-	13,  // 79: foghorn.DVRControlService.BeginAssetRestore:input_type -> foghorn.BeginAssetRestoreRequest
-	15,  // 80: foghorn.DVRControlService.CompleteAssetRestore:input_type -> foghorn.CompleteAssetRestoreRequest
-	29,  // 81: foghorn.DVRControlService.ResetFailedDVRChapters:input_type -> foghorn.ResetFailedDVRChaptersRequest
-	23,  // 82: foghorn.DVRControlService.DiagnoseMediaIndexes:input_type -> foghorn.DiagnoseMediaIndexesRequest
-	21,  // 83: foghorn.DVRControlService.RefinalizeDVR:input_type -> foghorn.RefinalizeDVRRequest
-	89,  // 84: foghorn.ViewerControlService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
-	90,  // 85: foghorn.ViewerControlService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
-	91,  // 86: foghorn.VodControlService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
-	92,  // 87: foghorn.VodControlService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
-	93,  // 88: foghorn.VodControlService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
-	94,  // 89: foghorn.VodControlService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
-	95,  // 90: foghorn.VodControlService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
-	96,  // 91: foghorn.VodControlService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
-	97,  // 92: foghorn.VodControlService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
-	98,  // 93: foghorn.VodControlService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
-	99,  // 94: foghorn.VodControlService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
-	39,  // 95: foghorn.EdgeProvisioningService.PreRegisterEdge:input_type -> foghorn.PreRegisterEdgeRequest
-	51,  // 96: foghorn.NodeControlService.PushNodeCapacity:input_type -> foghorn.PushNodeCapacityRequest
-	100, // 97: foghorn.NodeControlService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
-	101, // 98: foghorn.NodeControlService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
-	102, // 99: foghorn.NodeControlService.ListNodeUpdateStatus:input_type -> foghorn_control.ListNodeUpdateStatusRequest
-	103, // 100: foghorn.NodeControlService.RetryNodeUpdate:input_type -> foghorn_control.RetryNodeUpdateRequest
-	104, // 101: foghorn.NodeControlService.GetClusterUpdateCompletion:input_type -> foghorn_control.GetClusterUpdateCompletionRequest
-	45,  // 102: foghorn.NodeControlService.DiagnoseInventory:input_type -> foghorn.DiagnoseInventoryRequest
-	41,  // 103: foghorn.NodeControlService.DiagnoseOperations:input_type -> foghorn.DiagnoseOperationsRequest
-	53,  // 104: foghorn.TenantControlService.GetTenantMediaFootprint:input_type -> foghorn.GetTenantMediaFootprintRequest
-	105, // 105: foghorn.TenantControlService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
-	106, // 106: foghorn.TenantControlService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
-	107, // 107: foghorn.TenantControlService.TerminateStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
-	107, // 108: foghorn.TenantControlService.TerminateClaimedStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
-	108, // 109: foghorn.TenantControlService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
-	58,  // 110: foghorn.TenantControlService.InvalidatePlaybackAuth:input_type -> foghorn.InvalidatePlaybackAuthRequest
-	55,  // 111: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:input_type -> foghorn.ApplyMediaAuthorityRequest
-	109, // 112: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:input_type -> google.protobuf.Empty
-	69,  // 113: foghorn.MediaPlacementControlService.DiagnoseStream:output_type -> foghorn.DiagnoseStreamResponse
-	66,  // 114: foghorn.MediaPlacementControlService.DiagnosePlayback:output_type -> foghorn.DiagnosePlaybackResponse
-	110, // 115: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:output_type -> media_placement.CapacityPreviewObservation
-	111, // 116: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:output_type -> media_placement.PushSourcePreviewObservation
-	112, // 117: foghorn.ClipControlService.CreateClip:output_type -> shared.CreateClipResponse
-	113, // 118: foghorn.ClipControlService.DeleteClip:output_type -> shared.DeleteClipResponse
-	114, // 119: foghorn.ClipControlService.DeleteStreamThumbnails:output_type -> shared.DeleteStreamThumbnailsResponse
-	115, // 120: foghorn.DVRControlService.StartDVR:output_type -> shared.StartDVRResponse
-	116, // 121: foghorn.DVRControlService.StopDVR:output_type -> shared.StopDVRResponse
-	117, // 122: foghorn.DVRControlService.DeleteDVR:output_type -> shared.DeleteDVRResponse
-	118, // 123: foghorn.DVRControlService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
-	119, // 124: foghorn.DVRControlService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
-	61,  // 125: foghorn.DVRControlService.FindClipChapterCoverage:output_type -> foghorn.FindClipChapterCoverageResponse
-	63,  // 126: foghorn.DVRControlService.OverrideArtifactRetention:output_type -> foghorn.OverrideArtifactRetentionResponse
-	120, // 127: foghorn.DVRControlService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
-	32,  // 128: foghorn.DVRControlService.DiagnoseDVR:output_type -> foghorn.DiagnoseDVRResponse
-	18,  // 129: foghorn.DVRControlService.InspectAsset:output_type -> foghorn.InspectAssetResponse
-	2,   // 130: foghorn.DVRControlService.ListTenantMediaExport:output_type -> foghorn.ListTenantMediaExportResponse
-	5,   // 131: foghorn.DVRControlService.RetainAsset:output_type -> foghorn.RetainAssetResponse
-	8,   // 132: foghorn.DVRControlService.AuditStorageAttempts:output_type -> foghorn.AuditStorageAttemptsResponse
-	10,  // 133: foghorn.DVRControlService.ShareAsset:output_type -> foghorn.ShareAssetResponse
-	12,  // 134: foghorn.DVRControlService.ReindexAsset:output_type -> foghorn.ReindexAssetResponse
-	14,  // 135: foghorn.DVRControlService.BeginAssetRestore:output_type -> foghorn.BeginAssetRestoreResponse
-	16,  // 136: foghorn.DVRControlService.CompleteAssetRestore:output_type -> foghorn.CompleteAssetRestoreResponse
-	31,  // 137: foghorn.DVRControlService.ResetFailedDVRChapters:output_type -> foghorn.ResetFailedDVRChaptersResponse
-	27,  // 138: foghorn.DVRControlService.DiagnoseMediaIndexes:output_type -> foghorn.DiagnoseMediaIndexesResponse
-	22,  // 139: foghorn.DVRControlService.RefinalizeDVR:output_type -> foghorn.RefinalizeDVRResponse
-	121, // 140: foghorn.ViewerControlService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
-	122, // 141: foghorn.ViewerControlService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
-	123, // 142: foghorn.VodControlService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
-	124, // 143: foghorn.VodControlService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
-	125, // 144: foghorn.VodControlService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
-	126, // 145: foghorn.VodControlService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
-	127, // 146: foghorn.VodControlService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
-	128, // 147: foghorn.VodControlService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
-	129, // 148: foghorn.VodControlService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
-	130, // 149: foghorn.VodControlService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
-	131, // 150: foghorn.VodControlService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
-	40,  // 151: foghorn.EdgeProvisioningService.PreRegisterEdge:output_type -> foghorn.PreRegisterEdgeResponse
-	52,  // 152: foghorn.NodeControlService.PushNodeCapacity:output_type -> foghorn.PushNodeCapacityResponse
-	132, // 153: foghorn.NodeControlService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
-	133, // 154: foghorn.NodeControlService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
-	134, // 155: foghorn.NodeControlService.ListNodeUpdateStatus:output_type -> foghorn_control.ListNodeUpdateStatusResponse
-	135, // 156: foghorn.NodeControlService.RetryNodeUpdate:output_type -> foghorn_control.RetryNodeUpdateResponse
-	136, // 157: foghorn.NodeControlService.GetClusterUpdateCompletion:output_type -> foghorn_control.GetClusterUpdateCompletionResponse
-	50,  // 158: foghorn.NodeControlService.DiagnoseInventory:output_type -> foghorn.DiagnoseInventoryResponse
-	43,  // 159: foghorn.NodeControlService.DiagnoseOperations:output_type -> foghorn.DiagnoseOperationsResponse
-	54,  // 160: foghorn.TenantControlService.GetTenantMediaFootprint:output_type -> foghorn.TenantMediaFootprint
-	137, // 161: foghorn.TenantControlService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
-	138, // 162: foghorn.TenantControlService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	138, // 163: foghorn.TenantControlService.TerminateStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	138, // 164: foghorn.TenantControlService.TerminateClaimedStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	139, // 165: foghorn.TenantControlService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
-	59,  // 166: foghorn.TenantControlService.InvalidatePlaybackAuth:output_type -> foghorn.InvalidatePlaybackAuthResponse
-	56,  // 167: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:output_type -> foghorn.ApplyMediaAuthorityResponse
-	57,  // 168: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:output_type -> foghorn.MediaCellPlacementCapability
-	113, // [113:169] is the sub-list for method output_type
-	57,  // [57:113] is the sub-list for method input_type
-	57,  // [57:57] is the sub-list for extension type_name
-	57,  // [57:57] is the sub-list for extension extendee
-	0,   // [0:57] is the sub-list for field type_name
+	74,  // 1: foghorn.TenantMediaExportObject.modified_at:type_name -> google.protobuf.Timestamp
+	74,  // 2: foghorn.RetainAssetRequest.until:type_name -> google.protobuf.Timestamp
+	74,  // 3: foghorn.RetainAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
+	74,  // 4: foghorn.AuditedStorageAsset.purge_eligible_at:type_name -> google.protobuf.Timestamp
+	74,  // 5: foghorn.AuditedStorageAsset.retain_until:type_name -> google.protobuf.Timestamp
+	74,  // 6: foghorn.AuditedStorageAsset.newest_modified_at:type_name -> google.protobuf.Timestamp
+	21,  // 7: foghorn.AuditedStorageAttempt.object:type_name -> foghorn.InspectedStorageObject
+	8,   // 8: foghorn.AuditStorageAttemptsResponse.attempts:type_name -> foghorn.AuditedStorageAttempt
+	7,   // 9: foghorn.AuditStorageAttemptsResponse.assets:type_name -> foghorn.AuditedStorageAsset
+	75,  // 10: foghorn.ShareAssetRequest.name:type_name -> shared.MediaDownloadName
+	74,  // 11: foghorn.ShareAssetResponse.expires_at:type_name -> google.protobuf.Timestamp
+	74,  // 12: foghorn.InspectAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
+	20,  // 13: foghorn.InspectAssetResponse.chapters:type_name -> foghorn.InspectedChapter
+	21,  // 14: foghorn.InspectAssetResponse.objects:type_name -> foghorn.InspectedStorageObject
+	74,  // 15: foghorn.InspectAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
+	74,  // 16: foghorn.InspectAssetResponse.last_sync_attempt:type_name -> google.protobuf.Timestamp
+	74,  // 17: foghorn.InspectedStorageObject.modified_at:type_name -> google.protobuf.Timestamp
+	25,  // 18: foghorn.DiagnoseMediaIndexesResponse.requirements:type_name -> foghorn.MediaIndexRequirement
+	26,  // 19: foghorn.DiagnoseMediaIndexesResponse.counts:type_name -> foghorn.MediaIndexCount
+	27,  // 20: foghorn.DiagnoseMediaIndexesResponse.outdated:type_name -> foghorn.OutdatedMediaIndex
+	31,  // 21: foghorn.ResetFailedDVRChaptersResponse.chapters:type_name -> foghorn.ResetDVRChapter
+	34,  // 22: foghorn.DiagnoseDVRResponse.recording:type_name -> foghorn.DVRRecordingDiagnosis
+	37,  // 23: foghorn.DiagnoseDVRResponse.segments:type_name -> foghorn.DVRSegmentSummary
+	38,  // 24: foghorn.DiagnoseDVRResponse.chapters:type_name -> foghorn.DVRChapterDiagnosis
+	39,  // 25: foghorn.DiagnoseDVRResponse.pending_finalize:type_name -> foghorn.DVRPendingFinalize
+	74,  // 26: foghorn.DVRRecordingDiagnosis.last_sync_attempt:type_name -> google.protobuf.Timestamp
+	74,  // 27: foghorn.DVRRecordingDiagnosis.started_at:type_name -> google.protobuf.Timestamp
+	74,  // 28: foghorn.DVRRecordingDiagnosis.ended_at:type_name -> google.protobuf.Timestamp
+	74,  // 29: foghorn.DVRRecordingDiagnosis.retention_until:type_name -> google.protobuf.Timestamp
+	74,  // 30: foghorn.DVRRecordingDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
+	35,  // 31: foghorn.DVRSegmentSummary.by_status:type_name -> foghorn.DVRSegmentStatusCount
+	36,  // 32: foghorn.DVRSegmentSummary.gaps:type_name -> foghorn.DVRSegmentGap
+	74,  // 33: foghorn.DVRChapterDiagnosis.finalize_started_at:type_name -> google.protobuf.Timestamp
+	74,  // 34: foghorn.DVRChapterDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
+	74,  // 35: foghorn.DVRChapterDiagnosis.reclaim_started_at:type_name -> google.protobuf.Timestamp
+	74,  // 36: foghorn.DVRChapterDiagnosis.created_at:type_name -> google.protobuf.Timestamp
+	74,  // 37: foghorn.DVRPendingFinalize.finalize_started_at:type_name -> google.protobuf.Timestamp
+	74,  // 38: foghorn.DVRPendingFinalize.queued_at:type_name -> google.protobuf.Timestamp
+	76,  // 39: foghorn.PreRegisterEdgeResponse.telemetry:type_name -> common.EdgeTelemetryConfig
+	74,  // 40: foghorn.DiagnoseOperationsResponse.observed_at:type_name -> google.protobuf.Timestamp
+	43,  // 41: foghorn.DiagnoseOperationsResponse.signals:type_name -> foghorn.OperationSignal
+	73,  // 42: foghorn.DiagnoseOperationsResponse.unavailable:type_name -> foghorn.DiagnoseOperationsResponse.UnavailableEntry
+	45,  // 43: foghorn.DiagnoseOperationsResponse.edge_versions:type_name -> foghorn.ReportedNodeVersions
+	48,  // 44: foghorn.InventoryNodeDiagnosis.failures:type_name -> foghorn.InventoryFailureCount
+	45,  // 45: foghorn.InventoryNodeDiagnosis.component_versions:type_name -> foghorn.ReportedNodeVersions
+	47,  // 46: foghorn.InventoryReplicaDiagnosis.pools:type_name -> foghorn.InventoryPoolStats
+	50,  // 47: foghorn.DiagnoseInventoryResponse.replicas:type_name -> foghorn.InventoryReplicaDiagnosis
+	49,  // 48: foghorn.DiagnoseInventoryResponse.nodes:type_name -> foghorn.InventoryNodeDiagnosis
+	77,  // 49: foghorn.ApplyMediaAuthorityRequest.authority:type_name -> media_authority.SignedAuthorityEnvelope
+	0,   // 50: foghorn.ApplyMediaAuthorityResponse.outcome:type_name -> foghorn.MediaAuthorityApplyOutcome
+	78,  // 51: foghorn.ApplyMediaAuthorityResponse.authority_kind:type_name -> media_authority.AuthorityKind
+	58,  // 52: foghorn.ApplyMediaAuthorityResponse.placement_capability:type_name -> foghorn.MediaCellPlacementCapability
+	74,  // 53: foghorn.OverrideArtifactRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	74,  // 54: foghorn.OverrideArtifactRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
+	74,  // 55: foghorn.DiagnosePlaybackRequest.since:type_name -> google.protobuf.Timestamp
+	68,  // 56: foghorn.DiagnosePlaybackResponse.counts:type_name -> foghorn.PlaybackOutcomeCount
+	69,  // 57: foghorn.DiagnosePlaybackResponse.replica_errors:type_name -> foghorn.PlaybackReplicaError
+	74,  // 58: foghorn.PlaybackOutcomeCount.last:type_name -> google.protobuf.Timestamp
+	71,  // 59: foghorn.DiagnoseStreamResponse.sessions:type_name -> foghorn.StreamIngestDiagnosis
+	72,  // 60: foghorn.DiagnoseStreamResponse.authorities:type_name -> foghorn.StreamHeldAuthorityDiagnosis
+	65,  // 61: foghorn.MediaPlacementControlService.DiagnoseStream:input_type -> foghorn.DiagnoseStreamRequest
+	66,  // 62: foghorn.MediaPlacementControlService.DiagnosePlayback:input_type -> foghorn.DiagnosePlaybackRequest
+	79,  // 63: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:input_type -> media_placement.CapacityPreviewQuery
+	80,  // 64: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:input_type -> media_placement.PushSourcePreviewQuery
+	81,  // 65: foghorn.ClipControlService.CreateClip:input_type -> shared.CreateClipRequest
+	82,  // 66: foghorn.ClipControlService.DeleteClip:input_type -> shared.DeleteClipRequest
+	83,  // 67: foghorn.ClipControlService.DeleteStreamThumbnails:input_type -> shared.DeleteStreamThumbnailsRequest
+	84,  // 68: foghorn.DVRControlService.StartDVR:input_type -> shared.StartDVRRequest
+	85,  // 69: foghorn.DVRControlService.StopDVR:input_type -> shared.StopDVRRequest
+	86,  // 70: foghorn.DVRControlService.DeleteDVR:input_type -> shared.DeleteDVRRequest
+	87,  // 71: foghorn.DVRControlService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
+	88,  // 72: foghorn.DVRControlService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
+	61,  // 73: foghorn.DVRControlService.FindClipChapterCoverage:input_type -> foghorn.FindClipChapterCoverageRequest
+	63,  // 74: foghorn.DVRControlService.OverrideArtifactRetention:input_type -> foghorn.OverrideArtifactRetentionRequest
+	89,  // 75: foghorn.DVRControlService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
+	29,  // 76: foghorn.DVRControlService.DiagnoseDVR:input_type -> foghorn.DiagnoseDVRRequest
+	18,  // 77: foghorn.DVRControlService.InspectAsset:input_type -> foghorn.InspectAssetRequest
+	1,   // 78: foghorn.DVRControlService.ListTenantMediaExport:input_type -> foghorn.ListTenantMediaExportRequest
+	4,   // 79: foghorn.DVRControlService.RetainAsset:input_type -> foghorn.RetainAssetRequest
+	6,   // 80: foghorn.DVRControlService.AuditStorageAttempts:input_type -> foghorn.AuditStorageAttemptsRequest
+	10,  // 81: foghorn.DVRControlService.ShareAsset:input_type -> foghorn.ShareAssetRequest
+	12,  // 82: foghorn.DVRControlService.ReindexAsset:input_type -> foghorn.ReindexAssetRequest
+	14,  // 83: foghorn.DVRControlService.BeginAssetRestore:input_type -> foghorn.BeginAssetRestoreRequest
+	16,  // 84: foghorn.DVRControlService.CompleteAssetRestore:input_type -> foghorn.CompleteAssetRestoreRequest
+	30,  // 85: foghorn.DVRControlService.ResetFailedDVRChapters:input_type -> foghorn.ResetFailedDVRChaptersRequest
+	24,  // 86: foghorn.DVRControlService.DiagnoseMediaIndexes:input_type -> foghorn.DiagnoseMediaIndexesRequest
+	22,  // 87: foghorn.DVRControlService.RefinalizeDVR:input_type -> foghorn.RefinalizeDVRRequest
+	90,  // 88: foghorn.ViewerControlService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
+	91,  // 89: foghorn.ViewerControlService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
+	92,  // 90: foghorn.VodControlService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
+	93,  // 91: foghorn.VodControlService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
+	94,  // 92: foghorn.VodControlService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
+	95,  // 93: foghorn.VodControlService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
+	96,  // 94: foghorn.VodControlService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
+	97,  // 95: foghorn.VodControlService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
+	98,  // 96: foghorn.VodControlService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
+	99,  // 97: foghorn.VodControlService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
+	100, // 98: foghorn.VodControlService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
+	40,  // 99: foghorn.EdgeProvisioningService.PreRegisterEdge:input_type -> foghorn.PreRegisterEdgeRequest
+	52,  // 100: foghorn.NodeControlService.PushNodeCapacity:input_type -> foghorn.PushNodeCapacityRequest
+	101, // 101: foghorn.NodeControlService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
+	102, // 102: foghorn.NodeControlService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
+	103, // 103: foghorn.NodeControlService.ListNodeUpdateStatus:input_type -> foghorn_control.ListNodeUpdateStatusRequest
+	104, // 104: foghorn.NodeControlService.RetryNodeUpdate:input_type -> foghorn_control.RetryNodeUpdateRequest
+	105, // 105: foghorn.NodeControlService.GetClusterUpdateCompletion:input_type -> foghorn_control.GetClusterUpdateCompletionRequest
+	46,  // 106: foghorn.NodeControlService.DiagnoseInventory:input_type -> foghorn.DiagnoseInventoryRequest
+	42,  // 107: foghorn.NodeControlService.DiagnoseOperations:input_type -> foghorn.DiagnoseOperationsRequest
+	54,  // 108: foghorn.TenantControlService.GetTenantMediaFootprint:input_type -> foghorn.GetTenantMediaFootprintRequest
+	106, // 109: foghorn.TenantControlService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
+	107, // 110: foghorn.TenantControlService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
+	108, // 111: foghorn.TenantControlService.TerminateStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
+	108, // 112: foghorn.TenantControlService.TerminateClaimedStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
+	109, // 113: foghorn.TenantControlService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
+	59,  // 114: foghorn.TenantControlService.InvalidatePlaybackAuth:input_type -> foghorn.InvalidatePlaybackAuthRequest
+	56,  // 115: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:input_type -> foghorn.ApplyMediaAuthorityRequest
+	110, // 116: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:input_type -> google.protobuf.Empty
+	70,  // 117: foghorn.MediaPlacementControlService.DiagnoseStream:output_type -> foghorn.DiagnoseStreamResponse
+	67,  // 118: foghorn.MediaPlacementControlService.DiagnosePlayback:output_type -> foghorn.DiagnosePlaybackResponse
+	111, // 119: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:output_type -> media_placement.CapacityPreviewObservation
+	112, // 120: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:output_type -> media_placement.PushSourcePreviewObservation
+	113, // 121: foghorn.ClipControlService.CreateClip:output_type -> shared.CreateClipResponse
+	114, // 122: foghorn.ClipControlService.DeleteClip:output_type -> shared.DeleteClipResponse
+	115, // 123: foghorn.ClipControlService.DeleteStreamThumbnails:output_type -> shared.DeleteStreamThumbnailsResponse
+	116, // 124: foghorn.DVRControlService.StartDVR:output_type -> shared.StartDVRResponse
+	117, // 125: foghorn.DVRControlService.StopDVR:output_type -> shared.StopDVRResponse
+	118, // 126: foghorn.DVRControlService.DeleteDVR:output_type -> shared.DeleteDVRResponse
+	119, // 127: foghorn.DVRControlService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
+	120, // 128: foghorn.DVRControlService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
+	62,  // 129: foghorn.DVRControlService.FindClipChapterCoverage:output_type -> foghorn.FindClipChapterCoverageResponse
+	64,  // 130: foghorn.DVRControlService.OverrideArtifactRetention:output_type -> foghorn.OverrideArtifactRetentionResponse
+	121, // 131: foghorn.DVRControlService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
+	33,  // 132: foghorn.DVRControlService.DiagnoseDVR:output_type -> foghorn.DiagnoseDVRResponse
+	19,  // 133: foghorn.DVRControlService.InspectAsset:output_type -> foghorn.InspectAssetResponse
+	2,   // 134: foghorn.DVRControlService.ListTenantMediaExport:output_type -> foghorn.ListTenantMediaExportResponse
+	5,   // 135: foghorn.DVRControlService.RetainAsset:output_type -> foghorn.RetainAssetResponse
+	9,   // 136: foghorn.DVRControlService.AuditStorageAttempts:output_type -> foghorn.AuditStorageAttemptsResponse
+	11,  // 137: foghorn.DVRControlService.ShareAsset:output_type -> foghorn.ShareAssetResponse
+	13,  // 138: foghorn.DVRControlService.ReindexAsset:output_type -> foghorn.ReindexAssetResponse
+	15,  // 139: foghorn.DVRControlService.BeginAssetRestore:output_type -> foghorn.BeginAssetRestoreResponse
+	17,  // 140: foghorn.DVRControlService.CompleteAssetRestore:output_type -> foghorn.CompleteAssetRestoreResponse
+	32,  // 141: foghorn.DVRControlService.ResetFailedDVRChapters:output_type -> foghorn.ResetFailedDVRChaptersResponse
+	28,  // 142: foghorn.DVRControlService.DiagnoseMediaIndexes:output_type -> foghorn.DiagnoseMediaIndexesResponse
+	23,  // 143: foghorn.DVRControlService.RefinalizeDVR:output_type -> foghorn.RefinalizeDVRResponse
+	122, // 144: foghorn.ViewerControlService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
+	123, // 145: foghorn.ViewerControlService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
+	124, // 146: foghorn.VodControlService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
+	125, // 147: foghorn.VodControlService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
+	126, // 148: foghorn.VodControlService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
+	127, // 149: foghorn.VodControlService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
+	128, // 150: foghorn.VodControlService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
+	129, // 151: foghorn.VodControlService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
+	130, // 152: foghorn.VodControlService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
+	131, // 153: foghorn.VodControlService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
+	132, // 154: foghorn.VodControlService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
+	41,  // 155: foghorn.EdgeProvisioningService.PreRegisterEdge:output_type -> foghorn.PreRegisterEdgeResponse
+	53,  // 156: foghorn.NodeControlService.PushNodeCapacity:output_type -> foghorn.PushNodeCapacityResponse
+	133, // 157: foghorn.NodeControlService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
+	134, // 158: foghorn.NodeControlService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
+	135, // 159: foghorn.NodeControlService.ListNodeUpdateStatus:output_type -> foghorn_control.ListNodeUpdateStatusResponse
+	136, // 160: foghorn.NodeControlService.RetryNodeUpdate:output_type -> foghorn_control.RetryNodeUpdateResponse
+	137, // 161: foghorn.NodeControlService.GetClusterUpdateCompletion:output_type -> foghorn_control.GetClusterUpdateCompletionResponse
+	51,  // 162: foghorn.NodeControlService.DiagnoseInventory:output_type -> foghorn.DiagnoseInventoryResponse
+	44,  // 163: foghorn.NodeControlService.DiagnoseOperations:output_type -> foghorn.DiagnoseOperationsResponse
+	55,  // 164: foghorn.TenantControlService.GetTenantMediaFootprint:output_type -> foghorn.TenantMediaFootprint
+	138, // 165: foghorn.TenantControlService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
+	139, // 166: foghorn.TenantControlService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	139, // 167: foghorn.TenantControlService.TerminateStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	139, // 168: foghorn.TenantControlService.TerminateClaimedStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	140, // 169: foghorn.TenantControlService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
+	60,  // 170: foghorn.TenantControlService.InvalidatePlaybackAuth:output_type -> foghorn.InvalidatePlaybackAuthResponse
+	57,  // 171: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:output_type -> foghorn.ApplyMediaAuthorityResponse
+	58,  // 172: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:output_type -> foghorn.MediaCellPlacementCapability
+	117, // [117:173] is the sub-list for method output_type
+	61,  // [61:117] is the sub-list for method input_type
+	61,  // [61:61] is the sub-list for extension type_name
+	61,  // [61:61] is the sub-list for extension extendee
+	0,   // [0:61] is the sub-list for field type_name
 }
 
 func init() { file_foghorn_proto_init() }
@@ -6602,19 +6791,19 @@ func file_foghorn_proto_init() {
 	if File_foghorn_proto != nil {
 		return
 	}
-	file_foghorn_proto_msgTypes[17].OneofWrappers = []any{}
-	file_foghorn_proto_msgTypes[25].OneofWrappers = []any{}
-	file_foghorn_proto_msgTypes[32].OneofWrappers = []any{}
-	file_foghorn_proto_msgTypes[36].OneofWrappers = []any{}
+	file_foghorn_proto_msgTypes[18].OneofWrappers = []any{}
+	file_foghorn_proto_msgTypes[26].OneofWrappers = []any{}
+	file_foghorn_proto_msgTypes[33].OneofWrappers = []any{}
 	file_foghorn_proto_msgTypes[37].OneofWrappers = []any{}
-	file_foghorn_proto_msgTypes[41].OneofWrappers = []any{}
+	file_foghorn_proto_msgTypes[38].OneofWrappers = []any{}
+	file_foghorn_proto_msgTypes[42].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_foghorn_proto_rawDesc), len(file_foghorn_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   72,
+			NumMessages:   73,
 			NumExtensions: 0,
 			NumServices:   9,
 		},

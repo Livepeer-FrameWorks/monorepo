@@ -33,6 +33,9 @@ func (s *FoghornGRPCServer) AuditStorageAttempts(ctx context.Context, req *fogho
 	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
 		return nil, err
 	}
+	if req.GetRecords() {
+		return s.auditStorageRecords(ctx, req)
+	}
 	namespace, tenant := req.GetNamespace(), req.GetTenantId()
 	if (namespace != "vod" && namespace != "clips") || len(req.GetCursor()) > 8192 {
 		return nil, status.Error(codes.InvalidArgument, "invalid storage namespace or cursor")

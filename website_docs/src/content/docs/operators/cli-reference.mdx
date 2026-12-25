@@ -2567,6 +2567,28 @@ rechecks the artifact under a lock and queues verified orphan attempts older
 than 24 hours for background cleanup. It skips unattributed objects and
 in-flight attempts.
 
+`--records` also lists every `dvr/` and `thumbnails/` object, and every `vod/`
+object that is not an attempt, grouped by asset. Each asset carries the Foghorn
+record it belongs to:
+
+| Record                   | Meaning                                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `live`                   | The artifact row, or a live stream's active thumbnail, is in use.                                                                                                                              |
+| `deleted_awaiting_purge` | The row is deleted. `purge-eligible` is 30 days after its last update; the purge also waits for the catalog deletion and node copies. A deleted stream's thumbnails show the sweep's due time. |
+| `retained`               | An `asset retain` hold covers the row until the time shown.                                                                                                                                    |
+| `in_progress`            | An upload, processing run, recording or thumbnail attempt has not finished.                                                                                                                    |
+| `catalog_tombstone`      | Foghorn has no row, only the catalog's deletion tombstone or a swept stream's cleanup record.                                                                                                  |
+| `no_record`              | Foghorn has no record of the asset.                                                                                                                                                            |
+| `unattributed`           | The key names no asset.                                                                                                                                                                        |
+
+Thumbnail assets also count their `.staging/` objects. Thumbnail keys carry no
+tenant, so `--tenant` lists the thumbnails whose record names that tenant.
+`--records` only reports; `--reclaim` never acts on these objects.
+
+```bash
+frameworks storage audit --service foghorn-us --records --output json
+```
+
 ### frameworks cluster doctor --operations
 
 Read Foghorn, Bosun, and Purser operations data with a platform-operator session. Use

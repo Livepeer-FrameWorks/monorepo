@@ -7,7 +7,199 @@ package foghorndb
 
 import (
 	"context"
+	"database/sql"
+	"time"
+
+	"github.com/lib/pq"
 )
+
+const auditStorageArtifactRecords = `-- name: AuditStorageArtifactRecords :many
+SELECT a.artifact_hash::text AS artifact_hash, a.tenant_id::text AS tenant_id,
+       COALESCE(a.status, '')::text AS status, COALESCE(a.sync_status, '')::text AS sync_status,
+       a.operator_retain_until, COALESCE(a.updated_at::timestamptz, NOW())::timestamptz AS updated_at,
+       (a.updated_at IS NOT NULL)::boolean AS has_updated_at
+FROM foghorn.artifacts a
+WHERE a.artifact_hash = ANY($1::text[])
+`
+
+type AuditStorageArtifactRecordsRow struct {
+	ArtifactHash        string       `db:"artifact_hash" json:"artifact_hash"`
+	TenantID            string       `db:"tenant_id" json:"tenant_id"`
+	Status              string       `db:"status" json:"status"`
+	SyncStatus          string       `db:"sync_status" json:"sync_status"`
+	OperatorRetainUntil sql.NullTime `db:"operator_retain_until" json:"operator_retain_until"`
+	UpdatedAt           time.Time    `db:"updated_at" json:"updated_at"`
+	HasUpdatedAt        bool         `db:"has_updated_at" json:"has_updated_at"`
+}
+
+// updated_at is the purge's retention anchor, read in the session time zone the purge compares it in. A row
+// without one never matches the purge.
+func (q *Queries) AuditStorageArtifactRecords(ctx context.Context, assetKeys []string) ([]AuditStorageArtifactRecordsRow, error) {
+	rows, err := q.db.QueryContext(ctx, auditStorageArtifactRecords, pq.Array(assetKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditStorageArtifactRecordsRow{}
+	for rows.Next() {
+		var i AuditStorageArtifactRecordsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.Status,
+			&i.SyncStatus,
+			&i.OperatorRetainUntil,
+			&i.UpdatedAt,
+			&i.HasUpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditStorageCatalogTombstones = `-- name: AuditStorageCatalogTombstones :many
+SELECT DISTINCT p.artifact_hash::text AS artifact_hash
+FROM foghorn.media_object_authority_projection p
+WHERE p.artifact_hash = ANY($1::text[]) AND p.lifecycle = 'tombstone'
+`
+
+func (q *Queries) AuditStorageCatalogTombstones(ctx context.Context, assetKeys []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, auditStorageCatalogTombstones, pq.Array(assetKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var artifact_hash string
+		if err := rows.Scan(&artifact_hash); err != nil {
+			return nil, err
+		}
+		items = append(items, artifact_hash)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditStorageStreamCleanupObligations = `-- name: AuditStorageStreamCleanupObligations :many
+SELECT o.asset_key, o.tenant_id, o.status, o.next_attempt_at FROM foghorn.stream_cleanup_obligation o
+WHERE o.asset_key = ANY($1::text[])
+`
+
+type AuditStorageStreamCleanupObligationsRow struct {
+	AssetKey      string    `db:"asset_key" json:"asset_key"`
+	TenantID      string    `db:"tenant_id" json:"tenant_id"`
+	Status        string    `db:"status" json:"status"`
+	NextAttemptAt time.Time `db:"next_attempt_at" json:"next_attempt_at"`
+}
+
+func (q *Queries) AuditStorageStreamCleanupObligations(ctx context.Context, assetKeys []string) ([]AuditStorageStreamCleanupObligationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, auditStorageStreamCleanupObligations, pq.Array(assetKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditStorageStreamCleanupObligationsRow{}
+	for rows.Next() {
+		var i AuditStorageStreamCleanupObligationsRow
+		if err := rows.Scan(
+			&i.AssetKey,
+			&i.TenantID,
+			&i.Status,
+			&i.NextAttemptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditStorageThumbnailInFlight = `-- name: AuditStorageThumbnailInFlight :many
+SELECT DISTINCT a.asset_key, a.tenant_id FROM foghorn.thumbnail_task_assignment a
+WHERE a.asset_key = ANY($1::text[])
+  AND a.status IN ('assigned', 'uploading', 'verifying', 'publishing')
+`
+
+type AuditStorageThumbnailInFlightRow struct {
+	AssetKey string `db:"asset_key" json:"asset_key"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) AuditStorageThumbnailInFlight(ctx context.Context, assetKeys []string) ([]AuditStorageThumbnailInFlightRow, error) {
+	rows, err := q.db.QueryContext(ctx, auditStorageThumbnailInFlight, pq.Array(assetKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditStorageThumbnailInFlightRow{}
+	for rows.Next() {
+		var i AuditStorageThumbnailInFlightRow
+		if err := rows.Scan(&i.AssetKey, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const auditStorageThumbnailPointers = `-- name: AuditStorageThumbnailPointers :many
+SELECT p.asset_key, p.tenant_id FROM foghorn.thumbnail_active_pointer p
+WHERE p.asset_key = ANY($1::text[])
+`
+
+type AuditStorageThumbnailPointersRow struct {
+	AssetKey string `db:"asset_key" json:"asset_key"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) AuditStorageThumbnailPointers(ctx context.Context, assetKeys []string) ([]AuditStorageThumbnailPointersRow, error) {
+	rows, err := q.db.QueryContext(ctx, auditStorageThumbnailPointers, pq.Array(assetKeys))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AuditStorageThumbnailPointersRow{}
+	for rows.Next() {
+		var i AuditStorageThumbnailPointersRow
+		if err := rows.Scan(&i.AssetKey, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const enqueueOperatorStorageReclaim = `-- name: EnqueueOperatorStorageReclaim :execrows
 INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)

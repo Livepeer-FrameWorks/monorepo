@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
+	"strings"
 	"time"
 
 	"frameworks/cli/internal/controlplane"
@@ -18,8 +20,35 @@ import (
 
 type storageAuditOptions struct {
 	tenant, cluster, service string
-	reclaim                  bool
+	reclaim, records         bool
 }
+
+// storageAuditAsset is one asset's objects in one namespace on one backend, with the Foghorn record of the asset.
+type storageAuditAsset struct {
+	Service        string     `json:"service"`
+	Backend        string     `json:"backend_id"`
+	Namespace      string     `json:"namespace"`
+	Tenant         string     `json:"tenant_id,omitempty"`
+	Asset          string     `json:"asset_key"`
+	Record         string     `json:"record"`
+	Status         string     `json:"status,omitempty"`
+	Objects        int64      `json:"object_count"`
+	Size           int64      `json:"size_bytes"`
+	StagingObjects int64      `json:"staging_object_count,omitempty"`
+	StagingSize    int64      `json:"staging_size_bytes,omitempty"`
+	PurgeEligible  *time.Time `json:"purge_eligible_at,omitempty"`
+	RetainUntil    *time.Time `json:"retain_until,omitempty"`
+	NewestModified *time.Time `json:"newest_modified_at,omitempty"`
+}
+
+type storageRecordTotal struct {
+	Assets  int   `json:"assets"`
+	Objects int64 `json:"objects"`
+	Bytes   int64 `json:"bytes"`
+}
+
+// storageRecordNamespaces are the namespaces --records classifies; vod covers every object but .att- attempts.
+var storageRecordNamespaces = []string{"dvr", "thumbnails", "vod"}
 
 type storageAuditObject struct {
 	Service  string     `json:"service"`
@@ -39,7 +68,11 @@ type storageAuditReport struct {
 	OrphanBytes int64                `json:"orphan_bytes"`
 	Enqueued    int                  `json:"enqueued"`
 	Objects     []storageAuditObject `json:"objects"`
-	objectIndex map[string]int
+	// Assets and RecordTotals are filled by --records.
+	Assets       []storageAuditAsset           `json:"assets,omitempty"`
+	RecordTotals map[string]storageRecordTotal `json:"record_totals,omitempty"`
+	objectIndex  map[string]int
+	assetIndex   map[string]int
 }
 
 func newStorageCmd() *cobra.Command {
@@ -57,6 +90,7 @@ func newStorageCmd() *cobra.Command {
 	audit.Flags().StringVar(&opts.cluster, "cluster", "", "only scan storage through this cluster's Foghorn")
 	audit.Flags().StringVar(&opts.service, "service", "", "only scan through the named Foghorn service")
 	audit.Flags().BoolVar(&opts.reclaim, "reclaim", false, "enqueue verified, unreferenced attempts older than 24 hours")
+	audit.Flags().BoolVar(&opts.records, "records", false, "also report dvr/, thumbnails/ and non-attempt vod/ objects by the Foghorn record of their asset (report only)")
 	cmd.AddCommand(audit)
 	return cmd
 }
@@ -113,6 +147,9 @@ func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 			return connErr
 		}
 		available, auditErr := collectStorageAudit(ctx, client.AuditStorageAttempts, &report, foghornEntryLabel(entry), jwt, opts.reclaim)
+		if auditErr == nil && available && opts.records {
+			auditErr = collectStorageRecords(ctx, client.AuditStorageAttempts, &report, foghornEntryLabel(entry), jwt)
+		}
 		_ = client.Close()
 		if auditErr != nil {
 			return fmt.Errorf("audit storage on %s: %w", foghornEntryLabel(entry), auditErr)
@@ -172,8 +209,44 @@ func collectStorageAudit(ctx context.Context, audit func(context.Context, *fogho
 	return true, nil
 }
 
+// collectStorageRecords pages through the record namespaces of one Foghorn entry. The records audit only reports, so
+// it never asks for reclaim.
+func collectStorageRecords(ctx context.Context, audit func(context.Context, *foghornpb.AuditStorageAttemptsRequest) (*foghornpb.AuditStorageAttemptsResponse, error), report *storageAuditReport, service, jwt string) error {
+	var backend string
+	for _, namespace := range storageRecordNamespaces {
+		seen := make(map[string]bool)
+		for cursor := ""; ; {
+			rpc, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
+			page, err := audit(fhclient.WithOperatorBearer(rpc, jwt), &foghornpb.AuditStorageAttemptsRequest{
+				TenantId: report.Tenant, Namespace: namespace, Cursor: cursor, Records: true,
+			})
+			cancel()
+			if err != nil {
+				return fmt.Errorf("records audit of %s/: %w", namespace, err)
+			}
+			if backend == "" {
+				backend = page.GetBackendId()
+			}
+			if backend == "" || backend != page.GetBackendId() {
+				return fmt.Errorf("storage backend changed during audit")
+			}
+			appendStorageAuditPage(report, service, page)
+			cursor = page.GetNextCursor()
+			if cursor == "" {
+				break
+			}
+			if seen[cursor] {
+				return fmt.Errorf("storage cursor did not advance")
+			}
+			seen[cursor] = true
+		}
+	}
+	return nil
+}
+
 func appendStorageAuditPage(report *storageAuditReport, service string, page *foghornpb.AuditStorageAttemptsResponse) {
 	report.Scanned += int64(page.GetScannedObjects())
+	appendStorageAuditAssets(report, service, page)
 	for _, attempt := range page.GetAttempts() {
 		object := attempt.GetObject()
 		item := storageAuditObject{Service: service, Backend: page.GetBackendId(), Tenant: attempt.GetTenantId(), Artifact: attempt.GetArtifactHash(),
@@ -194,9 +267,61 @@ func appendStorageAuditPage(report *storageAuditReport, service string, page *fo
 	}
 }
 
+// appendStorageAuditAssets adds a page's assets to the report: an asset listed across pages is one entry whose counts
+// add up, with the record of its latest page.
+func appendStorageAuditAssets(report *storageAuditReport, service string, page *foghornpb.AuditStorageAttemptsResponse) {
+	if len(page.GetAssets()) == 0 {
+		return
+	}
+	if report.assetIndex == nil {
+		report.assetIndex = make(map[string]int)
+	}
+	stamp := func(ts interface{ AsTime() time.Time }, valid bool) *time.Time {
+		if !valid {
+			return nil
+		}
+		t := ts.AsTime().UTC()
+		return &t
+	}
+	for _, a := range page.GetAssets() {
+		item := storageAuditAsset{Service: service, Backend: page.GetBackendId(), Namespace: a.GetNamespace(), Tenant: a.GetTenantId(),
+			Asset: a.GetAssetKey(), Record: a.GetRecord(), Status: a.GetStatus(), Objects: int64(a.GetObjectCount()), Size: a.GetSizeBytes(),
+			StagingObjects: int64(a.GetStagingObjectCount()), StagingSize: a.GetStagingSizeBytes(),
+			PurgeEligible: stamp(a.GetPurgeEligibleAt(), a.GetPurgeEligibleAt() != nil), RetainUntil: stamp(a.GetRetainUntil(), a.GetRetainUntil() != nil),
+			NewestModified: stamp(a.GetNewestModifiedAt(), a.GetNewestModifiedAt() != nil)}
+		key := strings.Join([]string{item.Backend, item.Namespace, item.Tenant, item.Asset}, "\x00")
+		i, ok := report.assetIndex[key]
+		if !ok {
+			report.assetIndex[key] = len(report.Assets)
+			report.Assets = append(report.Assets, item)
+			continue
+		}
+		prev := report.Assets[i]
+		item.Objects += prev.Objects
+		item.Size += prev.Size
+		item.StagingObjects += prev.StagingObjects
+		item.StagingSize += prev.StagingSize
+		if prev.NewestModified != nil && (item.NewestModified == nil || prev.NewestModified.After(*item.NewestModified)) {
+			item.NewestModified = prev.NewestModified
+		}
+		report.Assets[i] = item
+	}
+	report.RecordTotals = make(map[string]storageRecordTotal)
+	for _, a := range report.Assets {
+		total := report.RecordTotals[a.Record]
+		total.Assets++
+		total.Objects += a.Objects
+		total.Bytes += a.Size
+		report.RecordTotals[a.Record] = total
+	}
+}
+
 func writeStorageAudit(w io.Writer, report storageAuditReport, jsonOutput bool) error {
 	if jsonOutput {
 		return json.NewEncoder(w).Encode(report)
+	}
+	if err := writeStorageAuditAssets(w, report); err != nil {
+		return err
 	}
 	for _, object := range report.Objects {
 		modified := "-"
@@ -209,4 +334,43 @@ func writeStorageAudit(w io.Writer, report storageAuditReport, jsonOutput bool) 
 	}
 	_, err := fmt.Fprintf(w, "Scanned %d objects, found %d unreferenced attempts (%d bytes), enqueued %d\n", report.Scanned, report.OrphanCount, report.OrphanBytes, report.Enqueued)
 	return err
+}
+
+// writeStorageAuditAssets lists the --records assets, then the totals per record class.
+func writeStorageAuditAssets(w io.Writer, report storageAuditReport) error {
+	if len(report.Assets) == 0 {
+		return nil
+	}
+	for _, a := range report.Assets {
+		detail := ""
+		if a.PurgeEligible != nil {
+			detail += "  purge-eligible " + a.PurgeEligible.Format(time.RFC3339)
+		}
+		if a.RetainUntil != nil {
+			detail += "  retained until " + a.RetainUntil.Format(time.RFC3339)
+		}
+		if a.StagingObjects > 0 {
+			detail += fmt.Sprintf("  %d staged objects (%d bytes)", a.StagingObjects, a.StagingSize)
+		}
+		tenant := a.Tenant
+		if tenant == "" {
+			tenant = "-"
+		}
+		if _, err := fmt.Fprintf(w, "%-22s %8d objects %14d bytes  %s  %s/%s  tenant=%s%s\n",
+			a.Record, a.Objects, a.Size, a.Service, a.Namespace, a.Asset, tenant, detail); err != nil {
+			return err
+		}
+	}
+	records := make([]string, 0, len(report.RecordTotals))
+	for record := range report.RecordTotals {
+		records = append(records, record)
+	}
+	sort.Strings(records)
+	for _, record := range records {
+		total := report.RecordTotals[record]
+		if _, err := fmt.Fprintf(w, "%s: %d assets, %d objects, %d bytes\n", record, total.Assets, total.Objects, total.Bytes); err != nil {
+			return err
+		}
+	}
+	return nil
 }
