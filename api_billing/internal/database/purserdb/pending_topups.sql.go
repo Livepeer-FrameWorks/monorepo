@@ -59,11 +59,14 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE provider = $1 AND checkout_id = $2
+  AND (NOT $3::boolean OR tenant_id = $4::text::uuid)
 `
 
 type GetPendingTopupByCheckoutParams struct {
-	Provider   string         `db:"provider" json:"provider"`
-	CheckoutID sql.NullString `db:"checkout_id" json:"checkout_id"`
+	Provider      string         `db:"provider" json:"provider"`
+	CheckoutID    sql.NullString `db:"checkout_id" json:"checkout_id"`
+	EnforceTenant bool           `db:"enforce_tenant" json:"enforce_tenant"`
+	TenantID      string         `db:"tenant_id" json:"tenant_id"`
 }
 
 type GetPendingTopupByCheckoutRow struct {
@@ -92,7 +95,12 @@ type GetPendingTopupByCheckoutRow struct {
 }
 
 func (q *Queries) GetPendingTopupByCheckout(ctx context.Context, arg GetPendingTopupByCheckoutParams) (GetPendingTopupByCheckoutRow, error) {
-	row := q.db.QueryRowContext(ctx, getPendingTopupByCheckout, arg.Provider, arg.CheckoutID)
+	row := q.db.QueryRowContext(ctx, getPendingTopupByCheckout,
+		arg.Provider,
+		arg.CheckoutID,
+		arg.EnforceTenant,
+		arg.TenantID,
+	)
 	var i GetPendingTopupByCheckoutRow
 	err := row.Scan(
 		&i.ID,
@@ -133,7 +141,14 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
 WHERE id = $1::text::uuid
+  AND (NOT $2::boolean OR tenant_id = $3::text::uuid)
 `
+
+type GetPendingTopupByIDParams struct {
+	TopupID       string `db:"topup_id" json:"topup_id"`
+	EnforceTenant bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	TenantID      string `db:"tenant_id" json:"tenant_id"`
+}
 
 type GetPendingTopupByIDRow struct {
 	ID                   uuid.UUID     `db:"id" json:"id"`
@@ -160,8 +175,8 @@ type GetPendingTopupByIDRow struct {
 	CardExpYear          int32         `db:"card_exp_year" json:"card_exp_year"`
 }
 
-func (q *Queries) GetPendingTopupByID(ctx context.Context, topupID string) (GetPendingTopupByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, getPendingTopupByID, topupID)
+func (q *Queries) GetPendingTopupByID(ctx context.Context, arg GetPendingTopupByIDParams) (GetPendingTopupByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, getPendingTopupByID, arg.TopupID, arg.EnforceTenant, arg.TenantID)
 	var i GetPendingTopupByIDRow
 	err := row.Scan(
 		&i.ID,

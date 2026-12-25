@@ -88,21 +88,14 @@ type billingDocumentLine struct {
 }
 
 func resolveBillingDocumentTenant(ctx context.Context, requested string) (string, error) {
-	requested = strings.TrimSpace(requested)
-	contextTenant := middleware.GetTenantID(ctx)
-	if !middleware.IsServiceCall(ctx) {
-		if contextTenant == "" {
-			return "", status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if requested != "" && requested != contextTenant {
-			return "", status.Error(codes.PermissionDenied, "cross-tenant document access denied")
-		}
-		requested = contextTenant
+	tenantID, err := middleware.OwnTenant(ctx, requested)
+	if err != nil {
+		return "", err
 	}
-	if _, err := uuid.Parse(requested); err != nil {
+	if _, err := uuid.Parse(tenantID); err != nil {
 		return "", status.Error(codes.InvalidArgument, "valid tenant_id required")
 	}
-	return requested, nil
+	return tenantID, nil
 }
 
 func billingDocumentProto(row billingDocumentRow) *purserpb.BillingDocument {

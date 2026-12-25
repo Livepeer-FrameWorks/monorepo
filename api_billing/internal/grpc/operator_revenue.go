@@ -13,36 +13,12 @@ import (
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
-// resolveOperatorTenantID enforces the same cross-tenant guard the invoice
-// and usage RPCs use: a user-context call must request its own tenant
-// (or omit, in which case the ctx tenant is used); a service-token call
-// can pass any tenant_id. Mirrors the pattern in GetUsageRecords +
-// GetInvoice. Without this guard a tenant could query another operator's
-// revenue.
-func resolveOperatorTenantID(ctx context.Context, requestedTenantID string) (string, error) {
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return "", status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if requestedTenantID != "" && requestedTenantID != ctxTenantID {
-			return "", status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		return ctxTenantID, nil
-	}
-	if requestedTenantID == "" {
-		return "", status.Error(codes.InvalidArgument, "tenant_id required")
-	}
-	return requestedTenantID, nil
-}
-
 // GetOperatorRevenue aggregates settled operator-credit states for the
 // calling tenant in the requested time range, returning per-cluster sums plus
 // totals. Held rows are audit-only and stay out of revenue views until the
 // operator is approved for payouts.
 func (s *PurserServer) GetOperatorRevenue(ctx context.Context, req *purserpb.GetOperatorRevenueRequest) (*purserpb.GetOperatorRevenueResponse, error) {
-	tenantID, err := resolveOperatorTenantID(ctx, req.GetTenantId())
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
 	if err != nil {
 		return nil, err
 	}
@@ -85,7 +61,7 @@ func (s *PurserServer) GetOperatorRevenue(ctx context.Context, req *purserpb.Get
 // ListOperatorClusters returns lifetime revenue aggregates for every cluster
 // the tenant owns that has at least one non-held ledger row.
 func (s *PurserServer) ListOperatorClusters(ctx context.Context, req *purserpb.ListOperatorClustersRequest) (*purserpb.ListOperatorClustersResponse, error) {
-	tenantID, err := resolveOperatorTenantID(ctx, req.GetTenantId())
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +88,7 @@ func operatorRevenueEntry(clusterID, currency string, gross, fee, payable int64,
 
 // GetOperatorPayouts lists settlement events recorded by the payout workflow.
 func (s *PurserServer) GetOperatorPayouts(ctx context.Context, req *purserpb.GetOperatorPayoutsRequest) (*purserpb.GetOperatorPayoutsResponse, error) {
-	tenantID, err := resolveOperatorTenantID(ctx, req.GetTenantId())
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
 	if err != nil {
 		return nil, err
 	}

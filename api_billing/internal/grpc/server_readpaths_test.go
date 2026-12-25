@@ -178,7 +178,7 @@ func TestListClusterPricingsAdminListAll(t *testing.T) {
 		WithArgs(false, nil, int32(51)).
 		WillReturnRows(rows)
 
-	resp, err := s.ListClusterPricings(context.Background(), &purserpb.ListClusterPricingsRequest{})
+	resp, err := s.ListClusterPricings(serviceTestContext(), &purserpb.ListClusterPricingsRequest{})
 	if err != nil {
 		t.Fatalf("ListClusterPricings: %v", err)
 	}

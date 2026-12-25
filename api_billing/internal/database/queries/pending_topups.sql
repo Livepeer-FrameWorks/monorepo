@@ -9,7 +9,8 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
        COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
-WHERE id = sqlc.arg(topup_id)::text::uuid;
+WHERE id = sqlc.arg(topup_id)::text::uuid
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id = sqlc.arg(tenant_id)::text::uuid);
 
 -- name: GetPendingTopupByCheckout :one
 SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
@@ -22,7 +23,8 @@ SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,
        COALESCE(card_brand, '')::text AS card_brand, COALESCE(card_last4, '')::text AS card_last4,
        COALESCE(card_exp_month, 0)::integer AS card_exp_month, COALESCE(card_exp_year, 0)::integer AS card_exp_year
 FROM purser.pending_topups
-WHERE provider = sqlc.arg(provider) AND checkout_id = sqlc.arg(checkout_id);
+WHERE provider = sqlc.arg(provider) AND checkout_id = sqlc.arg(checkout_id)
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id = sqlc.arg(tenant_id)::text::uuid);
 
 -- name: ListPendingTopups :many
 SELECT id, tenant_id, provider, COALESCE(checkout_id, '')::text AS checkout_id,

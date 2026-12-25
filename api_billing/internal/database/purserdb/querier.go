@@ -509,7 +509,7 @@ type Querier interface {
 	GetPendingProviderCheckout(ctx context.Context, arg GetPendingProviderCheckoutParams) (GetPendingProviderCheckoutRow, error)
 	GetPendingTierUpgrade(ctx context.Context, tenantID string) (GetPendingTierUpgradeRow, error)
 	GetPendingTopupByCheckout(ctx context.Context, arg GetPendingTopupByCheckoutParams) (GetPendingTopupByCheckoutRow, error)
-	GetPendingTopupByID(ctx context.Context, topupID string) (GetPendingTopupByIDRow, error)
+	GetPendingTopupByID(ctx context.Context, arg GetPendingTopupByIDParams) (GetPendingTopupByIDRow, error)
 	// The positive balance transaction keyed by the top-up is the authority for
 	// whether the top-up was credited to a balance.
 	GetPendingTopupCreditState(ctx context.Context, arg GetPendingTopupCreditStateParams) (bool, error)

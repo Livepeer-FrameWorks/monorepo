@@ -226,12 +226,12 @@ func TestGetPendingTopupByIDAndNotFound(t *testing.T) {
 		topupID := "15d7af64-2138-4c55-b41d-88f0cfbcbb2f"
 		tenantID := "25217e2a-0cb3-48a5-a499-0a55dc02eb93"
 		mock.ExpectQuery(`FROM purser\.pending_topups\s+WHERE id = \$1`).
-			WithArgs(topupID).
+			WithArgs(topupID, false, "").
 			WillReturnRows(sqlmock.NewRows(topupCols).
 				AddRow(topupID, tenantID, "stripe", "cs_1", int64(2000), "USD", "pending", now, nil, nil, now, now,
 					int64(2000), "USD", int64(1818), "1.1000000000", "ecb", now, "", "", 0, 0))
 
-		resp, err := s.GetPendingTopup(context.Background(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: topupID}})
+		resp, err := s.GetPendingTopup(serviceTestContext(), &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: topupID}})
 		if err != nil {
 			t.Fatalf("GetPendingTopup: %v", err)
 		}
@@ -249,9 +249,9 @@ func TestGetPendingTopupByIDAndNotFound(t *testing.T) {
 	t.Run("not found", func(t *testing.T) {
 		s, mock := newReadServer(t, true)
 		mock.ExpectQuery(`FROM purser\.pending_topups\s+WHERE provider = \$1 AND checkout_id = \$2`).
-			WithArgs("stripe", "cs_x").
+			WithArgs("stripe", "cs_x", false, "").
 			WillReturnError(sqlmockNoRows())
-		_, err := s.GetPendingTopup(context.Background(), &purserpb.GetPendingTopupRequest{Provider: "stripe", Lookup: &purserpb.GetPendingTopupRequest_CheckoutId{CheckoutId: "cs_x"}})
+		_, err := s.GetPendingTopup(serviceTestContext(), &purserpb.GetPendingTopupRequest{Provider: "stripe", Lookup: &purserpb.GetPendingTopupRequest_CheckoutId{CheckoutId: "cs_x"}})
 		if status.Code(err) != codes.NotFound {
 			t.Fatalf("err = %v, want NotFound", err)
 		}
@@ -259,7 +259,7 @@ func TestGetPendingTopupByIDAndNotFound(t *testing.T) {
 
 	t.Run("missing selector guard", func(t *testing.T) {
 		s := newGuardServer(t)
-		_, err := s.GetPendingTopup(context.Background(), &purserpb.GetPendingTopupRequest{})
+		_, err := s.GetPendingTopup(serviceTestContext(), &purserpb.GetPendingTopupRequest{})
 		if status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("err = %v, want InvalidArgument", err)
 		}

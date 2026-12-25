@@ -1094,24 +1094,9 @@ func parseRetentionDays(raw sql.NullString) int32 {
 
 // GetUsageRecords returns usage records for a tenant with cursor pagination
 func (s *PurserServer) GetUsageRecords(ctx context.Context, req *purserpb.GetUsageRecordsRequest) (*purserpb.UsageRecordsResponse, error) {
-	tenantID := req.GetTenantId()
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-	if !isServiceCall && ctxTenantID == "" {
-		return nil, status.Error(codes.PermissionDenied, "tenant context required")
-	}
-
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
 	}
 	if req.GetTimeRange() == nil || req.GetTimeRange().GetStart() == nil || req.GetTimeRange().GetEnd() == nil {
 		return nil, status.Error(codes.InvalidArgument, "time_range required")
@@ -1213,21 +1198,9 @@ func (s *PurserServer) GetUsageRecords(ctx context.Context, req *purserpb.GetUsa
 
 // GetUsageAggregates rolls canonical 5-minute usage_records into chart buckets.
 func (s *PurserServer) GetUsageAggregates(ctx context.Context, req *purserpb.GetUsageAggregatesRequest) (*purserpb.GetUsageAggregatesResponse, error) {
-	tenantID := req.GetTenantId()
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
 	}
 	if req.GetTimeRange() == nil || req.GetTimeRange().GetStart() == nil || req.GetTimeRange().GetEnd() == nil {
 		return nil, status.Error(codes.InvalidArgument, "time_range required")
@@ -1266,21 +1239,9 @@ func (s *PurserServer) GetUsageAggregates(ctx context.Context, req *purserpb.Get
 
 // CheckUserLimit checks if a tenant can add more users
 func (s *PurserServer) CheckUserLimit(ctx context.Context, req *purserpb.CheckUserLimitRequest) (*purserpb.CheckUserLimitResponse, error) {
-	tenantID := req.GetTenantId()
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
 	}
 
 	// Get current user count via Commodore gRPC (not direct DB access)
@@ -1985,20 +1946,9 @@ func (s *PurserServer) GetInvoice(ctx context.Context, req *purserpb.GetInvoiceR
 
 // ListInvoices returns invoices for a tenant
 func (s *PurserServer) ListInvoices(ctx context.Context, req *purserpb.ListInvoicesRequest) (*purserpb.ListInvoicesResponse, error) {
-	tenantID := req.GetTenantId()
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
 	}
 
 	// Parse bidirectional pagination
@@ -2159,20 +2109,9 @@ func (s *PurserServer) GetPayment(ctx context.Context, req *purserpb.GetPaymentR
 
 // ListPayments returns tenant-owned invoice payments with keyset pagination.
 func (s *PurserServer) ListPayments(ctx context.Context, req *purserpb.ListPaymentsRequest) (*purserpb.ListPaymentsResponse, error) {
-	tenantID := req.GetTenantId()
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
 	}
 	params, parseErr := pagination.Parse(req.GetPagination())
 	if parseErr != nil {
@@ -3371,24 +3310,13 @@ func scanBillingAddress(data []byte) *purserpb.BillingAddress {
 
 // GetTenantUsage returns aggregated usage for a tenant
 func (s *PurserServer) GetTenantUsage(ctx context.Context, req *purserpb.TenantUsageRequest) (*purserpb.TenantUsageResponse, error) {
-	tenantID := req.GetTenantId()
+	tenantID, err := middleware.OwnTenant(ctx, req.GetTenantId())
+	if err != nil {
+		return nil, err
+	}
 	startDate := req.GetStartDate()
 	endDate := req.GetEndDate()
 
-	ctxTenantID := middleware.GetTenantID(ctx)
-	isServiceCall := middleware.IsServiceCall(ctx)
-	if !isServiceCall {
-		if ctxTenantID == "" {
-			return nil, status.Error(codes.PermissionDenied, "tenant context required")
-		}
-		if tenantID != "" && tenantID != ctxTenantID {
-			return nil, status.Error(codes.PermissionDenied, "cross-tenant access denied")
-		}
-		tenantID = ctxTenantID
-	}
-	if tenantID == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id required")
-	}
 	if startDate == "" || endDate == "" {
 		return nil, status.Error(codes.InvalidArgument, "start_date and end_date required")
 	}
@@ -3937,6 +3865,15 @@ func (s *PurserServer) authorizeClusterPricingMutation(ctx context.Context, clus
 // ListClusterPricings returns pricing configs for clusters owned by a tenant
 func (s *PurserServer) ListClusterPricings(ctx context.Context, req *purserpb.ListClusterPricingsRequest) (*purserpb.ListClusterPricingsResponse, error) {
 	ownerTenantID := req.GetOwnerTenantId()
+	// Only a service call or an operator session may leave the owner out to list
+	// the pricing of every cluster.
+	if _, enforceTenant, err := middleware.CustomerTenant(ctx); err != nil {
+		return nil, err
+	} else if enforceTenant {
+		if ownerTenantID, err = middleware.OwnTenant(ctx, ownerTenantID); err != nil {
+			return nil, err
+		}
+	}
 	var clusterIDs []string
 	if ownerTenantID != "" {
 		// Get cluster IDs owned by this tenant via Quartermaster gRPC (not direct DB access)
@@ -4715,6 +4652,7 @@ func purserUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor
 		middleware.GRPCMetricsInterceptor(requests, duration),
 		unaryInterceptor(cfg.Logger),
 		authInterceptor,
+		middleware.RequestTenantInterceptor(),
 		apiTokenAuthorizationInterceptor(),
 		billingMutationAuthorizationInterceptor(),
 		tenantSuspensionInterceptor(cfg.TenantStates),
@@ -4768,7 +4706,17 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	}
 	purserServer.startWorkers(ctx, workers)
 
-	// Register all services
+	registerPurserServices(server, purserServer)
+
+	// Register gRPC health checking service
+	hs := health.NewServer()
+	fwserver.RegisterHealthServer(server, hs)
+	reflection.Register(server)
+
+	return server, nil
+}
+
+func registerPurserServices(server *grpc.Server, purserServer *PurserServer) {
 	purserpb.RegisterBillingServiceServer(server, purserServer)
 	purserpb.RegisterUsageServiceServer(server, purserServer)
 	purserpb.RegisterSubscriptionServiceServer(server, purserServer)
@@ -4782,13 +4730,6 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	purserpb.RegisterMollieServiceServer(server, purserServer)
 	purserpb.RegisterX402ServiceServer(server, purserServer)
 	purserpb.RegisterCryptoSweepServiceServer(server, purserServer)
-
-	// Register gRPC health checking service
-	hs := health.NewServer()
-	fwserver.RegisterHealthServer(server, hs)
-	reflection.Register(server)
-
-	return server, nil
 }
 
 // unaryInterceptor logs gRPC requests
@@ -5722,12 +5663,17 @@ func (s *PurserServer) CreateCardTopup(ctx context.Context, req *purserpb.Create
 
 // GetPendingTopup returns the status of a pending top-up
 func (s *PurserServer) GetPendingTopup(ctx context.Context, req *purserpb.GetPendingTopupRequest) (*purserpb.PendingTopup, error) {
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	queries := purserdb.New(s.db)
 	var topup *purserpb.PendingTopup
-	var err error
 	if req.GetTopupId() != "" {
 		var row purserdb.GetPendingTopupByIDRow
-		row, err = queries.GetPendingTopupByID(ctx, req.GetTopupId())
+		row, err = queries.GetPendingTopupByID(ctx, purserdb.GetPendingTopupByIDParams{
+			TopupID: req.GetTopupId(), EnforceTenant: enforceTenant, TenantID: tenantID,
+		})
 		topup = pendingTopupFromFields(row.ID, row.TenantID, row.Provider, row.CheckoutID, row.AmountCents,
 			row.Currency, row.Status, row.ExpiresAt, row.CompletedAt, row.BalanceTransactionID, row.CreatedAt, row.UpdatedAt)
 		topup.Fx = fxConversionProto(row.OriginalAmountCents, row.OriginalCurrency, row.EurAmountCents, row.FxUnitsPerEur, row.FxSource, row.FxReferenceDate)
@@ -5736,6 +5682,7 @@ func (s *PurserServer) GetPendingTopup(ctx context.Context, req *purserpb.GetPen
 		var row purserdb.GetPendingTopupByCheckoutRow
 		row, err = queries.GetPendingTopupByCheckout(ctx, purserdb.GetPendingTopupByCheckoutParams{
 			Provider: req.GetProvider(), CheckoutID: sql.NullString{String: req.GetCheckoutId(), Valid: true},
+			EnforceTenant: enforceTenant, TenantID: tenantID,
 		})
 		topup = pendingTopupFromFields(row.ID, row.TenantID, row.Provider, row.CheckoutID, row.AmountCents,
 			row.Currency, row.Status, row.ExpiresAt, row.CompletedAt, row.BalanceTransactionID, row.CreatedAt, row.UpdatedAt)
