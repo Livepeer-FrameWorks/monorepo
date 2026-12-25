@@ -26,6 +26,23 @@ type fakeS3 struct {
 	listed            []string
 }
 
+func (f *fakeS3) ListChildPrefixes(_ context.Context, prefix string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, key := range f.listed {
+		rest, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		child, _, nested := strings.Cut(rest, "/")
+		if nested && !seen[child] {
+			seen[child] = true
+			out = append(out, prefix+child+"/")
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeS3) ListPrefix(_ context.Context, prefix string) ([]string, error) {
 	var keys []string
 	for _, key := range f.listed {
@@ -541,6 +558,46 @@ func TestPurge_MissingTargetWithObjectsInTheArtifactDirectoryKeepsRow(t *testing
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Errorf("sql expectations: %v (the row must stay)", err)
+	}
+}
+
+// A deleted DVR without a stream name whose recording directory still holds objects keeps its row; with nothing
+// stored under the recording it is dropped.
+func TestPurge_DVRWithoutStreamNameKeepsRowWhileItsRecordingHoldsObjects(t *testing.T) {
+	fake := &fakeS3{listed: []string{"dvr/tenant-a/stream-1/dvr-3/seg-1.ts"}}
+	j, mock, closeDB := newPurgeJob(t, fake)
+	defer closeDB()
+
+	// The drop path is armed, so a row that is dropped consumes it; the kept row must leave it untouched.
+	expectThumbnailCleanup(mock, "tenant-a", "dvr-3")
+	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("dvr-3", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
+	row := purgeRow{hash: "dvr-3", artifactType: "dvr", tenantID: "tenant-a", backendID: "backend-eu", status: "deleted"}
+	if j.purgeArtifactRow(t.Context(), row) {
+		t.Fatal("a DVR row whose recording still holds objects must not be purged")
+	}
+	if len(fake.deleteCalls)+len(fake.deletePrefixCalls) != 0 {
+		t.Errorf("deleted %v %v; a guessed prefix must not be deleted", fake.deleteCalls, fake.deletePrefixCalls)
+	}
+	if err := mock.ExpectationsWereMet(); err == nil {
+		t.Error("the kept row ran its thumbnail cleanup and row delete")
+	}
+
+	emptyFake := &fakeS3{listed: []string{"dvr/tenant-a/stream-1/dvr-4/seg-1.ts"}}
+	j2, mock2, closeDB2 := newPurgeJob(t, emptyFake)
+	defer closeDB2()
+	expectStaleUploadingNoRows(mock2)
+	rows2 := sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id", "stream_internal_name", "format", "storage_cluster_id", "origin_cluster_id", "s3_key", "original_s3_key", "s3_url", "sync_object_key", "active_object_key", "active_dtsh_key", "durable_backend_local", "backend_id", "status"}).
+		AddRow("dvr-3", "dvr", "tenant-a", "", "", "", "", "", "", "", "", "", "", false, "backend-eu", "deleted")
+	expectMarkFailedDeleted(mock2)
+	mock2.ExpectQuery("FROM foghorn.artifacts a").WithArgs("720h0m0s", "backend-eu", "", purgePageSize).WillReturnRows(rows2)
+	expectThumbnailCleanup(mock2, "tenant-a", "dvr-3")
+	mock2.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("dvr-3", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
+	expectStaleNodeRowsCleanup(mock2)
+
+	j2.purge()
+
+	if err := mock2.ExpectationsWereMet(); err != nil {
+		t.Errorf("sql expectations: %v (an empty recording's row must be dropped)", err)
 	}
 }
 

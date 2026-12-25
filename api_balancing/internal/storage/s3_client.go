@@ -464,6 +464,31 @@ func (c *S3Client) ListPrefix(ctx context.Context, prefix string) ([]string, err
 	return keys, nil
 }
 
+// ListChildPrefixes returns the directories directly under prefix ("/"-delimited common prefixes), each relative
+// to the store prefix and ending in "/". An empty path component is a directory too: "a//b" lists "a/" under "a/".
+func (c *S3Client) ListChildPrefixes(ctx context.Context, prefix string) ([]string, error) {
+	paginator := s3.NewListObjectsV2Paginator(c.client, &s3.ListObjectsV2Input{
+		Bucket:    aws.String(c.config.Bucket),
+		Prefix:    aws.String(c.fullKey(prefix)),
+		Delimiter: aws.String("/"),
+	})
+	var children []string
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list child prefixes: %w", err)
+		}
+		for _, common := range page.CommonPrefixes {
+			if common.Prefix == nil {
+				continue
+			}
+			rel := strings.TrimPrefix(*common.Prefix, c.config.Prefix)
+			children = append(children, strings.TrimPrefix(rel, "/"))
+		}
+	}
+	return children, nil
+}
+
 type ListedObject struct {
 	Key          string
 	SizeBytes    int64

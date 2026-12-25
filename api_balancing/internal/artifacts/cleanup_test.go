@@ -769,3 +769,84 @@ func TestCleanerKeepsTheRecordOfAVODWithoutRecordedKeyWhoseDirectoryHoldsObjects
 		t.Fatalf("err = %v, want ErrMissingTarget for an empty directory", err)
 	}
 }
+
+// dvrListingStore lists keys under a prefix and the child directories of a prefix, as an object store with a "/"
+// delimiter does.
+type dvrListingStore struct {
+	fakeS3
+	keys   []string
+	listed []string
+}
+
+func (s *dvrListingStore) ListPrefix(_ context.Context, prefix string) ([]string, error) {
+	s.listed = append(s.listed, prefix)
+	var out []string
+	for _, key := range s.keys {
+		if strings.HasPrefix(key, prefix) {
+			out = append(out, key)
+		}
+	}
+	return out, nil
+}
+
+func (s *dvrListingStore) ListChildPrefixes(_ context.Context, prefix string) ([]string, error) {
+	s.listed = append(s.listed, prefix+"*")
+	seen := map[string]bool{}
+	var out []string
+	for _, key := range s.keys {
+		rest, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		child, _, nested := strings.Cut(rest, "/")
+		if nested && !seen[child] {
+			seen[child] = true
+			out = append(out, prefix+child+"/")
+		}
+	}
+	return out, nil
+}
+
+// A DVR row without a stream name cannot name its own dvr/<tenant>/<stream>/<hash>/ directory. The recording hash
+// is globally unique, so the cleaner looks for that directory under every stream directory of the tenant and keeps
+// the record while objects remain there, deleting nothing.
+func TestCleanerKeepsTheRecordOfADVRWithoutStreamNameWhoseRecordingHoldsObjects(t *testing.T) {
+	store := &dvrListingStore{keys: []string{
+		"dvr/tenant/stream-a/rec/seg-1.ts",
+		"dvr/tenant/stream-a/rec/index.m3u8",
+		"dvr/tenant//rec/seg-0.ts",
+		"dvr/tenant/stream-a/rec-other/seg-1.ts",
+		"dvr/tenant/stream-b/recx/seg-1.ts",
+		"dvr/other-tenant/stream-a/rec/seg-1.ts",
+	}}
+	cleaner := &Cleaner{S3: store, LocalBackendID: "backend"}
+	ref := ArtifactRef{Type: "dvr", TenantID: "tenant", Hash: "rec", BackendID: "backend"}
+	err := cleaner.Delete(t.Context(), ref)
+	if !errors.Is(err, ErrUnrecordedObjects) || errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrUnrecordedObjects", err)
+	}
+	if !strings.Contains(err.Error(), "3 object(s)") {
+		t.Fatalf("err = %v, want the three objects of the recording counted", err)
+	}
+	if len(store.deleteCalls)+len(store.deletePrefixCalls) != 0 {
+		t.Fatalf("deleted %v %v; a guessed prefix must not be deleted", store.deleteCalls, store.deletePrefixCalls)
+	}
+	for _, prefix := range store.listed {
+		if !strings.HasPrefix(prefix, "dvr/tenant/") {
+			t.Fatalf("listed %q outside the tenant's DVR directory", prefix)
+		}
+	}
+
+	empty := &dvrListingStore{keys: []string{"dvr/tenant/stream-a/rec-other/seg-1.ts", "dvr/other-tenant/stream-a/rec/seg-1.ts"}}
+	if err := (&Cleaner{S3: empty, LocalBackendID: "backend"}).Delete(t.Context(), ref); !errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrMissingTarget for a recording with nothing stored", err)
+	}
+	if err := (&Cleaner{LocalBackendID: "backend"}).Delete(t.Context(), ref); !errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrMissingTarget on a cell without a local store", err)
+	}
+	remote := ref
+	remote.StorageClusterID = "peer"
+	if err := (&Cleaner{S3: store, LocalCluster: "local", LocalBackendID: "backend"}).Delete(t.Context(), remote); !errors.Is(err, ErrMissingTarget) {
+		t.Fatalf("err = %v, want ErrMissingTarget for a recording a peer stores", err)
+	}
+}

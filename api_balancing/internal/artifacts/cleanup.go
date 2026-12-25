@@ -190,7 +190,7 @@ func (c *Cleaner) Delete(ctx context.Context, ref ArtifactRef) error {
 		if pending != "" || original != "" {
 			return c.sweepAttemptCopies(ctx, ref)
 		}
-		if held, listErr := c.unrecordedVODObjects(ctx, ref); listErr != nil {
+		if held, listErr := c.unrecordedObjects(ctx, ref); listErr != nil {
 			return listErr
 		} else if held > 0 {
 			return fmt.Errorf("%w: %d object(s)", ErrUnrecordedObjects, held)
@@ -294,11 +294,12 @@ func sweepUnrecordedVODAttempts(ctx context.Context, s3 S3Client, ref ArtifactRe
 	return nil
 }
 
-// unrecordedVODObjects counts the objects directly in a locally stored VOD's own directory, which only that
-// artifact writes to. It is zero for other kinds, peer-owned rows, cells without the row's store, and stores
-// that cannot list.
-func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (int, error) {
-	if kind := strings.ToLower(strings.TrimSpace(ref.Type)); (kind != "vod" && kind != "chapter") || c.isRemote(ref) {
+// unrecordedObjects counts the objects only a locally stored artifact without a deletion target writes: the files
+// directly in a VOD's own directory, and everything in a DVR recording's directory. It is zero for clips, peer-owned
+// rows, cells without the row's store, and stores that cannot list.
+func (c *Cleaner) unrecordedObjects(ctx context.Context, ref ArtifactRef) (int, error) {
+	kind := strings.ToLower(strings.TrimSpace(ref.Type))
+	if (kind != "vod" && kind != "chapter" && kind != "dvr") || c.isRemote(ref) {
 		return 0, nil
 	}
 	tenant, hash := strings.TrimSpace(ref.TenantID), strings.TrimSpace(ref.Hash)
@@ -319,6 +320,9 @@ func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (in
 	if !ok {
 		return 0, nil
 	}
+	if kind == "dvr" {
+		return unrecordedDVRObjects(ctx, s3, lister, tenant, hash)
+	}
 	prefix := "vod/" + tenant + "/" + hash + "/"
 	keys, err := lister.ListPrefix(ctx, prefix)
 	if err != nil {
@@ -328,6 +332,43 @@ func (c *Cleaner) unrecordedVODObjects(ctx context.Context, ref ArtifactRef) (in
 	for _, key := range keys {
 		if file, within := strings.CutPrefix(key, prefix); within && file != "" && !strings.Contains(file, "/") {
 			held++
+		}
+	}
+	return held, nil
+}
+
+// unrecordedDVRObjects counts the objects of a DVR recording whose row lacks the stream name that its
+// dvr/<tenant>/<stream>/<hash>/ directory is built from. The recording hash is globally unique, so the recording's
+// directory is the <hash>/ directory under whichever of the tenant's stream directories holds it (an empty stream
+// name included). Stores that cannot list the tenant's stream directories count zero.
+func unrecordedDVRObjects(ctx context.Context, s3 S3Client, lister interface {
+	ListPrefix(context.Context, string) ([]string, error)
+}, tenant, hash string) (int, error) {
+	children, ok := s3.(interface {
+		ListChildPrefixes(context.Context, string) ([]string, error)
+	})
+	if !ok {
+		return 0, nil
+	}
+	tenantPrefix := "dvr/" + tenant + "/"
+	streams, err := children.ListChildPrefixes(ctx, tenantPrefix)
+	if err != nil {
+		return 0, err
+	}
+	held := 0
+	for _, stream := range streams {
+		if !strings.HasPrefix(stream, tenantPrefix) || !strings.HasSuffix(stream, "/") || strings.Contains(strings.TrimSuffix(strings.TrimPrefix(stream, tenantPrefix), "/"), "/") {
+			continue
+		}
+		recording := stream + hash + "/"
+		keys, listErr := lister.ListPrefix(ctx, recording)
+		if listErr != nil {
+			return 0, listErr
+		}
+		for _, key := range keys {
+			if file, within := strings.CutPrefix(key, recording); within && file != "" {
+				held++
+			}
 		}
 	}
 	return held, nil
