@@ -4315,7 +4315,7 @@ class AsyncGraphQLClient(AsyncBaseClient):
         return WalletLogin.model_validate(data)
 
     async def get_account_verification(self, **kwargs: Any) -> GetAccountVerification:
-        """The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off."""
+        """The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off."""
         query = gql("""
             query GetAccountVerification {
               accountVerification {
@@ -18411,7 +18411,8 @@ class AsyncGraphQLClient(AsyncBaseClient):
         """Import a video from a public https or http URL as a VOD asset. The processing
         node reads the file from the URL and processes it like an upload; the asset
         reports PROCESSING until it is ready. Progress arrives as upload.created,
-        upload.completed, and upload.ready or upload.failed events."""
+        upload.completed, and upload.ready or upload.failed events. Importing needs a
+        verified account."""
         query = gql("""
             mutation ImportVodAsset($input: ImportVodAssetInput!) {
               importVodAsset(input: $input) {

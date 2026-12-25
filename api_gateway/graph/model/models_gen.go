@@ -353,9 +353,9 @@ type APIUsageEdge struct {
 }
 
 // A tenant's trust level. An unverified account ingests, and its owner previews
-// its streams; public playback, restreaming, pull sources and the full free tier
-// start once it is verified by a saved card (no charge), any payment or top-up,
-// or a platform operator.
+// its streams; public playback, restreaming, pull sources, video imports from a
+// URL and the full free tier start once it is verified by a saved card (no
+// charge), any payment or top-up, or a platform operator.
 type AccountVerification struct {
 	Verified bool `json:"verified"`
 	// How the account was verified: card, payment, paid_tier or operator. Empty while unverified.

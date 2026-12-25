@@ -1077,9 +1077,9 @@ func (v *AcceptClusterInviteResponse) __premarshalJSON() (*__premarshalAcceptClu
 // The GraphQL type's documentation follows.
 //
 // A tenant's trust level. An unverified account ingests, and its owner previews
-// its streams; public playback, restreaming, pull sources and the full free tier
-// start once it is verified by a saved card (no charge), any payment or top-up,
-// or a platform operator.
+// its streams; public playback, restreaming, pull sources, video imports from a
+// URL and the full free tier start once it is verified by a saved card (no
+// charge), any payment or top-up, or a platform operator.
 type AccountVerificationDefaultFields struct {
 	Verified bool `json:"verified"`
 	// How the account was verified: card, payment, paid_tier or operator. Empty while unverified.
@@ -32583,9 +32583,9 @@ func (v *GeographicDistributionDefaultFieldsViewersByCountryCountryTimeSeries) G
 // The GraphQL type's documentation follows.
 //
 // A tenant's trust level. An unverified account ingests, and its owner previews
-// its streams; public playback, restreaming, pull sources and the full free tier
-// start once it is verified by a saved card (no charge), any payment or top-up,
-// or a platform operator.
+// its streams; public playback, restreaming, pull sources, video imports from a
+// URL and the full free tier start once it is verified by a saved card (no
+// charge), any payment or top-up, or a platform operator.
 type GetAccountVerificationAccountVerification struct {
 	AccountVerificationDefaultFields `json:"-"`
 }
@@ -32705,7 +32705,7 @@ func (v *GetAccountVerificationAccountVerification) __premarshalJSON() (*__prema
 
 // GetAccountVerificationResponse is returned by GetAccountVerification on success.
 type GetAccountVerificationResponse struct {
-	// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off.
+	// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off.
 	AccountVerification GetAccountVerificationAccountVerification `json:"accountVerification"`
 }
 
@@ -73685,7 +73685,8 @@ type ImportVodAssetResponse struct {
 	// Import a video from a public https or http URL as a VOD asset. The processing
 	// node reads the file from the URL and processes it like an upload; the asset
 	// reports PROCESSING until it is ready. Progress arrives as upload.created,
-	// upload.completed, and upload.ready or upload.failed events.
+	// upload.completed, and upload.ready or upload.failed events. Importing needs a
+	// verified account.
 	ImportVodAsset ImportVodAssetImportVodAssetImportVodAssetResult `json:"-"`
 }
 
@@ -142316,7 +142317,7 @@ fragment AccountVerificationDefaultFields on AccountVerification {
 
 // GetAccountVerification executes the corresponding GraphQL operation.
 //
-// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off.
+// The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off.
 func GetAccountVerification(
 	ctx_ context.Context,
 	client_ graphql.Client,
@@ -156202,7 +156203,8 @@ fragment EffectiveRetentionFields on EffectiveRetention {
 // Import a video from a public https or http URL as a VOD asset. The processing
 // node reads the file from the URL and processes it like an upload; the asset
 // reports PROCESSING until it is ready. Progress arrives as upload.created,
-// upload.completed, and upload.ready or upload.failed events.
+// upload.completed, and upload.ready or upload.failed events. Importing needs a
+// verified account.
 func ImportVodAsset(
 	ctx_ context.Context,
 	client_ graphql.Client,

@@ -15,7 +15,7 @@ Types used by more than one domain are on [Shared types](/builders/api-schema/sh
 
 ### Query.accountVerification
 
-The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming and pull sources are off.
+The signed-in tenant&#39;s trust level. Until it is verified, its streams play only as the owner&#39;s preview, and restreaming, pull sources and video imports from a URL are off.
 
 ```graphql
 accountVerification: AccountVerification!
@@ -321,7 +321,7 @@ walletLogin(
 
 **object**
 
-A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
+A tenant&#39;s trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources, video imports from a URL and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator.
 
 - **verified**: `Boolean!`
 - **method**: `String!` — How the account was verified: card, payment, paid_tier or operator. Empty while unverified.

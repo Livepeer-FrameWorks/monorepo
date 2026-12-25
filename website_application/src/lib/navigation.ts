@@ -387,7 +387,8 @@ export const navigationConfig: Record<string, NavigationItem> = {
         href: "/account/verify",
         icon: "ShieldCheck",
         active: true,
-        description: "Verify your account for public playback, restreaming and the full free tier",
+        description:
+          "Verify your account for public playback, restreaming, video imports from a URL and the full free tier",
       },
       billing: {
         name: "Billing & Plans",

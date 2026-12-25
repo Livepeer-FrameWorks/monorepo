@@ -91,9 +91,9 @@ export interface AccountSuspended {
 
 /**
  * A tenant's trust level. An unverified account ingests, and its owner previews
- * its streams; public playback, restreaming, pull sources and the full free tier
- * start once it is verified by a saved card (no charge), any payment or top-up,
- * or a platform operator.
+ * its streams; public playback, restreaming, pull sources, video imports from a
+ * URL and the full free tier start once it is verified by a saved card (no
+ * charge), any payment or top-up, or a platform operator.
  */
 export interface AccountVerification {
     verified: Scalars['Boolean']
@@ -3478,7 +3478,8 @@ export interface Mutation {
      * Import a video from a public https or http URL as a VOD asset. The processing
      * node reads the file from the URL and processes it like an upload; the asset
      * reports PROCESSING until it is ready. Progress arrives as upload.created,
-     * upload.completed, and upload.ready or upload.failed events.
+     * upload.completed, and upload.ready or upload.failed events. Importing needs a
+     * verified account.
      */
     importVodAsset: ImportVodAssetResult
     /**
@@ -5063,7 +5064,7 @@ export interface QualityTierSummary {
  */
 export interface Query {
     automaticTopup: AutomaticTopupSettings
-    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off. */
     accountVerification: AccountVerification
     /** The signed-in user’s own interactive sessions, newest first. Supports first=1..100. */
     authSessionsConnection: AuthSessionConnection
@@ -8059,9 +8060,9 @@ export interface AccountSuspendedGenqlSelection{
 
 /**
  * A tenant's trust level. An unverified account ingests, and its owner previews
- * its streams; public playback, restreaming, pull sources and the full free tier
- * start once it is verified by a saved card (no charge), any payment or top-up,
- * or a platform operator.
+ * its streams; public playback, restreaming, pull sources, video imports from a
+ * URL and the full free tier start once it is verified by a saved card (no
+ * charge), any payment or top-up, or a platform operator.
  */
 export interface AccountVerificationGenqlSelection{
     verified?: boolean | number
@@ -12077,7 +12078,8 @@ export interface MutationGenqlSelection{
      * Import a video from a public https or http URL as a VOD asset. The processing
      * node reads the file from the URL and processes it like an upload; the asset
      * reports PROCESSING until it is ready. Progress arrives as upload.created,
-     * upload.completed, and upload.ready or upload.failed events.
+     * upload.completed, and upload.ready or upload.failed events. Importing needs a
+     * verified account.
      */
     importVodAsset?: (ImportVodAssetResultGenqlSelection & { __args: {
     /** Import source and asset details. */
@@ -13988,7 +13990,7 @@ export interface QualityTierSummaryGenqlSelection{
  */
 export interface QueryGenqlSelection{
     automaticTopup?: AutomaticTopupSettingsGenqlSelection
-    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+    /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off. */
     accountVerification?: AccountVerificationGenqlSelection
     /** The signed-in user’s own interactive sessions, newest first. Supports first=1..100. */
     authSessionsConnection?: (AuthSessionConnectionGenqlSelection & { __args?: {first?: (Scalars['Int'] | null), after?: (Scalars['String'] | null)} })

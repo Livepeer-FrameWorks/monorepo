@@ -60,7 +60,7 @@ func (r RuntimeSettings) renderVerificationEmail(baseURL, token string) (emailpk
 
 // accountTrustDetail explains, at sign-up, that a new account's streams are
 // previews until the account is verified.
-const accountTrustDetail = "Your streams work right away, but only you can watch them until you verify your account. Add a card (no charge) or top up any amount to turn on public playback, restreaming and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card."
+const accountTrustDetail = "Your streams work right away, but only you can watch them until you verify your account. Add a card (no charge) or top up any amount to turn on public playback, restreaming, video imports from a URL and the full free tier. We only charge if you upgrade or choose pay-as-you-go. One free account per card."
 
 func (r RuntimeSettings) renderPasswordResetEmail(baseURL, token string) (emailpkg.Message, error) {
 	resetURL := strings.TrimRight(baseURL, "/") + "/reset-password#token=" + url.QueryEscape(token)

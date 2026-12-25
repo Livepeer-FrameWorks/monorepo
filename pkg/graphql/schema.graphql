@@ -106,7 +106,7 @@ Most connection fields are non-null, but some may be nullable when upstream data
 """
 type Query {
   automaticTopup: AutomaticTopupSettings!
-  "The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off."
+  "The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off."
   accountVerification: AccountVerification!
   platformAutomaticTopup(tenantId: ID!): AutomaticTopupSettings!
     @internal(reason: "Requires the platform_operator grant.")
@@ -1639,7 +1639,8 @@ type Mutation {
   Import a video from a public https or http URL as a VOD asset. The processing
   node reads the file from the URL and processes it like an upload; the asset
   reports PROCESSING until it is ready. Progress arrives as upload.created,
-  upload.completed, and upload.ready or upload.failed events.
+  upload.completed, and upload.ready or upload.failed events. Importing needs a
+  verified account.
   """
   importVodAsset(
     """
@@ -11181,9 +11182,9 @@ input SetAutomaticTopupInput {
 }
 """
 A tenant's trust level. An unverified account ingests, and its owner previews
-its streams; public playback, restreaming, pull sources and the full free tier
-start once it is verified by a saved card (no charge), any payment or top-up,
-or a platform operator.
+its streams; public playback, restreaming, pull sources, video imports from a
+URL and the full free tier start once it is verified by a saved card (no
+charge), any payment or top-up, or a platform operator.
 """
 type AccountVerification {
   verified: Boolean!

@@ -75,7 +75,7 @@ describe("verify page panel", () => {
   it("confirms verification with what it turned on", () => {
     render(Panel, { verification: { verified: true }, onAddCard: vi.fn() });
     expect(screen.getByTestId("verification-success").textContent).toContain(
-      "You're verified. Public playback, restreaming and the full free tier are on."
+      "You're verified. Public playback, restreaming, video imports from a URL and the full free tier are on."
     );
     expect(screen.queryByRole("button", { name: "Add a card (no charge)" })).toBeNull();
   });

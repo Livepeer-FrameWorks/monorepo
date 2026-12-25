@@ -1,6 +1,7 @@
 // Copy and state for account verification. An unverified account ingests and
-// its owner previews its streams; public playback, restreaming and the full
-// free tier start once it is verified by a saved card (no charge) or a top-up.
+// its owner previews its streams; public playback, restreaming, video imports
+// from a URL and the full free tier start once it is verified by a saved card
+// (no charge) or a top-up.
 
 export const VERIFY_PATH = "/account/verify";
 
@@ -15,7 +16,8 @@ export const VERIFICATION_COPY = {
   cardOption: "Add a card (no charge)",
   topupOption: "Top up balance",
   terms: "We only charge if you upgrade or choose pay-as-you-go. One free account per card.",
-  success: "You're verified. Public playback, restreaming and the full free tier are on.",
+  success:
+    "You're verified. Public playback, restreaming, video imports from a URL and the full free tier are on.",
   duplicateCard:
     "This card already verifies another free account. Upgrade this account or contact support.",
   operatorHold: "Verification for this account is on hold. Contact support.",

@@ -83,7 +83,7 @@ func TestRenderVerificationEmailExplainsPreviewUntilVerified(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, body := range []string{message.HTMLBody, message.TextBody} {
-		for _, want := range []string{"only you can watch them until you verify", "Add a card (no charge)", "https://app.example.test/account/verify"} {
+		for _, want := range []string{"only you can watch them until you verify", "Add a card (no charge)", "restreaming, video imports from a URL", "https://app.example.test/account/verify"} {
 			if !strings.Contains(body, want) {
 				t.Errorf("sign-up email body lacks %q", want)
 			}

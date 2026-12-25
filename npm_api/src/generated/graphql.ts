@@ -1782,7 +1782,7 @@ revokedAt: string | null };
 
 export type APIUsageRecordDefaultFieldsFragment = { id: string, timestamp: string, authType: string, operationType: string, operationName: string, requestCount: number, errorCount: number, totalDurationMs: number, totalComplexity: number, uniqueUsers: number, uniqueTokens: number };
 
-/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
+/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources, video imports from a URL and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
 export type AccountVerificationDefaultFieldsFragment = { verified: boolean, /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
 method: string, verifiedAt: string | null, cardBrand: string, cardLast4: string, /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
 onHold: boolean, /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
@@ -6312,8 +6312,8 @@ wallets: Array<{ id: string, address: string, createdAt: string, lastAuthAt: str
 export type GetAccountVerificationQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
-export type GetAccountVerificationQuery = { /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off. */
+export type GetAccountVerificationQuery = { /** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off. */
 accountVerification: { verified: boolean, /** How the account was verified: card, payment, paid_tier or operator. Empty while unverified. */
 method: string, verifiedAt: string | null, cardBrand: string, cardLast4: string, /** True when a platform operator holds the account unverified; a card or payment does not verify it. */
 onHold: boolean, /** Why the last card did not verify the account: duplicate_card, operator_hold or card_unavailable. Empty when none was refused. */
@@ -10021,8 +10021,8 @@ export type ImportVodAssetMutationVariables = Exact<{
 }>;
 
 
-/** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. */
-export type ImportVodAssetMutation = { /** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. */
+/** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. Importing needs a verified account. */
+export type ImportVodAssetMutation = { /** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. Importing needs a verified account. */
 importVodAsset:
     | { __typename: 'AuthError', message: string, code: string | null }
     | { __typename: 'ValidationError', message: string, code: string | null, field: string | null, constraint: string | null }
@@ -11269,7 +11269,7 @@ export const APIUsageRecordDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDoc
   uniqueTokens
 }
     `, {"fragmentName":"APIUsageRecordDefaultFields"}) as unknown as TypedDocumentString<APIUsageRecordDefaultFieldsFragment, unknown>;
-/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
+/** A tenant's trust level. An unverified account ingests, and its owner previews its streams; public playback, restreaming, pull sources, video imports from a URL and the full free tier start once it is verified by a saved card (no charge), any payment or top-up, or a platform operator. */
 export const AccountVerificationDefaultFieldsFragmentDoc = /*#__PURE__*/ new TypedDocumentString(`
     fragment AccountVerificationDefaultFields on AccountVerification {
   verified
@@ -21315,7 +21315,7 @@ fragment ValidationErrorDefaultFields on ValidationError {
   field
   constraint
 }`) as unknown as TypedDocumentString<WalletLoginMutation, WalletLoginMutationVariables>;
-/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming and pull sources are off. */
+/** The signed-in tenant's trust level. Until it is verified, its streams play only as the owner's preview, and restreaming, pull sources and video imports from a URL are off. */
 export const GetAccountVerificationDocument = /*#__PURE__*/ new TypedDocumentString(`
     query GetAccountVerification {
   accountVerification {
@@ -32471,7 +32471,7 @@ fragment AuthErrorFields on AuthError {
   message
   code
 }`) as unknown as TypedDocumentString<CreateVodUploadMutation, CreateVodUploadMutationVariables>;
-/** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. */
+/** Import a video from a public https or http URL as a VOD asset. The processing node reads the file from the URL and processes it like an upload; the asset reports PROCESSING until it is ready. Progress arrives as upload.created, upload.completed, and upload.ready or upload.failed events. Importing needs a verified account. */
 export const ImportVodAssetDocument = /*#__PURE__*/ new TypedDocumentString(`
     mutation ImportVodAsset($input: ImportVodAssetInput!) {
   importVodAsset(input: $input) {

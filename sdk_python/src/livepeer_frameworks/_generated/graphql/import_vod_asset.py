@@ -30,9 +30,9 @@ class ImportVodAsset(BaseModel):
         OpenUnion(),
     ] = Field(
         alias="importVodAsset",
-        description="Import a video from a public https or http URL as a VOD asset. The processing\nnode reads the file from the URL and processes it like an upload; the asset\nreports PROCESSING until it is ready. Progress arrives as upload.created,\nupload.completed, and upload.ready or upload.failed events.",
+        description="Import a video from a public https or http URL as a VOD asset. The processing\nnode reads the file from the URL and processes it like an upload; the asset\nreports PROCESSING until it is ready. Progress arrives as upload.created,\nupload.completed, and upload.ready or upload.failed events. Importing needs a\nverified account.",
     )
-    "Import a video from a public https or http URL as a VOD asset. The processing\nnode reads the file from the URL and processes it like an upload; the asset\nreports PROCESSING until it is ready. Progress arrives as upload.created,\nupload.completed, and upload.ready or upload.failed events."
+    "Import a video from a public https or http URL as a VOD asset. The processing\nnode reads the file from the URL and processes it like an upload; the asset\nreports PROCESSING until it is ready. Progress arrives as upload.created,\nupload.completed, and upload.ready or upload.failed events. Importing needs a\nverified account."
 
 
 class ImportVodAssetImportVodAssetVodAsset(VodAsset):
