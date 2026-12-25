@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,6 +55,7 @@ type Manager struct {
 	driftRepairOnce         sync.Once
 	lastCaddyHash           string
 	caddyActivated          bool
+	caddyTLSLoaded          string
 	ackSender               ApplySeedSender
 	lastAckedSeedVer        uint64
 	lastAckedSeedSum        string
@@ -445,7 +447,7 @@ func (m *Manager) reconcile() {
 			m.scheduleRetry()
 		}
 	} else if certChanged {
-		caddyReloadOK = m.reloadCaddy(nil)
+		caddyReloadOK = m.loadCaddy(nil, true)
 		if !caddyReloadOK {
 			m.scheduleRetry()
 		}
@@ -1473,7 +1475,7 @@ func (m *Manager) activateCaddy(seed *ipcpb.ConfigSeed, certChanged bool) bool {
 	if len(bundles) == 0 {
 		// Nothing to render: no bundles AND no legacy site address.
 		if certChanged {
-			return m.reloadCaddy(nil)
+			return m.loadCaddy(nil, true)
 		}
 		return true
 	}
@@ -1495,18 +1497,77 @@ func (m *Manager) activateCaddy(seed *ipcpb.ConfigSeed, certChanged bool) bool {
 		m.logger.WithError(err).Warn("Caddy TLS bundle preflight failed")
 		return false
 	}
+	material, err := caddyTLSDigest(bundles)
+	if err != nil {
+		m.logger.WithError(err).Warn("Failed to read Caddy TLS files")
+		return false
+	}
 
 	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(rendered)))
 	logActivation := hash != m.lastCaddyHash || certChanged || !m.caddyActivated
-	if m.reloadCaddy([]byte(rendered)) {
+	materialChanged := material != m.loadedCaddyTLSDigest()
+	if m.loadCaddy([]byte(rendered), materialChanged) {
 		m.lastCaddyHash = hash
 		m.caddyActivated = true
+		if materialChanged {
+			m.recordLoadedCaddyTLSDigest(material)
+		}
 		if logActivation {
 			m.logger.WithField("bundle_count", len(bundles)).Info("Activated production Caddyfile via ConfigSeed")
 		}
 		return true
 	}
 	return false
+}
+
+const caddyTLSLoadedFilename = "caddy-tls-loaded.sha256"
+
+// caddyTLSDigest names the certificate and key files of bundles by path and content.
+func caddyTLSDigest(bundles []CaddyfileBundle) (string, error) {
+	digest := sha256.New()
+	for _, bundle := range bundles {
+		for _, path := range []string{bundle.TLSCertPath, bundle.TLSKeyPath} {
+			if strings.TrimSpace(path) == "" {
+				continue
+			}
+			content, err := os.ReadFile(path)
+			if err != nil {
+				return "", err
+			}
+			sum := sha256.Sum256(content)
+			fmt.Fprintf(digest, "%q %x\n", path, sum)
+		}
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// loadedCaddyTLSDigest returns the digest of the TLS files Caddy last loaded.
+// It is kept on disk: a Helmsman that ends between writing the files and
+// loading them would otherwise leave Caddy on the previous certificate.
+func (m *Manager) loadedCaddyTLSDigest() string {
+	if m.caddyTLSLoaded == "" {
+		if root := strings.TrimSpace(appconfig.StateDir()); root != "" {
+			if stored, err := os.ReadFile(filepath.Join(root, caddyTLSLoadedFilename)); err == nil {
+				m.caddyTLSLoaded = strings.TrimSpace(string(stored))
+			}
+		}
+	}
+	return m.caddyTLSLoaded
+}
+
+func (m *Manager) recordLoadedCaddyTLSDigest(digest string) {
+	m.caddyTLSLoaded = digest
+	root := strings.TrimSpace(appconfig.StateDir())
+	if root == "" {
+		return
+	}
+	err := os.MkdirAll(root, 0o700)
+	if err == nil {
+		err = atomicWriteFile(filepath.Join(root, caddyTLSLoadedFilename), []byte(digest+"\n"), 0o600)
+	}
+	if err != nil {
+		m.logger.WithError(err).Warn("Failed to record the TLS files Caddy loaded; the next Helmsman start loads them again")
+	}
 }
 
 // caddyfileParamsForSeed builds the production Caddyfile parameters for seed's
@@ -1706,13 +1767,22 @@ func caddyConfigPath() string {
 	return appconfig.Runtime().CaddyConfigPath
 }
 
-// reloadCaddy triggers a Caddy config reload via the admin API.
+func (m *Manager) reloadCaddy(content []byte) bool {
+	return m.loadCaddy(content, false)
+}
+
+// loadCaddy loads a Caddy config via the admin API.
 // If content is provided, it is POSTed directly. Otherwise reads from CADDY_CONFIG_PATH.
+//
+// Caddy reads certificate files only when it applies a config, and does not
+// apply one that equals the running config unless force is set. A replaced
+// certificate keeps its file path, so it needs force. Applying a config ends
+// the WebSockets Caddy proxies, so force is only for changed TLS files.
 //
 // The edge image and native Linux edges: CADDY_ADMIN_SOCKET=/run/caddy/admin.sock (unix socket, caddy group)
 // Native macOS: CADDY_ADMIN_URL=http://localhost:2019 (loopback only)
-// reloadCaddy returns true on success.
-func (m *Manager) reloadCaddy(content []byte) bool {
+// loadCaddy returns true on success.
+func (m *Manager) loadCaddy(content []byte, force bool) bool {
 	rt := appconfig.Runtime()
 	socketPath := rt.CaddyAdminSocket
 	adminURL := rt.CaddyAdminURL
@@ -1754,6 +1824,9 @@ func (m *Manager) reloadCaddy(content []byte) bool {
 		return false
 	}
 	req.Header.Set("Content-Type", "text/caddyfile")
+	if force {
+		req.Header.Set("Cache-Control", "must-revalidate")
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {
