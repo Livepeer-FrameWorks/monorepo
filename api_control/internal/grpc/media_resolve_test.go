@@ -1,7 +1,6 @@
 package grpc
 
 import (
-	"context"
 	"database/sql"
 	"errors"
 	"testing"
@@ -21,7 +20,7 @@ func TestResolveClipHash(t *testing.T) {
 	t.Run("empty_hash", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.ResolveClipHash(context.Background(), &commodorepb.ResolveClipHashRequest{})
+		_, err := s.ResolveClipHash(serviceCtx(), &commodorepb.ResolveClipHashRequest{})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -29,9 +28,9 @@ func TestResolveClipHash(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.clips").
-			WithArgs("missing").
+			WithArgs("missing", false, "").
 			WillReturnError(sql.ErrNoRows)
-		resp, err := s.ResolveClipHash(context.Background(), &commodorepb.ResolveClipHashRequest{ClipHash: "missing"})
+		resp, err := s.ResolveClipHash(serviceCtx(), &commodorepb.ResolveClipHashRequest{ClipHash: "missing"})
 		if err != nil {
 			t.Fatalf("expected nil error for missing clip, got %v", err)
 		}
@@ -44,9 +43,9 @@ func TestResolveClipHash(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.clips").
-			WithArgs("h").
+			WithArgs("h", false, "").
 			WillReturnError(errors.New("connection reset"))
-		_, err := s.ResolveClipHash(context.Background(), &commodorepb.ResolveClipHashRequest{ClipHash: "h"})
+		_, err := s.ResolveClipHash(serviceCtx(), &commodorepb.ResolveClipHashRequest{ClipHash: "h"})
 		wantCode(t, err, codes.Internal)
 	})
 
@@ -54,7 +53,7 @@ func TestResolveClipHash(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.clips").
-			WithArgs("clip-1").
+			WithArgs("clip-1", false, "").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"tenant_id", "user_id", "stream_id", "title", "description",
 				"start_time", "duration", "clip_mode", "stream_internal_name",
@@ -63,7 +62,7 @@ func TestResolveClipHash(t *testing.T) {
 				int64(10), int64(30), "precise", "live+stream1",
 				"pb-clip", "clip_internal", "cluster-a"))
 
-		resp, err := s.ResolveClipHash(context.Background(), &commodorepb.ResolveClipHashRequest{ClipHash: "clip-1"})
+		resp, err := s.ResolveClipHash(serviceCtx(), &commodorepb.ResolveClipHashRequest{ClipHash: "clip-1"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -86,7 +85,7 @@ func TestResolveDVRHash(t *testing.T) {
 	t.Run("empty_hash", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.ResolveDVRHash(context.Background(), &commodorepb.ResolveDVRHashRequest{})
+		_, err := s.ResolveDVRHash(serviceCtx(), &commodorepb.ResolveDVRHashRequest{})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -94,9 +93,9 @@ func TestResolveDVRHash(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.dvr_recordings").
-			WithArgs("missing").
+			WithArgs("missing", false, "").
 			WillReturnError(sql.ErrNoRows)
-		resp, err := s.ResolveDVRHash(context.Background(), &commodorepb.ResolveDVRHashRequest{DvrHash: "missing"})
+		resp, err := s.ResolveDVRHash(serviceCtx(), &commodorepb.ResolveDVRHashRequest{DvrHash: "missing"})
 		if err != nil {
 			t.Fatalf("expected nil error for missing DVR, got %v", err)
 		}
@@ -109,13 +108,13 @@ func TestResolveDVRHash(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.dvr_recordings").
-			WithArgs("dvr-1").
+			WithArgs("dvr-1", false, "").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"tenant_id", "user_id", "stream_id", "stream_internal_name",
 				"playback_id", "internal_name", "origin_cluster_id",
 			}).AddRow("t1", "u1", "s1", "live+stream1", "pb-dvr", "dvr_internal", "cluster-a"))
 
-		resp, err := s.ResolveDVRHash(context.Background(), &commodorepb.ResolveDVRHashRequest{DvrHash: "dvr-1"})
+		resp, err := s.ResolveDVRHash(serviceCtx(), &commodorepb.ResolveDVRHashRequest{DvrHash: "dvr-1"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -132,7 +131,7 @@ func TestResolveVodID(t *testing.T) {
 	t.Run("empty_id", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.ResolveVodID(context.Background(), &commodorepb.ResolveVodIDRequest{})
+		_, err := s.ResolveVodID(serviceCtx(), &commodorepb.ResolveVodIDRequest{})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -140,9 +139,9 @@ func TestResolveVodID(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.vod_assets").
-			WithArgs("missing").
+			WithArgs("missing", false, "").
 			WillReturnError(sql.ErrNoRows)
-		resp, err := s.ResolveVodID(context.Background(), &commodorepb.ResolveVodIDRequest{VodId: "missing"})
+		resp, err := s.ResolveVodID(serviceCtx(), &commodorepb.ResolveVodIDRequest{VodId: "missing"})
 		if err != nil {
 			t.Fatalf("expected nil error for missing VOD, got %v", err)
 		}
@@ -155,12 +154,12 @@ func TestResolveVodID(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.vod_assets").
-			WithArgs("vod-1").
+			WithArgs("vod-1", false, "").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"tenant_id", "user_id", "vod_hash", "playback_id", "internal_name",
 			}).AddRow("t1", "u1", "vodhash", "pb-vod", "vod_internal"))
 
-		resp, err := s.ResolveVodID(context.Background(), &commodorepb.ResolveVodIDRequest{VodId: "vod-1"})
+		resp, err := s.ResolveVodID(serviceCtx(), &commodorepb.ResolveVodIDRequest{VodId: "vod-1"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

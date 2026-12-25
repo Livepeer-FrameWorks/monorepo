@@ -36,6 +36,7 @@ const (
 	ObjectID = "cccccccc-0000-4000-8000-00000000000c"
 
 	userID       = "dddddddd-0000-4000-8000-00000000000d"
+	sessionID    = "eeeeeeee-0000-4000-8000-00000000000e"
 	serviceToken = "methodaccess-service-token"
 	jwtSecret    = "methodaccess-jwt-secret"
 )
@@ -392,7 +393,7 @@ func operatorSession(t *testing.T) string {
 
 func sessionToken(t *testing.T, roles []string) string {
 	t.Helper()
-	token, err := auth.GenerateSessionJWT(userID, TenantA, "owner@example.com", "owner", roles, time.Now(), JWTSecret())
+	token, err := auth.GenerateNamedSessionJWT(userID, TenantA, "owner@example.com", "owner", roles, sessionID, time.Now(), time.Now().Add(time.Hour), JWTSecret())
 	if err != nil {
 		t.Fatal(err)
 	}

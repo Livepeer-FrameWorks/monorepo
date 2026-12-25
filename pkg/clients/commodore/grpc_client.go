@@ -860,12 +860,30 @@ func (c *GRPCClient) ListPullSourceEvents(ctx context.Context, req *commodorepb.
 	return c.internal.ListPullSourceEvents(ctx, req)
 }
 
+// lookupCacheScope names whose answer a cached lookup holds. Commodore finds
+// any tenant's object for a service or a platform operator, and only the
+// caller's own for every other user, API or wallet credential.
+func lookupCacheScope(ctx context.Context) string {
+	if ctx.Value(serviceAuthContextKey{}) != nil {
+		return "service"
+	}
+	authType := ctxkeys.GetAuthType(ctx)
+	if authType != "api_token" && authType != "wallet" &&
+		ctxkeys.GetDelegatedJWT(ctx, "commodore") == "" && ctxkeys.GetJWTToken(ctx) == "" {
+		return "service"
+	}
+	if ctxkeys.IsPlatformOperator(ctx) {
+		return "operator:" + authType + ":" + ctxkeys.GetTenantID(ctx)
+	}
+	return "customer:" + ctxkeys.GetTenantID(ctx)
+}
+
 // ResolveClipHash resolves a clip hash to tenant context
 // Used for analytics enrichment and playback authorization
 func (c *GRPCClient) ResolveClipHash(ctx context.Context, clipHash string) (*commodorepb.ResolveClipHashResponse, error) {
 	// Use cache for context lookups (high frequency during playback/events)
 	if c.cache != nil {
-		cacheKey := "commodore:clip:" + clipHash
+		cacheKey := lookupCacheScope(ctx) + ":commodore:clip:" + clipHash
 		if v, ok, _ := c.cache.Get(ctx, cacheKey, func(ctx context.Context, _ string) (interface{}, bool, error) {
 			resp, err := c.internal.ResolveClipHash(ctx, &commodorepb.ResolveClipHashRequest{
 				ClipHash: clipHash,
@@ -889,7 +907,7 @@ func (c *GRPCClient) ResolveClipHash(ctx context.Context, clipHash string) (*com
 func (c *GRPCClient) ResolveDVRHash(ctx context.Context, dvrHash string) (*commodorepb.ResolveDVRHashResponse, error) {
 	// Use cache for context lookups (high frequency during playback/events)
 	if c.cache != nil {
-		cacheKey := "commodore:dvr:" + dvrHash
+		cacheKey := lookupCacheScope(ctx) + ":commodore:dvr:" + dvrHash
 		if v, ok, _ := c.cache.Get(ctx, cacheKey, func(ctx context.Context, _ string) (interface{}, bool, error) {
 			resp, err := c.internal.ResolveDVRHash(ctx, &commodorepb.ResolveDVRHashRequest{
 				DvrHash: dvrHash,
@@ -914,8 +932,8 @@ func (c *GRPCClient) ResolveDVRHash(ctx context.Context, dvrHash string) (*commo
 func (c *GRPCClient) ResolveIdentifier(ctx context.Context, identifier string) (*commodorepb.ResolveIdentifierResponse, error) {
 	// Use cache for context lookups (high frequency during playback/events)
 	if c.cache != nil {
-		if tenantID := ctxkeys.GetTenantID(ctx); tenantID != "" {
-			cacheKey := tenantID + ":commodore:id:" + identifier
+		if ctxkeys.GetTenantID(ctx) != "" {
+			cacheKey := lookupCacheScope(ctx) + ":commodore:id:" + identifier
 			if v, ok, _ := c.cache.Get(ctx, cacheKey, func(ctx context.Context, _ string) (interface{}, bool, error) {
 				resp, err := c.internal.ResolveIdentifier(ctx, &commodorepb.ResolveIdentifierRequest{
 					Identifier: identifier,
@@ -940,7 +958,7 @@ func (c *GRPCClient) ResolveIdentifier(ctx context.Context, identifier string) (
 func (c *GRPCClient) ResolveVodHash(ctx context.Context, vodHash string) (*commodorepb.ResolveVodHashResponse, error) {
 	// Use cache for context lookups (high frequency during playback/events)
 	if c.cache != nil {
-		cacheKey := "commodore:vod:" + vodHash
+		cacheKey := lookupCacheScope(ctx) + ":commodore:vod:" + vodHash
 		if v, ok, _ := c.cache.Get(ctx, cacheKey, func(ctx context.Context, _ string) (interface{}, bool, error) {
 			resp, err := c.internal.ResolveVodHash(ctx, &commodorepb.ResolveVodHashRequest{
 				VodHash: vodHash,

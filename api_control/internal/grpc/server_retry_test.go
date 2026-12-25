@@ -59,16 +59,16 @@ func TestResolveIdentifierRetriesStreamIDLookupOnRetryablePostgresErrors(t *test
 	}
 	streamID := "11111111-1111-1111-1111-111111111111"
 	mock.ExpectQuery("ResolveIdentifierCatalog").
-		WithArgs(true, streamID).
+		WithArgs(false, "", true, streamID).
 		WillReturnError(retryable)
 	mock.ExpectQuery("ResolveIdentifierCatalog").
-		WithArgs(true, streamID).
+		WithArgs(false, "", true, streamID).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"tenant_id", "user_id", "internal_name", "identifier_type", "is_recording_enabled", "stream_id", "requires_auth", "artifact_hash",
 		}).AddRow("tenant-1", "user-1", "live+abc", "stream_id", true, streamID, false, ""))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
-	resp, err := server.ResolveIdentifier(context.Background(), &commodorepb.ResolveIdentifierRequest{
+	resp, err := server.ResolveIdentifier(serviceCtx(), &commodorepb.ResolveIdentifierRequest{
 		Identifier: streamID,
 	})
 	if err != nil {

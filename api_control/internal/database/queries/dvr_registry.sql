@@ -47,12 +47,14 @@ SELECT c.tenant_id, c.user_id, c.stream_id, c.title, c.description,
        c.playback_id, c.internal_name, c.origin_cluster_id
 FROM commodore.clips c
 LEFT JOIN commodore.streams s ON c.stream_id = s.id
-WHERE c.clip_hash = $1;
+WHERE c.clip_hash = sqlc.arg(clip_hash)
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR c.tenant_id::text = sqlc.arg(caller_tenant_id)::text);
 
 -- name: ResolveDVRByHash :one
 SELECT tenant_id, user_id, stream_id, stream_internal_name, playback_id, internal_name, origin_cluster_id
 FROM commodore.dvr_recordings
-WHERE dvr_hash = $1;
+WHERE dvr_hash = sqlc.arg(dvr_hash)
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id::text = sqlc.arg(caller_tenant_id)::text);
 
 -- name: ResolveVODByHash :one
 SELECT v.tenant_id, v.user_id, v.filename, v.title, v.description, v.playback_id,
@@ -65,9 +67,11 @@ LEFT JOIN commodore.dvr_chapter_playback AS chapter
 LEFT JOIN commodore.dvr_recordings AS parent_dvr
   ON parent_dvr.tenant_id = chapter.tenant_id AND parent_dvr.dvr_hash = chapter.dvr_hash
 LEFT JOIN commodore.streams AS parent_stream ON parent_stream.id = v.stream_id
-WHERE v.vod_hash = $1;
+WHERE v.vod_hash = sqlc.arg(vod_hash)
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR v.tenant_id::text = sqlc.arg(caller_tenant_id)::text);
 
 -- name: ResolveVODByID :one
 SELECT tenant_id, user_id, vod_hash, playback_id, internal_name
 FROM commodore.vod_assets
-WHERE id = $1;
+WHERE id = sqlc.arg(id)
+  AND (NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id::text = sqlc.arg(caller_tenant_id)::text);

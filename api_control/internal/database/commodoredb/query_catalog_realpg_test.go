@@ -235,12 +235,26 @@ INSERT INTO commodore.vod_assets (
           'dvr_chapter', 'chapter-id', false)`, streamID, tenantID, userID); err != nil {
 		t.Fatal(err)
 	}
-	row, err := New(db).ResolveVODByHash(ctx, "chapter-artifact-hash")
+	row, err := New(db).ResolveVODByHash(ctx, ResolveVODByHashParams{VodHash: "chapter-artifact-hash"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if row.ContentType != "chapter" || row.ParentStreamInternalName != "chapter-live-parent" {
 		t.Fatalf("chapter hash resolution = kind:%q parent:%q", row.ContentType, row.ParentStreamInternalName)
+	}
+	// A lookup held to a customer finds the row for its owner only.
+	const otherTenantID = "10000000-0000-0000-0000-0000000000ff"
+	for caller, want := range map[string]error{tenantID: nil, otherTenantID: sql.ErrNoRows} {
+		if _, err := New(db).ResolveVODByHash(ctx, ResolveVODByHashParams{
+			VodHash: "chapter-artifact-hash", EnforceTenant: true, CallerTenantID: caller,
+		}); !errors.Is(err, want) {
+			t.Fatalf("VOD hash for tenant %s: %v, want %v", caller, err, want)
+		}
+		if _, err := New(db).ResolveIdentifierCatalog(ctx, ResolveIdentifierCatalogParams{
+			Identifier: "chapter-artifact-hash", EnforceTenant: true, CallerTenantID: caller,
+		}); !errors.Is(err, want) {
+			t.Fatalf("identifier for tenant %s: %v, want %v", caller, err, want)
+		}
 	}
 	// The identifier fallback attributes a chapter to its parent stream, as the
 	// signed media authority does, so its playback analytics are kept.

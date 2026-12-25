@@ -70,5 +70,6 @@ WITH candidates AS (
 SELECT tenant_id, user_id, internal_name, identifier_type,
        is_recording_enabled, stream_id, requires_auth, artifact_hash
 FROM candidates
+WHERE NOT sqlc.arg(enforce_tenant)::boolean OR tenant_id = sqlc.arg(caller_tenant_id)::text
 ORDER BY priority
 LIMIT 1;

@@ -16,78 +16,81 @@ WITH candidates AS (
            COALESCE(s.is_recording_enabled, false)::boolean AS is_recording_enabled,
            s.id::text AS stream_id, s.requires_auth, ''::text AS artifact_hash
     FROM commodore.streams s
-    WHERE $1::boolean AND s.id::text = $2::text
+    WHERE $3::boolean AND s.id::text = $4::text
     UNION ALL
     SELECT 1, v.tenant_id::text, v.user_id::text, ''::text, 'vod_id'::text,
            false, COALESCE(v.stream_id::text, '')::text, v.requires_auth, COALESCE(v.vod_hash, '')::text
     FROM commodore.vod_assets v
-    WHERE $1::boolean AND v.id::text = $2::text
+    WHERE $3::boolean AND v.id::text = $4::text
     UNION ALL
     SELECT 2, s.tenant_id::text, s.user_id::text, s.internal_name, 'stream'::text,
            COALESCE(s.is_recording_enabled, false)::boolean, s.id::text, s.requires_auth, ''::text
     FROM commodore.streams s
-    WHERE s.internal_name = $2::text AND s.deleted_at IS NULL
+    WHERE s.internal_name = $4::text AND s.deleted_at IS NULL
     UNION ALL
     SELECT 3, s.tenant_id::text, s.user_id::text, s.internal_name, 'playback_id'::text,
            COALESCE(s.is_recording_enabled, false)::boolean, s.id::text, s.requires_auth, ''::text
     FROM commodore.streams s
-    WHERE lower(s.playback_id::text) = lower($2::text) AND s.deleted_at IS NULL
+    WHERE lower(s.playback_id::text) = lower($4::text) AND s.deleted_at IS NULL
     UNION ALL
     SELECT 4, c.tenant_id::text, c.user_id::text, COALESCE(s.internal_name, '')::text,
            'clip_playback_id'::text, false, c.stream_id::text, c.requires_auth, COALESCE(c.clip_hash, '')::text
     FROM commodore.clips c LEFT JOIN commodore.streams s ON s.id = c.stream_id
-    WHERE lower(c.playback_id::text) = lower($2::text)
+    WHERE lower(c.playback_id::text) = lower($4::text)
     UNION ALL
     SELECT 5, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr_playback_id'::text,
            false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
     FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
-    WHERE lower(d.playback_id::text) = lower($2::text)
+    WHERE lower(d.playback_id::text) = lower($4::text)
     UNION ALL
     SELECT 6, v.tenant_id::text, v.user_id::text, ''::text, 'vod_playback_id'::text,
            false, COALESCE(v.stream_id::text, '')::text, v.requires_auth, COALESCE(v.vod_hash, '')::text
     FROM commodore.vod_assets v
-    WHERE lower(v.playback_id::text) = lower($2::text)
+    WHERE lower(v.playback_id::text) = lower($4::text)
     UNION ALL
     SELECT 7, c.tenant_id::text, c.user_id::text, COALESCE(s.internal_name, '')::text,
            'clip_internal_name'::text, false, c.stream_id::text, c.requires_auth, COALESCE(c.clip_hash, '')::text
     FROM commodore.clips c LEFT JOIN commodore.streams s ON s.id = c.stream_id
-    WHERE c.internal_name = $2::text
+    WHERE c.internal_name = $4::text
     UNION ALL
     SELECT 8, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr_internal_name'::text,
            false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
     FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
-    WHERE d.internal_name = $2::text
+    WHERE d.internal_name = $4::text
     UNION ALL
     SELECT 9, v.tenant_id::text, v.user_id::text, ''::text, 'vod_internal_name'::text,
            false, COALESCE(v.stream_id::text, '')::text, v.requires_auth, COALESCE(v.vod_hash, '')::text
     FROM commodore.vod_assets v
-    WHERE v.internal_name = $2::text
+    WHERE v.internal_name = $4::text
     UNION ALL
     SELECT 10, c.tenant_id::text, c.user_id::text, COALESCE(s.internal_name, '')::text,
            'clip'::text, false, c.stream_id::text, c.requires_auth, COALESCE(c.clip_hash, '')::text
     FROM commodore.clips c LEFT JOIN commodore.streams s ON s.id = c.stream_id
-    WHERE c.clip_hash = $2::text
+    WHERE c.clip_hash = $4::text
     UNION ALL
     SELECT 11, d.tenant_id::text, d.user_id::text, d.internal_name, 'dvr'::text,
            false, COALESCE(d.stream_id::text, '')::text, (CASE WHEN d.playback_authority_ready THEN d.requires_auth ELSE COALESCE(s.requires_auth, TRUE) END)::boolean, COALESCE(d.dvr_hash, '')::text
     FROM commodore.dvr_recordings d LEFT JOIN commodore.streams s ON s.id = d.stream_id AND s.tenant_id = d.tenant_id
-    WHERE d.dvr_hash = $2::text
+    WHERE d.dvr_hash = $4::text
     UNION ALL
     SELECT 12, v.tenant_id::text, v.user_id::text, ''::text, 'vod'::text,
            false, COALESCE(v.stream_id::text, '')::text, v.requires_auth, COALESCE(v.vod_hash, '')::text
     FROM commodore.vod_assets v
-    WHERE v.vod_hash = $2::text
+    WHERE v.vod_hash = $4::text
 )
 SELECT tenant_id, user_id, internal_name, identifier_type,
        is_recording_enabled, stream_id, requires_auth, artifact_hash
 FROM candidates
+WHERE NOT $1::boolean OR tenant_id = $2::text
 ORDER BY priority
 LIMIT 1
 `
 
 type ResolveIdentifierCatalogParams struct {
-	IncludeIds bool   `db:"include_ids" json:"include_ids"`
-	Identifier string `db:"identifier" json:"identifier"`
+	EnforceTenant  bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	CallerTenantID string `db:"caller_tenant_id" json:"caller_tenant_id"`
+	IncludeIds     bool   `db:"include_ids" json:"include_ids"`
+	Identifier     string `db:"identifier" json:"identifier"`
 }
 
 type ResolveIdentifierCatalogRow struct {
@@ -102,7 +105,12 @@ type ResolveIdentifierCatalogRow struct {
 }
 
 func (q *Queries) ResolveIdentifierCatalog(ctx context.Context, arg ResolveIdentifierCatalogParams) (ResolveIdentifierCatalogRow, error) {
-	row := q.db.QueryRowContext(ctx, resolveIdentifierCatalog, arg.IncludeIds, arg.Identifier)
+	row := q.db.QueryRowContext(ctx, resolveIdentifierCatalog,
+		arg.EnforceTenant,
+		arg.CallerTenantID,
+		arg.IncludeIds,
+		arg.Identifier,
+	)
 	var i ResolveIdentifierCatalogRow
 	err := row.Scan(
 		&i.TenantID,

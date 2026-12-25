@@ -168,6 +168,9 @@ type ServerMetrics struct {
 	// WalletSignInRefusals counts refused wallet sign-ins by reason. The
 	// answer to the caller does not carry the reason.
 	WalletSignInRefusals *prometheus.CounterVec
+	// ForeignTenantCompatReads counts reduced answers about another tenant that
+	// a user token of the previous gateway release still gets, by method.
+	ForeignTenantCompatReads *prometheus.CounterVec
 }
 
 type streamAdmissionBilling interface {
@@ -4015,7 +4018,8 @@ func (s *CommodoreServer) UpdateDVRRetention(ctx context.Context, req *commodore
 	return &commodorepb.UpdateDVRRetentionResponse{Updated: affected > 0}, nil
 }
 
-// ResolveClipHash resolves a clip hash to tenant context
+// ResolveClipHash resolves a clip hash to tenant context. A customer finds only its own.
+// Of another tenant's it gets foreignArtifactPlayback.
 // Used for analytics enrichment and playback authorization
 func (s *CommodoreServer) ResolveClipHash(ctx context.Context, req *commodorepb.ResolveClipHashRequest) (*commodorepb.ResolveClipHashResponse, error) {
 	clipHash := req.GetClipHash()
@@ -4023,7 +4027,24 @@ func (s *CommodoreServer) ResolveClipHash(ctx context.Context, req *commodorepb.
 		return nil, status.Error(codes.InvalidArgument, "clip_hash is required")
 	}
 
-	clip, err := commodoredb.New(s.db).ResolveClipByHash(ctx, clipHash)
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
+	clip, err := commodoredb.New(s.db).ResolveClipByHash(ctx, commodoredb.ResolveClipByHashParams{
+		ClipHash: clipHash, EnforceTenant: enforceTenant, CallerTenantID: tenantID,
+	})
+
+	if errors.Is(err, sql.ErrNoRows) && enforceTenant {
+		owner, playbackID, foreignErr := s.foreignArtifactPlayback(ctx, "ResolveClipHash", func() (string, string, error) {
+			row, queryErr := commodoredb.New(s.db).ResolveClipByHash(ctx, commodoredb.ResolveClipByHashParams{ClipHash: clipHash})
+			return row.TenantID, row.PlaybackID, queryErr
+		})
+		if foreignErr != nil {
+			return nil, foreignErr
+		}
+		return &commodorepb.ResolveClipHashResponse{Found: owner != "", TenantId: owner, PlaybackId: playbackID}, nil
+	}
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return &commodorepb.ResolveClipHashResponse{
@@ -4056,7 +4077,8 @@ func (s *CommodoreServer) ResolveClipHash(ctx context.Context, req *commodorepb.
 	}, nil
 }
 
-// ResolveDVRHash resolves a DVR hash to tenant context
+// ResolveDVRHash resolves a DVR hash to tenant context. A customer finds only its own.
+// Of another tenant's it gets foreignArtifactPlayback.
 // Used for analytics enrichment and playback authorization
 func (s *CommodoreServer) ResolveDVRHash(ctx context.Context, req *commodorepb.ResolveDVRHashRequest) (*commodorepb.ResolveDVRHashResponse, error) {
 	dvrHash := req.GetDvrHash()
@@ -4064,12 +4086,29 @@ func (s *CommodoreServer) ResolveDVRHash(ctx context.Context, req *commodorepb.R
 		return nil, status.Error(codes.InvalidArgument, "dvr_hash is required")
 	}
 
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var dvr commodoredb.ResolveDVRByHashRow
-	err := s.retryPostgres(ctx, func() error {
+	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
-		dvr, queryErr = commodoredb.New(s.db).ResolveDVRByHash(ctx, dvrHash)
+		dvr, queryErr = commodoredb.New(s.db).ResolveDVRByHash(ctx, commodoredb.ResolveDVRByHashParams{
+			DvrHash: dvrHash, EnforceTenant: enforceTenant, CallerTenantID: tenantID,
+		})
 		return queryErr
 	})
+
+	if errors.Is(err, sql.ErrNoRows) && enforceTenant {
+		owner, playbackID, foreignErr := s.foreignArtifactPlayback(ctx, "ResolveDVRHash", func() (string, string, error) {
+			row, queryErr := commodoredb.New(s.db).ResolveDVRByHash(ctx, commodoredb.ResolveDVRByHashParams{DvrHash: dvrHash})
+			return row.TenantID, row.PlaybackID, queryErr
+		})
+		if foreignErr != nil {
+			return nil, foreignErr
+		}
+		return &commodorepb.ResolveDVRHashResponse{Found: owner != "", TenantId: owner, PlaybackId: playbackID}, nil
+	}
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return &commodorepb.ResolveDVRHashResponse{
@@ -4097,7 +4136,8 @@ func (s *CommodoreServer) ResolveDVRHash(ctx context.Context, req *commodorepb.R
 	}, nil
 }
 
-// ResolveVodHash resolves a VOD hash to tenant context
+// ResolveVodHash resolves a VOD hash to tenant context. A customer finds only its own.
+// Of another tenant's it gets foreignArtifactPlayback.
 // Used for analytics enrichment, playback authorization, and lifecycle operations
 func (s *CommodoreServer) ResolveVodHash(ctx context.Context, req *commodorepb.ResolveVodHashRequest) (*commodorepb.ResolveVodHashResponse, error) {
 	vodHash := req.GetVodHash()
@@ -4105,12 +4145,29 @@ func (s *CommodoreServer) ResolveVodHash(ctx context.Context, req *commodorepb.R
 		return nil, status.Error(codes.InvalidArgument, "vod_hash is required")
 	}
 
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var vod commodoredb.ResolveVODByHashRow
-	err := s.retryPostgres(ctx, func() error {
+	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
-		vod, queryErr = commodoredb.New(s.db).ResolveVODByHash(ctx, vodHash)
+		vod, queryErr = commodoredb.New(s.db).ResolveVODByHash(ctx, commodoredb.ResolveVODByHashParams{
+			VodHash: vodHash, EnforceTenant: enforceTenant, CallerTenantID: tenantID,
+		})
 		return queryErr
 	})
+
+	if errors.Is(err, sql.ErrNoRows) && enforceTenant {
+		owner, playbackID, foreignErr := s.foreignArtifactPlayback(ctx, "ResolveVodHash", func() (string, string, error) {
+			row, queryErr := commodoredb.New(s.db).ResolveVODByHash(ctx, commodoredb.ResolveVODByHashParams{VodHash: vodHash})
+			return row.TenantID, row.PlaybackID, queryErr
+		})
+		if foreignErr != nil {
+			return nil, foreignErr
+		}
+		return &commodorepb.ResolveVodHashResponse{Found: owner != "", TenantId: owner, PlaybackId: playbackID}, nil
+	}
 
 	if errors.Is(err, sql.ErrNoRows) {
 		return &commodorepb.ResolveVodHashResponse{
@@ -4145,17 +4202,24 @@ func (s *CommodoreServer) ResolveVodHash(ctx context.Context, req *commodorepb.R
 	return resp, nil
 }
 
-// ResolveVodID resolves a VOD relay ID (commodore.vod_assets.id) to vod_hash + tenant context
+// ResolveVodID resolves a VOD relay ID (commodore.vod_assets.id) to vod_hash + tenant context.
+// A customer finds only its own.
 func (s *CommodoreServer) ResolveVodID(ctx context.Context, req *commodorepb.ResolveVodIDRequest) (*commodorepb.ResolveVodIDResponse, error) {
 	vodID := req.GetVodId()
 	if vodID == "" {
 		return nil, status.Error(codes.InvalidArgument, "vod_id is required")
 	}
 
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var vod commodoredb.ResolveVODByIDRow
-	err := s.retryPostgres(ctx, func() error {
+	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
-		vod, queryErr = commodoredb.New(s.db).ResolveVODByID(ctx, vodID)
+		vod, queryErr = commodoredb.New(s.db).ResolveVODByID(ctx, commodoredb.ResolveVODByIDParams{
+			ID: vodID, EnforceTenant: enforceTenant, CallerTenantID: tenantID,
+		})
 		return queryErr
 	})
 
@@ -4494,8 +4558,12 @@ func (s *CommodoreServer) populateArtifactAuthorityClusterContext(ctx context.Co
 	*peers = route.admissionPeers
 }
 
-// ResolveArtifactInternalName resolves an artifact internal routing name to artifact identity
+// ResolveArtifactInternalName resolves an artifact internal routing name to artifact identity.
+// Internal names never leave the platform, so no customer credential may look one up.
 func (s *CommodoreServer) ResolveArtifactInternalName(ctx context.Context, req *commodorepb.ResolveArtifactInternalNameRequest) (*commodorepb.ResolveArtifactInternalNameResponse, error) {
+	if !middleware.IsServiceCall(ctx) && !middleware.IsOperatorSession(ctx) {
+		return nil, status.Error(codes.PermissionDenied, "service or platform operator authentication required")
+	}
 	internalName := req.GetInternalName()
 	if internalName == "" {
 		return nil, status.Error(codes.InvalidArgument, "internal_name is required")
@@ -4601,6 +4669,7 @@ func (s *CommodoreServer) ResolveArtifactInternalName(ctx context.Context, req *
 }
 
 // ResolveIdentifier provides unified resolution across all Commodore registries.
+// A customer finds only its own streams and assets.
 // Enriches found responses with cluster context from Quartermaster.
 func (s *CommodoreServer) ResolveIdentifier(ctx context.Context, req *commodorepb.ResolveIdentifierRequest) (*commodorepb.ResolveIdentifierResponse, error) {
 	resp, err := s.resolveIdentifierLookup(ctx, req)
@@ -4624,13 +4693,19 @@ func (s *CommodoreServer) resolveIdentifierLookup(ctx context.Context, req *comm
 		return nil, status.Error(codes.InvalidArgument, "identifier is required")
 	}
 
+	tenantID, enforceTenant, err := middleware.CustomerTenant(ctx)
+	if err != nil {
+		return nil, err
+	}
 	_, uuidErr := uuid.Parse(identifier)
 	var resolved commodoredb.ResolveIdentifierCatalogRow
-	err := s.retryPostgres(ctx, func() error {
+	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
 		resolved, queryErr = commodoredb.New(s.db).ResolveIdentifierCatalog(ctx, commodoredb.ResolveIdentifierCatalogParams{
-			IncludeIds: uuidErr == nil,
-			Identifier: identifier,
+			IncludeIds:     uuidErr == nil,
+			Identifier:     identifier,
+			EnforceTenant:  enforceTenant,
+			CallerTenantID: tenantID,
 		})
 		return queryErr
 	})
@@ -10381,6 +10456,7 @@ func commodoreAuthConfig(cfg CommodoreServerConfig, server *CommodoreServer) mid
 func commodoreAccessInterceptors(cfg CommodoreServerConfig, server *CommodoreServer) []grpc.UnaryServerInterceptor {
 	return []grpc.UnaryServerInterceptor{
 		middleware.GRPCAuthInterceptor(commodoreAuthConfig(cfg, server)),
+		middleware.RequestTenantInterceptor(),
 		server.refuseSuspendedDelegation,
 		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "commodore"),
 	}
@@ -10430,7 +10506,17 @@ func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server
 	}
 	commodoreServer.startWorkers(ctx, workers)
 
-	// Register all services
+	registerCommodoreServices(server, commodoreServer)
+
+	// Register gRPC health checking service
+	hs := health.NewServer()
+	fwserver.RegisterHealthServer(server, hs)
+	reflection.Register(server)
+
+	return server, nil
+}
+
+func registerCommodoreServices(server *grpc.Server, commodoreServer *CommodoreServer) {
 	commodorepb.RegisterInternalServiceServer(server, commodoreServer)
 	commodorepb.RegisterUserServiceServer(server, commodoreServer)
 	commodorepb.RegisterStreamServiceServer(server, commodoreServer)
@@ -10444,13 +10530,6 @@ func NewGRPCServer(ctx context.Context, cfg CommodoreServerConfig) (*grpc.Server
 	commodorepb.RegisterNodeManagementServiceServer(server, commodoreServer)
 	commodorepb.RegisterPushTargetServiceServer(server, commodoreServer)
 	commodorepb.RegisterPlaybackAccessControlServiceServer(server, commodoreServer)
-
-	// Register gRPC health checking service
-	hs := health.NewServer()
-	fwserver.RegisterHealthServer(server, hs)
-	reflection.Register(server)
-
-	return server, nil
 }
 
 // startWorkers runs the server's background workers in workers, so the process can stop them before it closes the

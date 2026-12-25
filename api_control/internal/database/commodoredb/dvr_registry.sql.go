@@ -142,7 +142,14 @@ SELECT c.tenant_id, c.user_id, c.stream_id, c.title, c.description,
 FROM commodore.clips c
 LEFT JOIN commodore.streams s ON c.stream_id = s.id
 WHERE c.clip_hash = $1
+  AND (NOT $2::boolean OR c.tenant_id::text = $3::text)
 `
+
+type ResolveClipByHashParams struct {
+	ClipHash       string `db:"clip_hash" json:"clip_hash"`
+	EnforceTenant  bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	CallerTenantID string `db:"caller_tenant_id" json:"caller_tenant_id"`
+}
 
 type ResolveClipByHashRow struct {
 	TenantID           string         `db:"tenant_id" json:"tenant_id"`
@@ -159,8 +166,8 @@ type ResolveClipByHashRow struct {
 	OriginClusterID    sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
 }
 
-func (q *Queries) ResolveClipByHash(ctx context.Context, clipHash string) (ResolveClipByHashRow, error) {
-	row := q.db.QueryRowContext(ctx, resolveClipByHash, clipHash)
+func (q *Queries) ResolveClipByHash(ctx context.Context, arg ResolveClipByHashParams) (ResolveClipByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, resolveClipByHash, arg.ClipHash, arg.EnforceTenant, arg.CallerTenantID)
 	var i ResolveClipByHashRow
 	err := row.Scan(
 		&i.TenantID,
@@ -183,7 +190,14 @@ const resolveDVRByHash = `-- name: ResolveDVRByHash :one
 SELECT tenant_id, user_id, stream_id, stream_internal_name, playback_id, internal_name, origin_cluster_id
 FROM commodore.dvr_recordings
 WHERE dvr_hash = $1
+  AND (NOT $2::boolean OR tenant_id::text = $3::text)
 `
+
+type ResolveDVRByHashParams struct {
+	DvrHash        string `db:"dvr_hash" json:"dvr_hash"`
+	EnforceTenant  bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	CallerTenantID string `db:"caller_tenant_id" json:"caller_tenant_id"`
+}
 
 type ResolveDVRByHashRow struct {
 	TenantID           string         `db:"tenant_id" json:"tenant_id"`
@@ -195,8 +209,8 @@ type ResolveDVRByHashRow struct {
 	OriginClusterID    sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
 }
 
-func (q *Queries) ResolveDVRByHash(ctx context.Context, dvrHash string) (ResolveDVRByHashRow, error) {
-	row := q.db.QueryRowContext(ctx, resolveDVRByHash, dvrHash)
+func (q *Queries) ResolveDVRByHash(ctx context.Context, arg ResolveDVRByHashParams) (ResolveDVRByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, resolveDVRByHash, arg.DvrHash, arg.EnforceTenant, arg.CallerTenantID)
 	var i ResolveDVRByHashRow
 	err := row.Scan(
 		&i.TenantID,
@@ -222,7 +236,14 @@ LEFT JOIN commodore.dvr_recordings AS parent_dvr
   ON parent_dvr.tenant_id = chapter.tenant_id AND parent_dvr.dvr_hash = chapter.dvr_hash
 LEFT JOIN commodore.streams AS parent_stream ON parent_stream.id = v.stream_id
 WHERE v.vod_hash = $1
+  AND (NOT $2::boolean OR v.tenant_id::text = $3::text)
 `
+
+type ResolveVODByHashParams struct {
+	VodHash        string `db:"vod_hash" json:"vod_hash"`
+	EnforceTenant  bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	CallerTenantID string `db:"caller_tenant_id" json:"caller_tenant_id"`
+}
 
 type ResolveVODByHashRow struct {
 	TenantID                 string         `db:"tenant_id" json:"tenant_id"`
@@ -237,8 +258,8 @@ type ResolveVODByHashRow struct {
 	ParentStreamInternalName string         `db:"parent_stream_internal_name" json:"parent_stream_internal_name"`
 }
 
-func (q *Queries) ResolveVODByHash(ctx context.Context, vodHash string) (ResolveVODByHashRow, error) {
-	row := q.db.QueryRowContext(ctx, resolveVODByHash, vodHash)
+func (q *Queries) ResolveVODByHash(ctx context.Context, arg ResolveVODByHashParams) (ResolveVODByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, resolveVODByHash, arg.VodHash, arg.EnforceTenant, arg.CallerTenantID)
 	var i ResolveVODByHashRow
 	err := row.Scan(
 		&i.TenantID,
@@ -259,7 +280,14 @@ const resolveVODByID = `-- name: ResolveVODByID :one
 SELECT tenant_id, user_id, vod_hash, playback_id, internal_name
 FROM commodore.vod_assets
 WHERE id = $1
+  AND (NOT $2::boolean OR tenant_id::text = $3::text)
 `
+
+type ResolveVODByIDParams struct {
+	ID             string `db:"id" json:"id"`
+	EnforceTenant  bool   `db:"enforce_tenant" json:"enforce_tenant"`
+	CallerTenantID string `db:"caller_tenant_id" json:"caller_tenant_id"`
+}
 
 type ResolveVODByIDRow struct {
 	TenantID     string `db:"tenant_id" json:"tenant_id"`
@@ -269,8 +297,8 @@ type ResolveVODByIDRow struct {
 	InternalName string `db:"internal_name" json:"internal_name"`
 }
 
-func (q *Queries) ResolveVODByID(ctx context.Context, id string) (ResolveVODByIDRow, error) {
-	row := q.db.QueryRowContext(ctx, resolveVODByID, id)
+func (q *Queries) ResolveVODByID(ctx context.Context, arg ResolveVODByIDParams) (ResolveVODByIDRow, error) {
+	row := q.db.QueryRowContext(ctx, resolveVODByID, arg.ID, arg.EnforceTenant, arg.CallerTenantID)
 	var i ResolveVODByIDRow
 	err := row.Scan(
 		&i.TenantID,

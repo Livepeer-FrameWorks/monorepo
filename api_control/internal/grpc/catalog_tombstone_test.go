@@ -16,10 +16,10 @@ func TestResolveClipHash_AbsentReadsNotFound(t *testing.T) {
 	defer done()
 
 	mock.ExpectQuery(`FROM commodore.clips c[\s\S]*WHERE c.clip_hash = \$1`).
-		WithArgs("clip-1").
+		WithArgs("clip-1", false, "").
 		WillReturnError(sql.ErrNoRows)
 
-	resp, err := s.ResolveClipHash(context.Background(), &commodorepb.ResolveClipHashRequest{ClipHash: "clip-1"})
+	resp, err := s.ResolveClipHash(serviceCtx(), &commodorepb.ResolveClipHashRequest{ClipHash: "clip-1"})
 	if err != nil {
 		t.Fatalf("ResolveClipHash: %v", err)
 	}

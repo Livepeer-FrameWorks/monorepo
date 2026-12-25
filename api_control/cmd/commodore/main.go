@@ -269,6 +269,7 @@ func main() {
 			"Requests refused by a platform blocklist entry, by entry type and enforcement point",
 			[]string{"entry_type", "point"},
 		),
+		ForeignTenantCompatReads: metricsCollector.NewCounter("foreign_tenant_compat_reads_total", "Reduced answers about another tenant given to a user token of a gateway of the previous release", []string{"method"}),
 		WalletSignInRefusals: metricsCollector.NewCounter(
 			"wallet_sign_in_refusals_total",
 			"Wallet sign-ins refused after the wallet proved its key, by reason",
@@ -282,6 +283,9 @@ func main() {
 	}
 	serverMetrics.TenantAccountClosureReadFailures.WithLabelValues().Add(0)
 	serverMetrics.TenantSuspensionSyncReadFailures.WithLabelValues().Add(0)
+	for _, method := range []string{"ResolveClipHash", "ResolveDVRHash", "ResolveVodHash"} {
+		serverMetrics.ForeignTenantCompatReads.WithLabelValues(method).Add(0)
+	}
 
 	for _, kind := range []string{"tenant", "media_object"} {
 		for _, cause := range []string{"content", "targets", "validity", "renewal"} {

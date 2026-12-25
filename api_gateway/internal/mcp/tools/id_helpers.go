@@ -7,6 +7,7 @@ import (
 	"frameworks/api_gateway/internal/clients"
 	"frameworks/api_gateway/internal/middleware"
 
+	"frameworks/api_gateway/internal/resolvers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 
@@ -99,9 +100,9 @@ func NormalizePlaybackContent(ctx context.Context, input string, clients *client
 // canonicalizeRawPlayback maps a raw playback_id or artifact hash to the canonical
 // public playback_id + owner tenant. A playback_id (live/artifact/chapter) is
 // returned unchanged; an artifact hash is resolved to its playback_id via the hash
-// resolvers. All of these resolvers are public (no auth), matching public viewer
-// playback. A value that matches none of them fails closed with an error (it is not
-// a viewer-resolvable identifier).
+// resolvers, for any viewer and any owner, matching public viewer playback. A value
+// that matches none of them fails closed with an error (it is not a
+// viewer-resolvable identifier).
 func canonicalizeRawPlayback(ctx context.Context, input string, clients *clients.ServiceClients) (playbackID, ownerTenantID string, err error) {
 	c := clients.Commodore
 	// Already a playback_id? Try the playback_id-keyed resolvers: artifact
@@ -116,14 +117,17 @@ func canonicalizeRawPlayback(ctx context.Context, input string, clients *clients
 	if r, e := c.ResolveChapterPlaybackID(ctx, input); e == nil && r.Found && r.TenantId != "" {
 		return input, r.TenantId, nil
 	}
-	// Otherwise it may be an artifact hash — canonicalize to its playback_id.
-	if r, e := c.ResolveClipHash(ctx, input); e == nil && r.Found && r.PlaybackId != "" {
+	// Otherwise it may be an artifact hash — canonicalize to its playback_id. A
+	// customer credential finds only its own artifacts by hash, while a viewer may
+	// play any tenant's, so these lookups use the gateway's service identity.
+	publicCtx := resolvers.PublicReadContext(ctx)
+	if r, e := c.ResolveClipHash(publicCtx, input); e == nil && r.Found && r.PlaybackId != "" {
 		return r.PlaybackId, r.TenantId, nil
 	}
-	if r, e := c.ResolveDVRHash(ctx, input); e == nil && r.Found && r.PlaybackId != "" {
+	if r, e := c.ResolveDVRHash(publicCtx, input); e == nil && r.Found && r.PlaybackId != "" {
 		return r.PlaybackId, r.TenantId, nil
 	}
-	if r, e := c.ResolveVodHash(ctx, input); e == nil && r.Found && r.PlaybackId != "" {
+	if r, e := c.ResolveVodHash(publicCtx, input); e == nil && r.Found && r.PlaybackId != "" {
 		return r.PlaybackId, r.TenantId, nil
 	}
 	// The resolvers above cover the complete set of viewer-resolvable identifiers

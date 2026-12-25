@@ -33,3 +33,9 @@ func (c publicTopologyContext) Value(key any) any {
 func publicTopologyReadContext(ctx context.Context) context.Context {
 	return publicTopologyContext{Context: ctx}
 }
+
+// PublicReadContext returns ctx without the end user's identity, so that a read
+// of public data uses the gateway's service credential.
+func PublicReadContext(ctx context.Context) context.Context {
+	return publicTopologyReadContext(ctx)
+}

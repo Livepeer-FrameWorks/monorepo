@@ -340,6 +340,11 @@ func TestValidateStreamKeyIdentityOnlySkipsFullAdmissionDependencies(t *testing.
 }
 
 func TestCheckStreamKeyMasksCrossTenantIdentity(t *testing.T) {
+	testStreamKeyCheckMasksCrossTenantIdentity(t, (*CommodoreServer).CheckStreamKey)
+}
+
+func testStreamKeyCheckMasksCrossTenantIdentity(t *testing.T, check func(*CommodoreServer, context.Context, *commodorepb.ValidateStreamKeyRequest) (*commodorepb.ValidateStreamKeyResponse, error)) {
+	t.Helper()
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -352,7 +357,7 @@ func TestCheckStreamKeyMasksCrossTenantIdentity(t *testing.T) {
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
 	ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, "tenant-a")
-	resp, err := server.CheckStreamKey(ctx, &commodorepb.ValidateStreamKeyRequest{StreamKey: "foreign-key"})
+	resp, err := check(server, ctx, &commodorepb.ValidateStreamKeyRequest{StreamKey: "foreign-key"})
 	if err != nil {
 		t.Fatalf("CheckStreamKey: %v", err)
 	}

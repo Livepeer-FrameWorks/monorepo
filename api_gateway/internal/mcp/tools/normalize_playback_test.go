@@ -207,3 +207,21 @@ func TestNormalizePlaybackContent(t *testing.T) {
 		}
 	})
 }
+
+// Any signed-in viewer may play another tenant's artifact by its hash, so the
+// hash lookups run without the viewer's identity.
+func TestNormalizePlaybackContentLooksUpHashesWithoutTheViewer(t *testing.T) {
+	fake := notFoundResolvers()
+	fake.ResolveVodHashFn = func(ctx context.Context, _ string) (*commodorepb.ResolveVodHashResponse, error) {
+		if ctxkeys.GetTenantID(ctx) != "" || ctxkeys.GetJWTToken(ctx) != "" {
+			return &commodorepb.ResolveVodHashResponse{Found: false}, nil
+		}
+		return &commodorepb.ResolveVodHashResponse{Found: true, PlaybackId: "pb_vod", TenantId: "t-owner"}, nil
+	}
+	ctx := context.WithValue(t.Context(), ctxkeys.KeyTenantID, "t-viewer")
+	ctx = context.WithValue(ctx, ctxkeys.KeyJWTToken, "viewer-session")
+	pid, owner, err := NormalizePlaybackContent(ctx, "vodhash", svc(fake))
+	if err != nil || pid != "pb_vod" || owner != "t-owner" {
+		t.Fatalf("got pid=%q owner=%q err=%v; want pb_vod / t-owner", pid, owner, err)
+	}
+}
