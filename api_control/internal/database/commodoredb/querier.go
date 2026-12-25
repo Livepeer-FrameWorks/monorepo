@@ -109,6 +109,7 @@ type Querier interface {
 	// recording of this tenant's stream that originates on the queried cell.
 	ClipChapterRegisteredAtOrigin(ctx context.Context, arg ClipChapterRegisteredAtOriginParams) (bool, error)
 	CloseTenantAccount(ctx context.Context, arg CloseTenantAccountParams) error
+	// A settled request for an address keeps no copy of the address.
 	CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error
 	CompleteInvalidation(ctx context.Context, id string) error
 	CompleteMediaAuthorityObligation(ctx context.Context, arg CompleteMediaAuthorityObligationParams) (int64, error)
@@ -116,6 +117,9 @@ type Querier interface {
 	CompleteTenantAccountClosure(ctx context.Context, tenantID string) error
 	// Changes nothing when the tenant's suspension changed again meanwhile.
 	ConfirmTenantSuspension(ctx context.Context, arg ConfirmTenantSuspensionParams) (int64, error)
+	// Sets the address, its password and the hash of the link that proved the
+	// address. The hash stays so a repeated click reports the account as verified.
+	ConfirmUserEmail(ctx context.Context, arg ConfirmUserEmailParams) (int64, error)
 	ConsumeAuthorizationCode(ctx context.Context, id string) error
 	ConsumeVodOriginalDownloadGrant(ctx context.Context, arg ConsumeVodOriginalDownloadGrantParams) (string, error)
 	ConsumeWalletChallenge(ctx context.Context, arg ConsumeWalletChallengeParams) (string, error)
@@ -156,6 +160,8 @@ type Querier interface {
 	DeleteCompletedMediaAuthorityRefreshInbox(ctx context.Context, arg DeleteCompletedMediaAuthorityRefreshInboxParams) (int64, error)
 	DeleteDVRChapterPlaybackByArtifact(ctx context.Context, arg DeleteDVRChapterPlaybackByArtifactParams) error
 	DeleteDeviceAuthorization(ctx context.Context, id string) error
+	// Platform-wide: an expired request can no longer be confirmed by anyone.
+	DeleteExpiredEmailLinkRequests(ctx context.Context) (int64, error)
 	DeleteExpiredMediaAuthorityDeliveries(ctx context.Context, arg DeleteExpiredMediaAuthorityDeliveriesParams) (int64, error)
 	DeleteExpiredSessionDevice(ctx context.Context, arg DeleteExpiredSessionDeviceParams) (int64, error)
 	// A full budget is the same as no row.
@@ -231,7 +237,8 @@ type Querier interface {
 	// for its domain or a parent domain, and every entry that is not ASCII. Those
 	// were stored before names were normalized, so the caller compares them.
 	FindBlockedEmailEntries(ctx context.Context, arg FindBlockedEmailEntriesParams) ([]FindBlockedEmailEntriesRow, error)
-	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error)
+	FindEmailLinkRequest(ctx context.Context, tokenHash string) (FindEmailLinkRequestRow, error)
+	FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (FindOtherUserIDByEmailRow, error)
 	// The unexpired list with a network that contains the address.
 	FindSignupNetworkList(ctx context.Context, address string) (string, error)
 	// A token also stops working when its creator is no longer an active platform operator.
@@ -240,7 +247,7 @@ type Querier interface {
 	// The user whose mailbox any of the given spellings of one address delivers to.
 	// The order does not matter to the caller. Without it the planner expects LIMIT to
 	// end a scan of the whole table early and does not use the index on canonical_email.
-	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error)
+	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (FindUserIDByCanonicalEmailRow, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)
 	GetAccountUserForUpdate(ctx context.Context, arg GetAccountUserForUpdateParams) (GetAccountUserForUpdateRow, error)
@@ -275,6 +282,7 @@ type Querier interface {
 	GetDVRRetentionStreamID(ctx context.Context, arg GetDVRRetentionStreamIDParams) (string, error)
 	GetDVRRetentionUntil(ctx context.Context, arg GetDVRRetentionUntilParams) (sql.NullTime, error)
 	GetDVRSourceRoute(ctx context.Context, arg GetDVRSourceRouteParams) (GetDVRSourceRouteRow, error)
+	GetEmailLinkRequestAddress(ctx context.Context, arg GetEmailLinkRequestAddressParams) (string, error)
 	GetIngestStopObligationPayload(ctx context.Context, arg GetIngestStopObligationPayloadParams) (json.RawMessage, error)
 	GetLiveClipCatalogStateForUpdate(ctx context.Context, arg GetLiveClipCatalogStateForUpdateParams) (GetLiveClipCatalogStateForUpdateRow, error)
 	GetLiveDVRCatalogStateForUpdate(ctx context.Context, arg GetLiveDVRCatalogStateForUpdateParams) (GetLiveDVRCatalogStateForUpdateRow, error)
@@ -446,7 +454,6 @@ type Querier interface {
 	LeaseAccountEmail(ctx context.Context, arg LeaseAccountEmailParams) (sql.NullString, error)
 	LeaseInvalidation(ctx context.Context, arg LeaseInvalidationParams) error
 	LeaseStreamCleanup(ctx context.Context, arg LeaseStreamCleanupParams) (sql.NullString, error)
-	LinkUserEmail(ctx context.Context, arg LinkUserEmailParams) error
 	ListAPITokensBackward(ctx context.Context, arg ListAPITokensBackwardParams) ([]ListAPITokensBackwardRow, error)
 	ListAPITokensBackwardBefore(ctx context.Context, arg ListAPITokensBackwardBeforeParams) ([]ListAPITokensBackwardBeforeRow, error)
 	ListAPITokensForward(ctx context.Context, arg ListAPITokensForwardParams) ([]ListAPITokensForwardRow, error)
@@ -833,6 +840,9 @@ type Querier interface {
 	// compiles may renew; a lapsed lease is never revived. A fold that re-armed the
 	// row mid-compile keeps the lease and the token, so it is renewed as well.
 	RenewMediaAuthorityObligationLease(ctx context.Context, arg RenewMediaAuthorityObligationLeaseParams) (int64, error)
+	// One row per user_id and purpose: a request inside the cooldown of the last
+	// one changes nothing, a later one starts delivery again.
+	RequestAccountEmail(ctx context.Context, arg RequestAccountEmailParams) (int64, error)
 	// Repeats what the cell was sent, for a cell whose database was restored or
 	// rebuilt. The rows are marked as a replay, which the claim serves after fresh
 	// deliveries, and a version past its validity is left alone: the cell would
@@ -899,16 +909,21 @@ type Querier interface {
 	RevokeSigningKey(ctx context.Context, arg RevokeSigningKeyParams) (RevokeSigningKeyRow, error)
 	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (sql.NullTime, error)
 	RotateRefreshToken(ctx context.Context, arg RotateRefreshTokenParams) error
+	// The newest request of an account replaces its previous one, whose link stops
+	// working. Nothing changes once the account used up its requests of the day.
+	SaveEmailLinkRequest(ctx context.Context, arg SaveEmailLinkRequestParams) (int64, error)
 	SetAccountUserActive(ctx context.Context, arg SetAccountUserActiveParams) (SetAccountUserActiveRow, error)
 	SetChaptersPlaybackPolicy(ctx context.Context, arg SetChaptersPlaybackPolicyParams) (int64, error)
 	SetClipPlaybackPolicy(ctx context.Context, arg SetClipPlaybackPolicyParams) (SetClipPlaybackPolicyRow, error)
 	SetCreatedStreamDescription(ctx context.Context, arg SetCreatedStreamDescriptionParams) error
 	SetCreatedStreamLiveVideoABR(ctx context.Context, arg SetCreatedStreamLiveVideoABRParams) error
 	SetCreatedStreamTranscodeLadder(ctx context.Context, arg SetCreatedStreamTranscodeLadderParams) error
+	// The address is compared again so a request replaced since it was read never
+	// gets the token that is mailed to the previous address.
+	SetEmailLinkRequestToken(ctx context.Context, arg SetEmailLinkRequestTokenParams) (int64, error)
 	SetMediaAuthorityCompilerFingerprint(ctx context.Context, fingerprint string) error
 	SetMediaPlacementChangeRollout(ctx context.Context, arg SetMediaPlacementChangeRolloutParams) (int64, error)
 	SetPasswordResetToken(ctx context.Context, arg SetPasswordResetTokenParams) error
-	SetPasswordResetTokenIfAllowed(ctx context.Context, arg SetPasswordResetTokenIfAllowedParams) (int64, error)
 	SetRecordingPlaybackPolicy(ctx context.Context, arg SetRecordingPlaybackPolicyParams) (SetRecordingPlaybackPolicyRow, error)
 	SetSignupNetworkList(ctx context.Context, arg SetSignupNetworkListParams) (SetSignupNetworkListRow, error)
 	SetStreamClipsPlaybackPolicy(ctx context.Context, arg SetStreamClipsPlaybackPolicyParams) (int64, error)
@@ -948,6 +963,7 @@ type Querier interface {
 	SupersedeMediaPlacementChanges(ctx context.Context, arg SupersedeMediaPlacementChangesParams) error
 	SupersedeOlderMediaAuthorityDeliveries(ctx context.Context, arg SupersedeOlderMediaAuthorityDeliveriesParams) (int64, error)
 	SuspendTenantAccount(ctx context.Context, arg SuspendTenantAccountParams) (sql.NullTime, error)
+	TakeEmailLinkRequest(ctx context.Context, arg TakeEmailLinkRequestParams) (TakeEmailLinkRequestRow, error)
 	// Spends one account creation of a network's budget. full_at is when the whole
 	// budget is available again: each creation moves it one refill interval later,
 	// and one that would move it more than the burst ahead changes no row.

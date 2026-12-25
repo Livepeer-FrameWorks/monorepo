@@ -69,7 +69,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 			commodorepb.NodeManagementService_GetNodeHealth_FullMethodName:          TestNodeManagementAuthorizesActualOwner,
 			commodorepb.NodeManagementService_SetNodeOperationalMode_FullMethodName: TestNodeManagementAuthorizesActualOwner,
 			commodorepb.PushTargetService_CreatePushTarget_FullMethodName:           TestCreatePushTarget,
-			commodorepb.UserService_LinkEmail_FullMethodName:                        TestLinkEmailCommitsCredentialsRevocationAndDeliveryTogether,
+			commodorepb.UserService_LinkEmail_FullMethodName:                        TestLinkEmailQueuesAConfirmationWithoutLookingUpTheAddress,
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; commodoreServiceOnlyMethods refuses every user token", Methods: commodoreServiceOnlyMethods()},

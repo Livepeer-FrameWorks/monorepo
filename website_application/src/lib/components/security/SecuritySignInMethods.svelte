@@ -93,7 +93,7 @@
       } else {
         await linkSecurityEmail(email.trim(), newPassword);
         toast.success(
-          "Email linked. Check your inbox to verify it. Other sessions were signed out."
+          "Check your inbox. The address and password work once you open the link in the email."
         );
       }
       currentPassword = "";
@@ -179,7 +179,7 @@
         <p class="text-sm text-muted-foreground">
           {identity.email
             ? "Changing your password ends other sessions and keeps this one."
-            : "Add and verify an email address to enable password sign-in. Linking it ends other sessions and keeps this one."}
+            : "Add an email address and password to sign in with. They work once you open the link we email to that address, which also ends your other sessions and keeps this one."}
         </p>
         {#if identity.email}
           <p class="text-sm">{identity.email}</p>

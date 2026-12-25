@@ -442,7 +442,9 @@ never a login credential.
 
 **link_email / activate_free_tier**
 
-- `link_email` takes `email` and `password`, then sends the normal verification message.
+- `link_email` takes `email` and `password` and mails a confirmation link. The account gets the
+  address and password when the link is opened. The answer does not say whether the address already
+  belongs to another account; its owner is told by email.
   Throwaway mail domains are refused.
 - Follow that message once; verification is required before activation.
 - `activate_free_tier` takes no fields and selects the active canonical Free tier. It also records a choice to retain Free limits and wallet credit when the account is already Free.

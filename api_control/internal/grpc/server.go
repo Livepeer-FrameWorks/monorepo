@@ -23,6 +23,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"frameworks/api_control/internal/clusterurls"
 	"frameworks/api_control/internal/database/commodoredb"
@@ -326,6 +327,9 @@ type CommodoreServer struct {
 	verificationEmailSendFn func(email, token string) error
 	securityEmailSendFn     func(context.Context, emailpkg.Message) error
 	sessionGeoIP            *geoip.Reader
+	// registerAnswerTime is the shortest time between the account lookup of a
+	// registration and its answer.
+	registerAnswerTime time.Duration
 	// accountEmailKickFn replaces the immediate post-commit outbox drain in handler tests that run on a scripted
 	// sqlmock, where a background claim would race the script. Production leaves it nil.
 	accountEmailKickFn func()
@@ -1054,6 +1058,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		runtimeSettings:          cfg.Settings,
 		routeCache:               make(map[string]*clusterRoute),
 		routeCacheTTL:            5 * time.Minute,
+		registerAnswerTime:       time.Second,
 		foghornCandidateNext:     make(map[string]int),
 	}
 	// Keep these interface fields genuinely nil when an optional dependency
@@ -5198,16 +5203,32 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		return nil, blockedErr
 	}
 
+	// Everything that can refuse the request itself comes before the lookup, so
+	// a refusal never depends on whether the address has an account.
+	if !storableName(req.GetFirstName()) || !storableName(req.GetLastName()) {
+		return &commodorepb.RegisterResponse{Success: false, Message: "names can have at most 100 characters"}, nil
+	}
+	hashedPassword, err := auth.HashPassword(password)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to hash password: %v", err)
+	}
+	answerAt := time.Now().Add(s.registerAnswerTime)
+
 	// An address that delivers to an existing user's mailbox (a +tag, Gmail
 	// dots or googlemail.com) is that user, not a new account. So is one stored in
-	// another spelling before addresses were normalized.
+	// another spelling before addresses were normalized. The caller gets the
+	// answer of a new account and the owner gets a mail.
 	queries := commodoredb.New(s.db)
-	_, err = queries.FindUserIDByCanonicalEmail(ctx, hostname.AddressVariants(req.GetEmail()))
+	owner, err := queries.FindUserIDByCanonicalEmail(ctx, hostname.AddressVariants(req.GetEmail()))
 	if err == nil {
-		return &commodorepb.RegisterResponse{
-			Success: false,
-			Message: "user already exists",
-		}, nil
+		if queueErr := requestAccountMail(ctx, s.db, owner.ID, owner.TenantID, accountEmailPurposeAddressInUse,
+			accountMailRequest{Source: addressUsedToRegister}, addressInUseCooldown); queueErr != nil {
+			s.logger.WithError(queueErr).Error("Could not queue account mail")
+			return nil, status.Error(codes.Internal, "could not queue the email")
+		}
+		s.kickAccountEmailOutbox()
+		s.logger.WithField("user_id", owner.ID).Info("Registration for an address that has an account; owner notified")
+		return registrationReceived(ctx, answerAt), nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
@@ -5244,12 +5265,6 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 				Message: "tenant user limit reached",
 			}, nil
 		}
-	}
-
-	// Hash password
-	hashedPassword, err := auth.HashPassword(password)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to hash password: %v", err)
 	}
 
 	// Generate verification token
@@ -5298,10 +5313,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		if fwdb.SQLState(err) == "23505" {
 			// Concurrent retries converge on Quartermaster's provisioning key and
 			// the unique normalized email. The winning request owns the token/email.
-			return &commodorepb.RegisterResponse{
-				Success: true,
-				Message: "Registration received. Check your email or request a new verification link.",
-			}, nil
+			return registrationReceived(ctx, answerAt), nil
 		}
 		s.logger.WithError(err).Error("Failed to create user")
 		return nil, status.Errorf(codes.Internal, "failed to create user: %v", err)
@@ -5330,10 +5342,28 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 		"role":      role,
 	}).Info("User registered successfully via gRPC")
 
+	return registrationReceived(ctx, answerAt), nil
+}
+
+// registrationReceived is the one answer to an accepted registration, for a new
+// address and for one that already has an account. It is not given before
+// answerAt, because creating a tenant takes longer than queueing a mail.
+func registrationReceived(ctx context.Context, answerAt time.Time) *commodorepb.RegisterResponse {
+	timer := time.NewTimer(time.Until(answerAt))
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+	case <-ctx.Done():
+	}
 	return &commodorepb.RegisterResponse{
 		Success: true,
-		Message: "Registration successful. Please check your email to verify your account.",
-	}, nil
+		Message: "Registration received. Please check your email to continue.",
+	}
+}
+
+// storableName reports whether a first or last name fits its column.
+func storableName(name string) bool {
+	return utf8.RuneCountInString(name) <= 100 && !strings.ContainsRune(name, 0)
 }
 
 // GetMe returns the current user's profile
@@ -5988,18 +6018,14 @@ func (s *CommodoreServer) VerifyEmail(ctx context.Context, req *commodorepb.Veri
 	verificationUser, err := queries.GetVerificationUser(ctx, sql.NullString{String: tokenHash, Valid: true})
 
 	if errors.Is(err, sql.ErrNoRows) {
-		return s.verifyEmailTokenNotPending(ctx, queries, tokenHash)
+		return s.confirmEmailLink(ctx, queries, tokenHash)
 	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
 	}
 
-	if s.purserClient == nil {
-		return nil, status.Error(codes.Unavailable, "billing setup is temporarily unavailable; retry verification")
-	}
-	if _, err = s.purserClient.EnsureFreeAccount(ctx, verificationUser.TenantID); err != nil {
-		s.logger.WithError(err).WithField("tenant_id", verificationUser.TenantID).Warn("Free activation failed during email verification")
-		return nil, status.Error(codes.Unavailable, "Free account setup is temporarily unavailable; retry verification")
+	if err = s.ensureFreeAccountForVerification(ctx, verificationUser.TenantID); err != nil {
+		return nil, err
 	}
 
 	// Mark verified only after the idempotent Free account exists. If this
@@ -6021,6 +6047,17 @@ func (s *CommodoreServer) VerifyEmail(ctx context.Context, req *commodorepb.Veri
 		Success: true,
 		Message: "email verified successfully",
 	}, nil
+}
+
+func (s *CommodoreServer) ensureFreeAccountForVerification(ctx context.Context, tenantID string) error {
+	if s.purserClient == nil {
+		return status.Error(codes.Unavailable, "billing setup is temporarily unavailable; retry verification")
+	}
+	if _, err := s.purserClient.EnsureFreeAccount(ctx, tenantID); err != nil {
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Free activation failed during email verification")
+		return status.Error(codes.Unavailable, "Free account setup is temporarily unavailable; retry verification")
+	}
+	return nil
 }
 
 // verifyEmailTokenNotPending answers a verification token that matches no
@@ -6045,7 +6082,8 @@ func (s *CommodoreServer) verifyEmailTokenNotPending(ctx context.Context, querie
 	}, nil
 }
 
-// ResendVerification resends the email verification link
+// ResendVerification queues a new verification link. The outbox worker finds
+// out whether the address has an unverified account.
 func (s *CommodoreServer) ResendVerification(ctx context.Context, req *commodorepb.ResendVerificationRequest) (*commodorepb.ResendVerificationResponse, error) {
 	email := strings.TrimSpace(req.GetEmail())
 	if email == "" {
@@ -6056,66 +6094,14 @@ func (s *CommodoreServer) ResendVerification(ctx context.Context, req *commodore
 		return nil, err
 	}
 
-	// Find user by email
-	queries := commodoredb.New(s.db)
-	resendUser, err := findByStoredEmail(email, func(stored sql.NullString) (commodoredb.GetVerificationResendUserRow, error) {
-		return queries.GetVerificationResendUser(ctx, stored)
-	})
-
-	if errors.Is(err, sql.ErrNoRows) {
-		return genericResendVerificationResponse(), nil
+	if err := s.requestAddressMail(ctx, accountEmailPurposeVerificationResend, email); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "database error: %v", err)
-	}
-
-	// Already verified
-	if resendUser.Verified {
-		return genericResendVerificationResponse(), nil
-	}
-
-	// Rate limiting: check if token was generated within last 5 minutes
-	if resendUser.TokenExpiresAt.Valid {
-		// Token expiry is 24h from creation, so creation time is expiry - 24h
-		tokenCreatedAt := resendUser.TokenExpiresAt.Time.Add(-24 * time.Hour)
-		if time.Since(tokenCreatedAt) < 5*time.Minute {
-			return genericResendVerificationResponse(), nil
-		}
-	}
-
-	// Stamp the cooldown and queue delivery atomically. The stamped hash only
-	// marks the new window; the outbox mints the token that is emailed.
-	placeholderToken, err := generateSecureToken(32)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to generate verification token: %v", err)
-	}
-	var rowsAffected int64
-	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
-		var updateErr error
-		rowsAffected, updateErr = commodoredb.New(tx).UpdateVerificationTokenIfAllowed(ctx, commodoredb.UpdateVerificationTokenIfAllowedParams{
-			VerificationToken: sql.NullString{String: hashToken(placeholderToken), Valid: true},
-			TokenExpiresAt:    sql.NullTime{Time: time.Now().Add(24 * time.Hour), Valid: true},
-			ID:                resendUser.ID,
-			CooldownCutoff:    sql.NullTime{Time: time.Now().Add(23*time.Hour + 55*time.Minute), Valid: true},
-		})
-		if updateErr != nil || rowsAffected == 0 {
-			return updateErr
-		}
-		return enqueueAccountEmailTx(ctx, tx, resendUser.ID, resendUser.TenantID, accountEmailPurposeVerification)
-	})
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to queue verification email: %v", err)
-	}
-	if rowsAffected == 0 {
-		return genericResendVerificationResponse(), nil
-	}
-
-	s.logger.WithField("user_id", resendUser.ID).Info("Verification email queued for resend")
-	s.kickAccountEmailOutbox()
 	return genericResendVerificationResponse(), nil
 }
 
-// ForgotPassword initiates the password reset flow
+// ForgotPassword queues a password reset link. The outbox worker finds out
+// whether the address has an account.
 func (s *CommodoreServer) ForgotPassword(ctx context.Context, req *commodorepb.ForgotPasswordRequest) (*commodorepb.ForgotPasswordResponse, error) {
 	email := strings.TrimSpace(req.GetEmail())
 	if email == "" {
@@ -6125,55 +6111,9 @@ func (s *CommodoreServer) ForgotPassword(ctx context.Context, req *commodorepb.F
 		return nil, err
 	}
 
-	// Check if user exists
-	queries := commodoredb.New(s.db)
-	userID, err := findByStoredEmail(email, func(stored sql.NullString) (string, error) {
-		return queries.FindUserIDByEmail(ctx, stored)
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return genericForgotPasswordResponse(), nil
+	if err := s.requestAddressMail(ctx, accountEmailPurposePasswordReset, email); err != nil {
+		return nil, err
 	}
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "database error: %v", err)
-	}
-
-	// Generate reset token and hash for storage (uses HMAC if PASSWORD_RESET_SECRET is configured)
-	resetToken, err := generateSecureToken(32)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to generate reset token: %v", err)
-	}
-	resetTokenHash := s.hashTokenWithSecret(resetToken)
-	now := time.Now()
-	expiresAt := now.Add(1 * time.Hour)
-
-	rowsAffected, err := queries.SetPasswordResetTokenIfAllowed(ctx, commodoredb.SetPasswordResetTokenIfAllowedParams{
-		ResetToken:        sql.NullString{String: resetTokenHash, Valid: true},
-		ResetTokenExpires: sql.NullTime{Time: expiresAt, Valid: true},
-		ID:                userID,
-		CooldownCutoff:    sql.NullTime{Time: now.Add(55 * time.Minute), Valid: true},
-	})
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to create reset token: %v", err)
-	}
-	if rowsAffected == 0 {
-		return genericForgotPasswordResponse(), nil
-	}
-
-	// Send password reset email
-	if err := s.sendPasswordResetEmail(email, resetToken); err != nil {
-		s.logger.WithFields(logging.Fields{
-			"user_id": userID,
-			"email":   emailpkg.RedactAddress(email),
-			"error":   err,
-		}).Error("Failed to send password reset email")
-		// Don't fail - user may retry
-	} else {
-		s.logger.WithFields(logging.Fields{
-			"user_id": userID,
-			"email":   emailpkg.RedactAddress(email),
-		}).Info("Password reset email sent")
-	}
-
 	return genericForgotPasswordResponse(), nil
 }
 
@@ -10651,26 +10591,6 @@ func (r RuntimeSettings) sendMailContext(ctx context.Context, message emailpkg.M
 		AllowInsecure: r.SMTPAllowInsecure,
 	})
 	return sender.Send(ctx, message)
-}
-
-// sendPasswordResetEmail sends a password reset link
-func (s *CommodoreServer) sendPasswordResetEmail(email, token string) error {
-	settings := s.settings()
-	if settings.SMTPHost == "" {
-		s.logger.Warn("SMTP not configured, skipping password reset email")
-		return nil
-	}
-
-	baseURL, err := validatedAccountEmailBaseURL(settings.Branding.WebAppURL, settings.Development)
-	if err != nil {
-		return err
-	}
-	message, err := settings.renderPasswordResetEmail(baseURL, token)
-	if err != nil {
-		return err
-	}
-	message.To = email
-	return settings.sendMail(message)
 }
 
 // ============================================================================

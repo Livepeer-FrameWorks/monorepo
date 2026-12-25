@@ -39,7 +39,7 @@ const (
 
 var (
 	walletLoginAllowedErrors   = []string{"signature", "expired"}
-	registerAllowedErrors      = []string{"already exists", "user limit", "bot verification", "disposable email", "valid email address", "terms of service"}
+	registerAllowedErrors      = []string{"user limit", "bot verification", "disposable email", "valid email address", "terms of service", "names can have at most"}
 	verifyEmailAllowedErrors   = []string{"invalid or expired", "already verified"}
 	resetPasswordAllowedErrors = []string{"invalid or expired", "password too weak"}
 )

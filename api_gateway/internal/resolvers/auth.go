@@ -320,7 +320,7 @@ func (r *Resolver) DoLinkEmail(ctx context.Context, input model.LinkEmailInput) 
 		if r.Metrics != nil {
 			r.Metrics.Operations.WithLabelValues("linkEmail", "error").Inc()
 		}
-		message := signInErrorMessage(err, "email link failed", "already linked", "invalid", "disposable email")
+		message := signInErrorMessage(err, "email link failed", "already linked", "invalid", "disposable email", "too many email link requests")
 		return &model.ValidationError{
 			Message: message,
 			Code:    ptrString("EMAIL_LINK_FAILED"),

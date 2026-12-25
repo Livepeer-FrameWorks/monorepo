@@ -204,7 +204,7 @@ func (s *CommodoreServer) deliverAccountEmail(ctx context.Context, row accountEm
 		return s.deliverSessionSecurityEmail(ctx, row)
 	}
 	if row.purpose != accountEmailPurposeVerification {
-		return fmt.Errorf("unsupported account email purpose %q", row.purpose)
+		return s.deliverRequestedAccountMail(ctx, row)
 	}
 	queries := commodoredb.New(s.db)
 	recipient, err := queries.GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})

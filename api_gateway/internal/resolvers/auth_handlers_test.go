@@ -13,6 +13,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -290,6 +292,17 @@ func TestDoLinkEmail(t *testing.T) {
 	res, _ = failing.DoLinkEmail(authCtx, in)
 	if ve, ok := res.(*model.ValidationError); !ok || ve.Code == nil || *ve.Code != "EMAIL_LINK_FAILED" {
 		t.Fatalf("DoLinkEmail error union = %#v", res)
+	}
+
+	// The daily limit reaches the user as written.
+	limited := commoB3(&clientstest.FakeCommodore{
+		LinkEmailFn: func(context.Context, string, string) (*commodorepb.LinkEmailResponse, error) {
+			return nil, status.Error(codes.ResourceExhausted, "too many email link requests; try again tomorrow")
+		},
+	})
+	res, _ = limited.DoLinkEmail(authCtx, in)
+	if ve, ok := res.(*model.ValidationError); !ok || ve.Message != "too many email link requests; try again tomorrow" {
+		t.Fatalf("DoLinkEmail limit = %#v", res)
 	}
 }
 

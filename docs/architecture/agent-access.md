@@ -191,7 +191,8 @@ signature = signed.signature.hex()
 - Each MCP HTTP request runs as the credential it carries. The
   `Mcp-Session-Id` only continues protocol state; it never lends the identity
   of the request that opened the session to a later request.
-- MCP `link_email` starts the same verification flow as GraphQL `linkEmail`.
+- MCP `link_email` starts the same verification flow as GraphQL `linkEmail`. The
+  address and password belong to the account once the mailed link is opened.
   Once verified, `activate_free_tier` selects the canonical Free tier without
   a billing profile or collection provider and retains any prepaid credit.
 

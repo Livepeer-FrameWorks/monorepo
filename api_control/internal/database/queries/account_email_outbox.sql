@@ -46,8 +46,10 @@ WHERE user_id = sqlc.arg(user_id)::uuid
 RETURNING lease_token;
 
 -- name: CompleteAccountEmail :exec
+-- A settled request for an address keeps no copy of the address.
 UPDATE commodore.account_email_outbox
-SET status = 'completed', completed_at = NOW(), updated_at = NOW(), last_error = NULL
+SET status = 'completed', completed_at = NOW(), updated_at = NOW(), last_error = NULL,
+    payload = CASE WHEN purpose IN ('password_reset', 'verification_resend') THEN '{}'::jsonb ELSE payload END
 WHERE user_id = sqlc.arg(user_id)::uuid
   AND purpose = sqlc.arg(purpose)::text
   AND tenant_id = sqlc.arg(tenant_id)::uuid
@@ -74,6 +76,7 @@ SET status = 'abandoned',
     attempts = sqlc.arg(attempts),
     last_error = sqlc.arg(last_error)::text,
     lease_token = NULL,
+    payload = CASE WHEN purpose IN ('password_reset', 'verification_resend') THEN '{}'::jsonb ELSE payload END,
     updated_at = NOW()
 WHERE user_id = sqlc.arg(user_id)::uuid
   AND purpose = sqlc.arg(purpose)::text

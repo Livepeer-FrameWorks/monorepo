@@ -1,0 +1,1 @@
+ALTER TABLE commodore.account_email_outbox VALIDATE CONSTRAINT chk_commodore_account_email_outbox_purpose;

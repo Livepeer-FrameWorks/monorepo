@@ -41,6 +41,8 @@ colocated_tables:
   - commodore.operator_read_tokens
   # One small row per client network that recently created wallet accounts; pruned once refilled.
   - commodore.wallet_signup_budgets
+  # At most one short-lived row per wallet account; expired rows are swept.
+  - commodore.email_link_requests
   - public._schema_baseline
 distributed_tables:
   # Every original-download request updates its tenant's shared admission bucket.

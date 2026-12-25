@@ -49,18 +49,7 @@ WHERE id = sqlc.arg(id)
 -- name: SetPasswordResetToken :exec
 UPDATE commodore.users
 SET reset_token = $1, reset_token_expires = $2, updated_at = NOW()
-WHERE id = $3;
-
--- name: SetPasswordResetTokenIfAllowed :execrows
-UPDATE commodore.users
-SET reset_token = sqlc.arg(reset_token),
-    reset_token_expires = sqlc.arg(reset_token_expires),
-    updated_at = NOW()
-WHERE id = sqlc.arg(id)
-  AND (
-    reset_token_expires IS NULL
-    OR reset_token_expires <= sqlc.arg(cooldown_cutoff)
-  );
+WHERE id = $3 AND tenant_id = $4;
 
 -- name: FindUserByResetToken :one
 SELECT id
@@ -167,17 +156,7 @@ WHERE id = $1 AND user_id = $2 AND tenant_id = $3
 RETURNING id;
 
 -- name: FindOtherUserIDByEmail :one
-SELECT id
+SELECT id, tenant_id::text AS tenant_id
 FROM commodore.users
 WHERE LOWER(email::text) = ANY(sqlc.arg(spellings)::text[]) AND id != sqlc.arg(id)
 LIMIT 1;
-
--- name: LinkUserEmail :exec
-UPDATE commodore.users
-SET email = $1,
-    password_hash = $2,
-    verification_token = $3,
-    token_expires_at = $4,
-    verified = false,
-    updated_at = NOW()
-WHERE id = $5 AND tenant_id = $6;

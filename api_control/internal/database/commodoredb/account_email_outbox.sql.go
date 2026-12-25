@@ -33,6 +33,7 @@ SET status = 'abandoned',
     attempts = $1,
     last_error = $2::text,
     lease_token = NULL,
+    payload = CASE WHEN purpose IN ('password_reset', 'verification_resend') THEN '{}'::jsonb ELSE payload END,
     updated_at = NOW()
 WHERE user_id = $3::uuid
   AND purpose = $4::text
@@ -118,7 +119,8 @@ func (q *Queries) ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEma
 
 const completeAccountEmail = `-- name: CompleteAccountEmail :exec
 UPDATE commodore.account_email_outbox
-SET status = 'completed', completed_at = NOW(), updated_at = NOW(), last_error = NULL
+SET status = 'completed', completed_at = NOW(), updated_at = NOW(), last_error = NULL,
+    payload = CASE WHEN purpose IN ('password_reset', 'verification_resend') THEN '{}'::jsonb ELSE payload END
 WHERE user_id = $1::uuid
   AND purpose = $2::text
   AND tenant_id = $3::uuid
@@ -133,6 +135,7 @@ type CompleteAccountEmailParams struct {
 	LeaseToken string `db:"lease_token" json:"lease_token"`
 }
 
+// A settled request for an address keeps no copy of the address.
 func (q *Queries) CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error {
 	_, err := q.db.ExecContext(ctx, completeAccountEmail,
 		arg.UserID,

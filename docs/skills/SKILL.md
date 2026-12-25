@@ -113,7 +113,7 @@ the refreshable HttpOnly-cookie session used by the webapp.
 
 After authentication, use `list_linked_wallets`, `link_wallet`, and
 `unlink_wallet` to manage wallet identities. Linking requires a fresh challenge
-for the new address. `link_email` adds a password sign-in and sends verification;
+for the new address. `link_email` mails a confirmation link; the email and password work once it is opened;
 after verification, `activate_free_tier` enables metered, zero-priced Free access
 without billing details or a payment provider. An account cannot unlink its final
 wallet until a verified password sign-in is active.

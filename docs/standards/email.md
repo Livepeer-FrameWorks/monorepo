@@ -34,13 +34,13 @@ FrameWorks sends transactional mail through the shared `pkg/email` package. Serv
 
 Production values must be absolute public HTTPS URLs without user information, queries, or fragments. HTTP is accepted only for loopback development. Do not use container hostnames in messages.
 
-Public password-reset, verification, and resend endpoints use isolated per-IP rate-limit buckets. Password reset also has a persistent per-account cooldown, and recovery CAPTCHA tokens are mandatory whenever Turnstile is configured. All account-state variants return the same public response.
+Public password-reset, verification, and resend endpoints use isolated per-IP rate-limit buckets. Password reset and resend requests also have a persistent cooldown per address, and recovery CAPTCHA tokens are mandatory whenever Turnstile is configured. All account-state variants return the same public response.
 
 ## Ownership
 
 The shared layout currently covers:
 
-- Commodore account verification and password reset
+- Commodore account verification, password reset, email link confirmation and address-in-use notices
 - Purser invoices, payment updates, overdue reminders, and suspension notices
 - Skipper investigation, infrastructure, and social-draft messages
 - Lookout incident mail

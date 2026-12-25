@@ -111,7 +111,7 @@ func TestAccountRecoveryWalletRepository_RealPG(t *testing.T) {
 		ResetTokenExpires: sql.NullTime{
 			Time: time.Now().Add(time.Hour), Valid: true,
 		},
-		ID: userID,
+		ID: userID, TenantID: tenantID,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -236,18 +236,17 @@ func TestAccountRecoveryWalletRepository_RealPG(t *testing.T) {
 	}
 
 	linkedEmailHash := "linked-email-verification-hash"
-	if err := q.LinkUserEmail(ctx, LinkUserEmailParams{
-		Email:             sql.NullString{String: "linked@example.com", Valid: true},
-		PasswordHash:      sql.NullString{String: "linked-password", Valid: true},
-		VerificationToken: sql.NullString{String: linkedEmailHash, Valid: true},
-		TokenExpiresAt:    sql.NullTime{Time: time.Now().Add(time.Hour), Valid: true},
-		ID:                walletUserID,
-		TenantID:          tenantID,
-	}); err != nil {
-		t.Fatal(err)
+	confirm := ConfirmUserEmailParams{
+		Email: "linked@example.com", PasswordHash: "linked-password", VerificationToken: linkedEmailHash,
+		ID: walletUserID, TenantID: tenantID,
 	}
-	if found, err := q.GetVerificationUser(ctx, sql.NullString{String: linkedEmailHash, Valid: true}); err != nil || found.ID != walletUserID {
-		t.Fatalf("linked-email verification lookup=%#v err=%v", found, err)
+	for attempt, want := range []int64{1, 0} {
+		if changed, err := q.ConfirmUserEmail(ctx, confirm); err != nil || changed != want {
+			t.Fatalf("confirmation %d changed %d rows, err=%v; want %d", attempt+1, changed, err, want)
+		}
+	}
+	if used, err := q.IsVerificationTokenOfVerifiedUser(ctx, linkedEmailHash); err != nil || !used {
+		t.Fatalf("confirmed link is not kept as used: %t err=%v", used, err)
 	}
 	if _, err := q.FindOtherUserIDByEmail(ctx, FindOtherUserIDByEmailParams{
 		Spellings: []string{"linked@example.com"}, ID: userID,

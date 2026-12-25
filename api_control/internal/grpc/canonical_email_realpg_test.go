@@ -4,6 +4,7 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -41,9 +42,10 @@ func TestCanonicalEmail_RealPG(t *testing.T) {
 	}
 }
 
-// Register refuses an alias of an existing user's mailbox through the
-// generated canonical lookup against the real schema.
-func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
+// Registering an alias of an existing user's mailbox creates no account and
+// queues a notice to its owner, through the generated queries against the real
+// schema.
+func TestRegisterNotifiesTheOwnerOfAMailboxAlias_RealPG(t *testing.T) {
 	db := startCommodoreRealPG(t)
 	if _, err := db.ExecContext(context.Background(), `
 		INSERT INTO commodore.users (id, tenant_id, email, role)
@@ -51,7 +53,7 @@ func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	server := &CommodoreServer{db: db, logger: logrus.New()}
+	server := &CommodoreServer{db: db, logger: logrus.New(), accountEmailKickFn: func() {}}
 	users, usersErr := server.AdminListTenantUsers(operatorJWTCtx(), &commodorepb.AdminListTenantUsersRequest{TenantId: "10000000-0000-4000-8000-0000000000c1"})
 	if usersErr != nil || len(users.GetUsers()) != 1 || users.GetUsers()[0].GetCanonicalEmail() != "firstlast@gmail.com" {
 		t.Fatalf("operator signup mailbox lookup: %v, %v", users, usersErr)
@@ -63,8 +65,23 @@ func TestRegisterRefusesMailboxAlias_RealPG(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Register: %v", err)
 	}
-	if resp.GetSuccess() || resp.GetMessage() != "user already exists" {
-		t.Fatalf("alias Register = %+v, want the existing-user answer", resp)
+	if !resp.GetSuccess() {
+		t.Fatalf("alias Register = %+v, want the answer of a new account", resp)
+	}
+	wantAddressInUseNotice(t, db, "20000000-0000-4000-8000-0000000000c1")
+}
+
+func wantAddressInUseNotice(t *testing.T, db *sql.DB, userID string) {
+	t.Helper()
+	var users, notices int
+	if err := db.QueryRowContext(context.Background(), `
+		SELECT (SELECT count(*) FROM commodore.users WHERE tenant_id = (SELECT tenant_id FROM commodore.users WHERE id = $1::uuid)),
+		       (SELECT count(*) FROM commodore.account_email_outbox WHERE user_id = $1::uuid AND purpose = 'address_in_use' AND status = 'security_pending')
+	`, userID).Scan(&users, &notices); err != nil {
+		t.Fatal(err)
+	}
+	if users != 1 || notices != 1 {
+		t.Errorf("user %s: %d users and %d notices, want one of each", userID, users, notices)
 	}
 }
 
@@ -85,13 +102,15 @@ func TestOlderSpellingsAreFound_RealPG(t *testing.T) {
 	`, "\uff42locked\u3002example"); err != nil {
 		t.Fatalf("seed blocklist: %v", err)
 	}
-	server := &CommodoreServer{db: db, logger: logrus.New()}
+	server := &CommodoreServer{db: db, logger: logrus.New(), accountEmailKickFn: func() {}}
 	for _, address := range []string{"user@xn--mnchen-3ya.example", "user@open.example"} {
 		resp, err := server.Register(ctx, registerRequest(address))
-		if err != nil || resp.GetSuccess() || resp.GetMessage() != "user already exists" {
-			t.Errorf("Register(%q) = %v, %v; want the existing-user answer", address, resp, err)
+		if err != nil || !resp.GetSuccess() {
+			t.Errorf("Register(%q) = %v, %v; want the answer of a new account", address, resp, err)
 		}
 	}
+	wantAddressInUseNotice(t, db, "20000000-0000-4000-8000-0000000000d1")
+	wantAddressInUseNotice(t, db, "20000000-0000-4000-8000-0000000000d2")
 	for address, blocked := range map[string]bool{"a@sub.blocked.example": true, "a@listed\u3002example": true, "a@other.example": false} {
 		if err := server.refuseBlockedSignupEmail(ctx, address); (err != nil) != blocked {
 			t.Errorf("refuseBlockedSignupEmail(%+q) = %v, want blocked %v", address, err, blocked)

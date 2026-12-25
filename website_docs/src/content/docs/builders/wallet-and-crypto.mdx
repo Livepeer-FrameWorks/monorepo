@@ -90,7 +90,8 @@ mutation WalletLogin {
 
 If the wallet isn't yet linked to a tenant, the mutation creates one. To bind an
 email address to an existing wallet-only tenant later, use GraphQL `linkEmail`
-or MCP `link_email`. After verification, GraphQL `promoteToPaid` with the Free
+or MCP `link_email`. The address and password work once you open the link mailed to
+that address. After verification, GraphQL `promoteToPaid` with the Free
 tier or MCP `activate_free_tier` enables Free without billing details or a
 payment provider. Paid postpaid tiers still require confirmed provider collection.
 

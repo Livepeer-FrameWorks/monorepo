@@ -180,13 +180,22 @@ a sid-less successor written by an older issuer. A concurrent password change
 cannot reuse a proof against the previous hash. Failed revocation-event storage
 rolls the credential change and revocations back together.
 
-`LinkEmail` creates password credentials for an interactive wallet-only account
-under the same owner lock. It preserves the current named session and its
-legacy refresh successor, revokes other sessions, invalidates reset proofs and
-queues verification delivery in `account_email_outbox` in one transaction.
-Concurrent attempts cannot replace the first linked email. A delivery/event
-persistence failure rolls the credential change and revocations back together;
-SMTP availability is handled by the existing delivery worker.
+`LinkEmail` records the address and password an interactive wallet-only account
+wants to sign in with in `commodore.email_link_requests` and queues the mail in
+the same transaction. The account does not change, no session ends and the
+address is not reserved: its owner can still register it. The outbox worker
+mails a confirmation link to the address, or a notice to its owner when it
+belongs to another account; the caller gets the same answer either way. A newer
+request replaces the previous one, an account can make five per day, and a
+request expires 24 hours after its last mail.
+
+Opening the link (`VerifyEmail`) applies the request under the owner lock in one
+transaction: it sets the verified address and the password, invalidates reset
+proofs, preserves the session that made the request and its legacy refresh
+successor, and revokes the other sessions. It is refused as an invalid link when
+the address was taken meanwhile, the account already has an address, or the
+requesting session was revoked other than by signing out or expiring. A failure
+to store the revocation event rolls everything back.
 
 Named revocation deletes only the connected refresh family and emits
 `auth_session.revoked`. It locks existing chain rows before deleting, then uses
@@ -447,6 +456,35 @@ no access or refresh credential. Missing GeoIP data does not block delivery.
 History cleanup discovers at most 100 expired device keys and 100 terminal
 email keys per sweep, then rechecks each owner's key. Familiarity expires after
 2160 hours and terminal email metadata after 720 hours; pending alerts remain.
+
+## Requests that do not reveal accounts
+
+`Register`, `ForgotPassword`, `ResendVerification` and `LinkEmail` answer alike
+whether or not an address has an account. What the address's owner needs to know
+is mailed instead.
+
+- `ForgotPassword` and `ResendVerification` do not look the address up. They
+  write one `account_email_outbox` row (`password_reset`,
+  `verification_resend`) keyed by a UUID derived from the normalized address,
+  with the nil tenant. A second request within five minutes changes nothing. The
+  worker finds the account, creates the token and sends the mail to the stored
+  address; a row for an unknown address completes without mail. Settling a row
+  removes the address from it.
+- A password reset link is created at each send attempt and is valid for one
+  hour from then. A reset that could not be delivered within an hour is dropped;
+  the other requests are dropped after 24 hours.
+- `Register` with an address that delivers to an existing user's mailbox creates
+  nothing, returns the answer of a new account and queues an `address_in_use`
+  notice to that user, at most once per hour. An owner who never verified also
+  gets a new verification link. Input that would be refused later is refused
+  before the lookup, and the answer is held for at least one second because
+  creating a tenant takes longer than queueing a mail.
+
+These rows use `security_pending` with a JSON payload, like the security alerts,
+and share their lease and retry policy.
+
+Signing in is not part of this: the correct password of an unverified account is
+answered with `EMAIL_NOT_VERIFIED`, any other refusal as invalid credentials.
 
 ## Retention
 

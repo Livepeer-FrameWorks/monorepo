@@ -48,6 +48,8 @@ else
   fail "register: $R"
   finish
 fi
+R2=$(register "$EMAIL" "$PASSWORD")
+check "registering the same address again gets the same answer" [ "$R2" = "$R" ]
 eventually 60 "verification email delivered" mail_seen "$EMAIL"
 TOKEN=$(mail_token "$EMAIL")
 check "email carries a verify link" [ -n "$TOKEN" ]

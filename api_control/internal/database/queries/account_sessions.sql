@@ -76,7 +76,7 @@ WHERE lower(email::text) = lower(sqlc.narg(email)::text)
 -- The user whose mailbox any of the given spellings of one address delivers to.
 -- The order does not matter to the caller. Without it the planner expects LIMIT to
 -- end a scan of the whole table early and does not use the index on canonical_email.
-SELECT id
+SELECT id, tenant_id::text AS tenant_id
 FROM commodore.users
 WHERE commodore.canonical_email(email::text)
       = ANY(ARRAY(SELECT commodore.canonical_email(spelling) FROM unnest(sqlc.arg(spellings)::text[]) AS spelling))

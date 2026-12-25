@@ -166,17 +166,15 @@ func TestAccountLookupTriesTheStoredSpellings(t *testing.T) {
 	} {
 		s, mock, done := newMockServer(t)
 		for i, address := range tc.lookup {
-			query := mock.ExpectQuery("FindUserIDByEmail").WithArgs(address)
+			query := mock.ExpectQuery("GetVerificationResendUser").WithArgs(address)
 			if i < len(tc.lookup)-1 {
 				query.WillReturnError(sql.ErrNoRows)
 			} else {
-				query.WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("user-1"))
+				query.WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", true, nil))
 			}
 		}
-		mock.ExpectExec("SetPasswordResetTokenIfAllowed").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "user-1", sqlmock.AnyArg()).
-			WillReturnResult(sqlmock.NewResult(0, 0))
-		if _, err := s.ForgotPassword(context.Background(), &commodorepb.ForgotPasswordRequest{Email: tc.typed}); err != nil {
-			t.Errorf("ForgotPassword(%+q) = %v", tc.typed, err)
+		if _, err := s.requeueVerification(context.Background(), tc.typed); err != nil {
+			t.Errorf("requeueVerification(%+q) = %v", tc.typed, err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Errorf("%+q: %v", tc.typed, err)

@@ -42,7 +42,7 @@ func (q *Queries) DeleteRefreshTokensForUser(ctx context.Context, arg DeleteRefr
 }
 
 const findUserIDByCanonicalEmail = `-- name: FindUserIDByCanonicalEmail :one
-SELECT id
+SELECT id, tenant_id::text AS tenant_id
 FROM commodore.users
 WHERE commodore.canonical_email(email::text)
       = ANY(ARRAY(SELECT commodore.canonical_email(spelling) FROM unnest($1::text[]) AS spelling))
@@ -51,14 +51,19 @@ ORDER BY commodore.canonical_email(email::text)
 LIMIT 1
 `
 
+type FindUserIDByCanonicalEmailRow struct {
+	ID       string `db:"id" json:"id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
 // The user whose mailbox any of the given spellings of one address delivers to.
 // The order does not matter to the caller. Without it the planner expects LIMIT to
 // end a scan of the whole table early and does not use the index on canonical_email.
-func (q *Queries) FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (string, error) {
+func (q *Queries) FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (FindUserIDByCanonicalEmailRow, error) {
 	row := q.db.QueryRowContext(ctx, findUserIDByCanonicalEmail, pq.Array(spellings))
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i FindUserIDByCanonicalEmailRow
+	err := row.Scan(&i.ID, &i.TenantID)
+	return i, err
 }
 
 const findUserIDByEmail = `-- name: FindUserIDByEmail :one

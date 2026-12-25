@@ -21,6 +21,11 @@ func (s *CommodoreServer) sweepSessionSecurityRetention(ctx context.Context) (in
 		}
 		deleted += count
 	}
+	links, err := queries.DeleteExpiredEmailLinkRequests(ctx)
+	if err != nil {
+		return deleted, err
+	}
+	deleted += links
 	emails, err := queries.ListTerminalAccountEmailKeys(ctx, authCodeRetentionBatch)
 	if err != nil {
 		return deleted, err

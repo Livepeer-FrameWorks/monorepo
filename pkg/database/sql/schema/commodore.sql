@@ -1473,9 +1473,9 @@ CREATE INDEX IF NOT EXISTS idx_commodore_stream_cleanup_outbox_pending_range
 -- expire after 24 hours; mandatory security alerts retry without that deadline.
 -- security_pending keeps alerts invisible to older verification-only workers.
 CREATE TABLE IF NOT EXISTS commodore.account_email_outbox (
-    user_id         UUID NOT NULL,
+    user_id         UUID NOT NULL,                          -- derived from the address for password_reset and verification_resend
     tenant_id       UUID NOT NULL,
-    purpose         TEXT NOT NULL,                          -- verification or security kind + session ID
+    purpose         TEXT NOT NULL,                          -- mail kind; security kinds end in the session ID
     status          TEXT NOT NULL DEFAULT 'pending',        -- verification pending, security_pending, or terminal
     attempts        INT NOT NULL DEFAULT 0,
     next_attempt_at TIMESTAMP NOT NULL DEFAULT NOW(),
@@ -1486,7 +1486,8 @@ CREATE TABLE IF NOT EXISTS commodore.account_email_outbox (
     completed_at    TIMESTAMP,
     payload         JSONB,
     PRIMARY KEY (user_id, purpose),
-    CONSTRAINT chk_commodore_account_email_outbox_purpose CHECK (purpose = 'verification' OR purpose ~ '^security_(sign_in|reuse):[0-9a-f-]{36}$'),
+    CONSTRAINT chk_commodore_account_email_outbox_purpose CHECK (purpose IN ('verification', 'password_reset', 'verification_resend', 'address_in_use', 'email_link')
+        OR purpose ~ '^security_(sign_in|reuse):[0-9a-f-]{36}$'),
     CONSTRAINT chk_commodore_account_email_outbox_status CHECK (status IN ('pending', 'security_pending', 'completed', 'abandoned')),
     CONSTRAINT chk_commodore_account_email_outbox_security CHECK (
         (purpose = 'verification' AND status <> 'security_pending') OR
@@ -1499,6 +1500,23 @@ CREATE INDEX IF NOT EXISTS idx_account_email_outbox_due
     ON commodore.account_email_outbox (next_attempt_at ASC) WHERE status IN ('pending', 'security_pending');
 CREATE INDEX IF NOT EXISTS idx_account_email_outbox_terminal
     ON commodore.account_email_outbox (updated_at ASC, tenant_id ASC, user_id ASC, purpose ASC) WHERE status IN ('completed', 'abandoned');
+
+-- An address and password a wallet account asked to sign in with. Neither
+-- belongs to the account until the link mailed to that address is opened, so a
+-- row reserves nothing and the address stays free for its owner. request_count
+-- limits how many addresses one account may name per day.
+CREATE TABLE IF NOT EXISTS commodore.email_link_requests (
+    user_id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    session_id UUID NOT NULL,
+    email TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    token_hash TEXT CONSTRAINT uq_email_link_requests_token UNIQUE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    request_count INT NOT NULL DEFAULT 1,
+    window_started_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_email_link_requests_expires_at ON commodore.email_link_requests (expires_at ASC);
 
 -- ============================================================================
 -- SIGNING-KEY AUDIT LOG

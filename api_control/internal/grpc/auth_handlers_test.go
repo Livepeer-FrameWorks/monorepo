@@ -6,7 +6,6 @@ import (
 	"database/sql/driver"
 	"github.com/yugabyte/pgx/v5/pgconn"
 	"net/url"
-	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -109,16 +108,17 @@ func TestRegister(t *testing.T) {
 		wantCode(t, err, codes.PermissionDenied)
 	})
 
-	// Existing email is a soft failure (Success=false), not an error — the
-	// surface must not leak whether registration errored vs. collided.
-	t.Run("existing_user_soft_fails", func(t *testing.T) {
+	// The answer for an address with an account is that of a new account; the
+	// owner is told by mail.
+	t.Run("existing_user_is_not_revealed", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery("FindUserIDByCanonicalEmail").
 			WithArgs(listContaining{"a@b.com"}).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id"}).AddRow("existing-id", "existing-tenant"))
+		expectAddressInUse(mock, "existing-id", "existing-tenant", addressUsedToRegister)
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: " A@B.COM ", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
 			TermsVersion: acceptedTermsVersion,
@@ -126,8 +126,11 @@ func TestRegister(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetSuccess() {
-			t.Errorf("Success = true, want false for existing user")
+		if !resp.GetSuccess() || strings.Contains(resp.GetMessage(), "exists") {
+			t.Errorf("registration of a used address = %+v, want the answer of a new account", resp)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet: %v", err)
 		}
 	})
 
@@ -149,14 +152,15 @@ func TestRegister(t *testing.T) {
 
 	// A +tag or Gmail-dot alias of an existing user's mailbox is that user: the
 	// lookup compares canonical mailboxes, not the literal address.
-	t.Run("alias_of_existing_user_soft_fails", func(t *testing.T) {
+	t.Run("alias_of_existing_user_notifies_the_owner", func(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectEmailNotBlocked(mock)
 		expectSignupsPaused(mock, "email", false)
 		mock.ExpectQuery("FindUserIDByCanonicalEmail").
 			WithArgs(listContaining{"first.last+promo@gmail.com"}).
-			WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("existing-id"))
+			WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id"}).AddRow("existing-id", "existing-tenant"))
+		expectAddressInUse(mock, "existing-id", "existing-tenant", addressUsedToRegister)
 		resp, err := s.Register(context.Background(), &commodorepb.RegisterRequest{
 			Email: "First.Last+promo@gmail.com", Password: "pw", HumanCheck: "human", Behavior: goodBehavior(),
 			TermsVersion: acceptedTermsVersion,
@@ -164,8 +168,11 @@ func TestRegister(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetSuccess() || resp.GetMessage() != "user already exists" {
-			t.Errorf("alias registration = %+v, want the existing-user answer", resp)
+		if !resp.GetSuccess() {
+			t.Errorf("alias registration = %+v, want the answer of a new account", resp)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Errorf("unmet: %v", err)
 		}
 	})
 
@@ -277,6 +284,7 @@ func TestVerifyEmailReusedLinkReportsAlreadyVerified(t *testing.T) {
 			mock.ExpectQuery("SELECT id, tenant_id FROM commodore.users").
 				WithArgs(tokenHash).
 				WillReturnError(sql.ErrNoRows)
+			mock.ExpectQuery("FindEmailLinkRequest").WithArgs(tokenHash).WillReturnError(sql.ErrNoRows)
 			mock.ExpectQuery("SELECT EXISTS").
 				WithArgs(tokenHash).
 				WillReturnRows(sqlmock.NewRows([]string{"verified"}).AddRow(tc.usedByVerified))
@@ -292,124 +300,6 @@ func TestVerifyEmailReusedLinkReportsAlreadyVerified(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-	}
-}
-
-func TestResendVerificationDoesNotRevealAccountState(t *testing.T) {
-	tests := []struct {
-		name string
-		rows *sqlmock.Rows
-		err  error
-	}{
-		{name: "unknown", err: sql.ErrNoRows},
-		{name: "verified", rows: sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", true, nil)},
-		{name: "cooldown", rows: sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", false, time.Now().Add(24*time.Hour))},
-	}
-	var wantMessage string
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			s, mock, done := newMockServer(t)
-			defer done()
-			expectation := mock.ExpectQuery("SELECT id, tenant_id").WithArgs("user@example.com")
-			if test.err != nil {
-				expectation.WillReturnError(test.err)
-			} else {
-				expectation.WillReturnRows(test.rows)
-			}
-			resp, err := s.ResendVerification(context.Background(), &commodorepb.ResendVerificationRequest{Email: "user@example.com"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if !resp.GetSuccess() {
-				t.Fatalf("response = %#v, want generic success", resp)
-			}
-			if wantMessage == "" {
-				wantMessage = resp.GetMessage()
-			} else if resp.GetMessage() != wantMessage {
-				t.Fatalf("message = %q, want %q", resp.GetMessage(), wantMessage)
-			}
-		})
-	}
-}
-
-func TestResendVerificationCooldownIsAtomic(t *testing.T) {
-	s, mock, done := newMockServer(t)
-	defer done()
-	mock.ExpectQuery("SELECT id, tenant_id").
-		WithArgs("user@example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", false, time.Now()))
-	// A concurrent resend already stamped the cooldown: nothing is queued.
-	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE commodore.users.*token_expires_at <=").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "user-1", sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectCommit()
-
-	resp, err := s.ResendVerification(context.Background(), &commodorepb.ResendVerificationRequest{Email: "user@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !resp.GetSuccess() || !strings.Contains(resp.GetMessage(), "if an account exists") {
-		t.Fatalf("response = %#v, want generic success", resp)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// A resend that wins the cooldown queues delivery in the same transaction, so
-// an SMTP failure leaves a retried obligation instead of a lost email.
-func TestResendVerificationQueuesDeliveryWithCooldown(t *testing.T) {
-	s, mock, done := newMockServer(t)
-	defer done()
-	kicked := false
-	s.accountEmailKickFn = func() { kicked = true }
-	mock.ExpectQuery("SELECT id, tenant_id").
-		WithArgs("user@example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", false, time.Now().Add(-time.Hour)))
-	mock.ExpectBegin()
-	mock.ExpectExec("UPDATE commodore.users.*token_expires_at <=").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "user-1", sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("INSERT INTO commodore.account_email_outbox").
-		WithArgs("user-1", "tenant-1", accountEmailPurposeVerification).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	resp, err := s.ResendVerification(context.Background(), &commodorepb.ResendVerificationRequest{Email: "user@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !resp.GetSuccess() {
-		t.Fatalf("response = %#v, want generic success", resp)
-	}
-	if !kicked {
-		t.Fatal("queued verification email was not handed to the outbox for immediate delivery")
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestForgotPasswordPersistsPerAccountCooldown(t *testing.T) {
-	s, mock, done := newMockServer(t)
-	defer done()
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM commodore.users WHERE lower(email::text) = lower($1::text)")).
-		WithArgs("user@example.com").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("user-1"))
-	mock.ExpectExec("UPDATE commodore.users.*reset_token_expires <=").
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "user-1", sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 0))
-
-	resp, err := s.ForgotPassword(context.Background(), &commodorepb.ForgotPasswordRequest{Email: "user@example.com"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !resp.GetSuccess() || !strings.Contains(resp.GetMessage(), "if an account exists") {
-		t.Fatalf("response = %#v, want generic success", resp)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
 	}
 }
 
@@ -450,9 +340,7 @@ func TestRecoveryTurnstileIsRequiredWhenConfigured(t *testing.T) {
 	wantCode(t, err, codes.PermissionDenied)
 
 	ctx := metadata.NewIncomingContext(context.Background(), metadata.Pairs("x-client-ip", "203.0.113.10"))
-	mock.ExpectQuery(regexp.QuoteMeta("SELECT id FROM commodore.users WHERE lower(email::text) = lower($1::text)")).
-		WithArgs("user@example.com").
-		WillReturnError(sql.ErrNoRows)
+	expectAddressRequest(mock, accountEmailPurposePasswordReset, "user@example.com")
 	resp, err := s.ForgotPassword(ctx, &commodorepb.ForgotPasswordRequest{Email: "user@example.com", TurnstileToken: "proof"})
 	if err != nil || !resp.GetSuccess() {
 		t.Fatalf("response = %#v, error = %v", resp, err)

@@ -88,7 +88,7 @@ func (q *Queries) DeleteUserWallet(ctx context.Context, arg DeleteUserWalletPara
 }
 
 const findOtherUserIDByEmail = `-- name: FindOtherUserIDByEmail :one
-SELECT id
+SELECT id, tenant_id::text AS tenant_id
 FROM commodore.users
 WHERE LOWER(email::text) = ANY($1::text[]) AND id != $2
 LIMIT 1
@@ -99,11 +99,16 @@ type FindOtherUserIDByEmailParams struct {
 	ID        string   `db:"id" json:"id"`
 }
 
-func (q *Queries) FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (string, error) {
+type FindOtherUserIDByEmailRow struct {
+	ID       string `db:"id" json:"id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) FindOtherUserIDByEmail(ctx context.Context, arg FindOtherUserIDByEmailParams) (FindOtherUserIDByEmailRow, error) {
 	row := q.db.QueryRowContext(ctx, findOtherUserIDByEmail, pq.Array(arg.Spellings), arg.ID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i FindOtherUserIDByEmailRow
+	err := row.Scan(&i.ID, &i.TenantID)
+	return i, err
 }
 
 const findUserByResetToken = `-- name: FindUserByResetToken :one
@@ -271,38 +276,6 @@ func (q *Queries) IsVerificationTokenOfVerifiedUser(ctx context.Context, verific
 	return verified, err
 }
 
-const linkUserEmail = `-- name: LinkUserEmail :exec
-UPDATE commodore.users
-SET email = $1,
-    password_hash = $2,
-    verification_token = $3,
-    token_expires_at = $4,
-    verified = false,
-    updated_at = NOW()
-WHERE id = $5 AND tenant_id = $6
-`
-
-type LinkUserEmailParams struct {
-	Email             sql.NullString `db:"email" json:"email"`
-	PasswordHash      sql.NullString `db:"password_hash" json:"password_hash"`
-	VerificationToken sql.NullString `db:"verification_token" json:"verification_token"`
-	TokenExpiresAt    sql.NullTime   `db:"token_expires_at" json:"token_expires_at"`
-	ID                string         `db:"id" json:"id"`
-	TenantID          string         `db:"tenant_id" json:"tenant_id"`
-}
-
-func (q *Queries) LinkUserEmail(ctx context.Context, arg LinkUserEmailParams) error {
-	_, err := q.db.ExecContext(ctx, linkUserEmail,
-		arg.Email,
-		arg.PasswordHash,
-		arg.VerificationToken,
-		arg.TokenExpiresAt,
-		arg.ID,
-		arg.TenantID,
-	)
-	return err
-}
-
 const listConsumedWalletChallengeKeys = `-- name: ListConsumedWalletChallengeKeys :many
 SELECT id FROM commodore.wallet_auth_challenges
 WHERE consumed_at < ((NOW() AT TIME ZONE 'UTC') - INTERVAL '24 hours')
@@ -412,50 +385,24 @@ func (q *Queries) ResetUserPassword(ctx context.Context, arg ResetUserPasswordPa
 const setPasswordResetToken = `-- name: SetPasswordResetToken :exec
 UPDATE commodore.users
 SET reset_token = $1, reset_token_expires = $2, updated_at = NOW()
-WHERE id = $3
+WHERE id = $3 AND tenant_id = $4
 `
 
 type SetPasswordResetTokenParams struct {
 	ResetToken        sql.NullString `db:"reset_token" json:"reset_token"`
 	ResetTokenExpires sql.NullTime   `db:"reset_token_expires" json:"reset_token_expires"`
 	ID                string         `db:"id" json:"id"`
+	TenantID          string         `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) SetPasswordResetToken(ctx context.Context, arg SetPasswordResetTokenParams) error {
-	_, err := q.db.ExecContext(ctx, setPasswordResetToken, arg.ResetToken, arg.ResetTokenExpires, arg.ID)
-	return err
-}
-
-const setPasswordResetTokenIfAllowed = `-- name: SetPasswordResetTokenIfAllowed :execrows
-UPDATE commodore.users
-SET reset_token = $1,
-    reset_token_expires = $2,
-    updated_at = NOW()
-WHERE id = $3
-  AND (
-    reset_token_expires IS NULL
-    OR reset_token_expires <= $4
-  )
-`
-
-type SetPasswordResetTokenIfAllowedParams struct {
-	ResetToken        sql.NullString `db:"reset_token" json:"reset_token"`
-	ResetTokenExpires sql.NullTime   `db:"reset_token_expires" json:"reset_token_expires"`
-	ID                string         `db:"id" json:"id"`
-	CooldownCutoff    sql.NullTime   `db:"cooldown_cutoff" json:"cooldown_cutoff"`
-}
-
-func (q *Queries) SetPasswordResetTokenIfAllowed(ctx context.Context, arg SetPasswordResetTokenIfAllowedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setPasswordResetTokenIfAllowed,
+	_, err := q.db.ExecContext(ctx, setPasswordResetToken,
 		arg.ResetToken,
 		arg.ResetTokenExpires,
 		arg.ID,
-		arg.CooldownCutoff,
+		arg.TenantID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const updateUserFirstName = `-- name: UpdateUserFirstName :exec

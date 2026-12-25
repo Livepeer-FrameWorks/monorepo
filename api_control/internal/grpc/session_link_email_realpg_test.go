@@ -5,12 +5,15 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 	"github.com/google/uuid"
@@ -48,7 +51,12 @@ VALUES($1,$2,true,false,'outstanding-reset',NOW()+INTERVAL '1 hour')`, owner, te
 					t.Fatal(err)
 				}
 			}
-			s := &CommodoreServer{db: db, logger: logrus.New(), tokenHasher: testTokenHasher(t), runtimeSettings: refreshTokenTestSettings, accountEmailKickFn: func() {}}
+			s := &CommodoreServer{db: db, logger: logrus.New(), tokenHasher: testTokenHasher(t), accountEmailKickFn: func() {}}
+			s.runtimeSettings = func() RuntimeSettings {
+				settings := refreshTokenTestSettings()
+				settings.Branding.WebAppURL = "https://app.example.test"
+				return settings
+			}
 			issue := func(owner string) *commodorepb.AuthResponse {
 				t.Helper()
 				var response *commodorepb.AuthResponse
@@ -91,48 +99,42 @@ WHERE tenant_id=$1 AND user_id=$2 AND token_hash=$4`, tenant, user, hashToken(le
 				}()
 			}
 			email := user + "@example.test"
-			var response *commodorepb.LinkEmailResponse
-			if failure == "" {
-				type result struct {
-					response *commodorepb.LinkEmailResponse
-					err      error
-					email    string
-				}
-				results := make(chan result, 2)
-				start := make(chan struct{})
-				for _, candidate := range []string{email, user + ".second@example.test"} {
-					go func() {
-						<-start
-						callResponse, callErr := s.LinkEmail(caller, &commodorepb.LinkEmailRequest{Email: candidate, Password: "new-password"})
-						results <- result{callResponse, callErr, candidate}
-					}()
-				}
-				close(start)
-				wins, conflicts := 0, 0
-				for range 2 {
-					entry := <-results
-					if entry.err == nil {
-						wins++
-						response = entry.response
-						email = entry.email
-					} else if status.Code(entry.err) == codes.AlreadyExists {
-						conflicts++
-					} else {
-						t.Fatalf("concurrent LinkEmail: %v", entry.err)
+			confirm := func() error {
+				token := ""
+				s.securityEmailSendFn = func(_ context.Context, message emailpkg.Message) error {
+					if message.To != email {
+						t.Errorf("confirmation sent to %q, want %q", message.To, email)
 					}
+					_, rest, _ := strings.Cut(message.TextBody, "/verify-email#token=")
+					token = strings.Fields(rest)[0]
+					return nil
 				}
-				if wins != 1 || conflicts != 1 {
-					t.Fatalf("credential-link winners=%d conflicts=%d, want exactly one of each", wins, conflicts)
+				if deliverErr := s.deliverEmailLink(ctx, accountEmailOutboxRow{userID: user, tenantID: tenant}); deliverErr != nil {
+					t.Fatal(deliverErr)
+				}
+				return s.withEventTx(ctx, func(tx *sql.Tx) error { return s.applyEmailLinkTx(ctx, tx, user, tenant, hashToken(token)) })
+			}
+			link := func(address string) error {
+				_, linkErr := s.LinkEmail(caller, &commodorepb.LinkEmailRequest{Email: address, Password: "new-password"})
+				return linkErr
+			}
+			if failure == "account_email_outbox" {
+				if err = link(email); status.Code(err) != codes.Unavailable {
+					t.Fatalf("acknowledged a link request without its mail: %v", err)
 				}
 			} else {
-				response, err = s.LinkEmail(caller, &commodorepb.LinkEmailRequest{Email: email, Password: "new-password"})
-			}
-			if failure != "" {
-				if status.Code(err) != codes.Unavailable {
-					t.Fatalf("acknowledged incomplete credential/session transaction: response=%v err=%v", response, err)
+				for _, address := range []string{user + ".first@example.test", email} {
+					if err = link(address); err != nil {
+						t.Fatal(err)
+					}
 				}
-			} else if err != nil || !response.GetSuccess() {
-				t.Fatalf("link email: response=%v err=%v", response, err)
+				var pending sql.NullString
+				if err = db.QueryRowContext(ctx, `SELECT email FROM commodore.users WHERE id=$1`, user).Scan(&pending); err != nil || pending.Valid {
+					t.Fatalf("an unconfirmed address is on the account: %v %v", pending, err)
+				}
+				if err = confirm(); (err != nil) != (failure != "") {
+					t.Fatalf("confirm = %v", err)
+				}
 			}
 			for _, entry := range []struct {
 				name, token string
@@ -164,10 +166,111 @@ WHERE tenant_id=$1 AND user_id=$2 AND token_hash=$4`, tenant, user, hashToken(le
 			if _, err = s.RefreshToken(ctx, &commodorepb.RefreshTokenRequest{RefreshToken: current.RefreshToken}); err != nil {
 				t.Fatalf("current legacy successor could not refresh: %v", err)
 			}
-			var queued int
-			if err = db.QueryRowContext(ctx, `SELECT count(*) FROM commodore.account_email_outbox WHERE tenant_id=$1 AND user_id=$2 AND purpose='verification' AND status='pending'`, tenant, user).Scan(&queued); err != nil || queued != 1 {
-				t.Fatalf("verification delivery not durable: count=%d err=%v", queued, err)
+			if err = link(user + ".third@example.test"); status.Code(err) != codes.AlreadyExists {
+				t.Fatalf("second address = %v, want AlreadyExists", err)
+			}
+			if err = confirm(); err == nil {
+				t.Fatal("a completed request was confirmed again")
 			}
 		})
+	}
+}
+
+// One account can have a limited number of addresses mailed per day, and a
+// request for an address reserves nothing: its owner can still register it.
+func TestEmailLinkRequestLimits_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	ctx := t.Context()
+	queries := commodoredb.New(db)
+	user, tenant := uuid.NewString(), uuid.NewString()
+	save := func() int64 {
+		t.Helper()
+		saved, err := queries.SaveEmailLinkRequest(ctx, commodoredb.SaveEmailLinkRequestParams{
+			UserID: user, TenantID: tenant, SessionID: uuid.NewString(), Email: "owner@example.test", PasswordHash: "hash", DailyLimit: emailLinksPerDay,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return saved
+	}
+	for i := range emailLinksPerDay {
+		if save() != 1 {
+			t.Fatalf("request %d was refused", i+1)
+		}
+	}
+	if save() != 0 {
+		t.Fatal("a request past the daily limit was saved")
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE commodore.email_link_requests SET window_started_at = NOW() - INTERVAL '25 hours'`); err != nil {
+		t.Fatal(err)
+	}
+	if save() != 1 {
+		t.Fatal("the limit did not end with its day")
+	}
+	s := &CommodoreServer{db: db, logger: logrus.New(), tokenHasher: testTokenHasher(t), accountEmailKickFn: func() {}}
+	if resp, err := s.Register(ctx, registerRequest("owner@example.test")); err != nil || !resp.GetSuccess() {
+		t.Fatalf("Register = %v, %v", resp, err)
+	}
+	var registered int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM commodore.users WHERE email = 'owner@example.test'`).Scan(&registered); err != nil || registered != 1 {
+		t.Fatalf("the owner of a requested address has %d accounts, %v; want 1", registered, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE commodore.email_link_requests SET expires_at = NOW() - INTERVAL '1 second'`); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := queries.DeleteExpiredEmailLinkRequests(ctx); err != nil || deleted != 1 {
+		t.Fatalf("expired requests removed = %d, %v", deleted, err)
+	}
+}
+
+// Recovery requests for one address share a cooldown, survive a failed send and
+// keep no copy of the address once settled.
+func TestRecoveryRequestOutbox_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	ctx := t.Context()
+	user, tenant := uuid.NewString(), uuid.NewString()
+	if _, err := db.ExecContext(ctx, `INSERT INTO commodore.users(id,tenant_id,email,verified) VALUES($1,$2,'known@example.test',true)`, user, tenant); err != nil {
+		t.Fatal(err)
+	}
+	s := &CommodoreServer{db: db, logger: logrus.New(), accountEmailKickFn: func() {}}
+	s.runtimeSettings = func() RuntimeSettings {
+		var settings RuntimeSettings
+		settings.Branding.WebAppURL = "https://app.example.test"
+		return settings
+	}
+	fail := true
+	var sent []string
+	s.securityEmailSendFn = func(_ context.Context, message emailpkg.Message) error {
+		if fail {
+			return errors.New("relay down")
+		}
+		sent = append(sent, message.To)
+		return nil
+	}
+	for _, address := range []string{"Known@Example.Test", "known@example.test", "unknown@example.test"} {
+		if _, err := s.ForgotPassword(ctx, &commodorepb.ForgotPasswordRequest{Email: address}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	drain := func() (rows, pending, addresses int) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, `UPDATE commodore.account_email_outbox SET next_attempt_at = NOW() - INTERVAL '1 second'`); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			s.accountEmailOutboxWorker().ProcessBatch(ctx)
+		}
+		if err := db.QueryRowContext(ctx, `SELECT count(*), count(*) FILTER (WHERE status = 'security_pending'), count(*) FILTER (WHERE payload ? 'email')
+FROM commodore.account_email_outbox`).Scan(&rows, &pending, &addresses); err != nil {
+			t.Fatal(err)
+		}
+		return rows, pending, addresses
+	}
+	if rows, pending, _ := drain(); rows != 2 || pending != 1 || len(sent) != 0 {
+		t.Fatalf("after a failed send: rows=%d pending=%d sent=%v, want 2 rows with the known address still pending", rows, pending, sent)
+	}
+	fail = false
+	if rows, pending, addresses := drain(); rows != 2 || pending != 0 || addresses != 0 || len(sent) != 1 || sent[0] != "known@example.test" {
+		t.Fatalf("after delivery: rows=%d pending=%d addresses=%d sent=%v", rows, pending, addresses, sent)
 	}
 }

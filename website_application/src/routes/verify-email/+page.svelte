@@ -274,6 +274,7 @@
           <div class="space-y-2 text-sm text-muted-foreground mb-4">
             <p>• Check your spam/junk folder if you don't see the email</p>
             <p>• The verification link expires in 24 hours</p>
+            <p>• If the address already has an account, the email tells you how to sign in</p>
             <p>• You'll be able to sign in once your email is verified</p>
           </div>
 
