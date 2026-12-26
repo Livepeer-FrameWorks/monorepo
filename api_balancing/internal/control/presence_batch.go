@@ -50,7 +50,23 @@ func isStatementTimeout(err error) bool {
 // otherwise, and every single item that still timed out. A timed-out attempt costs its statement_timeout plus the
 // 1.5 to 2 s YugabyteDB takes to cancel the waiting statement, several times a successful attempt, so a wide split
 // that isolates one held item of a full batch in three timed-out attempts (25, 5, 1) costs less than halving it in six.
+// A batch of one item is attempted twice: storage that stalls for about a second also ends a statement with 57014, and
+// an item that a wider part already attempted has had its second chance.
 func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func([]T) error, fail func([]T, error)) {
+	if len(items) == 1 {
+		once := attempt
+		attempt = func(part []T) error {
+			err := once(part)
+			if isStatementTimeout(err) && ctx.Err() == nil {
+				err = once(part)
+			}
+			return err
+		}
+	}
+	splitTimedOutPart(ctx, items, attempt, fail)
+}
+
+func splitTimedOutPart[T any](ctx context.Context, items []T, attempt func([]T) error, fail func([]T, error)) {
 	if len(items) == 0 {
 		return
 	}
@@ -64,7 +80,7 @@ func splitOnStatementTimeout[T any](ctx context.Context, items []T, attempt func
 	}
 	size := (len(items) + presenceSplitParts - 1) / presenceSplitParts
 	for start := 0; start < len(items); start += size {
-		splitOnStatementTimeout(ctx, items[start:min(start+size, len(items))], attempt, fail)
+		splitTimedOutPart(ctx, items[start:min(start+size, len(items))], attempt, fail)
 	}
 }
 

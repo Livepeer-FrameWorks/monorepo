@@ -56,6 +56,27 @@ func TestSplitOnStatementTimeoutIsolatesTheHeldItem(t *testing.T) {
 	}
 }
 
+// A batch of one item has no smaller part to retry, so it is attempted a second time: a database that stalled for
+// one statement does not fail the refresh, and a row that stays held costs two attempts.
+func TestSplitOnStatementTimeoutRetriesALoneItemOnce(t *testing.T) {
+	for name, tc := range map[string]struct{ timeouts, wantAttempts, wantFailed int }{
+		"stalled once": {timeouts: 1, wantAttempts: 2, wantFailed: 0},
+		"stays held":   {timeouts: 9, wantAttempts: 2, wantFailed: 1},
+	} {
+		attempts, failed := 0, 0
+		splitOnStatementTimeout(context.Background(), []int{7}, func([]int) error {
+			attempts++
+			if attempts <= tc.timeouts {
+				return errStatementTimeout
+			}
+			return nil
+		}, func([]int, error) { failed++ })
+		if attempts != tc.wantAttempts || failed != tc.wantFailed {
+			t.Errorf("%s: %d attempts and %d failures, want %d and %d", name, attempts, failed, tc.wantAttempts, tc.wantFailed)
+		}
+	}
+}
+
 // Only a statement timeout splits a part; any other error fails the whole part at once.
 func TestSplitOnStatementTimeoutFailsOtherErrorsWhole(t *testing.T) {
 	boom := errors.New("connection reset")
