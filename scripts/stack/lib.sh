@@ -1158,7 +1158,8 @@ every_replica() {
   done
 }
 
-# upload_vod <file> <title> [input-options-json]: multipart upload through presigned parts. Prints the
+# upload_vod <file> <title> [input-options-json]: multipart upload through presigned parts. A part that
+# storage answers with a 5xx or not at all is sent again, as an uploading client does. Prints the
 # completed VodAsset JSON. Presigned URLs are signed for their Host, so an
 # address the runner cannot reach is redirected with STORAGE_CONNECT_TO
 # ("host:port:target:port", curl --connect-to syntax) instead of being rewritten.
@@ -1196,7 +1197,7 @@ with open(path, 'rb') as source:
         sys.stdout.buffer.write(chunk)
         remaining -= len(chunk)
 PY
-      curl -fsS -m 120 ${connect[@]+"${connect[@]}"} -X PUT --data-binary @- -D - -o /dev/null "$url" | awk 'tolower($1)=="etag:"{print $2}' | tr -d '\r"') || { echo "part $pn upload failed" >&2; return 1; }
+      curl -fsS -m 120 --retry "${UPLOAD_PART_RETRIES:-5}" ${connect[@]+"${connect[@]}"} -X PUT --data-binary @- -D - -o /dev/null "$url" | awk 'tolower($1)=="etag:"{etag=$2} END{print etag}' | tr -d '\r"') || { echo "part $pn upload failed" >&2; return 1; }
     [ -n "$etag" ] || { echo "part $pn upload returned no ETag" >&2; return 1; }
     parts=$(echo "$parts" | jq -c --argjson pn "$pn" --arg e "$etag" '. + [{partNumber:$pn,etag:$e}]')
   done

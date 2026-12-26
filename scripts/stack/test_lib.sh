@@ -1697,6 +1697,55 @@ healthy_gateways_uses_the_discovery_bound() (
 )
 expect 'healthy_gateways counts what gateway discovery offers' healthy_gateways_uses_the_discovery_bound
 
+# upload_vod sends a part again when storage answers 5xx, as an uploading
+# client does, and still fails when storage keeps answering 5xx.
+upload_vod_retries_a_part() (
+  local dir="$work/upload-retry" port pid rc=0 failing=$1
+  unset -f sleep
+  mkdir -p "$dir" && printf 'part body' >"$dir/source.mp4"
+  python3 - "$dir" "$failing" <<'PY' &
+import http.server, sys
+where, failing = sys.argv[1], int(sys.argv[2])
+seen = 0
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_PUT(self):
+        global seen
+        seen += 1
+        body = self.rfile.read(int(self.headers['Content-Length']))
+        self.send_response(504 if seen <= failing or body != b'part body' else 200)
+        if seen > failing:
+            self.send_header('ETag', '"etag-%d"' % seen)
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+    def log_message(self, *_):
+        pass
+server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+open(where + '/port.tmp', 'w').write(str(server.server_port))
+import os
+os.rename(where + '/port.tmp', where + '/port')
+server.serve_forever()
+PY
+  pid=$!
+  trap 'kill "$pid" 2>/dev/null; rm -rf "$dir"' EXIT
+  for _ in $(seq 50); do [ -s "$dir/port" ] && break; sleep 0.1; done
+  port=$(cat "$dir/port") || return 1
+  STORAGE_CONNECT_TO='' UPLOAD_PART_RETRIES=2
+  gql() {
+    case "$1" in
+      *createVodUpload*) jq -cn --arg u "http://127.0.0.1:$port/part" '{data:{createVodUpload:{id:"up",partSize:1024,parts:[{partNumber:1,presignedUrl:$u}]}}}' ;;
+      *) jq -cn --argjson v "$2" '{data:{completeVodUpload:$v.i}}' ;;
+    esac
+  }
+  out=$(upload_vod "$dir/source.mp4" retry 2>"$dir/err") || rc=$?
+  if [ "$failing" = 1 ]; then
+    [ "$rc" = 0 ] && [ "$(echo "$out" | jq -r '.parts[0].etag')" = etag-2 ]
+  else
+    [ "$rc" != 0 ] && grep -q 'part 1 upload failed' "$dir/err"
+  fi
+)
+expect 'upload_vod sends a part again after a 5xx from storage' upload_vod_retries_a_part 1
+expect 'upload_vod fails when storage keeps answering 5xx' upload_vod_retries_a_part 9
+
 # Scenario 117 names the stream by its UUID wherever it reads databases.
 abuse_blocklist_reads_internal_name_by_uuid() {
   grep -q 'INTERNAL=$(internal_name_of "$UUID")' "$here/scenarios/117-abuse-blocklist.sh" &&
