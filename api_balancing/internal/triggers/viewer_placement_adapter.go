@@ -84,7 +84,7 @@ func (adapter *ViewerPlacementAdapter) AdmitViewer(ctx context.Context, connecti
 	}
 	decision, err := adapter.Gate.Admit(ctx, input)
 	if err != nil {
-		return federation.PlacementAdmissionDecision{}, err
+		return federation.PlacementAdmissionDecision{}, federation.SourceStateError(ctx, adapter.Source, authority, err)
 	}
 	if connection.PreSource {
 		// A direct viewer may arrive after its previous replica was cleared.
@@ -117,7 +117,7 @@ func (adapter *ViewerPlacementAdapter) AdmitViewer(ctx context.Context, connecti
 			Choice: placement.Choice{ClusterID: connection.ClusterID, NodeID: connection.NodeID}, AttemptID: attempt, ExpiresAt: until,
 		})
 		if prepareErr != nil {
-			return federation.PlacementAdmissionDecision{}, prepareErr
+			return federation.PlacementAdmissionDecision{}, federation.SourceStateError(ctx, adapter.Source, authority, prepareErr)
 		}
 		if prepared.ExpiresAt.Before(decision.ExpiresAt) {
 			decision.ExpiresAt = prepared.ExpiresAt

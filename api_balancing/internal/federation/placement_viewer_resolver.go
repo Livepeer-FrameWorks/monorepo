@@ -3,6 +3,7 @@ package federation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
@@ -15,6 +16,24 @@ import (
 
 type ViewerPlacementSourceReader interface {
 	ResolveSourceGeneration(context.Context, balancer.PlacementAuthority) (string, time.Time, error)
+}
+
+// SourceStateError is the answer to a live viewer whose placement failed after
+// its source had been found. A publisher can end between two steps, and the
+// later step then fails on the missing source. The source's own state is read
+// again: when it is offline or starting, the returned error reports that state
+// and still wraps cause. A refusal stays the refusal, and a source that is
+// still there, or whose state cannot be read, leaves cause unchanged.
+func SourceStateError(ctx context.Context, source ViewerPlacementSourceReader, authority balancer.PlacementAuthority, cause error) error {
+	if errors.Is(cause, control.ErrLiveSourceOffline) || errors.Is(cause, control.ErrLiveSourceStarting) ||
+		errors.Is(cause, ErrProtocolNotOffered) || control.ClassifyViewerPlacementError(cause) == control.ViewerPlacementDenied {
+		return cause
+	}
+	_, _, err := source.ResolveSourceGeneration(ctx, authority)
+	if errors.Is(err, control.ErrLiveSourceOffline) || errors.Is(err, control.ErrLiveSourceStarting) {
+		return fmt.Errorf("%w: %w", err, cause)
+	}
+	return cause
 }
 
 // ViewerPlacementNameReader resolves the signed pair for stored media, whose
@@ -153,7 +172,7 @@ func (resolver *ViewerPlacementResolver) PrepareViewer(ctx context.Context, requ
 		// invalidate the route; the source generation check below still binds it.
 		if placementDecisionFactsEqual(subject.authority, current) {
 			if routeErr != nil {
-				return balancer.PlacementPreparationResult{}, routeErr
+				return balancer.PlacementPreparationResult{}, SourceStateError(ctx, resolver.Source, current, routeErr)
 			}
 			break
 		}

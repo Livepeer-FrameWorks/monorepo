@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/balancer"
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/federation"
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
@@ -15,6 +16,8 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	mediapb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type viewerNamedAuthorityFunc func(context.Context, string, string) (localauthority.PlacementPair, error)
@@ -228,6 +231,62 @@ func TestViewerPlacementAdapterTrustedInputsAndLifetime(t *testing.T) {
 				t.Fatal("invalid authority reached source/discovery")
 			}
 		})
+	}
+}
+
+// A publisher that ends between two steps of one admission fails the later step.
+// The viewer is answered for the state the source is in now: offline is a
+// denial, and a source that is still there keeps the step's retryable error.
+func TestViewerPlacementAdapterReportsSourceLostDuringAdmission(t *testing.T) {
+	stepErr := status.Error(codes.FailedPrecondition, "current publisher generation is unavailable")
+	for _, step := range []string{"observe", "prepare"} {
+		for name, lost := range map[string]error{"ended": control.ErrLiveSourceOffline, "restarting": control.ErrLiveSourceStarting, "still there": nil} {
+			t.Run(step+" "+name, func(t *testing.T) {
+				now := time.Now()
+				reads := 0
+				adapter := &ViewerPlacementAdapter{
+					Authority: viewerNamedAuthorityFunc(func(context.Context, string, string) (localauthority.PlacementPair, error) {
+						return viewerAdapterPair(now), nil
+					}),
+					Source: viewerSourceGenerationFunc(func(context.Context, balancer.PlacementAuthority) (string, time.Time, error) {
+						if reads++; reads > 1 && lost != nil {
+							return "", time.Time{}, lost
+						}
+						return "owner-generation", now.Add(10 * time.Second), nil
+					}),
+					GeoIP: &geoip.Reader{}, GeoCache: cache.New(cache.Options{TTL: time.Minute, MaxEntries: 16}, cache.MetricsHooks{}),
+				}
+				adapter.GeoCache.Set("203.0.113.1", &geoip.GeoData{Latitude: 40.7, Longitude: -74}, time.Minute)
+				adapter.Gate = &federation.PlacementPolicyGate{CellID: "us-cell", Authority: viewerPlacementPairReader{pair: viewerAdapterPair(now)}, Router: balancer.PlacementRouter{
+					Observe: func(context.Context, balancer.PlacementCell, balancer.PlacementRouteRequest) (balancer.PlacementCellObservation, error) {
+						candidate := placement.Candidate{TenantID: "tenant", ClusterID: "us", NodeID: "edge", OwnerTenantID: "tenant", AllowedVerbs: []placement.Verb{placement.Serve},
+							ObservedAt: now, ExpiresAt: now.Add(15 * time.Second), Capacity: placement.CapacityAvailable, BWAvailable: 900, BWLimit: 1000,
+							RAMUsed: 1, RAMMax: 100, Presence: placement.Present, SourceFeasible: true, Location: &placement.Coordinates{Latitude: 40.7, Longitude: -74}}
+						if step == "observe" {
+							candidate.Presence, candidate.SourceFeasible = placement.Absent, false
+						}
+						return balancer.PlacementCellObservation{Complete: true, ObservedAt: now, ExpiresAt: now.Add(15 * time.Second), Candidates: []placement.Candidate{candidate}}, nil
+					},
+					Prepare: func(context.Context, balancer.PlacementCell, balancer.PlacementPreparationRequest) (balancer.PlacementPreparationResult, error) {
+						return balancer.PlacementPreparationResult{}, stepErr
+					}}}
+				_, err := adapter.AdmitViewer(t.Context(), ViewerPlacementConnection{TenantID: "tenant", InternalName: "stream", ClusterID: "us", NodeID: "edge",
+					Connector: "HLS", ClientAddress: "203.0.113.1", PreSource: true})
+				if err == nil {
+					t.Fatal("admission without a source succeeded")
+				}
+				if lost != nil && !errors.Is(err, lost) {
+					t.Fatalf("admission error = %v, want %v", err, lost)
+				}
+				if lost == nil && (errors.Is(err, control.ErrLiveSourceOffline) || errors.Is(err, control.ErrLiveSourceStarting)) {
+					t.Fatalf("admission error = %v for a source that is still there", err)
+				}
+				// The deletion recheck of PLAY_REWRITE reads the missing path.
+				if _, missing := errors.AsType[*federation.NoSourcePathError](err); missing != (step == "observe") {
+					t.Fatalf("admission error = %v, missing path = %t", err, missing)
+				}
+			})
+		}
 	}
 }
 

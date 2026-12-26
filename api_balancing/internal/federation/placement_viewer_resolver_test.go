@@ -12,6 +12,8 @@ import (
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -133,5 +135,59 @@ func TestViewerPlacementResolverRevalidatesAuthorityAndSource(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A publisher that ends while its viewer is routed fails whichever step reads
+// the source next. The viewer must learn the stream is offline or starting, not
+// that routing failed; a refusal and a source that is still there keep the
+// routing error.
+func TestViewerPlacementResolverReportsSourceLostDuringRouting(t *testing.T) {
+	stepErr := status.Error(codes.FailedPrecondition, "current publisher generation is unavailable")
+	for name, source := range map[string]error{
+		"ended": control.ErrLiveSourceOffline, "restarting": control.ErrLiveSourceStarting,
+		"still there": nil, "source read failed": errors.New("registry unavailable"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newDiscoveryFixture(t)
+			f.pair.Tenant.ValidUntil, f.pair.Object.ValidUntil = time.Now().Add(time.Minute), time.Now().Add(time.Minute)
+			f.pair.Object.Authority.PlaybackId = "public"
+			reads := 0
+			resolver := ViewerPlacementResolver{Authority: f.discovery.Authority,
+				Router: balancer.PlacementRouter{
+					Observe: func(context.Context, balancer.PlacementCell, balancer.PlacementRouteRequest) (balancer.PlacementCellObservation, error) {
+						return balancer.PlacementCellObservation{}, stepErr
+					},
+					Prepare: func(context.Context, balancer.PlacementCell, balancer.PlacementPreparationRequest) (balancer.PlacementPreparationResult, error) {
+						return balancer.PlacementPreparationResult{}, stepErr
+					}},
+				Source: viewerSourceReaderFunc(func(context.Context, balancer.PlacementAuthority) (string, time.Time, error) {
+					if reads++; reads > 1 && source != nil {
+						return "", time.Time{}, source
+					}
+					return "source-generation", time.Now().Add(10 * time.Second), nil
+				})}
+			_, err := resolver.PrepareViewer(t.Context(), control.ViewerPlacementRequest{TenantID: "tenant", StreamID: "stream", InternalName: "internal", PlaybackID: "public", Protocol: "hls"})
+			for _, state := range []error{control.ErrLiveSourceOffline, control.ErrLiveSourceStarting} {
+				if err == nil || errors.Is(err, state) != errors.Is(source, state) {
+					t.Fatalf("source lost during routing = %v with source state %v", err, source)
+				}
+			}
+		})
+	}
+}
+
+func TestSourceStateErrorKeepsRefusals(t *testing.T) {
+	offline := viewerSourceReaderFunc(func(context.Context, balancer.PlacementAuthority) (string, time.Time, error) {
+		return "", time.Time{}, control.ErrLiveSourceOffline
+	})
+	for _, refusal := range []error{status.Error(codes.PermissionDenied, "destination denied"), balancer.ErrPlacementAuthorityDenied, ErrProtocolNotOffered} {
+		if err := SourceStateError(t.Context(), offline, balancer.PlacementAuthority{}, refusal); !errors.Is(err, refusal) || errors.Is(err, control.ErrLiveSourceOffline) {
+			t.Fatalf("refusal %v was answered as %v", refusal, err)
+		}
+	}
+	cause := &NoSourcePathError{ClusterID: "us", NodeID: "edge"}
+	if err := SourceStateError(t.Context(), offline, balancer.PlacementAuthority{}, cause); !errors.Is(err, control.ErrLiveSourceOffline) || !errors.Is(err, cause) {
+		t.Fatalf("lost source = %v, want offline that still wraps the missing path", err)
 	}
 }
