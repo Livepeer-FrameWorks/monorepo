@@ -2,7 +2,8 @@
 """Forward real S3 traffic; stall two PUTs for one explicitly armed artifact;
 expire one armed artifact's presigned GETs signed before the arming instant;
 stall one armed artifact's ranged media GET mid-body, optionally holding every
-resume of it back and stalling every fresh read of the same range again; apply
+resume of it back and stalling every fresh read of the same range again; keep
+one armed artifact's media from being read past a byte until disarmed; apply
 copies to one armed served thumbnail key in order, slowly, past their clients.
 
 Only the private control port can arm the fixtures. Paths, queries, Host and
@@ -185,6 +186,38 @@ class Stall:
                     "restarts": self.restarts, "resumes": list(self.resumes)}
 
 
+class Outage:
+    """Keeps one armed artifact's media unreadable from byte `at` on, for as
+    long as it is armed: a GET whose range holds that byte gets the bytes before
+    it and then nothing, and one that starts there gets no answer at all."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.arm("")
+
+    def arm(self, artifact, at=0):
+        with self.lock:
+            self.artifact = artifact
+            self.at = at
+            self.held = 0
+
+    def limit(self, method, path, headers):
+        """The number of body bytes this GET gets before it is held, or None."""
+        key = urllib.parse.unquote(urllib.parse.urlsplit(path).path)
+        with self.lock:
+            if method != "GET" or not self.artifact or self.artifact not in key or key.endswith(".dtsh"):
+                return None
+            start, _, end = headers.get("Range", "bytes=0-").removeprefix("bytes=").partition("-")
+            if not start.isdigit() or int(start) > self.at or (end.isdigit() and int(end) < self.at):
+                return None
+            self.held += 1
+            return self.at - int(start)
+
+    def snapshot(self):
+        with self.lock:
+            return {"artifact": self.artifact, "at": self.at, "held": self.held}
+
+
 class KeyOrder:
     """Applies CopyObject requests to one armed served thumbnail key
     (thumbnails/<asset>/<file>) the way an object store does: one at a time in
@@ -281,6 +314,7 @@ STALL_AFTER = 64 * 1024
 FAULT = Fault()
 EXPIRY = Expiry()
 STALL = Stall()
+OUTAGE = Outage()
 KEY_ORDER = KeyOrder()
 EXPIRED_BODY = (b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code>'
                 b'<Message>Request has expired</Message></Error>')
@@ -304,7 +338,7 @@ class Control(QuietHandler):
         if self.command == "POST":
             try:
                 payload = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))))
-                for field in ("artifact", "expire_artifact", "stall_artifact"):
+                for field in ("artifact", "expire_artifact", "stall_artifact", "outage_artifact"):
                     value = payload.get(field, "")
                     if not isinstance(value, str) or (value and not value.isalnum()):
                         raise ValueError("invalid artifact hash")
@@ -312,6 +346,9 @@ class Control(QuietHandler):
                 if isinstance(resume_delay, bool) or not isinstance(resume_delay, (int, float)) \
                         or not 0 <= resume_delay <= 30:
                     raise ValueError("invalid resume delay")
+                outage_at = payload.get("outage_at", 0)
+                if isinstance(outage_at, bool) or not isinstance(outage_at, int) or outage_at < 0:
+                    raise ValueError("invalid outage position")
                 order = payload.get("copy_order")
                 if order is not None:
                     asset, file = order.get("asset", ""), order.get("file", "sprite.jpg")
@@ -327,13 +364,15 @@ class Control(QuietHandler):
                     EXPIRY.arm(payload["expire_artifact"], int(time.time()))
                 if "stall_artifact" in payload:
                     STALL.arm(payload["stall_artifact"], resume_delay)
+                if "outage_artifact" in payload:
+                    OUTAGE.arm(payload["outage_artifact"], outage_at)
                 if order is not None:
                     KEY_ORDER.arm(asset, file, hold, service)
             except (ValueError, TypeError, AttributeError):
                 self.send_error(400)
                 return
         body = json.dumps({**FAULT.snapshot(), "expiry": EXPIRY.snapshot(),
-                           "stall": STALL.snapshot(), "copy_order": KEY_ORDER.snapshot()}).encode()
+                           "stall": STALL.snapshot(), "outage": OUTAGE.snapshot(), "copy_order": KEY_ORDER.snapshot()}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -418,6 +457,11 @@ class Proxy(QuietHandler):
         if KEY_ORDER.matches(self.command, self.path, self.headers):
             self.forward_ordered_copy(self.body() if data is None else data)
             return
+        outage = OUTAGE.limit(self.command, self.path, self.headers)
+        if outage == 0:
+            hold_until_client_leaves(self.connection)
+            self.close_connection = True
+            return
         stall_range, delay = STALL.candidate(self.command, self.path, self.headers)
         if delay:
             time.sleep(delay)
@@ -438,6 +482,13 @@ class Proxy(QuietHandler):
             self.send_header("Connection", "close")
             self.end_headers()
             if self.command != "HEAD":
+                if outage and response.status in (200, 206):
+                    while outage and (chunk := response.read(min(outage, 65536))):
+                        self.wfile.write(chunk)
+                        outage -= len(chunk)
+                    self.wfile.flush()
+                    hold_until_client_leaves(self.connection)
+                    return
                 if stall_range is not None and response.status == 206:
                     self.wfile.write(response.read(STALL_AFTER))
                     self.wfile.flush()

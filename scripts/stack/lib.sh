@@ -1164,6 +1164,7 @@ every_replica() {
 # Prints the completed VodAsset JSON. Presigned URLs are signed for their Host, so an
 # address the runner cannot reach is redirected with STORAGE_CONNECT_TO
 # ("host:port:target:port", curl --connect-to syntax) instead of being rewritten.
+# UPLOAD_VOD_CREATED names a command that gets the artifact hash before any part is sent.
 vod_part_size() { # vod_part_size: the part size of a createVodUpload response on stdin, as decimal digits
   # partSize is a GraphQL Float the gateway writes as %g (2.097152e+07); jq 1.7+ prints a
   # number literal as read, so floor makes it print as digits.
@@ -1179,6 +1180,7 @@ upload_vod() {
     "$(jq -cn --argjson sz "$size" --arg f "$(basename "$file")" --arg t "$title" --argjson options "$options" '{i:({filename:$f,sizeBytes:$sz,contentType:"video/mp4",title:$t} + $options)}')")
   upload=$(echo "$r" | jq -r '.data.createVodUpload.id // empty')
   [ -n "$upload" ] || { echo "createVodUpload: $r" >&2; return 1; }
+  [ -z "${UPLOAD_VOD_CREATED:-}" ] || "$UPLOAD_VOD_CREATED" "$(echo "$r" | jq -r '.data.createVodUpload.artifactHash')" >&2 || return 1
   part_size=$(echo "$r" | vod_part_size) || { echo 'createVodUpload returned no valid part size' >&2; return 1; }
   for pn in $(echo "$r" | jq -r '.data.createVodUpload.parts[].partNumber'); do
     url=$(echo "$r" | jq -r --argjson pn "$pn" '.data.createVodUpload.parts[]|select(.partNumber==$pn).presignedUrl')

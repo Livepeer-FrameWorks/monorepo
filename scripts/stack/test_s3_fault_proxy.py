@@ -72,6 +72,7 @@ class ProxyTest(unittest.TestCase):
         proxy.FAULT.reset()
         proxy.EXPIRY.arm("")
         proxy.STALL.arm("")
+        proxy.OUTAGE.arm("")
         proxy.KEY_ORDER.arm("")
         self.backend.seen.clear()
 
@@ -148,6 +149,34 @@ class ProxyTest(unittest.TestCase):
             return response.status, response.read()
         finally:
             connection.close()
+
+    def test_outage_holds_every_read_of_the_armed_byte_until_disarmed(self):
+        proxy.OUTAGE.arm("artifacthash", at=100_000)
+
+        def read(path, rng):
+            connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=1)
+            try:
+                connection.request("GET", path, headers={"Range": rng})
+                response = connection.getresponse()
+                got = b""
+                while chunk := response.read1(65536):
+                    got += chunk
+                return got, True
+            except TimeoutError:
+                return locals().get("got", b""), False
+            finally:
+                connection.close()
+
+        path = "/media/artifacthash/artifacthash.mp4"
+        for _ in range(3):
+            self.assertEqual(read(path, "bytes=0-200000"), (MEDIA[:100_000], False))
+            self.assertEqual(read(path, "bytes=100000-200000"), (b"", False))
+        self.assertEqual(read(path, "bytes=0-99999"), (MEDIA[:100_000], True))
+        self.assertEqual(read(path, "bytes=100001-200000"), (MEDIA[100_001:200_001], True))
+        self.assertEqual(read("/media/other/other.mp4", "bytes=0-200000"), (MEDIA[:200_001], True))
+        self.assertEqual(proxy.OUTAGE.snapshot()["held"], 6)
+        proxy.OUTAGE.arm("")
+        self.assertEqual(read(path, "bytes=0-200000"), (MEDIA[:200_001], True))
 
     def test_expiry_refuses_only_the_armed_artifacts_older_presigned_gets(self):
         proxy.EXPIRY.arm("abc123", before=1_760_259_600)  # 2025-10-12T09:00:00Z
