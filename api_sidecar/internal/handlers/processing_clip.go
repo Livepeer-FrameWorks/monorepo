@@ -57,12 +57,12 @@ func (h *ProcessingJobHandler) handleClip(req *ipcpb.ProcessingJobRequest, send 
 	// source tracks now, while the Mist that serves the cut still knows.
 	sourceNumbers, probeErr := probeClipSourceTrackNumbers(context.Background(), processingSourceClient(req), sourceURL)
 	if probeErr != nil {
-		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip source track probe failed: %v", probeErr), nil, "", 0)
+		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(probeErr), fmt.Sprintf("clip source track probe failed: %v", probeErr), processingReadinessFailureOutputs(probeErr), "", 0)
 		return
 	}
 	stagedSourcePath, stageErr := h.stageProcessingSource(log, req, sourceURL)
 	if stageErr != nil {
-		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip source stage failed: %v", stageErr), nil, "", 0)
+		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(stageErr), fmt.Sprintf("clip source stage failed: %v", stageErr), processingReadinessFailureOutputs(stageErr), "", 0)
 		return
 	}
 	defer cleanupProcessingStagePath(log, stagedSourcePath)

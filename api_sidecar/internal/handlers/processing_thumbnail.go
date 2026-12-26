@@ -92,7 +92,7 @@ func (h *ProcessingJobHandler) handleThumbnail(req *ipcpb.ProcessingJobRequest, 
 	}
 	stagedSourcePath, stageErr := h.stageProcessingSource(log, req, sourceURL)
 	if stageErr != nil {
-		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("thumbnail source stage failed: %v", stageErr), nil, "", 0)
+		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(stageErr), fmt.Sprintf("thumbnail source stage failed: %v", stageErr), processingReadinessFailureOutputs(stageErr), "", 0)
 		return
 	}
 	defer cleanupProcessingStagePath(log, stagedSourcePath)

@@ -6,12 +6,16 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"time"
+
+	"github.com/gin-gonic/gin"
 )
 
 // processingInputFailures holds, per asset hash, the last upstream failure
-// the relay hit while serving a processing input before any byte reached
-// Mist. Mist only reports that its input did not boot; this is what tells the
-// processing job whether storage stalled under it.
+// that kept bytes of a processing input from Mist (inputFailure), until those
+// bytes are served. Mist only reports that its input did not boot or that the
+// stream ended early; this is what tells the processing job whether storage
+// stalled under it.
 var processingInputFailures sync.Map
 
 // processingInputDefects holds, per asset hash, a processing input whose
@@ -57,7 +61,10 @@ func TakeProcessingInputUnavailable(assetHash string) (string, bool) {
 // connection failed, or the upstream answered a server-side error. A source
 // shorter than its catalog size is recorded as a defect instead. A definitive
 // upstream refusal is recorded separately as terminal source unavailability.
-func noteProcessingInputFailure(assetHash string, err error) {
+//
+// offset is the first source byte the reader did not get, or
+// sourceOffsetUnknown before the read had a position.
+func noteProcessingInputFailure(assetHash string, offset int64, err error) {
 	if assetHash == "" || err == nil {
 		return
 	}
@@ -68,14 +75,97 @@ func noteProcessingInputFailure(assetHash string, err error) {
 		return
 	}
 	if transientUpstreamFailure(err) {
-		processingInputFailures.Store(assetHash, err.Error())
+		processingInputFailures.Store(assetHash, inputFailure{offset: offset, reason: err.Error()})
 	}
 }
 
 // TakeProcessingInputFailure returns and forgets the transient upstream
 // failure recorded for assetHash's processing input.
 func TakeProcessingInputFailure(assetHash string) (string, bool) {
-	return takeNote(&processingInputFailures, assetHash)
+	v, ok := processingInputFailures.LoadAndDelete(assetHash)
+	if !ok {
+		return "", false
+	}
+	failure, ok := v.(inputFailure)
+	return failure.reason, ok
+}
+
+// ProcessingInputFailing reports whether assetHash's processing input has bytes
+// its upstream failed to deliver that no later read has got.
+func ProcessingInputFailing(assetHash string) bool {
+	_, failing := processingInputFailures.Load(assetHash)
+	return failing
+}
+
+// inputFailure is a transient upstream failure and the source byte it kept
+// from the reader.
+type inputFailure struct {
+	offset int64
+	reason string
+}
+
+// sourceOffsetUnknown is the offset of a failure before the read had a
+// position, such as the size probe. Any served byte ends it.
+const sourceOffsetUnknown = -1
+
+// processingInputReaderPatience separates a reader that gave a silent upstream
+// up from one that closed its request to read elsewhere: Mist waits
+// mistSourceReadTimeout for data, and a request it closes on its own ends
+// while bytes are flowing.
+const processingInputReaderPatience = mistSourceReadTimeout / 2
+
+// noteProcessingInputServed ends a noted failure whose missing byte is among
+// the source bytes [from, to) a reader has now received.
+func noteProcessingInputServed(assetHash string, from, to int64) {
+	v, ok := processingInputFailures.Load(assetHash)
+	if !ok || from >= to {
+		return
+	}
+	if failure, ok := v.(inputFailure); ok && (failure.offset == sourceOffsetUnknown || (failure.offset >= from && failure.offset < to)) {
+		processingInputFailures.CompareAndDelete(assetHash, v)
+	}
+}
+
+// processingInputRead follows one response to a processing input's reader, to
+// tell a source that stopped delivering from a reader that stopped reading.
+type processingInputRead struct {
+	gin.ResponseWriter
+	hash string
+	// next is the source offset of the next byte to write, or
+	// sourceOffsetUnknown until the response's range is known.
+	next      int64
+	waitSince time.Time
+	writeErr  error
+}
+
+func newProcessingInputRead(w gin.ResponseWriter, hash string) *processingInputRead {
+	return &processingInputRead{ResponseWriter: w, hash: hash, next: sourceOffsetUnknown, waitSince: time.Now()}
+}
+
+func (r *processingInputRead) Write(p []byte) (int, error) {
+	n, err := r.ResponseWriter.Write(p)
+	if n > 0 {
+		noteProcessingInputServed(r.hash, r.next, r.next+int64(n))
+		r.next += int64(n)
+	}
+	r.waitSince = time.Now()
+	if err != nil {
+		r.writeErr = err
+	}
+	return n, err
+}
+
+// failed notes err as the source's failure unless the reader caused it: a
+// write it did not take, or a request it closed before the source kept it
+// waiting for processingInputReaderPatience.
+func (r *processingInputRead) failed(ctx context.Context, err error) {
+	if r.writeErr != nil {
+		return
+	}
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) && time.Since(r.waitSince) < processingInputReaderPatience {
+		return
+	}
+	noteProcessingInputFailure(r.hash, r.next, upstreamFailureCause(ctx, err))
 }
 
 // TakeProcessingInputDefect returns and forgets the source defect recorded for

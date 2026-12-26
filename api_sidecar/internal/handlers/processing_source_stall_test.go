@@ -70,7 +70,7 @@ func readInputThroughRelay(t *testing.T, upstream http.HandlerFunc, hash string,
 	rs := httptest.NewServer(engine)
 	t.Cleanup(rs.Close)
 
-	mistReader := &http.Client{Timeout: 300 * time.Millisecond}
+	mistReader := &http.Client{Timeout: 3 * time.Second}
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, rs.URL+"/internal/artifact/upload/"+hash+".mp4", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -237,5 +237,145 @@ func TestProcessingStallWithoutSourceFailureIsTerminal(t *testing.T) {
 	}
 	if outputs := processingReadinessFailureOutputs(err); outputs[mist.ProcessingResultRetryCause] != "" {
 		t.Fatalf("a stall without a source failure carries retry cause %v", outputs)
+	}
+}
+
+// stallJobSource leaves hash's processing input with bytes storage did not
+// deliver, as when storage goes silent while a job runs.
+func stallJobSource(t *testing.T, hash string) {
+	t.Helper()
+	t.Cleanup(func() { relay.TakeProcessingInputFailure(hash) })
+	readUploadThroughRelay(t, func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }, hash)
+}
+
+func requireSourceStall(t *testing.T, result *ipcpb.ProcessingJobResult) {
+	t.Helper()
+	if result.GetStatus() != processingResultRetryable || result.GetOutputs()[mist.ProcessingResultRetryCause] != mist.ProcessingRetryCauseSourceStall {
+		t.Fatalf("status = %q, cause = %q (%s), want %q with cause %q", result.GetStatus(), result.GetOutputs()[mist.ProcessingResultRetryCause],
+			result.GetError(), processingResultRetryable, mist.ProcessingRetryCauseSourceStall)
+	}
+	if !strings.Contains(result.GetError(), "source read failed") {
+		t.Fatalf("error %q does not name the failed source read", result.GetError())
+	}
+}
+
+// However a recording ends while storage does not deliver its source, the
+// attempt is a source stall: Mist's buffer runs dry and ends it as lost, or its
+// input takes the silence for the end of the file and ends it cleanly but
+// short, or the push fails or vanishes. None of these spends the retry budget.
+func TestRecordingEndedByStalledSourceIsASourceStall(t *testing.T) {
+	for name, end := range map[string]func(*recordingGraceHarness){
+		"buffer lost": func(hx *recordingGraceHarness) {
+			evt := hx.cleanRecordingEnd()
+			evt.ExitReason, evt.HumanExitReason = "SHM_LOST", "stream buffer exited before this output played out its tracks"
+			SignalProcessingRecordingEnd(evt)
+		},
+		"clean but short": func(hx *recordingGraceHarness) {
+			evt := hx.cleanRecordingEnd()
+			evt.MediaDurationMs = 3000
+			evt.Tracks = []processingMetaVideoTrack{{codec: "H264", width: 640, height: 360, firstms: 0, lastms: 3000}}
+			SignalProcessingRecordingEnd(evt)
+		},
+		"push failed": func(hx *recordingGraceHarness) {
+			hx.pushEnd("null")
+			time.Sleep(200 * time.Millisecond)
+			SignalProcessingRecordingEnd(hx.cleanRecordingEnd())
+		},
+		"output vanished": func(hx *recordingGraceHarness) { hx.pushEnd("null") },
+		"process failed": func(hx *recordingGraceHarness) {
+			RouteProcessExit(ProcessExitEvent{StreamName: hx.streamName, ProcessType: "AV", Config: `{"codec":"H264"}`, ExitCode: 2, BootCount: 1, Status: "unrecoverable", Reason: "no source data"})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			setRecordingEndGraceForTest(t, 2*time.Second)
+			hash := "srcstall" + strings.ReplaceAll(name, " ", "")
+			hx := startRecordingGraceJob(t, "vod", hash)
+			stallJobSource(t, hash)
+			end(hx)
+			requireSourceStall(t, hx.awaitResult(t, 45*time.Second))
+			if !hx.nuked.Load() {
+				t.Fatal("the source stall was reported before the processing stream was stopped")
+			}
+		})
+	}
+}
+
+// A Livepeer transcode cut short by its source keeps Livepeer for the next
+// attempt: a local transcode would read the same silent source.
+func TestLivepeerRecordingEndedByStalledSourceKeepsLivepeer(t *testing.T) {
+	const hash = "srcstalllivepeer"
+	hx := startRecordingGraceJob(t, "vod", hash, recordingGeometry{
+		width: 640, height: 360, sourceEnd: 10000,
+		processes: `[{"process":"Livepeer","target_profiles":[{"name":"180p","profile":"H264ConstrainedHigh","height":180,"bitrate":300000}]}]`,
+	})
+	stallJobSource(t, hash)
+	evt := hx.cleanRecordingEnd()
+	evt.ExitReason, evt.HumanExitReason = "SHM_LOST", "stream buffer exited before this output played out its tracks"
+	SignalProcessingRecordingEnd(evt)
+	requireSourceStall(t, hx.awaitResult(t, 45*time.Second))
+	if got := hx.pushCount.Load(); got != 1 {
+		t.Fatalf("the job started %d recordings, want the one its source cut short", got)
+	}
+}
+
+// A job that copies its source to disk first reports a storage hiccup during
+// the copy as a source stall, and a refusal or a missing object as final.
+func TestSourceStagingFailureIsASourceStallOnlyWhenTransient(t *testing.T) {
+	cut := func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "4096")
+		_, _ = w.Write([]byte("partial"))
+	}
+	status := func(code int) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(code) }
+	}
+	for name, tc := range map[string]struct {
+		source http.HandlerFunc
+		stall  bool
+	}{
+		"503": {status(503), true}, "504": {status(504), true}, "429": {status(429), true}, "cut short": {cut, true},
+		"404": {status(404), false}, "403": {status(403), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			src := httptest.NewServer(tc.source)
+			t.Cleanup(src.Close)
+			h := &ProcessingJobHandler{storagePath: t.TempDir(), logger: logrus.New()}
+			req := &ipcpb.ProcessingJobRequest{ArtifactHash: "stagestall", JobType: "thumbnail", SourceUrl: src.URL + "/source.avi"}
+			stages := map[string]func() error{
+				"copy": func() error {
+					_, err := h.stageSourceToProcessingDir(logrus.NewEntry(logrus.New()), req, req.GetSourceUrl(), ".avi", admission.IntentProcessingSourceStage, "test")
+					return err
+				},
+				"manifest": func() error {
+					_, err := h.rewriteHLSManifest(logrus.NewEntry(logrus.New()), req)
+					return err
+				},
+			}
+			for stage, run := range stages {
+				err := run()
+				want, cause := "failed", ""
+				if tc.stall {
+					want, cause = processingResultRetryable, mist.ProcessingRetryCauseSourceStall
+				}
+				if got, gotCause := processingReadinessFailureStatus(err), processingReadinessFailureOutputs(err)[mist.ProcessingResultRetryCause]; got != want || gotCause != cause {
+					t.Fatalf("%s: status %q cause %q (%v), want %q and %q", stage, got, gotCause, err, want, cause)
+				}
+			}
+		})
+	}
+}
+
+// A source node whose address the job may not read stays refused on every
+// attempt, so the job ends at once.
+func TestRefusedSourceNodeIsNotAStall(t *testing.T) {
+	for _, base := range []string{"https://127.0.0.1:9", "http://127.0.0.1:9"} {
+		req := &ipcpb.ProcessingJobRequest{ArtifactHash: "refusednode", JobType: "clip", Params: map[string]string{"source_base_url": base}}
+		h := &ProcessingJobHandler{storagePath: t.TempDir(), logger: logrus.New()}
+		_, err := h.stageProcessingSource(logrus.NewEntry(logrus.New()), req, base+"/view/live.mkv")
+		if err == nil {
+			t.Fatalf("%s: a refused source was read", base)
+		}
+		if got := processingReadinessFailureStatus(err); got != "failed" {
+			t.Fatalf("%s: status %q (%v), want failed", base, got, err)
+		}
 	}
 }

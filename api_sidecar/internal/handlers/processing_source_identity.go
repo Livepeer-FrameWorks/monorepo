@@ -341,11 +341,11 @@ func probeClipSourceTrackNumbers(ctx context.Context, client sourceClient, cutUR
 	defer cancel()
 	resp, err := httpGetSource(ctx, client, probeURL)
 	if err != nil {
-		return nil, fmt.Errorf("source probe: %w", err)
+		return nil, sourceDownloadError("source probe", 0, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("source probe HTTP status %d", resp.StatusCode)
+		return nil, sourceDownloadError("source probe", resp.StatusCode, nil)
 	}
 	tracks, err := readMKVTracks(resp.Body)
 	if err != nil {

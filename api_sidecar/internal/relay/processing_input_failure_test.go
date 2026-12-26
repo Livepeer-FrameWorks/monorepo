@@ -2,9 +2,11 @@ package relay
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -70,7 +72,7 @@ func TestProcessingInputUpstreamFailuresAreNotedAndAnswered(t *testing.T) {
 
 		if status := serveProcessingInput(t, "stalledinput", func(_ http.ResponseWriter, r *http.Request) {
 			<-r.Context().Done()
-		}, method, 300*time.Millisecond); status != 0 {
+		}, method, processingInputReaderPatience+500*time.Millisecond); status != 0 {
 			t.Fatalf("%s: a stalled upstream answered %d", method, status)
 		}
 		if reason, ok := TakeProcessingInputFailure("stalledinput"); !ok || reason != errUpstreamNoAnswer.Error() {
@@ -157,5 +159,118 @@ func TestProcessingInputSlowMissingSourceNotedAfterReaderLeft(t *testing.T) {
 	}
 	if n := hits.Load(); n != 1 {
 		t.Fatalf("source got %d requests; want the one probe", n)
+	}
+}
+
+// processingInputRelay serves hash, size bytes long, as a processing input
+// from up in blocks of blockSize.
+func processingInputRelay(t *testing.T, up *stallUpstream, hash string, size, blockSize int64) *httptest.Server {
+	t.Helper()
+	resolver := &fakeResolver{out: map[string]*ResolveResult{"upload/" + hash: {
+		State:             ipcpb.AssetState_ASSET_STATE_PLAYABLE,
+		MediaPresignedURL: up.srv.URL + "/" + hash,
+		ExpectedSizeBytes: uint64(size),
+		URLTTLSeconds:     60,
+	}}}
+	s := newTestServer(t, t.TempDir(), admission.CacheToDisk, resolver, nil)
+	s.blockSize = blockSize
+	ts := mount(t, s)
+	t.Cleanup(ts.Close)
+	TakeProcessingInputFailure(hash)
+	t.Cleanup(func() { TakeProcessingInputFailure(hash) })
+	return ts
+}
+
+// Storage that goes silent in the middle of a processing input is noted like
+// storage that never answered, although Mist already got bytes of the response:
+// once when the relay gives the upstream up, once when Mist hangs up first.
+func TestProcessingInputMidBodyStallIsNoted(t *testing.T) {
+	const size, sent = 64 * 1024, 16 * 1024
+	body := patternBody(size)
+	silentAfterFirst := func(n int, _ *http.Request) int {
+		if n == 1 {
+			return sent
+		}
+		return 0
+	}
+	t.Run("relay gives up", func(t *testing.T) {
+		bounds := testUpstreamBounds
+		bounds.responseHeader = 300 * time.Millisecond
+		withUpstreamBounds(t, bounds)
+		ts := processingInputRelay(t, newStallUpstream(t, body, silentAfterFirst), "midgiveup", size, size)
+		got, _, _, err := getWithin(t, ts.URL+"/internal/artifact/upload/midgiveup.mp4", "bytes=0-", 30*time.Second)
+		if err == nil || len(got) != sent {
+			t.Fatalf("read %d bytes, err %v; want the %d bytes sent before the stall and an error", len(got), err, sent)
+		}
+		if _, ok := TakeProcessingInputFailure("midgiveup"); !ok {
+			t.Fatal("a source that failed mid-body was not noted for the processing job")
+		}
+	})
+	t.Run("Mist hangs up", func(t *testing.T) {
+		ts := processingInputRelay(t, newStallUpstream(t, body, silentAfterFirst), "midhangup", size, size)
+		got, _, _, err := getWithin(t, ts.URL+"/internal/artifact/upload/midhangup.mp4", "bytes=0-", processingInputReaderPatience+500*time.Millisecond)
+		if err == nil || len(got) != sent {
+			t.Fatalf("read %d bytes, err %v; want the %d bytes sent before the stall and a timeout", len(got), err, sent)
+		}
+		time.Sleep(100 * time.Millisecond)
+		if reason, ok := TakeProcessingInputFailure("midhangup"); !ok || reason != errUpstreamNoAnswer.Error() {
+			t.Fatalf("noted %q (%v), want %q", reason, ok, errUpstreamNoAnswer)
+		}
+	})
+}
+
+// A reader that closes a response it is being served, as Mist does to read
+// elsewhere in the file, says nothing about storage.
+func TestProcessingInputReaderLeavingEarlyIsNotAStall(t *testing.T) {
+	const size, sent = 64 * 1024, 16 * 1024
+	ts := processingInputRelay(t, newStallUpstream(t, patternBody(size), func(int, *http.Request) int { return sent }), "seekaway", size, size)
+	if _, _, _, err := getWithin(t, ts.URL+"/internal/artifact/upload/seekaway.mp4", "bytes=0-", 300*time.Millisecond); err == nil {
+		t.Fatal("the read of a silent source succeeded")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if reason, ok := TakeProcessingInputFailure("seekaway"); ok {
+		t.Fatalf("a reader that left after 300 ms was noted as %q", reason)
+	}
+}
+
+// A noted failure ends when the bytes it was waiting for reach Mist, and only
+// then: bytes from elsewhere in the source leave it standing.
+func TestProcessingInputFailureEndsWhenItsBytesAreServed(t *testing.T) {
+	const block = 16 * 1024
+	const size = 4 * block
+	down := atomic.Bool{}
+	down.Store(true)
+	up := newStallUpstream(t, patternBody(size), func(_ int, r *http.Request) int {
+		if start, _ := parseTestRange(r, size); down.Load() && start >= 2*block {
+			return 0
+		}
+		return -1
+	})
+	bounds := testUpstreamBounds
+	bounds.responseHeader = 300 * time.Millisecond
+	withUpstreamBounds(t, bounds)
+	ts := processingInputRelay(t, up, "recovers", size, block)
+	url := ts.URL + "/internal/artifact/upload/recovers.mp4"
+	read := func(rng string) {
+		t.Helper()
+		_, _, _, _ = getWithin(t, url, rng, 30*time.Second)
+	}
+	noted := func() bool {
+		_, ok := processingInputFailures.Load("recovers")
+		return ok
+	}
+
+	read(fmt.Sprintf("bytes=%d-", block))
+	if !noted() {
+		t.Fatal("the silent third block was not noted")
+	}
+	read(fmt.Sprintf("bytes=0-%d", block-1))
+	if !noted() {
+		t.Fatal("serving the first block ended the failure of the third")
+	}
+	down.Store(false)
+	read(fmt.Sprintf("bytes=%d-", 2*block))
+	if noted() {
+		t.Fatal("the failure outlived the delivery of the bytes it was waiting for")
 	}
 }

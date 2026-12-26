@@ -69,7 +69,7 @@ func (s *Server) serveViaBlockCache(c *gin.Context, kind, hash, ext, localPath s
 	}
 	s.cache.Delete(kind, hash, ext)
 	if intent == admission.IntentProcessingInput {
-		noteProcessingInputFailure(hash, upstreamFailureCause(c.Request.Context(), gone.err))
+		noteProcessingInputFailure(hash, sourceOffsetUnknown, upstreamFailureCause(c.Request.Context(), gone.err))
 	}
 	return s.respondColdFetchError(c, gone.op, gone.err)
 }
@@ -135,12 +135,18 @@ func (p *objectPin) renewer(renew func(*ResolveResult) (*ResolveResult, bool)) f
 // the body started, which it returns as sourceGone with nothing written.
 func (s *Server) serveBlocksFrom(c *gin.Context, kind, hash, ext, localPath string, res *ResolveResult, intent admission.StorageIntent, renew func(*ResolveResult) (*ResolveResult, bool)) (string, *sourceGone) {
 	strictCache := intent == admission.IntentProcessingInput
-	// A processing input whose upstream fails before Mist got a byte may keep
-	// its input from booting; the processing job reads this note to tell a
-	// storage stall from a bad source.
+	// A processing input whose upstream stops delivering keeps its input from
+	// booting or ends its stream early; the processing job reads this note to
+	// tell a storage stall from a bad source.
+	var body io.Writer = c.Writer
+	var inputRead *processingInputRead
+	if strictCache {
+		inputRead = newProcessingInputRead(c.Writer, hash)
+		body = inputRead
+	}
 	noteUpstreamFailure := func(err error) {
-		if strictCache {
-			noteProcessingInputFailure(hash, upstreamFailureCause(c.Request.Context(), err))
+		if inputRead != nil {
+			inputRead.failed(c.Request.Context(), err)
 		}
 	}
 	upstreamURL := res.UpstreamURL()
@@ -234,6 +240,10 @@ func (s *Server) serveBlocksFrom(c *gin.Context, kind, hash, ext, localPath stri
 		c.Writer.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", totalSize))
 		c.AbortWithStatus(http.StatusRequestedRangeNotSatisfiable)
 		return "error", nil
+	}
+
+	if inputRead != nil {
+		inputRead.next = start
 	}
 
 	spans := spansForRange(start, end, store.BlockSize())
@@ -338,9 +348,9 @@ func (s *Server) serveBlocksFrom(c *gin.Context, kind, hash, ext, localPath stri
 	for _, span := range spans {
 		// A span fetch refused with 401/403 wrote nothing for that span, so it
 		// is sent again on the renewed resolution without a gap in the body.
-		err := s.serveBlockSpan(c.Request.Context(), upstreamClient, c.Writer, store, span, totalSize, upstreamURL, res.PeerRelayGrantID, cacheDecision, strictCache, recordDefrost, renewMidBlock, fillFrom)
+		err := s.serveBlockSpan(c.Request.Context(), upstreamClient, body, store, span, totalSize, upstreamURL, res.PeerRelayGrantID, cacheDecision, strictCache, recordDefrost, renewMidBlock, fillFrom)
 		if err != nil && renewAfter(err) {
-			err = s.serveBlockSpan(c.Request.Context(), upstreamClient, c.Writer, store, span, totalSize, upstreamURL, res.PeerRelayGrantID, cacheDecision, strictCache, recordDefrost, renewMidBlock, fillFrom)
+			err = s.serveBlockSpan(c.Request.Context(), upstreamClient, body, store, span, totalSize, upstreamURL, res.PeerRelayGrantID, cacheDecision, strictCache, recordDefrost, renewMidBlock, fillFrom)
 		}
 		if err == nil {
 			renewedSinceProgress = false
@@ -367,6 +377,7 @@ func (s *Server) serveBlocksFrom(c *gin.Context, kind, hash, ext, localPath stri
 		if res.renewable() && isUpstreamMissingError(err) {
 			s.cache.Delete(kind, hash, ext)
 		}
+		noteUpstreamFailure(err)
 		if readerGone(c) {
 			return statusClientGone, nil
 		}

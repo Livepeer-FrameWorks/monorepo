@@ -315,9 +315,8 @@ func (s *Server) fetchAndServeWithIntent(c *gin.Context, kind, hash, ext, localP
 	if c.Request.Method == http.MethodHead {
 		var onUpstreamFailure func(error)
 		if intent == admission.IntentProcessingInput {
-			onUpstreamFailure = func(err error) {
-				noteProcessingInputFailure(hash, upstreamFailureCause(c.Request.Context(), err))
-			}
+			read := newProcessingInputRead(c.Writer, hash)
+			onUpstreamFailure = func(err error) { read.failed(c.Request.Context(), err) }
 		}
 		return s.streamRangeNoCache(c, res, onUpstreamFailure, renew)
 	}

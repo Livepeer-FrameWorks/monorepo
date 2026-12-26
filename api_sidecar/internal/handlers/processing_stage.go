@@ -405,13 +405,13 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	if err != nil {
 		_ = out.Close()
 		_ = os.Remove(tmp)
-		return "", fmt.Errorf("fetch source: %w", storage.SanitizeRequestError(err))
+		return "", sourceDownloadError("fetch source", 0, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		_ = out.Close()
 		_ = os.Remove(tmp)
-		return "", fmt.Errorf("source HTTP status %d", resp.StatusCode)
+		return "", sourceDownloadError("fetch source", resp.StatusCode, nil)
 	}
 	var body io.Reader = resp.Body
 	limit := remoteCutLimit(req)
@@ -432,7 +432,7 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 		}).WithError(storage.SanitizeRequestError(copyErr)).Warn("Processing source body incomplete")
 		_ = out.Close()
 		_ = os.Remove(tmp)
-		return "", fmt.Errorf("copy source: %w", storage.SanitizeRequestError(copyErr))
+		return "", sourceDownloadError("copy source", 0, copyErr)
 	}
 	if err := out.Sync(); err != nil {
 		_ = out.Close()

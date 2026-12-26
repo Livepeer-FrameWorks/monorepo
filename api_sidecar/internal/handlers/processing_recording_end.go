@@ -107,10 +107,14 @@ func (h *ProcessingJobHandler) reportRecordingOutputVanished(log *logrus.Entry, 
 	if h.reportPendingProcessingOOM(log, mistClient, send, jobID, streamName) {
 		return
 	}
+	vanished := errors.New(recordingOutputVanishedMessage(evt))
+	if h.reportSourceStall(log, mistClient, send, jobID, streamName, vanished) {
+		return
+	}
 	if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
 		log.Warn("Processing stream still active after cleanup; the retry may attach to it")
 	}
-	h.sendResult(send, jobID, processingResultRetryable, recordingOutputVanishedMessage(evt), nil, "", 0)
+	h.sendResult(send, jobID, processingResultRetryable, vanished.Error(), nil, "", 0)
 }
 
 // reportFailedPushWithRecording reports a push that ended with a failure status
@@ -128,6 +132,9 @@ func (h *ProcessingJobHandler) reportFailedPushWithRecording(log *logrus.Entry, 
 	}).Error("Processing push ended with failure")
 	h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 	if h.reportPendingProcessingOOM(log, mistClient, send, jobID, streamName) {
+		return
+	}
+	if h.reportSourceStall(log, mistClient, send, jobID, streamName, errors.New(processingPushFailureMessage(evt))) {
 		return
 	}
 	status := failedRecordingStatus(log, mistClient, streamName, recEnd)

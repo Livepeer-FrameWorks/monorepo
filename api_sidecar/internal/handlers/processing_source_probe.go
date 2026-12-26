@@ -5,13 +5,19 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"frameworks/api_sidecar/internal/relay"
+	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
+	"github.com/sirupsen/logrus"
 )
 
 // processingSourceProbeTimeout bounds the source check started at
@@ -149,10 +155,9 @@ type processingSourceUnavailableError struct{ message string }
 
 func (e *processingSourceUnavailableError) Error() string { return e.message }
 
-// processingSourceStallError is a processing attempt that did not boot, or
-// whose recording stopped advancing, while the relay could not read its source
-// from upstream storage. Another attempt can succeed once storage answers
-// again.
+// processingSourceStallError is a processing attempt that did not boot, stopped
+// advancing or ended early while its source could not be read from upstream
+// storage. Another attempt can succeed once storage answers again.
 type processingSourceStallError struct {
 	boot       error
 	sourceRead string
@@ -210,8 +215,54 @@ func processingStallFailure(artifactHash string, progressPct int32, detail strin
 	if defect, ok := relay.TakeProcessingInputDefect(artifactHash); ok {
 		return fmt.Errorf("%w (source unreadable: %s)", stall, defect)
 	}
+	return withSourceStall(artifactHash, stall)
+}
+
+// withSourceStall returns err as a source stall when the relay noted source
+// bytes of artifactHash that storage did not deliver, and err itself otherwise.
+func withSourceStall(artifactHash string, err error) error {
 	if reason, ok := relay.TakeProcessingInputFailure(artifactHash); ok {
-		return &processingSourceStallError{boot: stall, sourceRead: reason}
+		return &processingSourceStallError{boot: err, sourceRead: reason}
 	}
-	return stall
+	return err
+}
+
+// reportSourceStall reports a torn-down attempt that failed with cause as a
+// source stall when storage did not deliver its source, and says whether it
+// did. How the attempt ended (a lost buffer, a clean but short recording, a
+// failed process) is then a consequence of the silent source. The result waits
+// for the processing stream to stop, since a retry on this node reuses its name.
+func (h *ProcessingJobHandler) reportSourceStall(log *logrus.Entry, mistClient *mist.Client, send func(*ipcpb.ControlMessage), jobID, streamName string, cause error) bool {
+	err := withSourceStall(strings.TrimPrefix(streamName, "processing+"), cause)
+	var stall *processingSourceStallError
+	if !errors.As(err, &stall) {
+		return false
+	}
+	log.WithError(err).Warn("Processing attempt ended while storage did not deliver its source; requeueing")
+	if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
+		log.Warn("Processing stream still active after cleanup; the retry may attach to it")
+	}
+	h.sendResult(send, jobID, processingResultRetryable, err.Error(), processingReadinessFailureOutputs(err), "", 0)
+	return true
+}
+
+// sourceDownloadError is a failed direct download of a job's source: a source
+// stall when a later download can succeed (a server-side error, a broken or
+// timed-out transfer), final when the source answered that it cannot be had or
+// its address is refused.
+func sourceDownloadError(what string, status int, err error) error {
+	if err == nil {
+		failure := fmt.Errorf("%s: HTTP status %d", what, status)
+		if status == http.StatusTooManyRequests || status >= http.StatusInternalServerError {
+			return &processingSourceStallError{boot: errors.New(what), sourceRead: fmt.Sprintf("HTTP status %d", status)}
+		}
+		return failure
+	}
+	clean := storage.SanitizeRequestError(err)
+	var local *os.PathError
+	refused := errors.Is(err, noderelay.ErrRefused) || errors.Is(err, noderelay.ErrRedirect) || errors.Is(err, restream.ErrDialBlocked)
+	if errors.As(err, &local) || refused {
+		return fmt.Errorf("%s: %w", what, clean)
+	}
+	return &processingSourceStallError{boot: errors.New(what), sourceRead: clean.Error()}
 }

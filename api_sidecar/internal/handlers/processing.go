@@ -1198,7 +1198,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	if ext := unsafeWrapperExt(req.GetSourceUrl()); ext != "" && !hasCachedProcessingProbe(req) {
 		path, err := h.stageUnsafeWrapper(log, req, ext)
 		if err != nil {
-			h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("unsafe-wrapper stage failed: %v", err), nil, "", 0)
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(err), fmt.Sprintf("unsafe-wrapper stage failed: %v", err), processingReadinessFailureOutputs(err), "", 0)
 			return
 		}
 		stagedSourcePath = path
@@ -1211,7 +1211,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		var err error
 		hlsManifestPath, err = h.rewriteHLSManifest(log, req)
 		if err != nil {
-			h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("HLS manifest rewrite failed: %v", err), nil, "", 0)
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(err), fmt.Sprintf("HLS manifest rewrite failed: %v", err), processingReadinessFailureOutputs(err), "", 0)
 			return
 		}
 		log.WithField("local_manifest", hlsManifestPath).Info("Rewrote HLS manifest for processing")
@@ -1274,7 +1274,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	if ext := unsafeWrapperExt(req.GetSourceUrl()); ext != "" && stagedSourcePath == "" {
 		stagedSourcePath, memoryErr = h.stageUnsafeWrapper(log, req, ext)
 		if memoryErr != nil {
-			h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("source staging: %v", memoryErr), nil, "", 0)
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(memoryErr), fmt.Sprintf("source staging: %v", memoryErr), processingReadinessFailureOutputs(memoryErr), "", 0)
 			return
 		}
 	}
@@ -1500,7 +1500,10 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		}
 		sampleSourceEnd()
 		srcInfo, _ := sourceFromReadinessOutputs(outputs)
-		if hasLivepeer && !fallbackAttempted && !renditionsComplete(log, effectiveProcessesJSON, recordingEnd.Tracks, srcInfo, sourceEndMs, sourceStartMs, recordingEnd.MediaDurationMs) {
+		// A local transcode reads the same source, so it is no way out of a
+		// source that stopped delivering; the checks after the loop report that.
+		if hasLivepeer && !fallbackAttempted && !relay.ProcessingInputFailing(req.GetArtifactHash()) &&
+			!renditionsComplete(log, effectiveProcessesJSON, recordingEnd.Tracks, srcInfo, sourceEndMs, sourceStartMs, recordingEnd.MediaDurationMs) {
 			h.logProcessingTrackDivergence(log, mistClient, streamName, recordingEnd.Tracks)
 			log.Warn("Livepeer produced an incomplete rendition set, falling back to local MistProcAV before publish")
 			if !restartWithLocalFallback("Livepeer", 0) {
@@ -1594,8 +1597,11 @@ loop:
 			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
 				log.WithFields(evtFields).Error("Critical process unrecoverable")
 				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
-				h.sendResult(send, req.GetJobId(), "failed",
-					fmt.Sprintf("%s process failed: %s", evt.ProcessType, evt.Reason), nil, "", 0)
+				processErr := fmt.Errorf("%s process failed: %s", evt.ProcessType, evt.Reason)
+				if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, processErr) {
+					return
+				}
+				h.sendResult(send, req.GetJobId(), "failed", processErr.Error(), nil, "", 0)
 				return
 
 			case evt.Status == "unrecoverable":
@@ -1625,11 +1631,6 @@ loop:
 		case <-progressTicker.C:
 			sampleSourceEnd()
 			recorder, stalledFor := stallWatch.observe(time.Now(), sampleProcessingRecorderProgress(mistClient, streamName, pushTargetURI, activePushID, outputPath))
-			if stalledFor == 0 {
-				// A source read failure the recording advanced past is not
-				// what a later stall waits on.
-				relay.TakeProcessingInputFailure(req.GetArtifactHash())
-			}
 			currentMs := recorder.mediaMs
 			speedSampler.observe(time.Now().UnixMilli(), currentMs)
 
@@ -1656,7 +1657,7 @@ loop:
 			if stalled {
 				stallFields := recorderProgressFields(recorder)
 				stallFields["progress_pct"] = progressPct
-				if hasLivepeer && !fallbackAttempted {
+				if hasLivepeer && !fallbackAttempted && !relay.ProcessingInputFailing(req.GetArtifactHash()) {
 					log.WithFields(stallFields).Warn("Livepeer stalled, falling back to local MistProcAV")
 					if !restartWithLocalFallback("Livepeer", 0) {
 						return
@@ -1688,6 +1689,9 @@ loop:
 				"human_reason":      recordingEnd.HumanExitReason,
 			}).Error("Processing recording validation failed")
 			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+			if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, fmt.Errorf("recording validation failed: %w", err)) {
+				return
+			}
 			status := failedRecordingStatus(log, mistClient, streamName, *recordingEnd)
 			h.sendResult(send, req.GetJobId(), status, fmt.Sprintf("recording validation failed: %v", err), nil, "", 0)
 			return
@@ -1699,6 +1703,9 @@ loop:
 			h.logProcessingTrackDivergence(log, mistClient, streamName, recordingEnd.Tracks)
 			log.WithError(err).Error("Processed output does not hold the source; refusing to publish")
 			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+			if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, err) {
+				return
+			}
 			if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
 				log.Warn("Processing stream still active after cleanup; the retry may attach to it")
 			}
@@ -1733,7 +1740,11 @@ loop:
 	if !renditionsComplete(log, effectiveProcessesJSON, recordingEnd.Tracks, srcInfo, sourceEndMs, sourceStartMs, recordingEnd.MediaDurationMs) {
 		h.logProcessingTrackDivergence(log, mistClient, streamName, recordingEnd.Tracks)
 		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
-		h.sendResult(send, req.GetJobId(), "failed", "output renditions incomplete", nil, "", 0)
+		incomplete := errors.New("output renditions incomplete")
+		if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, incomplete) {
+			return
+		}
+		h.sendResult(send, req.GetJobId(), "failed", incomplete.Error(), nil, "", 0)
 		return
 	}
 
@@ -2000,15 +2011,12 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 				if defect, ok := relay.TakeProcessingInputDefect(req.GetArtifactHash()); ok {
 					return nil, 0, fmt.Errorf("%w (source unreadable: %s)", bootErr, defect)
 				}
-				if reason, stalled := relay.TakeProcessingInputFailure(req.GetArtifactHash()); stalled {
-					return nil, 0, &processingSourceStallError{boot: bootErr, sourceRead: reason}
-				}
-				return nil, 0, bootErr
+				return nil, 0, withSourceStall(req.GetArtifactHash(), bootErr)
 			}
 			if !processingRequiredTracksReady(lastPresence, requirements) {
-				return nil, 0, fmt.Errorf("processing stream missing required tracks: have audio=%v video=%v meta=%v want audio=%v video=%v thumbs=%t",
+				return nil, 0, withSourceStall(req.GetArtifactHash(), fmt.Errorf("processing stream missing required tracks: have audio=%v video=%v meta=%v want audio=%v video=%v thumbs=%t",
 					mapKeys(lastPresence.audioCodecs), mapKeys(lastPresence.videoCodecs), mapKeys(lastPresence.metaCodecs),
-					mapKeys(requirements.requiredAudioCodecs), mapKeys(requirements.requiredVideoCodecs), requirements.requireThumbs)
+					mapKeys(requirements.requiredAudioCodecs), mapKeys(requirements.requiredVideoCodecs), requirements.requireThumbs))
 			}
 			missing := missingProcessingTracks(lastPresence, requirements)
 			outputs := cloneStringMap(lastPresence.outputs)
@@ -3813,19 +3821,19 @@ func (h *ProcessingJobHandler) rewriteHLSManifest(log *logrus.Entry, req *ipcpb.
 	}
 	resp, err := http.DefaultClient.Do(httpReq)
 	if err != nil {
-		return "", fmt.Errorf("download manifest: %w", err)
+		return "", sourceDownloadError("download manifest", 0, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("manifest download returned %d", resp.StatusCode)
+		return "", sourceDownloadError("download manifest", resp.StatusCode, nil)
 	}
 
 	segmentURLs := parseSegmentURLs(params["segment_urls"])
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("reading manifest: %w", err)
+		return "", sourceDownloadError("read manifest", 0, err)
 	}
 	rewrittenBody := rewriteHLSManifestBody(string(body), segmentURLs)
 
