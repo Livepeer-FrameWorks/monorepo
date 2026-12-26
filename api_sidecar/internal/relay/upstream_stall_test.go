@@ -761,3 +761,40 @@ func TestColdRangeRecoversMissingHeaders(t *testing.T) {
 		})
 	}
 }
+
+// Two connections in a row that never answer the rest of a block do not hold
+// it until the response-header bound, which outlasts Mist's retries: the range
+// is asked for on further fresh connections, each waited for longer.
+func TestColdRangeResumeRecoversWithinMistRetriesWhenSeveralConnectionsStaySilent(t *testing.T) {
+	bounds := testUpstreamBounds
+	bounds.responseHeader = 30 * time.Second
+	withUpstreamBounds(t, bounds)
+	const size = 64 * 1024
+	const sent = 16 * 1024
+	body := patternBody(size)
+	up := newStallUpstream(t, body, func(n int, _ *http.Request) int {
+		switch n {
+		case 1:
+			return sent
+		case 2, 3, 4:
+			return 0
+		}
+		return -1
+	})
+	s := relayFor(t, up, "silent", size, admission.CacheToDisk, size)
+	ts := mount(t, s)
+	defer ts.Close()
+
+	got, status, elapsed, err := getWithin(t, ts.URL+"/internal/artifact/vod/silent.mkv", "bytes=0-65535", 5*time.Second)
+	requests := up.requests()
+	if err != nil || status != http.StatusPartialContent || !bytes.Equal(got, body) {
+		t.Fatalf("range after silent connections: status=%d bytes=%d after %s error=%v requests=%v", status, len(got), elapsed, err, requests)
+	}
+	// Mist gives a source read up after mistSourceReadTimeout and asks five times.
+	if limit := 10 * bounds.readStall; elapsed > limit {
+		t.Fatalf("resume took %s, want within %s", elapsed, limit)
+	}
+	if len(requests) != 5 || requests[4] != "bytes=16384-65535" {
+		t.Fatalf("requests = %v, want the rest of the block asked for four times", requests)
+	}
+}

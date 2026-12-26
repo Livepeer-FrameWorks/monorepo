@@ -504,7 +504,17 @@ func (s *Server) fetchBlockInto(ctx context.Context, writer io.Writer, blockIdx,
 		}
 		renew := src.renew
 		src.renew = nil
+		resumeStart := time.Now()
 		next, resumeErr := resumeUpstreamRange(ctx, &target, renew, blockStart+n, blockEnd)
+		if waited := time.Since(resumeStart); s.logger != nil && waited > mistSourceReadTimeout {
+			s.logger.WithFields(logging.Fields{
+				"upstream_host": req.URL.Host,
+				"source":        source,
+				"block_idx":     blockIdx,
+				"block_offset":  n,
+				"waited_ms":     waited.Milliseconds(),
+			}).Warn("blockcache: upstream answered the resumed range slower than Mist waits for a read")
+		}
 		if resumeErr != nil {
 			copyErr = fmt.Errorf("%w; resume at block offset %d: %s", err, n, resumeErr.Error())
 			break

@@ -102,14 +102,17 @@ type stallBoundTransport struct {
 }
 
 func (t *stallBoundTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	// A stalled S3 range can already have spent half of Mist's read budget
-	// waiting for the body. Give a headerless GET one fresh connection
-	// before that budget runs out. Keep the normal bound on the last try
-	// so a slow store can still populate the shared fill after a reader leaves.
+	// A range request without an answer is sent again on a fresh connection,
+	// waited for longer each time: one silent connection must not use up the
+	// time Mist keeps asking for the bytes (five reads of mistSourceReadTimeout).
+	// The last try has the transport's own bound, so a slow store can still
+	// populate the shared fill after a reader leaves.
 	if !t.singleTry && req.Method == http.MethodGet && req.Body == nil && req.Header.Get("Range") != "" && t.readStall > 0 {
-		resp, err := t.roundTrip(req, t.readStall/2)
-		if !errors.Is(err, errRangeHeadersStalled) || req.Context().Err() != nil {
-			return resp, err
+		for _, budget := range []time.Duration{t.readStall / 2, t.readStall, 2 * t.readStall} {
+			resp, err := t.roundTrip(req, budget)
+			if !errors.Is(err, errRangeHeadersStalled) || req.Context().Err() != nil {
+				return resp, err
+			}
 		}
 	}
 	return t.roundTrip(req, 0)
