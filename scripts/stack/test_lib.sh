@@ -1703,15 +1703,18 @@ upload_vod_retries_a_part() (
   local dir="$work/upload-retry" port pid rc=0 failing=$1
   unset -f sleep
   mkdir -p "$dir" && printf 'part body' >"$dir/source.mp4"
-  python3 - "$dir" "$failing" <<'PY' &
+  python3 - "$dir" "$failing" "${2:-answer}" <<'PY' &
 import http.server, sys
-where, failing = sys.argv[1], int(sys.argv[2])
+where, failing, drop = sys.argv[1], int(sys.argv[2]), sys.argv[3] == 'drop'
 seen = 0
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_PUT(self):
         global seen
         seen += 1
         body = self.rfile.read(int(self.headers['Content-Length']))
+        if drop and seen <= failing:
+            self.close_connection = True
+            return
         self.send_response(504 if seen <= failing or body != b'part body' else 200)
         if seen > failing:
             self.send_header('ETag', '"etag-%d"' % seen)
@@ -1744,6 +1747,7 @@ PY
   fi
 )
 expect 'upload_vod sends a part again after a 5xx from storage' upload_vod_retries_a_part 1
+expect 'upload_vod sends a part again when storage drops the connection' upload_vod_retries_a_part 1 drop
 expect 'upload_vod fails when storage keeps answering 5xx' upload_vod_retries_a_part 9
 
 # Scenario 117 names the stream by its UUID wherever it reads databases.
