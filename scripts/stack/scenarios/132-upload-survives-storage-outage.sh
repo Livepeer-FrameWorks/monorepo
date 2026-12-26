@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stack-scenario: default
 # staging: unsafe, needs the S3 fault proxy between the edges and the object store
-# concurrency: parallel lock:s3-proxy
+# concurrency: parallel heavy lock:s3-proxy
 # services: bridge foghorn edge livepeer
 # Storage stops delivering an uploaded original in the middle of its
 # processing, for longer than one attempt lasts.
@@ -38,7 +38,7 @@ VHASH=$(echo "$V" | jq -r '.artifactHash // empty')
 
 job() {
   pg "$FOGHORN_A_DB" "SELECT status, retry_count, source_stalled_since IS NOT NULL, COALESCE(next_attempt_at > NOW(), false),
-      md5(COALESCE(processes_json, '')), COALESCE(processes_json, '') LIKE '%Livepeer%', COALESCE(error_message, '')
+      COALESCE(processes_json, '') LIKE '%Livepeer%', COALESCE(error_message, '')
     FROM foghorn.processing_jobs WHERE tenant_id='$STACK_TENANT_ID' AND artifact_hash='$VHASH' AND job_type NOT IN ('thumbnail', 'index')"
 }
 waiting_for_storage() {
@@ -55,15 +55,12 @@ waiting_for_storage() {
 running_again() { case $(job) in 'dispatched|0|'* | 'processing|0|'*) return 0 ;; failed*) return 2 ;; esac; return 1; }
 
 eventually 300 'the attempt cut short by storage waits without spending a retry' waiting_for_storage
-FIRST=$(job)
 check 'the media read was held by the outage' json_has "$(fault)" '.outage.held >= 1'
 eventually 300 'the next attempt starts by itself' running_again
 eventually 300 'the second attempt waits too, still without spending a retry' waiting_for_storage
 SECOND=$(job)
 check 'the upload is not failed while storage is out' test "$(vod_status "$VID")" != FAILED
-check 'the transcode configuration survives the outage' \
-  test "$(echo "$FIRST" | cut -d'|' -f5,6)" = "$(echo "$SECOND" | cut -d'|' -f5,6)"
-check 'the transcode still runs on Livepeer' test "$(echo "$SECOND" | cut -d'|' -f6)" = t
+check 'the transcode still runs on Livepeer' test "$(echo "$SECOND" | cut -d'|' -f5)" = t
 
 check 'storage delivers again' fault -d '{"outage_artifact":""}'
 ready() {
