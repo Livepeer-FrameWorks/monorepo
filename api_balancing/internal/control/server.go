@@ -9899,19 +9899,26 @@ func retryProcessingJob(ctx context.Context, jobID, errMsg, reportingNode string
 // position stops advancing; Helmsman fails its own job after 3 minutes without media
 // progress, and this backstop covers a Helmsman whose job goroutine is wedged but
 // still renewing the lease. A run of attempts whose source read stalled is a run
-// without media progress, so it is bounded by the same window.
+// without media progress, so it is bounded by the same window when the source is
+// not in the platform's own storage.
 const ProcessingProgressStallTimeout = 20 * time.Minute
 
-// requeueStalledProcessingJob requeues a job whose attempt did not boot because its
-// source read stalled in storage or upstream. Such an attempt says nothing about the
-// job, so it leaves the retry budget alone; the run of stalls is bounded instead by
-// ProcessingProgressStallTimeout from the first stalled attempt's start, and each
-// requeue waits as long as the run has lasted so far, so a long outage is probed
-// ever less often. Past the window the job fails as timed out.
+// processingSourceStallBackoffMax is the longest a job waits between attempts while
+// its source stalls, and so the longest it waits after storage recovers.
+const processingSourceStallBackoffMax = 10 * time.Minute
+
+// requeueStalledProcessingJob requeues a job whose attempt failed because its source
+// read stalled in storage or upstream. Such an attempt says nothing about the job, so
+// it leaves the retry budget alone, and each requeue waits as long as the run of
+// stalls has lasted so far, so a long outage is probed ever less often. An upload in
+// the platform's storage is retried until the job's 24-hour deadline. An import or a
+// clip, whose source is elsewhere, fails as timed out once the run has lasted
+// ProcessingProgressStallTimeout.
 func requeueStalledProcessingJob(ctx context.Context, jobID, errMsg, reportingNode string, logger logging.Logger, fields logging.Fields) error {
 	n, err := foghorndb.New(db).RequeueStalledProcessingJob(ctx, foghorndb.RequeueStalledProcessingJobParams{
 		ErrorMessage: sql.NullString{String: errMsg, Valid: errMsg != ""},
 		StallWindow:  ProcessingProgressStallTimeout.String(),
+		BackoffMax:   processingSourceStallBackoffMax.String(),
 		JobID:        jobID,
 		NodeID:       sql.NullString{String: reportingNode, Valid: true},
 	})
@@ -10164,7 +10171,7 @@ func processProcessingJobProgress(progress *ipcpb.ProcessingJobProgress, nodeID 
 		q := foghorndb.New(tx)
 		var artifactType, streamID, streamInternalName string
 		updated, err := q.UpdateProcessingJobProgress(ctx, foghorndb.UpdateProcessingJobProgressParams{
-			JobID: progress.GetJobId(), Progress: progressPct, LastMs: progress.GetLastMs(), ProcessingNodeID: sql.NullString{String: nodeID, Valid: true},
+			JobID: progress.GetJobId(), Progress: progressPct, LastMs: progress.GetLastMs(), SourceDurationMs: progress.GetSourceDurationMs(), ProcessingNodeID: sql.NullString{String: nodeID, Valid: true},
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return errTxRollbackNoop

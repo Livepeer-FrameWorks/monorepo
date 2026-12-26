@@ -1302,10 +1302,12 @@ type Querier interface {
 	RequeueSourceMissingDVRChaptersForStoredSegments(ctx context.Context, arg RequeueSourceMissingDVRChaptersForStoredSegmentsParams) ([]RequeueSourceMissingDVRChaptersForStoredSegmentsRow, error)
 	RequeueStaleProcessingJobs(ctx context.Context, arg RequeueStaleProcessingJobsParams) (int64, error)
 	// Requeues a job whose node reported its source read stalled in storage or
-	// upstream. The attempt does not draw from the retry budget: it is bounded by
-	// how long the run of stalls has lasted, measured from the first stalled
-	// attempt's start, and backs off by that same elapsed time, never past the end
-	// of the window. Bound to the reporting node like every result.
+	// upstream. The attempt does not draw from the retry budget. It waits as long
+	// as the run of stalls has lasted, at least 15 seconds and at most backoff_max;
+	// the run starts when the first stalled attempt last advanced. A source the
+	// platform stores is retried until the job's own deadline. An import's origin
+	// and the node a clip is cut from are not the platform's to vouch for, so their
+	// run ends with stall_window. Bound to the reporting node like every result.
 	RequeueStalledProcessingJob(ctx context.Context, arg RequeueStalledProcessingJobParams) (int32, error)
 	// The caller holds the recording mutation lock. Returns to 'closed' a frozen
 	// chapter finalized before its attempt recorded source_max_sequence, so its
@@ -1436,8 +1438,10 @@ type Querier interface {
 	UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error)
 	UpdateProcessingJobCache(ctx context.Context, arg UpdateProcessingJobCacheParams) (int64, error)
 	// updated_at is the lease; progress_advanced_at moves only when the reported percentage or
-	// media position increases, which is what the stale-recovery watchdog reads. The same
-	// advance ends a run of source stalls.
+	// media position increases, which is what the stale-recovery watchdog reads. A run of
+	// source stalls ends when the job gets further than any earlier attempt: progress survives
+	// a requeue, so an attempt that only repeats earlier work leaves the run standing. Without
+	// a source duration there is no percentage, and any media advance ends the run.
 	UpdateProcessingJobProgress(ctx context.Context, arg UpdateProcessingJobProgressParams) (UpdateProcessingJobProgressRow, error)
 	UpdateProcessingSourceProbe(ctx context.Context, arg UpdateProcessingSourceProbeParams) (int64, error)
 	UpgradeAdmissionPushTargetsEncryption(ctx context.Context, arg UpgradeAdmissionPushTargetsEncryptionParams) (int64, error)

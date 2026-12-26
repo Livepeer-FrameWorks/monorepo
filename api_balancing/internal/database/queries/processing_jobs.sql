@@ -276,25 +276,38 @@ WITH requeued AS (
 SELECT COUNT(*)::int AS requeued FROM requeued;
 
 -- Requeues a job whose node reported its source read stalled in storage or
--- upstream. The attempt does not draw from the retry budget: it is bounded by
--- how long the run of stalls has lasted, measured from the first stalled
--- attempt's start, and backs off by that same elapsed time, never past the end
--- of the window. Bound to the reporting node like every result.
+-- upstream. The attempt does not draw from the retry budget. It waits as long
+-- as the run of stalls has lasted, at least 15 seconds and at most backoff_max;
+-- the run starts when the first stalled attempt last advanced. A source the
+-- platform stores is retried until the job's own deadline. An import's origin
+-- and the node a clip is cut from are not the platform's to vouch for, so their
+-- run ends with stall_window. Bound to the reporting node like every result.
 -- name: RequeueStalledProcessingJob :one
-WITH requeued AS (
+WITH stalled AS (
+    SELECT job.job_id,
+           COALESCE(job.source_stalled_since, job.progress_advanced_at, job.started_at, NOW()) AS since,
+           COALESCE(job.source_url, '') = '' AND COALESCE(meta.source_url, '') = ''
+               AND COALESCE(owner.artifact_type, '') <> 'clip' AS stored
+    FROM foghorn.processing_jobs AS job
+    LEFT JOIN foghorn.artifacts AS owner ON owner.artifact_hash = job.artifact_hash AND owner.tenant_id = job.tenant_id
+    LEFT JOIN foghorn.vod_metadata AS meta ON meta.artifact_hash = owner.artifact_hash
+    WHERE job.job_id = sqlc.arg(job_id)
+      AND job.processing_node_id = sqlc.arg(node_id)
+      AND job.status IN ('dispatched', 'processing')
+    FOR UPDATE OF job
+), requeued AS (
     UPDATE foghorn.processing_jobs AS job
     SET status = 'queued', processing_node_id = NULL, updated_at = NOW(),
         error_message = sqlc.arg(error_message),
         progress_last_ms = 0, progress_advanced_at = NULL,
-        source_stalled_since = COALESCE(job.source_stalled_since, job.started_at, NOW()),
+        source_stalled_since = stalled.since,
         next_attempt_at = LEAST(
-            NOW() + (NOW() - COALESCE(job.source_stalled_since, job.started_at, NOW())),
-            COALESCE(job.source_stalled_since, job.started_at, NOW()) + CAST(sqlc.arg(stall_window) AS text)::interval)
-    WHERE job.job_id = sqlc.arg(job_id)
-      AND job.processing_node_id = sqlc.arg(node_id)
-      AND job.status IN ('dispatched', 'processing')
-      AND COALESCE(job.source_stalled_since, job.started_at, NOW()) > NOW() - CAST(sqlc.arg(stall_window) AS text)::interval
-    RETURNING artifact_hash, tenant_id
+            NOW() + GREATEST(INTERVAL '15 seconds', LEAST(NOW() - stalled.since, CAST(sqlc.arg(backoff_max) AS text)::interval)),
+            CASE WHEN stalled.stored THEN NULL ELSE stalled.since + CAST(sqlc.arg(stall_window) AS text)::interval END)
+    FROM stalled
+    WHERE job.job_id = stalled.job_id
+      AND (stalled.stored OR stalled.since > NOW() - CAST(sqlc.arg(stall_window) AS text)::interval)
+    RETURNING job.artifact_hash, job.tenant_id
 ), artifact AS (
     UPDATE foghorn.artifacts AS a
     SET status = 'queued', updated_at = NOW()

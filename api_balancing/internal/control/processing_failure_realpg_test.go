@@ -225,7 +225,7 @@ func TestProcessingProgressWatchdogClock_RealPG(t *testing.T) {
 // An attempt whose source read stalled in storage or upstream is requeued even
 // with the retry budget spent: it backs off by as long as the run of stalls has
 // lasted, is not dispatched before then, and the run ends when an attempt's
-// media advances. A run that outlasts the no-progress window fails the upload as
+// media advances. A run that outlasts the no-progress window fails an import as
 // timed out.
 func TestSourceStallRetriesOutsideRetryBudget_RealPG(t *testing.T) {
 	conn := startRealPG(t)
@@ -233,6 +233,9 @@ func TestSourceStallRetriesOutsideRetryBudget_RealPG(t *testing.T) {
 	SetDB(conn)
 	t.Cleanup(func() { SetDB(prev) })
 	seedActiveImportJob(t, conn)
+	if _, err := conn.Exec(`INSERT INTO foghorn.vod_metadata (artifact_hash, source_url) VALUES ($1, 'https://origin.example/video.mp4')`, processingFailureHash); err != nil {
+		t.Fatal(err)
+	}
 	logger := logging.NewLogger()
 	if _, err := conn.Exec(`UPDATE foghorn.processing_jobs SET retry_count = $2, started_at = NOW() - INTERVAL '45 seconds'
 		WHERE job_id = $1::uuid`, processingFailureJob, ProcessingMaxRetries); err != nil {
@@ -323,6 +326,72 @@ func TestSourceStallRetriesOutsideRetryBudget_RealPG(t *testing.T) {
 	}
 	if reason := msg.(*publicv1.UploadFailed).GetReason(); reason != publicv1.MediaFailureReason_MEDIA_FAILURE_REASON_TIMED_OUT {
 		t.Fatalf("upload.failed reason = %s, want TIMED_OUT", reason)
+	}
+}
+
+// An upload held in platform storage outlives a storage outage of hours: its
+// attempts keep a growing wait of at most processingSourceStallBackoffMax,
+// attempts that only repeat earlier work do not shorten it, and the run starts
+// where the media last advanced, not where a long healthy attempt began.
+func TestStoredUploadOutlivesLongSourceStall_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	t.Cleanup(func() { SetDB(prev) })
+	seedActiveImportJob(t, conn)
+	logger := logging.NewLogger()
+	set := func(assignments string) {
+		t.Helper()
+		if _, err := conn.Exec(`UPDATE foghorn.processing_jobs SET status = 'processing', processing_node_id = 'edge-1', `+assignments+` WHERE job_id = $1::uuid`, processingFailureJob); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stall := func() (status string, waitSeconds, runSeconds float64) {
+		t.Helper()
+		if err := processProcessingJobResult(&ipcpb.ProcessingJobResult{
+			JobId: processingFailureJob, Status: "retryable", Error: "recording validation failed (source read failed: upstream read stalled)",
+			Outputs: map[string]string{mist.ProcessingResultTenantID: processingFailureTenant, mist.ProcessingResultRetryCause: mist.ProcessingRetryCauseSourceStall},
+		}, "edge-1", logger); err != nil {
+			t.Fatal(err)
+		}
+		if err := conn.QueryRow(`SELECT status, COALESCE(EXTRACT(EPOCH FROM (next_attempt_at - NOW())), -1)::float8,
+				COALESCE(EXTRACT(EPOCH FROM (NOW() - source_stalled_since)), -1)::float8
+			FROM foghorn.processing_jobs WHERE job_id = $1::uuid`, processingFailureJob).Scan(&status, &waitSeconds, &runSeconds); err != nil {
+			t.Fatal(err)
+		}
+		return status, waitSeconds, runSeconds
+	}
+	near := func(got, want float64) bool { return got > want-10 && got < want+10 }
+
+	set(`started_at = NOW() - INTERVAL '3 hours', progress = 40, progress_last_ms = 40000, progress_advanced_at = NOW() - INTERVAL '60 seconds'`)
+	if status, wait, run := stall(); status != "queued" || !near(wait, 60) || !near(run, 60) {
+		t.Fatalf("stall 60 s after the last progress of a 3-hour attempt: %s, next in %.0f s, run %.0f s; want queued, 60 s, 60 s", status, wait, run)
+	}
+
+	set(`started_at = NOW(), source_stalled_since = NOW() - INTERVAL '4 minutes'`)
+	processProcessingJobProgress(&ipcpb.ProcessingJobProgress{JobId: processingFailureJob, ProgressPct: 30, LastMs: 30000, SourceDurationMs: 100000}, "edge-1", logger)
+	if status, wait, run := stall(); status != "queued" || !near(wait, 240) || !near(run, 240) {
+		t.Fatalf("stall after repeating the first 30 of 40 percent: %s, next in %.0f s, run %.0f s; want queued, 240 s, 240 s", status, wait, run)
+	}
+
+	set(`source_stalled_since = NOW() - INTERVAL '5 hours'`)
+	if status, wait, _ := stall(); status != "queued" || !near(wait, processingSourceStallBackoffMax.Seconds()) {
+		t.Fatalf("stall five hours into an outage: %s, next in %.0f s; want queued, %.0f s", status, wait, processingSourceStallBackoffMax.Seconds())
+	}
+
+	set(`started_at = NOW(), source_stalled_since = NULL, progress_advanced_at = NULL`)
+	if status, wait, _ := stall(); status != "queued" || !near(wait, 15) {
+		t.Fatalf("an attempt that stalled at once: %s, next in %.0f s; want queued, 15 s", status, wait)
+	}
+
+	set(`source_stalled_since = NOW() - INTERVAL '4 minutes'`)
+	processProcessingJobProgress(&ipcpb.ProcessingJobProgress{JobId: processingFailureJob, ProgressPct: 41, LastMs: 41000, SourceDurationMs: 100000}, "edge-1", logger)
+	var running bool
+	if err := conn.QueryRow(`SELECT source_stalled_since IS NOT NULL FROM foghorn.processing_jobs WHERE job_id = $1::uuid`, processingFailureJob).Scan(&running); err != nil {
+		t.Fatal(err)
+	}
+	if running {
+		t.Fatal("getting further than any earlier attempt did not end the run of stalls")
 	}
 }
 

@@ -774,13 +774,15 @@ Foghorn's `processProcessingJobResult` (`api_balancing/internal/control/server.g
   left with an unready or unregistered artifact. In-memory placement + the reconciler wake are the
   only post-commit (best-effort) side effects.
 - A `retryable` result requeues the job while its retry budget (3, shared with stale-lease and
-  lost-job recovery) lasts. A `retryable` result whose `retry_cause` output is `source_stall` (the
-  stream did not boot while the relay could not read the source from storage or upstream) leaves
-  the budget alone: the run of stalls is bounded by the 20-minute no-progress window the progress
-  watchdog applies to a running attempt, measured from the first stalled attempt's start
-  (`source_stalled_since`), and each requeue waits as long as the run has lasted
-  (`next_attempt_at`), never past the window. Media progress ends the run; a run past the window
-  fails the job as timed out.
+  lost-job recovery) lasts. A `retryable` result whose `retry_cause` output is `source_stall` leaves
+  the budget alone. Helmsman reports it when an attempt fails in any way (no boot, no progress, a
+  lost buffer, a short recording, a failed push or process) while the relay has source bytes that
+  storage or upstream did not deliver, or when copying the source to disk hits a server error or a
+  broken transfer. A Livepeer job keeps its Livepeer configuration. Each requeue waits as long as
+  the run of stalls has lasted (`source_stalled_since` to now, between 15 seconds and 10 minutes,
+  `next_attempt_at`). The run ends when the job gets further than any earlier attempt. An upload in
+  platform storage is retried until its 24-hour deadline; an import or a clip, whose source is
+  elsewhere, fails as timed out once the run outlasts the progress watchdog's 20-minute window.
 - A malformed completion (no `output_path`) and a `failed` result are BOTH driven to the terminal
   failed state atomically (`failProcessingJobAtomic`): the job and — for clip/VOD — the artifact
   flip to failed and the failure lifecycle enqueues in one committed transaction, so a failed job
