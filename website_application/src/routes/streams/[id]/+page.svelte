@@ -61,6 +61,7 @@
   import type { SourceLocationDraft } from "$lib/source-location";
   import { resolveOperationalStreamId } from "$lib/route-ids";
   import { shouldRefreshPushTargets } from "$lib/utils/push-target-events";
+  import { createPagePoll, isNotFound } from "$lib/utils/page-poll";
   import { trackBitrateFieldsFromKbps } from "$lib/utils/track-display";
   import {
     DropdownMenu,
@@ -311,8 +312,8 @@
     return ["CHAPTER"];
   }
 
-  // Auto-refresh interval for live data (fallback)
-  let refreshInterval: ReturnType<typeof setInterval> | null = null;
+  // Auto-refresh for live data every 60 seconds (fallback)
+  const livePoll = createPagePoll(loadLiveData, 60000);
   let pushTargetRefreshTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Current track info from subscription
@@ -395,19 +396,22 @@
   onMount(async () => {
     void loadAccountVerification();
     await Promise.allSettled([loadStreamData(), clustersAccessStore.fetch()]);
-
-    // Set up auto-refresh every 60 seconds as fallback
-    refreshInterval = setInterval(loadLiveData, 60000);
+    if (!error) livePoll.start();
   });
 
   onDestroy(() => {
-    if (refreshInterval) clearInterval(refreshInterval);
+    stopLiveUpdates();
+  });
+
+  function stopLiveUpdates() {
+    livePoll.stop();
     if (pushTargetRefreshTimer) clearTimeout(pushTargetRefreshTimer);
     streamEventsSub.unlisten();
     trackListSub.unlisten();
-  });
+  }
 
   function startSubscriptions() {
+    if (livePoll.stopped) return;
     const operationalStreamId = resolveOperationalStreamId({
       routeParamId: streamId,
       streamUuid: stream?.streamId,
@@ -535,10 +539,15 @@
         routeParamId: streamId,
         streamUuid: stream?.streamId,
       });
-      await Promise.all([
+      const [, targets] = await Promise.all([
         streamStore.fetch({ variables: { id: streamId, streamId: analyticsStreamId } }),
         pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } }),
       ]);
+      if (isNotFound(targets.errors)) {
+        // The stream was deleted elsewhere while this page was open.
+        stopLiveUpdates();
+        error = "Stream not found";
+      }
     } catch (err) {
       console.error("Failed to refresh live data:", err);
     }

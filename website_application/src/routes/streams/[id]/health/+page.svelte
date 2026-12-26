@@ -36,6 +36,7 @@
     TableHeader,
     TableRow,
   } from "$lib/components/ui/table";
+  import { createPagePoll, isNotFound } from "$lib/utils/page-poll";
   import { resolveTimeRange, TIME_RANGE_OPTIONS } from "$lib/utils/time-range";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
   import { resolveOperationalStreamId } from "$lib/route-ids";
@@ -362,8 +363,8 @@
     return 288;
   };
 
-  // Auto-refresh interval
-  let refreshInterval: ReturnType<typeof setInterval> | null = null;
+  // Auto-refresh every 30 seconds for core health data only
+  const healthPoll = createPagePoll(refreshCoreHealth, 30000);
 
   // Effect to handle track list subscription errors
   $effect(() => {
@@ -410,38 +411,41 @@
     await loadStreamData();
     await loadHealthData();
     startTrackListSubscription();
-    // Set up auto-refresh every 30 seconds for core health data only
-    refreshInterval = setInterval(async () => {
-      try {
-        if (streamId) {
-          const analyticsStreamId = resolveOperationalStreamId({
-            routeParamId: streamId,
-            streamUuid: stream?.streamId,
-          });
-          await healthCoreStore.fetch({
-            variables: {
-              id: streamId,
-              streamId: analyticsStreamId,
-              timeRange: getTimeRange(),
-              metricsFirst: getMetricsFirst(),
-            },
-          });
-        }
-      } catch (err) {
-        console.error("Failed to refresh health data:", err);
-      }
-    }, 30000);
+    if (!error) healthPoll.start();
   });
 
   onDestroy(() => {
-    if (refreshInterval) {
-      clearInterval(refreshInterval);
-    }
+    healthPoll.stop();
     trackListSub.unlisten();
   });
 
+  async function refreshCoreHealth() {
+    if (!streamId) return;
+    try {
+      const analyticsStreamId = resolveOperationalStreamId({
+        routeParamId: streamId,
+        streamUuid: stream?.streamId,
+      });
+      const result = await healthCoreStore.fetch({
+        variables: {
+          id: streamId,
+          streamId: analyticsStreamId,
+          timeRange: getTimeRange(),
+          metricsFirst: getMetricsFirst(),
+        },
+      });
+      if (isNotFound(result.errors)) {
+        healthPoll.stop();
+        trackListSub.unlisten();
+        error = "Stream not found";
+      }
+    } catch (err) {
+      console.error("Failed to refresh health data:", err);
+    }
+  }
+
   function startTrackListSubscription() {
-    if (!operationalStreamId) return;
+    if (!operationalStreamId || healthPoll.stopped) return;
     trackListSub.listen({ streamId: operationalStreamId });
   }
 

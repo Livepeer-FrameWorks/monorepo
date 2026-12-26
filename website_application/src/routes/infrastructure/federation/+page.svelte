@@ -19,6 +19,7 @@
   import RoutingMap from "$lib/components/charts/RoutingMap.svelte";
   import { Badge } from "$lib/components/ui/badge";
   import { getIconComponent } from "$lib/iconUtils";
+  import { createPagePoll } from "$lib/utils/page-poll";
   import { resolveTimeRange, TIME_RANGE_OPTIONS } from "$lib/utils/time-range";
   import { Select, SelectContent, SelectItem, SelectTrigger } from "$lib/components/ui/select";
   import { Tooltip, TooltipContent, TooltipTrigger } from "$lib/components/ui/tooltip";
@@ -38,9 +39,9 @@
   const orchVantagesStore = new GetOrchestratorVantagesStore();
 
   let isAuthenticated = false;
-  let pollTimer: ReturnType<typeof setInterval> | undefined;
 
   const POLL_INTERVAL_MS = 30_000;
+  const poll = createPagePoll(loadData, POLL_INTERVAL_MS);
 
   let hasData = $derived(!!$networkStore.data?.networkStatus);
   let loading = $derived(
@@ -281,12 +282,12 @@
       await auth.checkAuth();
     }
     await loadData();
-    pollTimer = setInterval(() => loadData(), POLL_INTERVAL_MS);
+    poll.start();
   });
 
   onDestroy(() => {
     unsubscribeAuth();
-    if (pollTimer) clearInterval(pollTimer);
+    poll.stop();
   });
 
   async function loadData() {
