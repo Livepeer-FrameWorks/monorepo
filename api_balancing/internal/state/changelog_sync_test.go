@@ -239,3 +239,35 @@ func TestChangelogSync_RestartConvergesIncludingDeletes(t *testing.T) {
 		t.Fatalf("delete made while down was not honored after restart: %+v", ss)
 	}
 }
+
+// A stream instance key that names no node belongs to no node's report and
+// never expires, so the startup scan deletes it instead of skipping it on
+// every start. Keys that name a node stay.
+func TestGetAllStreamInstancesDeletesKeysWithoutNode(t *testing.T) {
+	mr := miniredis.RunT(t)
+	client := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	store := NewRedisStateStore(client, "test-cluster")
+
+	nodeless, named := store.keyStreamInstance("s1", ""), store.keyStreamInstance("s1", "node-1")
+	if err := mr.Set(nodeless, `{"NodeID":"","RawDetails":{"clip_status":"queued"}}`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetStreamInstance("s1", "node-1", &StreamInstanceState{NodeID: "node-1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	instances, err := store.GetAllStreamInstances()
+	if err != nil {
+		t.Fatalf("GetAllStreamInstances: %v", err)
+	}
+	if len(instances["s1"]) != 1 || instances["s1"]["node-1"] == nil {
+		t.Fatalf("instances = %#v, want only node-1", instances)
+	}
+	if mr.Exists(nodeless) {
+		t.Fatal("key without a node is still stored")
+	}
+	if !mr.Exists(named) {
+		t.Fatal("key that names a node was deleted")
+	}
+}

@@ -254,6 +254,23 @@ func TestUpdateStreamInstanceInfo_FieldMerge(t *testing.T) {
 	}
 }
 
+// A clip cut from a stored chapter has no source node, and a recording can end
+// without one. Neither may create an instance that names no node.
+func TestUpdateStreamInstanceInfo_NeedsStreamAndNode(t *testing.T) {
+	sm := NewStreamStateManager()
+	t.Cleanup(sm.Shutdown)
+
+	sm.UpdateStreamInstanceInfo("internal-nodeless", "", map[string]any{"clip_status": "queued"})
+	sm.UpdateStreamInstanceInfo("", "node-1", map[string]any{"clip_status": "queued"})
+
+	if got := sm.GetStreamInstances("internal-nodeless"); len(got) != 0 {
+		t.Fatalf("instance without a node was created: %#v", got)
+	}
+	if got := sm.GetStreamInstances(""); len(got) != 0 {
+		t.Fatalf("instance without a stream was created: %#v", got)
+	}
+}
+
 // fakeDVRRepo resolves a hash to a fixed internal name so ApplyDVRProgress /
 // ApplyDVRStopped exercise their stream-instance persistence branch. The
 // progress/completion write-throughs are gated off (no write policy) so the

@@ -315,6 +315,10 @@ func (r *RedisStateStore) SetStreamInstance(name, nodeID string, state *StreamIn
 func (r *RedisStateStore) GetAllStreamInstances() (map[string]map[string]*StreamInstanceState, error) {
 	prefix := "{" + r.clusterID + "}:stream_instances:"
 	records, err := scanRedisKeyedMap(r, prefix+"*", func(key, data string) (*streamInstanceRecord, string, error) {
+		if strings.HasSuffix(key, ":") {
+			// The key names no node: no report updates it and it never expires.
+			return nil, "", r.client.Del(context.Background(), key).Err()
+		}
 		var rec streamInstanceRecord
 		if err := json.Unmarshal([]byte(data), &rec); err != nil {
 			return nil, "", err

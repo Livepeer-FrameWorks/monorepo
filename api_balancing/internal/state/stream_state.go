@@ -1848,8 +1848,12 @@ func (sm *StreamStateManager) ReconcileNodeStreamPresence(nodeID string, observe
 	return cleared
 }
 
-// UpdateStreamInstanceInfo merges arbitrary info into the per-node instance RawDetails
+// UpdateStreamInstanceInfo merges arbitrary info into the per-node instance RawDetails. Work that no
+// node carries, such as a clip cut from a stored chapter, has no instance to describe.
 func (sm *StreamStateManager) UpdateStreamInstanceInfo(internalName, nodeID string, info map[string]any) {
+	if strings.TrimSpace(internalName) == "" || strings.TrimSpace(nodeID) == "" {
+		return
+	}
 	sm.mu.Lock()
 	if sm.streamInstances[internalName] == nil {
 		sm.streamInstances[internalName] = make(map[string]*StreamInstanceState)
