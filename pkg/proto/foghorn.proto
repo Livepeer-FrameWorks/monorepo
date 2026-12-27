@@ -282,6 +282,14 @@ message CompleteAssetRestoreResponse {
   string status = 2;
   string active_object_key = 3;
   int64 size_bytes = 4;
+  // Nodes that could not be told to drop what they hold of the replaced media.
+  // Each is told again on its next report.
+  repeated AssetRestoreDropFailure drop_failures = 5;
+}
+
+message AssetRestoreDropFailure {
+  string node_id = 1;
+  string error = 2;
 }
 
 message InspectAssetRequest {
@@ -321,6 +329,21 @@ message InspectAssetResponse {
   string sync_error = 24;
   int32 sync_failure_count = 25;
   google.protobuf.Timestamp last_sync_attempt = 26;
+  // Every node copy Foghorn lists, complete or not, with its size.
+  repeated InspectedNodeCopy node_copies = 27;
+  optional int64 duration_ms = 28;  // Catalog duration of the stored media
+  // Where the longest track of the stored index ends, read from storage; unset
+  // when there is no stored index or it could not be read.
+  optional int64 index_end_ms = 29;
+  // Why the stored index does not describe the stored media; empty when it
+  // does or there is none.
+  string index_problem = 30;
+}
+
+message InspectedNodeCopy {
+  string node_id = 1;
+  int64 size_bytes = 2;  // 0 when unknown
+  bool complete = 3;
 }
 
 message InspectedChapter {
@@ -353,6 +376,19 @@ message RefinalizeDVRResponse {
 message DiagnoseMediaIndexesRequest {
   bool rebuild = 1;
   int32 limit = 2;  // Most artifacts to list; 0 uses the server's default
+  // Read up to limit stored indexes and list those whose tracks do not end at
+  // the catalog duration of their media.
+  bool verify_durations = 3;
+}
+
+// A stored index whose longest track ends away from its media's catalog duration.
+message MismatchedMediaIndex {
+  string artifact_hash = 1;
+  string tenant_id = 2;
+  string artifact_type = 3;
+  int64 index_end_ms = 4;  // 0 when the stored index could not be read or parsed
+  int64 catalog_duration_ms = 5;
+  string reason = 6;
 }
 
 message MediaIndexRequirement {
@@ -386,6 +422,8 @@ message DiagnoseMediaIndexesResponse {
   repeated MediaIndexCount counts = 2;
   repeated OutdatedMediaIndex outdated = 3;
   int32 queued = 4;
+  repeated MismatchedMediaIndex mismatched = 5;  // Set with verify_durations
+  int32 verified = 6;                            // Stored indexes read for verify_durations
 }
 
 message DiagnoseDVRRequest {

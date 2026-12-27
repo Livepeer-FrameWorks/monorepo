@@ -14,7 +14,8 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(a.sync_request_id, '')::text AS sync_request_id,
        COALESCE(a.dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
        COALESCE(a.s3_url, '')::text AS s3_url, COALESCE(v.s3_key, '')::text AS vod_key,
-       COALESCE(v.original_s3_key, '')::text AS original_key
+       COALESCE(v.original_s3_key, '')::text AS original_key,
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash);
@@ -24,6 +25,14 @@ SELECT n.node_id FROM foghorn.artifact_nodes n
 JOIN foghorn.artifacts a ON a.artifact_hash = n.artifact_hash
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash)
   AND n.is_complete AND NOT COALESCE(n.is_orphaned, false)
+ORDER BY n.node_id;
+
+-- name: ListInspectedAssetNodeCopies :many
+SELECT n.node_id, COALESCE(n.size_bytes, 0)::bigint AS size_bytes, COALESCE(n.is_complete, false)::boolean AS is_complete
+FROM foghorn.artifact_nodes n
+JOIN foghorn.artifacts a ON a.artifact_hash = n.artifact_hash
+WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash)
+  AND NOT COALESCE(n.is_orphaned, false)
 ORDER BY n.node_id;
 
 -- name: ListInspectedChapters :many

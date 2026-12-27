@@ -180,8 +180,17 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	if report.SizeBytes != nil {
 		fmt.Fprintf(&body, "  Size %d bytes\n", report.GetSizeBytes())
 	}
+	if report.DurationMs != nil {
+		fmt.Fprintf(&body, "  Duration %d ms\n", report.GetDurationMs())
+	}
 	if report.IndexVersion != nil {
 		fmt.Fprintf(&body, "  Index version %d\n", report.GetIndexVersion())
+	}
+	if report.IndexEndMs != nil {
+		fmt.Fprintf(&body, "  Index ends at %d ms\n", report.GetIndexEndMs())
+	}
+	if report.GetIndexProblem() != "" {
+		fmt.Fprintf(&body, "  INDEX PROBLEM: %s (rebuild: frameworks asset reindex <id> --force)\n", report.GetIndexProblem())
 	}
 	if until := report.GetRetentionUntil(); until != nil {
 		fmt.Fprintf(&body, "  Retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
@@ -190,6 +199,20 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 		fmt.Fprintf(&body, "  Operator retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
 	}
 	fmt.Fprintf(&body, "  Cached on %s\n", dashIfEmpty(strings.Join(report.GetCachedNodes(), ", ")))
+	for _, node := range report.GetNodeCopies() {
+		size, state := "size unknown", "partial"
+		if node.GetSizeBytes() > 0 {
+			size = fmt.Sprintf("%d bytes", node.GetSizeBytes())
+		}
+		if node.GetComplete() {
+			state = "complete"
+		}
+		mark := ""
+		if node.GetSizeBytes() > 0 && report.SizeBytes != nil && node.GetSizeBytes() != report.GetSizeBytes() {
+			mark = "  (another version than the stored media)"
+		}
+		fmt.Fprintf(&body, "  Node copy %s %s %s%s\n", node.GetNodeId(), size, state, mark)
+	}
 	for _, chapter := range report.GetChapters() {
 		fmt.Fprintf(&body, "  Chapter %s  %s  playback=%s  artifact=%s  %d–%d ms\n", chapter.GetChapterId(), chapter.GetState(), dashIfEmpty(chapter.GetPlaybackId()), dashIfEmpty(chapter.GetPlaybackArtifactHash()), chapter.GetStartMs(), chapter.GetEndMs())
 	}

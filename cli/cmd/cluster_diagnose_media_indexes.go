@@ -22,12 +22,12 @@ import (
 // context's single Foghorn endpoint (local access).
 type mediaIndexDiagnosisSource interface {
 	Manifest(ctx context.Context) (*inventory.Manifest, error)
-	DiagnoseMediaIndexes(ctx context.Context, entry string, rebuild bool, limit int32) (*foghornpb.DiagnoseMediaIndexesResponse, error)
+	DiagnoseMediaIndexes(ctx context.Context, entry string, req *foghornpb.DiagnoseMediaIndexesRequest) (*foghornpb.DiagnoseMediaIndexesResponse, error)
 }
 
 func newClusterDiagnoseMediaIndexesCmd() *cobra.Command {
 	var service string
-	var rebuild bool
+	var rebuild, verifyDurations bool
 	var limit int32
 	cmd := &cobra.Command{
 		Use:   "media-indexes",
@@ -44,10 +44,17 @@ By default the command only reads. --rebuild also starts rebuilds right away,
 within the limits of the background rebuild: run it again to start more. The
 current index stays in use until its replacement is stored. The required
 versions come from the MistServers themselves, through connected edges.
+
+--verify-durations reads up to --limit stored indexes of each cell and lists
+those that do not describe their media: the longest track ends more than two
+seconds (or one percent) away from the catalog duration, or the object is no
+valid index. Each cell also reads its stored indexes in the background and
+logs every such index. Rebuild one with "frameworks asset reindex <id> --force".
 Requires a platform-operator login.`,
 		Example: `  frameworks cluster diagnose media-indexes
   frameworks cluster diagnose media-indexes --service foghorn-us --limit 500 --output json
-  frameworks cluster diagnose media-indexes --rebuild`,
+  frameworks cluster diagnose media-indexes --rebuild
+  frameworks cluster diagnose media-indexes --verify-durations --limit 1000`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if limit < 1 || limit > 1000 {
@@ -56,6 +63,8 @@ Requires a platform-operator login.`,
 			target := "list"
 			if rebuild {
 				target = "rebuild"
+			} else if verifyDurations {
+				target = "verify-durations"
 			}
 			if err := recordDiagnosticRead(cmd.Context(), "media-index", target, service); err != nil {
 				return err
@@ -66,22 +75,24 @@ Requires a platform-operator login.`,
 			}
 			live := &liveDVRDiagnosisSource{ctxCfg: ctxCfg, resolver: controlplane.NewResolver(ctxCfg)}
 			defer live.resolver.Close()
-			return runMediaIndexDiagnose(cmd.Context(), cmd.OutOrStdout(), live, ctxCfg.Auth.JWT, service, rebuild, limit, output == "json")
+			req := &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: rebuild, Limit: limit, VerifyDurations: verifyDurations}
+			return runMediaIndexDiagnose(cmd.Context(), cmd.OutOrStdout(), live, ctxCfg.Auth.JWT, service, req, output == "json")
 		},
 	}
 	cmd.Flags().StringVar(&service, "service", "", "only this manifest Foghorn service entry (e.g. foghorn-eu)")
 	cmd.Flags().BoolVar(&rebuild, "rebuild", false, "start rebuilds of outdated indexes, within the background limits")
 	cmd.Flags().Int32Var(&limit, "limit", 100, "most videos to list per cell")
+	cmd.Flags().BoolVar(&verifyDurations, "verify-durations", false, "read stored indexes and list those whose tracks do not end at their media's duration")
 	return cmd
 }
 
-func (s *liveDVRDiagnosisSource) DiagnoseMediaIndexes(ctx context.Context, entry string, rebuild bool, limit int32) (*foghornpb.DiagnoseMediaIndexesResponse, error) {
+func (s *liveDVRDiagnosisSource) DiagnoseMediaIndexes(ctx context.Context, entry string, req *foghornpb.DiagnoseMediaIndexesRequest) (*foghornpb.DiagnoseMediaIndexesResponse, error) {
 	fh, err := s.foghornClient(ctx, entry)
 	if err != nil {
 		return nil, err
 	}
 	defer fh.Close()
-	return fh.DiagnoseMediaIndexes(ctx, &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: rebuild, Limit: limit})
+	return fh.DiagnoseMediaIndexes(ctx, req)
 }
 
 // mediaIndexCell is one cell's answer, or why there is none.
@@ -93,7 +104,7 @@ type mediaIndexCell struct {
 	response *foghornpb.DiagnoseMediaIndexesResponse
 }
 
-func runMediaIndexDiagnose(ctx context.Context, w io.Writer, src mediaIndexDiagnosisSource, jwt, service string, rebuild bool, limit int32, outputJSON bool) error {
+func runMediaIndexDiagnose(ctx context.Context, w io.Writer, src mediaIndexDiagnosisSource, jwt, service string, req *foghornpb.DiagnoseMediaIndexesRequest, outputJSON bool) error {
 	if err := requireOperatorSession(jwt); err != nil {
 		return err
 	}
@@ -110,7 +121,7 @@ func runMediaIndexDiagnose(ctx context.Context, w io.Writer, src mediaIndexDiagn
 	for _, entry := range entries {
 		cell := mediaIndexCell{FoghornService: foghornEntryLabel(entry)}
 		dctx, cancel := adminRPCContextTimeout(ctx, jwt, time.Minute)
-		cell.response, err = src.DiagnoseMediaIndexes(fhclient.WithOperatorBearer(dctx, jwt), entry, rebuild, limit)
+		cell.response, err = src.DiagnoseMediaIndexes(fhclient.WithOperatorBearer(dctx, jwt), entry, req)
 		cancel()
 		if err == nil && outputJSON {
 			cell.Diagnosis, err = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(cell.response)
@@ -129,7 +140,7 @@ func runMediaIndexDiagnose(ctx context.Context, w io.Writer, src mediaIndexDiagn
 		}
 	} else {
 		for _, cell := range cells {
-			renderMediaIndexCell(w, cell, rebuild)
+			renderMediaIndexCell(w, cell, req)
 		}
 	}
 	if failed > 0 {
@@ -161,13 +172,20 @@ func mediaIndexFoghornEntries(manifest *inventory.Manifest, service string) ([]s
 	return entries, nil
 }
 
-func renderMediaIndexCell(w io.Writer, cell mediaIndexCell, rebuild bool) {
+func renderMediaIndexCell(w io.Writer, cell mediaIndexCell, req *foghornpb.DiagnoseMediaIndexesRequest) {
 	_, _ = fmt.Fprintf(w, "\n%s\n", cell.FoghornService)
 	if cell.Error != "" {
 		_, _ = fmt.Fprintf(w, "  failed: %s\n", cell.Error)
 		return
 	}
 	d := cell.response
+	if req.GetVerifyDurations() {
+		_, _ = fmt.Fprintf(w, "  %d stored indexes read, %d do not describe their media\n", d.GetVerified(), len(d.GetMismatched()))
+		for _, m := range d.GetMismatched() {
+			_, _ = fmt.Fprintf(w, "  - %s %s tenant=%s index_end=%dms catalog=%dms: %s\n", m.GetArtifactType(), m.GetArtifactHash(), m.GetTenantId(),
+				m.GetIndexEndMs(), m.GetCatalogDurationMs(), m.GetReason())
+		}
+	}
 	if len(d.GetRequirements()) == 0 {
 		_, _ = fmt.Fprintln(w, "  unknown: no connected processing edge has reported the index versions its MistServer requires,")
 		_, _ = fmt.Fprintln(w, "  so nothing was checked. Update the edges, then run this again.")
@@ -182,7 +200,7 @@ func renderMediaIndexCell(w io.Writer, cell mediaIndexCell, rebuild bool) {
 		}
 		_, _ = fmt.Fprintln(w)
 	}
-	if rebuild {
+	if req.GetRebuild() {
 		_, _ = fmt.Fprintf(w, "  started %d rebuilds\n", d.GetQueued())
 	}
 	if len(d.GetOutdated()) == 0 {

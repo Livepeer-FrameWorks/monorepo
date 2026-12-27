@@ -11121,7 +11121,20 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 					// there the >10min stale-.dtsh re-claim collects this staging object.)
 					dtshStagingToCleanup = stagingKey
 				}
-				if mediaKey == "" || !dExists || dSize <= 0 || strings.TrimSpace(dEtag) == "" {
+				refusal := ""
+				if mediaKey != "" && dExists && dSize > 0 && strings.TrimSpace(dEtag) != "" && publishMainKey == "" {
+					// An index uploaded for media already published must describe it. A bundled upload's
+					// media is the node's own copy, which the catalog duration may not describe yet.
+					var cErr error
+					if refusal, cErr = checkStagedIndex(ctx, assetHash, tenantID, stagingKey); cErr != nil {
+						refusal = "uploaded index could not be read: " + cErr.Error()
+					}
+				}
+				if refusal != "" {
+					logger.WithFields(logging.Fields{"asset_hash": assetHash, "staging_key": stagingKey, "node_id": reportingNodeID, "reason": refusal}).
+						Warn("Not finalizing dtsh_synced: the uploaded index does not describe the stored media")
+					dtshIncluded = false
+				} else if mediaKey == "" || !dExists || dSize <= 0 || strings.TrimSpace(dEtag) == "" {
 					logger.WithFields(logging.Fields{"asset_hash": assetHash, "staging_key": stagingKey}).
 						Warn("Not finalizing dtsh_synced: no verifiable staged .dtsh index (or no media object to co-locate under)")
 					dtshIncluded = false

@@ -287,6 +287,23 @@ func (q *Queries) FailMainArtifactSync(ctx context.Context, arg FailMainArtifact
 	return err
 }
 
+const getArtifactCatalogDurationMs = `-- name: GetArtifactCatalogDurationMs :one
+SELECT COALESCE(duration_ms, 0)::bigint FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2
+`
+
+type GetArtifactCatalogDurationMsParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// The catalog duration of an artifact's stored media, 0 when unknown.
+func (q *Queries) GetArtifactCatalogDurationMs(ctx context.Context, arg GetArtifactCatalogDurationMsParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getArtifactCatalogDurationMs, arg.ArtifactHash, arg.TenantID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const getArtifactSyncObjectKey = `-- name: GetArtifactSyncObjectKey :one
 SELECT sync_object_key FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2
 `

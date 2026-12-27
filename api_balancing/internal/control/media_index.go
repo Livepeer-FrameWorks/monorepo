@@ -136,5 +136,22 @@ func syncRebuiltIndex(jobID, tenantID, nodeID string, outputs map[string]string,
 			return
 		}
 	}
+	if reported, ok := outputs[mist.IndexJobIndexDurationResult]; ok && asset.DurationMs > 0 {
+		if indexed, parseErr := strconv.ParseInt(reported, 10, 64); parseErr != nil || !IndexDurationMatches(indexed, asset.DurationMs) {
+			log.WithFields(logging.Fields{"artifact_hash": asset.ArtifactHash, "index_duration_ms": reported, "catalog_duration_ms": asset.DurationMs}).
+				Warn("Refusing the index of a completed index job: its tracks do not end at the media's duration")
+			return
+		}
+	}
 	triggerIndexSync(nodeID, asset.ArtifactHash, asset.ArtifactType, outputs[mist.IndexJobPathResult], &version)
+}
+
+// IndexDurationMatches reports whether an index whose longest track ends at
+// indexedMs describes media of the catalog duration: within two seconds, or
+// one percent of a longer recording. The last packet starts before the
+// media's end, and the catalog duration is the container's.
+func IndexDurationMatches(indexedMs, catalogMs int64) bool {
+	tolerance := max(int64(2000), catalogMs/100)
+	diff := indexedMs - catalogMs
+	return diff <= tolerance && -diff <= tolerance
 }

@@ -159,3 +159,6 @@ SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash = $1 AND node_id
 UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = sqlc.arg(sync_status)::text, status = CASE WHEN sqlc.arg(sync_status)::text = 'lost_local' THEN 'failed' ELSE status END,
 sync_error = NULLIF(sqlc.arg(error_message)::text, ''), last_sync_attempt = NOW(), failure_count = CASE WHEN sqlc.arg(sync_status)::text = 'failed' THEN failure_count+1 ELSE failure_count END,
 sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW() WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id);
+-- name: GetArtifactCatalogDurationMs :one
+-- The catalog duration of an artifact's stored media, 0 when unknown.
+SELECT COALESCE(duration_ms, 0)::bigint FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2;

@@ -19,18 +19,22 @@ type fakeMediaIndexSource struct {
 	response *foghornpb.DiagnoseMediaIndexesResponse
 	calls    []string
 	rebuilds int
+	verifies int
 }
 
 func (f *fakeMediaIndexSource) Manifest(context.Context) (*inventory.Manifest, error) {
 	return f.manifest, nil
 }
 
-func (f *fakeMediaIndexSource) DiagnoseMediaIndexes(_ context.Context, entry string, rebuild bool, limit int32) (*foghornpb.DiagnoseMediaIndexesResponse, error) {
+func (f *fakeMediaIndexSource) DiagnoseMediaIndexes(_ context.Context, entry string, req *foghornpb.DiagnoseMediaIndexesRequest) (*foghornpb.DiagnoseMediaIndexesResponse, error) {
 	f.calls = append(f.calls, entry)
-	if rebuild {
+	if req.GetRebuild() {
 		f.rebuilds++
 	}
-	if limit != 7 {
+	if req.GetVerifyDurations() {
+		f.verifies++
+	}
+	if req.GetLimit() != 7 {
 		return nil, errors.New("limit was not passed on")
 	}
 	if entry == f.failing {
@@ -54,7 +58,7 @@ func sampleMediaIndexDiagnosis() *foghornpb.DiagnoseMediaIndexesResponse {
 func TestMediaIndexDiagnoseReadsEveryCell(t *testing.T) {
 	src := &fakeMediaIndexSource{manifest: perCellFoghornManifest(), failing: "foghorn-eu", response: sampleMediaIndexDiagnosis()}
 	var out bytes.Buffer
-	err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "", false, 7, false)
+	err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "", &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: false, Limit: 7}, false)
 	if err == nil || !strings.Contains(err.Error(), "1 of 2") {
 		t.Fatalf("error = %v, want one of two cells failed", err)
 	}
@@ -74,7 +78,7 @@ func TestMediaIndexDiagnoseReadsEveryCell(t *testing.T) {
 func TestMediaIndexDiagnoseRebuildsOneCellAsJSON(t *testing.T) {
 	src := &fakeMediaIndexSource{manifest: perCellFoghornManifest(), response: sampleMediaIndexDiagnosis()}
 	var out bytes.Buffer
-	if err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "foghorn-us", true, 7, true); err != nil {
+	if err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "foghorn-us", &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: true, Limit: 7}, true); err != nil {
 		t.Fatal(err)
 	}
 	var cells []struct {
@@ -95,7 +99,7 @@ func TestMediaIndexDiagnoseRebuildsOneCellAsJSON(t *testing.T) {
 func TestMediaIndexDiagnoseDoesNotClaimCurrentWithoutRules(t *testing.T) {
 	src := &fakeMediaIndexSource{manifest: perCellFoghornManifest(), response: &foghornpb.DiagnoseMediaIndexesResponse{}}
 	var out bytes.Buffer
-	if err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "foghorn-us", false, 7, false); err != nil {
+	if err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "foghorn-us", &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: false, Limit: 7}, false); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out.String(), "nothing was checked") || strings.Contains(out.String(), "is current") {
@@ -105,13 +109,37 @@ func TestMediaIndexDiagnoseDoesNotClaimCurrentWithoutRules(t *testing.T) {
 
 func TestMediaIndexDiagnoseRefusesUnknownServiceAndTenantSessions(t *testing.T) {
 	src := &fakeMediaIndexSource{manifest: perCellFoghornManifest(), response: sampleMediaIndexDiagnosis()}
-	if err := runMediaIndexDiagnose(t.Context(), &bytes.Buffer{}, src, "operator-jwt", "foghorn-old", true, 7, false); err == nil {
+	if err := runMediaIndexDiagnose(t.Context(), &bytes.Buffer{}, src, "operator-jwt", "foghorn-old", &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: true, Limit: 7}, false); err == nil {
 		t.Error("a disabled Foghorn entry was accepted")
 	}
-	if err := runMediaIndexDiagnose(t.Context(), &bytes.Buffer{}, src, "", "", true, 7, false); err == nil {
+	if err := runMediaIndexDiagnose(t.Context(), &bytes.Buffer{}, src, "", "", &foghornpb.DiagnoseMediaIndexesRequest{Rebuild: true, Limit: 7}, false); err == nil {
 		t.Error("a missing operator session was accepted")
 	}
 	if len(src.calls) != 0 {
 		t.Errorf("refused requests reached %v", src.calls)
+	}
+}
+
+// --verify-durations asks every cell to read its stored indexes and lists the
+// ones whose tracks do not end at their media's duration.
+func TestMediaIndexDiagnoseListsIndexesOfOtherMedia(t *testing.T) {
+	response := sampleMediaIndexDiagnosis()
+	response.Verified = 2
+	response.Mismatched = []*foghornpb.MismatchedMediaIndex{{
+		ArtifactHash: "bbf5fba374b12df2f3f317a0f284722e", TenantId: "tenant-1", ArtifactType: "vod",
+		IndexEndMs: 12778, CatalogDurationMs: 46800, Reason: "stored index tracks end at 12778 ms, the media lasts 46800 ms",
+	}}
+	src := &fakeMediaIndexSource{manifest: perCellFoghornManifest(), response: response}
+	var out bytes.Buffer
+	if err := runMediaIndexDiagnose(t.Context(), &out, src, "operator-jwt", "foghorn-us", &foghornpb.DiagnoseMediaIndexesRequest{Limit: 7, VerifyDurations: true}, false); err != nil {
+		t.Fatal(err)
+	}
+	if src.verifies != 1 {
+		t.Fatalf("verifies = %d, want the cell asked to verify durations", src.verifies)
+	}
+	for _, want := range []string{"2 stored indexes read", "bbf5fba374b12df2f3f317a0f284722e", "index_end=12778ms", "catalog=46800ms"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output lacks %q:\n%s", want, out.String())
+		}
 	}
 }

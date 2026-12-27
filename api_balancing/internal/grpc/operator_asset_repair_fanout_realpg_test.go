@@ -4,6 +4,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -21,7 +22,7 @@ func TestOperatorRepairDropsPreviousVersionOnNodes_RealPG(t *testing.T) {
 	previous := replaceNodeArtifactVersion
 	replaceNodeArtifactVersion = func(_ context.Context, hash, tenantID string, size uint64) map[string]error {
 		sent = append(sent, replacement{hash, tenantID, size})
-		return nil
+		return map[string]error{"edge-gone": errors.New("node not connected")}
 	}
 	t.Cleanup(func() { replaceNodeArtifactVersion = previous })
 
@@ -33,8 +34,13 @@ func TestOperatorRepairDropsPreviousVersionOnNodes_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	finish := &foghornpb.CompleteAssetRestoreRequest{TenantId: f.tenant, ArtifactHash: "chapter", AttemptId: plan.GetAttemptId()}
-	if _, err = f.server.CompleteAssetRestore(diagnoseCtx("jwt", "operator", true), finish); err != nil {
+	result, err := f.server.CompleteAssetRestore(diagnoseCtx("jwt", "operator", true), finish)
+	if err != nil {
 		t.Fatal(err)
+	}
+	// The operator learns which nodes were not told.
+	if failures := result.GetDropFailures(); len(failures) != 1 || failures[0].GetNodeId() != "edge-gone" {
+		t.Fatalf("drop failures = %v, want the node that could not be told", failures)
 	}
 	if len(sent) != 1 || sent[0] != (replacement{"chapter", f.tenant, uint64(repaired)}) {
 		t.Fatalf("previous-version drop = %+v", sent)

@@ -472,6 +472,9 @@ func setupArtifactTestDeps(t *testing.T) (sqlmock.Sqlmock, *mockS3Client, *mockA
 	prevRepo := artifactRepo
 	prevSize := freezeSourceSizeFn
 	freezeSourceSizeFn = func(context.Context, string, string, string) (int64, error) { return 100, nil }
+	prevIndexCheck := checkStagedIndex
+	checkStagedIndex = func(context.Context, string, string, string) (string, error) { return "", nil }
+	t.Cleanup(func() { checkStagedIndex = prevIndexCheck })
 
 	s3Mock := &mockS3Client{}
 	repoMock := &mockArtifactRepo{}

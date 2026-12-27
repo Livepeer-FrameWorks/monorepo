@@ -47,8 +47,16 @@ func TestInspectAsset_RealPG(t *testing.T) {
 	}
 	exec(`INSERT INTO foghorn.artifacts(artifact_hash,artifact_type,tenant_id) VALUES('parent','dvr',$1)`, tenant)
 	exec(`INSERT INTO foghorn.artifacts(artifact_hash,artifact_type,tenant_id,backend_id,
-		durable_backend_local,active_object_key,active_dtsh_key,dtsh_version,size_bytes,sync_object_key)
-		VALUES('asset','vod',$1,$2,true,$3,$4,3,$5,$6)`, tenant, backend, objects[0].Key, objects[1].Key, objects[0].SizeBytes, prefix)
+		durable_backend_local,active_object_key,active_dtsh_key,dtsh_version,size_bytes,sync_object_key,dtsh_synced,duration_ms)
+		VALUES('asset','vod',$1,$2,true,$3,$4,3,$5,$6,true,46800)`, tenant, backend, objects[0].Key, objects[1].Key, objects[0].SizeBytes, prefix)
+	previousIndex := inspectStoredIndex
+	inspectStoredIndex = func(_ context.Context, key string, catalogMs int64) (int64, string, error) {
+		if key != objects[1].Key || catalogMs != 46800 {
+			t.Errorf("read index %q against %d ms", key, catalogMs)
+		}
+		return 12778, "stored index tracks end at 12778 ms, the media lasts 46800 ms", nil
+	}
+	t.Cleanup(func() { inspectStoredIndex = previousIndex })
 	exec(`INSERT INTO foghorn.dvr_chapters(chapter_id,artifact_hash,mode,start_ms,end_ms,
 		state,playback_id,playback_artifact_hash)
 		VALUES('chapter','parent','fixed_interval',0,1000,'frozen','public-chapter','asset')`)
@@ -64,6 +72,14 @@ func TestInspectAsset_RealPG(t *testing.T) {
 	}
 	if len(resp.GetChapters()) != 1 || resp.GetChapters()[0].GetPlaybackId() != "public-chapter" || len(resp.GetCachedNodes()) != 1 || resp.GetCachedNodes()[0] != "edge-complete" {
 		t.Fatalf("relations %v", resp)
+	}
+	// Every listed node copy shows, with its size; the stored index is read
+	// and judged against the media's duration.
+	if len(resp.GetNodeCopies()) != 2 || resp.GetNodeCopies()[1].GetNodeId() != "edge-incomplete" || resp.GetNodeCopies()[1].GetComplete() {
+		t.Fatalf("node copies %v", resp.GetNodeCopies())
+	}
+	if resp.GetDurationMs() != 46800 || resp.GetIndexEndMs() != 12778 || resp.GetIndexProblem() == "" {
+		t.Fatalf("stored index end=%d problem=%q duration=%d; want the mismatch reported", resp.GetIndexEndMs(), resp.GetIndexProblem(), resp.GetDurationMs())
 	}
 	want := []string{"active", "index", "orphan", "staging", "in_flight", "queued"}
 	if len(resp.GetObjects()) != len(want) {

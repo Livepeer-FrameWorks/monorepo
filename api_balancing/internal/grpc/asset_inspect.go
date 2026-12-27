@@ -10,6 +10,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/storage"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/google/uuid"
@@ -68,8 +69,26 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 	if err := s.inspectAssetObjects(ctx, q, report, a, req.GetObjectCursor()); err != nil {
 		return nil, s.assetInspectionError(err)
 	}
+	if a.DurationMs > 0 {
+		report.DurationMs = &a.DurationMs
+	}
+	if req.GetObjectCursor() == "" && report.GetInventoryStatus() == "listed" && a.DtshSynced && a.ActiveDtshKey != "" {
+		end, problem, readErr := inspectStoredIndex(ctx, a.ActiveDtshKey, a.DurationMs)
+		switch {
+		case readErr != nil:
+			report.IndexProblem = "stored index could not be read: " + readErr.Error()
+		default:
+			if end > 0 {
+				report.IndexEndMs = &end
+			}
+			report.IndexProblem = problem
+		}
+	}
 	return report, nil
 }
+
+// inspectStoredIndex reads a stored index for asset inspection.
+var inspectStoredIndex = control.StoredIndexProblem
 
 func loadInspectedAssetRelations(ctx context.Context, q *foghorndb.Queries, report *foghornpb.InspectAssetResponse, chapterID string) error {
 	tenant, hash := report.GetTenantId(), report.GetArtifactHash()
@@ -82,6 +101,13 @@ func loadInspectedAssetRelations(ctx context.Context, q *foghorndb.Queries, repo
 		return err
 	}
 	report.CachedNodes = nodes
+	copies, err := q.ListInspectedAssetNodeCopies(ctx, foghorndb.ListInspectedAssetNodeCopiesParams{TenantID: tenant, ArtifactHash: hash})
+	if err != nil {
+		return err
+	}
+	for _, c := range copies {
+		report.NodeCopies = append(report.NodeCopies, &foghornpb.InspectedNodeCopy{NodeId: c.NodeID, SizeBytes: c.SizeBytes, Complete: c.IsComplete})
+	}
 	if report.ArtifactType == "dvr" {
 		report.DvrHash = hash
 	}

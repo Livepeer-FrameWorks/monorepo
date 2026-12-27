@@ -3,8 +3,10 @@ package grpc
 import (
 	"context"
 
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/jobs"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"google.golang.org/grpc/codes"
@@ -33,6 +35,19 @@ func (s *FoghornGRPCServer) DiagnoseMediaIndexes(ctx context.Context, req *fogho
 	limit = min(limit, mediaIndexDiagnosisMaxLimit)
 
 	resp := &foghornpb.DiagnoseMediaIndexesResponse{}
+	if req.GetVerifyDurations() {
+		mismatches, _, verified, err := control.VerifyStoredIndexes(ctx, s.db, "", limit)
+		if err != nil {
+			return nil, s.mediaIndexDiagnosisError(err, "verify stored indexes")
+		}
+		resp.Verified = int32(verified) //nolint:gosec // bounded by limit
+		for _, m := range mismatches {
+			resp.Mismatched = append(resp.Mismatched, &foghornpb.MismatchedMediaIndex{
+				ArtifactHash: m.ArtifactHash, TenantId: m.TenantID, ArtifactType: m.ArtifactType,
+				IndexEndMs: m.IndexEndMs, CatalogDurationMs: m.CatalogDurationMs, Reason: m.Reason,
+			})
+		}
+	}
 	required := jobs.CurrentMediaIndexRequirements()
 	newest := make(map[string]int)
 	for i, format := range required.Formats {

@@ -109,7 +109,7 @@ func TestRebuiltIndexOfAnotherMediaSizeIsNotUploaded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
 			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
-				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes"}).AddRow("hash-1", "vod", int64(2000)))
+				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes", "duration_ms"}).AddRow("hash-1", "vod", int64(2000), int64(0)))
 			uploads := 0
 			previous := triggerIndexSync
 			triggerIndexSync = func(string, string, string, string, *int64) { uploads++ }
@@ -117,6 +117,41 @@ func TestRebuiltIndexOfAnotherMediaSizeIsNotUploaded(t *testing.T) {
 			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv"}
 			if tc.reported != "" {
 				outputs[mist.IndexJobMediaSizeParam] = tc.reported
+			}
+			syncRebuiltIndex("job-1", "tenant-1", "node-1", outputs, logging.NewLogger())
+			if got := uploads == 1; got != tc.upload {
+				t.Fatalf("uploaded=%v, want %v", got, tc.upload)
+			}
+		})
+	}
+}
+
+// An index whose tracks end far from the catalog's duration does not describe
+// the stored media, whatever size the node reports for it.
+func TestRebuiltIndexOfAnotherDurationIsNotUploaded(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		catalog  int64
+		reported string
+		upload   bool
+	}{
+		{name: "tracks end at the catalog duration", catalog: 46800, reported: "46766", upload: true},
+		{name: "no duration reported", catalog: 46800, upload: true},
+		{name: "no catalog duration", reported: "12778", upload: true},
+		{name: "tracks end at a previous version's duration", catalog: 46800, reported: "12778"},
+		{name: "tracks end past the catalog duration", catalog: 12800, reported: "46766"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, _, _ := setupArtifactTestDeps(t)
+			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
+				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes", "duration_ms"}).AddRow("hash-1", "vod", int64(2000), tc.catalog))
+			uploads := 0
+			previous := triggerIndexSync
+			triggerIndexSync = func(string, string, string, string, *int64) { uploads++ }
+			t.Cleanup(func() { triggerIndexSync = previous })
+			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv", mist.IndexJobMediaSizeParam: "2000"}
+			if tc.reported != "" {
+				outputs[mist.IndexJobIndexDurationResult] = tc.reported
 			}
 			syncRebuiltIndex("job-1", "tenant-1", "node-1", outputs, logging.NewLogger())
 			if got := uploads == 1; got != tc.upload {

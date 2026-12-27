@@ -146,6 +146,30 @@ type MediaIndexRebuildJob struct {
 	logger logging.Logger
 	stopCh chan struct{}
 	wg     sync.WaitGroup
+	// verifyAfter is the hash the stored-index verification continues after.
+	verifyAfter string
+}
+
+// storedIndexVerifyBatch is how many stored indexes each pass reads.
+const storedIndexVerifyBatch = 20
+
+// verifyStoredIndexes reads the next batch of stored indexes and warns about
+// each one that does not describe its media, so a bad index is found without
+// anyone playing the asset. `frameworks cluster diagnose media-indexes
+// --verify-durations` lists them.
+func (j *MediaIndexRebuildJob) verifyStoredIndexes(ctx context.Context) {
+	mismatches, next, _, err := control.VerifyStoredIndexes(ctx, j.db, j.verifyAfter, storedIndexVerifyBatch)
+	if err != nil {
+		j.logger.WithError(err).Warn("Stored media index verification failed")
+		return
+	}
+	j.verifyAfter = next
+	for _, m := range mismatches {
+		j.logger.WithFields(logging.Fields{
+			"artifact_hash": m.ArtifactHash, "tenant_id": m.TenantID, "artifact_type": m.ArtifactType,
+			"index_end_ms": m.IndexEndMs, "catalog_duration_ms": m.CatalogDurationMs, "reason": m.Reason,
+		}).Warn("Stored media index does not describe its media")
+	}
 }
 
 // NewMediaIndexRebuildJob creates the job and makes node reports queue index jobs through it.
@@ -170,6 +194,7 @@ func (j *MediaIndexRebuildJob) Start() {
 				if _, err := QueueMediaIndexRebuilds(ctx, j.db, CurrentMediaIndexRequirements(), j.logger); err != nil {
 					j.logger.WithError(err).Warn("Media index rebuild pass failed")
 				}
+				j.verifyStoredIndexes(ctx)
 				cancel()
 			case <-j.stopCh:
 				return

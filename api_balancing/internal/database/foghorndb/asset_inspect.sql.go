@@ -28,7 +28,8 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(a.sync_request_id, '')::text AS sync_request_id,
        COALESCE(a.dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
        COALESCE(a.s3_url, '')::text AS s3_url, COALESCE(v.s3_key, '')::text AS vod_key,
-       COALESCE(v.original_s3_key, '')::text AS original_key
+       COALESCE(v.original_s3_key, '')::text AS original_key,
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.tenant_id = $1::uuid AND a.artifact_hash = $2
@@ -68,6 +69,7 @@ type GetInspectedAssetRow struct {
 	S3Url               string        `db:"s3_url" json:"s3_url"`
 	VodKey              string        `db:"vod_key" json:"vod_key"`
 	OriginalKey         string        `db:"original_key" json:"original_key"`
+	DurationMs          int64         `db:"duration_ms" json:"duration_ms"`
 }
 
 func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error) {
@@ -102,8 +104,52 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.S3Url,
 		&i.VodKey,
 		&i.OriginalKey,
+		&i.DurationMs,
 	)
 	return i, err
+}
+
+const listInspectedAssetNodeCopies = `-- name: ListInspectedAssetNodeCopies :many
+SELECT n.node_id, COALESCE(n.size_bytes, 0)::bigint AS size_bytes, COALESCE(n.is_complete, false)::boolean AS is_complete
+FROM foghorn.artifact_nodes n
+JOIN foghorn.artifacts a ON a.artifact_hash = n.artifact_hash
+WHERE a.tenant_id = $1::uuid AND a.artifact_hash = $2
+  AND NOT COALESCE(n.is_orphaned, false)
+ORDER BY n.node_id
+`
+
+type ListInspectedAssetNodeCopiesParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+type ListInspectedAssetNodeCopiesRow struct {
+	NodeID     string `db:"node_id" json:"node_id"`
+	SizeBytes  int64  `db:"size_bytes" json:"size_bytes"`
+	IsComplete bool   `db:"is_complete" json:"is_complete"`
+}
+
+func (q *Queries) ListInspectedAssetNodeCopies(ctx context.Context, arg ListInspectedAssetNodeCopiesParams) ([]ListInspectedAssetNodeCopiesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listInspectedAssetNodeCopies, arg.TenantID, arg.ArtifactHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInspectedAssetNodeCopiesRow{}
+	for rows.Next() {
+		var i ListInspectedAssetNodeCopiesRow
+		if err := rows.Scan(&i.NodeID, &i.SizeBytes, &i.IsComplete); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listInspectedAssetNodes = `-- name: ListInspectedAssetNodes :many

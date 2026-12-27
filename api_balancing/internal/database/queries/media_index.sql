@@ -1,7 +1,8 @@
 -- name: GetIndexJobArtifact :one
--- The published asset of a node's own completed index job, with the size of
--- its stored media.
-SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes
+-- The published asset of a node's own completed index job, with the size and
+-- catalog duration (0 when unknown) of its stored media.
+SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = sqlc.arg(job_id)
@@ -147,3 +148,14 @@ SET dtsh_synced = false, dtsh_version = NULL, dtsh_status = NULL, dtsh_failure_c
     dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id)
   AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced';
+
+-- name: ListStoredIndexesToVerify :many
+-- Stored media with an index in this cell's storage and a catalog duration, in
+-- hash order after a cursor, across tenants.
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key, duration_ms
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND COALESCE(duration_ms, 0) > 0
+  AND durable_backend_local = true AND artifact_hash > sqlc.arg(after_hash)::text
+ORDER BY artifact_hash
+LIMIT sqlc.arg(batch_limit)::int;

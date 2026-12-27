@@ -91,3 +91,23 @@ func TestAssetInspectTextAndRegistration(t *testing.T) {
 		}
 	}
 }
+
+// Inspection shows each node copy with its size and whether the stored index
+// describes the stored media.
+func TestAssetInspectShowsNodeCopiesAndIndexProblem(t *testing.T) {
+	end, duration := int64(12778), int64(46800)
+	var out bytes.Buffer
+	err := writeAssetInspect(&out, "foghorn-us", &commodorepb.AdminResolveAssetResponse{PlaybackId: "chapter-play"},
+		&foghornpb.InspectAssetResponse{ArtifactHash: "asset", DurationMs: &duration, IndexEndMs: &end,
+			IndexProblem: "stored index tracks end at 12778 ms, the media lasts 46800 ms",
+			NodeCopies:   []*foghornpb.InspectedNodeCopy{{NodeId: "edge-us-1", SizeBytes: 302819, Complete: true}, {NodeId: "edge-us-2"}}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Duration 46800 ms", "Index ends at 12778 ms", "INDEX PROBLEM: stored index tracks end at 12778 ms",
+		"Node copy edge-us-1 302819 bytes complete", "Node copy edge-us-2 size unknown partial"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("text missing %q in %s", want, out.String())
+		}
+	}
+}

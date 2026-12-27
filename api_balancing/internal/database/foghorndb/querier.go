@@ -366,6 +366,8 @@ type Querier interface {
 	GetAdmissionPushTargetsForTeardown(ctx context.Context, arg GetAdmissionPushTargetsForTeardownParams) (GetAdmissionPushTargetsForTeardownRow, error)
 	GetAdmissionTargetRevision(ctx context.Context, arg GetAdmissionTargetRevisionParams) (int64, error)
 	GetArtifactCachedAt(ctx context.Context, artifactHash string) (time.Time, error)
+	// The catalog duration of an artifact's stored media, 0 when unknown.
+	GetArtifactCatalogDurationMs(ctx context.Context, arg GetArtifactCatalogDurationMsParams) (int64, error)
 	GetArtifactCreationCommandAckState(ctx context.Context, arg GetArtifactCreationCommandAckStateParams) (GetArtifactCreationCommandAckStateRow, error)
 	GetArtifactCreationCommandStatus(ctx context.Context, arg GetArtifactCreationCommandStatusParams) (GetArtifactCreationCommandStatusRow, error)
 	GetArtifactNodeDeletionWatermark(ctx context.Context, arg GetArtifactNodeDeletionWatermarkParams) (int64, error)
@@ -438,8 +440,8 @@ type Querier interface {
 	GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
-	// The published asset of a node's own completed index job, with the size of
-	// its stored media.
+	// The published asset of a node's own completed index job, with the size and
+	// catalog duration (0 when unknown) of its stored media.
 	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
 	GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error)
@@ -742,6 +744,7 @@ type Querier interface {
 	// The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
 	// candidate segment its keys derive from, beside the active pointer's token.
 	ListHeldThumbnailObjectKeys(ctx context.Context, assetKey string) ([]ListHeldThumbnailObjectKeysRow, error)
+	ListInspectedAssetNodeCopies(ctx context.Context, arg ListInspectedAssetNodeCopiesParams) ([]ListInspectedAssetNodeCopiesRow, error)
 	ListInspectedAssetNodes(ctx context.Context, arg ListInspectedAssetNodesParams) ([]string, error)
 	ListInspectedChapters(ctx context.Context, arg ListInspectedChaptersParams) ([]ListInspectedChaptersRow, error)
 	ListInspectedTrackedObjects(ctx context.Context, arg ListInspectedTrackedObjectsParams) ([]ListInspectedTrackedObjectsRow, error)
@@ -876,6 +879,9 @@ type Querier interface {
 	ListStaleUploadingVODs(ctx context.Context) ([]ListStaleUploadingVODsRow, error)
 	// The object keys of the recording's segments the ledger records as stored.
 	ListStoredDVRSegmentKeys(ctx context.Context, artifactHash string) ([]string, error)
+	// Stored media with an index in this cell's storage and a catalog duration, in
+	// hash order after a cursor, across tenants.
+	ListStoredIndexesToVerify(ctx context.Context, arg ListStoredIndexesToVerifyParams) ([]ListStoredIndexesToVerifyRow, error)
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
 	ListStreamEndSparedIngestSessions(ctx context.Context, arg ListStreamEndSparedIngestSessionsParams) ([]ListStreamEndSparedIngestSessionsRow, error)
 	ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, arg ListStuckIncompleteThumbnailAttemptIDsParams) ([]string, error)

@@ -102,7 +102,8 @@ func (q *Queries) CountMediaIndexes(ctx context.Context, arg CountMediaIndexesPa
 }
 
 const getIndexJobArtifact = `-- name: GetIndexJobArtifact :one
-SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes
+SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = $1
@@ -122,14 +123,20 @@ type GetIndexJobArtifactRow struct {
 	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactType string `db:"artifact_type" json:"artifact_type"`
 	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
+	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
 }
 
-// The published asset of a node's own completed index job, with the size of
-// its stored media.
+// The published asset of a node's own completed index job, with the size and
+// catalog duration (0 when unknown) of its stored media.
 func (q *Queries) GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error) {
 	row := q.db.QueryRowContext(ctx, getIndexJobArtifact, arg.JobID, arg.TenantID, arg.NodeID)
 	var i GetIndexJobArtifactRow
-	err := row.Scan(&i.ArtifactHash, &i.ArtifactType, &i.SizeBytes)
+	err := row.Scan(
+		&i.ArtifactHash,
+		&i.ArtifactType,
+		&i.SizeBytes,
+		&i.DurationMs,
+	)
 	return i, err
 }
 
@@ -333,6 +340,60 @@ func (q *Queries) ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdated
 			&i.SizeBytes,
 			&i.JobStatus,
 			&i.JobError,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoredIndexesToVerify = `-- name: ListStoredIndexesToVerify :many
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key, duration_ms
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND COALESCE(duration_ms, 0) > 0
+  AND durable_backend_local = true AND artifact_hash > $1::text
+ORDER BY artifact_hash
+LIMIT $2::int
+`
+
+type ListStoredIndexesToVerifyParams struct {
+	AfterHash  string `db:"after_hash" json:"after_hash"`
+	BatchLimit int32  `db:"batch_limit" json:"batch_limit"`
+}
+
+type ListStoredIndexesToVerifyRow struct {
+	ArtifactHash  string         `db:"artifact_hash" json:"artifact_hash"`
+	TenantID      string         `db:"tenant_id" json:"tenant_id"`
+	ArtifactType  string         `db:"artifact_type" json:"artifact_type"`
+	ActiveDtshKey sql.NullString `db:"active_dtsh_key" json:"active_dtsh_key"`
+	DurationMs    sql.NullInt64  `db:"duration_ms" json:"duration_ms"`
+}
+
+// Stored media with an index in this cell's storage and a catalog duration, in
+// hash order after a cursor, across tenants.
+func (q *Queries) ListStoredIndexesToVerify(ctx context.Context, arg ListStoredIndexesToVerifyParams) ([]ListStoredIndexesToVerifyRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStoredIndexesToVerify, arg.AfterHash, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoredIndexesToVerifyRow{}
+	for rows.Next() {
+		var i ListStoredIndexesToVerifyRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.ArtifactType,
+			&i.ActiveDtshKey,
+			&i.DurationMs,
 		); err != nil {
 			return nil, err
 		}

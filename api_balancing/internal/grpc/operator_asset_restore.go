@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"mime"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"frameworks/api_balancing/internal/jobs"
 	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/storage"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -312,9 +314,16 @@ func (s *FoghornGRPCServer) CompleteAssetRestore(ctx context.Context, req *fogho
 	}
 	control.NotifyCatalogDirty()
 	if replaced {
-		for nodeID, sendErr := range replaceNodeArtifactVersion(ctx, hash, tenant.String(), uint64(attempt.SourceSizeBytes)) { //nolint:gosec // source sizes are positive
-			s.logger.WithError(sendErr).WithFields(logging.Fields{"artifact_hash": hash, "target_node_id": nodeID}).
+		failures := replaceNodeArtifactVersion(ctx, hash, tenant.String(), uint64(attempt.SourceSizeBytes)) //nolint:gosec // source sizes are positive
+		nodes := make([]string, 0, len(failures))
+		for nodeID := range failures {
+			nodes = append(nodes, nodeID)
+		}
+		slices.Sort(nodes)
+		for _, nodeID := range nodes {
+			s.logger.WithError(failures[nodeID]).WithFields(logging.Fields{"artifact_hash": hash, "target_node_id": nodeID}).
 				Warn("Could not tell a node to drop the previous version of restored media")
+			result.DropFailures = append(result.DropFailures, &foghornpb.AssetRestoreDropFailure{NodeId: nodeID, Error: failures[nodeID].Error()})
 		}
 		s.queueRepairedMediaIndex(ctx, tenant.String(), hash)
 	}
