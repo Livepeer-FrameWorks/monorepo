@@ -3573,7 +3573,7 @@ func (dm *DVRManager) uploadSegmentToS3(ctx context.Context, filePath, presigned
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to upload to S3: %w", err)
+		return fmt.Errorf("failed to upload to S3: %w", storage.WithoutURL(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 

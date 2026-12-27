@@ -350,7 +350,7 @@ func (s *Server) streamRangeNoCache(c *gin.Context, res *ResolveResult, onUpstre
 		} else if rng := c.Request.Header.Get("Range"); rng != "" {
 			req.Header.Set("Range", rng)
 		}
-		return s.upstreamClient(res).Do(req)
+		return doUpstream(s.upstreamClient(res), req)
 	}
 	resp, err := send(res)
 	if err == nil && (isAuthStatus(resp.StatusCode) || isMissingStatus(resp.StatusCode)) && renew != nil {

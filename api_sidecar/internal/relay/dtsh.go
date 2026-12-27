@@ -427,7 +427,7 @@ func (s *Server) readSidecarAttempt(ctx context.Context, source upstreamTarget, 
 	if from > 0 {
 		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
 	}
-	resp, err := source.client.Do(req)
+	resp, err := doUpstream(source.client, req)
 	if err != nil {
 		reason := err.Error()
 		if from > 0 {
@@ -464,7 +464,7 @@ func probeSidecarSize(ctx context.Context, source upstreamTarget) sidecarFetchRe
 		return sidecarFetchResult{status: http.StatusServiceUnavailable, reason: err.Error(), staleResolve: true}
 	}
 	req.Header.Set("Range", "bytes=0-0")
-	resp, err := source.client.Do(req)
+	resp, err := doUpstream(source.client, req)
 	if err != nil {
 		return sidecarFetchResult{status: http.StatusServiceUnavailable, reason: err.Error(), staleResolve: true}
 	}

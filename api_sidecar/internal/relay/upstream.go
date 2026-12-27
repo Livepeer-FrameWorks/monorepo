@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/noderelay"
+
+	"frameworks/api_sidecar/internal/storage"
 )
 
 // upstreamBounds limits each phase of a platform upstream fetch (S3 presigned
@@ -49,6 +51,17 @@ type upstreamTarget struct {
 // one address policy, or tenant-supplied sources.
 type upstreamClient interface {
 	Do(req *http.Request) (*http.Response, error)
+}
+
+// doUpstream sends req and returns errors without its URL, whose query is the
+// credential of a presigned request. The error reaches logs, responses and job
+// results.
+func doUpstream(client upstreamClient, req *http.Request) (*http.Response, error) {
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, storage.WithoutURL(err)
+	}
+	return resp, nil
 }
 
 // newPeerClients returns the clients for other nodes' relays. They have the

@@ -705,7 +705,7 @@ func requestUpstreamRange(ctx context.Context, httpc upstreamClient, mediaURL, g
 	if grantID != "" {
 		req.Header.Set("Authorization", "Bearer "+grantID)
 	}
-	resp, err := httpc.Do(req)
+	resp, err := doUpstream(httpc, req)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -982,7 +982,7 @@ func (s *Server) probeTotalSize(ctx context.Context, httpc upstreamClient, media
 	if grantID != "" {
 		req.Header.Set("Authorization", "Bearer "+grantID)
 	}
-	resp, err := httpc.Do(req)
+	resp, err := doUpstream(httpc, req)
 	if err != nil {
 		return 0, fmt.Errorf("upstream size probe: %w", err)
 	}
@@ -1014,7 +1014,7 @@ func (s *Server) preflightFirstColdSpan(ctx context.Context, httpc upstreamClien
 	if grantID != "" {
 		req.Header.Set("Authorization", "Bearer "+grantID)
 	}
-	resp, err := httpc.Do(req)
+	resp, err := doUpstream(httpc, req)
 	if err != nil {
 		return fmt.Errorf("upstream block preflight fetch: %w", err)
 	}

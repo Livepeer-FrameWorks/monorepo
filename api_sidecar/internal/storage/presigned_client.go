@@ -72,6 +72,17 @@ func SanitizeRequestError(err error) error {
 	return errors.New(redactPresignedURLs(err.Error()))
 }
 
+// WithoutURL returns err without the request URL an http.Client error quotes,
+// whose query can be a credential. The cause stays matchable with errors.Is
+// and errors.As.
+func WithoutURL(err error) error {
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return fmt.Errorf("%s: %w", urlErr.Op, urlErr.Err)
+	}
+	return err
+}
+
 func redactPresignedURLs(text string) string {
 	return presignedURLPattern.ReplaceAllStringFunc(text, func(raw string) string {
 		u, err := url.Parse(raw)

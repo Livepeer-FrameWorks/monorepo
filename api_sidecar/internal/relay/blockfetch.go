@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -361,8 +362,10 @@ func (s *Server) dropEndedMemoryFillLocked() bool {
 // leaves blockFills.
 func (s *Server) runMemoryFill(ctx context.Context, f *blockFill, blockIdx, blockStart, blockEnd, totalSize, have int64, src fillSource) error {
 	source := upstreamSourceLabel(src.target.grantID)
+	began := time.Now()
 	n, err := s.fetchBlockInto(ctx, &memFillWriter{fill: f, off: have}, blockIdx, blockStart, blockEnd, totalSize, have, src)
 	if err != nil {
+		s.logFillGivenUp(err, src, blockIdx, blockStart, blockEnd, n, began)
 		defrostBlocks.WithLabelValues(source, "error").Inc()
 		return err
 	}
@@ -377,6 +380,7 @@ func (s *Server) runMemoryFill(ctx context.Context, f *blockFill, blockIdx, bloc
 func (s *Server) runBlockFill(ctx context.Context, f *blockFill, file *os.File, store *BlockStore, blockIdx, blockStart, blockEnd, totalSize, have int64, src fillSource) error {
 	source := upstreamSourceLabel(src.target.grantID)
 	writer := &fillWriter{file: file, fill: f}
+	began := time.Now()
 	n, err := s.fetchBlockInto(ctx, writer, blockIdx, blockStart, blockEnd, totalSize, have, src)
 	if writer.err != nil {
 		_ = file.Close()
@@ -386,6 +390,7 @@ func (s *Server) runBlockFill(ctx context.Context, f *blockFill, file *os.File, 
 	}
 	if err != nil {
 		_ = file.Close()
+		s.logFillGivenUp(err, src, blockIdx, blockStart, blockEnd, n, began)
 		defrostBlocks.WithLabelValues(source, "error").Inc()
 		return err
 	}
@@ -400,6 +405,25 @@ func (s *Server) runBlockFill(ctx context.Context, f *blockFill, file *os.File, 
 	}
 	s.recordBlockFilled(source, src, n-have)
 	return nil
+}
+
+// logFillGivenUp logs a fill the upstream did not complete. The fill outlives
+// its readers, so no response reports it.
+func (s *Server) logFillGivenUp(err error, src fillSource, blockIdx, blockStart, blockEnd, copied int64, began time.Time) {
+	if s.logger == nil {
+		return
+	}
+	fields := logging.Fields{
+		"source":       upstreamSourceLabel(src.target.grantID),
+		"block_idx":    blockIdx,
+		"range":        fmt.Sprintf("bytes=%d-%d", blockStart, blockEnd),
+		"block_offset": copied,
+		"elapsed_ms":   time.Since(began).Milliseconds(),
+	}
+	if u, parseErr := url.Parse(src.target.url); parseErr == nil {
+		fields["upstream_host"] = u.Host
+	}
+	s.logger.WithError(err).WithFields(fields).Warn("blockcache: upstream did not deliver the block; the next read of it asks again")
 }
 
 // Invalidation, claims and publication share the directory lock, so a completed
