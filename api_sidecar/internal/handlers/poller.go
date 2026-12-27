@@ -52,8 +52,12 @@ const clientLifecycleTickStride = 6
 var nodeMetricsForwardTimeout = 5 * time.Second
 
 const (
-	admittedRuntimeMinimumAge       = 30 * time.Second
-	admittedRuntimeMissingDwell     = 20 * time.Second
+	admittedRuntimeMinimumAge   = 30 * time.Second
+	admittedRuntimeMissingDwell = 20 * time.Second
+	// vanishConfirmation is how long a stream must stay out of Mist's stream list before it is
+	// reported gone. A controller that has just restarted can answer one list before it has read
+	// the running streams.
+	vanishConfirmation              = 5 * time.Second
 	maxMissingRuntimeReportsPerPoll = 64
 	maxStreamObservationEntries     = 8192
 )
@@ -281,12 +285,12 @@ type PrometheusMonitor struct {
 	// edge, so the poller reports it as an explicit offline lifecycle
 	// update. seeded distinguishes "first successful poll after start"
 	// (only record, never emit) from "everything genuinely vanished".
-	// pendingOfflineNames holds vanished names whose offline send has not
-	// succeeded yet; they retry each poll until delivered or the stream
-	// reappears.
+	// pendingOfflineNames holds vanished names and when each was first missing.
+	// A name is reported once it stayed missing for vanishConfirmation, on each
+	// poll until its send succeeds or the stream reappears.
 	streamDiffMu            sync.Mutex
 	lastActiveInternalNames map[string]struct{}
-	pendingOfflineNames     map[string]struct{}
+	pendingOfflineNames     map[string]time.Time
 	targetedActiveNames     map[string]uint64
 	admittedRuntimeMissing  map[admittedRuntimeIdentity]time.Time
 	activeStreamsSeeded     bool
@@ -606,7 +610,7 @@ func (pm *PrometheusMonitor) resetNodeScopedStreamState(preserveReconciliation b
 	if !preserveReconciliation {
 		pm.streamDiffMu.Lock()
 		pm.lastActiveInternalNames = nil
-		pm.pendingOfflineNames = make(map[string]struct{})
+		pm.pendingOfflineNames = make(map[string]time.Time)
 		pm.targetedActiveNames = make(map[string]uint64)
 		pm.admittedRuntimeMissing = make(map[admittedRuntimeIdentity]time.Time)
 		pm.activeStreamsSeeded = false
@@ -743,6 +747,7 @@ func (pm *PrometheusMonitor) recordTargetedStreamPresence(streamName string, obs
 func (pm *PrometheusMonitor) reconcileStreamPresenceSnapshot(
 	present map[string]struct{},
 	observation uint64,
+	now time.Time,
 ) (map[string]struct{}, []string) {
 	reconciled := make(map[string]struct{}, len(present))
 	for streamName := range present {
@@ -766,13 +771,14 @@ func (pm *PrometheusMonitor) reconcileStreamPresenceSnapshot(
 		}
 	}
 	if pm.pendingOfflineNames == nil {
-		pm.pendingOfflineNames = make(map[string]struct{})
+		pm.pendingOfflineNames = make(map[string]time.Time)
 	}
 	toReport := updatePendingOffline(
 		pm.pendingOfflineNames,
 		pm.lastActiveInternalNames,
 		presentInternal,
 		pm.activeStreamsSeeded,
+		now,
 	)
 	pm.lastActiveInternalNames = presentInternal
 	pm.activeStreamsSeeded = true
@@ -1183,7 +1189,7 @@ func (pm *PrometheusMonitor) emitStreamLifecycleWithClient(
 	// A targeted refresh issued after this poll began is newer evidence for its
 	// one stream. Merge it once, then give every reconciliation path the same
 	// stable view; the next authoritative poll confirms or removes it.
-	reconciledPresent, toReport := pm.reconcileStreamPresenceSnapshot(present, observation)
+	reconciledPresent, toReport := pm.reconcileStreamPresenceSnapshot(present, observation, presenceObservedAt)
 	if store := playbackGrants; store != nil {
 		store.ObserveActiveStreams(reconciledPresent)
 	}
@@ -1313,13 +1319,15 @@ func offlineReportableInternalName(streamName string) (string, bool) {
 
 // updatePendingOffline merges newly vanished names into pending, drops
 // pending names that reappeared (they are live again; reporting the stale
-// vanish would fight their own refreshes), and returns the sorted names to
-// report this poll. seeded=false (first successful poll) only records —
+// vanish would fight their own refreshes), and returns the sorted names that
+// stayed missing for vanishConfirmation. seeded=false (first successful poll) only records —
 // nothing new is merged, but leftover pending names still report.
-func updatePendingOffline(pending, prev, current map[string]struct{}, seeded bool) []string {
+func updatePendingOffline(pending map[string]time.Time, prev, current map[string]struct{}, seeded bool, now time.Time) []string {
 	if seeded {
 		for _, name := range diffVanishedStreams(prev, current) {
-			pending[name] = struct{}{}
+			if _, waiting := pending[name]; !waiting {
+				pending[name] = now
+			}
 		}
 	}
 	for name := range pending {
@@ -1328,8 +1336,10 @@ func updatePendingOffline(pending, prev, current map[string]struct{}, seeded boo
 		}
 	}
 	toReport := make([]string, 0, len(pending))
-	for name := range pending {
-		toReport = append(toReport, name)
+	for name, missingSince := range pending {
+		if !now.Before(missingSince.Add(vanishConfirmation)) {
+			toReport = append(toReport, name)
+		}
 	}
 	sort.Strings(toReport)
 	return toReport

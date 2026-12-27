@@ -976,7 +976,7 @@ func TestSameNodeReregistrationPreservesPendingOffline(t *testing.T) {
 	pm.AddNode("node-a", fake.server.URL, fake.server.URL)
 	_ = receiveConnection(t, fake.connections)
 	pm.streamDiffMu.Lock()
-	pm.pendingOfflineNames = map[string]struct{}{"live+vanished": {}}
+	pm.pendingOfflineNames = map[string]time.Time{"live+vanished": time.Now()}
 	pm.lastActiveInternalNames = map[string]struct{}{"live+previous": {}}
 	pm.activeStreamsSeeded = true
 	pm.streamDiffMu.Unlock()
@@ -1001,7 +1001,7 @@ func TestSameNodeRemoveThenAddPreservesPendingOffline(t *testing.T) {
 	pm.AddNode("node-a", fake.server.URL, fake.server.URL)
 	_ = receiveConnection(t, fake.connections)
 	pm.streamDiffMu.Lock()
-	pm.pendingOfflineNames = map[string]struct{}{"live+vanished": {}}
+	pm.pendingOfflineNames = map[string]time.Time{"live+vanished": time.Now()}
 	pm.lastActiveInternalNames = map[string]struct{}{"live+previous": {}}
 	pm.activeStreamsSeeded = true
 	pm.streamDiffMu.Unlock()
@@ -1021,16 +1021,19 @@ func TestSameNodeRemoveThenAddPreservesPendingOffline(t *testing.T) {
 
 func TestTargetedPresenceParticipatesInVanishDiff(t *testing.T) {
 	pm := newStreamWSTestMonitor(t)
-	pm.pendingOfflineNames = make(map[string]struct{})
+	pm.pendingOfflineNames = make(map[string]time.Time)
 	observation := pm.beginStreamObservation()
 	pm.recordTargetedStreamPresence("live+ephemeral", observation)
 
 	pm.streamDiffMu.Lock()
+	now := time.Now()
+	updatePendingOffline(pm.pendingOfflineNames, pm.lastActiveInternalNames, map[string]struct{}{}, pm.activeStreamsSeeded, now)
 	toReport := updatePendingOffline(
 		pm.pendingOfflineNames,
-		pm.lastActiveInternalNames,
+		map[string]struct{}{},
 		map[string]struct{}{},
 		pm.activeStreamsSeeded,
+		now.Add(vanishConfirmation),
 	)
 	pm.streamDiffMu.Unlock()
 	if !reflect.DeepEqual(toReport, []string{"ephemeral"}) {
@@ -1040,7 +1043,7 @@ func TestTargetedPresenceParticipatesInVanishDiff(t *testing.T) {
 
 func TestNewerTargetedPresenceIsSharedByEveryReconciliationPath(t *testing.T) {
 	pm := newStreamWSTestMonitor(t)
-	pm.pendingOfflineNames = make(map[string]struct{})
+	pm.pendingOfflineNames = make(map[string]time.Time)
 	fullObservation := pm.beginStreamObservation()
 	targetedObservation := pm.beginStreamObservation()
 	pm.recordTargetedStreamPresence("live+alpha", targetedObservation)
@@ -1048,6 +1051,7 @@ func TestNewerTargetedPresenceIsSharedByEveryReconciliationPath(t *testing.T) {
 	reconciled, toReport := pm.reconcileStreamPresenceSnapshot(
 		map[string]struct{}{},
 		fullObservation,
+		time.Now(),
 	)
 	if _, present := reconciled["live+alpha"]; !present {
 		t.Fatal("newer targeted stream was absent from the shared reconciliation snapshot")
@@ -1508,7 +1512,7 @@ func TestStreamWSAlwaysDialsForConfiguredNode(t *testing.T) {
 func TestNodeReplacementResetsNodeScopedStreamState(t *testing.T) {
 	pm := newStreamWSTestMonitor(t)
 	pm.lastActiveInternalNames = map[string]struct{}{"old-stream": {}}
-	pm.pendingOfflineNames = map[string]struct{}{"old-stream": {}}
+	pm.pendingOfflineNames = map[string]time.Time{"old-stream": time.Now()}
 	pm.admittedRuntimeMissing = map[admittedRuntimeIdentity]time.Time{{runtimeName: "old-stream"}: time.Now()}
 	pm.activeStreamsSeeded = true
 	pm.streamObservationLast = map[string]uint64{"live+old-stream": 9}

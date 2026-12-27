@@ -109,7 +109,8 @@ func TestActiveStreamsFromResponse(t *testing.T) {
 }
 
 // TestUpdatePendingOffline pins the retry contract of the vanish diff:
-// unseeded polls only record, vanished names persist across polls until a
+// unseeded polls only record, a name is reported once it stayed missing for
+// vanishConfirmation, vanished names persist across polls until a
 // send succeeds (the caller deletes on success), and a stream that comes
 // back is dropped from pending instead of being reported stale-offline.
 func TestUpdatePendingOffline(t *testing.T) {
@@ -122,30 +123,39 @@ func TestUpdatePendingOffline(t *testing.T) {
 	}
 
 	// First successful poll: seeded=false must not merge anything.
-	pending := set()
-	if got := updatePendingOffline(pending, nil, set("a", "b"), false); len(got) != 0 {
+	now := time.Now()
+	pending := map[string]time.Time{}
+	if got := updatePendingOffline(pending, nil, set("a", "b"), false, now); len(got) != 0 {
 		t.Fatalf("unseeded poll must not report, got %v", got)
 	}
 
-	// "a" vanishes → reported.
-	if got := updatePendingOffline(pending, set("a", "b"), set("b"), true); len(got) != 1 || got[0] != "a" {
+	// "a" vanishes → reported once its absence is confirmed.
+	if got := updatePendingOffline(pending, set("a", "b"), set("b"), true, now); len(got) != 0 {
+		t.Fatalf("a first absence must not report, got %v", got)
+	}
+	now = now.Add(vanishConfirmation)
+	if got := updatePendingOffline(pending, set("b"), set("b"), true, now); len(got) != 1 || got[0] != "a" {
 		t.Fatalf("expected [a] reported, got %v", got)
 	}
 
 	// Send failed (caller did not delete): next poll retries "a" and picks
 	// up the newly vanished "b".
-	if got := updatePendingOffline(pending, set("b"), set(), true); len(got) != 2 || got[0] != "a" || got[1] != "b" {
+	if got := updatePendingOffline(pending, set("b"), set(), true, now); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("expected only the confirmed a retried, got %v", got)
+	}
+	now = now.Add(vanishConfirmation)
+	if got := updatePendingOffline(pending, set(), set(), true, now); len(got) != 2 || got[0] != "a" || got[1] != "b" {
 		t.Fatalf("expected retry [a b], got %v", got)
 	}
 
 	// "a" reappears before delivery: it drops out; "b" stays pending.
-	if got := updatePendingOffline(pending, set(), set("a"), true); len(got) != 1 || got[0] != "b" {
+	if got := updatePendingOffline(pending, set(), set("a"), true, now); len(got) != 1 || got[0] != "b" {
 		t.Fatalf("expected reappeared a dropped, [b] kept, got %v", got)
 	}
 
 	// Successful send deletes (caller behavior), leaving pending empty.
 	delete(pending, "b")
-	if got := updatePendingOffline(pending, set("a"), set("a"), true); len(got) != 0 {
+	if got := updatePendingOffline(pending, set("a"), set("a"), true, now); len(got) != 0 {
 		t.Fatalf("expected nothing pending, got %v", got)
 	}
 }

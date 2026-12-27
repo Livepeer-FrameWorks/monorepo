@@ -131,7 +131,11 @@ dedup state. The full poll remains enabled and exclusively owns vanish-to-offlin
 synthesis, source-lease reconciliation, and the boot reconciliation gate. A
 missing or malformed targeted result asks the CAS-guarded full poll to run
 immediately. Stream-end frames do not request an all-stream sweep: the normal
-poll's vanish diff remains the sole offline authority. Failed sweeps are re-armed
+poll's vanish diff remains the sole offline authority. It reports a stream once the stream
+stayed out of the inventory for five seconds, because a controller that has just
+restarted can answer before it has read the running streams. That report never ends a
+publisher's ingest session: only the acknowledged absence report does, which Helmsman
+sends after the publisher stayed missing for 20 seconds. Failed sweeps are re-armed
 with bounded jittered exponential backoff; contention waits briefly for the
 already-running authoritative poll, whose successful inventory also completes
 WebSocket bootstrap. Failed targeted refreshes do not reserve freshness or
