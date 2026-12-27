@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"frameworks/api_sidecar/internal/dtsh"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )

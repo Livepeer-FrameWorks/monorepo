@@ -25,10 +25,11 @@ import (
 	"frameworks/api_sidecar/internal/bufferpids"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
-	"frameworks/api_sidecar/internal/dtsh"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/netstat"
 	"frameworks/api_sidecar/internal/updater"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"

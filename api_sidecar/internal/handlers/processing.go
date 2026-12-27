@@ -21,9 +21,10 @@ import (
 	"frameworks/api_sidecar/internal/admission"
 	"frameworks/api_sidecar/internal/appconfig"
 	"frameworks/api_sidecar/internal/config"
-	"frameworks/api_sidecar/internal/dtsh"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/relay"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"

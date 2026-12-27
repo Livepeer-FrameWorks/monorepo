@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"frameworks/api_sidecar/internal/dtsh"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 

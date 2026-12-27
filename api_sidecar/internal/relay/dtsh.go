@@ -17,7 +17,7 @@ import (
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/gin-gonic/gin"
 
-	"frameworks/api_sidecar/internal/dtsh"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 )
 
 // dtshFetchTimeout bounds an upstream sidecar fetch below Mist's 5 s read

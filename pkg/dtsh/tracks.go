@@ -83,6 +83,16 @@ func TrackSpans(data []byte) ([]TrackSpan, error) {
 	return spans, nil
 }
 
+// EndMs is where the longest of the tracks ends: the media span an index
+// describes.
+func EndMs(spans []TrackSpan) int64 {
+	var end int64
+	for _, span := range spans {
+		end = max(end, span.LastMs)
+	}
+	return end
+}
+
 // forEachMember calls fn with the key and value offset of each member of the
 // packed object at data[i] and returns the offset after the object.
 func forEachMember(data []byte, i int, fn func(key string, valueAt int) error) (int, error) {

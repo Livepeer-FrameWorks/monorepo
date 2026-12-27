@@ -18,11 +18,12 @@ import (
 	"frameworks/api_sidecar/internal/appconfig"
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
-	"frameworks/api_sidecar/internal/dtsh"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/netstat"
 	"frameworks/api_sidecar/internal/relay"
 	"frameworks/api_sidecar/internal/storage"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
