@@ -60,7 +60,9 @@ cleanup() {
 trap cleanup EXIT
 
 stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI context'; finish; }
-rm -f "$work/cli-auth.env"
+# The manifest names cli-auth.env; an empty one keeps the stack's service token
+# out of the operator's commands.
+: >"$work/cli-auth.env"
 jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"stack-operator-password"} + $bot' |
   curl -sf -m 20 -c "$work/operator.cookies" -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login" ||
   { fail 'log in as the stack operator'; finish; }
@@ -150,10 +152,20 @@ catalog_matches() {
   echo "    catalog size|duration: $row, want $1|$2"
   [ "${row%%|*}" = "$1" ] && [ $(( ${row##*|} - $2 )) -le 1000 ] && [ $(( $2 - ${row##*|} )) -le 1000 ]
 }
+# probe_matches [short]: the operator probe of the chapter passes. With short,
+# the repaired media is a cut shorter than the recording, which the stored-media
+# step reports; it must then be the only failure and observe the catalog
+# duration.
 probe_matches() {
   operator asset probe "$CPB" --output json >"$work/probe.json" 2>"$work/probe.err"
   local rc=$?
-  echo "    probe: $(jq -c '{edge, catalog_duration_seconds, first_failure, failed: [.steps[]? | select(.error != null and .error != "") | {name, error}]}' "$work/probe.json" 2>/dev/null)"
+  echo "    probe: $(jq -c '{edge, catalog_duration_seconds, first_failure, failed: [.steps[]? | select(.error != null and .error != "") | {name, error, observed_seconds}]}' "$work/probe.json" 2>/dev/null)"
+  if [ "${1:-}" = short ]; then
+    jq -e '(.edge | length > 0) and ([.steps[] | select(.error != null and .error != "")] as $f
+      | ($f | length) == 1 and $f[0].name == "stored media end"
+      and (($f[0].observed_seconds - .catalog_duration_seconds) | fabs) <= 1.5)' "$work/probe.json" >/dev/null
+    return
+  fi
   [ "$rc" = 0 ] && jq -e '(.first_failure // "") == "" and (.edge | length > 0)' "$work/probe.json" >/dev/null
 }
 index_matches() {
@@ -161,7 +173,7 @@ index_matches() {
   row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(dtsh_synced,false) || '|' || COALESCE(active_dtsh_key,'') || '|' || COALESCE(s3_url,'')
     FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
   IFS='|' read -r _ key url <<<"$row"
-  case "$row" in t\|?*) ;; *) echo "    index: $row"; return 1 ;; esac
+  case "$row" in true\|?*) ;; *) echo "    index: $row"; return 1 ;; esac
   bucket=${url#s3://}
   bucket=${bucket%%/*}
   got=$(python3 -I "$STACK_LIB_DIR/stored-index-duration.py" "s3://$bucket/$key" 2>&1) || { echo "    index $key: $got"; return 1; }
@@ -178,10 +190,11 @@ watch_on_edge_a() {
   sleep 5
   kill -0 "$VIEWER" 2>/dev/null
 }
-# repair_with <file>: the operator repairs the chapter from the file while a
-# viewer plays it on edge A, then every invariant of a repair is checked.
+# repair_with <file> [short]: the operator repairs the chapter from the file
+# while a viewer plays it on edge A, then every invariant of a repair is
+# checked. short marks a file shorter than the recording.
 repair_with() {
-  local file=$1 size ms
+  local file=$1 cut=${2:-} size ms
   size=$(wc -c <"$work/$file")
   ms=$(duration_ms "$work/$file")
   eventually 60 'a viewer plays the chapter on edge A' watch_on_edge_a || return 1
@@ -195,7 +208,7 @@ repair_with() {
   kill "$VIEWER" 2>/dev/null
   VIEWER=''
   check "the catalog has the repaired size and duration" catalog_matches "$size" "$ms"
-  eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches
+  eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches "$cut"
   eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
   check 'asset inspect reports no index problem' inspect_clean
   check "the cell's stored-index verification lists no index of other media" verification_clean
@@ -225,16 +238,18 @@ fi
 check 'the refused restore left the stored media alone' test "$(pg "$FOGHORN_A_DB" "SELECT COALESCE(size_bytes,0) FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")" = "$STORED"
 
 log "repair 1: the chapter is repaired to a truncated cut while edge A holds and plays the finalized file"
-repair_with short.mkv
+repair_with short.mkv short
 
-log "repair 2: edge A holds a complete copy of the truncated version; the full chapter is restored"
+log "repair 2: edge A holds a full copy of the truncated version; the full chapter is restored"
 SHORT=$(wc -c <"$work/short.mkv")
 docker cp "$work/short.mkv" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null || { fail 'place the copy on edge A'; finish; }
+# The first repair dropped edge A's row; a node's report only ever records a
+# cache copy, so the full file comes back as an incomplete cache row.
 edge_lists_copy() {
   [ "$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE'
-    AND is_complete AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
+    AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
 }
-eventually 180 "edge A reports its complete copy of the stored version" edge_lists_copy || finish
+eventually 180 "edge A reports its copy of the stored version" edge_lists_copy || finish
 repair_with full.mkv
 
 check 'no service logged a PermissionDenied during the repairs' log_absent "$START" 'PermissionDenied|permission denied' \
