@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # stack-scenario: default
-# staging: disruptive, reloads one edge's MistController eight times as an update does; publishers and viewers stay connected
+# staging: disruptive, reloads one edge's MistController fifteen times as an update does; publishers and viewers stay connected
 # tenant: qa
 # concurrency: exclusive
 # services: commodore edge foghorn
 # A Mist update reloads the controller while every publisher and viewer stays
 # connected. The new controller must not answer that no stream runs, and the
 # publisher keeps the ingest session it had.
-# One reload proves little: the wrong answer exists only until the controller's
-# first statistics pass, so the scenario reloads several times. Helmsman asks for
-# the stream list as soon as its controller socket reconnects, inside that time.
+# One reload proves little: a wrong answer exists only until the controller's
+# first statistics pass, one second after its start, and Helmsman asks for the
+# stream list every ten seconds. The reloads are 10.7 seconds apart, so each one
+# lands 0.7 seconds later in Helmsman's interval, and fifteen cover all of it.
 # Measures: stream lists without a stream while one is live; the open ingest
 # session and the publisher after each reload; media for a new viewer at the end.
 # Catches: a controller that lists no streams right after its reload, and a
 # Foghorn that ends connected publishers' sessions on one such list.
 . "$(dirname "$0")/../lib.sh"
 
-RELOADS=${STACK_MIST_RELOADS:-8}
+RELOADS=15
 need ffmpeg jq curl || finish
 
 SID="" PUB=""
@@ -43,19 +44,25 @@ reload_mist() { stack_exec_root "$STACK_EDGE_A_SERVICE" sh -c 'kill -USR1 "$(pgr
 stream_lists() { # stream_lists <since>: the size of every stream list Helmsman read since then
   log_json "$1" 'select(.msg == "Found active streams via Mist API") | .count' "$(helmsman_logs_of "$STACK_EDGE_A_SERVICE")"
 }
-LISTED=0 EMPTY=0 LOST=0
+seconds_until() { # seconds_until <epoch seconds>: 0 when it has passed
+  python3 -c 'import sys,time; print(max(0, float(sys.argv[1]) - time.time()))' "$1"
+}
+LOST=0
+BEGAN=$(utc_now)
+START=$(python3 -c 'import time; print(time.time())')
 for i in $(seq "$RELOADS"); do
-  FROM=$(utc_now)
+  sleep "$(seconds_until "$(python3 -c 'import sys; print(float(sys.argv[1]) + (int(sys.argv[2]) - 1) * 10.7)' "$START" "$i")")"
   reload_mist || { fail "reload $i of the edge's Mist"; finish; }
   sleep 6
-  counts=$(stream_lists "$FROM")
-  LISTED=$((LISTED + $(grep -c . <<<"$counts")))
-  EMPTY=$((EMPTY + $(grep -cx 0 <<<"$counts")))
   now=$(open_generation "$FOGHORN_A_DB" "$IN" | head -1)
-  echo "    reload $i: stream lists $(tr '\n' ' ' <<<"$counts")| ingest session ${now:-none}"
+  echo "    reload $i: ingest session ${now:-none}"
   [ "$now" = "$G1" ] || LOST=$((LOST + 1))
 done
-check "Helmsman read the stream list after the reloads ($LISTED times)" test "$LISTED" -ge "$RELOADS"
+COUNTS=$(stream_lists "$BEGAN")
+LISTED=$(grep -c . <<<"$COUNTS")
+EMPTY=$(grep -cx 0 <<<"$COUNTS")
+echo "    streams in each list: $(tr '\n' ' ' <<<"$COUNTS")"
+check "Helmsman kept reading the stream list between the reloads ($LISTED times)" test "$LISTED" -ge 10
 check "no stream list was empty while the stream was live ($EMPTY were)" test "$EMPTY" -eq 0
 check "the publisher kept its ingest session through $RELOADS reloads (lost after $LOST)" test "$LOST" -eq 0
 check 'the publisher stayed connected' kill -0 "$PUB"
