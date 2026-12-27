@@ -93,7 +93,7 @@ release_image_mist_version() {
 # release_stage_previous_mist <version>: makes the cluster's target a release
 # whose only component is the newest released Mist older than the edge
 # image's build (mist_release.py, read from STACK_GITOPS_URL); sets PREV_MIST
-# (its tag), WANT_MIST and an empty WANT_HELMSMAN. Fails before staging when no
+# (its tag), PREV_MIST_REVISION, WANT_MIST and an empty WANT_HELMSMAN. Fails before staging when no
 # such release can be fetched. The artifacts are served at port 18990.
 release_stage_previous_mist() {
   local v=$1 arch build release url sum got
@@ -101,7 +101,8 @@ release_stage_previous_mist() {
   build=$(release_image_mist_version)
   release=$(python3 "$STACK_LIB_DIR/mist_release.py" previous --gitops "$STACK_GITOPS_URL" \
     --catalog "$STACK_REPO/cli/internal/releases/catalog.yaml" --arch "$arch" --build "$build") || return 1
-  read -r PREV_MIST url sum <<<"$release"
+  # shellcheck disable=SC2034 # the revision is read by the scenarios that source this file
+  read -r PREV_MIST url sum PREV_MIST_REVISION <<<"$release"
   echo "    rolling from Mist $PREV_MIST to the edge's build $build"
   release_serve 18990 || return 1
   # The release tarball carries bin/MistController at its root, the layout

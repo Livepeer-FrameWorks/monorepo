@@ -96,8 +96,15 @@ def previous(gitops, catalog, arch, build):
             continue
         if not url or not checksum:
             raise ValueError(f"{platform} has no linux/{arch} artifact for Mist {tag}")
-        return tag, url, checksum
+        return tag, url, checksum, revision
     raise ValueError(f"no release up to {m.group(1)} ships a Mist older than the build under test ({build})")
+
+
+def is_release(version, tag, revision):
+    """Whether the version a Mist reports is the release tag, built from revision.
+    A build that did not see its own tag reports the tag before it and its commit."""
+    commit = re.match(r"^v?\d+\.\d+\.\d+-\d+-g([0-9a-f]{7,40})$", version)
+    return version == tag or bool(commit and revision.startswith(commit.group(1)))
 
 
 def pages_match(tag, names):
@@ -118,7 +125,12 @@ def main():
         p.add_argument(f"--{name}", required=True)
     p = sub.add_parser("pages", help="reads the page names from stdin")
     p.add_argument("tag")
+    p = sub.add_parser("is-release")
+    for name in ("version", "tag", "revision"):
+        p.add_argument(name)
     args = parser.parse_args()
+    if args.command == "is-release":
+        return 0 if is_release(args.version, args.tag, args.revision) else 1
     if args.command == "pages":
         return 0 if pages_match(args.tag, set(sys.stdin.read().split())) else 1
     try:

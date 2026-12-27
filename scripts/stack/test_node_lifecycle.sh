@@ -70,15 +70,17 @@ stage() (
   release_image_mist_version() { echo "$image_build"; }
   sha256sum() { if command -v sha256sum >/dev/null; then command sha256sum "$@"; else shasum -a 256 "$@"; fi; }
   release_component() { printf '"%s"' "$1"; }
-  release_target() { echo "$PREV_MIST" >"$work/staged"; }
+  release_target() { echo "$PREV_MIST $PREV_MIST_REVISION" >"$work/staged"; }
   }
   rm -f "$work/staged"
   eval "$(sed -n '/^release_stage_previous_mist() {/,/^}$/p' "$here/edge_release.sh")"
   release_stage_previous_mist test-previous >"$work/stage.log" 2>&1
 )
-stages() { stage "$1" && [ "$(cat "$work/staged" 2>/dev/null)" = "$2" ]; }
+stages() { stage "$1" && [ "$(cut -d' ' -f1 "$work/staged" 2>/dev/null)" = "$2" ]; }
+stages_revision() { stage "$1" && [ "$(cat "$work/staged" 2>/dev/null)" = "$2 $3" ]; }
 refuses() { ! stage "$1" && [ ! -e "$work/staged" ]; }
 expect "a build newer than the stable channel's Mist rolls from that Mist" stages v1.2.0 v1.1.0
+expect "the staged release carries its source revision" stages_revision v1.2.0 v1.1.0 2222222222222222222222222222222222222222
 expect "a build that is the stable channel's Mist rolls from the release before it" stages v1.1.0 v1.0.0
 expect "a source build of a released commit never rolls from that same commit" stages 2222222222222222222222222222222222222222 v1.0.0
 expect "a source build of another commit rolls from the stable channel's Mist" stages 3333333333333333333333333333333333333333 v1.1.0
@@ -92,20 +94,21 @@ unreachable_is_a_failure() {
 expect "an unreachable release repository is a failure, not a skip" unreachable_is_a_failure
 
 # ---- shared statistics pages ------------------------------------------------
-# pages <previous mist> <shared pages>: the scenario's previous_mist_serving
-# against an edge whose /dev/shm holds the named pages.
+# pages <previous mist> <shared pages> [reported version]: the scenario's
+# previous_mist_serving against an edge whose /dev/shm holds the named pages.
 pages() (
   # Used by the function loaded through eval below; $present is a word list.
   # shellcheck disable=SC2034,SC2329,SC2086
   {
   PREV_MIST=$1 P0=1 EDGE_SERVICE=edge STACK_LIB_DIR=$here
-  present=$2
+  PREV_MIST_REVISION=4c96dd439639035d652ee18b8cecc5d048ed2e1d
+  present=$2 reported=${3:-$1}
   mist_pid() { echo 2; }
   stack_exec() {
     local arg
     shift
     case "$1" in
-    */s6-setuidgid) echo "Version: $PREV_MIST, release Generic_x86_64" ;;
+    */s6-setuidgid) echo "Version: $reported, release Generic_x86_64" ;;
     ls) printf '%s\n' $present ;;
     test)
       for arg in $present; do [ "/dev/shm/$arg" = "$3" ] && return 0; done
@@ -125,5 +128,10 @@ expect "v0.3.44 without its index is not ready" rejects_pages v0.3.44 "MstStat.2
 expect "v0.3.44 without a segment is not ready" rejects_pages v0.3.44 "MstStatIdx"
 expect "v0.3.44 on the older page is not ready" rejects_pages v0.3.44 "MstStat"
 expect "v0.3.40 with a newer release's pages is not ready" rejects_pages v0.3.40 "MstStat MstStatIdx MstStat.2"
+
+# A build that did not see its own tag names itself after the tag before it and its commit.
+expect "a release that names itself by its commit is that release" pages v0.3.72 "MstStatIdx MstStat.2" v0.3.71-7-g4c96dd43
+expect "a build of another commit is not the release" rejects_pages v0.3.72 "MstStatIdx MstStat.2" v0.3.71-6-g147a932f
+expect "another release is not the release" rejects_pages v0.3.72 "MstStatIdx MstStat.2" v0.3.71
 
 [ "$failures" = 0 ] || { printf '%d failed\n' "$failures"; exit 1; }

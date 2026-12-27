@@ -90,7 +90,7 @@ update_cleanup() {
   release_cleanup
 }
 trap 'rc=$?; update_cleanup || rc=1; exit "$rc"' EXIT
-WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" FROM_STATE=skipped
+WANT_HELMSMAN="" WANT_MIST="" STAGED=0 PREV_MIST="" PREV_MIST_REVISION="" FROM_STATE=skipped
 if [ "${STACK_TARGET:-stack}" = stack ]; then
   if need python3 sha256sum; then
     stage_ready=1
@@ -139,7 +139,8 @@ if [ "$stage_ready" = 1 ] && [ "${STACK_TARGET:-stack}" = stack ]; then
           # controller's own user may open its /proc/<pid>/exe.
           v=$(stack_exec "$EDGE_SERVICE" /command/s6-setuidgid frameworks "/proc/$p/exe" -v 2>&1 | head -1 | tr -d '\r')
           echo "    MistController $p: $v"
-          case "$v" in "Version: $PREV_MIST,"*) ;; *) return 1 ;; esac
+          v=${v#Version: }
+          python3 "$STACK_LIB_DIR/mist_release.py" is-release "${v%%,*}" "$PREV_MIST" "$PREV_MIST_REVISION" || return 1
           stack_exec "$EDGE_SERVICE" ls /dev/shm | tr -d '\r' | python3 "$STACK_LIB_DIR/mist_release.py" pages "$PREV_MIST"
         }
         eventually 120 "the edge's Mist restarted on $PREV_MIST with its own shared pages" previous_mist_serving && FROM_STATE=ready
