@@ -100,3 +100,38 @@ func TestDropReplacedVODStopsTheStreamsHoldingThePreviousVersion(t *testing.T) {
 		t.Fatalf("stopped streams = %v, want every stream holding the previous version", stopped)
 	}
 }
+
+// A stream that reads the VOD through the relay holds no local copy, but its
+// input loaded the previous version's index and metadata. It is stopped too,
+// and so are the streams holding the relay's block cache.
+func TestDropReplacedVODStopsTheStreamsReadingThePreviousVersionThroughTheRelay(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	tracker := installTestTracker(t)
+	leases.MarkMistReconcileDone()
+	var stopped []string
+	prevStop := stopMistStream
+	stopMistStream = func(name string) error { stopped = append(stopped, name); return nil }
+	t.Cleanup(func() { stopMistStream = prevStop })
+
+	const hash = "aabbccddeeff00112233445566778866"
+	media := filepath.Join(h.storagePath, "vod", hash+".mkv")
+	tracker.AcquireResolvedSource("vod+relayed", []string{media, media + ".partial", media + ".dtsh"}, leases.AssetKey{Type: "vod", Hash: hash}, nil,
+		leases.SourceEntry{StreamName: "vod+relayed", LocalPath: media, AssetType: "vod", InternalName: hash})
+
+	if _, _, err := h.DropReplacedVOD(hash, 2000); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if !slices.Equal(stopped, []string{"vod+relayed"}) {
+		t.Fatalf("stopped streams = %v, want the stream that reads the previous version through the relay", stopped)
+	}
+
+	// A node that holds the current version keeps its streams.
+	stopped = nil
+	writeSized(t, media, 2000)
+	if _, _, err := h.DropReplacedVOD(hash, 2000); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if len(stopped) != 0 {
+		t.Fatalf("stopped streams = %v on a node that holds the current version", stopped)
+	}
+}

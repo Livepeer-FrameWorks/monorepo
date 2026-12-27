@@ -3,6 +3,7 @@ package handlers
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"frameworks/api_sidecar/internal/appconfig"
@@ -12,7 +13,9 @@ import (
 )
 
 // stopMistStream ends a stream on this node's MistServer with all its viewers.
-var stopMistStream = func(name string) error {
+var stopMistStream = nukeMistStream
+
+func nukeMistStream(name string) error {
 	return mist.NewClient(logger, appconfig.MistClient()).NukeStream(name)
 }
 
@@ -27,9 +30,10 @@ var stopMistStream = func(name string) error {
 // went.
 //
 // Leases do not keep a previous version: a stream holding it serves media the
-// asset no longer has. The streams that hold one of the files are stopped, so
-// their viewers reconnect to the current media, and the files are removed
-// although those streams' leases still name them. Only a boot whose first Mist
+// asset no longer has. Unless this node holds a canonical copy of the current
+// size, every stream that holds one of the files or reads the VOD through the
+// relay is stopped, so its viewers reconnect to the current media, and the
+// files are removed although those streams' leases still name them. Only a boot whose first Mist
 // reconciliation has not run yet, which cannot tell which streams hold the
 // files, leaves them for Foghorn to ask again.
 func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed uint64, dropped bool, err error) {
@@ -41,6 +45,7 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 		return 0, false, err
 	}
 	var paths []string
+	holdsCurrent := false
 	for _, p := range matches {
 		info, statErr := os.Stat(p)
 		if statErr != nil {
@@ -51,7 +56,9 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 		case info.IsDir() && strings.HasSuffix(name, ".blocks"):
 			paths = append(paths, p)
 		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), ".") &&
-			uint64(info.Size()) != currentSize:
+			uint64(info.Size()) == currentSize:
+			holdsCurrent = true
+		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), "."):
 			dropped = true
 			paths = append(paths, p)
 			for _, sidecar := range []string{p + ".dtsh", p + ".gop"} {
@@ -61,16 +68,18 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 			}
 		}
 	}
-	if len(paths) == 0 {
+	var streams []string
+	if dropped || !holdsCurrent {
+		streams = holdingStreams(vodHash, paths)
+	}
+	if len(paths) == 0 && len(streams) == 0 {
 		return 0, false, nil
 	}
-	if dropped {
-		for _, stream := range leases.GlobalTracker().StreamsHoldingPaths(paths) {
-			if stopErr := stopMistStream(stream); stopErr != nil {
-				logger.WithError(stopErr).WithFields(logging.Fields{"vod_hash": vodHash, "stream": stream}).
-					Warn("Could not stop a stream that holds a previous version of a replaced VOD")
-				return 0, false, stopErr
-			}
+	for _, stream := range streams {
+		if stopErr := stopMistStream(stream); stopErr != nil {
+			logger.WithError(stopErr).WithFields(logging.Fields{"vod_hash": vodHash, "stream": stream}).
+				Warn("Could not stop a stream that holds a previous version of a replaced VOD")
+			return 0, false, stopErr
 		}
 	}
 	for _, p := range paths {
@@ -91,6 +100,21 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 		}).Info("Dropped a previous version of a replaced VOD")
 	}
 	return freed, dropped, nil
+}
+
+// holdingStreams lists the streams that hold one of the paths or whose source
+// lease names the VOD: a stream that reads it through the relay holds no copy
+// here, but its input loaded the version it started with.
+func holdingStreams(vodHash string, paths []string) []string {
+	tracker := leases.GlobalTracker()
+	streams := tracker.StreamsHoldingPaths(paths)
+	for _, stream := range tracker.StreamsHoldingAsset(leases.AssetKey{Type: "vod", Hash: vodHash}) {
+		if !slices.Contains(streams, stream) {
+			streams = append(streams, stream)
+		}
+	}
+	slices.Sort(streams)
+	return streams
 }
 
 // pathSize is the size of a file, or of every file under a directory.

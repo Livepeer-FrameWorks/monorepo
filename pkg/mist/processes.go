@@ -58,6 +58,9 @@ const (
 	// indexes the asset. The result carries, under the same key, the size of
 	// the media the index was built from, when the node knows it.
 	IndexJobMediaSizeParam = "index_media_size"
+	// IndexJobIndexDurationResult is the end, in milliseconds, of the longest
+	// track in the index a completed job built.
+	IndexJobIndexDurationResult = "index_duration_ms"
 )
 
 // ProcessingResultRetryCause is the ProcessingJobResult output that names why a

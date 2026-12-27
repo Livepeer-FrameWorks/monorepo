@@ -561,6 +561,22 @@ func (t *Tracker) StreamsHoldingPaths(paths []string) []string {
 	return names
 }
 
+// StreamsHoldingAsset returns the sorted names of the streams whose source
+// lease names the asset, whatever local paths they hold.
+func (t *Tracker) StreamsHoldingAsset(key AssetKey) []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	names := make([]string, 0, len(t.assetSource[key]))
+	for stream := range t.assetSource[key] {
+		names = append(names, stream)
+	}
+	sort.Strings(names)
+	return names
+}
+
 // IsAssetLeased returns true when any source lease pins the asset key.
 // Useful for DVR directory deletes that need to refuse if any chapter is
 // currently held.

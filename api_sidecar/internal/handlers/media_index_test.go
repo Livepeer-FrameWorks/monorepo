@@ -25,6 +25,27 @@ func writeTestIndex(t *testing.T, path, vars string) {
 	}
 }
 
+// writeTestIndexEndingAt writes an index like writeTestIndex whose one
+// video track ends at lastMs.
+func writeTestIndexEndingAt(t *testing.T, path, vars string, lastMs uint64) {
+	t.Helper()
+	key := func(b []byte, name string) []byte {
+		return append(binary.BigEndian.AppendUint16(b, uint16(len(name))), name...)
+	}
+	payload := append(key([]byte{0xe0}, "inputLocalVars"), 0x02)
+	payload = append(binary.BigEndian.AppendUint32(payload, uint32(len(vars))), vars...)
+	payload = append(key(append(key(payload, "tracks"), 0xe0), "video"), 0xe0)
+	payload = append(key(payload, "type"), 0x02)
+	payload = append(binary.BigEndian.AppendUint32(payload, 5), "video"...)
+	payload = append(key(payload, "lastms"), 0x01)
+	payload = binary.BigEndian.AppendUint64(payload, lastMs)
+	payload = append(payload, 0, 0, 0xee, 0, 0, 0xee, 0, 0, 0xee)
+	data := append(binary.BigEndian.AppendUint32([]byte("DTSC"), uint32(len(payload))), payload...)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func useTestIndexRules(t *testing.T, rules map[string]mist.IndexRule) {
 	t.Helper()
 	previous := mediaIndexRules.Load()

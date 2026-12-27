@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -136,6 +138,11 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 			return
 		}
 		log.Info("Index job: removed the node's copy of the index being replaced")
+		// A running input keeps the index it loaded and serves its metadata.
+		if err := stopMistStream(stream); err != nil {
+			fail("could not stop the stream that holds the index being replaced: %v", err)
+			return
+		}
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -156,6 +163,11 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 			}
 			if size := indexedMediaSize(mediaPath, mediaSize); size > 0 {
 				outputs[mist.IndexJobMediaSizeParam] = strconv.FormatInt(size, 10)
+			}
+			if spans, spanErr := dtsh.TrackSpansFile(mediaPath + ".dtsh"); spanErr == nil {
+				if end := dtsh.EndMs(spans); end > 0 {
+					outputs[mist.IndexJobIndexDurationResult] = strconv.FormatInt(end, 10)
+				}
 			}
 			h.sendResult(send, req.GetJobId(), "completed", "", outputs, "", 0)
 			return

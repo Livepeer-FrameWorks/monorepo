@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +41,10 @@ func runIndexJobWithParams(t *testing.T, storage, assetType string, required int
 	prevStatus := indexStreamStatus
 	indexStreamStatus = status
 	t.Cleanup(func() { indexStreamStatus = prevStatus })
+	if reflect.ValueOf(stopMistStream).Pointer() == reflect.ValueOf(nukeMistStream).Pointer() {
+		stopMistStream = func(string) error { return nil }
+		t.Cleanup(func() { stopMistStream = nukeMistStream })
+	}
 	useTestIndexRules(t, map[string]mist.IndexRule{"mkv": {Field: "version", Version: 9}})
 	poll, boot, stall := indexJobPollInterval, indexJobBootInterval, indexJobStallWindow
 	indexJobPollInterval, indexJobBootInterval, indexJobStallWindow = 5*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond
@@ -264,5 +270,60 @@ func TestIndexJobRefusesWhatThisNodeCannotBuild(t *testing.T) {
 	result, paths = runIndexJob(t, t.TempDir(), "dvr", 9, func(int) string { return "{}" })
 	if result.GetStatus() != "failed" || len(paths) != 0 {
 		t.Fatalf("result = %v after %v, want a refusal of an unsupported asset type", result, paths)
+	}
+}
+
+// A forced rebuild replaces the index a running input loaded; an input that
+// serves keeps that index and writes none, so the job stops the stream first.
+func TestForcedIndexJobStopsTheRunningStream(t *testing.T) {
+	storage := t.TempDir()
+	setupDeleteHandlers(t)
+	var stopped []string
+	prevStop := stopMistStream
+	stopMistStream = func(name string) error { stopped = append(stopped, name); return nil }
+	t.Cleanup(func() { stopMistStream = prevStop })
+	media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+	writeSized(t, media, 2000)
+	writeTestIndex(t, media+".dtsh", `{"version":9,"previous":1}`)
+	result, _ := runIndexJobWithParams(t, storage, "vod", 9, map[string]string{mist.IndexJobForceParam: "true"},
+		func(context.Context, string) (string, error) {
+			if len(stopped) == 0 {
+				return mistStreamOnline, nil
+			}
+			return "", nil
+		},
+		func(int) string {
+			if _, err := os.Stat(media + ".dtsh"); os.IsNotExist(err) {
+				writeTestIndex(t, media+".dtsh", `{"version":9}`)
+			}
+			return `{"error":"Stream is booting","perc":50}`
+		})
+	if result.GetStatus() != "completed" {
+		t.Fatalf("result = %v", result)
+	}
+	if !slices.Contains(stopped, "vod+playbackname") {
+		t.Fatalf("stopped streams = %v, want the job's running stream stopped", stopped)
+	}
+}
+
+// The job reports where the tracks of the index it built end, so Foghorn can
+// refuse an index that does not describe the stored media's duration.
+func TestIndexJobReportsWhereTheIndexTracksEnd(t *testing.T) {
+	storage := t.TempDir()
+	media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+	writeSized(t, media, 2000)
+	result, _ := runIndexJobWithParams(t, storage, "vod", 9, map[string]string{mist.IndexJobForceParam: "true"},
+		func(context.Context, string) (string, error) { return "", nil },
+		func(int) string {
+			if _, err := os.Stat(media + ".dtsh"); os.IsNotExist(err) {
+				writeTestIndexEndingAt(t, media+".dtsh", `{"version":9}`, 12778)
+			}
+			return `{"error":"Stream is booting","perc":50}`
+		})
+	if result.GetStatus() != "completed" {
+		t.Fatalf("result = %v", result)
+	}
+	if got := result.GetOutputs()[mist.IndexJobIndexDurationResult]; got != "12778" {
+		t.Fatalf("index duration = %q, want 12778", got)
 	}
 }
