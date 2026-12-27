@@ -9,6 +9,9 @@ out=$2
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/bin" "$stage/lib" "$stage/share"
+# mktemp makes a directory only its owner can enter, and unpacking applies the
+# archive root's mode: on the edge, root unpacks the tree and Mist's own user runs it.
+chmod 755 "$stage" "$stage/bin" "$stage/lib" "$stage/share"
 cp -a "$prefix/bin/." "$stage/bin/"
 if [ -d "$prefix/lib" ]; then cp -a "$prefix/lib/." "$stage/lib/"; fi
 if [ -d "$prefix/share" ]; then cp -a "$prefix/share/." "$stage/share/"; fi

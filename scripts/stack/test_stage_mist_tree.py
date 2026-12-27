@@ -115,6 +115,14 @@ class StageMistTree(unittest.TestCase):
         self.assertIn("MistProcAV", result.stderr)
         self.assertIn("libgone.so.2", result.stderr)
 
+    def test_every_user_can_enter_the_unpacked_tree(self):
+        self.binary("MistController", ["libSvtAv1Enc.so.1"])
+        result, out = self.stage()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        with tarfile.open(out) as archive:
+            modes = {m.name: oct(m.mode & 0o777) for m in archive.getmembers() if m.isdir()}
+        self.assertEqual(modes, {".": "0o755", "./bin": "0o755", "./lib": "0o755", "./share": "0o755"})
+
     @unittest.skipUnless(
         platform.system() == "Linux" and shutil.which("cc") and shutil.which("patchelf"),
         "needs a Linux C compiler and patchelf",
