@@ -30,6 +30,11 @@ const (
 	ingestEndedPlacementClaimLost = "placement_claim_lost"
 )
 
+// ingestEndedSettleAfter is how long a node may keep listing a generation that ended on its own
+// evidence. The node's runtime reconciliation drops the record of a publisher that is gone well
+// within it, so a generation listed for longer still has its publisher connected.
+const ingestEndedSettleAfter = 90 * time.Second
+
 // NodeIngestDrainFunc sends a drain command to one node (SendDrainStream in production).
 type NodeIngestDrainFunc func(ctx context.Context, nodeID string, req *ipcpb.DrainStreamRequest) error
 
@@ -37,7 +42,7 @@ type NodeIngestDrainFunc func(ctx context.Context, nodeID string, req *ipcpb.Dra
 type NodeIngestReconcileResult struct {
 	Kept    int // open sessions the node still holds
 	Ended   int // open sessions the node no longer holds, ended absent_on_reregister
-	Stopped int // generations the node holds but no longer owns (taken over or node_lost), told to stop
+	Stopped int // generations the node holds but no longer owns (taken over, node_lost, or ended ingestEndedSettleAfter ago), told to stop
 }
 
 // IngestRegistrationCutoff reads the database clock for a registration. Session rows carry the
@@ -65,7 +70,9 @@ func IngestRegistrationCutoff(ctx context.Context) (time.Time, error) {
 //     Its stream.idle and DVR stop were already emitted, so the encoder's reconnect gets a fresh
 //     admission instead of the ended session being reopened;
 //   - a listed generation that ended on its own evidence (close, stream end, runtime absence) with
-//     no successor is left to the node's runtime reconciliation.
+//     no successor is left to the node's runtime reconciliation for ingestEndedSettleAfter. After
+//     that it is told to stop the same way: viewers are refused while its session is ended, and
+//     stops, blocks and suspensions act on open sessions only.
 //
 // current reports whether the registration that produced reported is still the node's connection;
 // a newer registration reconciles on its own, so this one stops.
@@ -144,7 +151,7 @@ func reconcileNodeIngestSessions(ctx context.Context, nodeID string, reported []
 	if len(generationIDs) == 0 {
 		return result, nil
 	}
-	rows, err := q.ListNodeIngestGenerations(ctx, foghorndb.ListNodeIngestGenerationsParams{NodeID: nodeID, SessionIds: generationIDs})
+	rows, err := q.ListNodeIngestGenerations(ctx, foghorndb.ListNodeIngestGenerationsParams{NodeID: nodeID, SessionIds: generationIDs, SettleSeconds: ingestEndedSettleAfter.Seconds()})
 	if err != nil {
 		return result, fmt.Errorf("look up reported ingest generations: %w", err)
 	}
@@ -164,7 +171,7 @@ func reconcileNodeIngestSessions(ctx context.Context, nodeID string, reported []
 		// under an ended session.
 		lostOwnership := row.EndedReason == IngestEndedSupersededByNewNode || row.EndedReason == ingestEndedPlacementClaimLost ||
 			row.EndedReason == IngestEndedNodeLost || (row.ActiveGeneration != "" && row.ActiveGeneration != row.SessionID)
-		if !lostOwnership {
+		if !lostOwnership && !row.SettleElapsed {
 			// The session ended on its own evidence (close, stream end, runtime absence). The node's
 			// Mist absence reconciliation retires its local record; nothing else owns the stream.
 			logger.WithFields(fields).Info("Node lists an ingest generation that already ended with no successor; leaving it to the node's runtime reconciliation")
@@ -204,6 +211,10 @@ func reconcileNodeIngestSessions(ctx context.Context, nodeID string, reported []
 		result.Stopped++
 		if row.EndedReason == IngestEndedNodeLost && row.ActiveGeneration == "" {
 			logger.WithFields(fields).Warn("Told the re-registered node to stop its ingest publisher: its session ended as node_lost while the node was unreachable; the encoder's reconnect is admitted as a new generation")
+			continue
+		}
+		if !lostOwnership {
+			logger.WithFields(fields).Warn("Told the node to stop its ingest publisher: its session has ended but the publisher is still connected; the encoder's reconnect is admitted as a new generation")
 			continue
 		}
 		logger.WithFields(fields).Warn("Told the re-registered node to stop its ingest publisher: another publisher took the stream over while the node was unreachable")

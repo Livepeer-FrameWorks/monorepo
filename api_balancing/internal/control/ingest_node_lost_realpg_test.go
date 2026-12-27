@@ -222,9 +222,50 @@ func TestLostNodeEvidenceOfLifeRestartsClock_RealPG(t *testing.T) {
 	}
 }
 
+// A publisher whose session ended on a false report is offline for its viewers, and no stop, block
+// or suspension of its stream finds an open session to act on. The node keeps listing it, so past
+// the time the node's own reconciliation needs, the node is told to stop exactly that generation.
+func TestListedPublisherOfEndedSessionIsStopped_RealPG(t *testing.T) {
+	useRealPG(t)
+	ctx := context.Background()
+	lg := logging.NewLogger()
+
+	const node, stream = "node-lists-ended", "live+ended-but-connected"
+	const pid = int64(100)
+	generation := mintProjected(t, node, stream, lostStreamID, pid, "u-ended-connected", 1000)
+	if ended, err := EndExactMissingIngestSession(ctx, domainTenant, node, stream, generation, pid, 5000, lg); err != nil || !ended {
+		t.Fatalf("end as runtime_absent: ended=%v err=%v", ended, err)
+	}
+	report := func() []recordedDrain {
+		t.Helper()
+		var drains []recordedDrain
+		if _, err := ReconcileReportedNodeIngestSessions(ctx, node, []*ipcpb.LiveIngestGeneration{
+			{RuntimeName: stream, Generation: generation, ConnectorPid: pid},
+		}, recordDrains(&drains), nil, lg); err != nil {
+			t.Fatalf("reconcile: %v", err)
+		}
+		return drains
+	}
+	if drains := report(); len(drains) != 0 {
+		t.Fatalf("a session that just ended was stopped before its node could settle it: %+v", drains)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE foghorn.ingest_sessions SET ended_at = NOW() - INTERVAL '2 minutes'
+		WHERE id = $1::uuid AND tenant_id = $2::uuid`, generation, domainTenant); err != nil {
+		t.Fatalf("age the ended session: %v", err)
+	}
+	drains := report()
+	if len(drains) != 1 {
+		t.Fatalf("drains=%+v, want the still connected publisher of the ended session stopped", drains)
+	}
+	if got := drains[0]; got.nodeID != node || got.req.GetRuntimeName() != stream || got.req.GetSourceGeneration() != generation ||
+		got.req.GetPriorOwnerSourceGeneration() != generation || got.req.GetReason() != "ingest_ownership_lost:runtime_absent" {
+		t.Fatalf("drain = node %q %+v, want node %q, runtime %q fenced on %q", got.nodeID, got.req, node, stream, generation)
+	}
+}
+
 // A node that returns after its session ended node_lost, still listing that generation, is told to
 // stop exactly that generation even though no other publisher took the stream. A generation that
-// ended on its own evidence with no successor is still left to the node.
+// just ended on its own evidence with no successor is still left to the node.
 func TestReturnAfterNodeLostDrainsExactGeneration_RealPG(t *testing.T) {
 	useRealPG(t)
 	ctx := context.Background()

@@ -908,7 +908,9 @@ that node's sessions:
   generation, DVR and `stream.live`.
 - A listed generation that ended on its own evidence (close, `STREAM_END`,
   runtime absence) with no successor is left to Helmsman's runtime
-  reconciliation.
+  reconciliation for 90 seconds. If the node still lists it after that, its
+  publisher is still connected, and it gets the same drain. Heartbeat
+  inventories apply this rule too, so it does not wait for a registration.
 
 Late triggers from an ended generation change nothing. The old node's WAL can
 still deliver its `PUSH_INPUT_CLOSE`, `STREAM_END` or runtime-absence report

@@ -223,17 +223,19 @@ func (q *Queries) ListNeverProjectedIngestSessions(ctx context.Context, olderTha
 const listNodeIngestGenerations = `-- name: ListNodeIngestGenerations :many
 SELECT s.id::text AS session_id, s.tenant_id::text AS tenant_id, s.stream_internal_name,
        (s.ended_at IS NOT NULL)::boolean AS ended, COALESCE(s.ended_reason, '')::text AS ended_reason,
+       COALESCE(s.ended_at <= NOW() - make_interval(secs => $1::float8), FALSE)::boolean AS settle_elapsed,
        COALESCE(a.id::text, '')::text AS active_generation, COALESCE(a.node_id, '')::text AS active_node_id,
        s.runtime_layout_version, COALESCE(NULLIF(s.runtime_name,''),'live+'||s.stream_internal_name)::text AS runtime_name
 FROM foghorn.ingest_sessions s
 LEFT JOIN foghorn.ingest_sessions a
   ON a.tenant_id = s.tenant_id AND a.stream_internal_name = s.stream_internal_name AND a.ended_at IS NULL
-WHERE s.node_id = $1 AND s.id = ANY($2::uuid[])
+WHERE s.node_id = $2 AND s.id = ANY($3::uuid[])
 `
 
 type ListNodeIngestGenerationsParams struct {
-	NodeID     string   `db:"node_id" json:"node_id"`
-	SessionIds []string `db:"session_ids" json:"session_ids"`
+	SettleSeconds float64  `db:"settle_seconds" json:"settle_seconds"`
+	NodeID        string   `db:"node_id" json:"node_id"`
+	SessionIds    []string `db:"session_ids" json:"session_ids"`
 }
 
 type ListNodeIngestGenerationsRow struct {
@@ -242,6 +244,7 @@ type ListNodeIngestGenerationsRow struct {
 	StreamInternalName   string `db:"stream_internal_name" json:"stream_internal_name"`
 	Ended                bool   `db:"ended" json:"ended"`
 	EndedReason          string `db:"ended_reason" json:"ended_reason"`
+	SettleElapsed        bool   `db:"settle_elapsed" json:"settle_elapsed"`
 	ActiveGeneration     string `db:"active_generation" json:"active_generation"`
 	ActiveNodeID         string `db:"active_node_id" json:"active_node_id"`
 	RuntimeLayoutVersion int16  `db:"runtime_layout_version" json:"runtime_layout_version"`
@@ -249,7 +252,7 @@ type ListNodeIngestGenerationsRow struct {
 }
 
 func (q *Queries) ListNodeIngestGenerations(ctx context.Context, arg ListNodeIngestGenerationsParams) ([]ListNodeIngestGenerationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listNodeIngestGenerations, arg.NodeID, pq.Array(arg.SessionIds))
+	rows, err := q.db.QueryContext(ctx, listNodeIngestGenerations, arg.SettleSeconds, arg.NodeID, pq.Array(arg.SessionIds))
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +266,7 @@ func (q *Queries) ListNodeIngestGenerations(ctx context.Context, arg ListNodeIng
 			&i.StreamInternalName,
 			&i.Ended,
 			&i.EndedReason,
+			&i.SettleElapsed,
 			&i.ActiveGeneration,
 			&i.ActiveNodeID,
 			&i.RuntimeLayoutVersion,
