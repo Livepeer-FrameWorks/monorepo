@@ -120,7 +120,17 @@ ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/full.mkv" -t 12 -map 0
   { fail 'cut the chapter'; finish; }
 ffmpeg -nostdin -hide_banner -loglevel error -y -t 8 -i "$work/full.mkv" -i "$work/full.mkv" -map 1:v -map 0:a -c copy -f matroska "$work/badaudio.mkv" ||
   { fail 'build a file whose audio ends early'; finish; }
-duration_ms() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | awk '{printf "%d\n", $1 * 1000 + 0.5}'; }
+# duration_ms <file>: the container duration, or where Mist's Matroska leaves
+# it out, the end of the last video packet.
+duration_ms() {
+  local d
+  d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1")
+  case "$d" in '' | N/A)
+    d=$(ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 "$1" |
+      awk -F, '$1 != "N/A" { e = $1 + ($2 == "N/A" ? 0 : $2); if (e > m) m = e } END { print m + 0 }') ;;
+  esac
+  awk -v d="$d" 'BEGIN { printf "%d\n", d * 1000 + 0.5 }'
+}
 for f in full short; do echo "    $f.mkv: $(wc -c <"$work/$f.mkv") bytes, $(duration_ms "$work/$f.mkv") ms"; done
 [ "$(wc -c <"$work/full.mkv")" != "$(wc -c <"$work/short.mkv")" ] || { fail 'the cut has the chapter size'; finish; }
 PORT=$((20000 + RANDOM % 10000))
@@ -218,9 +228,14 @@ inspect_clean() {
   echo "    inspect: $(jq -c '.asset | {index_end_ms, duration_ms, index_problem, node_copies}' "$work/inspect.json")"
   jq -e '(.asset.index_problem // "") == "" and (.asset.index_end_ms // 0 | tonumber) > 0' "$work/inspect.json" >/dev/null
 }
+# The cell-wide verification is a service-token command; the token is in the
+# manifest's env file only while it runs.
 verification_clean() {
-  operator cluster diagnose media-indexes --verify-durations --limit 1000 --output json >"$work/verify.json" 2>"$work/verify.err" ||
-    { tail -3 "$work/verify.err"; return 1; }
+  local rc=0
+  cp "$STACK_STATE_DIR/cli-auth.env" "$work/cli-auth.env" || return 1
+  operator cluster diagnose media-indexes --verify-durations --limit 1000 --output json >"$work/verify.json" 2>"$work/verify.err" || rc=$?
+  : >"$work/cli-auth.env"
+  [ "$rc" = 0 ] || { tail -3 "$work/verify.err"; return 1; }
   local listed
   listed=$(jq -r --arg h "$CHASH" '[.[].diagnosis.mismatched[]? | select(.artifact_hash == $h) | .reason] | join("; ")' "$work/verify.json")
   echo "    verified $(jq '[.[].diagnosis.verified // 0 | tonumber] | add' "$work/verify.json") stored indexes; this chapter: ${listed:-ok}"
@@ -242,7 +257,10 @@ repair_with short.mkv short
 
 log "repair 2: edge A holds a full copy of the truncated version; the full chapter is restored"
 SHORT=$(wc -c <"$work/short.mkv")
-docker cp "$work/short.mkv" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null || { fail 'place the copy on edge A'; finish; }
+# The copy gets the owner and mode of the files Helmsman writes there.
+docker cp "$work/short.mkv" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null &&
+  docker exec -u 0 "$(container_of "$EDGE")" sh -c 'chown "$(stat -c %u:%g "$(dirname "$1")")" "$1" && chmod 0644 "$1"' _ "$COPY_PATH" ||
+  { fail 'place the copy on edge A'; finish; }
 # The first repair dropped edge A's row; a node's report only ever records a
 # cache copy, so the full file comes back as an incomplete cache row.
 edge_lists_copy() {
