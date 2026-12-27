@@ -96,24 +96,50 @@ func parseAssetRestoreTracks(out string) []assetRestoreTrack {
 // recording. Encoders end tracks a frame or a few audio packets apart.
 func trackGapToleranceMs(mediaMs int64) int64 { return max(2000, mediaMs/100) }
 
-// checkAssetRestoreTracks refuses a restore source whose audio or video tracks
-// do not all cover the media from its start to its end, and, unless
+// mainMediaCodecs are the codecs of a recording's main picture and sound. Other
+// audio and video tracks, such as the 2-packet JPEG thumbnail tracks Mist
+// writes into chapters, are not held to the span and layout rules.
+var mainMediaCodecs = map[string]bool{
+	"h264": true, "hevc": true, "av1": true, "vp9": true, "vp8": true, "mpeg2video": true,
+	"aac": true, "opus": true, "mp3": true, "mp2": true, "ac3": true, "eac3": true, "flac": true, "vorbis": true,
+}
+
+// isMainMediaTrack reports whether a track is the recording's main audio or video.
+func isMainMediaTrack(track assetRestoreTrack) bool {
+	return (track.Type == "audio" || track.Type == "video") && mainMediaCodecs[track.Codec]
+}
+
+// mainMediaSpan is the first packet and the end of the last packet of the main
+// audio and video tracks, or ok=false when they hold no packets. It is the
+// media's duration when the container states none, as Mist-written chapters
+// often do not.
+func mainMediaSpan(tracks []assetRestoreTrack) (start, end int64, ok bool) {
+	start = math.MaxInt64
+	for _, track := range tracks {
+		if isMainMediaTrack(track) && track.StartMs >= 0 {
+			start, end, ok = min(start, track.StartMs), max(end, track.EndMs), true
+		}
+	}
+	if !ok || end <= start {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+// checkAssetRestoreTracks refuses a restore source whose main audio or video
+// tracks do not all cover the media from its start to its end, and, unless
 // allowLayoutChange, one whose audio and video tracks are not the stored
 // media's in type, codec and order. stored is nil when the stored media's
 // tracks are unknown.
 func checkAssetRestoreTracks(tracks, stored []assetRestoreTrack, allowLayoutChange bool) error {
-	var mediaStart, mediaEnd int64 = math.MaxInt64, 0
 	var av []assetRestoreTrack
 	for _, track := range tracks {
-		if track.Type != "audio" && track.Type != "video" {
-			continue
-		}
-		av = append(av, track)
-		if track.StartMs >= 0 {
-			mediaStart, mediaEnd = min(mediaStart, track.StartMs), max(mediaEnd, track.EndMs)
+		if isMainMediaTrack(track) {
+			av = append(av, track)
 		}
 	}
-	if len(av) == 0 || mediaEnd == 0 {
+	mediaStart, mediaEnd, ok := mainMediaSpan(tracks)
+	if len(av) == 0 || !ok {
 		return fmt.Errorf("the restore source has no audio or video media")
 	}
 	tolerance := trackGapToleranceMs(mediaEnd - mediaStart)
@@ -139,11 +165,11 @@ func checkAssetRestoreTracks(tracks, stored []assetRestoreTrack, allowLayoutChan
 	return nil
 }
 
-// trackLayout is the type and codec of each audio and video track, in order.
+// trackLayout is the type and codec of each main audio and video track, in order.
 func trackLayout(tracks []assetRestoreTrack) []string {
 	var layout []string
 	for _, track := range tracks {
-		if track.Type == "audio" || track.Type == "video" {
+		if isMainMediaTrack(track) {
 			layout = append(layout, track.Type+"/"+track.Codec)
 		}
 	}

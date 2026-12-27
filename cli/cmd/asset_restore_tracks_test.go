@@ -60,8 +60,8 @@ func TestAssetRestoreRefusesTracksThatDoNotCoverTheMedia(t *testing.T) {
 	}{
 		"audio ends early":      {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799}}, "audio track 1 (aac) ends at 12.799 s"},
 		"audio starts late":     {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "aac", StartMs: 12800, EndMs: 46790}}, "audio track 1 (aac) starts at 12.800 s"},
-		"track without packets": {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1}), "video track 2 (mjpeg) has no media"},
-		"layout differs":        {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "video", Codec: "mjpeg", StartMs: 0, EndMs: 46800}), "tracks differ from the stored media"},
+		"track without packets": {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "audio", Codec: "aac", StartMs: -1, EndMs: -1}), "audio track 2 (aac) has no media"},
+		"layout differs":        {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "audio", Codec: "opus", StartMs: 0, EndMs: 46800}), "tracks differ from the stored media"},
 		"codec differs":         {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "opus", StartMs: 0, EndMs: 46790}}, "tracks differ from the stored media"},
 	} {
 		err := checkAssetRestoreTracks(tc.tracks, stored, false)
@@ -72,6 +72,60 @@ func TestAssetRestoreRefusesTracksThatDoNotCoverTheMedia(t *testing.T) {
 	changed := append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "subtitle", Codec: "ass", StartMs: 1000, EndMs: 2000})
 	if err := checkAssetRestoreTracks(changed, stored, true); err != nil {
 		t.Fatalf("an acknowledged layout change was refused: %v", err)
+	}
+}
+
+// A Mist-written chapter carries its H.264 and AAC tracks plus two JPEG
+// thumbnail tracks of two packets each (prod: ICv7dJUkDbSc6rEU at 0 and
+// 9.6 s). Thumbnails are not held to the span rule, so the chapter is
+// accepted, while the same layout with audio that ends early is refused.
+func TestAssetRestoreAcceptsAMistChapterWithThumbnailTracks(t *testing.T) {
+	chapter := []assetRestoreTrack{
+		{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
+		{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 46790},
+		{Index: 2, Type: "video", Codec: "mjpeg", StartMs: 21, EndMs: 22},
+		{Index: 3, Type: "video", Codec: "mjpeg", StartMs: 9600, EndMs: 9601},
+	}
+	if err := checkAssetRestoreTracks(chapter, chapter, false); err != nil {
+		t.Fatalf("a Mist chapter with thumbnail tracks was refused: %v", err)
+	}
+	stored := chapter[:2]
+	if err := checkAssetRestoreTracks(chapter, stored, false); err != nil {
+		t.Fatalf("thumbnail tracks the stored media lacks were counted as a layout change: %v", err)
+	}
+	badAudio := append([]assetRestoreTrack{}, chapter...)
+	badAudio[1].EndMs = 8000
+	if err := checkAssetRestoreTracks(badAudio, chapter, false); err == nil || !strings.Contains(err.Error(), "audio track 1 (aac) ends at 8.000 s") {
+		t.Fatalf("a chapter whose audio ends early: %v", err)
+	}
+	if start, end, ok := mainMediaSpan(chapter); !ok || start != 0 || end != 46800 {
+		t.Fatalf("media span = %d-%d (%v), want the main tracks' 0-46800", start, end, ok)
+	}
+}
+
+// A Mist-written chapter states no container duration; a repair takes it from
+// the packets of the main tracks.
+func TestAssetRepairTakesTheDurationFromThePacketsWhenTheContainerHasNone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repaired.mkv")
+	if err := os.WriteFile(path, []byte("repaired media"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previousMedia, previousTracks := probeAssetRestoreMedia, probeAssetRestoreTracks
+	probeAssetRestoreMedia = func(context.Context, string) (string, int64, error) { return "mkv", 0, nil }
+	probeAssetRestoreTracks = func(context.Context, string, bool) ([]assetRestoreTrack, error) {
+		return []assetRestoreTrack{
+			{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
+			{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 46790},
+			{Index: 2, Type: "video", Codec: "mjpeg", StartMs: 21, EndMs: 22},
+		}, nil
+	}
+	t.Cleanup(func() { probeAssetRestoreMedia, probeAssetRestoreTracks = previousMedia, previousTracks })
+	client := &recordingAssetRestoreClient{}
+	if err := runAssetRestore(t.Context(), io.Discard, client, &commodorepb.AdminResolveAssetResponse{TenantId: "tenant", ArtifactHash: "asset"}, path, assetRestoreOptions{Repair: true}); err != nil {
+		t.Fatalf("repair of a file without a container duration: %v", err)
+	}
+	if client.complete.GetDurationMs() != 46800 {
+		t.Fatalf("repair sent duration %d, want the packets' 46800", client.complete.GetDurationMs())
 	}
 }
 

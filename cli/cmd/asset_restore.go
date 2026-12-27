@@ -98,14 +98,21 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	if err != nil {
 		return err
 	}
-	if repair && durationMs <= 0 {
-		return fmt.Errorf("ffprobe reported no duration for the repaired file")
-	}
 	// Every track must cover the media: a track that stops early, starts late
 	// or has no packets plays as silence or a frozen picture.
 	tracks, err := probeAssetRestoreTracks(ctx, from, true)
 	if err != nil {
 		return err
+	}
+	if durationMs <= 0 {
+		// Matroska written live, as Mist writes chapters, states no duration:
+		// the packets of the main tracks give it.
+		if start, end, ok := mainMediaSpan(tracks); ok {
+			durationMs = end - start
+		}
+	}
+	if repair && durationMs <= 0 {
+		return fmt.Errorf("neither the container nor the packets of the repaired file give its duration")
 	}
 	trackOut := w
 	if jsonOutput {
