@@ -13,15 +13,22 @@
 # complete copy of the stored (now truncated) version, the full chapter.
 # During each repair a viewer reads the chapter's HLS from edge A, so its
 # MistServer has the old file open.
-# After each repair, for any node and any copy: no edge keeps a canonical copy
-# of another size than the published media and Foghorn lists none; the
-# catalog has the repaired size and duration; the operator probe reads HLS and
-# MP4 to the catalog duration through viewer routing; the stored active index
-# describes the repaired media, judged by the duration in the index against
-# the file's own; and no service logged a PermissionDenied.
+# Before the repairs, a file whose audio stops long before its video is
+# refused by the CLI and nothing is published.
+# After each repair, for any node and any copy: the CLI's repair returns only
+# once no node lists a copy of another size and the stored index describes the
+# repaired media, and names no node it could not tell; no edge keeps a
+# canonical copy of another size than the published media and Foghorn lists
+# none; the catalog has the repaired size and duration; the operator probe
+# reads HLS and MP4 to the catalog duration through viewer routing; the stored
+# active index describes the repaired media, judged by the duration in the
+# index against the file's own; `asset inspect` reports no index problem; the
+# cell's stored-index verification lists no index of other media; and no
+# service logged a PermissionDenied.
 # Catches: prod, a repaired chapter whose edge kept serving the previous
 # 12.8 s copy because a probe-booted stream held it, whose stored index was
-# built from that copy, and whose node fan-out failed with PermissionDenied.
+# built from that copy, whose node fan-out failed with PermissionDenied, and a
+# rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -94,13 +101,19 @@ frozen() {
   [ "$row" = "t|t" ]
 }
 eventually 900 'the chapter is frozen with its index' frozen || finish
-echo "    chapter $CHAPTER_ID: playback $CPB, artifact $CHASH"
+NODE=$(edge_node_id "$EDGE")
+# Where edge A keeps its finalized copy: the path a complete copy is read from.
+COPY_PATH=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(file_path,'') FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE' AND is_complete AND NOT is_orphaned")
+[ -n "$COPY_PATH" ] || { fail "edge A lists no complete copy of the finalized chapter"; finish; }
+echo "    chapter $CHAPTER_ID: playback $CPB, artifact $CHASH, edge A copy $COPY_PATH"
 
 log "the stored chapter and a truncated cut of it are served over HTTP byte ranges"
 operator asset share "$CPB" --output json >"$work/grant.json" || { fail 'share the stored chapter'; finish; }
 curl -sf --max-time 120 -o "$work/full.mkv" "$(jq -er '.download_url' "$work/grant.json")" || { fail 'download the stored chapter'; finish; }
 ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/full.mkv" -t 12 -map 0 -c copy -f matroska "$work/short.mkv" ||
   { fail 'cut the chapter'; finish; }
+ffmpeg -nostdin -hide_banner -loglevel error -y -t 8 -i "$work/full.mkv" -i "$work/full.mkv" -map 1:v -map 0:a -c copy -f matroska "$work/badaudio.mkv" ||
+  { fail 'build a file whose audio ends early'; finish; }
 duration_ms() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | awk '{printf "%d\n", $1 * 1000 + 0.5}'; }
 for f in full short; do echo "    $f.mkv: $(wc -c <"$work/$f.mkv") bytes, $(duration_ms "$work/$f.mkv") ms"; done
 [ "$(wc -c <"$work/full.mkv")" != "$(wc -c <"$work/short.mkv")" ] || { fail 'the cut has the chapter size'; finish; }
@@ -173,21 +186,46 @@ repair_with() {
     return 1
   fi
   check "the repair from $file is published at $size bytes" jq -e --argjson size "$size" '.status == "published" and (.size_bytes | tonumber) == $size' "$work/restore.json"
+  check "the repair from $file told every node to drop the previous version" jq -e '(.drop_failures // []) | length == 0' "$work/restore.json"
   eventually 180 "no node keeps a copy of another size than the repaired $size bytes" no_copy_of_other_size "$size"
   kill "$VIEWER" 2>/dev/null
   VIEWER=''
   check "the catalog has the repaired size and duration" catalog_matches "$size" "$ms"
   eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches
   eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
+  check 'asset inspect reports no index problem' inspect_clean
+  check "the cell's stored-index verification lists no index of other media" verification_clean
 }
+inspect_clean() {
+  operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>"$work/inspect.err" || { tail -3 "$work/inspect.err"; return 1; }
+  echo "    inspect: $(jq -c '.asset | {index_end_ms, duration_ms, index_problem, node_copies}' "$work/inspect.json")"
+  jq -e '(.asset.index_problem // "") == "" and (.asset.index_end_ms // 0 | tonumber) > 0' "$work/inspect.json" >/dev/null
+}
+verification_clean() {
+  operator cluster diagnose media-indexes --verify-durations --limit 1000 --output json >"$work/verify.json" 2>"$work/verify.err" ||
+    { tail -3 "$work/verify.err"; return 1; }
+  local listed
+  listed=$(jq -r --arg h "$CHASH" '[.[].diagnosis.mismatched[]? | select(.artifact_hash == $h) | .reason] | join("; ")' "$work/verify.json")
+  echo "    verified $(jq '[.[].diagnosis.verified // 0 | tonumber] | add' "$work/verify.json") stored indexes; this chapter: ${listed:-ok}"
+  [ -z "$listed" ]
+}
+
+log "a restore source whose audio stops long before its video is refused"
+STORED=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(size_bytes,0) FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+if operator asset restore "$CPB" --from "http://127.0.0.1:$PORT/badaudio.mkv" --repair --output json >"$work/bad.json" 2>"$work/bad.err"; then
+  fail "a file whose audio ends early was published: $(cat "$work/bad.json")"
+else
+  echo "    refused: $(grep -m1 refusing "$work/bad.err")"
+  check 'the CLI names the audio track that ends early' grep -q 'audio track .* ends at' "$work/bad.err"
+fi
+check 'the refused restore left the stored media alone' test "$(pg "$FOGHORN_A_DB" "SELECT COALESCE(size_bytes,0) FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")" = "$STORED"
 
 log "repair 1: the chapter is repaired to a truncated cut while edge A holds and plays the finalized file"
 repair_with short.mkv
 
 log "repair 2: edge A holds a complete copy of the truncated version; the full chapter is restored"
-NODE=$(edge_node_id "$EDGE")
 SHORT=$(wc -c <"$work/short.mkv")
-docker cp "$work/short.mkv" "$(container_of "$EDGE"):$STORAGE/vod/$CHASH.mkv" >/dev/null || { fail 'place the copy on edge A'; finish; }
+docker cp "$work/short.mkv" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null || { fail 'place the copy on edge A'; finish; }
 edge_lists_copy() {
   [ "$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE'
     AND is_complete AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
