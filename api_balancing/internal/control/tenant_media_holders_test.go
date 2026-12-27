@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/state"
+
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
@@ -163,5 +165,25 @@ func TestSendReplacedChapterToClusterNodesSkipsClustersThatNeverServedTheTenant(
 	}
 	if len(rec.vod["edge-own"]) != 0 || len(rec.vod["edge-foreign"]) != 0 {
 		t.Errorf("deletes = %v, want the new version's node and the foreign edge left alone", rec.vod)
+	}
+}
+
+// A node whose inventory lists the chapter holds it, whatever the tenant's
+// access history says or whether it can be read: the drop goes to it.
+func TestSendReplacedChapterToClusterNodesTellsEveryNodeThatReportsACopy(t *testing.T) {
+	installMediaHolders(t, holderNodes)
+	listTenantClusterAccessFn = func(context.Context, string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
+		return nil, errors.New("rpc error: code = PermissionDenied")
+	}
+	state.DefaultManager().AddNodeArtifact("edge-revoked", &ipcpb.StoredArtifact{ClipHash: "chapterhash", SizeBytes: 4096,
+		ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD})
+	nodes := []string{"edge-revoked", "edge-foreign"}
+	rec := installFanOutSeams(t, &nodes)
+	failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "", 8192)
+	if len(rec.vod["edge-revoked"]) != 1 {
+		t.Fatalf("deletes = %v, failures = %v: the node that reports a copy was not told to drop it", rec.vod, failures)
+	}
+	if _, ok := failures["edge-revoked"]; ok {
+		t.Errorf("failures = %v, want none for the node that reports a copy", failures)
 	}
 }

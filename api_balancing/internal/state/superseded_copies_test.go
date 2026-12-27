@@ -96,3 +96,16 @@ func TestSupersededVerdictNamesOneSize(t *testing.T) {
 		t.Fatalf("holders = %v, want old-node kept: its copy is not of the superseded size", got)
 	}
 }
+
+// A node that is unhealthy while the media is replaced keeps its copy of the
+// previous version out of routing once it is healthy again.
+func TestReplacedVersionStaysOutOfRoutingOnANodeThatWasUnhealthy(t *testing.T) {
+	const hash = "0123456789abcdef0123456789abcdef"
+	sm := chapterHolders(t, hash)
+	sm.SetNodeInfo("old-node", "http://old-node:8080", false, nil, nil, "", "", nil)
+	sm.MarkArtifactVersionReplaced(hash, "", 2000)
+	sm.SetNodeInfo("old-node", "http://old-node:8080", true, nil, nil, "", "", nil)
+	if got := holders(sm, hash); !slices.Equal(got, []string{"new-node"}) {
+		t.Fatalf("holders = %v, want only the node with the current version", got)
+	}
+}

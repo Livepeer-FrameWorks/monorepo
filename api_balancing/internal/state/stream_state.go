@@ -2713,6 +2713,26 @@ func (sm *StreamStateManager) FindNodesByArtifactHash(hash string) []ArtifactNod
 	return nodes
 }
 
+// ArtifactHolderNodeIDs lists every node whose last inventory names the
+// artifact, at any size, complete or not, previous version or not, and whether
+// or not its inventory is ready for routing.
+func (sm *StreamStateManager) ArtifactHolderNodeIDs(hash string) []string {
+	snapshot := sm.GetAllNodesSnapshot()
+	if snapshot == nil || hash == "" {
+		return nil
+	}
+	var ids []string
+	for _, node := range snapshot.Nodes {
+		for _, artifact := range node.Artifacts {
+			if artifact.GetClipHash() == hash {
+				ids = append(ids, node.NodeID)
+				break
+			}
+		}
+	}
+	return ids
+}
+
 // FindNodeByArtifactHash searches for a node hosting the specified artifact (Clip/DVR).
 // Returns the best node's host/base URL and the artifact details if found.
 // For multi-node support with load balancing, use FindNodesByArtifactHash instead.

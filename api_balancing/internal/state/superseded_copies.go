@@ -53,7 +53,8 @@ func (sm *StreamStateManager) ReplaceSupersededCopies(nodeID string, copies map[
 // node than keepNodeID holds at another size than currentSize as a previous
 // version.
 func (sm *StreamStateManager) MarkArtifactVersionReplaced(hash, keepNodeID string, currentSize uint64) {
-	snapshot := sm.GetBalancerSnapshotAtomic()
+	// Stale and unhealthy nodes too: their copies must stay out of routing once they recover.
+	snapshot := sm.GetAllNodesSnapshot()
 	if snapshot == nil || hash == "" || currentSize == 0 {
 		return
 	}

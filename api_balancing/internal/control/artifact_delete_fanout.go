@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +23,10 @@ const fanOutHeartbeatWindow = 2 * time.Minute
 var (
 	fanOutNodeIDs = func() []string {
 		return state.DefaultManager().HeartbeatingNodeIDs(fanOutHeartbeatWindow)
+	}
+	// fanOutArtifactHolders lists the nodes whose inventory names an artifact.
+	fanOutArtifactHolders = func(hash string) []string {
+		return state.DefaultManager().ArtifactHolderNodeIDs(hash)
 	}
 	fanOutSendVod  = SendVodDelete
 	fanOutSendClip = SendClipDelete
@@ -86,8 +91,9 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 	return failures
 }
 
-// SendReplacedChapterToClusterNodes tells every heartbeating node that may hold
-// tenantID's media (see TenantMediaHolders) except keep, the node that holds
+// SendReplacedChapterToClusterNodes tells every node whose inventory names the
+// chapter, and every heartbeating node that may hold tenantID's media (see
+// TenantMediaHolders), except keep, the node that holds
 // the new version, to drop what it holds of a
 // chapter's previous version: a copy of another size than currentSize, its
 // index and the relay's block caches of the chapter. A relay cache that came
@@ -105,17 +111,31 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 	requestID := uuid.NewString()
 	holders := NewTenantMediaHolders()
 	failures := map[string]error{}
-	for _, nodeID := range fanOutNodeIDs() {
+	reported := map[string]bool{}
+	for _, nodeID := range fanOutArtifactHolders(hash) {
+		reported[nodeID] = true
+	}
+	targets := fanOutNodeIDs()
+	for nodeID := range reported {
+		if !slices.Contains(targets, nodeID) {
+			targets = append(targets, nodeID)
+		}
+	}
+	for _, nodeID := range targets {
 		if nodeID == "" || nodeID == keep {
 			continue
 		}
-		mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
-		if err != nil {
-			failures[nodeID] = err
-			continue
-		}
-		if !mayHold {
-			continue
+		// A node that reports a copy holds the tenant's media; the access
+		// history only finds the nodes that may hold a relay cache of it.
+		if !reported[nodeID] {
+			mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
+			if err != nil {
+				failures[nodeID] = err
+				continue
+			}
+			if !mayHold {
+				continue
+			}
 		}
 		if err := fanOutSendVod(nodeID, &ipcpb.VodDeleteRequest{VodHash: hash, RequestId: requestID, CurrentSizeBytes: currentSize}); err != nil {
 			failures[nodeID] = err
