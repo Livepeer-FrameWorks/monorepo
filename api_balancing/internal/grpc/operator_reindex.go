@@ -60,7 +60,7 @@ func (s *FoghornGRPCServer) ReindexAsset(ctx context.Context, req *foghornpb.Rei
 			return nil, status.Error(codes.FailedPrecondition, "the asset changed while its index rebuild was requested; retry")
 		}
 	}
-	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, req.GetForce(), ""); err != nil {
+	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, asset.SizeBytes.Int64, req.GetForce(), ""); err != nil {
 		return nil, s.mediaIndexDiagnosisError(err, "queue index job")
 	}
 	s.logger.WithFields(logging.Fields{"actor_user_id": ctxkeys.GetUserID(ctx), "tenant_id": tenant.String(),

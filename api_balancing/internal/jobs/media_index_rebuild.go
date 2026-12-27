@@ -88,7 +88,7 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 	}
 	queued := 0
 	for _, row := range rows {
-		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, false, ""); err != nil {
+		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, row.SizeBytes, false, ""); err != nil {
 			return queued, err
 		}
 		queued++
@@ -102,13 +102,17 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 }
 
 // QueueIndexJob queues the rebuild of one asset's index to at least the given version; force rebuilds one
-// that is current in version (see mist.IndexJobForceParam). preferredNode, when set, is the only node that
-// may run it.
-func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version int64, force bool, preferredNode string) error {
+// that is current in version (see mist.IndexJobForceParam). mediaSize, when known, is the size of the
+// stored media the index must describe (see mist.IndexJobMediaSizeParam). preferredNode, when set, is the
+// only node that may run it.
+func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version, mediaSize int64, force bool, preferredNode string) error {
 	params := map[string]string{
 		mist.IndexJobAssetTypeParam: artifactType,
 		mist.IndexJobFormatParam:    format,
 		mist.IndexJobVersionParam:   strconv.FormatInt(version, 10),
+	}
+	if mediaSize > 0 {
+		params[mist.IndexJobMediaSizeParam] = strconv.FormatInt(mediaSize, 10)
 	}
 	if force {
 		params[mist.IndexJobForceParam] = "true"
@@ -128,7 +132,7 @@ func queueReportedIndexJob(ctx context.Context, db *sql.DB, report control.Repor
 	if n := state.DefaultManager().GetNodeState(report.NodeID); n != nil && n.IsHealthy && n.CapProcessing && n.ClusterID == report.OriginClusterID {
 		preferred = report.NodeID
 	}
-	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, reportedIndexJobForced(report, preferred), preferred)
+	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, 0, reportedIndexJobForced(report, preferred), preferred)
 }
 
 // reportedIndexJobForced reports whether the index job of a node's report must rebuild a current index.

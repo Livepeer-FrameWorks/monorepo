@@ -338,8 +338,8 @@ func (s *FoghornGRPCServer) queueRepairedMediaIndex(ctx context.Context, tenantI
 		return
 	}
 	// Forced: the processing node may still hold the previous version's file and cached
-	// resolutions, which a forced job drops before it indexes the repaired media.
-	if err = jobs.QueueIndexJob(ctx, s.db, tenantID, hash, asset.ArtifactType, asset.Format, version, true, ""); err != nil {
+	// resolutions, which a forced job of the repaired media's size drops before it indexes it.
+	if err = jobs.QueueIndexJob(ctx, s.db, tenantID, hash, asset.ArtifactType, asset.Format, version, asset.SizeBytes.Int64, true, ""); err != nil {
 		s.logger.WithError(err).WithField("artifact_hash", hash).Warn("Could not queue the index of repaired media")
 	}
 }

@@ -53,6 +53,11 @@ const (
 	// version: the node drops its copy and reports only an index written
 	// after the job started.
 	IndexJobForceParam = "index_force"
+	// IndexJobMediaSizeParam is the size of the stored media the index must
+	// describe. A node holding a copy of another size drops it before it
+	// indexes the asset. The result carries, under the same key, the size of
+	// the media the index was built from, when the node knows it.
+	IndexJobMediaSizeParam = "index_media_size"
 )
 
 // ProcessingResultRetryCause is the ProcessingJobResult output that names why a

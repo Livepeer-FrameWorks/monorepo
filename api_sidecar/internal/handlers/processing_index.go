@@ -30,6 +30,17 @@ var (
 	indexStreamStatus = mistActiveStreamStatus
 )
 
+// dropPreviousVersion removes this node's copies of a VOD whose size is not
+// the stored media's.
+var dropPreviousVersion = func(hash string, size uint64) error {
+	h := Current()
+	if h == nil {
+		return errors.New("handlers not initialized")
+	}
+	_, _, err := h.DropReplacedVOD(hash, size)
+	return err
+}
+
 // mistStreamOnline is the active_streams status of a stream whose input is ready and serving.
 const mistStreamOnline = "Online"
 
@@ -99,6 +110,22 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 		return
 	}
 
+	var mediaSize int64
+	if raw := params[mist.IndexJobMediaSizeParam]; raw != "" {
+		if mediaSize, err = strconv.ParseInt(raw, 10, 64); err != nil || mediaSize < 1 {
+			fail("index job has an invalid media size")
+			return
+		}
+	}
+	if assetType == "vod" && mediaSize > 0 {
+		// A copy of another size is a previous version, which MistServer would
+		// index in place of the stored media.
+		if err := dropPreviousVersion(req.GetArtifactHash(), uint64(mediaSize)); err != nil {
+			fail("could not drop the previous version this node holds: %v", err)
+			return
+		}
+	}
+
 	if params[mist.IndexJobForceParam] == "true" {
 		// Foghorn no longer names the stored index of this asset. The node's
 		// copy is the one being replaced, and so is a resolution the relay
@@ -123,10 +150,14 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 	for {
 		if mediaPath, version := newestLocalIndex(h.storagePath, assetType, req.GetArtifactHash(), format); version >= required {
 			log.WithFields(logging.Fields{"media_path": mediaPath, "index_version": version}).Info("Index job completed")
-			h.sendResult(send, req.GetJobId(), "completed", "", map[string]string{
+			outputs := map[string]string{
 				mist.IndexJobVersionParam: strconv.FormatInt(version, 10),
 				mist.IndexJobPathResult:   mediaPath,
-			}, "", 0)
+			}
+			if size := indexedMediaSize(mediaPath, mediaSize); size > 0 {
+				outputs[mist.IndexJobMediaSizeParam] = strconv.FormatInt(size, 10)
+			}
+			h.sendResult(send, req.GetJobId(), "completed", "", outputs, "", 0)
 			return
 		}
 		if lastBoot.IsZero() || time.Since(lastBoot) >= indexJobBootInterval {
@@ -147,6 +178,17 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 		case <-time.After(indexJobPollInterval):
 		}
 	}
+}
+
+// indexedMediaSize is the size of the media an index next to mediaPath was
+// built from: the local media file's when the node holds one, which MistServer
+// reads first, else the stored media's, which it read through the relay, or 0
+// when neither is known.
+func indexedMediaSize(mediaPath string, storedSize int64) int64 {
+	if info, err := os.Stat(mediaPath); err == nil && info.Mode().IsRegular() {
+		return info.Size()
+	}
+	return max(storedSize, 0)
 }
 
 // newestLocalIndex returns the media path and version of the newest local index of the asset, or -1. A

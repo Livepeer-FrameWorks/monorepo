@@ -2537,7 +2537,9 @@ duration on the asset, its VOD metadata and its lifecycle state, so
 `asset inspect`, the storage audit and playback agree with the new object.
 Index jobs queued before the publish, and nodes that hold a copy of the
 previous size, cannot store an index for the repaired media; Foghorn queues
-the new index right away.
+the new index right away. That index job names the repaired size: a node
+that still holds a copy of another size drops it before it indexes the
+media, and an index built from media of another size is refused.
 
 ```bash
 frameworks asset restore <chapter-playback-id> --from https://backup.example/<file> --repair
@@ -2546,7 +2548,9 @@ frameworks asset restore <chapter-playback-id> --from https://backup.example/<fi
 A chapter can be repaired while edges still hold its previous version, once
 no finalize of it is running. Foghorn keeps those copies out of routing and
 tells the nodes to drop them, as after a chapter is finalized again; a node
-that misses the request is told again on its next report. Edges tell the
+that misses the request is told again on its next report. A node stops the
+streams that still read its copy of the previous version, so their viewers
+reconnect to the repaired media, and then removes the copy. Edges tell the
 previous version only by its size, so a repaired file of the stored size,
 or of the size an edge copy has, waits until no edge holds a complete copy.
 A VOD that is not a chapter also waits until no edge holds a complete copy.

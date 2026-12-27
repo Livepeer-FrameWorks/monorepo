@@ -127,5 +127,14 @@ func syncRebuiltIndex(jobID, tenantID, nodeID string, outputs map[string]string,
 		log.WithError(err).Warn("Could not read the asset of a completed index job")
 		return
 	}
+	// A node that read a copy of another size than the stored media indexed a
+	// previous version of it.
+	if reported, ok := outputs[mist.IndexJobMediaSizeParam]; ok {
+		if size, parseErr := strconv.ParseInt(reported, 10, 64); parseErr != nil || size != asset.SizeBytes {
+			log.WithFields(logging.Fields{"artifact_hash": asset.ArtifactHash, "indexed_media_size": reported, "stored_size_bytes": asset.SizeBytes}).
+				Warn("Refusing the index of a completed index job: it was built from media of another size")
+			return
+		}
+	}
 	triggerIndexSync(nodeID, asset.ArtifactHash, asset.ArtifactType, outputs[mist.IndexJobPathResult], &version)
 }

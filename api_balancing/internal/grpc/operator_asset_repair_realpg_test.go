@@ -299,4 +299,13 @@ func TestRepairedMediaFencesPreviousIndexAndCopies_RealPG(t *testing.T) {
 	if !claim("proc-after", "dtsh-after") {
 		t.Error("an index job queued after the restore cannot store the new media's index")
 	}
+	// A node that still holds a copy of the previous size serves that copy to
+	// its own MistServer, so an index job it ran after the restore indexed the
+	// previous media.
+	f.addEdgeCopy(t, "chapter", "edge-b", stored)
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','edge-b',NOW() - INTERVAL '1 minute',NOW())`, f.tenant)
+	if claim("edge-b", "dtsh-job-on-old-copy") {
+		t.Error("an index job run on a node holding the previous version may upload that version's index")
+	}
 }

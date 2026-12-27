@@ -109,6 +109,7 @@ type Querier interface {
 	ClaimDVRStopsForGeneration(ctx context.Context, arg ClaimDVRStopsForGenerationParams) ([]ClaimDVRStopsForGenerationRow, error)
 	// A node copy of another size than the stored media holds a previous version, and an index job queued
 	// before an operator restore published the media read the previous version: neither index describes it.
+	// An index job on a node that holds such a copy read that copy, whenever it was queued.
 	ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error)
 	ClaimDueConfigSeedApplyAcks(ctx context.Context, arg ClaimDueConfigSeedApplyAcksParams) ([]ClaimDueConfigSeedApplyAcksRow, error)
 	ClaimDueManagedStreamPlacements(ctx context.Context, arg ClaimDueManagedStreamPlacementsParams) ([]ClaimDueManagedStreamPlacementsRow, error)
@@ -437,7 +438,8 @@ type Querier interface {
 	GetFreezeSourceSize(ctx context.Context, arg GetFreezeSourceSizeParams) (int64, error)
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
-	// The published asset of a node's own completed index job.
+	// The published asset of a node's own completed index job, with the size of
+	// its stored media.
 	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
 	GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error)

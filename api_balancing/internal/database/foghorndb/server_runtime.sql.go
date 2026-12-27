@@ -32,7 +32,8 @@ WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('c
 AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false
         AND (an.size_bytes IS NULL OR a.size_bytes IS NULL OR an.size_bytes = a.size_bytes))
     OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'
-        AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores r WHERE r.tenant_id = a.tenant_id AND r.artifact_hash = a.artifact_hash AND r.committed_at >= pj.created_at)))
+        AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores r WHERE r.tenant_id = a.tenant_id AND r.artifact_hash = a.artifact_hash AND r.committed_at >= pj.created_at)
+        AND NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_orphaned = false AND an.size_bytes <> a.size_bytes)))
 AND (a.dtsh_status IS NULL OR (a.dtsh_sync_request_id = $2 AND a.dtsh_sync_node_id = $3) OR (a.dtsh_status = 'failed' AND a.dtsh_last_attempt<NOW()-(LEAST(a.dtsh_failure_count, 20)*INTERVAL '30 seconds')) OR (a.dtsh_status = 'in_progress' AND a.dtsh_last_attempt<NOW()-INTERVAL '10 minutes'))
 RETURNING prev.object_key, prev.old_request
 `
@@ -52,6 +53,7 @@ type ClaimDtshAttemptRow struct {
 
 // A node copy of another size than the stored media holds a previous version, and an index job queued
 // before an operator restore published the media read the previous version: neither index describes it.
+// An index job on a node that holds such a copy read that copy, whenever it was queued.
 func (q *Queries) ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error) {
 	row := q.db.QueryRowContext(ctx, claimDtshAttempt,
 		arg.ArtifactHash,

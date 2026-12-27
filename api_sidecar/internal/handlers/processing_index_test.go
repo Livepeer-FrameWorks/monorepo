@@ -132,6 +132,45 @@ func TestForcedIndexJobRebuildsACurrentIndex(t *testing.T) {
 	}
 }
 
+// The index job of repaired media names the media's size. A node that still
+// holds a copy of another size, a previous version, drops it with its index
+// before MistServer indexes the asset, so the index it reports is built from
+// the media of that size, and the job says so.
+func TestIndexJobDropsAPreviousVersionBeforeIndexing(t *testing.T) {
+	storage := t.TempDir()
+	setupDeleteHandlers(t)
+	prevDrop := dropPreviousVersion
+	dropPreviousVersion = func(hash string, size uint64) error {
+		_, _, err := (&Handlers{storagePath: storage}).DropReplacedVOD(hash, size)
+		return err
+	}
+	t.Cleanup(func() { dropPreviousVersion = prevDrop })
+	media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+	writeSized(t, media, 1000)
+	writeTestIndex(t, media+".dtsh", `{"version":9,"previous":1}`)
+	var oldCopyAtBoot atomic.Bool
+	result, _ := runIndexJobWithParams(t, storage, "vod", 9, map[string]string{mist.IndexJobForceParam: "true", mist.IndexJobMediaSizeParam: "2000"},
+		func(context.Context, string) (string, error) { return "", nil },
+		func(int) string {
+			if _, err := os.Stat(media); err == nil {
+				oldCopyAtBoot.Store(true)
+			}
+			if _, err := os.Stat(media + ".dtsh"); os.IsNotExist(err) {
+				writeTestIndex(t, media+".dtsh", `{"version":9}`)
+			}
+			return `{"error":"Stream is booting","perc":50}`
+		})
+	if result.GetStatus() != "completed" {
+		t.Fatalf("result = %v", result)
+	}
+	if oldCopyAtBoot.Load() {
+		t.Fatal("MistServer was started while the node still held the previous version")
+	}
+	if got := result.GetOutputs()[mist.IndexJobMediaSizeParam]; got != "2000" {
+		t.Fatalf("the job reports an index of media of %q bytes, want 2000", got)
+	}
+}
+
 // The rebuild takes several times the stall window, but keeps moving. Its media is not on the node.
 func TestIndexJobWaitsWhileRebuildProgresses(t *testing.T) {
 	storage := t.TempDir()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
@@ -87,6 +88,39 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			}
 			if err := mock.ExpectationsWereMet(); (err == nil) != (tc.invalidate || !tc.previous) {
 				t.Fatalf("stored index invalidation (want %t): %v", tc.invalidate, err)
+			}
+		})
+	}
+}
+
+// A completed index job's index is uploaded only when the media it was built
+// from has the stored media's size. A node that reports another size indexed
+// a previous version it still held.
+func TestRebuiltIndexOfAnotherMediaSizeIsNotUploaded(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		reported string
+		upload   bool
+	}{
+		{name: "the stored media's size", reported: "2000", upload: true},
+		{name: "no size reported", upload: true},
+		{name: "a previous version's size", reported: "1000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, _, _ := setupArtifactTestDeps(t)
+			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
+				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes"}).AddRow("hash-1", "vod", int64(2000)))
+			uploads := 0
+			previous := triggerIndexSync
+			triggerIndexSync = func(string, string, string, string, *int64) { uploads++ }
+			t.Cleanup(func() { triggerIndexSync = previous })
+			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv"}
+			if tc.reported != "" {
+				outputs[mist.IndexJobMediaSizeParam] = tc.reported
+			}
+			syncRebuiltIndex("job-1", "tenant-1", "node-1", outputs, logging.NewLogger())
+			if got := uploads == 1; got != tc.upload {
+				t.Fatalf("uploaded=%v, want %v", got, tc.upload)
 			}
 		})
 	}

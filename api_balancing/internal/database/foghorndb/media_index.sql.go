@@ -102,7 +102,7 @@ func (q *Queries) CountMediaIndexes(ctx context.Context, arg CountMediaIndexesPa
 }
 
 const getIndexJobArtifact = `-- name: GetIndexJobArtifact :one
-SELECT a.artifact_hash, a.artifact_type::text AS artifact_type
+SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = $1
@@ -121,13 +121,15 @@ type GetIndexJobArtifactParams struct {
 type GetIndexJobArtifactRow struct {
 	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactType string `db:"artifact_type" json:"artifact_type"`
+	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
 }
 
-// The published asset of a node's own completed index job.
+// The published asset of a node's own completed index job, with the size of
+// its stored media.
 func (q *Queries) GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error) {
 	row := q.db.QueryRowContext(ctx, getIndexJobArtifact, arg.JobID, arg.TenantID, arg.NodeID)
 	var i GetIndexJobArtifactRow
-	err := row.Scan(&i.ArtifactHash, &i.ArtifactType)
+	err := row.Scan(&i.ArtifactHash, &i.ArtifactType, &i.SizeBytes)
 	return i, err
 }
 

@@ -1,6 +1,7 @@
 -- name: GetIndexJobArtifact :one
--- The published asset of a node's own completed index job.
-SELECT a.artifact_hash, a.artifact_type::text AS artifact_type
+-- The published asset of a node's own completed index job, with the size of
+-- its stored media.
+SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = sqlc.arg(job_id)
