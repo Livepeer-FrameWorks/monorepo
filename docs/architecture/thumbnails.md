@@ -452,8 +452,9 @@ probe: it proves this instance can READ its immutable backend by **fully reading
 transport failure is caught too. Reading a real object (not a missing one) is what makes the check honest: an
 absent-object or AccessDenied response can no longer masquerade as ready, and it needs only `s3:GetObject` (no
 `ListBucket`), so a least-privilege Chandler credential still passes. The sentinel is written by **Foghorn** (the cell's
-storage authority and the only writer of this bucket) at boot, CONVERGENTLY — bounded per-attempt with retry, and
-Foghorn fails closed if it cannot establish it — before Foghorn serves; the object persists in S3, and Chandler stays
+storage authority and the only writer of this bucket) at boot. A store that refuses the write (credentials or bucket)
+stops the Foghorn start. A store that is slow or unreachable does not, because routing viewers needs no object store:
+Foghorn starts and retries the write in the background until it succeeds. The object persists in S3, and Chandler stays
 read-only. Because a fresh cell's Chandler cannot be ready until that sentinel exists, the planner deploys Chandler
 after the in-cell Foghorn. A background probe reads the sentinel at start and every 5 s (2 s per read); `/ready`
 answers from its result without touching the store, returning 200 while a read succeeded within the last 20 s and 503

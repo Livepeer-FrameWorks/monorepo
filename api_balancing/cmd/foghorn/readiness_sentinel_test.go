@@ -3,74 +3,146 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"sync"
 	"testing"
+	"time"
+
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/smithy-go"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mediakeys"
 )
 
+// fakeSentinelWriter answers each write with the next of errs, and accepts every write after them.
 type fakeSentinelWriter struct {
-	failFirst int // fail this many attempts before succeeding
-	calls     int
-	lastKey   string
-	alwaysErr bool
+	mu      sync.Mutex
+	errs    []error
+	calls   int
+	lastKey string
+	stored  chan struct{}
+}
+
+func newFakeSentinelWriter(errs ...error) *fakeSentinelWriter {
+	return &fakeSentinelWriter{errs: errs, stored: make(chan struct{})}
 }
 
 func (w *fakeSentinelWriter) PutObject(_ context.Context, key string, _ []byte, _ string) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.calls++
 	w.lastKey = key
-	if w.alwaysErr {
-		return errors.New("s3 unavailable")
+	if w.calls <= len(w.errs) {
+		return w.errs[w.calls-1]
 	}
-	if w.calls <= w.failFirst {
-		return errors.New("transient s3 error")
+	if w.calls == len(w.errs)+1 {
+		close(w.stored)
 	}
 	return nil
 }
 
-// establishReadinessSentinel is CONVERGENT: it retries a transient write failure and returns an error only after the
-// whole budget is exhausted, so the caller (Foghorn boot) fails closed rather than leaving Chandler permanently
-// unready. It writes the SHARED sentinel key.
-func TestEstablishReadinessSentinel(t *testing.T) {
-	// Shrink the retry budget so the test is fast; restore after.
-	origBackoff, origAttempts := readinessSentinelBackoff, readinessSentinelAttempts
-	readinessSentinelBackoff = 0
-	readinessSentinelAttempts = 3
-	t.Cleanup(func() {
-		readinessSentinelBackoff = origBackoff
-		readinessSentinelAttempts = origAttempts
-	})
+func (w *fakeSentinelWriter) callCount() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.calls
+}
 
-	t.Run("succeeds on first attempt and writes the shared key", func(t *testing.T) {
-		w := &fakeSentinelWriter{}
-		if err := establishReadinessSentinel(context.Background(), w, logging.NewLoggerWithService("test")); err != nil {
-			t.Fatalf("expected success, got %v", err)
-		}
-		if w.calls != 1 {
-			t.Fatalf("calls = %d, want 1", w.calls)
-		}
-		if w.lastKey != mediakeys.ReadinessSentinelKey {
-			t.Fatalf("wrote key %q, want %q", w.lastKey, mediakeys.ReadinessSentinelKey)
-		}
-	})
+func storeAnswer(status int, code string) error {
+	return fmt.Errorf("put object: %w", &awshttp.ResponseError{ResponseError: &smithyhttp.ResponseError{
+		Response: &smithyhttp.Response{Response: &http.Response{StatusCode: status}},
+		Err:      &smithy.GenericAPIError{Code: code},
+	}})
+}
 
-	t.Run("retries a transient failure until it establishes", func(t *testing.T) {
-		w := &fakeSentinelWriter{failFirst: 2}
-		if err := establishReadinessSentinel(context.Background(), w, logging.NewLoggerWithService("test")); err != nil {
-			t.Fatalf("expected convergence after retries, got %v", err)
-		}
-		if w.calls != 3 {
-			t.Fatalf("calls = %d, want 3 (2 failures + 1 success)", w.calls)
-		}
-	})
+func repeatErr(err error, n int) []error {
+	errs := make([]error, n)
+	for i := range errs {
+		errs[i] = err
+	}
+	return errs
+}
 
-	t.Run("returns an error after the retry budget is exhausted (caller fails closed)", func(t *testing.T) {
-		w := &fakeSentinelWriter{alwaysErr: true}
-		if err := establishReadinessSentinel(context.Background(), w, logging.NewLoggerWithService("test")); err == nil {
-			t.Fatal("a persistent write failure must return an error so the caller fails closed")
-		}
-		if w.calls != readinessSentinelAttempts {
-			t.Fatalf("calls = %d, want %d (full budget)", w.calls, readinessSentinelAttempts)
+var fastSentinelRetry = sentinelRetry{refusals: 5, attemptTimeout: time.Second, backoff: time.Millisecond, backoffMax: time.Millisecond}
+
+func waitStored(t *testing.T, w *fakeSentinelWriter) {
+	t.Helper()
+	select {
+	case <-w.stored:
+	case <-time.After(10 * time.Second):
+		t.Fatalf("the sentinel was not written after %d attempts", w.callCount())
+	}
+}
+
+func TestEstablishReadinessSentinelWritesTheSharedKey(t *testing.T) {
+	w := newFakeSentinelWriter()
+	if err := establishReadinessSentinel(t.Context(), w, fastSentinelRetry, logging.NewLoggerWithService("test")); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	if w.callCount() != 1 || w.lastKey != mediakeys.ReadinessSentinelKey {
+		t.Fatalf("wrote key %q in %d calls, want %q in 1", w.lastKey, w.callCount(), mediakeys.ReadinessSentinelKey)
+	}
+}
+
+// Routing viewers and admitting publishers need no object store, so a store that is slow, unreachable or failing
+// never keeps Foghorn from starting, however long that lasts. The sentinel is written once the store answers.
+func TestEstablishReadinessSentinelStartsThroughAStoreOutage(t *testing.T) {
+	for name, outage := range map[string]error{
+		"stalled":     fmt.Errorf("put object: %w", context.DeadlineExceeded),
+		"unreachable": errors.New("dial tcp: connection refused"),
+		"failing":     storeAnswer(http.StatusServiceUnavailable, "ServiceUnavailable"),
+		"throttling":  storeAnswer(http.StatusTooManyRequests, "SlowDown"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newFakeSentinelWriter(repeatErr(outage, 4*fastSentinelRetry.refusals)...)
+			if err := establishReadinessSentinel(t.Context(), w, fastSentinelRetry, logging.NewLoggerWithService("test")); err != nil {
+				t.Fatalf("a store outage stopped the start: %v", err)
+			}
+			waitStored(t, w)
+		})
+	}
+}
+
+// A store that refuses the write means wrong credentials or a wrong bucket. The start fails, so a rollout stops at
+// the first instance with that configuration.
+func TestEstablishReadinessSentinelFailsWhenTheStoreRefuses(t *testing.T) {
+	for _, code := range []string{"AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch"} {
+		t.Run(code, func(t *testing.T) {
+			w := newFakeSentinelWriter(repeatErr(storeAnswer(http.StatusForbidden, code), 4*fastSentinelRetry.refusals)...)
+			if err := establishReadinessSentinel(t.Context(), w, fastSentinelRetry, logging.NewLoggerWithService("test")); err == nil {
+				t.Fatal("a refused write must fail the start")
+			}
+			if w.callCount() != fastSentinelRetry.refusals {
+				t.Fatalf("calls = %d, want %d", w.callCount(), fastSentinelRetry.refusals)
+			}
+		})
+	}
+	t.Run("once", func(t *testing.T) {
+		w := newFakeSentinelWriter(storeAnswer(http.StatusForbidden, "AccessDenied"))
+		if err := establishReadinessSentinel(t.Context(), w, fastSentinelRetry, logging.NewLoggerWithService("test")); err != nil {
+			t.Fatalf("a refusal that cleared stopped the start: %v", err)
 		}
 	})
+}
+
+func TestEstablishReadinessSentinelStopsRetryingOnShutdown(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	w := newFakeSentinelWriter(repeatErr(context.DeadlineExceeded, 1_000_000)...)
+	if err := establishReadinessSentinel(ctx, w, fastSentinelRetry, logging.NewLoggerWithService("test")); err != nil {
+		t.Fatalf("a store outage stopped the start: %v", err)
+	}
+	cancel()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		before := w.callCount()
+		time.Sleep(50 * time.Millisecond)
+		if w.callCount() == before {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the retry kept running after shutdown")
+		}
+	}
 }

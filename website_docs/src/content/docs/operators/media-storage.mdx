@@ -257,7 +257,10 @@ Three components hold a copy and they must agree:
   check that **gates deployment and service discovery** — a Chandler that is up
   but cannot read its bucket is never rolled out or advertised as serviceable.
   Foghorn writes the sentinel at boot (it owns writes to the bucket); Chandler
-  only reads it, so there is no request-time Foghorn handshake.
+  only reads it, so there is no request-time Foghorn handshake. Foghorn refuses
+  to start when the store refuses that write, which points to wrong credentials
+  or a wrong bucket. When the store is only slow or unreachable, Foghorn starts
+  and keeps retrying the write.
 - **Foghorn** establishes an immutable cell identity on first boot from the
   Quartermaster descriptor: it adopts the descriptor and refuses to start if its
   env disagrees. It does **not** self-establish from `STORAGE_S3_*` env — an

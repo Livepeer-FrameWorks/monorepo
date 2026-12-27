@@ -311,29 +311,10 @@ var errEmptySentinel = errors.New("readiness sentinel is empty")
 // errStoreNotConfigured reports an instance started without an object store client.
 var errStoreNotConfigured = errors.New("object store client not configured")
 
-// storeRefusedRead reports whether a sentinel probe failure is the store answering this instance with a refusal: a
-// 4xx API error (AccessDenied, InvalidAccessKeyId, SignatureDoesNotMatch, NoSuchBucket, NoSuchKey), an empty
-// sentinel, or no store client at all. Those come from this instance's credentials, bucket or prefix. Everything
-// else (deadline exceeded, a transport error, a body cut off mid-read, a 5xx, throttling or request timeout) is the
-// store being slow or unreachable, which every replica sharing it sees at once.
+// storeRefusedRead reports whether a sentinel probe failure comes from this instance's credentials, bucket or prefix:
+// a refusal by the store, an empty sentinel, or no store client at all.
 func storeRefusedRead(err error) bool {
-	if errors.Is(err, errEmptySentinel) || errors.Is(err, errStoreNotConfigured) {
-		return true
-	}
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	switch apiErr.ErrorCode() {
-	case "SlowDown", "Throttling", "ThrottlingException", "RequestTimeout", "RequestTimeTooSkewed", "ServiceUnavailable", "InternalError":
-		return false
-	}
-	var respErr interface{ HTTPStatusCode() int }
-	if errors.As(err, &respErr) {
-		code := respErr.HTTPStatusCode()
-		return code >= 400 && code < 500 && code != http.StatusTooManyRequests && code != http.StatusRequestTimeout
-	}
-	return apiErr.ErrorFault() == smithy.FaultClient
+	return errors.Is(err, errEmptySentinel) || errors.Is(err, errStoreNotConfigured) || mediakeys.StoreRefused(err)
 }
 
 func (h *AssetHandler) clock() time.Time {

@@ -253,42 +253,77 @@ func buildFirstBootBackendAuthority(qmClient *qmclient.GRPCClient, clusterID str
 	}
 }
 
-// Readiness-sentinel establishment tuning (package vars so tests can shrink them). Each PutObject attempt is bounded
-// by its own timeout; on failure we back off and retry up to the attempt cap before the caller fails closed.
-var (
-	readinessSentinelAttempts       = 5
-	readinessSentinelAttemptTimeout = 5 * time.Second
-	readinessSentinelBackoff        = 2 * time.Second
-)
+// sentinelRetry bounds the readiness-sentinel writes.
+type sentinelRetry struct {
+	refusals       int // refused writes after which the start fails
+	attemptTimeout time.Duration
+	backoff        time.Duration // wait before the second attempt; doubles up to backoffMax
+	backoffMax     time.Duration
+}
+
+var defaultSentinelRetry = sentinelRetry{refusals: 5, attemptTimeout: 5 * time.Second, backoff: 2 * time.Second, backoffMax: time.Minute}
 
 // sentinelWriter is the write subset used to establish the readiness sentinel (satisfied by *storage.S3Client).
 type sentinelWriter interface {
 	PutObject(ctx context.Context, key string, body []byte, contentType string) error
 }
 
-// establishReadinessSentinel writes mediakeys.ReadinessSentinelKey CONVERGENTLY: bounded per-attempt timeout + backoff
-// retry, so a transient S3 blip does not leave Chandler permanently unready. It returns an error only after the whole
-// retry budget is exhausted (the caller then fails closed) or the parent context is cancelled. Idempotent — the PUT
-// just overwrites. PutObject prepends the cell prefix, matching Chandler's read path.
-func establishReadinessSentinel(ctx context.Context, w sentinelWriter, logger logging.Logger) error {
-	var lastErr error
-	for attempt := 1; attempt <= readinessSentinelAttempts; attempt++ {
-		attemptCtx, cancel := context.WithTimeout(ctx, readinessSentinelAttemptTimeout)
-		lastErr = w.PutObject(attemptCtx, mediakeys.ReadinessSentinelKey, []byte("ready\n"), "text/plain")
-		cancel()
-		if lastErr == nil {
+// establishReadinessSentinel writes mediakeys.ReadinessSentinelKey, the object Chandler reads to prove it can serve
+// from the store. A store that refuses the write (credentials or bucket of this instance) fails the start after
+// retry.refusals attempts. A store that is slow or unreachable does not: routing viewers and admitting
+// publishers need no object store, so the start goes on and the write is retried until it succeeds or ctx ends.
+// The write is idempotent, and PutObject prepends the cell prefix, matching Chandler's read path.
+func establishReadinessSentinel(ctx context.Context, w sentinelWriter, retry sentinelRetry, logger logging.Logger) error {
+	for attempt := 1; ; attempt++ {
+		err := writeReadinessSentinel(ctx, w, retry.attemptTimeout)
+		if err == nil {
 			return nil
 		}
-		logger.WithError(lastErr).WithField("attempt", attempt).Warn("Chandler readiness sentinel write failed; retrying")
-		if attempt < readinessSentinelAttempts {
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(readinessSentinelBackoff):
-			}
+		if !mediakeys.StoreRefused(err) {
+			logger.WithError(err).Warn("Object store does not answer the Chandler readiness sentinel write; starting and retrying in the background")
+			go retryReadinessSentinel(ctx, w, retry, logger)
+			return nil
+		}
+		if attempt >= retry.refusals {
+			return fmt.Errorf("object store refused the readiness sentinel %d times: %w", attempt, err)
+		}
+		logger.WithError(err).WithField("attempt", attempt).Warn("Object store refused the Chandler readiness sentinel write; retrying")
+		if !retry.wait(ctx) {
+			return ctx.Err()
 		}
 	}
-	return fmt.Errorf("establish readiness sentinel after %d attempts: %w", readinessSentinelAttempts, lastErr)
+}
+
+func retryReadinessSentinel(ctx context.Context, w sentinelWriter, retry sentinelRetry, logger logging.Logger) {
+	started := time.Now()
+	for retry.wait(ctx) {
+		err := writeReadinessSentinel(ctx, w, retry.attemptTimeout)
+		if err == nil {
+			logger.WithField("after", time.Since(started).Round(time.Second).String()).Info("Chandler readiness sentinel written")
+			return
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		logger.WithError(err).WithField("refused", mediakeys.StoreRefused(err)).Warn("Chandler readiness sentinel still not written; retrying")
+	}
+}
+
+func writeReadinessSentinel(ctx context.Context, w sentinelWriter, timeout time.Duration) error {
+	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return w.PutObject(attemptCtx, mediakeys.ReadinessSentinelKey, []byte("ready\n"), "text/plain")
+}
+
+// wait waits the current backoff, doubles it up to backoffMax, and reports false once ctx ended.
+func (r *sentinelRetry) wait(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(r.backoff):
+	}
+	r.backoff = min(r.backoff*2, r.backoffMax)
+	return true
 }
 
 // clusterPeerBacking is the subset of a Quartermaster cluster-peer descriptor needed to derive an S3 backing.
@@ -1077,13 +1112,12 @@ func main() {
 				"bucket": s3Bucket,
 				"prefix": s3Config.Prefix,
 			}).Info("S3 cold storage enabled")
-			// Establish the readiness sentinel Chandler reads to prove GetObject on the served namespace, BEFORE this
-			// process starts serving — so the object exists ahead of Chandler's readiness gate (the planner also orders
-			// Chandler after Foghorn). CONVERGENT and BOUNDED: each attempt has its own deadline and we retry with
-			// backoff; a persistent failure is FATAL so the service manager restarts and reconverges (Foghorn cannot
-			// publish thumbnails without a writable backend anyway). Idempotent — a re-boot just re-PUTs it.
-			if sErr := establishReadinessSentinel(context.Background(), client, logger); sErr != nil {
-				logger.WithError(sErr).Fatal("Refusing to start: could not establish the Chandler readiness sentinel after retries; the thumbnail backend is not writable")
+			// Write the readiness sentinel Chandler reads to prove GetObject on the served namespace. The planner
+			// deploys Chandler after Foghorn, so on a fresh cell the object is there or on its way when Chandler probes.
+			sentinelCtx, stopSentinel := context.WithCancel(context.Background())
+			defer stopSentinel()
+			if sErr := establishReadinessSentinel(sentinelCtx, client, defaultSentinelRetry, logger); sErr != nil {
+				logger.WithError(sErr).Fatal("Refusing to start: the object store refuses this instance's writes; check the storage credentials and bucket")
 			}
 		}
 	} else {
