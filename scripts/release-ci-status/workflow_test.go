@@ -98,3 +98,17 @@ func TestReleaseSignsInToDockerHubBeforeBuildx(t *testing.T) {
 		t.Errorf("found Buildx in only %d release jobs; every image build and manifest merge sets it up", jobs)
 	}
 }
+
+// The shared action caches the pinned collections and retries Galaxy; a job that
+// installs them itself fails whenever Galaxy answers one request with an error.
+func TestCIInstallsGalaxyDependenciesThroughTheSharedAction(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		if strings.Contains(line, "make ansible-galaxy-install") || strings.Contains(line, "ansible-galaxy collection install") {
+			t.Errorf("ci.yml:%d installs Galaxy dependencies without the shared action: %s", i+1, strings.TrimSpace(line))
+		}
+	}
+}

@@ -816,12 +816,11 @@ jobs:
         with:
           python-version: "3.13"
       # The provisioner tests list role tasks through ansible-playbook against the pinned galaxy cache, and fail
-      # rather than skip in CI when either is missing. make ansible-galaxy-install installs the collections in
-      # the Ansible lint image.
-      - name: Install Ansible and the pinned collections for the provisioner tests
-        run: |
-          python -m pip install "ansible-core==2.21.*"
-          make ansible-galaxy-install
+      # rather than skip in CI when either is missing.
+      - name: Install Ansible for the provisioner tests
+        run: python -m pip install "ansible-core==2.21.*"
+      - name: Install collections + roles
+        uses: ./.github/actions/ansible-galaxy-deps
       - name: Run tests once with race detection, JUnit output and coverage
         run: make test-junit
         env:
@@ -1208,13 +1207,13 @@ jobs:
         with:
           python-version: "3.13"
       # The yugabyte role contract drives an AlmaLinux 8 engine whose dnf module respawns under Python 3.6, which
-      # ansible-core 2.17 module code no longer parses; 2.21 runs it. make ansible-galaxy-install installs the
-      # collections in the Ansible lint image.
+      # ansible-core 2.17 module code no longer parses; 2.21 runs it.
       - name: Install Ansible for the yugabyte role contract
         if: startsWith(matrix.target, 'yugabyte-role-engine-contracts-')
-        run: |
-          python -m pip install "ansible-core==2.21.*"
-          make ansible-galaxy-install
+        run: python -m pip install "ansible-core==2.21.*"
+      - name: Install collections + roles
+        if: startsWith(matrix.target, 'yugabyte-role-engine-contracts-')
+        uses: ./.github/actions/ansible-galaxy-deps
       - name: Run ${{ matrix.target }}
         run: make ${{ matrix.target }}
         env:
