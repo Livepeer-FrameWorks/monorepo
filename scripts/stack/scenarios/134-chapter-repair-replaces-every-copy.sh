@@ -1,0 +1,200 @@
+#!/usr/bin/env bash
+# stack-scenario: default
+# staging: unsafe, places a chapter file on an edge and publishes repaired chapter media as the stack's operator
+# tenant: qa
+# concurrency: exclusive
+# services: bridge cli commodore edge foghorn quartermaster
+# An operator repairs a DVR chapter with `asset restore --repair` while an edge
+# holds a complete copy of the stored version and a viewer plays it there.
+# A short recording on edge A finalizes and freezes one chapter, whose
+# finalized file stays on edge A. Two repairs follow, each with a file of
+# another length served over HTTP byte ranges, as an operator restores from a
+# CDN: first a truncated cut of the chapter, then, after edge A again holds a
+# complete copy of the stored (now truncated) version, the full chapter.
+# During each repair a viewer reads the chapter's HLS from edge A, so its
+# MistServer has the old file open.
+# After each repair, for any node and any copy: no edge keeps a canonical copy
+# of another size than the published media and Foghorn lists none; the
+# catalog has the repaired size and duration; the operator probe reads HLS and
+# MP4 to the catalog duration through viewer routing; the stored active index
+# describes the repaired media, judged by the duration in the index against
+# the file's own; and no service logged a PermissionDenied.
+# Catches: prod, a repaired chapter whose edge kept serving the previous
+# 12.8 s copy because a probe-booted stream held it, whose stored index was
+# built from that copy, and whose node fan-out failed with PermissionDenied.
+. "$(dirname "$0")/../lib.sh"
+
+need ffmpeg ffprobe jq curl python3 docker || finish
+[ "${STACK_TARGET:-stack}" != staging ] || { blocked 'placing a chapter file on an edge needs an isolated stack'; finish; }
+[ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }
+# shellcheck source=scripts/stack/cli-context.sh
+. "$STACK_LIB_DIR/cli-context.sh"
+
+EDGE=${STACK_EDGE_A_SERVICE:-edge}
+STORAGE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
+EDGES=("$STACK_EDGE_A_SERVICE" "$STACK_EDGE_B_SERVICE")
+PUSH=${STACK_REPAIR_PUSH_SECONDS:-45}
+# A daily chapter: the stop closes the one chapter the push recorded.
+CHAPTER_SECONDS=86400
+START=$(utc_now)
+work=$(mktemp -d "$STACK_STATE_DIR/chapter-repair.XXXXXX")
+PUB='' SID='' VIEWER='' SERVER=''
+cleanup() {
+  [ -z "$PUB" ] || stop_publisher "$PUB"
+  [ -z "$VIEWER" ] || kill "$VIEWER" 2>/dev/null
+  [ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null
+  [ -z "$SID" ] || delete_stream "$SID"
+  rm -f "$work/operator.cookies"
+}
+trap cleanup EXIT
+
+stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI context'; finish; }
+rm -f "$work/cli-auth.env"
+jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"stack-operator-password"} + $bot' |
+  curl -sf -m 20 -c "$work/operator.cookies" -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login" ||
+  { fail 'log in as the stack operator'; finish; }
+operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
+[ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
+operator() { FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"; }
+
+log "a short recording on edge A finalizes and freezes one chapter"
+S=$(create_stream "stack-chapter-repair-$(date +%s)" true)
+SID=$(jq -r '.id // empty' <<<"$S")
+UUID=$(jq -r '.streamId // empty' <<<"$S")
+KEY=$(jq -r '.streamKey // empty' <<<"$S")
+[ -n "$SID" ] && [ -n "$UUID" ] && [ -n "$KEY" ] || { fail "createStream: $S"; finish; }
+set_fixed_chapters "$SID" "$CHAPTER_SECONDS" || { fail 'the stream saves daily chapters'; finish; }
+next_midnight=$(next_chapter_boundary "$CHAPTER_SECONDS" "$(date +%s)")
+[ $((next_midnight - $(date +%s))) -gt $((PUSH + 180)) ] || sleep_until $((next_midnight + 5))
+PUB=$(publish_until_admitted "$EDGE_A_RTMP" "$KEY" 640x360 15 "$PUSH") || { fail 'publisher was not admitted'; finish; }
+wait_publisher "$PUB" $((PUSH + 120)) || { fail 'the publisher did not end'; finish; }
+PUB=''
+DVR=$(pg "$FOGHORN_A_DB" "SELECT artifact_hash FROM foghorn.artifacts WHERE tenant_id='$STACK_TENANT_ID'
+  AND artifact_type='dvr' AND stream_id='$UUID' ORDER BY created_at DESC LIMIT 1")
+DVR_ID=$(pg commodore "SELECT id FROM commodore.dvr_recordings WHERE tenant_id='$STACK_TENANT_ID' AND dvr_hash='$DVR'")
+[ -n "$DVR" ] && [ -n "$DVR_ID" ] || { fail "the stream recorded nothing ($DVR)"; finish; }
+chapter_playable() {
+  C=$(gql 'query($d:ID!){dvrRecording(id:$d){chapters(page:{first:10}){nodes{chapterId state playbackId startMs endMs}}}}' \
+    "$(jq -cn --arg d "$DVR_ID" '{d:$d}')" | jq -c '[.data.dvrRecording.chapters.nodes[]?] | max_by(.endMs - .startMs) // empty')
+  echo "    chapter: $(jq -c '{id:.chapterId[0:8],state}' <<<"${C:-null}")"
+  json_has "$C" '.state | startswith("FAILED")' && return 2
+  json_has "$C" "${PLAYABLE_CHAPTER}playable"
+}
+eventually 900 'the chapter finalizes' chapter_playable || finish
+CHAPTER_ID=$(jq -r '.chapterId' <<<"$C")
+CPB=$(jq -r '.playbackId // empty' <<<"$C")
+CHASH=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(playback_artifact_hash,'') FROM foghorn.dvr_chapters WHERE chapter_id='$CHAPTER_ID'")
+[ -n "$CPB" ] && [[ "$CHASH" =~ ^[a-zA-Z0-9]+$ ]] || { fail "chapter $CHAPTER_ID has no playback id or artifact"; finish; }
+frozen() {
+  local row
+  row=$(pg "$FOGHORN_A_DB" "SELECT c.frozen_at IS NOT NULL, COALESCE(a.dtsh_synced,false)
+    FROM foghorn.dvr_chapters c JOIN foghorn.artifacts a ON a.artifact_hash = c.playback_artifact_hash
+    WHERE c.chapter_id='$CHAPTER_ID' AND a.tenant_id='$STACK_TENANT_ID'")
+  echo "    frozen|dtsh_synced: $row"
+  [ "$row" = "t|t" ]
+}
+eventually 900 'the chapter is frozen with its index' frozen || finish
+echo "    chapter $CHAPTER_ID: playback $CPB, artifact $CHASH"
+
+log "the stored chapter and a truncated cut of it are served over HTTP byte ranges"
+operator asset share "$CPB" --output json >"$work/grant.json" || { fail 'share the stored chapter'; finish; }
+curl -sf --max-time 120 -o "$work/full.mkv" "$(jq -er '.download_url' "$work/grant.json")" || { fail 'download the stored chapter'; finish; }
+ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/full.mkv" -t 12 -map 0 -c copy -f matroska "$work/short.mkv" ||
+  { fail 'cut the chapter'; finish; }
+duration_ms() { ffprobe -v error -show_entries format=duration -of csv=p=0 "$1" | awk '{printf "%d\n", $1 * 1000 + 0.5}'; }
+for f in full short; do echo "    $f.mkv: $(wc -c <"$work/$f.mkv") bytes, $(duration_ms "$work/$f.mkv") ms"; done
+[ "$(wc -c <"$work/full.mkv")" != "$(wc -c <"$work/short.mkv")" ] || { fail 'the cut has the chapter size'; finish; }
+PORT=$((20000 + RANDOM % 10000))
+python3 -I "$STACK_LIB_DIR/range-file-server.py" "$work" "$PORT" &
+SERVER=$!
+eventually 10 'the range server answers' curl -sf -o /dev/null -r 0-0 "http://127.0.0.1:$PORT/short.mkv" || finish
+
+# copies_of_other_size <size>: "<edge> <bytes>" per canonical edge copy of the
+# chapter of another size, and "foghorn <node> <bytes>" per listed node copy.
+copies_of_other_size() {
+  local edge
+  for edge in "${EDGES[@]}"; do
+    stack_exec "$edge" find "$STORAGE" -type f -name "$CHASH.*" -printf '%f %s\n' 2>/dev/null |
+      awk -v want="$1" -v h="$CHASH" -v e="$edge" '$1 !~ "^" h "\\.[a-z0-9]+$" {next} $2 != want {print e, $1, $2}'
+  done
+  pg "$FOGHORN_A_DB" "SELECT 'foghorn ' || node_id || ' ' || size_bytes FROM foghorn.artifact_nodes
+    WHERE artifact_hash='$CHASH' AND is_complete AND NOT is_orphaned AND size_bytes <> $1"
+}
+no_copy_of_other_size() {
+  local left
+  left=$(copies_of_other_size "$1")
+  [ -z "$left" ] || echo "    still held: $(tr '\n' ';' <<<"$left")"
+  [ -z "$left" ]
+}
+catalog_matches() {
+  local row
+  row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(size_bytes,0) || '|' || COALESCE(duration_ms,0) FROM foghorn.artifacts
+    WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+  echo "    catalog size|duration: $row, want $1|$2"
+  [ "${row%%|*}" = "$1" ] && [ $(( ${row##*|} - $2 )) -le 1000 ] && [ $(( $2 - ${row##*|} )) -le 1000 ]
+}
+probe_matches() {
+  operator asset probe "$CPB" --output json >"$work/probe.json" 2>"$work/probe.err"
+  local rc=$?
+  echo "    probe: $(jq -c '{edge, catalog_duration_seconds, first_failure, failed: [.steps[]? | select(.error != null and .error != "") | {name, error}]}' "$work/probe.json" 2>/dev/null)"
+  [ "$rc" = 0 ] && jq -e '(.first_failure // "") == "" and (.edge | length > 0)' "$work/probe.json" >/dev/null
+}
+index_matches() {
+  local row key url bucket got
+  row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(dtsh_synced,false) || '|' || COALESCE(active_dtsh_key,'') || '|' || COALESCE(s3_url,'')
+    FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+  IFS='|' read -r _ key url <<<"$row"
+  case "$row" in t\|?*) ;; *) echo "    index: $row"; return 1 ;; esac
+  bucket=${url#s3://}
+  bucket=${bucket%%/*}
+  got=$(python3 -I "$STACK_LIB_DIR/stored-index-duration.py" "s3://$bucket/$key" 2>&1) || { echo "    index $key: $got"; return 1; }
+  echo "    stored index $key describes ${got} ms, the media is $1 ms"
+  [ $((got - $1)) -le 1500 ] && [ $(($1 - got)) -le 1500 ]
+}
+# watch_on_edge_a: a viewer reads the chapter's HLS from edge A until stopped.
+watch_on_edge_a() {
+  local loc
+  loc=$(location_at "$FOGHORN_A_URL" "$CPB")
+  edge_a_location "$loc" || { echo "    viewer routed to ${loc:-nowhere}"; return 1; }
+  SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffmpeg -nostdin -hide_banner -loglevel error -re -i "$loc" -t 120 -f null - &
+  VIEWER=$!
+  sleep 5
+  kill -0 "$VIEWER" 2>/dev/null
+}
+# repair_with <file>: the operator repairs the chapter from the file while a
+# viewer plays it on edge A, then every invariant of a repair is checked.
+repair_with() {
+  local file=$1 size ms
+  size=$(wc -c <"$work/$file")
+  ms=$(duration_ms "$work/$file")
+  eventually 60 'a viewer plays the chapter on edge A' watch_on_edge_a || return 1
+  if ! operator asset restore "$CPB" --from "http://127.0.0.1:$PORT/$file" --repair --output json >"$work/restore.json" 2>"$work/restore.err"; then
+    fail "repair the chapter from $file: $(tail -3 "$work/restore.err")"
+    return 1
+  fi
+  check "the repair from $file is published at $size bytes" jq -e --argjson size "$size" '.status == "published" and (.size_bytes | tonumber) == $size' "$work/restore.json"
+  eventually 180 "no node keeps a copy of another size than the repaired $size bytes" no_copy_of_other_size "$size"
+  kill "$VIEWER" 2>/dev/null
+  VIEWER=''
+  check "the catalog has the repaired size and duration" catalog_matches "$size" "$ms"
+  eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches
+  eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
+}
+
+log "repair 1: the chapter is repaired to a truncated cut while edge A holds and plays the finalized file"
+repair_with short.mkv
+
+log "repair 2: edge A holds a complete copy of the truncated version; the full chapter is restored"
+NODE=$(edge_node_id "$EDGE")
+SHORT=$(wc -c <"$work/short.mkv")
+docker cp "$work/short.mkv" "$(container_of "$EDGE"):$STORAGE/vod/$CHASH.mkv" >/dev/null || { fail 'place the copy on edge A'; finish; }
+edge_lists_copy() {
+  [ "$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE'
+    AND is_complete AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
+}
+eventually 180 "edge A reports its complete copy of the stored version" edge_lists_copy || finish
+repair_with full.mkv
+
+check 'no service logged a PermissionDenied during the repairs' log_absent "$START" 'PermissionDenied|permission denied' \
+  foghorn foghorn-2 commodore quartermaster bridge "$EDGE"
+finish

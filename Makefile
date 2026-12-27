@@ -817,6 +817,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	$(MAKE) --no-print-directory test-stack-billing-provider
 	python3 scripts/stack/test_s3_fault_proxy.py
 	python3 scripts/stack/test_s3_prefix_empty.py
+	python3 scripts/stack/test_stored_index_duration.py
 	python3 scripts/stack/test_replica_pin.py
 	python3 scripts/stack/test_node_audience.py
 	python3 scripts/stack/test_edge_group_lifecycle.py

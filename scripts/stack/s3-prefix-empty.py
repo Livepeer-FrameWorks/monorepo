@@ -16,11 +16,13 @@ def sign(key, message):
     return hmac.new(key, message.encode(), hashlib.sha256).digest()
 
 
-def list_prefix(bucket, prefix):
+def signed_get(bucket, key="", query=""):
+    """The body of a SigV4-signed GET of a bucket listing or one object."""
     endpoint = os.environ.get("STACK_S3_ENDPOINT", "http://s3:8080")
     host = urllib.parse.urlsplit(endpoint).netloc
     path = "/" + urllib.parse.quote(bucket, safe="")
-    query = "list-type=2&prefix=" + urllib.parse.quote(prefix, safe="")
+    if key:
+        path += "/" + urllib.parse.quote(key, safe="/")
     now = datetime.datetime.now(datetime.timezone.utc)
     date = now.strftime("%Y%m%d")
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
@@ -35,9 +37,9 @@ def list_prefix(bucket, prefix):
     to_sign = "\n".join(["AWS4-HMAC-SHA256", stamp, scope, hashlib.sha256(canonical.encode()).hexdigest()])
     secret = os.environ.get("STACK_S3_SECRET_KEY", "frameworks-secret")
     access = os.environ.get("STACK_S3_ACCESS_KEY", "frameworks")
-    key = sign(sign(sign(sign(("AWS4" + secret).encode(), date), region), "s3"), "aws4_request")
-    signature = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
-    request = urllib.request.Request(endpoint + path + "?" + query)
+    signing_key = sign(sign(sign(sign(("AWS4" + secret).encode(), date), region), "s3"), "aws4_request")
+    signature = hmac.new(signing_key, to_sign.encode(), hashlib.sha256).hexdigest()
+    request = urllib.request.Request(endpoint + path + ("?" + query if query else ""))
     request.add_header("x-amz-content-sha256", empty_hash)
     request.add_header("x-amz-date", stamp)
     request.add_header(
@@ -45,7 +47,11 @@ def list_prefix(bucket, prefix):
         f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
     )
     with urllib.request.urlopen(request, timeout=10) as response:
-        root = ET.fromstring(response.read())
+        return response.read()
+
+
+def list_prefix(bucket, prefix):
+    root = ET.fromstring(signed_get(bucket, query="list-type=2&prefix=" + urllib.parse.quote(prefix, safe="")))
     keys = [node.text for node in root.findall(".//{*}Contents/{*}Key") if node.text]
     truncated = root.findtext(".//{*}IsTruncated")
     return keys, truncated == "true"
