@@ -194,3 +194,80 @@ func first(values []string) string {
 	}
 	return values[0]
 }
+
+// TestServiceOnlyRPCsSendServiceCredentialFromCallerContext calls every
+// client method whose Quartermaster handler accepts only service-token auth
+// with a context that carries an operator's JWT. Each must reach the server
+// with the service token and without the caller's identity.
+func TestServiceOnlyRPCsSendServiceCredentialFromCallerContext(t *testing.T) {
+	listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	captured := make(chan metadata.MD, 1)
+	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, _ any, _ *grpc.UnaryServerInfo, _ grpc.UnaryHandler) (any, error) {
+		md, _ := metadata.FromIncomingContext(ctx)
+		captured <- md.Copy()
+		return nil, status.Error(codes.Unavailable, "captured")
+	}))
+	quartermasterpb.RegisterClusterServiceServer(server, quartermasterpb.UnimplementedClusterServiceServer{})
+	quartermasterpb.RegisterTenantServiceServer(server, quartermasterpb.UnimplementedTenantServiceServer{})
+	quartermasterpb.RegisterServiceRegistryServiceServer(server, quartermasterpb.UnimplementedServiceRegistryServiceServer{})
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() {
+		server.Stop()
+		_ = listener.Close()
+	})
+	client, err := NewGRPCClient(GRPCConfig{
+		GRPCAddr: listener.Addr().String(), ServiceToken: "service-token",
+		ClusterAccessMaterializationSecret: "materialization-secret",
+		AllowInsecure:                      true, Logger: logging.NewLogger(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyJWTToken, "operator-jwt")
+	ctx = context.WithValue(ctx, ctxkeys.KeyUserID, "operator-user")
+	ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, "operator-tenant")
+
+	calls := map[string]func() error{
+		"ListTenantClusterAccess": func() error { _, err := client.ListTenantClusterAccess(ctx, "tenant-1"); return err },
+		"GetTenantEntitlement":    func() error { _, err := client.GetTenantEntitlement(ctx, "tenant-1"); return err },
+		"GetMediaPlacementInventory": func() error {
+			_, err := client.GetMediaPlacementInventory(ctx, &quartermasterpb.GetMediaPlacementInventoryRequest{})
+			return err
+		},
+		"GetPlacementMembership":  func() error { _, err := client.GetPlacementMembership(ctx, "cell-1"); return err },
+		"BootstrapClusterAccess":  func() error { return client.BootstrapClusterAccess(ctx, "tenant-1", "cluster-1", nil, nil) },
+		"DeactivateClusterAccess": func() error { return client.DeactivateClusterAccess(ctx, "tenant-1", "cluster-1", "test") },
+		"MaterializeClusterAccess": func() error {
+			return client.MaterializeClusterAccess(ctx, &quartermasterpb.MaterializeClusterAccessRequest{TenantId: "tenant-1", ClusterId: "cluster-1", AuthorizationReference: "ref"})
+		},
+		"RevokeMaterializedClusterAccess": func() error {
+			return client.RevokeMaterializedClusterAccess(ctx, &quartermasterpb.RevokeMaterializedClusterAccessRequest{TenantId: "tenant-1", ClusterId: "cluster-1", AuthorizationReference: "ref"})
+		},
+		"ResolveTenantAliases": func() error { _, err := client.ResolveTenantAliases(ctx, []string{"alias"}); return err },
+		"ApplyTenantBillingEntitlements": func() error {
+			_, err := client.ApplyTenantBillingEntitlements(ctx, &quartermasterpb.ApplyTenantBillingEntitlementsRequest{})
+			return err
+		},
+		"CompleteTenantDNSEntitlementHandoff": func() error { _, err := client.CompleteTenantDNSEntitlementHandoff(ctx, 1); return err },
+		"ListAliasedTenantsForCluster":        func() error { _, err := client.ListAliasedTenantsForCluster(ctx, "cluster-1"); return err },
+		"ListServiceInstancesByType":          func() error { _, err := client.ListServiceInstancesByType(ctx, "foghorn", "cluster-1", 0); return err },
+		"ListServiceClusterAssignments":       func() error { _, err := client.ListServiceClusterAssignments(ctx, "instance-1", "foghorn"); return err },
+	}
+	for name, call := range calls {
+		if err := call(); status.Code(err) != codes.Unavailable {
+			t.Errorf("%s: error = %v, want the captured call", name, err)
+			continue
+		}
+		md := <-captured
+		if got := md.Get("authorization"); len(got) != 1 || got[0] != "Bearer service-token" {
+			t.Errorf("%s: authorization = %v, want the service token", name, got)
+		}
+		if len(md.Get("x-user-id")) != 0 || len(md.Get("x-tenant-id")) != 0 {
+			t.Errorf("%s: caller identity sent to a service-only RPC: %v", name, md)
+		}
+	}
+}

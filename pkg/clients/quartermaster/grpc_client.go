@@ -321,7 +321,7 @@ func (c *GRPCClient) GetTenantClusterCapabilities(ctx context.Context, tenantID 
 // arrive in resp.Unknown rather than as an error so the caller can render a
 // precise message naming every missing alias.
 func (c *GRPCClient) ResolveTenantAliases(ctx context.Context, aliases []string) (*quartermasterpb.ResolveTenantAliasesResponse, error) {
-	return c.tenant.ResolveTenantAliases(ctx, &quartermasterpb.ResolveTenantAliasesRequest{Aliases: aliases})
+	return c.tenant.ResolveTenantAliases(withServiceAuth(ctx), &quartermasterpb.ResolveTenantAliasesRequest{Aliases: aliases})
 }
 
 // BootstrapClusterAccess grants a tenant access to a platform-official cluster
@@ -337,7 +337,7 @@ func (c *GRPCClient) ResolveTenantAliases(ctx context.Context, aliases []string)
 // actor names the principal tenant.cluster_assigned is attributed to; nil
 // attributes it to the calling service.
 func (c *GRPCClient) BootstrapClusterAccess(ctx context.Context, tenantID, clusterID string, resourceLimits *tenantlimitspb.TenantResourceLimits, actor *commonpb.RequestActor) error {
-	_, err := c.cluster.BootstrapClusterAccess(ctx, &quartermasterpb.BootstrapClusterAccessRequest{
+	_, err := c.cluster.BootstrapClusterAccess(withServiceAuth(ctx), &quartermasterpb.BootstrapClusterAccessRequest{
 		TenantId:       tenantID,
 		ClusterId:      clusterID,
 		ResourceLimits: resourceLimits,
@@ -349,7 +349,7 @@ func (c *GRPCClient) BootstrapClusterAccess(ctx context.Context, tenantID, clust
 // DeactivateClusterAccess soft-suspends a tenant_cluster_access row. Used by
 // Purser's tier reconciliation on downgrade. Idempotent.
 func (c *GRPCClient) DeactivateClusterAccess(ctx context.Context, tenantID, clusterID, reason string) error {
-	_, err := c.cluster.DeactivateClusterAccess(ctx, &quartermasterpb.DeactivateClusterAccessRequest{
+	_, err := c.cluster.DeactivateClusterAccess(withServiceAuth(ctx), &quartermasterpb.DeactivateClusterAccessRequest{
 		TenantId:  tenantID,
 		ClusterId: clusterID,
 		Reason:    reason,
@@ -358,10 +358,11 @@ func (c *GRPCClient) DeactivateClusterAccess(ctx context.Context, tenantID, clus
 }
 
 // ListTenantClusterAccess returns every tenant_cluster_access row with the
-// fields needed for tier reconciliation diffs. Service-token only; distinct
-// from ListClustersForTenant which is a user-facing minimal-entry RPC.
+// fields needed for tier reconciliation diffs. Service-token only, so it is
+// sent with the service token even from a caller's context; distinct from
+// ListClustersForTenant which is a user-facing minimal-entry RPC.
 func (c *GRPCClient) ListTenantClusterAccess(ctx context.Context, tenantID string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
-	return c.cluster.ListTenantClusterAccess(ctx, &quartermasterpb.ListTenantClusterAccessRequest{
+	return c.cluster.ListTenantClusterAccess(withServiceAuth(ctx), &quartermasterpb.ListTenantClusterAccessRequest{
 		TenantId: tenantID,
 	})
 }
@@ -370,19 +371,19 @@ func (c *GRPCClient) ListTenantClusterAccess(ctx context.Context, tenantID strin
 // coarse plan class. Service-token only; owns the entitlement predicates so
 // Commodore can compile media authority without reading quartermaster.*.
 func (c *GRPCClient) GetTenantEntitlement(ctx context.Context, tenantID string) (*quartermasterpb.GetTenantEntitlementResponse, error) {
-	return c.cluster.GetTenantEntitlement(ctx, &quartermasterpb.GetTenantEntitlementRequest{
+	return c.cluster.GetTenantEntitlement(withServiceAuth(ctx), &quartermasterpb.GetTenantEntitlementRequest{
 		TenantId: tenantID,
 	})
 }
 
 func (c *GRPCClient) GetMediaPlacementInventory(ctx context.Context, req *quartermasterpb.GetMediaPlacementInventoryRequest) (*quartermasterpb.MediaPlacementInventory, error) {
-	return c.cluster.GetMediaPlacementInventory(ctx, req)
+	return c.cluster.GetMediaPlacementInventory(withServiceAuth(ctx), req)
 }
 
 // GetPlacementMembership reads one control cell's complete placement
 // membership.
 func (c *GRPCClient) GetPlacementMembership(ctx context.Context, controlCellID string) (*quartermasterpb.PlacementMembership, error) {
-	return c.cluster.GetPlacementMembership(ctx, &quartermasterpb.GetPlacementMembershipRequest{ControlCellId: controlCellID})
+	return c.cluster.GetPlacementMembership(withServiceAuth(ctx), &quartermasterpb.GetPlacementMembershipRequest{ControlCellId: controlCellID})
 }
 
 // WatchPlacementMembership subscribes to one control cell's placement
@@ -437,13 +438,13 @@ func (c *GRPCClient) UpdateTenant(ctx context.Context, req *quartermasterpb.Upda
 // ApplyTenantBillingEntitlements materializes Purser-owned DNS entitlement
 // state through Quartermaster's service-only, stale-write-fenced RPC.
 func (c *GRPCClient) ApplyTenantBillingEntitlements(ctx context.Context, req *quartermasterpb.ApplyTenantBillingEntitlementsRequest) (*quartermasterpb.ApplyTenantBillingEntitlementsResponse, error) {
-	return c.tenant.ApplyTenantBillingEntitlements(ctx, req)
+	return c.tenant.ApplyTenantBillingEntitlements(withServiceAuth(ctx), req)
 }
 
 // CompleteTenantDNSEntitlementHandoff publishes the durable release handoff
 // only after Purser has completed an error-free full subscription sweep.
 func (c *GRPCClient) CompleteTenantDNSEntitlementHandoff(ctx context.Context, subscriptionCount int64) (*quartermasterpb.CompleteTenantDNSEntitlementHandoffResponse, error) {
-	return c.tenant.CompleteTenantDNSEntitlementHandoff(ctx, &quartermasterpb.CompleteTenantDNSEntitlementHandoffRequest{SubscriptionCount: subscriptionCount})
+	return c.tenant.CompleteTenantDNSEntitlementHandoff(withServiceAuth(ctx), &quartermasterpb.CompleteTenantDNSEntitlementHandoffRequest{SubscriptionCount: subscriptionCount})
 }
 
 // ResolveTenant resolves tenant context from various identifiers
@@ -500,7 +501,7 @@ func (c *GRPCClient) GetClusterAsService(ctx context.Context, clusterID string) 
 // per-tenant TLS bundles to include in ConfigSeed for edges in the
 // cluster.
 func (c *GRPCClient) ListAliasedTenantsForCluster(ctx context.Context, clusterID string) (*quartermasterpb.ListAliasedTenantsForClusterResponse, error) {
-	return c.tenant.ListAliasedTenantsForCluster(ctx, &quartermasterpb.ListAliasedTenantsForClusterRequest{
+	return c.tenant.ListAliasedTenantsForCluster(withServiceAuth(ctx), &quartermasterpb.ListAliasedTenantsForClusterRequest{
 		ClusterId: clusterID,
 	})
 }
@@ -630,7 +631,7 @@ func (c *GRPCClient) MaterializeClusterAccess(ctx context.Context, req *quarterm
 	}
 	req.AuthorizedAt = timestamppb.New(authorizedAt)
 	req.AuthorizationProof = proof
-	_, err = c.cluster.MaterializeClusterAccess(ctx, req)
+	_, err = c.cluster.MaterializeClusterAccess(withServiceAuth(ctx), req)
 	return err
 }
 
@@ -649,7 +650,7 @@ func (c *GRPCClient) RevokeMaterializedClusterAccess(ctx context.Context, req *q
 	}
 	req.AuthorizedAt = timestamppb.New(authorizedAt)
 	req.AuthorizationProof = proof
-	_, err = c.cluster.RevokeMaterializedClusterAccess(ctx, req)
+	_, err = c.cluster.RevokeMaterializedClusterAccess(withServiceAuth(ctx), req)
 	return err
 }
 
@@ -1144,7 +1145,7 @@ func (c *GRPCClient) GetClusterGatewayPresence(ctx context.Context, clusterID st
 // each carrying its node external IP and synthesized infra endpoint. Used by
 // Navigator to publish per-node infra DNS records (no SCA grouping).
 func (c *GRPCClient) ListServiceInstancesByType(ctx context.Context, serviceType, clusterID string, staleThresholdSeconds int32) (*quartermasterpb.ListServiceInstancesByTypeResponse, error) {
-	return c.serviceRegistry.ListServiceInstancesByType(ctx, &quartermasterpb.ListServiceInstancesByTypeRequest{
+	return c.serviceRegistry.ListServiceInstancesByType(withServiceAuth(ctx), &quartermasterpb.ListServiceInstancesByTypeRequest{
 		ServiceType:           serviceType,
 		ClusterId:             clusterID,
 		StaleThresholdSeconds: staleThresholdSeconds,
@@ -1156,7 +1157,7 @@ func (c *GRPCClient) ListServiceInstancesByType(ctx context.Context, serviceType
 // owns the service_cluster_assignments join so pool members (Foghorn) can load
 // their served-cluster set without reading quartermaster.*.
 func (c *GRPCClient) ListServiceClusterAssignments(ctx context.Context, instanceID, serviceType string) (*quartermasterpb.ListServiceClusterAssignmentsResponse, error) {
-	return c.serviceRegistry.ListServiceClusterAssignments(ctx, &quartermasterpb.ListServiceClusterAssignmentsRequest{
+	return c.serviceRegistry.ListServiceClusterAssignments(withServiceAuth(ctx), &quartermasterpb.ListServiceClusterAssignmentsRequest{
 		InstanceId:  instanceID,
 		ServiceType: serviceType,
 	})
