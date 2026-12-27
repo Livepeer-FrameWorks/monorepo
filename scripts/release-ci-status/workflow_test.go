@@ -112,3 +112,43 @@ func TestCIInstallsGalaxyDependenciesThroughTheSharedAction(t *testing.T) {
 		}
 	}
 }
+
+// The action falls back to GitHub when Galaxy does not answer, so every pin of
+// requirements.yml has to name the same version in requirements-github.yml.
+func TestGalaxyFallbackPinsTheVersionsOfRequirements(t *testing.T) {
+	repositories := map[string]string{
+		"prometheus.prometheus":  "prometheus-community/ansible",
+		"community.sops":         "ansible-collections/community.sops",
+		"community.docker":       "ansible-collections/community.docker",
+		"community.postgresql":   "ansible-collections/community.postgresql",
+		"community.general":      "ansible-collections/community.general",
+		"ansible.posix":          "ansible-collections/ansible.posix",
+		"amazon.aws":             "ansible-collections/amazon.aws",
+		"geerlingguy.postgresql": "geerlingguy/ansible-role-postgresql",
+		"geerlingguy.redis":      "geerlingguy/ansible-role-redis",
+		"idealista.clickhouse":   "idealista/clickhouse_role",
+	}
+	read := func(path ...string) string {
+		data, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, path...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	github := map[string]string{}
+	for _, m := range regexp.MustCompile(`https://github\.com/(\S+)\.git\n(?:    (?:type|scm): git\n)    version: "([^"]+)"`).FindAllStringSubmatch(read("ansible", "requirements-github.yml"), -1) {
+		github[m[1]] = m[2]
+	}
+	pins := regexp.MustCompile(`(?m)^  - name: (\S+)\n    version: "([^"]+)"`).FindAllStringSubmatch(read("ansible", "requirements.yml"), -1)
+	if len(pins) != len(repositories) {
+		t.Errorf("requirements.yml pins %d collections and roles, this test knows the repositories of %d", len(pins), len(repositories))
+	}
+	for _, pin := range pins {
+		if got := github[repositories[pin[1]]]; got != pin[2] {
+			t.Errorf("requirements-github.yml has %s at %q, requirements.yml pins %q", pin[1], got, pin[2])
+		}
+	}
+	if !strings.Contains(read(".github", "actions", "ansible-galaxy-deps", "action.yml"), "requirements-github.yml") {
+		t.Error("the shared action does not fall back to requirements-github.yml")
+	}
+}

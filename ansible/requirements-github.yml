@@ -1,0 +1,54 @@
+---
+# The content of requirements.yml from its GitHub repositories, for the CI
+# action ansible-galaxy-deps when galaxy.ansible.com does not answer. Installed
+# with --no-deps, because resolving a dependency asks Galaxy: a dependency that
+# requirements.yml leaves to Galaxy is listed here as well.
+collections:
+  - name: https://github.com/prometheus-community/ansible.git
+    type: git
+    version: "0.31.0"
+
+  - name: https://github.com/ansible-collections/community.sops.git
+    type: git
+    version: "2.3.0"
+
+  - name: https://github.com/ansible-collections/community.docker.git
+    type: git
+    version: "3.13.1"
+
+  # Dependency of community.docker.
+  - name: https://github.com/ansible-collections/community.library_inventory_filtering.git
+    type: git
+    version: "1.1.5"
+
+  - name: https://github.com/ansible-collections/community.postgresql.git
+    type: git
+    version: "5.0.0"
+
+  - name: https://github.com/ansible-collections/community.general.git
+    type: git
+    version: "9.5.0"
+
+  - name: https://github.com/ansible-collections/ansible.posix.git
+    type: git
+    version: "1.5.4"
+
+  - name: https://github.com/ansible-collections/amazon.aws.git
+    type: git
+    version: "7.6.0"
+
+roles:
+  - name: geerlingguy.postgresql
+    src: https://github.com/geerlingguy/ansible-role-postgresql.git
+    scm: git
+    version: "4.1.0"
+
+  - name: geerlingguy.redis
+    src: https://github.com/geerlingguy/ansible-role-redis.git
+    scm: git
+    version: "1.9.1"
+
+  - name: idealista.clickhouse
+    src: https://github.com/idealista/clickhouse_role.git
+    scm: git
+    version: "3.3.4"

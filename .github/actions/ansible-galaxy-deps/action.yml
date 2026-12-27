@@ -4,7 +4,8 @@ description: >-
   installs them from Galaxy only when that cache is missing. Every requirement is pinned, so one install serves every
   job of that file: the ansible-lint job stores it and the molecule jobs that wait on it restore it, instead of each
   resolving every collection against galaxy.ansible.com at the same moment. Galaxy answers some of those requests
-  with a body ansible-galaxy cannot read (KeyError 'results'), so a cache miss retries the install.
+  with a body ansible-galaxy cannot read (KeyError 'results') and is down at times, so each attempt falls back to
+  the same versions from their GitHub repositories (ansible/requirements-github.yml).
 
 runs:
   using: composite
@@ -26,6 +27,11 @@ runs:
         for attempt in 1 2 3; do
           if ansible-galaxy collection install -r requirements.yml -p .cache/collections &&
             ansible-galaxy role install -r requirements.yml --roles-path .cache/roles; then
+            exit 0
+          fi
+          echo "::warning::Galaxy did not serve the collections and roles; installing them from GitHub"
+          if ansible-galaxy collection install --no-deps -r requirements-github.yml -p .cache/collections &&
+            ansible-galaxy role install -r requirements-github.yml --roles-path .cache/roles; then
             exit 0
           fi
           echo "::warning::ansible-galaxy install attempt ${attempt} failed"
