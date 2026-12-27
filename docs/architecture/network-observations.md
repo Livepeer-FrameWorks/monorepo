@@ -108,7 +108,12 @@ one region. DNS resolution and assigned discovery RPCs run independently.
 
 An endpoint combines provider, network, environment, onchain identity, URI authority
 and IP. A successful discovery check must verify the orchestrator identity and the
-actual connected socket IP. Direct-IP dialing preserves the original hostname for
+actual connected socket IP. The identity is the ticket recipient the response names, or
+its `address` when it names no recipient: an orchestrator can run its nodes with a wallet
+of their own, and `address` is then that wallet while the recipient is the registered
+address that holds the stake and is paid. Gateways report orchestrators under the same
+identity. Discovery responses are unsigned, so a match shows that the endpoint at the
+cataloged URI claims the identity, not that it holds the identity's key. Direct-IP dialing preserves the original hostname for
 RPC authority and TLS. A shared proxy IP is an observed endpoint, not proof of a
 physical GPU worker. Gateway discovery contributes only the socket it actually dialed;
 DNS siblings do not receive credit for its success.

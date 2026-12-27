@@ -153,7 +153,7 @@ func (p *Probe) Check(ctx context.Context, a obs.Assignment) obs.ProbeResult {
 		result.Check.Qualifying = false
 		return result
 	}
-	addr := "0x" + hex.EncodeToString(response.Address)
+	addr := "0x" + hex.EncodeToString(registeredAddress(&response))
 	if response.Transcoder == "" || !strings.EqualFold(addr, a.Endpoint.Resource.ID) {
 		result.Check.FailureKind = "identity_mismatch"
 		return result
@@ -178,6 +178,20 @@ func (p *Probe) Check(ctx context.Context, a obs.Assignment) obs.ProbeResult {
 	result.AdvertisedURIs = response.Nodes
 	return result
 }
+
+// registeredAddress is the on-chain address a discovery response answers for:
+// the ticket recipient, which holds the stake and is paid, or Address when no
+// recipient is named. Address alone is the wallet the node runs with, which an
+// orchestrator may keep separate from its registered one. The response is not
+// signed, so both are the endpoint's own claim.
+func registeredAddress(response *lp.DiscoveryResponse) []byte {
+	recipient := response.GetTicketParams().GetRecipient()
+	if common.BytesToAddress(recipient) != (common.Address{}) {
+		return recipient
+	}
+	return response.GetAddress()
+}
+
 func Classify(err error) string {
 	// Livepeer's discovery handler returns plain Go errors as gRPC Unknown.
 	message := strings.ToLower(status.Convert(err).Message())

@@ -3,7 +3,8 @@ package livepeer_observer;
 option go_package = "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/livepeer_observer;livepeerobserverpb";
 
 // Wire projections for /net.Orchestrator/GetOrchestrator. Tags match the public
-// Livepeer discovery protocol; payment/authentication credentials are not decoded.
+// Livepeer discovery protocol. Of the payment terms only the recipient address is
+// decoded; authentication credentials are not.
 message DiscoveryRequest {
   bytes address = 1;
   bytes sig = 2;
@@ -22,8 +23,12 @@ message DiscoveryPrice {
   uint32 capability = 3;
   string constraint = 4;
 }
+message DiscoveryTicketParams {
+  bytes recipient = 1;
+}
 message DiscoveryResponse {
   string transcoder = 1;
+  DiscoveryTicketParams ticket_params = 2;
   DiscoveryPrice price_info = 3;
   bytes address = 4;
   DiscoveryCapabilities capabilities = 5;

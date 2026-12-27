@@ -22,7 +22,8 @@ const (
 )
 
 // Wire projections for /net.Orchestrator/GetOrchestrator. Tags match the public
-// Livepeer discovery protocol; payment/authentication credentials are not decoded.
+// Livepeer discovery protocol. Of the payment terms only the recipient address is
+// decoded; authentication credentials are not.
 type DiscoveryRequest struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
 	Address             []byte                 `protobuf:"bytes,1,opt,name=address,proto3" json:"address,omitempty"`
@@ -227,9 +228,54 @@ func (x *DiscoveryPrice) GetConstraint() string {
 	return ""
 }
 
+type DiscoveryTicketParams struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Recipient     []byte                 `protobuf:"bytes,1,opt,name=recipient,proto3" json:"recipient,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DiscoveryTicketParams) Reset() {
+	*x = DiscoveryTicketParams{}
+	mi := &file_livepeer_observer_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DiscoveryTicketParams) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DiscoveryTicketParams) ProtoMessage() {}
+
+func (x *DiscoveryTicketParams) ProtoReflect() protoreflect.Message {
+	mi := &file_livepeer_observer_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DiscoveryTicketParams.ProtoReflect.Descriptor instead.
+func (*DiscoveryTicketParams) Descriptor() ([]byte, []int) {
+	return file_livepeer_observer_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DiscoveryTicketParams) GetRecipient() []byte {
+	if x != nil {
+		return x.Recipient
+	}
+	return nil
+}
+
 type DiscoveryResponse struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Transcoder       string                 `protobuf:"bytes,1,opt,name=transcoder,proto3" json:"transcoder,omitempty"`
+	TicketParams     *DiscoveryTicketParams `protobuf:"bytes,2,opt,name=ticket_params,json=ticketParams,proto3" json:"ticket_params,omitempty"`
 	PriceInfo        *DiscoveryPrice        `protobuf:"bytes,3,opt,name=price_info,json=priceInfo,proto3" json:"price_info,omitempty"`
 	Address          []byte                 `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	Capabilities     *DiscoveryCapabilities `protobuf:"bytes,5,opt,name=capabilities,proto3" json:"capabilities,omitempty"`
@@ -242,7 +288,7 @@ type DiscoveryResponse struct {
 
 func (x *DiscoveryResponse) Reset() {
 	*x = DiscoveryResponse{}
-	mi := &file_livepeer_observer_proto_msgTypes[3]
+	mi := &file_livepeer_observer_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -254,7 +300,7 @@ func (x *DiscoveryResponse) String() string {
 func (*DiscoveryResponse) ProtoMessage() {}
 
 func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_livepeer_observer_proto_msgTypes[3]
+	mi := &file_livepeer_observer_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -267,7 +313,7 @@ func (x *DiscoveryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryResponse.ProtoReflect.Descriptor instead.
 func (*DiscoveryResponse) Descriptor() ([]byte, []int) {
-	return file_livepeer_observer_proto_rawDescGZIP(), []int{3}
+	return file_livepeer_observer_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DiscoveryResponse) GetTranscoder() string {
@@ -275,6 +321,13 @@ func (x *DiscoveryResponse) GetTranscoder() string {
 		return x.Transcoder
 	}
 	return ""
+}
+
+func (x *DiscoveryResponse) GetTicketParams() *DiscoveryTicketParams {
+	if x != nil {
+		return x.TicketParams
+	}
+	return nil
 }
 
 func (x *DiscoveryResponse) GetPriceInfo() *DiscoveryPrice {
@@ -333,7 +386,7 @@ type DiscoveryGPU struct {
 
 func (x *DiscoveryGPU) Reset() {
 	*x = DiscoveryGPU{}
-	mi := &file_livepeer_observer_proto_msgTypes[4]
+	mi := &file_livepeer_observer_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -345,7 +398,7 @@ func (x *DiscoveryGPU) String() string {
 func (*DiscoveryGPU) ProtoMessage() {}
 
 func (x *DiscoveryGPU) ProtoReflect() protoreflect.Message {
-	mi := &file_livepeer_observer_proto_msgTypes[4]
+	mi := &file_livepeer_observer_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -358,7 +411,7 @@ func (x *DiscoveryGPU) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryGPU.ProtoReflect.Descriptor instead.
 func (*DiscoveryGPU) Descriptor() ([]byte, []int) {
-	return file_livepeer_observer_proto_rawDescGZIP(), []int{4}
+	return file_livepeer_observer_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *DiscoveryGPU) GetId() string {
@@ -414,7 +467,7 @@ type DiscoveryHardware struct {
 
 func (x *DiscoveryHardware) Reset() {
 	*x = DiscoveryHardware{}
-	mi := &file_livepeer_observer_proto_msgTypes[5]
+	mi := &file_livepeer_observer_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -426,7 +479,7 @@ func (x *DiscoveryHardware) String() string {
 func (*DiscoveryHardware) ProtoMessage() {}
 
 func (x *DiscoveryHardware) ProtoReflect() protoreflect.Message {
-	mi := &file_livepeer_observer_proto_msgTypes[5]
+	mi := &file_livepeer_observer_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -439,7 +492,7 @@ func (x *DiscoveryHardware) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiscoveryHardware.ProtoReflect.Descriptor instead.
 func (*DiscoveryHardware) Descriptor() ([]byte, []int) {
-	return file_livepeer_observer_proto_rawDescGZIP(), []int{5}
+	return file_livepeer_observer_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *DiscoveryHardware) GetPipeline() string {
@@ -491,11 +544,14 @@ const file_livepeer_observer_proto_rawDesc = "" +
 	"capability\x12\x1e\n" +
 	"\n" +
 	"constraint\x18\x04 \x01(\tR\n" +
-	"constraint\"\x85\x03\n" +
+	"constraint\"5\n" +
+	"\x15DiscoveryTicketParams\x12\x1c\n" +
+	"\trecipient\x18\x01 \x01(\fR\trecipient\"\xd4\x03\n" +
 	"\x11DiscoveryResponse\x12\x1e\n" +
 	"\n" +
 	"transcoder\x18\x01 \x01(\tR\n" +
-	"transcoder\x12@\n" +
+	"transcoder\x12M\n" +
+	"\rticket_params\x18\x02 \x01(\v2(.livepeer_observer.DiscoveryTicketParamsR\fticketParams\x12@\n" +
 	"\n" +
 	"price_info\x18\x03 \x01(\v2!.livepeer_observer.DiscoveryPriceR\tpriceInfo\x12\x18\n" +
 	"\aaddress\x18\x04 \x01(\fR\aaddress\x12L\n" +
@@ -531,31 +587,33 @@ func file_livepeer_observer_proto_rawDescGZIP() []byte {
 	return file_livepeer_observer_proto_rawDescData
 }
 
-var file_livepeer_observer_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_livepeer_observer_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_livepeer_observer_proto_goTypes = []any{
 	(*DiscoveryRequest)(nil),      // 0: livepeer_observer.DiscoveryRequest
 	(*DiscoveryCapabilities)(nil), // 1: livepeer_observer.DiscoveryCapabilities
 	(*DiscoveryPrice)(nil),        // 2: livepeer_observer.DiscoveryPrice
-	(*DiscoveryResponse)(nil),     // 3: livepeer_observer.DiscoveryResponse
-	(*DiscoveryGPU)(nil),          // 4: livepeer_observer.DiscoveryGPU
-	(*DiscoveryHardware)(nil),     // 5: livepeer_observer.DiscoveryHardware
-	nil,                           // 6: livepeer_observer.DiscoveryCapabilities.CapacitiesEntry
-	nil,                           // 7: livepeer_observer.DiscoveryHardware.GpuInfoEntry
+	(*DiscoveryTicketParams)(nil), // 3: livepeer_observer.DiscoveryTicketParams
+	(*DiscoveryResponse)(nil),     // 4: livepeer_observer.DiscoveryResponse
+	(*DiscoveryGPU)(nil),          // 5: livepeer_observer.DiscoveryGPU
+	(*DiscoveryHardware)(nil),     // 6: livepeer_observer.DiscoveryHardware
+	nil,                           // 7: livepeer_observer.DiscoveryCapabilities.CapacitiesEntry
+	nil,                           // 8: livepeer_observer.DiscoveryHardware.GpuInfoEntry
 }
 var file_livepeer_observer_proto_depIdxs = []int32{
 	1, // 0: livepeer_observer.DiscoveryRequest.capabilities:type_name -> livepeer_observer.DiscoveryCapabilities
-	6, // 1: livepeer_observer.DiscoveryCapabilities.capacities:type_name -> livepeer_observer.DiscoveryCapabilities.CapacitiesEntry
-	2, // 2: livepeer_observer.DiscoveryResponse.price_info:type_name -> livepeer_observer.DiscoveryPrice
-	1, // 3: livepeer_observer.DiscoveryResponse.capabilities:type_name -> livepeer_observer.DiscoveryCapabilities
-	5, // 4: livepeer_observer.DiscoveryResponse.hardware:type_name -> livepeer_observer.DiscoveryHardware
-	2, // 5: livepeer_observer.DiscoveryResponse.capability_prices:type_name -> livepeer_observer.DiscoveryPrice
-	7, // 6: livepeer_observer.DiscoveryHardware.gpu_info:type_name -> livepeer_observer.DiscoveryHardware.GpuInfoEntry
-	4, // 7: livepeer_observer.DiscoveryHardware.GpuInfoEntry.value:type_name -> livepeer_observer.DiscoveryGPU
-	8, // [8:8] is the sub-list for method output_type
-	8, // [8:8] is the sub-list for method input_type
-	8, // [8:8] is the sub-list for extension type_name
-	8, // [8:8] is the sub-list for extension extendee
-	0, // [0:8] is the sub-list for field type_name
+	7, // 1: livepeer_observer.DiscoveryCapabilities.capacities:type_name -> livepeer_observer.DiscoveryCapabilities.CapacitiesEntry
+	3, // 2: livepeer_observer.DiscoveryResponse.ticket_params:type_name -> livepeer_observer.DiscoveryTicketParams
+	2, // 3: livepeer_observer.DiscoveryResponse.price_info:type_name -> livepeer_observer.DiscoveryPrice
+	1, // 4: livepeer_observer.DiscoveryResponse.capabilities:type_name -> livepeer_observer.DiscoveryCapabilities
+	6, // 5: livepeer_observer.DiscoveryResponse.hardware:type_name -> livepeer_observer.DiscoveryHardware
+	2, // 6: livepeer_observer.DiscoveryResponse.capability_prices:type_name -> livepeer_observer.DiscoveryPrice
+	8, // 7: livepeer_observer.DiscoveryHardware.gpu_info:type_name -> livepeer_observer.DiscoveryHardware.GpuInfoEntry
+	5, // 8: livepeer_observer.DiscoveryHardware.GpuInfoEntry.value:type_name -> livepeer_observer.DiscoveryGPU
+	9, // [9:9] is the sub-list for method output_type
+	9, // [9:9] is the sub-list for method input_type
+	9, // [9:9] is the sub-list for extension type_name
+	9, // [9:9] is the sub-list for extension extendee
+	0, // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_livepeer_observer_proto_init() }
@@ -569,7 +627,7 @@ func file_livepeer_observer_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_livepeer_observer_proto_rawDesc), len(file_livepeer_observer_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

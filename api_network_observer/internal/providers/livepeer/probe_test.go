@@ -1,6 +1,7 @@
 package livepeer
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -258,5 +259,57 @@ func TestAllowPrivateNetworksAdmitsOnlyTheConfiguredNetworks(t *testing.T) {
 	}
 	if err := (&Probe{}).AllowPrivateNetworks([]string{"10.0.0.0/33"}); err == nil {
 		t.Fatal("an invalid network was accepted")
+	}
+}
+
+// An orchestrator may answer discovery with the wallet its node runs with as
+// Address and name its registered address only as the ticket recipient.
+func TestProbeIdentifiesTheRegisteredOrchestrator(t *testing.T) {
+	filled := func(b byte) []byte { return bytes.Repeat([]byte{b}, 20) }
+	registered, nodeWallet, other := filled(0xb1), filled(0xa1), filled(0xc1)
+	recipient := func(address []byte) *lp.DiscoveryTicketParams {
+		return &lp.DiscoveryTicketParams{Recipient: address}
+	}
+	for _, tc := range []struct {
+		name    string
+		address []byte
+		params  *lp.DiscoveryTicketParams
+		success bool
+	}{
+		{"separate node wallet", nodeWallet, recipient(registered), true},
+		{"node wallet is the registered address", registered, recipient(registered), true},
+		{"no ticket params", registered, nil, true},
+		{"zero recipient", registered, recipient(make([]byte, 20)), true},
+		{"names neither", nodeWallet, recipient(other), false},
+		{"node wallet alone", nodeWallet, nil, false},
+		{"paid to another orchestrator", registered, recipient(other), false},
+		{"no identity", nil, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listener, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			uri := "http://" + listener.Addr().String()
+			server := grpc.NewServer()
+			server.RegisterService(&grpc.ServiceDesc{ServiceName: "net.Orchestrator", HandlerType: (*orchTest)(nil), Methods: []grpc.MethodDesc{{MethodName: "GetOrchestrator", Handler: func(_ any, _ context.Context, _ func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+				return &lp.DiscoveryResponse{Transcoder: uri, Address: tc.address, TicketParams: tc.params}, nil
+			}}}}, struct{}{})
+			go server.Serve(listener)
+			defer server.Stop()
+			probe := &Probe{Timeout: 2 * time.Second}
+			if allowErr := probe.AllowPrivateNetworks([]string{"127.0.0.0/8"}); allowErr != nil {
+				t.Fatal(allowErr)
+			}
+			endpoint, err := obs.NewEndpoint(obs.Resource{ID: "0x" + hex.EncodeToString(registered), URI: uri}, "127.0.0.1", time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			check := probe.Check(context.Background(), obs.Assignment{Endpoint: endpoint, ObserverID: "test", Deadline: time.Now().Add(time.Minute)}).Check
+			if check.Success != tc.success || (!tc.success && check.FailureKind != "identity_mismatch") {
+				t.Fatalf("success=%t failure=%q, want success=%t", check.Success, check.FailureKind, tc.success)
+			}
+		})
 	}
 }
