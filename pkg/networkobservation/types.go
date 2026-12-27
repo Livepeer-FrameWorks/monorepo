@@ -325,6 +325,29 @@ func Availability(now time.Time, cadence time.Duration, assigned []string, check
 	}
 	return "unavailable"
 }
+
+// gatewayCheckWindow spans two of a gateway's full orchestrator polls, which run
+// every 25 minutes.
+const gatewayCheckWindow = time.Hour
+
+// GatewayAvailability judges an endpoint by the gateways' own checks, for when no
+// prober is there to assign. Gateways check on their own schedule, so the prober
+// cadence does not bound the age of their checks. A success from any reporting
+// gateway makes the endpoint up; it is unavailable when the latest check of every
+// one that reached a verdict is a failure of the endpoint itself.
+func GatewayAvailability(now time.Time, checks []Check, healthy map[string]bool) string {
+	reporting := map[string]bool{}
+	for _, c := range checks {
+		if healthy[c.ObserverID] && now.Sub(c.ObservedAt) <= gatewayCheckWindow {
+			reporting[c.ObserverID] = true
+		}
+	}
+	assigned := make([]string, 0, len(reporting))
+	for id := range reporting {
+		assigned = append(assigned, id)
+	}
+	return Availability(now, gatewayCheckWindow/2, assigned, checks, healthy)
+}
 func NormalizeIPs(ips []string) []string {
 	set := map[string]bool{}
 	for _, ip := range ips {

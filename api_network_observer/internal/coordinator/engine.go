@@ -226,11 +226,13 @@ func (e Engine) Apply(s *store.State, b obs.Batch, now time.Time) error {
 func (e Engine) Schedule(s *store.State, now time.Time) {
 	observers := []obs.Observer{}
 	healthy := map[string]bool{}
+	probed := false
 	for _, o := range s.Observers {
 		if o.Kind != "gateway" && (o.Delivery == nil || o.Delivery.Healthy(now)) {
 			observers = append(observers, o)
 		}
 		healthy[o.ID] = now.Sub(o.LastSeen) <= 2*time.Minute && !o.LastSeen.IsZero() && (o.Delivery == nil || o.Delivery.Healthy(now))
+		probed = probed || (o.Kind != "gateway" && healthy[o.ID])
 	}
 	pending := map[string][]obs.Assignment{}
 	for _, a := range s.Assignments {
@@ -262,6 +264,9 @@ func (e Engine) Schedule(s *store.State, now time.Time) {
 			}
 		}
 		p.Status = obs.Availability(now, time.Duration(p.CadenceSeconds)*time.Second, assigned, p.Checks, healthy)
+		if !probed {
+			p.Status = obs.GatewayAvailability(now, p.Checks, healthy)
+		}
 		if settled {
 			cycleChecks := []obs.Check{}
 			cycleObservers := []string{}

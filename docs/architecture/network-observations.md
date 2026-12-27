@@ -156,6 +156,11 @@ count as orchestrator failures. Any recent attributable success from a healthy o
 makes the endpoint up; a complete assigned failure cycle means unavailable from the
 checked locations. A bad path from one region does not establish global poor performance.
 
+While no prober is polling, the gateways' own checks decide. A gateway polls every
+orchestrator about every 25 minutes, so its latest check counts for one hour: one success
+makes the endpoint up, and it is unavailable when the latest check of every gateway that
+checked it failed at the endpoint.
+
 ## Performance and stream impact
 
 Discovery latency, submission-to-response time, response headers/body time, source
