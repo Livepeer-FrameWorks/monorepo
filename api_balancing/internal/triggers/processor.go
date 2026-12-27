@@ -6751,8 +6751,22 @@ func (p *Processor) handleStreamLifecycleUpdate(trigger *ipcpb.MistTrigger) (str
 			if generation := slu.GetIngestGeneration(); generation != "" && generation != binding.ExecutionID {
 				return "", false, errors.New("offline runtime generation differs")
 			}
-			if _, err := control.RetireAbsentPublisherRuntime(context.Background(), trigger.GetTenantId(), nodeID, runtimeName, offlineEventUnixMillis(trigger), p.logger); err != nil {
-				return "", false, err
+			// Only the acknowledged report proves absence: Helmsman sends it after the publisher
+			// stayed missing for its whole dwell. An unacknowledged one says that a single stream
+			// list lacked the runtime, which a controller that has just restarted can answer while
+			// its publishers are connected.
+			if trigger.GetBlocking() {
+				ended, err := control.RetireAbsentPublisherRuntime(context.Background(), trigger.GetTenantId(), nodeID, runtimeName, offlineEventUnixMillis(trigger), p.logger)
+				if err != nil {
+					return "", false, err
+				}
+				if ended > 0 {
+					p.logger.WithFields(logging.Fields{
+						"internal_name":     internal,
+						"source_node":       nodeID,
+						"ingest_generation": binding.ExecutionID,
+					}).Info("Ended ingest session: its node confirmed that the publisher is gone")
+				}
 			}
 		}
 		if allowed, err := runtimeTerminalObservationAllowed(context.Background(), nodeID, runtimeName); err != nil || !allowed {
