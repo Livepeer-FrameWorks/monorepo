@@ -101,6 +101,16 @@ func loadInspectedAssetRelations(ctx context.Context, q *foghorndb.Queries, repo
 		return err
 	}
 	report.CachedNodes = nodes
+	restore, err := q.GetInspectedAssetRestore(ctx, foghorndb.GetInspectedAssetRestoreParams{TenantID: tenant, ArtifactHash: hash})
+	switch {
+	case err == nil:
+		report.OperatorRestore = &foghornpb.InspectedRestore{
+			CommittedAt: timestamppb.New(restore.CommittedAt), OperatorId: restore.OperatorID,
+			RestoredDurationMs: restore.RestoredDurationMs, ReplacedDurationMs: restore.ReplacedDurationMs, SizeBytes: restore.SourceSizeBytes,
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return err
+	}
 	copies, err := q.ListInspectedAssetNodeCopies(ctx, foghorndb.ListInspectedAssetNodeCopiesParams{TenantID: tenant, ArtifactHash: hash})
 	if err != nil {
 		return err

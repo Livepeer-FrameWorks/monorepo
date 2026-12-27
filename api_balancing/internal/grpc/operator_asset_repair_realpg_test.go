@@ -309,3 +309,51 @@ func TestRepairedMediaFencesPreviousIndexAndCopies_RealPG(t *testing.T) {
 		t.Error("an index job run on a node holding the previous version may upload that version's index")
 	}
 }
+
+// Inspection reports the operator restore whose file is the stored media:
+// when it was published, by which operator, and the duration it published
+// against the duration of the media it replaced. Another tenant's restore of
+// the same hash is never reported, and once other media replaces the
+// restored file the restore is no longer in effect.
+func TestInspectAssetReportsTheRestoreInEffect_RealPG(t *testing.T) {
+	const stored, repaired = int64(1000), int64(1500)
+	f := newRepairFixture(t, repaired)
+	f.insertStoredVOD(t, "chapter", "vod", stored, "frozen", "edge-a")
+	inspect := func() *foghornpb.InspectAssetResponse {
+		t.Helper()
+		report, err := f.server.InspectAsset(diagnoseCtx("jwt", "operator", true), &foghornpb.InspectAssetRequest{TenantId: f.tenant, ArtifactHash: "chapter"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return report
+	}
+	if r := inspect().GetOperatorRestore(); r != nil {
+		t.Fatalf("media no restore published reports one: %v", r)
+	}
+	plan, err := f.begin("chapter", repaired, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := time.Now().Add(-time.Minute)
+	if _, err = f.server.CompleteAssetRestore(diagnoseCtx("jwt", "operator", true), &foghornpb.CompleteAssetRestoreRequest{
+		TenantId: f.tenant, ArtifactHash: "chapter", AttemptId: plan.GetAttemptId(), DurationMs: 120000,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	r := inspect().GetOperatorRestore()
+	if r == nil || r.GetOperatorId() != "operator" || r.GetRestoredDurationMs() != 120000 || r.GetReplacedDurationMs() != 600000 ||
+		r.GetSizeBytes() != repaired || r.GetCommittedAt().AsTime().Before(before) {
+		t.Fatalf("restore in effect = %v", r)
+	}
+	f.exec(t, `INSERT INTO foghorn.operator_asset_restores(tenant_id,artifact_hash,sha256,attempt_id,source_size_bytes,backend_id,
+			previous_object_key,candidate_key,actor_user_id,committed_by,expires_at,committed_at,restored_duration_ms)
+		SELECT $1,'chapter',$2,gen_random_uuid(),7,backend_id,'x',active_object_key,'other-op','other-op',NOW(),NOW() + INTERVAL '1 hour',1
+		FROM foghorn.artifacts WHERE artifact_hash = 'chapter'`, uuid.NewString(), strings.Repeat("d", 64))
+	if r = inspect().GetOperatorRestore(); r.GetOperatorId() != "operator" || r.GetRestoredDurationMs() != 120000 {
+		t.Fatalf("another tenant's restore was reported: %v", r)
+	}
+	f.exec(t, `UPDATE foghorn.artifacts SET active_object_key = active_object_key || '.refrozen' WHERE artifact_hash = 'chapter'`)
+	if r = inspect().GetOperatorRestore(); r != nil {
+		t.Fatalf("a restore whose file was replaced is reported in effect: %v", r)
+	}
+}

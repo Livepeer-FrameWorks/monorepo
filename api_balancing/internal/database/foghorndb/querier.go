@@ -445,6 +445,9 @@ type Querier interface {
 	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
 	GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error)
+	// The latest committed operator restore whose file is still the asset's active
+	// media; none once other media replaced it.
+	GetInspectedAssetRestore(ctx context.Context, arg GetInspectedAssetRestoreParams) (GetInspectedAssetRestoreRow, error)
 	GetKeptVodOriginalKey(ctx context.Context, arg GetKeptVodOriginalKeyParams) (string, error)
 	GetLastConfigSeed(ctx context.Context, nodeID string) (GetLastConfigSeedRow, error)
 	GetLatestDVRChapterBefore(ctx context.Context, arg GetLatestDVRChapterBeforeParams) (GetLatestDVRChapterBeforeRow, error)
@@ -1197,6 +1200,9 @@ type Querier interface {
 	// node's attempt superseded; a NULL attempt is one attempt per node.
 	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
 	RecordOperatorRestoreCandidate(ctx context.Context, arg RecordOperatorRestoreCandidateParams) error
+	// What a published repair changed the asset's duration from and to; 0 leaves
+	// a duration unknown.
+	RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it

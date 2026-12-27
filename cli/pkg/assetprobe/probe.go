@@ -28,6 +28,20 @@ type Step struct {
 	ObservedSeconds  *float64 `json:"observed_seconds,omitempty"`
 	Detail           string   `json:"detail,omitempty"`
 	Error            string   `json:"error,omitempty"`
+	// OperatorRestore is the restore the stored media was judged against.
+	OperatorRestore *Restore `json:"operator_restore,omitempty"`
+}
+
+// Restore is the operator restore whose file is the stored media.
+type Restore struct {
+	CommittedAt time.Time `json:"committed_at"`
+	OperatorID  string    `json:"operator_id"`
+	// RestoredSeconds is the media duration of the published file.
+	RestoredSeconds float64 `json:"restored_seconds"`
+	// OriginalSeconds is what the media covered before the restore: the
+	// recording's span of a chapter, otherwise the replaced media's duration;
+	// 0 when unknown.
+	OriginalSeconds float64 `json:"original_seconds,omitempty"`
 }
 
 type Options struct {

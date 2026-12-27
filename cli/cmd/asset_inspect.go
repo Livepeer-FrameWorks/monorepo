@@ -192,6 +192,10 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	if report.GetIndexProblem() != "" {
 		fmt.Fprintf(&body, "  INDEX PROBLEM: %s (rebuild: frameworks asset reindex <id> --force)\n", report.GetIndexProblem())
 	}
+	if r := report.GetOperatorRestore(); r != nil {
+		fmt.Fprintf(&body, "  Operator restore %s by %s: %d bytes, %d ms (replaced %d ms)\n", r.GetCommittedAt().AsTime().Format("2006-01-02T15:04:05Z07:00"),
+			dashIfEmpty(r.GetOperatorId()), r.GetSizeBytes(), r.GetRestoredDurationMs(), r.GetReplacedDurationMs())
+	}
 	if until := report.GetRetentionUntil(); until != nil {
 		fmt.Fprintf(&body, "  Retention until %s\n", until.AsTime().Format("2006-01-02T15:04:05Z07:00"))
 	}

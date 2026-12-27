@@ -24,14 +24,19 @@
 # active index describes the repaired media, judged by the duration in the
 # index against the file's own; `asset inspect` reports no index problem; the
 # cell's stored-index verification lists no index of other media; and no
-# service logged a PermissionDenied. Last, under a JWT playback policy on the
+# service logged a PermissionDenied. After the truncated cut is published,
+# the probe holds the stored media to the cut's duration and reports the
+# operator restore instead of a stored-media-end failure, and a truncation of
+# that restored file in storage still fails the stored-media-end step.
+# Last, under a JWT playback policy on the
 # recording that refuses a viewer without a token, the operator probe plays the
 # repaired chapter with an operator viewer grant and reads it green.
 # Catches: prod, a repaired chapter whose edge kept serving the previous
 # 12.8 s copy because a probe-booted stream held it, whose stored index was
 # built from that copy, whose node fan-out failed with PermissionDenied, and a
 # rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted;
-# and protected chapters that no operator command could probe on an edge.
+# and protected chapters that no operator command could probe on an edge;
+# a deliberately shorter repair that the probe reported as a truncation.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -163,20 +168,20 @@ catalog_matches() {
   [ "${row%%|*}" = "$1" ] && [ $(( ${row##*|} - $2 )) -le 1000 ] && [ $(( $2 - ${row##*|} )) -le 1000 ]
 }
 # probe_matches [short]: the operator probe of the chapter passes. With short,
-# the repaired media is a cut shorter than the recording, which the stored-media
-# step reports; it must then be the only failure and observe the catalog
-# duration.
+# the repaired media is a cut shorter than the recording: the stored-media step
+# holds it to the restored duration and reports the operator restore, the cut's
+# duration against the recording's span.
 probe_matches() {
   operator asset probe "$CPB" --output json >"$work/probe.json" 2>"$work/probe.err"
   local rc=$?
-  echo "    probe: $(jq -c '{edge, catalog_duration_seconds, first_failure, failed: [.steps[]? | select(.error != null and .error != "") | {name, error, observed_seconds}]}' "$work/probe.json" 2>/dev/null)"
-  if [ "${1:-}" = short ]; then
-    jq -e '(.edge | length > 0) and ([.steps[] | select(.error != null and .error != "")] as $f
-      | ($f | length) == 1 and $f[0].name == "stored media end"
-      and (($f[0].observed_seconds - .catalog_duration_seconds) | fabs) <= 1.5)' "$work/probe.json" >/dev/null
-    return
-  fi
-  [ "$rc" = 0 ] && jq -e '(.first_failure // "") == "" and (.edge | length > 0)' "$work/probe.json" >/dev/null
+  echo "    probe: $(jq -c '{edge, catalog_duration_seconds, first_failure, failed: [.steps[]? | select(.error != null and .error != "") | {name, error, observed_seconds}],
+    restore: ([.steps[]? | select(.name == "stored media end")][0].operator_restore)}' "$work/probe.json" 2>/dev/null)"
+  [ "$rc" = 0 ] && jq -e '(.first_failure // "") == "" and (.edge | length > 0)' "$work/probe.json" >/dev/null || return 1
+  [ "${1:-}" = short ] || return 0
+  jq -e '[.steps[] | select(.name == "stored media end")][0].operator_restore as $r
+    | $r != null and ($r.operator_id | length > 0) and ($r.committed_at | length > 0)
+    and (($r.restored_seconds - .catalog_duration_seconds) | fabs) <= 1.5
+    and $r.original_seconds > $r.restored_seconds + 10' "$work/probe.json" >/dev/null
 }
 index_matches() {
   local row key url bucket got
@@ -254,6 +259,23 @@ check 'the refused restore left the stored media alone' test "$(pg "$FOGHORN_A_D
 
 log "repair 1: the chapter is repaired to a truncated cut while edge A holds and plays the finalized file"
 repair_with short.mkv short
+
+log "a truncation of the restored cut in storage still fails the stored-media-end step"
+# The stored file keeps its size, but its bytes past the first quarter are
+# lost, as a partial write leaves them: its media ends well before the cut's.
+STORED_URL=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(s3_url,'') FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+python3 -I -c 'import sys
+data = bytearray(open(sys.argv[1], "rb").read())
+keep = len(data) // 4
+data[keep:] = bytes(len(data) - keep)
+open(sys.argv[2], "wb").write(data)' "$work/short.mkv" "$work/lost.mkv" || { fail 'build the truncated copy'; finish; }
+python3 -I "$STACK_LIB_DIR/s3-put-object.py" "$STORED_URL" "$work/lost.mkv" || { fail "overwrite $STORED_URL"; finish; }
+operator asset probe "$CPB" --output json >"$work/probe.json" 2>"$work/probe.err"
+echo "    probe: $(jq -c '[.steps[]? | select(.name == "stored media end")][0] | {error, observed_seconds, requested_seconds, operator_restore}' "$work/probe.json" 2>/dev/null)"
+check 'the probe fails the truncated restored media at its stored end' jq -e '(.first_failure // "") != ""
+  and ([.steps[] | select(.name == "stored media end")][0] | (.error // "" | contains("of the restored"))
+  and .operator_restore != null and .observed_seconds < .requested_seconds - 3)' "$work/probe.json"
+python3 -I "$STACK_LIB_DIR/s3-put-object.py" "$STORED_URL" "$work/short.mkv" || { fail "put the cut back at $STORED_URL"; finish; }
 
 log "repair 2: edge A holds a full copy of the truncated version; the full chapter is restored"
 SHORT=$(wc -c <"$work/short.mkv")

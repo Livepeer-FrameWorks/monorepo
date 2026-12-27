@@ -58,3 +58,19 @@ FROM foghorn.staging_cleanup_queue q
 JOIN foghorn.artifacts a ON a.artifact_hash = sqlc.arg(artifact_hash)::text
 WHERE a.tenant_id::text = sqlc.arg(tenant_id)::text
   AND q.backend_id = sqlc.arg(backend_id)::text AND q.object_key = ANY(sqlc.arg(object_keys)::text[]);
+
+-- name: GetInspectedAssetRestore :one
+-- The latest committed operator restore whose file is still the asset's active
+-- media; none once other media replaced it.
+SELECT r.committed_at::timestamptz AS committed_at,
+       COALESCE(r.committed_by, r.actor_user_id)::text AS operator_id,
+       COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
+       COALESCE(r.replaced_duration_ms, 0)::bigint AS replaced_duration_ms,
+       r.source_size_bytes
+FROM foghorn.operator_asset_restores r
+JOIN foghorn.artifacts a ON a.tenant_id = r.tenant_id AND a.artifact_hash = r.artifact_hash
+  AND a.active_object_key = r.candidate_key
+WHERE r.tenant_id = sqlc.arg(tenant_id)::uuid AND r.artifact_hash = sqlc.arg(artifact_hash)
+  AND r.committed_at IS NOT NULL
+ORDER BY r.committed_at DESC
+LIMIT 1;

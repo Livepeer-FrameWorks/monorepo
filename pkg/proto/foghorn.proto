@@ -352,6 +352,19 @@ message InspectAssetResponse {
   // Why the stored index does not describe the stored media; empty when it
   // does or there is none.
   string index_problem = 30;
+  // The operator restore whose file is the stored media; unset when the stored
+  // media is not a restored file.
+  InspectedRestore operator_restore = 31;
+}
+
+message InspectedRestore {
+  google.protobuf.Timestamp committed_at = 1;
+  string operator_id = 2;  // User ID of the operator who published it
+  // Media duration of the published file; 0 when the restore stated none.
+  int64 restored_duration_ms = 3;
+  // Catalog duration of the media it replaced; 0 when unknown.
+  int64 replaced_duration_ms = 4;
+  int64 size_bytes = 5;
 }
 
 message InspectedNodeCopy {

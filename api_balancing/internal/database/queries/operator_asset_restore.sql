@@ -72,3 +72,12 @@ WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(art
 UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = sqlc.arg(actor_user_id)::text
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)
   AND attempt_id = sqlc.arg(attempt_id)::uuid AND committed_at IS NULL AND expires_at > NOW();
+
+-- name: RecordOperatorRestoreDurations :exec
+-- What a published repair changed the asset's duration from and to; 0 leaves
+-- a duration unknown.
+UPDATE foghorn.operator_asset_restores
+SET restored_duration_ms = NULLIF(sqlc.arg(restored_duration_ms)::bigint, 0),
+    replaced_duration_ms = NULLIF(sqlc.arg(replaced_duration_ms)::bigint, 0)
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)
+  AND attempt_id = sqlc.arg(attempt_id)::uuid;

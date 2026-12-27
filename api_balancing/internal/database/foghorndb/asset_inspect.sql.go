@@ -8,6 +8,7 @@ package foghorndb
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/lib/pq"
 )
@@ -105,6 +106,49 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.VodKey,
 		&i.OriginalKey,
 		&i.DurationMs,
+	)
+	return i, err
+}
+
+const getInspectedAssetRestore = `-- name: GetInspectedAssetRestore :one
+SELECT r.committed_at::timestamptz AS committed_at,
+       COALESCE(r.committed_by, r.actor_user_id)::text AS operator_id,
+       COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
+       COALESCE(r.replaced_duration_ms, 0)::bigint AS replaced_duration_ms,
+       r.source_size_bytes
+FROM foghorn.operator_asset_restores r
+JOIN foghorn.artifacts a ON a.tenant_id = r.tenant_id AND a.artifact_hash = r.artifact_hash
+  AND a.active_object_key = r.candidate_key
+WHERE r.tenant_id = $1::uuid AND r.artifact_hash = $2
+  AND r.committed_at IS NOT NULL
+ORDER BY r.committed_at DESC
+LIMIT 1
+`
+
+type GetInspectedAssetRestoreParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+type GetInspectedAssetRestoreRow struct {
+	CommittedAt        time.Time `db:"committed_at" json:"committed_at"`
+	OperatorID         string    `db:"operator_id" json:"operator_id"`
+	RestoredDurationMs int64     `db:"restored_duration_ms" json:"restored_duration_ms"`
+	ReplacedDurationMs int64     `db:"replaced_duration_ms" json:"replaced_duration_ms"`
+	SourceSizeBytes    int64     `db:"source_size_bytes" json:"source_size_bytes"`
+}
+
+// The latest committed operator restore whose file is still the asset's active
+// media; none once other media replaced it.
+func (q *Queries) GetInspectedAssetRestore(ctx context.Context, arg GetInspectedAssetRestoreParams) (GetInspectedAssetRestoreRow, error) {
+	row := q.db.QueryRowContext(ctx, getInspectedAssetRestore, arg.TenantID, arg.ArtifactHash)
+	var i GetInspectedAssetRestoreRow
+	err := row.Scan(
+		&i.CommittedAt,
+		&i.OperatorID,
+		&i.RestoredDurationMs,
+		&i.ReplacedDurationMs,
+		&i.SourceSizeBytes,
 	)
 	return i, err
 }

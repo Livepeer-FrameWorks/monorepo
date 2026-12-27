@@ -2406,7 +2406,10 @@ active media and index keys, size, catalog duration, index version, retention,
 complete local copies reported by edges, and every node copy Foghorn lists with
 its size, marked when it is another version than the stored media. Foghorn
 reads the stored index and reports where its longest track ends; when that does
-not match the catalog duration the report shows an index problem. The JSON report groups catalog fields under `identity`
+not match the catalog duration the report shows an index problem. When the
+stored media is the file of an operator restore, the report shows when and by
+which operator it was published, with its size, its duration and the duration
+of the media it replaced (`operator_restore`). The JSON report groups catalog fields under `identity`
 and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
 
 Foghorn lists all pages under the asset's storage prefix and labels active,
@@ -2444,6 +2447,13 @@ the last 16 MiB and reports the last media timestamp. A DVR chapter fails the
 step when that timestamp falls more than 10 seconds short of the part of its
 window that the recording's segments cover. Other media fail it against the
 catalog duration. Files in other containers are reported as not checked.
+While the stored media is the file of an `asset restore --repair`, the step
+holds it to the duration that repair published instead, within 2 seconds, and
+reports the restore under `operator_restore`: when it was published, the
+operator's user ID, the restored duration and what the media covered before
+(the recording's span for a chapter, otherwise the replaced media's duration).
+A repair that deliberately publishes less than the recording covered then
+passes, and a restored file that ends early still fails.
 
 For a DVR chapter the probe reads the recording's segment gaps. An MP4 seek
 into a gap lands at the first media after it; the step reports that the seek

@@ -418,6 +418,12 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 		if published != 1 {
 			return status.Error(codes.Aborted, "asset publication or edge copies changed during restore")
 		}
+		if recordErr := q.RecordOperatorRestoreDurations(ctx, foghorndb.RecordOperatorRestoreDurationsParams{
+			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, AttemptID: restore.AttemptID,
+			RestoredDurationMs: durationMs, ReplacedDurationMs: asset.DurationMs,
+		}); recordErr != nil {
+			return recordErr
+		}
 		if asset.ArtifactType == "vod" {
 			if metaErr := q.UpsertSyncedVODObjectKey(ctx, foghorndb.UpsertSyncedVODObjectKeyParams{
 				ArtifactHash: restore.ArtifactHash, S3Key: sql.NullString{String: restore.CandidateKey, Valid: true},

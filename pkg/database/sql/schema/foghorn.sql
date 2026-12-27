@@ -512,6 +512,11 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_asset_restores (
     expires_at TIMESTAMPTZ NOT NULL,
     committed_at TIMESTAMPTZ,
     upload_id TEXT,
+    -- The media duration a repair published and the catalog duration of the
+    -- media it replaced. A probe holds stored media to the published duration
+    -- while the restore is in effect.
+    restored_duration_ms BIGINT,
+    replaced_duration_ms BIGINT,
     PRIMARY KEY (tenant_id, artifact_hash, sha256)
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;

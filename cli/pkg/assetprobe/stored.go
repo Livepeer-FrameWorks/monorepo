@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"time"
 )
 
 const (
@@ -19,14 +20,20 @@ const (
 	// storedEndGrace is how far the last stored timestamp may fall short of
 	// the expected duration: a recording's final segment can be partial.
 	storedEndGrace = 10.0
+	// restoredEndGrace is how far it may fall short of the duration a
+	// restore measured from the published file's own packets.
+	restoredEndGrace = 2.0
 )
 
 // StoredMediaEnd reads the head and the last bytes of a stored Matroska or
 // MPEG-TS file from a download URL and reports the last media timestamp in
 // it. With an expected duration it fails when the file ends early, which
 // viewer playback can hide behind an index or never reach. Other containers
-// are reported as not checked.
-func StoredMediaEnd(ctx context.Context, downloadURL string, size int64, expectedSeconds float64, ffprobe string) Step {
+// are reported as not checked. While an operator restore with a stated
+// duration is in effect the file is held to that duration instead: a repair
+// may deliberately publish less than the recording covered, and a file that
+// ends before the repair's own duration is still truncated.
+func StoredMediaEnd(ctx context.Context, downloadURL string, size int64, expectedSeconds float64, restore *Restore, ffprobe string) Step {
 	const name = "stored media end"
 	if size <= 0 {
 		return failed(name, errors.New("storage reports no size for the media"))
@@ -64,17 +71,36 @@ func StoredMediaEnd(ctx context.Context, downloadURL string, size int64, expecte
 		return failed(name, err)
 	}
 	step := Step{Name: name, ObservedSeconds: &last}
+	grace, against := storedEndGrace, "expected"
+	if restore != nil && restore.RestoredSeconds > 0 {
+		step.OperatorRestore = restore
+		expectedSeconds, grace, against = restore.RestoredSeconds, restoredEndGrace, "restored"
+	}
 	if expectedSeconds <= 0 {
 		step.Detail = fmt.Sprintf("media ends at %.2fs; no expected duration to compare", last)
 		return step
 	}
 	step.RequestedSeconds = &expectedSeconds
-	if last+storedEndGrace < expectedSeconds {
-		step.Error = fmt.Sprintf("stored media ends at %.2fs of the expected %.2fs", last, expectedSeconds)
+	if last+grace < expectedSeconds {
+		step.Error = fmt.Sprintf("stored media ends at %.2fs of the %s %.2fs", last, against, expectedSeconds)
+		if step.OperatorRestore != nil {
+			step.Error += "; " + restoreSummary(restore)
+		}
 		return step
 	}
 	step.Detail = fmt.Sprintf("media ends at %.2fs of %.2fs", last, expectedSeconds)
+	if step.OperatorRestore != nil {
+		step.Detail += "; " + restoreSummary(restore)
+	}
 	return step
+}
+
+func restoreSummary(r *Restore) string {
+	summary := fmt.Sprintf("operator %s restored %.2fs", r.OperatorID, r.RestoredSeconds)
+	if r.OriginalSeconds > 0 {
+		summary += fmt.Sprintf(" of the original %.2fs", r.OriginalSeconds)
+	}
+	return summary + " at " + r.CommittedAt.UTC().Format(time.RFC3339)
 }
 
 func storedRange(ctx context.Context, client *http.Client, downloadURL string, offset, length int64) ([]byte, error) {

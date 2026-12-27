@@ -177,13 +177,21 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 	rpc, cancel := adminRPCContextTimeout(ctx, cfg.Auth.JWT, dvrDiagnoseRPCTimeout)
 	defer cancel()
 	expected := catalogSeconds
-	if identity.GetChapterId() != "" && identity.GetDvrHash() != "" {
+	chapter := identity.GetChapterId() != "" && identity.GetDvrHash() != ""
+	if chapter {
 		diagnosis, diagErr := client.DiagnoseDVR(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
 		if diagErr != nil {
 			return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the chapter's recording: %v", diagErr)}
 		}
 		expected = chapterExpectedSeconds(diagnosis, identity.GetChapterId())
 	}
+	inspected, err := client.InspectAsset(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), &foghornpb.InspectAssetRequest{
+		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), ChapterId: identity.GetChapterId(),
+	})
+	if err != nil {
+		return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the asset's operator restore: %v", err)}
+	}
+	restore := storedMediaRestore(inspected.GetOperatorRestore(), chapter, expected)
 	grant, err := issueAssetShare(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), assetShareCalls{
 		record: recordDiagnosticAccess,
 		share:  client.ShareAsset,
@@ -191,7 +199,25 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 	if err != nil {
 		return assetprobe.Step{Name: name, Error: fmt.Sprintf("issue a storage read grant: %v", err)}
 	}
-	return assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, ffprobe)
+	return assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, restore, ffprobe)
+}
+
+// storedMediaRestore is the operator restore in effect that stored media is
+// held to, or nil without one. What the media covered before it is the
+// recording's span of a chapter, otherwise the duration of the media the
+// restore replaced.
+func storedMediaRestore(r *foghornpb.InspectedRestore, chapter bool, chapterSpanSeconds float64) *assetprobe.Restore {
+	if r == nil {
+		return nil
+	}
+	restore := &assetprobe.Restore{
+		CommittedAt: r.GetCommittedAt().AsTime(), OperatorID: r.GetOperatorId(),
+		RestoredSeconds: float64(r.GetRestoredDurationMs()) / 1000, OriginalSeconds: float64(r.GetReplacedDurationMs()) / 1000,
+	}
+	if chapter {
+		restore.OriginalSeconds = chapterSpanSeconds
+	}
+	return restore
 }
 
 // assetProbeDVRDiagnosis reads the recording a chapter belongs to.

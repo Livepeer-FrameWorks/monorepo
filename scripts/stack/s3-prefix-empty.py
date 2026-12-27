@@ -18,6 +18,11 @@ def sign(key, message):
 
 def signed_get(bucket, key="", query=""):
     """The body of a SigV4-signed GET of a bucket listing or one object."""
+    return signed_request("GET", bucket, key, query)
+
+
+def signed_request(method, bucket, key="", query="", body=b""):
+    """The response body of a SigV4-signed request to the stack S3 store."""
     endpoint = os.environ.get("STACK_S3_ENDPOINT", "http://s3:8080")
     host = urllib.parse.urlsplit(endpoint).netloc
     path = "/" + urllib.parse.quote(bucket, safe="")
@@ -26,11 +31,11 @@ def signed_get(bucket, key="", query=""):
     now = datetime.datetime.now(datetime.timezone.utc)
     date = now.strftime("%Y%m%d")
     stamp = now.strftime("%Y%m%dT%H%M%SZ")
-    empty_hash = hashlib.sha256(b"").hexdigest()
-    headers = {"host": host, "x-amz-content-sha256": empty_hash, "x-amz-date": stamp}
+    payload_hash = hashlib.sha256(body).hexdigest()
+    headers = {"host": host, "x-amz-content-sha256": payload_hash, "x-amz-date": stamp}
     signed_headers = ";".join(sorted(headers))
     canonical = "\n".join(
-        ["GET", path, query, "".join(f"{k}:{headers[k]}\n" for k in sorted(headers)), signed_headers, empty_hash]
+        [method, path, query, "".join(f"{k}:{headers[k]}\n" for k in sorted(headers)), signed_headers, payload_hash]
     )
     region = os.environ.get("STACK_S3_REGION", "us-east-1")
     scope = f"{date}/{region}/s3/aws4_request"
@@ -39,14 +44,16 @@ def signed_get(bucket, key="", query=""):
     access = os.environ.get("STACK_S3_ACCESS_KEY", "frameworks")
     signing_key = sign(sign(sign(sign(("AWS4" + secret).encode(), date), region), "s3"), "aws4_request")
     signature = hmac.new(signing_key, to_sign.encode(), hashlib.sha256).hexdigest()
-    request = urllib.request.Request(endpoint + path + ("?" + query if query else ""))
-    request.add_header("x-amz-content-sha256", empty_hash)
+    request = urllib.request.Request(
+        endpoint + path + ("?" + query if query else ""), data=body if method != "GET" else None, method=method
+    )
+    request.add_header("x-amz-content-sha256", payload_hash)
     request.add_header("x-amz-date", stamp)
     request.add_header(
         "Authorization",
         f"AWS4-HMAC-SHA256 Credential={access}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
+    with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 
 

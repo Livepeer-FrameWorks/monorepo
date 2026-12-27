@@ -30,7 +30,7 @@ func (q *Queries) ExpireOperatorRestoreReservation(ctx context.Context, arg Expi
 }
 
 const getOperatorAssetRestoreAttempt = `-- name: GetOperatorAssetRestoreAttempt :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND attempt_id = $3::uuid
 `
 
@@ -58,12 +58,14 @@ func (q *Queries) GetOperatorAssetRestoreAttempt(ctx context.Context, arg GetOpe
 		&i.ExpiresAt,
 		&i.CommittedAt,
 		&i.UploadID,
+		&i.RestoredDurationMs,
+		&i.ReplacedDurationMs,
 	)
 	return i, err
 }
 
 const getOperatorAssetRestoreForSource = `-- name: GetOperatorAssetRestoreForSource :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND sha256 = $3
 `
 
@@ -91,6 +93,8 @@ func (q *Queries) GetOperatorAssetRestoreForSource(ctx context.Context, arg GetO
 		&i.ExpiresAt,
 		&i.CommittedAt,
 		&i.UploadID,
+		&i.RestoredDurationMs,
+		&i.ReplacedDurationMs,
 	)
 	return i, err
 }
@@ -224,6 +228,35 @@ func (q *Queries) RecordOperatorRestoreCandidate(ctx context.Context, arg Record
 		arg.TenantID,
 		arg.AttemptID,
 		arg.BackendID,
+	)
+	return err
+}
+
+const recordOperatorRestoreDurations = `-- name: RecordOperatorRestoreDurations :exec
+UPDATE foghorn.operator_asset_restores
+SET restored_duration_ms = NULLIF($1::bigint, 0),
+    replaced_duration_ms = NULLIF($2::bigint, 0)
+WHERE tenant_id = $3::uuid AND artifact_hash = $4
+  AND attempt_id = $5::uuid
+`
+
+type RecordOperatorRestoreDurationsParams struct {
+	RestoredDurationMs int64  `db:"restored_duration_ms" json:"restored_duration_ms"`
+	ReplacedDurationMs int64  `db:"replaced_duration_ms" json:"replaced_duration_ms"`
+	TenantID           string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash       string `db:"artifact_hash" json:"artifact_hash"`
+	AttemptID          string `db:"attempt_id" json:"attempt_id"`
+}
+
+// What a published repair changed the asset's duration from and to; 0 leaves
+// a duration unknown.
+func (q *Queries) RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error {
+	_, err := q.db.ExecContext(ctx, recordOperatorRestoreDurations,
+		arg.RestoredDurationMs,
+		arg.ReplacedDurationMs,
+		arg.TenantID,
+		arg.ArtifactHash,
+		arg.AttemptID,
 	)
 	return err
 }
