@@ -254,9 +254,13 @@ SKEY=$(new_key "stack-large-chapter-$(date +%s)")
 KEY_ID=$(jq -r '.id // empty' <<<"$SKEY")
 [ -n "$KEY_ID" ] || { fail "createSigningKey: $SKEY"; finish; }
 TOKEN=$(mint "$SKEY" "large-chapter-viewer") || { fail "mint a viewer token"; finish; }
-R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename}}' \
-  "$(jq -cn --arg d "$DVR_ID" '{i:{dvrRecordingId:$d, policy:{type:"JWT", jwt:{}}}}')")
-json_has "$R" '.errors == null and .data.setPlaybackPolicy.__typename != null' || { fail "setPlaybackPolicy: $R"; finish; }
+# The recording is addressed by its DVR hash; any other id answers with an
+# error type in the result union, which is not a policy change.
+R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename
+    ... on DVRRequest{dvrHash} ... on ValidationError{message} ... on NotFoundError{message}}}' \
+  "$(jq -cn --arg d "$DVR" '{i:{dvrRecordingId:$d, policy:{type:"JWT", jwt:{}}}}')")
+json_has "$R" ".errors == null and .data.setPlaybackPolicy.__typename == \"DVRRequest\" and .data.setPlaybackPolicy.dvrHash == \"$DVR\"" ||
+  { fail "setPlaybackPolicy on the recording: $R"; finish; }
 refused_without_token() { [ -z "$(location_at "$FOGHORN_A_URL" "$CPB")" ]; }
 eventually 120 "the chapter refuses a viewer without a token" refused_without_token || finish
 for base in $FOGHORN_A_URLS $FOGHORN_B_URLS; do

@@ -48,8 +48,9 @@ PUSH=${STACK_REPAIR_PUSH_SECONDS:-45}
 CHAPTER_SECONDS=86400
 START=$(utc_now)
 work=$(mktemp -d "$STACK_STATE_DIR/chapter-repair.XXXXXX")
-PUB='' SID='' VIEWER='' SERVER=''
+PUB='' SID='' VIEWER='' SERVER='' KEY_ID=''
 cleanup() {
+  [ -z "$KEY_ID" ] || gql 'mutation($id:ID!){revokeSigningKey(id:$id){__typename}}' "$(jq -cn --arg id "$KEY_ID" '{id:$id}')" >/dev/null
   [ -z "$PUB" ] || stop_publisher "$PUB"
   [ -z "$VIEWER" ] || kill "$VIEWER" 2>/dev/null
   [ -z "$SERVER" ] || kill "$SERVER" 2>/dev/null
@@ -240,10 +241,21 @@ check 'no service logged a PermissionDenied during the repairs' log_absent "$STA
   foghorn foghorn-2 commodore quartermaster bridge "$EDGE"
 
 log "the repaired chapter under a JWT playback policy probes green with an operator viewer grant"
-R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename}}' \
-  "$(jq -cn --arg d "$DVR_ID" '{i:{dvrRecordingId:$d, policy:{type:"JWT", jwt:{}}}}')")
-json_has "$R" '.errors == null and .data.setPlaybackPolicy.__typename != null' || { fail "setPlaybackPolicy: $R"; finish; }
-refused_without_token() { [ -z "$(location_at "$FOGHORN_A_URL" "$CPB")" ]; }
+# A protected recording as a tenant runs it: a JWT policy with an active key.
+KEY_ID=$(gql 'mutation($i:CreateSigningKeyInput!){createSigningKey(input:$i){__typename ... on CreateSigningKeySuccess{signingKey{id}}}}' \
+  "$(jq -cn --arg n "stack-chapter-repair-$(date +%s)" '{i:{name:$n}}')" | jq -r '.data.createSigningKey.signingKey.id // empty')
+[ -n "$KEY_ID" ] || { fail "createSigningKey"; finish; }
+# The recording is addressed by its DVR hash; any other id answers with an
+# error type in the result union, which is not a policy change.
+R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename
+    ... on DVRRequest{dvrHash} ... on ValidationError{message} ... on NotFoundError{message}}}' \
+  "$(jq -cn --arg d "$DVR" '{i:{dvrRecordingId:$d, policy:{type:"JWT", jwt:{}}}}')")
+json_has "$R" ".errors == null and .data.setPlaybackPolicy.__typename == \"DVRRequest\" and .data.setPlaybackPolicy.dvrHash == \"$DVR\"" ||
+  { fail "setPlaybackPolicy on the recording: $R"; finish; }
+refused_without_token() {
+  echo "    requires_auth: recording $(pg commodore "SELECT requires_auth FROM commodore.dvr_recordings WHERE dvr_hash='$DVR'"), chapter playback $(play_status "$FOGHORN_A_URL" "$CPB")"
+  [ -z "$(location_at "$FOGHORN_A_URL" "$CPB")" ]
+}
 eventually 120 "the chapter refuses a viewer without a token" refused_without_token || finish
 eventually 300 "the protected chapter probes green" probe_matches
 check 'the probe played the protected chapter with an operator viewer grant' jq -e '.operator_viewer_grant == true' "$work/probe.json"
