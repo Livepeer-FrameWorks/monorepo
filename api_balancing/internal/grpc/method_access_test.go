@@ -45,9 +45,10 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Recorder: recorder, MaxListed: 68,
 		Proofs: map[string]func(*testing.T){
-			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName: TestSetNodeOperationalMode_ForeignTenantDenied,
-			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:          TestGetNodeHealth_ForeignTenantDenied,
-			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:   TestListNodeUpdateStatusHidesOtherTenantsNodes,
+			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:  TestSetNodeOperationalMode_ForeignTenantDenied,
+			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:           TestGetNodeHealth_ForeignTenantDenied,
+			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:    TestListNodeUpdateStatusHidesOtherTenantsNodes,
+			foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName: TestIssueOperatorViewerGrantKeepsCustomersApart,
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "called by Commodore, Purser, Quartermaster, Bridge and other Foghorns with the service token; the listener refuses every user token", Methods: []string{
@@ -111,7 +112,6 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 				foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 				foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 				foghornpb.DVRControlService_InspectAsset_FullMethodName,
-				foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName,
 				foghornpb.DVRControlService_ListTenantMediaExport_FullMethodName,
 				foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
 				foghornpb.DVRControlService_ReindexAsset_FullMethodName,

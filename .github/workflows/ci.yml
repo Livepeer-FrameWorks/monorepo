@@ -655,6 +655,7 @@ jobs:
               - 'pkg/ctxkeys/**'
               - 'pkg/database/sql/*.go'
               - 'pkg/dns/**'
+              - 'pkg/dtsh/**'
               - 'pkg/dvr/**'
               - 'pkg/dvrpolicy/**'
               - 'pkg/electedjob/**'
