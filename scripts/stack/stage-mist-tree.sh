@@ -9,12 +9,12 @@ out=$2
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/bin" "$stage/lib" "$stage/share"
-# mktemp makes a directory only its owner can enter, and unpacking applies the
-# archive root's mode: on the edge, root unpacks the tree and Mist's own user runs it.
-chmod 755 "$stage" "$stage/bin" "$stage/lib" "$stage/share"
 cp -a "$prefix/bin/." "$stage/bin/"
 if [ -d "$prefix/lib" ]; then cp -a "$prefix/lib/." "$stage/lib/"; fi
 if [ -d "$prefix/share" ]; then cp -a "$prefix/share/." "$stage/share/"; fi
+# mktemp makes a directory only its owner can enter, and unpacking applies the
+# archive's modes, which cp -a took from the prefix: on the edge, root unpacks the tree and Mist's own user runs it.
+chmod 755 "$stage" "$stage/bin" "$stage/lib" "$stage/share"
 for bin in "$stage"/bin/*; do ldd "$bin" 2>/dev/null || true; done |
   awk '$2 == "=>" && $3 ~ /^\// { print $3 }' | sort -u |
   while read -r lib; do

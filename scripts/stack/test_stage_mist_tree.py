@@ -117,6 +117,7 @@ class StageMistTree(unittest.TestCase):
 
     def test_every_user_can_enter_the_unpacked_tree(self):
         self.binary("MistController", ["libSvtAv1Enc.so.1"])
+        (self.prefix / "bin").chmod(0o700)
         result, out = self.stage()
         self.assertEqual(result.returncode, 0, result.stderr)
         with tarfile.open(out) as archive:
