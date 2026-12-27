@@ -8,19 +8,23 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/state"
+	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
 
 const tenantClusterHistoryTimeout = 5 * time.Second
 
 // listTenantClusterAccessFn lists every cluster access row of a tenant,
-// including the rows of access that has ended. Seam for tests.
+// including the rows of access that has ended. Which nodes a message about a
+// tenant's artifact reaches is Foghorn's own decision, whoever triggered it,
+// so it reads the history as Foghorn: an operator's session in ctx may not
+// read it. Seam for tests.
 var listTenantClusterAccessFn = func(ctx context.Context, tenantID string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
 	client := servedClustersClient.Load()
 	if client == nil {
 		return nil, errors.New("quartermaster client not configured")
 	}
-	return client.ListTenantClusterAccess(ctx, tenantID)
+	return client.ListTenantClusterAccess(qmclient.AsService(ctx), tenantID)
 }
 
 // TenantMediaHolders answers which nodes can hold bytes of a tenant's
