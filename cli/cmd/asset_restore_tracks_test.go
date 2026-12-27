@@ -1,0 +1,158 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+)
+
+// ffprobe's compact output lists each stream and each packet; a track's span
+// runs from its first packet to the end of its last one.
+func TestAssetRestoreTrackProbeReadsEachTrackSpan(t *testing.T) {
+	tracks := parseAssetRestoreTracks(strings.Join([]string{
+		"packet|stream_index=0|pts_time=0.000000|duration_time=0.033333",
+		"packet|stream_index=1|pts_time=0.000000|duration_time=0.021333",
+		"packet|stream_index=0|pts_time=46.766667|duration_time=0.033333",
+		"packet|stream_index=1|pts_time=12.778000|duration_time=0.021333",
+		"packet|stream_index=1|pts_time=N/A|duration_time=N/A",
+		"stream|index=0|codec_name=h264|codec_type=video",
+		"stream|index=1|codec_name=aac|codec_type=audio",
+		"stream|index=2|codec_name=mjpeg|codec_type=video",
+	}, "\n"))
+	want := []assetRestoreTrack{
+		{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
+		{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799},
+		{Index: 2, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1},
+	}
+	if len(tracks) != len(want) {
+		t.Fatalf("tracks = %+v", tracks)
+	}
+	for i := range want {
+		if tracks[i] != want[i] {
+			t.Fatalf("track %d = %+v, want %+v", i, tracks[i], want[i])
+		}
+	}
+}
+
+// The rebuilt chapter of the prod repair: video to 46.8 s, real audio only to
+// 12.8 s, and an appended track labelled mjpeg. Each defect is refused.
+func TestAssetRestoreRefusesTracksThatDoNotCoverTheMedia(t *testing.T) {
+	stored := []assetRestoreTrack{{Index: 0, Type: "video", Codec: "h264"}, {Index: 1, Type: "audio", Codec: "aac"}}
+	good := []assetRestoreTrack{
+		{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
+		{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 46790},
+	}
+	if err := checkAssetRestoreTracks(good, stored, false); err != nil {
+		t.Fatalf("complete tracks refused: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		tracks []assetRestoreTrack
+		want   string
+	}{
+		"audio ends early":      {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799}}, "audio track 1 (aac) ends at 12.799 s"},
+		"audio starts late":     {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "aac", StartMs: 12800, EndMs: 46790}}, "audio track 1 (aac) starts at 12.800 s"},
+		"track without packets": {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1}), "video track 2 (mjpeg) has no media"},
+		"layout differs":        {append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "video", Codec: "mjpeg", StartMs: 0, EndMs: 46800}), "tracks differ from the stored media"},
+		"codec differs":         {[]assetRestoreTrack{good[0], {Index: 1, Type: "audio", Codec: "opus", StartMs: 0, EndMs: 46790}}, "tracks differ from the stored media"},
+	} {
+		err := checkAssetRestoreTracks(tc.tracks, stored, false)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want %q", name, err, tc.want)
+		}
+	}
+	changed := append(append([]assetRestoreTrack{}, good...), assetRestoreTrack{Index: 2, Type: "subtitle", Codec: "ass", StartMs: 1000, EndMs: 2000})
+	if err := checkAssetRestoreTracks(changed, stored, true); err != nil {
+		t.Fatalf("an acknowledged layout change was refused: %v", err)
+	}
+}
+
+// The restore checks the tracks before anything reaches storage and prints
+// each track's codec, type and span.
+func TestAssetRestoreChecksTracksBeforeUpload(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "repaired.mkv")
+	if err := os.WriteFile(path, []byte("repaired media"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previousMedia, previousTracks := probeAssetRestoreMedia, probeAssetRestoreTracks
+	probeAssetRestoreMedia = func(context.Context, string) (string, int64, error) { return "mkv", 46_800, nil }
+	probeAssetRestoreTracks = func(context.Context, string, bool) ([]assetRestoreTrack, error) {
+		return []assetRestoreTrack{
+			{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
+			{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799},
+		}, nil
+	}
+	t.Cleanup(func() { probeAssetRestoreMedia, probeAssetRestoreTracks = previousMedia, previousTracks })
+	client := &recordingAssetRestoreClient{}
+	var out bytes.Buffer
+	err := runAssetRestore(t.Context(), &out, client, &commodorepb.AdminResolveAssetResponse{TenantId: "tenant", ArtifactHash: "asset"}, path, assetRestoreOptions{Repair: true})
+	if err == nil || client.begin != nil {
+		t.Fatalf("err = %v, begin = %v: a file whose audio ends early was uploaded", err, client.begin)
+	}
+	if !strings.Contains(out.String(), "track 1 audio aac 0.000-12.799 s") {
+		t.Fatalf("output lacks the track list:\n%s", out.String())
+	}
+}
+
+// A repair is done when no node lists a copy of another size and the stored
+// index describes the repaired media; until then the CLI waits and says what
+// it waits for, and it fails when that does not happen in time.
+func TestAssetRepairWaitsUntilEveryCopyAndTheIndexAreReplaced(t *testing.T) {
+	size, end := int64(803014), int64(46766)
+	stale := &foghornpb.InspectAssetResponse{SizeBytes: &size, NodeCopies: []*foghornpb.InspectedNodeCopy{{NodeId: "edge-us-1", SizeBytes: 302819, Complete: true}}}
+	wrongIndex := &foghornpb.InspectAssetResponse{SizeBytes: &size, ActiveDtshKey: "index", IndexEndMs: new(int64(12778)), IndexProblem: "stored index tracks end at 12778 ms"}
+	done := &foghornpb.InspectAssetResponse{SizeBytes: &size, ActiveDtshKey: "index", IndexEndMs: &end,
+		NodeCopies: []*foghornpb.InspectedNodeCopy{{NodeId: "edge-us-1", SizeBytes: size, Complete: true}}}
+	previous := assetRepairPollInterval
+	assetRepairPollInterval = time.Millisecond
+	t.Cleanup(func() { assetRepairPollInterval = previous })
+
+	reports := []*foghornpb.InspectAssetResponse{stale, wrongIndex, done}
+	var out bytes.Buffer
+	inspect := func(context.Context) (*foghornpb.InspectAssetResponse, error) {
+		r := reports[0]
+		if len(reports) > 1 {
+			reports = reports[1:]
+		}
+		return r, nil
+	}
+	if err := waitForRepairedMedia(t.Context(), &out, inspect, size, time.Minute); err != nil {
+		t.Fatalf("err = %v\n%s", err, out.String())
+	}
+	for _, want := range []string{"edge-us-1 holds 302819 bytes", "stored index tracks end at 12778 ms", "every node copy and the stored index describe the repaired media"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("output lacks %q:\n%s", want, out.String())
+		}
+	}
+
+	reports = []*foghornpb.InspectAssetResponse{stale}
+	err := waitForRepairedMedia(t.Context(), io.Discard, inspect, size, 20*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "edge-us-1 holds 302819 bytes") {
+		t.Fatalf("err = %v, want the timeout to name the stale copy", err)
+	}
+}
+
+// Asset commands send each Foghorn call with the operator's current token:
+// an upload of a large file outlives the 15-minute token the command started
+// with, and its final publish was refused with "invalid token".
+func TestOperatorAssetCallsUseTheCurrentToken(t *testing.T) {
+	previous := resolveOperatorToken
+	t.Cleanup(func() { resolveOperatorToken = previous })
+	resolveOperatorToken = func() (string, error) { return "token-after-refresh", nil }
+	source := operatorBearerSource("token-at-start")
+	if got := source(); got != "token-after-refresh" {
+		t.Fatalf("call sent %q, want the refreshed token", got)
+	}
+	resolveOperatorToken = func() (string, error) { return "", errors.New("credential store locked") }
+	if got := source(); got != "token-at-start" {
+		t.Fatalf("call sent %q when the store could not be read, want the token the command started with", got)
+	}
+}

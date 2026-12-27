@@ -36,6 +36,14 @@ type Options struct {
 	ViewerToken     string
 	Origin          string
 	FFprobe         string
+	// Gaps are the spans of the asset without recorded media, in seconds from
+	// its start; a seek into one lands at the media after it.
+	Gaps []Gap
+}
+
+// Gap is a span of an asset's timeline that the recording has no media for.
+type Gap struct {
+	StartSeconds, EndSeconds float64
 }
 
 type viewer struct {

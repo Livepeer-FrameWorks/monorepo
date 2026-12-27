@@ -16,12 +16,14 @@ import (
 	fwcfg "frameworks/cli/internal/config"
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/assetprobe"
+
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	controlpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"github.com/spf13/cobra"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -112,7 +114,7 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 	viewerResponse, err := cm.ResolveViewer(viewerCtx, req)
 	if err != nil {
 		// Viewer errors can include edge URLs and customer-supplied policy errors.
-		return writeAssetProbeFailure(cmd, report, "viewer routing", fmt.Errorf("viewer resolution failed (%s)", status.Code(err)), storedStep(0))
+		return writeAssetProbeFailure(cmd, report, "viewer routing", assetProbeViewerError(err), storedStep(0))
 	}
 	endpoint, err := assetprobe.SelectEndpoint(viewerResponse, strings.TrimSpace(flags.edge))
 	if err != nil {
@@ -134,6 +136,12 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 		func(ctx context.Context, entry string) (*fhclient.GRPCClient, error) {
 			return diagnosticFoghornClient(ctx, resolver, cfg, entry)
 		})
+	if identity.GetChapterId() != "" && identity.GetDvrHash() != "" {
+		// A seek into a gap of the recording lands at the media after it.
+		if diagnosis, diagErr := assetProbeDVRDiagnosis(ctx, resolver, cfg, identity, flags.service); diagErr == nil {
+			opts.Gaps = chapterGaps(diagnosis, identity.GetChapterId())
+		}
+	}
 	probeCtx, stop := context.WithTimeout(ctx, 3*time.Minute)
 	defer stop()
 	report.Steps = append(assetprobe.Run(probeCtx, endpoint, opts), storedStep(opts.DurationSeconds))
@@ -178,6 +186,50 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 		return assetprobe.Step{Name: name, Error: fmt.Sprintf("issue a storage read grant: %v", err)}
 	}
 	return assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, ffprobe)
+}
+
+// assetProbeDVRDiagnosis reads the recording a chapter belongs to.
+func assetProbeDVRDiagnosis(ctx context.Context, resolver *controlplane.Resolver, cfg fwcfg.Context, identity *commodorepb.AdminResolveAssetResponse, service string) (*foghornpb.DiagnoseDVRResponse, error) {
+	manifest, err := resolver.Manifest(ctx)
+	if err != nil {
+		return nil, err
+	}
+	entry, err := foghornEntryForDVR(manifest, identity.GetOriginClusterId(), strings.TrimSpace(service))
+	if err != nil {
+		return nil, err
+	}
+	client, err := diagnosticFoghornClient(ctx, resolver, cfg, entry)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+	rpc, cancel := adminRPCContextTimeout(ctx, cfg.Auth.JWT, dvrDiagnoseRPCTimeout)
+	defer cancel()
+	return client.DiagnoseDVR(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
+}
+
+// chapterGaps are the recording's segment gaps inside a chapter's window, in
+// seconds from the chapter's first media.
+func chapterGaps(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID string) []assetprobe.Gap {
+	first := diagnosis.GetSegments().GetFirstMediaStartMs()
+	for _, chapter := range diagnosis.GetChapters() {
+		if chapter.GetChapterId() != chapterID {
+			continue
+		}
+		origin := max(chapter.GetStartMs(), first)
+		if chapter.ActualMediaStartMs != nil {
+			origin = chapter.GetActualMediaStartMs()
+		}
+		var gaps []assetprobe.Gap
+		for _, gap := range diagnosis.GetSegments().GetGaps() {
+			start, end := max(gap.GetStartMs(), chapter.GetStartMs()), min(gap.GetEndMs(), chapter.GetEndMs())
+			if end > start {
+				gaps = append(gaps, assetprobe.Gap{StartSeconds: float64(start-origin) / 1000, EndSeconds: float64(end-origin) / 1000})
+			}
+		}
+		return gaps
+	}
+	return nil
 }
 
 // chapterExpectedSeconds is the length of the part of a chapter's window that
@@ -333,4 +385,16 @@ func writeAssetProbeText(w io.Writer, report assetProbeReport) error {
 	}
 	_, err := io.WriteString(w, body.String())
 	return err
+}
+
+// assetProbeViewerError reports a failed viewer resolution by its status code
+// alone: the message can carry edge URLs and customer-supplied policy text.
+// PermissionDenied is the content's playback policy refusing a viewer, such as
+// signed playback without a token.
+func assetProbeViewerError(err error) error {
+	code := status.Code(err)
+	if code == codes.PermissionDenied {
+		return fmt.Errorf("viewer resolution failed (%s): the content's playback policy refused the probe; pass a viewer token with --viewer-token-file, and --origin if the policy limits origins", code)
+	}
+	return fmt.Errorf("viewer resolution failed (%s)", code)
 }

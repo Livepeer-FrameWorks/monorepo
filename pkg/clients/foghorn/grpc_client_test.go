@@ -201,3 +201,18 @@ func first(values []string) string {
 	}
 	return values[0]
 }
+
+// An operator command that runs longer than its access token lives, such as a
+// restore of a multi-gigabyte file, sends each call with the token current at
+// that call: the token it started with expires after 15 minutes.
+func TestOperatorBearerSourceIsReadOnEveryCall(t *testing.T) {
+	current := "token-at-start"
+	ctx := WithOperatorBearerSource(context.Background(), func() string { return current })
+	if got := outgoingAuthToken(ctx, "configured-service"); got != "token-at-start" {
+		t.Fatalf("first call sent %q", got)
+	}
+	current = "token-after-refresh"
+	if got := outgoingAuthToken(ctx, "configured-service"); got != "token-after-refresh" {
+		t.Fatalf("a call after the token was refreshed sent %q, want the refreshed token", got)
+	}
+}

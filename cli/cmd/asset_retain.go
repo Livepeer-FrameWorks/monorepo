@@ -7,7 +7,10 @@ import (
 	"strings"
 	"time"
 
+	fwcfg "frameworks/cli/internal/config"
 	"frameworks/cli/internal/controlplane"
+	fwcredentials "frameworks/cli/internal/credentials"
+
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -76,7 +79,25 @@ func withOperatorAssetCell(ctx context.Context, identifier, service string, fn f
 		return err
 	}
 	defer client.Close()
-	return fn(fhclient.WithOperatorBearer(ctx, jwt), client, identity)
+	return fn(fhclient.WithOperatorBearerSource(ctx, operatorBearerSource(jwt)), client, identity)
+}
+
+// resolveOperatorToken reads the operator's stored session token, renewing it
+// at its login Bridge when it is within a minute of expiry.
+var resolveOperatorToken = func() (string, error) {
+	return fwcredentials.ResolveUserAuth(fwcfg.OSEnv{}, fwcredentials.DefaultStore())
+}
+
+// operatorBearerSource returns the operator's current token on every call, so
+// a command that outlives its access token (an upload of a large restore)
+// keeps authenticating; initial is used when the store cannot be read.
+func operatorBearerSource(initial string) func() string {
+	return func() string {
+		if token, err := resolveOperatorToken(); err == nil && token != "" {
+			return token
+		}
+		return initial
+	}
 }
 
 func parseAssetRetentionDeadline(raw string, now time.Time) (time.Time, error) {

@@ -184,3 +184,20 @@ func TestStreamInfoReportsTheEdgeError(t *testing.T) {
 		t.Fatalf("stream info error: %+v", step)
 	}
 }
+
+// A chapter with no media from 12.8 s to 40 s: a seek to its middle (23.4 s)
+// lands at 40 s. That is the recording, not a seek error, and the step says
+// so. A seek that misses outside a recorded gap still fails.
+func TestSeekIntoARecordedGapIsReportedNotFailed(t *testing.T) {
+	gaps := []Gap{{StartSeconds: 12.8, EndSeconds: 40}}
+	step := mp4SeekStepWithGaps("MP4 middle", 23.4, 40.05, gaps)
+	if step.Error != "" || !strings.Contains(step.Detail, "falls in a recorded gap (12.8-40 s)") {
+		t.Fatalf("seek into a gap = %+v", step)
+	}
+	if step = mp4SeekStepWithGaps("MP4 middle", 45, 60, gaps); step.Error == "" {
+		t.Fatalf("a seek error outside any gap passed: %+v", step)
+	}
+	if step = mp4SeekStepWithGaps("MP4 middle", 23.4, 52, gaps); step.Error == "" {
+		t.Fatalf("a seek past the gap's end passed: %+v", step)
+	}
+}

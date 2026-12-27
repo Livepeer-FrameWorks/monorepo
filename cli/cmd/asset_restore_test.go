@@ -46,6 +46,12 @@ func TestAssetRestoreUploadSkipsVerifiedParts(t *testing.T) {
 	if err = uploadAssetRestoreParts(t.Context(), assetRestoreFile{file: file, size: 10}, plan); err != nil || uploaded.Load() != 1 {
 		t.Fatalf("resumed multipart restore did not upload one part: %d (%v)", uploaded.Load(), err)
 	}
+	// A rerun after every part was stored, such as one whose publish was
+	// refused, sends no part again and goes straight to the publish.
+	plan.UploadedParts = []int32{1, 2}
+	if err = uploadAssetRestoreParts(t.Context(), assetRestoreFile{file: file, size: 10}, plan); err != nil || uploaded.Load() != 1 {
+		t.Fatalf("a rerun with every part stored uploaded again: %d (%v)", uploaded.Load(), err)
+	}
 	var body strings.Builder
 	result := &foghornpb.CompleteAssetRestoreResponse{ArtifactHash: "asset", Status: "published", SizeBytes: 5 << 30}
 	if err = writeAssetRestore(&body, result, false); err != nil || !strings.Contains(body.String(), "5368709120") {
@@ -133,10 +139,11 @@ func TestAssetRestoreRepairSendsRepairAndDuration(t *testing.T) {
 	previous := probeAssetRestoreMedia
 	probeAssetRestoreMedia = func(context.Context, string) (string, int64, error) { return "mkv", 12_360_000, nil }
 	t.Cleanup(func() { probeAssetRestoreMedia = previous })
+	stubCompleteRestoreTracks(t)
 	identity := &commodorepb.AdminResolveAssetResponse{TenantId: "tenant", ArtifactHash: "asset"}
 	for _, repair := range []bool{true, false} {
 		client := &recordingAssetRestoreClient{}
-		if err := runAssetRestore(t.Context(), io.Discard, client, identity, path, repair, false); err != nil {
+		if err := runAssetRestore(t.Context(), io.Discard, client, identity, path, assetRestoreOptions{Repair: repair}); err != nil {
 			t.Fatalf("repair=%t: %v", repair, err)
 		}
 		wantDuration := int64(0)
@@ -158,4 +165,15 @@ func TestAssetRestoreProbeReadsContainerAndDuration(t *testing.T) {
 	if _, durationMs = parseAssetRestoreProbe("format_name=mpegts\nduration=N/A\n"); durationMs != 0 {
 		t.Fatalf("unknown duration = %d", durationMs)
 	}
+}
+
+// stubCompleteRestoreTracks makes every restore source one video and one audio
+// track covering the media.
+func stubCompleteRestoreTracks(t *testing.T) {
+	t.Helper()
+	previous := probeAssetRestoreTracks
+	probeAssetRestoreTracks = func(context.Context, string, bool) ([]assetRestoreTrack, error) {
+		return []assetRestoreTrack{{Index: 0, Type: "video", Codec: "h264", EndMs: 10_000}, {Index: 1, Type: "audio", Codec: "aac", EndMs: 10_000}}, nil
+	}
+	t.Cleanup(func() { probeAssetRestoreTracks = previous })
 }

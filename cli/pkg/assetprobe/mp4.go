@@ -149,16 +149,31 @@ func (v viewer) inspectMP4(ctx context.Context, raw string) []Step {
 			steps = append(steps, step)
 			continue
 		}
-		steps = append(steps, mp4SeekStep(sample.name, sample.at, evidence.first-first.start))
+		steps = append(steps, mp4SeekStepWithGaps(sample.name, sample.at, evidence.first-first.start, v.opts.Gaps))
 	}
 	return steps
 }
 
 func mp4SeekStep(name string, want, got float64) Step {
+	return mp4SeekStepWithGaps(name, want, got, nil)
+}
+
+// mp4SeekStepWithGaps judges a seek: the first packet must be within
+// seekTolerance of the requested time, unless that time falls in a recorded
+// gap and the packet is the first media after it.
+func mp4SeekStepWithGaps(name string, want, got float64, gaps []Gap) Step {
 	step := Step{Name: name, RequestedSeconds: &want, ObservedSeconds: &got}
-	if math.Abs(want-got) > seekTolerance {
-		step.Error = fmt.Sprintf("first packet was %.2fs from the requested timestamp", math.Abs(want-got))
+	if math.Abs(want-got) <= seekTolerance {
+		return step
 	}
+	for _, gap := range gaps {
+		if want >= gap.StartSeconds-seekTolerance && want <= gap.EndSeconds && got >= want && got <= gap.EndSeconds+seekTolerance {
+			step.Detail = fmt.Sprintf("falls in a recorded gap (%s-%s s); the next media starts at %.2f s",
+				strconv.FormatFloat(gap.StartSeconds, 'f', -1, 64), strconv.FormatFloat(gap.EndSeconds, 'f', -1, 64), got)
+			return step
+		}
+	}
+	step.Error = fmt.Sprintf("first packet was %.2fs from the requested timestamp", math.Abs(want-got))
 	return step
 }
 

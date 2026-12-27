@@ -146,7 +146,21 @@ func WithOperatorBearer(ctx context.Context, jwt string) context.Context {
 	return context.WithValue(ctx, operatorBearerKey{}, jwt)
 }
 
+type operatorBearerSourceKey struct{}
+
+// WithOperatorBearerSource is WithOperatorBearer for a command that can
+// outlive its access token: source is read on every call and returns the
+// operator's current token, renewed by the caller as it nears expiry.
+func WithOperatorBearerSource(ctx context.Context, source func() string) context.Context {
+	return context.WithValue(ctx, operatorBearerSourceKey{}, source)
+}
+
 func outgoingAuthToken(ctx context.Context, configuredServiceToken string) string {
+	if source, ok := ctx.Value(operatorBearerSourceKey{}).(func() string); ok && source != nil {
+		if bearer := source(); bearer != "" {
+			return bearer
+		}
+	}
 	if bearer, ok := ctx.Value(operatorBearerKey{}).(string); ok && bearer != "" {
 		return bearer
 	}

@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -26,7 +27,8 @@ import (
 
 func newAssetRestoreCmd() *cobra.Command {
 	var from, service string
-	var repair bool
+	var repair, allowTrackChange bool
+	var wait time.Duration
 	cmd := &cobra.Command{
 		Use:   "restore <playback-id|chapter-id|artifact-hash>",
 		Short: "Publish a verified backup as a new media attempt on its storage backend",
@@ -36,13 +38,31 @@ func newAssetRestoreCmd() *cobra.Command {
 				return fmt.Errorf("--from requires a media backup file or HTTP(S) URL")
 			}
 			return withOperatorAssetCell(cmd.Context(), args[0], service, func(ctx context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse) error {
-				return runAssetRestore(ctx, cmd.OutOrStdout(), client, identity, from, repair, output == "json")
+				opts := assetRestoreOptions{Repair: repair, AllowTrackChange: allowTrackChange, JSON: output == "json", Wait: wait}
+				opts.Inspect = func(ctx context.Context) (*foghornpb.InspectAssetResponse, error) {
+					return client.InspectAsset(ctx, &foghornpb.InspectAssetRequest{TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash()})
+				}
+				opts.StoredTracks = func(ctx context.Context) ([]assetRestoreTrack, error) {
+					grant, err := issueAssetShare(ctx, assetShareCalls{
+						record: func(_ context.Context, req *commodorepb.AdminRecordDiagnosticReadRequest) error {
+							return recordDiagnosticAccess(cmd.Context(), req)
+						},
+						share: client.ShareAsset,
+					}, identity, 15*time.Minute, "", service)
+					if err != nil {
+						return nil, err
+					}
+					return probeAssetRestoreTracks(ctx, grant.GetDownloadUrl(), false)
+				}
+				return runAssetRestore(ctx, cmd.OutOrStdout(), client, identity, from, opts)
 			})
 		},
 	}
 	cmd.Flags().StringVar(&from, "from", "", "media backup file, or an HTTP(S) URL that answers byte ranges (streamed to storage, not copied locally)")
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query")
 	cmd.Flags().BoolVar(&repair, "repair", false, "publish a repaired file of a VOD or chapter whose size differs from the stored media, with its probed duration")
+	cmd.Flags().DurationVar(&wait, "wait", 30*time.Minute, "with --repair, how long to wait until every node copy and the stored index describe the repaired media (0 returns at publish)")
+	cmd.Flags().BoolVar(&allowTrackChange, "allow-track-change", false, "accept audio and video tracks that differ from the stored media's in type, codec or order")
 	return cmd
 }
 
@@ -56,7 +76,19 @@ type assetRestoreClient interface {
 // milliseconds with ffprobe.
 var probeAssetRestoreMedia = probeAssetRestoreSource
 
-func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, repair, jsonOutput bool) error {
+// assetRestoreOptions are the choices of one restore. StoredTracks reads the
+// stored media's tracks; nil, or an error, leaves them unknown.
+type assetRestoreOptions struct {
+	Repair, AllowTrackChange, JSON bool
+	StoredTracks                   func(context.Context) ([]assetRestoreTrack, error)
+	// Wait bounds how long a repair waits for the nodes and the index (see
+	// waitForRepairedMedia), which Inspect reads; 0 or nil returns at publish.
+	Wait    time.Duration
+	Inspect func(context.Context) (*foghornpb.InspectAssetResponse, error)
+}
+
+func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, opts assetRestoreOptions) error {
+	repair, jsonOutput := opts.Repair, opts.JSON
 	source, cleanup, err := openAssetRestoreSource(ctx, from)
 	if err != nil {
 		return err
@@ -68,6 +100,26 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	}
 	if repair && durationMs <= 0 {
 		return fmt.Errorf("ffprobe reported no duration for the repaired file")
+	}
+	// Every track must cover the media: a track that stops early, starts late
+	// or has no packets plays as silence or a frozen picture.
+	tracks, err := probeAssetRestoreTracks(ctx, from, true)
+	if err != nil {
+		return err
+	}
+	trackOut := w
+	if jsonOutput {
+		trackOut = os.Stderr
+	}
+	writeAssetRestoreTracks(trackOut, tracks)
+	var stored []assetRestoreTrack
+	if opts.StoredTracks != nil {
+		if stored, err = opts.StoredTracks(ctx); err != nil {
+			return fmt.Errorf("could not read the stored media's tracks to compare with: %w", err)
+		}
+	}
+	if err = checkAssetRestoreTracks(tracks, stored, opts.AllowTrackChange); err != nil {
+		return err
 	}
 	sourceDigest, err := assetRestoreDigest(ctx, source)
 	if err != nil {
@@ -102,7 +154,20 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	if err != nil {
 		return err
 	}
-	return writeAssetRestore(w, result, jsonOutput)
+	if err = writeAssetRestore(w, result, jsonOutput); err != nil {
+		return err
+	}
+	progress := w
+	if jsonOutput {
+		progress = os.Stderr
+	}
+	for _, failure := range result.GetDropFailures() {
+		_, _ = fmt.Fprintf(progress, "Node %s was not told to drop the previous version (%s); it is told again on its next report\n", failure.GetNodeId(), failure.GetError())
+	}
+	if !repair || opts.Wait <= 0 || opts.Inspect == nil {
+		return nil
+	}
+	return waitForRepairedMedia(ctx, progress, opts.Inspect, result.GetSizeBytes(), opts.Wait)
 }
 
 // assetRestoreSource is the backup being restored. Every read opens a fresh

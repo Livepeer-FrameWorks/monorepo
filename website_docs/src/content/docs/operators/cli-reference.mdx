@@ -1072,7 +1072,17 @@ reports `unknown` until its edges run a release that reports them.
 frameworks cluster diagnose media-indexes
 frameworks cluster diagnose media-indexes --service foghorn-us --limit 500 --output json
 frameworks cluster diagnose media-indexes --rebuild
+frameworks cluster diagnose media-indexes --verify-durations --limit 1000
 ```
+
+`--verify-durations` reads up to `--limit` stored indexes of each cell and
+lists every index that does not describe its media: its longest track ends
+more than two seconds, or one percent of a longer video, away from the
+catalog duration, or the object is not a valid index. Each cell also reads
+its stored indexes in the background, 20 every two minutes, and logs each such
+index as a warning. Rebuild one with `frameworks asset reindex <id> --force`.
+Foghorn reads every index a node uploads before it publishes it and refuses
+one whose tracks do not end at the catalog duration.
 
 The command only reads unless you pass `--rebuild`, which starts rebuilds right
 away within the background limits. Run it again to start more. A rebuild that
@@ -2392,8 +2402,11 @@ frameworks asset inspect <dvr-hash> --service foghorn-eu --output json
 ```
 
 The report includes the tenant, catalog identity, recording and chapter links,
-active media and index keys, size, index version, retention, and complete local
-copies reported by edges. The JSON report groups catalog fields under `identity`
+active media and index keys, size, catalog duration, index version, retention,
+complete local copies reported by edges, and every node copy Foghorn lists with
+its size, marked when it is another version than the stored media. Foghorn
+reads the stored index and reports where its longest track ends; when that does
+not match the catalog duration the report shows an index problem. The JSON report groups catalog fields under `identity`
 and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
 
 Foghorn lists all pages under the asset's storage prefix and labels active,
@@ -2431,6 +2444,12 @@ the last 16 MiB and reports the last media timestamp. A DVR chapter fails the
 step when that timestamp falls more than 10 seconds short of the part of its
 window that the recording's segments cover. Other media fail it against the
 catalog duration. Files in other containers are reported as not checked.
+
+For a DVR chapter the probe reads the recording's segment gaps. An MP4 seek
+into a gap lands at the first media after it; the step reports that the seek
+falls in a recorded gap instead of failing. A seek that lands anywhere else
+still fails. When the content's playback policy refuses the probe, the
+viewer-routing step says so and names `--viewer-token-file`.
 
 `--edge` selects from the routes Foghorn offered to the viewer. `--service`
 selects the Foghorn entry for the edge version lookup. Protected assets use an
@@ -2518,6 +2537,15 @@ or streams an HTTP(S) source through byte-range requests straight to storage
 without keeping a copy on the machine that runs it; a server that does not
 answer byte ranges is refused.
 
+Before anything is uploaded the CLI reads every packet of the source and
+prints each track's type, codec and span. It refuses a source whose audio or
+video track starts more than two seconds (or one percent of a longer file)
+after the media's start, ends that long before its end, or has no packets, and
+one whose audio and video tracks differ from the stored media's in type, codec
+or order, unless `--allow-track-change` acknowledges the change. Reading the
+stored media's tracks issues a 15-minute download grant, recorded like
+`asset share`.
+
 ```bash
 frameworks asset restore <chapter-playback-id> --from ./backup/objects/<file> --output json
 ```
@@ -2545,12 +2573,22 @@ media, and an index built from media of another size is refused.
 frameworks asset restore <chapter-playback-id> --from https://backup.example/<file> --repair
 ```
 
+With `--repair` the command returns once no node lists a copy of another size
+and the stored index describes the repaired media, and prints what it waits
+for; `--wait` bounds that (30 minutes by default, `0` returns at publish). A
+node that could not be told to drop the previous version is named; it is told
+again on its next report. Foghorn tells every node whose inventory lists the
+asset, whatever the tenant's access history says, and every other node that
+may hold a relay cache of it.
+
 A chapter can be repaired while edges still hold its previous version, once
 no finalize of it is running. Foghorn keeps those copies out of routing and
 tells the nodes to drop them, as after a chapter is finalized again; a node
-that misses the request is told again on its next report. A node stops the
-streams that still read its copy of the previous version, so their viewers
-reconnect to the repaired media, and then removes the copy. Edges tell the
+that misses the request is told again on its next report. Unless a node holds
+a copy of the repaired size, it stops every stream that reads its copy of the
+previous version or reads the asset through its relay, so their viewers
+reconnect to the repaired media, and then removes the copy. A forced index job
+also stops the stream whose index it replaces. Edges tell the
 previous version only by its size, so a repaired file of the stored size,
 or of the size an edge copy has, waits until no edge holds a complete copy.
 A VOD that is not a chapter also waits until no edge holds a complete copy.
