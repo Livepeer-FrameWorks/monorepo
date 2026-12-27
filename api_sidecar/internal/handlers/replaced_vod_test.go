@@ -3,7 +3,10 @@ package handlers
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
+
+	"frameworks/api_sidecar/internal/leases"
 )
 
 func writeSized(t *testing.T, path string, size int) {
@@ -62,5 +65,38 @@ func TestDropReplacedVODKeepsTheCurrentVersion(t *testing.T) {
 	}
 	if !exists(media) || !exists(media+".dtsh") {
 		t.Fatal("the current version or its index was removed")
+	}
+}
+
+// A copy of the previous version that a running stream holds is still
+// dropped: the node stops every stream that holds it, so no viewer keeps
+// reading the previous media and the next one is served the current media.
+func TestDropReplacedVODStopsTheStreamsHoldingThePreviousVersion(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	tracker := installTestTracker(t)
+	leases.MarkMistReconcileDone()
+	var stopped []string
+	prevStop := stopMistStream
+	stopMistStream = func(name string) error { stopped = append(stopped, name); return nil }
+	t.Cleanup(func() { stopMistStream = prevStop })
+
+	const hash = "aabbccddeeff00112233445566778877"
+	media := filepath.Join(h.storagePath, "vod", hash+".mkv")
+	writeSized(t, media, 1000)
+	writeSized(t, media+".dtsh", 10)
+	tracker.AcquireResolvedSource("vod+playback1", []string{media, media + ".dtsh"}, leases.AssetKey{Type: "vod", Hash: hash}, nil,
+		leases.SourceEntry{StreamName: "vod+playback1", LocalPath: media, AssetType: "vod", InternalName: "playback1"})
+	tracker.AcquireViewer("session-1", "vod+playback2", media)
+
+	_, dropped, err := h.DropReplacedVOD(hash, 2000)
+	if err != nil || !dropped {
+		t.Fatalf("dropped=%v err=%v; want the previous version dropped although streams held it", dropped, err)
+	}
+	if exists(media) || exists(media+".dtsh") {
+		t.Fatal("the previous version or its index stayed on disk")
+	}
+	slices.Sort(stopped)
+	if !slices.Equal(stopped, []string{"vod+playback1", "vod+playback2"}) {
+		t.Fatalf("stopped streams = %v, want every stream holding the previous version", stopped)
 	}
 }

@@ -15,6 +15,7 @@ package leases
 import (
 	"errors"
 	"os"
+	"sort"
 	"sync"
 	"time"
 )
@@ -531,6 +532,33 @@ func (t *Tracker) IsPathLeased(path string) bool {
 		return true
 	}
 	return false
+}
+
+// StreamsHoldingPaths returns, sorted, the Mist streams whose source lease or
+// viewer sessions pin any of paths.
+func (t *Tracker) StreamsHoldingPaths(paths []string) []string {
+	if t == nil {
+		return nil
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	streams := map[string]struct{}{}
+	for _, path := range paths {
+		for stream := range t.pathSource[path] {
+			streams[stream] = struct{}{}
+		}
+		for session := range t.pathViewer[path] {
+			if lease := t.viewers[session]; lease != nil && lease.StreamName != "" {
+				streams[lease.StreamName] = struct{}{}
+			}
+		}
+	}
+	names := make([]string, 0, len(streams))
+	for stream := range streams {
+		names = append(names, stream)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // IsAssetLeased returns true when any source lease pins the asset key.
