@@ -118,6 +118,11 @@ func (p *Processor) enforcePlaybackPolicy(ctx context.Context, internalName stri
 	if p.RefuseBlockedReferrer(ctx, internalName, marker.TenantID, userNew) {
 		return "false", nil
 	}
+	// A grant names one stored artifact; a live stream has no artifact hash.
+	if marker.ArtifactHash != "" && marker.ArtifactHash == internalName &&
+		OperatorViewerGrantAllows(p.logger, mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken()), marker.ArtifactHash, userNew.GetSessionId()) {
+		return "true", nil
+	}
 	// A marked signed authority is the local source of truth. Consult it before
 	// the connected-mode marker cache: that cache may still describe a stream as
 	// public after a tombstone, tenant denial, policy replacement, or hard expiry.

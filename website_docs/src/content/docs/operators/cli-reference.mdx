@@ -2448,8 +2448,17 @@ catalog duration. Files in other containers are reported as not checked.
 For a DVR chapter the probe reads the recording's segment gaps. An MP4 seek
 into a gap lands at the first media after it; the step reports that the seek
 falls in a recorded gap instead of failing. A seek that lands anywhere else
-still fails. When the content's playback policy refuses the probe, the
-viewer-routing step says so and names `--viewer-token-file`.
+still fails.
+
+When the content's playback policy refuses the probe and no
+`--viewer-token-file` was passed, the probe asks the asset's Foghorn for an
+operator viewer grant and plays the asset with it. The grant is a token of at
+most 10 minutes for that one stored asset, never a live stream, issued only to
+a platform operator and signed with its own key derived from the platform
+secret, so no other credential is accepted as one and it is accepted as no
+other credential. Foghorn logs who received it and every playback it admits.
+The report says when the probe used one. Edges that cannot reach Foghorn do
+not accept it.
 
 `--edge` selects from the routes Foghorn offered to the viewer. `--service`
 selects the Foghorn entry for the edge version lookup. Protected assets use an

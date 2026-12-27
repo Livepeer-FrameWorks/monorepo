@@ -417,6 +417,12 @@ func (c *GRPCClient) AuditStorageAttempts(ctx context.Context, req *foghornpb.Au
 	return c.dvr.AuditStorageAttempts(ctx, req)
 }
 
+func (c *GRPCClient) IssueOperatorViewerGrant(ctx context.Context, req *foghornpb.IssueOperatorViewerGrantRequest) (*foghornpb.IssueOperatorViewerGrantResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.IssueOperatorViewerGrant(ctx, req)
+}
+
 func (c *GRPCClient) ShareAsset(ctx context.Context, req *foghornpb.ShareAssetRequest) (*foghornpb.ShareAssetResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

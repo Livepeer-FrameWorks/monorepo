@@ -456,6 +456,7 @@ const (
 	DVRControlService_RetainAsset_FullMethodName               = "/foghorn.DVRControlService/RetainAsset"
 	DVRControlService_AuditStorageAttempts_FullMethodName      = "/foghorn.DVRControlService/AuditStorageAttempts"
 	DVRControlService_ShareAsset_FullMethodName                = "/foghorn.DVRControlService/ShareAsset"
+	DVRControlService_IssueOperatorViewerGrant_FullMethodName  = "/foghorn.DVRControlService/IssueOperatorViewerGrant"
 	DVRControlService_ReindexAsset_FullMethodName              = "/foghorn.DVRControlService/ReindexAsset"
 	DVRControlService_BeginAssetRestore_FullMethodName         = "/foghorn.DVRControlService/BeginAssetRestore"
 	DVRControlService_CompleteAssetRestore_FullMethodName      = "/foghorn.DVRControlService/CompleteAssetRestore"
@@ -515,6 +516,10 @@ type DVRControlServiceClient interface {
 	RetainAsset(ctx context.Context, in *RetainAssetRequest, opts ...grpc.CallOption) (*RetainAssetResponse, error)
 	AuditStorageAttempts(ctx context.Context, in *AuditStorageAttemptsRequest, opts ...grpc.CallOption) (*AuditStorageAttemptsResponse, error)
 	ShareAsset(ctx context.Context, in *ShareAssetRequest, opts ...grpc.CallOption) (*ShareAssetResponse, error)
+	// IssueOperatorViewerGrant signs a short-lived token that lets the calling
+	// platform operator play one stored asset through its viewer path, whatever
+	// its playback policy.
+	IssueOperatorViewerGrant(ctx context.Context, in *IssueOperatorViewerGrantRequest, opts ...grpc.CallOption) (*IssueOperatorViewerGrantResponse, error)
 	ReindexAsset(ctx context.Context, in *ReindexAssetRequest, opts ...grpc.CallOption) (*ReindexAssetResponse, error)
 	BeginAssetRestore(ctx context.Context, in *BeginAssetRestoreRequest, opts ...grpc.CallOption) (*BeginAssetRestoreResponse, error)
 	CompleteAssetRestore(ctx context.Context, in *CompleteAssetRestoreRequest, opts ...grpc.CallOption) (*CompleteAssetRestoreResponse, error)
@@ -687,6 +692,16 @@ func (c *dVRControlServiceClient) ShareAsset(ctx context.Context, in *ShareAsset
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) IssueOperatorViewerGrant(ctx context.Context, in *IssueOperatorViewerGrantRequest, opts ...grpc.CallOption) (*IssueOperatorViewerGrantResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(IssueOperatorViewerGrantResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_IssueOperatorViewerGrant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dVRControlServiceClient) ReindexAsset(ctx context.Context, in *ReindexAssetRequest, opts ...grpc.CallOption) (*ReindexAssetResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ReindexAssetResponse)
@@ -798,6 +813,10 @@ type DVRControlServiceServer interface {
 	RetainAsset(context.Context, *RetainAssetRequest) (*RetainAssetResponse, error)
 	AuditStorageAttempts(context.Context, *AuditStorageAttemptsRequest) (*AuditStorageAttemptsResponse, error)
 	ShareAsset(context.Context, *ShareAssetRequest) (*ShareAssetResponse, error)
+	// IssueOperatorViewerGrant signs a short-lived token that lets the calling
+	// platform operator play one stored asset through its viewer path, whatever
+	// its playback policy.
+	IssueOperatorViewerGrant(context.Context, *IssueOperatorViewerGrantRequest) (*IssueOperatorViewerGrantResponse, error)
 	ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error)
 	BeginAssetRestore(context.Context, *BeginAssetRestoreRequest) (*BeginAssetRestoreResponse, error)
 	CompleteAssetRestore(context.Context, *CompleteAssetRestoreRequest) (*CompleteAssetRestoreResponse, error)
@@ -871,6 +890,9 @@ func (UnimplementedDVRControlServiceServer) AuditStorageAttempts(context.Context
 }
 func (UnimplementedDVRControlServiceServer) ShareAsset(context.Context, *ShareAssetRequest) (*ShareAssetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ShareAsset not implemented")
+}
+func (UnimplementedDVRControlServiceServer) IssueOperatorViewerGrant(context.Context, *IssueOperatorViewerGrantRequest) (*IssueOperatorViewerGrantResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method IssueOperatorViewerGrant not implemented")
 }
 func (UnimplementedDVRControlServiceServer) ReindexAsset(context.Context, *ReindexAssetRequest) (*ReindexAssetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReindexAsset not implemented")
@@ -1163,6 +1185,24 @@ func _DVRControlService_ShareAsset_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_IssueOperatorViewerGrant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(IssueOperatorViewerGrantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).IssueOperatorViewerGrant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_IssueOperatorViewerGrant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).IssueOperatorViewerGrant(ctx, req.(*IssueOperatorViewerGrantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DVRControlService_ReindexAsset_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReindexAssetRequest)
 	if err := dec(in); err != nil {
@@ -1333,6 +1373,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ShareAsset",
 			Handler:    _DVRControlService_ShareAsset_Handler,
+		},
+		{
+			MethodName: "IssueOperatorViewerGrant",
+			Handler:    _DVRControlService_IssueOperatorViewerGrant_Handler,
 		},
 		{
 			MethodName: "ReindexAsset",

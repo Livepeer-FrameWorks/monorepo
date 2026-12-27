@@ -24,11 +24,14 @@
 # active index describes the repaired media, judged by the duration in the
 # index against the file's own; `asset inspect` reports no index problem; the
 # cell's stored-index verification lists no index of other media; and no
-# service logged a PermissionDenied.
+# service logged a PermissionDenied. Last, under a JWT playback policy on the
+# recording that refuses a viewer without a token, the operator probe plays the
+# repaired chapter with an operator viewer grant and reads it green.
 # Catches: prod, a repaired chapter whose edge kept serving the previous
 # 12.8 s copy because a probe-booted stream held it, whose stored index was
 # built from that copy, whose node fan-out failed with PermissionDenied, and a
-# rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted.
+# rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted;
+# and protected chapters that no operator command could probe on an edge.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -235,4 +238,13 @@ repair_with full.mkv
 
 check 'no service logged a PermissionDenied during the repairs' log_absent "$START" 'PermissionDenied|permission denied' \
   foghorn foghorn-2 commodore quartermaster bridge "$EDGE"
+
+log "the repaired chapter under a JWT playback policy probes green with an operator viewer grant"
+R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename}}' \
+  "$(jq -cn --arg d "$DVR_ID" '{i:{dvrRecordingId:$d, policy:{type:"JWT", jwt:{}}}}')")
+json_has "$R" '.errors == null and .data.setPlaybackPolicy.__typename != null' || { fail "setPlaybackPolicy: $R"; finish; }
+refused_without_token() { [ -z "$(location_at "$FOGHORN_A_URL" "$CPB")" ]; }
+eventually 120 "the chapter refuses a viewer without a token" refused_without_token || finish
+eventually 300 "the protected chapter probes green" probe_matches
+check 'the probe played the protected chapter with an operator viewer grant' jq -e '.operator_viewer_grant == true' "$work/probe.json"
 finish

@@ -9,6 +9,7 @@ import (
 	"frameworks/cli/pkg/assetprobe"
 
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -64,5 +65,34 @@ func TestViewerRoutingRefusalNamesThePlaybackPolicy(t *testing.T) {
 	}
 	if err = assetProbeViewerError(status.Error(codes.Unavailable, "x")); err.Error() != "viewer resolution failed (Unavailable)" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// A protected asset refuses an operator without a viewer token; the probe then
+// plays it with an operator viewer grant, which the playback then carries.
+func TestProtectedAssetIsProbedWithAnOperatorViewerGrant(t *testing.T) {
+	var sent []string
+	resolve := func(req *sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error) {
+		sent = append(sent, req.GetViewerToken())
+		if req.GetViewerToken() != "operator-grant" {
+			return nil, status.Error(codes.PermissionDenied, "playback access denied")
+		}
+		return &sharedpb.ViewerEndpointResponse{}, nil
+	}
+	var opts assetprobe.Options
+	var report assetProbeReport
+	if _, err := resolveAssetProbeViewer(&sharedpb.ViewerEndpointRequest{ContentId: "p"}, &opts, &report, resolve,
+		func() (string, error) { return "operator-grant", nil }); err != nil {
+		t.Fatalf("protected asset with an operator viewer grant: %v", err)
+	}
+	if opts.ViewerToken != "operator-grant" || !report.OperatorViewerGrant || len(sent) != 2 {
+		t.Fatalf("token for playback %q, report grant %v, resolves %q", opts.ViewerToken, report.OperatorViewerGrant, sent)
+	}
+	// A viewer token the operator passed is never replaced.
+	opts = assetprobe.Options{ViewerToken: "tenant-token"}
+	report = assetProbeReport{}
+	if _, err := resolveAssetProbeViewer(&sharedpb.ViewerEndpointRequest{ContentId: "p", ViewerToken: &opts.ViewerToken}, &opts, &report, resolve,
+		func() (string, error) { t.Fatal("grant issued although a viewer token was passed"); return "", nil }); status.Code(err) == codes.OK || report.OperatorViewerGrant {
+		t.Fatalf("passed token refused: %v, grant %v", err, report.OperatorViewerGrant)
 	}
 }

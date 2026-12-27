@@ -111,6 +111,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 				foghornpb.DVRControlService_DiagnoseDVR_FullMethodName,
 				foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 				foghornpb.DVRControlService_InspectAsset_FullMethodName,
+				foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName,
 				foghornpb.DVRControlService_ListTenantMediaExport_FullMethodName,
 				foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
 				foghornpb.DVRControlService_ReindexAsset_FullMethodName,

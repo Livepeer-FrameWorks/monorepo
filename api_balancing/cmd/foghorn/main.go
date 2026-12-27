@@ -1344,6 +1344,7 @@ func main() {
 		[]string{"reason", "service"},
 	)
 	triggerProcessor := triggers.NewProcessor(logger, commodoreClient, decklogClient, lb, geoipReader)
+	triggers.SetOperatorViewerGrantSecret([]byte(cfg.JWTSecret))
 	abuseVerification.Bind(triggerProcessor)
 	triggerProcessor.SetPublisherAdmissionRepository(control.NewPublisherAdmissionRepository(db))
 	triggerProcessor.SetTenantTrustMemory(triggers.DBTenantTrustMemory{DB: db})

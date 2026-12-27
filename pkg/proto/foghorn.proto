@@ -103,6 +103,10 @@ service DVRControlService {
   rpc RetainAsset(RetainAssetRequest) returns (RetainAssetResponse);
   rpc AuditStorageAttempts(AuditStorageAttemptsRequest) returns (AuditStorageAttemptsResponse);
   rpc ShareAsset(ShareAssetRequest) returns (ShareAssetResponse);
+  // IssueOperatorViewerGrant signs a short-lived token that lets the calling
+  // platform operator play one stored asset through its viewer path, whatever
+  // its playback policy.
+  rpc IssueOperatorViewerGrant(IssueOperatorViewerGrantRequest) returns (IssueOperatorViewerGrantResponse);
   rpc ReindexAsset(ReindexAssetRequest) returns (ReindexAssetResponse);
   rpc BeginAssetRestore(BeginAssetRestoreRequest) returns (BeginAssetRestoreResponse);
   rpc CompleteAssetRestore(CompleteAssetRestoreRequest) returns (CompleteAssetRestoreResponse);
@@ -232,6 +236,16 @@ message ShareAssetResponse {
   google.protobuf.Timestamp expires_at = 2;
   int64 size_bytes = 3;
   string filename = 4;
+}
+
+message IssueOperatorViewerGrantRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+}
+
+message IssueOperatorViewerGrantResponse {
+  string token = 1;
+  google.protobuf.Timestamp expires_at = 2;
 }
 
 message ReindexAssetRequest {

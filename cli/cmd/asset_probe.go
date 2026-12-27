@@ -35,8 +35,11 @@ type assetProbeReport struct {
 	DurationSeconds float64           `json:"catalog_duration_seconds,omitempty"`
 	Versions        map[string]string `json:"edge_versions,omitempty"`
 	VersionError    string            `json:"edge_versions_error,omitempty"`
-	FirstFailure    string            `json:"first_failure,omitempty"`
-	Steps           []assetprobe.Step `json:"steps"`
+	// OperatorViewerGrant reports that the playback policy refused the probe
+	// and it played the asset with an operator viewer grant.
+	OperatorViewerGrant bool              `json:"operator_viewer_grant,omitempty"`
+	FirstFailure        string            `json:"first_failure,omitempty"`
+	Steps               []assetprobe.Step `json:"steps"`
 }
 
 type assetProbeFlags struct {
@@ -111,10 +114,13 @@ func runAssetProbeCommand(cmd *cobra.Command, playbackID string, flags assetProb
 	if opts.Origin != "" {
 		req.ViewerOrigin = &opts.Origin
 	}
-	viewerResponse, err := cm.ResolveViewer(viewerCtx, req)
+	viewerResponse, err := resolveAssetProbeViewer(req, &opts, &report,
+		func(req *sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error) {
+			return cm.ResolveViewer(viewerCtx, req)
+		},
+		func() (string, error) { return assetProbeViewerGrant(ctx, resolver, cfg, identity, flags.service) })
 	if err != nil {
-		// Viewer errors can include edge URLs and customer-supplied policy errors.
-		return writeAssetProbeFailure(cmd, report, "viewer routing", assetProbeViewerError(err), storedStep(0))
+		return writeAssetProbeFailure(cmd, report, "viewer routing", err, storedStep(0))
 	}
 	endpoint, err := assetprobe.SelectEndpoint(viewerResponse, strings.TrimSpace(flags.edge))
 	if err != nil {
@@ -353,6 +359,9 @@ func writeAssetProbe(w io.Writer, report assetProbeReport, asJSON bool) error {
 func writeAssetProbeText(w io.Writer, report assetProbeReport) error {
 	var body strings.Builder
 	fmt.Fprintf(&body, "Playback %s  Edge %s  Cluster %s\n", report.PlaybackID, dashIfEmpty(report.Edge), dashIfEmpty(report.Cluster))
+	if report.OperatorViewerGrant {
+		fmt.Fprintln(&body, "  Played with an operator viewer grant: the playback policy refused the probe without a viewer token")
+	}
 	if report.VersionError != "" {
 		fmt.Fprintf(&body, "  Edge versions unavailable (%s)\n", report.VersionError)
 	}
@@ -391,6 +400,55 @@ func writeAssetProbeText(w io.Writer, report assetProbeReport) error {
 // alone: the message can carry edge URLs and customer-supplied policy text.
 // PermissionDenied is the content's playback policy refusing a viewer, such as
 // signed playback without a token.
+// resolveAssetProbeViewer resolves the viewer route. When the playback policy
+// refuses an operator who passed no viewer token, it plays the asset with an
+// operator viewer grant for it instead and records that in the report.
+func resolveAssetProbeViewer(req *sharedpb.ViewerEndpointRequest, opts *assetprobe.Options, report *assetProbeReport,
+	resolve func(*sharedpb.ViewerEndpointRequest) (*sharedpb.ViewerEndpointResponse, error), grant func() (string, error),
+) (*sharedpb.ViewerEndpointResponse, error) {
+	response, err := resolve(req)
+	if status.Code(err) == codes.PermissionDenied && opts.ViewerToken == "" {
+		token, grantErr := grant()
+		if grantErr != nil {
+			return nil, fmt.Errorf("%w; issuing an operator viewer grant failed (%s)", assetProbeViewerError(err), status.Code(grantErr))
+		}
+		opts.ViewerToken = token
+		report.OperatorViewerGrant = true
+		req.ViewerToken = &opts.ViewerToken
+		response, err = resolve(req)
+	}
+	if err != nil {
+		// Viewer errors can include edge URLs and customer-supplied policy errors.
+		return nil, assetProbeViewerError(err)
+	}
+	return response, nil
+}
+
+// assetProbeViewerGrant asks the asset's Foghorn for an operator viewer grant
+// for this asset alone; Foghorn logs who received it.
+var assetProbeViewerGrant = func(ctx context.Context, resolver *controlplane.Resolver, cfg fwcfg.Context, identity *commodorepb.AdminResolveAssetResponse, service string) (string, error) {
+	manifest, err := resolver.Manifest(ctx)
+	if err != nil {
+		return "", err
+	}
+	entry, err := foghornEntryForDVR(manifest, identity.GetOriginClusterId(), strings.TrimSpace(service))
+	if err != nil {
+		return "", err
+	}
+	client, err := diagnosticFoghornClient(ctx, resolver, cfg, entry)
+	if err != nil {
+		return "", err
+	}
+	defer client.Close()
+	grant, err := client.IssueOperatorViewerGrant(fhclient.WithOperatorBearer(ctx, cfg.Auth.JWT), &foghornpb.IssueOperatorViewerGrantRequest{
+		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(),
+	})
+	if err != nil {
+		return "", err
+	}
+	return grant.GetToken(), nil
+}
+
 func assetProbeViewerError(err error) error {
 	code := status.Code(err)
 	if code == codes.PermissionDenied {

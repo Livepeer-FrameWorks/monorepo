@@ -3165,6 +3165,10 @@ func (s *FoghornGRPCServer) refuseBlockedResolveReferrer(ctx context.Context, re
 }
 
 func (s *FoghornGRPCServer) enforceResolvePlaybackPolicy(ctx context.Context, req *sharedpb.ViewerEndpointRequest, resolution *control.ContentResolution) error {
+	if resolution.ContentType != "live" &&
+		triggers.OperatorViewerGrantAllows(s.logger, req.GetViewerToken(), resolution.ArtifactHash, "resolve:"+req.GetContentId()) {
+		return nil
+	}
 	policyInternalName := mist.ExtractInternalName(resolution.InternalName)
 	viewer := triggers.ResolveViewerTrigger(req, policyInternalName, triggers.ResolveConnector)
 	if s.localPlaybackPolicy != nil {
