@@ -1415,9 +1415,11 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 		}
 		nodeMode := modeFor(n)
 		nodeTelemetryURL := edgeManifestTelemetryWriteURL(manifest, clusterManifest, clusterID)
-		foghornAddr := edgeManifestNodeFoghornAddr(n, manifest.RootDomain, clusterID)
-		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, foghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, func(cfg *provisioner.EdgeProvisionConfig) error {
+		pinnedFoghornAddr := edgeManifestNodePinnedFoghornAddr(n)
+		cellFoghornAddr := edgeManifestFoghornGRPCAddr(manifest.RootDomain, clusterID)
+		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, pinnedFoghornAddr, cellFoghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, func(cfg *provisioner.EdgeProvisionConfig) error {
 			cfg.DNS = n.DNS
+			cfg.HostPins = n.HostPins
 			if opts.HostBaseline != nil {
 				return opts.HostBaseline(cfg)
 			}
@@ -1593,10 +1595,25 @@ func edgeManifestControlPlaneCABundle(ctx context.Context, ctxCfg fwcfg.Context)
 // Helmsman fails over between the entries and between the addresses a name
 // resolves to.
 func edgeManifestNodeFoghornAddr(node inventory.EdgeNode, rootDomain, clusterID string) string {
+	return firstNonEmpty(edgeManifestNodePinnedFoghornAddr(node), edgeManifestFoghornGRPCAddr(rootDomain, clusterID))
+}
+
+// edgeManifestNodePinnedFoghornAddr is the node's foghorn_addr list, or empty
+// when the manifest pins none.
+func edgeManifestNodePinnedFoghornAddr(node inventory.EdgeNode) string {
 	if addrs, err := inventory.ParseFoghornAddrs(node.FoghornAddr); err == nil {
 		return strings.Join(addrs, ",")
 	}
-	return edgeManifestFoghornGRPCAddr(rootDomain, clusterID)
+	return ""
+}
+
+// manifestEdgeFoghornAddr picks FOGHORN_CONTROL_ADDR for a manifest node. A
+// pinned foghorn_addr wins: it exists for networks where the cell's public
+// Foghorn name does not resolve, which is the name pre-registration answers
+// with. Then pre-registration's answer, the derived cell name, the address
+// the node was enrolled with, and the context's endpoint.
+func manifestEdgeFoghornAddr(pinned, preRegistered, cellName, enrolled, contextAddr string) string {
+	return firstNonEmpty(pinned, preRegistered, cellName, enrolled, contextAddr)
 }
 
 func edgeManifestFoghornGRPCAddr(rootDomain, clusterID string) string {
@@ -1777,7 +1794,7 @@ func populateEdgePreRegistration(ctx context.Context, cmd *cobra.Command, cliCtx
 // canonical IP from the manifest's hosts inventory; it bypasses the remote
 // ifconfig.me probe in both the preregistration and Quartermaster
 // registration paths.
-func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, foghornGRPCAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, bandwidthMbps, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool, hostBaseline func(*provisioner.EdgeProvisionConfig) error) (edgeRolloutNode, error) {
+func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, pinnedFoghornAddr, cellFoghornAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, bandwidthMbps, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool, hostBaseline func(*provisioner.EdgeProvisionConfig) error) (edgeRolloutNode, error) {
 	// Already-enrolled detection: reuse the identity a completed install
 	// left on the host instead of re-running PreRegisterEdge (Foghorn
 	// resolves enrolled nodes by fingerprint; a re-presented token only
@@ -1795,6 +1812,7 @@ func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget
 		}
 	}
 	var enrolledNodeID string
+	var enrolledFoghornAddr string
 	if enrollment != nil {
 		fmt.Fprintf(cmd.OutOrStdout(), "  - Node already enrolled as %s; reusing identity (use --force-reenroll to re-enroll)\n", enrollment.NodeID)
 		enrolledNodeID = enrollment.NodeID
@@ -1809,9 +1827,7 @@ func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget
 		if clusterID == "" {
 			clusterID = enrollment.ClusterID
 		}
-		if foghornGRPCAddr == "" {
-			foghornGRPCAddr = enrollment.FoghornAddr
-		}
+		enrolledFoghornAddr = enrollment.FoghornAddr
 	}
 
 	// Same --register guards the single-node provision RunE applies. Manifest
@@ -1866,7 +1882,7 @@ func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget
 		host.Name = firstNonEmpty(canonicalEdgeNodeID(nodeName), nodeName)
 	}
 
-	foghornAddr := firstNonEmpty(preRegFoghornAddr, foghornGRPCAddr, cliCtx.Endpoints.FoghornGRPCAddr)
+	foghornAddr := manifestEdgeFoghornAddr(pinnedFoghornAddr, preRegFoghornAddr, cellFoghornAddr, enrolledFoghornAddr, cliCtx.Endpoints.FoghornGRPCAddr)
 	edgeCABundlePEM := firstNonEmpty(preRegCABundle, caBundlePEM)
 	if !edgeFoghornEndpointUsesInternalCA(foghornAddr, foghornGRPCTLSServerName) {
 		edgeCABundlePEM = ""

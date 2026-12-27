@@ -234,6 +234,14 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 		}
 		telemetryHostname = parsedTelemetryURL.Hostname()
 	}
+	pins, err := inventory.EdgeHostPins(config.HostPins, telemetryHostname, telemetryAddress)
+	if err != nil {
+		return nil, fmt.Errorf("edge: host_pins: %w", err)
+	}
+	hostPins := make([]map[string]string, 0, len(pins))
+	for _, pin := range pins {
+		hostPins = append(hostPins, map[string]string{"hostname": pin.Hostname, "address": pin.Address})
+	}
 
 	vars := map[string]any{
 		"edge_manage_docker":                false,
@@ -255,8 +263,7 @@ func edgeRoleVarsFrom(config *EdgeProvisionConfig, remoteOS, remoteArch string, 
 		"edge_force_bootstrap_caddyfile":    config.ForceReenroll,
 		"edge_telemetry_url":                config.TelemetryURL,
 		"edge_telemetry_token":              config.TelemetryToken,
-		"edge_telemetry_address":            telemetryAddress,
-		"edge_telemetry_hostname":           telemetryHostname,
+		"edge_host_pins":                    hostPins,
 		"edge_cert_pem":                     config.CertPEM,
 		"edge_key_pem":                      config.KeyPEM,
 		"edge_ca_bundle_pem":                config.CABundlePEM,

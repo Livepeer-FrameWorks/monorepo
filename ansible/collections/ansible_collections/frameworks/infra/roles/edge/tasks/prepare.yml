@@ -19,16 +19,29 @@
     - "{{ edge_conf_dir }}/pki"
     - "{{ edge_cert_dir }}"
 
-- name: Pin private edge telemetry resolution on native Linux
+- name: Remove the telemetry-only host pin block on native Linux
   ansible.builtin.blockinfile:
     path: /etc/hosts
     marker: "# {mark} FRAMEWORKS EDGE TELEMETRY"
-    block: "{{ edge_telemetry_address }} {{ edge_telemetry_hostname }}"
+    state: absent
   when:
     - edge_mode == 'native'
     - ansible_facts.os_family != 'Darwin'
-    - edge_telemetry_address | length > 0
-    - edge_telemetry_hostname | length > 0
+
+# The block is managed on every run, so a pin removed from the manifest also
+# leaves /etc/hosts.
+- name: Pin edge host resolution on native Linux
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    marker: "# {mark} FRAMEWORKS EDGE HOST PINS"
+    block: |-
+      {% for pin in edge_host_pins %}
+      {{ pin.address }} {{ pin.hostname }}
+      {% endfor %}
+    state: "{{ 'present' if edge_host_pins | length > 0 else 'absent' }}"
+  when:
+    - edge_mode == 'native'
+    - ansible_facts.os_family != 'Darwin'
 
 - name: Check preserved edge telemetry token
   ansible.builtin.stat:

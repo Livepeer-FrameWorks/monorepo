@@ -65,6 +65,7 @@ type EdgeProvisionConfig struct {
 	TelemetryURL             string
 	TelemetryToken           string
 	TelemetryAddress         string
+	HostPins                 map[string]string
 	Capabilities             []string
 	MaxTranscodes            int
 	StorageBytes             uint64

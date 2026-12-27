@@ -65,11 +65,11 @@ edge_ca_bundle_pem: ""
 # and token are set, vmagent is installed alongside the edge services.
 edge_telemetry_url: ""
 edge_telemetry_token: ""
-# Optional private resolution for the hostname in edge_telemetry_url. The
-# hostname remains in the URL so HTTP Host and TLS SNI/certificate checks stay
-# correct; only its address selection is private.
-edge_telemetry_address: ""
-edge_telemetry_hostname: ""
+# Hostnames the edge resolves to fixed addresses ({hostname, address} items,
+# telemetry_address included), for control-plane and peer names without a
+# public DNS record. The names stay in URLs, so HTTP Host and TLS SNI and
+# certificate checks are unchanged; only address selection is pinned.
+edge_host_pins: []
 
 # Optional processing/storage limits and node capabilities. Capabilities default to
 # Helmsman's built-in all-enabled behavior when left empty.

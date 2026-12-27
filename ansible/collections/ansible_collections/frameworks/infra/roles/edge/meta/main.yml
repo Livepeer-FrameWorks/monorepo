@@ -61,9 +61,7 @@ argument_specs:
       edge_telemetry_token:
         type: str
         required: false
-      edge_telemetry_address:
-        type: str
-        required: false
-      edge_telemetry_hostname:
-        type: str
+      edge_host_pins:
+        type: list
+        elements: dict
         required: false

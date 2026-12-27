@@ -3,6 +3,7 @@ package inventory
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -1093,6 +1094,66 @@ func TestEdgeManifestValidateFoghornAddrList(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "foghorn_addr") {
 			t.Errorf("foghorn_addr %q: err = %v, want a foghorn_addr error", bad, err)
 		}
+	}
+}
+
+func TestEdgeManifestValidateHostPins(t *testing.T) {
+	manifest := func(pins map[string]string) *EdgeManifest {
+		return &EdgeManifest{
+			Version:    "v1",
+			RootDomain: "staging.example.com",
+			Nodes:      []EdgeNode{{Name: "edge-us-remote", SSH: "root@203.0.113.10", HostPins: pins}},
+		}
+	}
+	good := map[string]string{
+		"foghorn.staging-media-us.staging.example.com":           "192.168.10.20",
+		"livepeer-gateway.fw-stg-us-1.infra.staging.example.com": "192.168.10.20",
+		"edge-eu.staging-media-eu.staging.example.com":           "192.168.10.30",
+		"telemetry-v6.staging-media-us.staging.example.com":      "fd00::20",
+	}
+	if err := manifest(good).Validate(); err != nil {
+		t.Fatalf("valid host_pins rejected: %v", err)
+	}
+	for name, pins := range map[string]map[string]string{
+		"address not an IP":    {"foghorn.staging.example.com": "fw-stg-us-1"},
+		"empty address":        {"foghorn.staging.example.com": ""},
+		"hostname with space":  {"foghorn staging.example.com": "192.168.10.20"},
+		"hostname with scheme": {"https://foghorn.staging.example.com": "192.168.10.20"},
+		"empty hostname":       {"": "192.168.10.20"},
+		"label too long":       {strings.Repeat("a", 64) + ".example.com": "192.168.10.20"},
+	} {
+		err := manifest(pins).Validate()
+		if err == nil || !strings.Contains(err.Error(), "host_pins") {
+			t.Errorf("%s: err = %v, want a host_pins error", name, err)
+		}
+	}
+}
+
+func TestEdgeHostPinsMergesTelemetryPin(t *testing.T) {
+	pins, err := EdgeHostPins(map[string]string{
+		"Foghorn.Staging-Media-US.staging.example.com.": "192.168.10.20",
+		"edge-eu.staging-media-eu.staging.example.com":  "192.168.10.30",
+	}, "telemetry.staging-media-us.staging.example.com", "192.168.10.20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []HostPin{
+		{Hostname: "edge-eu.staging-media-eu.staging.example.com", Address: "192.168.10.30"},
+		{Hostname: "foghorn.staging-media-us.staging.example.com", Address: "192.168.10.20"},
+		{Hostname: "telemetry.staging-media-us.staging.example.com", Address: "192.168.10.20"},
+	}
+	if !reflect.DeepEqual(pins, want) {
+		t.Fatalf("pins = %#v, want %#v", pins, want)
+	}
+
+	if _, err := EdgeHostPins(map[string]string{"telemetry.staging.example.com": "192.168.10.21"}, "telemetry.staging.example.com", "192.168.10.20"); err == nil {
+		t.Fatal("a host pin contradicting telemetry_address was accepted")
+	}
+	if pins, err := EdgeHostPins(map[string]string{"telemetry.staging.example.com": "192.168.10.20"}, "telemetry.staging.example.com", "192.168.10.20"); err != nil || len(pins) != 1 {
+		t.Fatalf("a host pin repeating telemetry_address: pins = %#v, err = %v", pins, err)
+	}
+	if _, err := EdgeHostPins(map[string]string{"a.example.com": "192.168.10.1", "A.example.com.": "192.168.10.2"}, "", ""); err == nil {
+		t.Fatal("two pins for one hostname with different addresses were accepted")
 	}
 }
 

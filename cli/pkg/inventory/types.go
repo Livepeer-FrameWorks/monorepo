@@ -650,6 +650,7 @@ type EdgeNode struct {
 	FoghornAddr          string            `yaml:"foghorn_addr,omitempty"`            // Explicit Foghorn control address for private/non-public edge networks: one host:port or a comma-separated list of every Foghorn instance of the node's cell.
 	FoghornTLSServerName string            `yaml:"foghorn_tls_server_name,omitempty"` // TLS certificate name when FoghornAddr entries are IPs or private aliases.
 	TelemetryAddress     string            `yaml:"telemetry_address,omitempty"`       // Optional private IP for the telemetry hostname; avoids publishing private staging services in public DNS.
+	HostPins             map[string]string `yaml:"host_pins,omitempty"`               // Hostname -> IP entries the edge resolves locally, for control-plane and peer names that have no public DNS record (e.g. a remote edge of a private staging cluster).
 	Labels               map[string]string `yaml:"labels,omitempty"`                  // Additional labels
 	ApplyTune            bool              `yaml:"apply_tune,omitempty"`              // Alias of the managed host policy every manifest edge has: the edge role applies the host baseline and fleet OS policy on every provision
 	RegisterQM           bool              `yaml:"register_qm,omitempty"`             // Register in Quartermaster

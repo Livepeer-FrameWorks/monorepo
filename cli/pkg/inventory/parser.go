@@ -1044,9 +1044,66 @@ func (m *EdgeManifest) Validate() error {
 				return fmt.Errorf("node '%s': foghorn_addr: %w", node.Name, err)
 			}
 		}
+		if _, err := EdgeHostPins(node.HostPins, "", ""); err != nil {
+			return fmt.Errorf("node '%s': host_pins: %w", node.Name, err)
+		}
 	}
 
 	return nil
+}
+
+// HostPin is one hostname the edge resolves to a fixed address through
+// /etc/hosts instead of DNS.
+type HostPin struct {
+	Hostname string
+	Address  string
+}
+
+var hostPinLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// EdgeHostPins validates a node's host_pins together with the telemetry pin
+// (telemetry_address for the telemetry write hostname) and returns them sorted
+// by hostname. Hostnames are compared case-insensitively without a trailing
+// dot; one hostname may appear only with one address.
+func EdgeHostPins(pins map[string]string, telemetryHostname, telemetryAddress string) ([]HostPin, error) {
+	byHost := make(map[string]string, len(pins)+1)
+	add := func(rawHost, rawAddr string) error {
+		host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(rawHost)), ".")
+		if host == "" || len(host) > 253 {
+			return fmt.Errorf("%q is not a hostname", rawHost)
+		}
+		for label := range strings.SplitSeq(host, ".") {
+			if !hostPinLabel.MatchString(label) {
+				return fmt.Errorf("%q is not a hostname", rawHost)
+			}
+		}
+		ip := net.ParseIP(strings.TrimSpace(rawAddr))
+		if ip == nil {
+			return fmt.Errorf("%s: %q is not an IP address", host, rawAddr)
+		}
+		addr := ip.String()
+		if prev, ok := byHost[host]; ok && prev != addr {
+			return fmt.Errorf("%s is pinned to both %s and %s", host, prev, addr)
+		}
+		byHost[host] = addr
+		return nil
+	}
+	for host, addr := range pins {
+		if err := add(host, addr); err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(telemetryAddress) != "" {
+		if err := add(telemetryHostname, telemetryAddress); err != nil {
+			return nil, fmt.Errorf("telemetry_address: %w", err)
+		}
+	}
+	out := make([]HostPin, 0, len(byHost))
+	for host, addr := range byHost {
+		out = append(out, HostPin{Hostname: host, Address: addr})
+	}
+	slices.SortFunc(out, func(a, b HostPin) int { return strings.Compare(a.Hostname, b.Hostname) })
+	return out, nil
 }
 
 // ParseFoghornAddrs splits a Foghorn control address, one host:port or a

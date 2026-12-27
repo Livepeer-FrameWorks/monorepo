@@ -2,6 +2,7 @@ package provisioner
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -111,11 +112,55 @@ func TestEdgeRoleVarsPrivateTelemetryResolution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("edgeRoleVars returned error: %v", err)
 	}
-	if got := vars["edge_telemetry_address"]; got != "192.168.10.17" {
-		t.Fatalf("edge_telemetry_address = %#v", got)
+	want := []map[string]string{{"hostname": "telemetry.media-eu.example.com", "address": "192.168.10.17"}}
+	if got := vars["edge_host_pins"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("edge_host_pins = %#v, want %#v", got, want)
 	}
-	if got := vars["edge_telemetry_hostname"]; got != "telemetry.media-eu.example.com" {
-		t.Fatalf("edge_telemetry_hostname = %#v", got)
+}
+
+func TestEdgeRoleVarsHostPins(t *testing.T) {
+	restore := stubEdgeManifest(t)
+	defer restore()
+	vars, err := edgeRoleVarsFrom(&EdgeProvisionConfig{
+		Mode:             "native",
+		Version:          "vtest",
+		TelemetryURL:     "https://telemetry.staging-media-us.example.com/api/v1/write",
+		TelemetryAddress: "192.168.10.20",
+		HostPins: map[string]string{
+			"foghorn.staging-media-us.example.com":           "192.168.10.20",
+			"livepeer-gateway.fw-stg-us-1.infra.example.com": "192.168.10.20",
+		},
+	}, "linux", "amd64", edgeTelemetryTestSources())
+	if err != nil {
+		t.Fatalf("edgeRoleVars returned error: %v", err)
+	}
+	want := []map[string]string{
+		{"hostname": "foghorn.staging-media-us.example.com", "address": "192.168.10.20"},
+		{"hostname": "livepeer-gateway.fw-stg-us-1.infra.example.com", "address": "192.168.10.20"},
+		{"hostname": "telemetry.staging-media-us.example.com", "address": "192.168.10.20"},
+	}
+	if got := vars["edge_host_pins"]; !reflect.DeepEqual(got, want) {
+		t.Fatalf("edge_host_pins = %#v, want %#v", got, want)
+	}
+
+	if _, err := edgeRoleVarsFrom(&EdgeProvisionConfig{
+		Mode:     "native",
+		Version:  "vtest",
+		HostPins: map[string]string{"foghorn.example.com": "not-an-ip"},
+	}, "linux", "amd64", edgeTelemetryTestSources()); err == nil {
+		t.Fatal("a host pin without an IP address was accepted")
+	}
+}
+
+func TestEdgeRoleVarsNoHostPins(t *testing.T) {
+	restore := stubEdgeManifest(t)
+	defer restore()
+	vars, err := edgeRoleVarsFrom(&EdgeProvisionConfig{Mode: "native", Version: "vtest"}, "linux", "amd64", edgeTelemetryTestSources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := vars["edge_host_pins"].([]map[string]string); !ok || len(got) != 0 {
+		t.Fatalf("edge_host_pins = %#v, want an empty list so the role removes stale pins", vars["edge_host_pins"])
 	}
 }
 

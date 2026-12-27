@@ -46,6 +46,12 @@ services:
 {% else %}
     network_mode: host
 {% endif %}
+{% if edge_host_pins | length > 0 %}
+    extra_hosts:
+{% for pin in edge_host_pins %}
+      - "{{ pin.hostname }}:{{ pin.address }}"
+{% endfor %}
+{% endif %}
     shm_size: "1g"
     ulimits:
       nofile:
@@ -118,9 +124,11 @@ services:
 {% if edge_container_flavor | default('linux') != 'darwin' %}
     network_mode: host
 {% endif %}
-{% if edge_telemetry_address | length > 0 and edge_telemetry_hostname | length > 0 %}
+{% if edge_host_pins | length > 0 %}
     extra_hosts:
-      - "{{ edge_telemetry_hostname }}:{{ edge_telemetry_address }}"
+{% for pin in edge_host_pins %}
+      - "{{ pin.hostname }}:{{ pin.address }}"
+{% endfor %}
 {% endif %}
     command:
 {# Loopback: with host networking this would otherwise expose vmagent's
