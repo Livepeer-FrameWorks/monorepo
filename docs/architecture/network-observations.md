@@ -254,7 +254,13 @@ queue, clock and loss health outside their observation spool; GET remains availa
 for earlier binaries. Monotonic durable control sequences reject delayed health
 updates. Configured site locations override GeoIP for both scheduling and publication;
 region and source-address changes refresh derived facts. Public observer collection
-status distinguishes reporting, idle, delayed, unverified and offline sites. Registered
+status distinguishes reporting, idle, delayed, unverified and offline sites. A silent
+prober is offline and keeps the stale-polling alert firing. Once a prober outside
+`NETWORK_OBSERVERS_JSON` has not polled for seven days it is retired: the inventory and
+the `network_observer_prober_*` metrics leave it out, so the alert resolves, and as a
+silent prober it gets no assignments. Its stored record, measurements and rejection
+counts remain, and its next poll makes it current again. A configured prober is never
+retired; remove it from `NETWORK_OBSERVERS_JSON` when it leaves service. Registered
 regions are not a promise that every endpoint was tested from every region.
 
 Probers reserve durable queue capacity before executing measurements. A full queue

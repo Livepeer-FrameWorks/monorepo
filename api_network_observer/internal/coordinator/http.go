@@ -184,6 +184,9 @@ func (a *API) inventory(w http.ResponseWriter, r *http.Request) {
 		resources = append(resources, v)
 	}
 	for _, observer := range s.Observers {
+		if a.retired(observer, now) {
+			continue
+		}
 		observer.CollectionStatus = "reporting"
 		switch {
 		case observer.LastSeen.IsZero() || now.Sub(observer.LastSeen) > 2*time.Minute:

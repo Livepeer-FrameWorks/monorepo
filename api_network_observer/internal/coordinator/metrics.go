@@ -82,7 +82,7 @@ func (a *API) collectMetrics(ctx context.Context, metrics *observationMetrics) e
 	}
 	now := time.Now().UTC()
 	for _, o := range observers {
-		if o.Kind != "prober" {
+		if o.Kind != "prober" || a.retired(o, now) {
 			continue
 		}
 		metrics.add(metrics.lastWork, prometheus.GaugeValue, float64(o.LastSeen.Unix()), o.ID, o.Region)

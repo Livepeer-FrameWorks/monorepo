@@ -38,6 +38,20 @@ func ObserverDefinitions(raw string) (map[string]obs.Observer, error) {
 	return definitions, nil
 }
 
+// proberRetiredAfter is how long a prober outside the configured definitions may
+// go without polling before it is no longer presented as a measurement site.
+const proberRetiredAfter = 7 * 24 * time.Hour
+
+// retired reports whether o is a prober that left service: it is not in the
+// configured definitions and has not polled for proberRetiredAfter. Its stored
+// record and measurements stay, and its next poll makes it current again.
+func (a *API) retired(o obs.Observer, now time.Time) bool {
+	if _, configured := a.Definitions[o.ID]; configured || o.Kind != "prober" {
+		return false
+	}
+	return now.Sub(o.LastSeen) >= proberRetiredAfter
+}
+
 // Reconciliation changes configuration without resetting delivery evidence.
 func ReconcileObserverDefinitions(s *store.State, definitions map[string]obs.Observer, now time.Time) {
 	for id, old := range s.Observers {
