@@ -2468,6 +2468,7 @@ func main() {
 	// the start (or drain a compensating stop / finalize failed) with no external routing dependency.
 	dvrStartingRecoveryJob := jobs.NewDVRStartingRecoveryJob(jobs.DVRStartingRecoveryConfig{
 		DB:         bgDB,
+		StopDB:     db,
 		Logger:     logger,
 		Interval:   1 * time.Minute,
 		StaleAfter: 2 * time.Minute,

@@ -158,7 +158,7 @@ func (r *PublisherAdmissionRepository) Prepare(ctx context.Context, request Inge
 			return PreparedPublisherAdmission{}, err
 		}
 		if result.Outcome != ingestSessionTakeoverRequired {
-			QueueDVRStopClaims(result.StopClaims)
+			QueueDVRStopClaims(request.TenantID, result.StopClaims)
 			return result, nil
 		}
 		if !guard.absent(ctx, result.IncumbentNode) {

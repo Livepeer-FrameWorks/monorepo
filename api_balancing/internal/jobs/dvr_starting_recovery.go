@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -42,6 +43,11 @@ const (
 const (
 	dvrStopResendMaxBackoff   = time.Hour
 	dvrStopResendLoudAttempts = 3
+
+	// dvrStopSenders is how many committed stops are sent at a time, dvrRecoveryWorkers how many rows one scan
+	// works on at a time.
+	dvrStopSenders     = 8
+	dvrRecoveryWorkers = 4
 )
 
 // DVRStartDispatch is the durable descriptor persisted alongside the DVR 'requested'->'starting'
@@ -113,6 +119,7 @@ type DVRStartDispatch struct {
 // against a concurrent client retry.
 type DVRStartingRecoveryJob struct {
 	db         *sql.DB
+	stopDB     *sql.DB // serves committed stops, which must not wait for the scan or other background work
 	logger     logging.Logger
 	interval   time.Duration
 	staleAfter time.Duration // re-dispatch a pending row whose last update is older than this
@@ -140,6 +147,7 @@ type DVRStartingRecoveryJob struct {
 // DVRStartingRecoveryConfig configures the recovery scan.
 type DVRStartingRecoveryConfig struct {
 	DB         *sql.DB
+	StopDB     *sql.DB // Pool for committed stops (default: DB)
 	Logger     logging.Logger
 	Interval   time.Duration // How often to run (default: 1 minute)
 	StaleAfter time.Duration // Act on 'starting' rows older than this (default: 2 minutes)
@@ -168,8 +176,13 @@ func NewDVRStartingRecoveryJob(cfg DVRStartingRecoveryConfig) *DVRStartingRecove
 	if batchSize <= 0 {
 		batchSize = 50
 	}
+	stopDB := cfg.StopDB
+	if stopDB == nil {
+		stopDB = cfg.DB
+	}
 	return &DVRStartingRecoveryJob{
 		db:                  cfg.DB,
+		stopDB:              stopDB,
 		logger:              cfg.Logger,
 		interval:            interval,
 		staleAfter:          staleAfter,
@@ -192,8 +205,9 @@ func NewDVRStartingRecoveryJob(cfg DVRStartingRecoveryConfig) *DVRStartingRecove
 
 // Start begins the background reconciliation loop.
 func (j *DVRStartingRecoveryJob) Start() {
-	j.wg.Add(1)
+	j.wg.Add(2)
 	go j.run()
+	go j.sendCommittedStops()
 	j.logger.Info("DVR starting-recovery job started")
 }
 
@@ -214,10 +228,31 @@ func (j *DVRStartingRecoveryJob) run() {
 		select {
 		case <-ticker.C:
 			j.reconcile()
-		case hint := <-control.DVRStopDispatchHints():
-			j.dispatchStopHint(hint)
 		case <-j.stopCh:
 			return
+		}
+	}
+}
+
+// sendCommittedStops sends the stop of a recording as soon as it is committed: a recording that waits for the scan
+// runs on after its stream ended. Stops are sent side by side, so a node that does not answer holds up its own only.
+func (j *DVRStartingRecoveryJob) sendCommittedStops() {
+	defer j.wg.Done()
+	sending := make(chan struct{}, dvrStopSenders)
+	for {
+		select {
+		case <-j.stopCh:
+			return
+		case sending <- struct{}{}:
+		}
+		select {
+		case <-j.stopCh:
+			return
+		case hint := <-control.DVRStopDispatchHints():
+			j.wg.Go(func() {
+				defer func() { <-sending }()
+				j.dispatchStopHint(hint)
+			})
 		}
 	}
 }
@@ -258,13 +293,37 @@ func (j *DVRStartingRecoveryJob) reconcile() {
 		batch = append(batch, r)
 	}
 
+	// Settling a recording can wait minutes for its uploads, so such rows come after the starts and stops of
+	// recordings a node still has to act on, and no row waits for a single slow one.
+	settles := func(r startingDVRRow) bool {
+		since := r.dispatch.StopPendingSince
+		return since > 0 && j.now().Sub(time.Unix(since, 0)) >= j.stopAckGrace
+	}
+	slices.SortStableFunc(batch, func(a, b startingDVRRow) int {
+		switch {
+		case settles(a) == settles(b):
+			return 0
+		case settles(b):
+			return -1
+		default:
+			return 1
+		}
+	})
+	var working sync.WaitGroup
+	slots := make(chan struct{}, dvrRecoveryWorkers)
+	defer working.Wait()
 	for _, r := range batch {
 		select {
 		case <-j.stopCh:
 			return
-		default:
+		case slots <- struct{}{}:
 		}
-		j.reconcileOne(ctx, r)
+		working.Go(func() {
+			defer func() { <-slots }()
+			rowCtx, cancelRow := stoppable(j.stopCh, 60*time.Second)
+			defer cancelRow()
+			j.reconcileOne(rowCtx, r)
+		})
 	}
 }
 
@@ -274,8 +333,8 @@ func (j *DVRStartingRecoveryJob) dispatchStopHint(hint control.DVRStopDispatchHi
 	ctx, cancel := stoppable(j.stopCh, 60*time.Second)
 	defer cancel()
 	claims := hint.Claims
-	if hint.Generation != "" && j.db != nil {
-		rows, err := foghorndb.New(j.db).ListDVRStopClaimsByGeneration(ctx, foghorndb.ListDVRStopClaimsByGenerationParams{TenantID: hint.TenantID, Generation: hint.Generation})
+	if hint.Generation != "" && j.stopDB != nil {
+		rows, err := foghorndb.New(j.stopDB).ListDVRStopClaimsByGeneration(ctx, foghorndb.ListDVRStopClaimsByGenerationParams{TenantID: hint.TenantID, Generation: hint.Generation})
 		if err != nil {
 			j.logger.WithError(err).Warn("DVR starting-recovery: failed to resolve committed stops")
 			return
@@ -291,8 +350,15 @@ func (j *DVRStartingRecoveryJob) dispatchStopHint(hint control.DVRStopDispatchHi
 		if claim.StorageNodeID == "" {
 			continue
 		}
-		j.reconcileOne(ctx, startingDVRRow{artifactHash: claim.DVRHash, tenantID: hint.TenantID, dispatch: DVRStartDispatch{State: DVRDispatchStateStopPending, NodeID: claim.StorageNodeID}})
+		row := startingDVRRow{artifactHash: claim.DVRHash, tenantID: hint.TenantID, dispatch: DVRStartDispatch{State: DVRDispatchStateStopPending, NodeID: claim.StorageNodeID}}
+		j.scheduleStopResend(ctx, j.stopDB, row, j.sendStopFor(row))
 	}
+}
+
+func (j *DVRStartingRecoveryJob) sendStopFor(r startingDVRRow) error {
+	return j.sendStop(r.dispatch.NodeID, &ipcpb.DVRStopRequest{
+		DvrHash: r.artifactHash, RequestId: r.artifactHash, CommandGeneration: control.DVRStopCommandGeneration,
+	})
 }
 
 func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVRRow) {
@@ -309,10 +375,9 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 	// (FinalizeDVR clears the obligation, retaining only {node_id}). The user-visible status may already be
 	// 'failed' (surfaced when the pending hard grace lapsed) while this drain continues underneath.
 	if d.State == DVRDispatchStateStopPending {
-		stopReq := &ipcpb.DVRStopRequest{DvrHash: r.artifactHash, RequestId: r.artifactHash, CommandGeneration: control.DVRStopCommandGeneration}
-		stopErr := j.sendStop(d.NodeID, stopReq)
+		stopErr := j.sendStopFor(r)
 		j.settleUnacknowledgedStop(ctx, r)
-		j.scheduleStopResend(ctx, r, stopErr)
+		j.scheduleStopResend(ctx, j.db, r, stopErr)
 		return
 	}
 
@@ -416,8 +481,8 @@ func (j *DVRStartingRecoveryJob) reconcileOne(ctx context.Context, r startingDVR
 // node is unreachable or answers with a report the writer fence rejects. Past the acknowledgement grace
 // the recording is finalized from the segment ledger as a control-plane caller, so it reaches a terminal
 // state with retention. The stop obligation stays: the node may still run a writer, and its DVRStopped
-// against the terminal row releases the obligation. Rows scanned without a status (stop hints) and
-// rows already terminal are left to the stop drain.
+// against the terminal row releases the obligation. Rows
+// already terminal are left to the stop drain.
 func (j *DVRStartingRecoveryJob) settleUnacknowledgedStop(ctx context.Context, r startingDVRRow) {
 	switch r.status {
 	case "requested", "starting", "recording", "stopping", "finalizing":
@@ -479,12 +544,12 @@ func (j *DVRStartingRecoveryJob) settleUnacknowledgedStop(ctx context.Context, r
 // scheduleStopResend persists when the drain next re-sends this stop and logs the re-send. The first
 // re-sends of a terminal recording are logged at their normal level, later ones at debug, so an
 // obligation a node never acknowledges does not fill the log.
-func (j *DVRStartingRecoveryJob) scheduleStopResend(ctx context.Context, r startingDVRRow, stopErr error) {
+func (j *DVRStartingRecoveryJob) scheduleStopResend(ctx context.Context, db *sql.DB, r startingDVRRow, stopErr error) {
 	var attempts int32
 	var nextAt int64
-	if j.db != nil {
+	if db != nil {
 		baseSeconds := max(int64(j.interval/time.Second), 1)
-		row, err := foghorndb.New(j.db).ScheduleDVRStopResend(ctx, foghorndb.ScheduleDVRStopResendParams{
+		row, err := foghorndb.New(db).ScheduleDVRStopResend(ctx, foghorndb.ScheduleDVRStopResendParams{
 			NowUnix:           j.now().Unix(),
 			BaseSeconds:       baseSeconds,
 			MaxBackoffSeconds: int64(dvrStopResendMaxBackoff.Seconds()),

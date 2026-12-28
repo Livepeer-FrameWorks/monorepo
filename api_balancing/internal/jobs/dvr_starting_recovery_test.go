@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -467,7 +468,7 @@ func TestDVRStartingRecovery_StopHintWakesWithoutBlockingAdmission(t *testing.T)
 	defer close(release)
 	returned := make(chan struct{})
 	go func() {
-		control.QueueDVRStopClaims([]control.DVRStopClaim{{DVRHash: "fresh-stop-hint", StorageNodeID: "storage-hint"}})
+		control.QueueDVRStopClaims("5eed517e-ba5e-da7a-517e-ba5eda7a0001", []control.DVRStopClaim{{DVRHash: "fresh-stop-hint", StorageNodeID: "storage-hint"}})
 		close(returned)
 	}()
 	select {
@@ -503,5 +504,49 @@ func TestDVRStartingRecovery_GenerationHintDrainsFreshStops(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A recording's committed stop is sent while the periodic scan and other stops are held up by nodes that do not answer.
+func TestDVRStartingRecovery_StopsAreSentBesideASlowScan(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mock.MatchExpectationsInOrder(false)
+	mock.ExpectQuery("ListStaleDVRStartObligations").WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id", "status", "dvr_start_dispatch"}).
+		AddRow("scanned", "tenant-stop", "failed", `{"state":"stop_pending","node_id":"silent-scan"}`))
+	j := NewDVRStartingRecoveryJob(DVRStartingRecoveryConfig{DB: db, Logger: logging.NewLogger(), Interval: time.Hour})
+	const stops = 200
+	scanning, release := make(chan struct{}), make(chan struct{})
+	sent := make(chan string, stops)
+	j.sendStop = func(node string, request *ipcpb.DVRStopRequest) error {
+		switch node {
+		case "silent-scan":
+			close(scanning)
+			<-release
+		case "silent-hint":
+			<-release
+		default:
+			sent <- request.GetDvrHash()
+		}
+		return nil
+	}
+	j.Start()
+	defer j.Stop()
+	defer close(release)
+	<-scanning
+	control.QueueDVRStopClaims("5eed517e-ba5e-da7a-517e-ba5eda7a0001", []control.DVRStopClaim{{DVRHash: "held", StorageNodeID: "silent-hint"}})
+	for i := range stops {
+		control.QueueDVRStopClaims("5eed517e-ba5e-da7a-517e-ba5eda7a0001", []control.DVRStopClaim{{DVRHash: fmt.Sprintf("stop-%d", i), StorageNodeID: "storage-hint"}})
+	}
+	deadline := time.After(5 * time.Second)
+	for i := range stops {
+		select {
+		case <-sent:
+		case <-deadline:
+			t.Fatalf("%d of %d committed stops were sent while the scan waited for a node", i, stops)
+		}
 	}
 }

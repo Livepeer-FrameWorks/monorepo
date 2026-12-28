@@ -8,15 +8,16 @@ type DVRStopDispatchHint struct {
 	Generation string
 }
 
-var dvrStopDispatchHints = make(chan DVRStopDispatchHint, 64)
+// The buffer holds one hint for each publisher that can end at once when an edge is lost.
+var dvrStopDispatchHints = make(chan DVRStopDispatchHint, 4096)
 
 func DVRStopDispatchHints() <-chan DVRStopDispatchHint { return dvrStopDispatchHints }
 
-func QueueDVRStopClaims(claims []DVRStopClaim) {
+func QueueDVRStopClaims(tenantID string, claims []DVRStopClaim) {
 	if len(claims) == 0 {
 		return
 	}
-	queueDVRStopDispatch(DVRStopDispatchHint{Claims: append([]DVRStopClaim(nil), claims...)})
+	queueDVRStopDispatch(DVRStopDispatchHint{TenantID: tenantID, Claims: append([]DVRStopClaim(nil), claims...)})
 }
 
 func QueueDVRStopsForGeneration(tenantID, generation string) {
