@@ -1595,8 +1595,8 @@ loop:
 				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 				h.sendResult(send, req.GetJobId(), processingResultRetryable, processingExitError(evt).Error(), processingReadinessFailureOutputs(processingExitError(evt)), "", 0)
 				return
-			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
-				log.WithFields(evtFields).Error("Critical process unrecoverable")
+			case criticalProcessFailed(evt):
+				log.WithFields(evtFields).Error("Critical process failed and will not be restarted")
 				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 				processErr := fmt.Errorf("%s process failed: %s", evt.ProcessType, evt.Reason)
 				if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, processErr) {
@@ -1928,8 +1928,8 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 			switch {
 			case retryableProcessingExit(evt):
 				return nil, 0, processingExitError(evt)
-			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
-				log.WithFields(evtFields).Error("Critical process unrecoverable while waiting for processing readiness")
+			case criticalProcessFailed(evt):
+				log.WithFields(evtFields).Error("Critical process failed and will not be restarted while waiting for processing readiness")
 				return nil, 0, fmt.Errorf("%s process failed during readiness: %s", evt.ProcessType, evt.Reason)
 			case req.GetJobType() == mist.ProcessingJobTypeThumbnail && thumbsProcessGone(evt):
 				log.WithFields(evtFields).Error("Thumbnail: Thumbs process exited for good while waiting for processing readiness")
@@ -3585,6 +3585,24 @@ func isCriticalProcess(evt ProcessExitEvent) bool {
 		return false
 	}
 	return true
+}
+
+// criticalProcessFailed reports whether a PROCESS_EXIT leaves a job without the output of a
+// process it needs, so the job cannot complete. Mist reports a process that ended with its source
+// as "clean" (exit 0) and one it stopped as "stopped"; an error exit is "unrecoverable" (exit 2),
+// "retrying" while Mist starts the process again, and otherwise "disabled": any other nonzero exit
+// code or a signal (a negative code) of a process whose restarts are disabled, as a job's are.
+func criticalProcessFailed(evt ProcessExitEvent) bool {
+	if !isCriticalProcess(evt) {
+		return false
+	}
+	switch evt.Status {
+	case "unrecoverable":
+		return true
+	case "disabled":
+		return evt.ProcessType == "AV" && evt.ExitCode != 0
+	}
+	return false
 }
 
 // cleanupFailedProcessing nukes the stream (kills input buffer + all processes)
