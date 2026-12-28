@@ -14,6 +14,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -24,6 +25,11 @@ type erasePreviewFake struct {
 	calls    []string
 	auditErr error
 	targets  []erasureTarget
+	request  *commodorepb.AccountErasure
+}
+
+func (f *erasePreviewFake) Erasure(context.Context, string) (*commodorepb.AccountErasure, error) {
+	return f.request, nil
 }
 
 func (f *erasePreviewFake) RecordErasurePreview(ctx context.Context, tenantID string) error {
@@ -52,12 +58,14 @@ func erasePreviewFixture() *erasePreviewFake {
 			Blockers: []*erasurepb.ErasureBlocker{{Code: "account_open", Detail: "the account is not closed"}},
 		}, nil)},
 		{Service: "purser", Count: f.counter("purser", &erasurepb.CountTenantDataResponse{Tables: []*erasurepb.TenantDataCount{
-			{Database: "purser", Table: "purser.billing_invoices", Rule: "keep", Rows: 3, DeletedRows: 1, HeldRows: 2, HeldUntil: until, AnonymisedColumns: []string{"notes"}, Basis: "tax records"},
-			{Database: "purser", Table: "purser.grants", Rule: "anonymise", Rows: 2, AnonymisedColumns: []string{"reason"}},
+			{Database: "purser", Table: "purser.billing_invoices", Rule: "keep", Rows: 3, DeletedRows: 1, HeldRows: 2, HeldUntil: until, AnonymisedColumns: []string{"notes"}, AnonymisedRows: 2, Basis: "tax records"},
+			{Database: "purser", Table: "purser.grants", Rule: "anonymise", Rows: 2, AnonymisedColumns: []string{"reason"}, AnonymisedRows: 1},
+			{Database: "purser", Table: "purser.platform_blocklist", Rule: "keep", Rows: 3, HeldRows: 3, UndatedRows: 2, HeldUntil: until, Basis: "abuse"},
 		}}, nil)},
 		{Service: "foghorn", Entry: "foghorn-eu", Count: f.counter("foghorn-eu", &erasurepb.CountTenantDataResponse{}, nil)},
 		{Service: "periscope-query", Count: f.counter("periscope", &erasurepb.CountTenantDataResponse{Tables: []*erasurepb.TenantDataCount{
 			{Database: "clickhouse", Table: "periscope.viewer_events", Rule: "expires", Rows: 9, HeldRows: 9, HeldUntil: until},
+			{Database: "clickhouse", Table: "periscope.routing_decisions", Rule: "delete", Rows: 7, DeletedRows: 4, HeldRows: 3, HeldUntil: until},
 		}}, nil)},
 		{Service: "skipper", NotDeployed: true},
 	}
@@ -75,7 +83,8 @@ func TestTenantErasePreviewShowsWhatWouldHappenAndErasesNothing(t *testing.T) {
 	}
 	text := out.String()
 	for _, want := range []string{
-		"Nothing was erased",
+		"This is a preview", "No erasure was requested",
+		"would keep 1 until 2034-05-06 and 2 without an end (abuse)", "3 also name another account and expire by 2034-05-06",
 		"account_open", "the account is not closed",
 		"commodore.streams", "purser.billing_invoices", "2034-05-06", "tax records", "notes", "purser.grants", "periscope.viewer_events",
 		"foghorn-eu", "skipper", "not deployed", "network-observer", "not counted",
@@ -88,10 +97,10 @@ func TestTenantErasePreviewShowsWhatWouldHappenAndErasesNothing(t *testing.T) {
 	for _, service := range []string{"commodore", "purser", "foghorn-eu", "periscope-query", "network-observer"} {
 		found := false
 		for line := range strings.Lines(text) {
-			found = found || strings.HasPrefix(line, service+" ") && strings.Contains(line, "not erased")
+			found = found || strings.HasPrefix(line, service+" ") && strings.Contains(line, "not requested")
 		}
 		if !found {
-			t.Errorf("%s is not shown as not erased:\n%s", service, text)
+			t.Errorf("%s is not shown as not requested:\n%s", service, text)
 		}
 	}
 }
@@ -110,7 +119,7 @@ func TestTenantErasePreviewJSON(t *testing.T) {
 		t.Fatalf("report = %+v", report)
 	}
 	for _, service := range report.Services {
-		if service.Erasure != "not_erased" {
+		if service.Erasure != "not_requested" {
 			t.Errorf("%s = %q", service.Service, service.Erasure)
 		}
 	}
@@ -118,7 +127,7 @@ func TestTenantErasePreviewJSON(t *testing.T) {
 	if invoice.WouldDelete != 1 || invoice.Kept != 2 || invoice.KeptUntil != "2034-05-06T00:00:00Z" || invoice.WouldAnonymise != 2 {
 		t.Errorf("invoices = %+v", invoice)
 	}
-	if grants := report.Services[1].Tables[1]; grants.WouldAnonymise != 2 || grants.WouldDelete != 0 {
+	if grants := report.Services[1].Tables[1]; grants.WouldAnonymise != 1 || grants.WouldDelete != 0 {
 		t.Errorf("grants = %+v", grants)
 	}
 	if events := report.Services[3].Tables[0]; events.Expires != 9 || events.ExpiresBy == "" || events.Kept != 0 {
@@ -155,17 +164,183 @@ func TestTenantErasePreviewReadsNothingWithoutSessionOrAudit(t *testing.T) {
 	}
 }
 
-func TestTenantEraseHasNoApply(t *testing.T) {
-	cmd := newAdminTenantsEraseCmd()
-	for _, name := range []string{"apply", "yes", "force"} {
-		if cmd.Flags().Lookup(name) != nil {
-			t.Errorf("erase accepts --%s but erases nothing", name)
+func erasureRequestFixture() *commodorepb.AccountErasure {
+	at := timestamppb.New(time.Date(2027, 1, 2, 3, 4, 5, 0, time.UTC))
+	remaining := int64(4)
+	return &commodorepb.AccountErasure{
+		Id: "99999999-0000-4000-8000-000000000001", State: "erasing", Reference: "case-17", VerificationMethod: "signed letter", RequestedAt: at, StartedAt: at, ProgressedAt: at,
+		Services: []*commodorepb.AccountErasureService{
+			{Service: "periscope-query", Stage: 1, State: "completed", RowsDeleted: 12, RowsKept: 3, KeptUntil: at, CompletedAt: at},
+			{Service: "media", Stage: 1, State: "waiting", WaitingFor: "not erased: recordings"},
+			{Service: "chatwoot", Stage: 1, State: "waiting", WaitingFor: "not erased: nothing erases this store yet"},
+			{Service: "purser", Stage: 2, State: "pending", RowsRemaining: &remaining, Failures: 3, LastError: "connection refused"},
+		},
+	}
+}
+
+// What a service has erased comes from the request, not from the command.
+func TestTenantErasePreviewShowsTheStateOfTheRequest(t *testing.T) {
+	f := erasePreviewFixture()
+	f.request = erasureRequestFixture()
+	var out bytes.Buffer
+	if err := runTenantErasePreview(t.Context(), &out, f, "jwt", toolTenant, true); err != nil {
+		t.Fatal(err)
+	}
+	var report erasurePreview
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"periscope-query": "erased", "foghorn-eu": "waiting", "purser": "not_erased", "chatwoot": "waiting"}
+	for _, service := range report.Services {
+		if expected, checked := want[service.Service]; checked && service.Erasure != expected {
+			t.Errorf("%s = %q, want %q", service.Service, service.Erasure, expected)
 		}
 	}
-	cmd.SetArgs([]string{"someone@example.com"})
+	for _, store := range report.Stores {
+		if expected, checked := want[store.Name]; checked && store.Erasure != expected {
+			t.Errorf("%s = %q, want %q", store.Name, store.Erasure, expected)
+		}
+	}
+}
+
+type tenantEraseFake struct {
+	calls   []string
+	request *commodorepb.AccountErasure
+	sent    *commodorepb.AdminEraseTenantRequest
+	err     error
+}
+
+func (f *tenantEraseFake) Erasure(context.Context, string) (*commodorepb.AccountErasure, error) {
+	f.calls = append(f.calls, "state")
+	return f.request, nil
+}
+
+func (f *tenantEraseFake) TenantName(context.Context, string) (string, error) {
+	f.calls = append(f.calls, "name")
+	return "Acme Live", nil
+}
+
+func (f *tenantEraseFake) Erase(_ context.Context, req *commodorepb.AdminEraseTenantRequest) (*commodorepb.AccountErasure, error) {
+	f.calls, f.sent = append(f.calls, "erase"), req
+	return erasureRequestFixture(), f.err
+}
+
+func runEraseApply(t *testing.T, f *tenantEraseFake, typed string, opts tenantEraseOptions) (string, string, error) {
+	t.Helper()
+	cmd := newAdminTenantsEraseCmd()
+	var out, errOut bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetErr(&errOut)
+	cmd.SetIn(strings.NewReader(typed))
+	cmd.SetContext(t.Context())
+	err := runTenantErase(cmd, f, "jwt", toolTenant, opts, false)
+	return out.String(), errOut.String(), err
+}
+
+func TestTenantEraseSendsTheTypedNameReferenceAndVerification(t *testing.T) {
+	f := &tenantEraseFake{}
+	out, prompt, err := runEraseApply(t, f, "Acme Live\n", tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.sent.GetTenantId() != toolTenant || f.sent.GetTenantName() != "Acme Live" || f.sent.GetReference() != "case-17" || f.sent.GetVerificationMethod() != "signed letter" {
+		t.Errorf("sent %v", f.sent)
+	}
+	if !strings.Contains(prompt, "Acme Live") || !strings.Contains(prompt, "cannot be undone") {
+		t.Errorf("prompt = %q", prompt)
+	}
+	for _, want := range []string{"case-17", "not complete", "media", "not erased: recordings", "connection refused", "4"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestTenantEraseRefusals(t *testing.T) {
+	complete := tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter"}
+	for name, tc := range map[string]struct {
+		typed, want string
+		opts        tenantEraseOptions
+	}{
+		"no reference":      {"Acme Live\n", "--reference", tenantEraseOptions{VerifiedBy: "letter"}},
+		"no verification":   {"Acme Live\n", "--verified-by", tenantEraseOptions{Reference: "case-17"}},
+		"address reference": {"Acme Live\n", "e-mail address", tenantEraseOptions{Reference: "ada@example.com", VerifiedBy: "letter"}},
+		"another name":      {"acme live\n", "name", complete},
+		"yes without name":  {"", "--tenant-name", tenantEraseOptions{Reference: "case-17", VerifiedBy: "letter", Yes: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &tenantEraseFake{}
+			_, _, err := runEraseApply(t, f, tc.typed, tc.opts)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || slices.Contains(f.calls, "erase") {
+				t.Fatalf("err = %v, calls = %v, want %q and no erasure", err, f.calls, tc.want)
+			}
+		})
+	}
+}
+
+// The name is gone once Quartermaster is erased, so a repeated command shows
+// the request it finds instead of asking for it.
+func TestTenantEraseShowsAnExistingRequest(t *testing.T) {
+	f := &tenantEraseFake{request: erasureRequestFixture()}
+	out, _, err := runEraseApply(t, f, "", tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter"})
+	if err != nil || slices.Contains(f.calls, "erase") || slices.Contains(f.calls, "name") || !strings.Contains(out, "case-17") {
+		t.Fatalf("err = %v, calls = %v, output %q", err, f.calls, out)
+	}
+	if _, _, err = runEraseApply(t, f, "", tenantEraseOptions{Reference: "case-18", VerifiedBy: "letter"}); err == nil || !strings.Contains(err.Error(), "case-17") {
+		t.Fatalf("another reference: err = %v", err)
+	}
+}
+
+func TestTenantEraseStatus(t *testing.T) {
+	var out bytes.Buffer
+	if err := renderErasureStatus(&out, toolTenant, erasureRequestFixture(), true); err != nil {
+		t.Fatal(err)
+	}
+	var report erasureStatusReport
+	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	if report.Complete || report.Reference != "case-17" || len(report.Services) != 4 || report.Services[0].Erasure != "erased" ||
+		report.Services[3].Remaining == nil || *report.Services[3].Remaining != 4 || report.Services[1].WaitingFor == "" {
+		t.Fatalf("report = %+v", report)
+	}
+	if err := renderErasureStatus(&out, toolTenant, nil, false); err == nil || !strings.Contains(err.Error(), "no erasure") {
+		t.Fatalf("without a request: err = %v", err)
+	}
+}
+
+func TestTenantEraseArguments(t *testing.T) {
+	for _, args := range [][]string{{"someone@example.com"}, {"status", "someone@example.com"}} {
+		cmd := newAdminTenantsEraseCmd()
+		cmd.SetArgs(args)
+		cmd.SilenceErrors, cmd.SilenceUsage = true, true
+		if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "UUID") {
+			t.Errorf("%v: err = %v, want a tenant UUID required", args, err)
+		}
+	}
+	cmd := newAdminTenantsEraseCmd()
+	cmd.SetArgs([]string{toolTenant, "--reference", "case-17"})
 	cmd.SilenceErrors, cmd.SilenceUsage = true, true
-	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "UUID") {
-		t.Errorf("err = %v, want a tenant UUID required", err)
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), "--apply") {
+		t.Errorf("--reference without --apply: err = %v", err)
+	}
+}
+
+func TestReasonWithAnEmailAddressIsWarnedAbout(t *testing.T) {
+	for reason, want := range map[string]bool{"asked by ada@example.com": true, "case-17": false, "2 @ 3 euro": false} {
+		cmd := newAdminTenantsDeactivateCmd()
+		var errOut bytes.Buffer
+		cmd.SetErr(&errOut)
+		if err := cmd.Flags().Set("reason", reason); err != nil {
+			t.Fatal(err)
+		}
+		// The root runs this for every command.
+		if err := NewRootCmd().PersistentPreRunE(cmd, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(errOut.String(), "e-mail address"); got != want {
+			t.Errorf("%q: warned = %v, want %v (%q)", reason, got, want, errOut.String())
+		}
 	}
 }
 

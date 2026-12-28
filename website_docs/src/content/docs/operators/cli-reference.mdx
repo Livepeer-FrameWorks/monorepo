@@ -3179,10 +3179,13 @@ frameworks admin tenants deactivate <UUID> --yes --tenant-name "Exact Tenant Nam
 
 #### frameworks admin tenants erase
 
-Preview what erasing a tenant account would delete, anonymise and keep. The command only
-previews: it erases nothing, and no service erases account data, so every service and store is
-shown as `not erased`. Requires a platform-operator session. The access is appended to the
-operator account's private history before anything is read.
+Preview what erasing a tenant account would delete, anonymise and keep, or request the erasure
+with `--apply`. Requires a platform-operator session. A preview is appended to the operator
+account's private history before anything is read, and a request is appended when it is recorded.
+
+Without `--apply` the command erases nothing. It shows for every service and store whether the
+account is erased there: `not requested`, `not erased`, `waiting` or `erased`, as recorded in the
+erasure request.
 
 For each service the output counts the rows that belong to the account and says what the erasure
 rules mean for them:
@@ -3194,21 +3197,28 @@ rules mean for them:
 | Kept            | Rows that stay until the shown date, with the reason                      |
 | Expires         | Rows that the database removes by itself, at the latest on the shown date |
 
+Analytics rows that also name another account are not deleted, because they are that account's
+data too. They are shown under Expires.
+
 Rows can be both kept and anonymised. Foghorn is counted once for each cell. Object storage,
 Kafka topics, Redis keys and outside systems, and tables whose rows name no account, are listed
 without a count. The network observer is shown as not counted.
 
 Blockers are what must be settled first:
 
-| Blocker             | Meaning                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------- |
-| `account_open`      | The account is not closed with `tenants deactivate`                                |
-| `system_tenant`     | The tenant runs the platform                                                       |
-| `platform_operator` | An active user of the account is a platform operator                               |
-| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs |
-| `prepaid_balance`   | The prepaid balance is not zero                                                    |
-| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                    |
-| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                       |
+| Blocker             | Meaning                                                                                   |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| `account_open`      | The account is not closed with `tenants deactivate`                                       |
+| `system_tenant`     | The tenant runs the platform                                                              |
+| `platform_operator` | An active user of the account is a platform operator                                      |
+| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs        |
+| `prepaid_balance`   | The prepaid balance is not zero                                                           |
+| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                           |
+| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                              |
+| `suspended`         | The account is suspended                                                                  |
+| `contained`         | An operator blocked streams of the account                                                |
+| `watched`           | An operator watches the account for abuse                                                 |
+| `blocklisted`       | An active blocklist entry came from the account, or names one of its wallets or mailboxes |
 
 If a service cannot be counted, the output names it and the command exits with an error after
 printing the rest. A service that is not in the manifest is shown as not deployed.
@@ -3216,6 +3226,40 @@ printing the rest. A service that is not in the manifest is shown as not deploye
 ```bash
 frameworks admin tenants erase <UUID>
 frameworks admin tenants erase <UUID> --output json
+```
+
+With `--apply` the command records a request to erase the account and asks for the tenant name.
+For unattended use pass `--yes --tenant-name` with the exact name. Commodore refuses the request
+while the account is open, Quartermaster has not confirmed the closure, or a blocker remains, and
+names every blocker. There is no override. An erasure cannot be undone or stopped.
+
+| Flag            | Meaning                                                                     |
+| --------------- | --------------------------------------------------------------------------- |
+| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused     |
+| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused |
+
+Repeating the command with the same reference shows the existing request.
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
+```
+
+#### frameworks admin tenants erase status
+
+Show how far each service is. Commodore works in stages: the services that hold data beside the
+account, then Purser, Quartermaster, and Commodore's users and streams, then a recount of all
+of them, and last the copies outside the services. A stage starts when the one before it is erased.
+
+`waiting` names what the service waits for, such as open billing, an analytics server that still
+rewrites its files, or a store that nothing erases yet. A failing service is called again after a
+minute, later after up to an hour, and shows its last error. Outside systems such as the
+newsletter, support desk and payment providers, stored media, and backups have no eraser: they
+stay `waiting`, and the request, and the stages after them, stay open. The alert
+`CommodoreTenantErasureStalled` fires after a week without progress.
+
+```bash
+frameworks admin tenants erase status <UUID>
+frameworks admin tenants erase status <UUID> --output json
 ```
 
 #### frameworks admin tenants suspend

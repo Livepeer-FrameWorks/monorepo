@@ -33,8 +33,6 @@ const (
 	// table that holds account data.
 	erasureCountTimeout = 2 * time.Minute
 
-	erasureNotErased = "not_erased"
-
 	erasureCounted     = "counted"
 	erasureNotCounted  = "not_counted"
 	erasureNotDeployed = "not_deployed"
@@ -75,6 +73,8 @@ type erasureTarget struct {
 type erasePreviewSource interface {
 	RecordErasurePreview(ctx context.Context, tenantID string) error
 	Targets(ctx context.Context) ([]erasureTarget, error)
+	// Erasure returns the account's erasure request, or nil.
+	Erasure(ctx context.Context, tenantID string) (*commodorepb.AccountErasure, error)
 }
 
 type erasurePreview struct {
@@ -84,6 +84,8 @@ type erasurePreview struct {
 	Services     []erasureServiceReport `json:"services"`
 	Stores       []erasureStoreReport   `json:"other_stores"`
 	NotTraceable []erasureUntraceable   `json:"not_traceable"`
+
+	requested bool
 }
 
 type erasureBlockerReport struct {
@@ -95,7 +97,7 @@ type erasureBlockerReport struct {
 type erasureServiceReport struct {
 	Service string               `json:"service"`
 	Count   string               `json:"count"`   // counted, not_counted, not_deployed or failed.
-	Erasure string               `json:"erasure"` // not_erased: no service erases account data.
+	Erasure string               `json:"erasure"` // not_requested, not_erased, waiting or erased, from the erasure request.
 	Detail  string               `json:"detail,omitempty"`
 	Tables  []erasureTableReport `json:"tables"`
 }
@@ -109,6 +111,7 @@ type erasureTableReport struct {
 	WouldAnonymise    int64    `json:"would_anonymise"`
 	AnonymisedColumns []string `json:"anonymised_columns,omitempty"`
 	Kept              int64    `json:"kept"`
+	KeptUndated       int64    `json:"kept_without_end,omitempty"` // Part of kept.
 	KeptUntil         string   `json:"kept_until,omitempty"`
 	Basis             string   `json:"basis,omitempty"`
 	Expires           int64    `json:"expires"`
@@ -130,20 +133,29 @@ type erasureUntraceable struct {
 }
 
 func newAdminTenantsEraseCmd() *cobra.Command {
-	return &cobra.Command{
+	var opts tenantEraseOptions
+	var apply bool
+	cmd := &cobra.Command{
 		Use:   "erase <tenant-id>",
-		Short: "Preview what erasing a tenant account would delete, anonymise and keep",
-		Long: `Preview what erasing a tenant account would delete, anonymise and keep.
+		Short: "Preview or request the erasure of a closed tenant account",
+		Long: `Preview what erasing a tenant account would delete, anonymise and keep, or
+request the erasure with --apply.
 
-This command only previews. It erases nothing, and no service erases account
-data: every service and store is shown as "not erased".
+Without --apply the command erases nothing. With --apply it records a request to
+erase a closed account and asks for the tenant name. Commodore then erases the
+account service by service, which cannot be undone; follow it with
+"erase status". Commodore refuses an account that something blocks. The request
+is complete only when every service and store has erased its part, and stays open
+while one of them cannot.
 
 For each service it counts the rows that belong to the account and shows what the
 erasure rules say about them: deleted, anonymised, kept until a date, or gone by
 themselves at a date. It lists what blocks an erasure: an account that is still
 open, the system tenant, an active platform operator, unsettled billing, a
-prepaid balance, and clusters or nodes that are still in use. Message topics,
-stored media, caches and outside systems are listed without a count.
+prepaid balance, clusters or nodes that are still in use, and decisions about
+abuse: a suspension, a containment, a watch, or blocklist entries of the account.
+Message topics, stored media, caches and outside systems are listed without a
+count.
 
 Needs a platform-operator login. The access is appended to the operator
 account's private history before anything is read. A service that cannot be
@@ -154,14 +166,31 @@ counted is reported, and the command then exits with an error.`,
 			if err != nil {
 				return fmt.Errorf("expected a tenant UUID, got %q", args[0])
 			}
+			if !apply {
+				for _, name := range []string{"reference", "verified-by", "tenant-name", "yes"} {
+					if cmd.Flags().Changed(name) {
+						return fmt.Errorf("--%s needs --apply", name)
+					}
+				}
+			}
 			source, jwt, cleanup, err := newLiveErasePreviewSource(cmd.Context())
 			if err != nil {
 				return err
 			}
 			defer cleanup()
+			if apply {
+				return runTenantErase(cmd, source, jwt, tenant.String(), opts, output == "json")
+			}
 			return runTenantErasePreview(cmd.Context(), cmd.OutOrStdout(), source, jwt, tenant.String(), output == "json")
 		},
 	}
+	cmd.Flags().BoolVar(&apply, "apply", false, "request the erasure; it cannot be undone")
+	cmd.Flags().StringVar(&opts.Reference, "reference", "", "case number of the request, without the person's name or address (required with --apply)")
+	cmd.Flags().StringVar(&opts.VerifiedBy, "verified-by", "", "how the requester was verified (required with --apply)")
+	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "confirm the erasure with --tenant-name")
+	cmd.Flags().StringVar(&opts.TenantName, "tenant-name", "", "exact tenant name required with --yes")
+	cmd.AddCommand(newAdminTenantsEraseStatusCmd())
+	return cmd
 }
 
 func runTenantErasePreview(ctx context.Context, w io.Writer, source erasePreviewSource, jwt, tenantID string, asJSON bool) error {
@@ -174,14 +203,20 @@ func runTenantErasePreview(ctx context.Context, w io.Writer, source erasePreview
 	if err != nil {
 		return err
 	}
+	stateCtx, cancelState := adminRPCContext(ctx, jwt)
+	request, err := source.Erasure(stateCtx, tenantID)
+	cancelState()
+	if err != nil {
+		return err
+	}
 	targets, err := source.Targets(ctx)
 	if err != nil {
 		return err
 	}
-	report := erasurePreview{TenantID: tenantID, PreviewOnly: true, Blockers: []erasureBlockerReport{}}
+	report := erasurePreview{TenantID: tenantID, PreviewOnly: true, Blockers: []erasureBlockerReport{}, requested: request != nil}
 	var failed []string
 	for _, target := range targets {
-		service := erasureServiceReport{Service: target.Service, Erasure: erasureNotErased, Tables: []erasureTableReport{}}
+		service := erasureServiceReport{Service: target.Service, Erasure: erasureStateOf(request, erasureStep(target.Service)), Tables: []erasureTableReport{}}
 		if target.Entry != "" {
 			service.Service = target.Entry
 		}
@@ -217,11 +252,11 @@ func runTenantErasePreview(ctx context.Context, w io.Writer, source erasePreview
 	for _, service := range erasureServices {
 		if service.uncounted != "" {
 			report.Services = append(report.Services, erasureServiceReport{
-				Service: service.name, Count: erasureNotCounted, Erasure: erasureNotErased, Detail: service.uncounted, Tables: []erasureTableReport{},
+				Service: service.name, Count: erasureNotCounted, Erasure: erasureStateOf(request, service.name), Detail: service.uncounted, Tables: []erasureTableReport{},
 			})
 		}
 	}
-	if err = addRegisteredStores(&report); err != nil {
+	if err = addRegisteredStores(&report, request); err != nil {
 		return err
 	}
 	if asJSON {
@@ -251,19 +286,19 @@ func erasureTable(count *erasurepb.TenantDataCount) erasureTableReport {
 	}
 	switch erasure.Rule(count.GetRule()) {
 	case erasure.RuleKeep:
-		table.Kept, table.KeptUntil = count.GetHeldRows(), until
+		table.Kept, table.KeptUntil, table.KeptUndated = count.GetHeldRows(), until, count.GetUndatedRows()
 	case erasure.RuleExpires:
 		table.Expires, table.ExpiresBy = count.GetRows(), until
+	case erasure.RuleDelete:
+		table.Expires, table.ExpiresBy = count.GetHeldRows(), until
 	}
-	if len(table.AnonymisedColumns) > 0 {
-		table.WouldAnonymise = table.Rows - table.WouldDelete
-	}
+	table.WouldAnonymise = count.GetAnonymisedRows()
 	return table
 }
 
 // addRegisteredStores adds the data that no service counts: the stores that are
 // not database tables, and tables whose rows name no account.
-func addRegisteredStores(report *erasurePreview) error {
+func addRegisteredStores(report *erasurePreview, request *commodorepb.AccountErasure) error {
 	stores, err := erasure.LoadStores()
 	if err != nil {
 		return err
@@ -276,7 +311,15 @@ func addRegisteredStores(report *erasurePreview) error {
 			if store.Rule == erasure.RuleNotPersonal {
 				continue
 			}
-			entry := erasureStoreReport{Kind: group.kind, Name: name, Rule: string(store.Rule), Holds: store.Holds, Erasure: erasureNotErased}
+			entry := erasureStoreReport{Kind: group.kind, Name: name, Rule: string(store.Rule), Holds: store.Holds}
+			switch {
+			case store.Rule == erasure.RuleExpires:
+				entry.Erasure = erasureExpires
+			case group.kind == "outside" && name != "edge files":
+				entry.Erasure = erasureStateOf(request, name)
+			default:
+				entry.Erasure = erasureStateOf(request, erasureMediaStep)
+			}
 			if store.After > 0 {
 				entry.ExpiresAfter = shortRetention(time.Duration(store.After))
 			}
@@ -318,7 +361,12 @@ func shortRetention(d time.Duration) string {
 
 func renderErasurePreview(w io.Writer, report erasurePreview) error {
 	ux.Heading(w, "Erasure preview for tenant "+report.TenantID)
-	fmt.Fprintln(w, "Nothing was erased. No service erases account data.")
+	fmt.Fprintln(w, "This is a preview; it erases nothing.")
+	if report.requested {
+		fmt.Fprintln(w, "An erasure was requested; see frameworks admin tenants erase status "+report.TenantID+".")
+	} else {
+		fmt.Fprintln(w, "No erasure was requested.")
+	}
 
 	fmt.Fprintln(w)
 	ux.Subheading(w, "Blockers")
@@ -339,7 +387,7 @@ func renderErasurePreview(w io.Writer, report erasurePreview) error {
 	fmt.Fprintln(tw, "SERVICE\tERASURE\tROWS\tWOULD DELETE\tWOULD ANONYMISE\tKEPT\tEXPIRES\tCOUNT")
 	for _, service := range report.Services {
 		if service.Count != erasureCounted {
-			fmt.Fprintf(tw, "%s\tnot erased\t-\t-\t-\t-\t-\t%s: %s\n", service.Service, strings.ReplaceAll(service.Count, "_", " "), ux.Text(service.Detail))
+			fmt.Fprintf(tw, "%s\t%s\t-\t-\t-\t-\t-\t%s: %s\n", service.Service, erasureLabel(service.Erasure), strings.ReplaceAll(service.Count, "_", " "), ux.Text(service.Detail))
 			continue
 		}
 		var sum erasureTableReport
@@ -350,7 +398,7 @@ func renderErasurePreview(w io.Writer, report erasurePreview) error {
 			sum.Kept += table.Kept
 			sum.Expires += table.Expires
 		}
-		fmt.Fprintf(tw, "%s\tnot erased\t%d\t%d\t%d\t%d\t%d\tcounted\n", service.Service, sum.Rows, sum.WouldDelete, sum.WouldAnonymise, sum.Kept, sum.Expires)
+		fmt.Fprintf(tw, "%s\t%s\t%d\t%d\t%d\t%d\t%d\tcounted\n", service.Service, erasureLabel(service.Erasure), sum.Rows, sum.WouldDelete, sum.WouldAnonymise, sum.Kept, sum.Expires)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -375,9 +423,9 @@ func renderErasurePreview(w io.Writer, report erasurePreview) error {
 	ux.Subheading(w, "Other stores, without a count")
 	tw = tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	for _, store := range report.Stores {
-		action := "not erased"
+		action := erasureLabel(store.Erasure)
 		if store.ExpiresAfter != "" {
-			action = "not erased; expires " + store.ExpiresAfter + " after it was written"
+			action = "expires " + store.ExpiresAfter + " after it was written"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", strings.ReplaceAll(store.Kind, "_", " "), store.Name, action, store.Holds)
 	}
@@ -400,10 +448,19 @@ func erasureActions(table erasureTableReport) []string {
 		actions = append(actions, fmt.Sprintf("would delete %d", table.WouldDelete))
 	}
 	if table.Kept > 0 {
-		actions = append(actions, fmt.Sprintf("would keep %d until %s (%s)", table.Kept, dateOnly(table.KeptUntil), table.Basis))
+		var ends []string
+		if dated := table.Kept - table.KeptUndated; dated > 0 {
+			ends = append(ends, fmt.Sprintf("%d until %s", dated, dateOnly(table.KeptUntil)))
+		}
+		if table.KeptUndated > 0 {
+			ends = append(ends, fmt.Sprintf("%d without an end", table.KeptUndated))
+		}
+		actions = append(actions, fmt.Sprintf("would keep %s (%s)", strings.Join(ends, " and "), table.Basis))
 	}
 	if table.Expires > 0 {
-		if table.ExpiresBy == "" {
+		if table.Rule == string(erasure.RuleDelete) {
+			actions = append(actions, fmt.Sprintf("%d also name another account and expire by %s", table.Expires, dateOnly(table.ExpiresBy)))
+		} else if table.ExpiresBy == "" {
 			actions = append(actions, fmt.Sprintf("%d already past their expiry", table.Expires))
 		} else {
 			actions = append(actions, fmt.Sprintf("%d expire by %s", table.Expires, dateOnly(table.ExpiresBy)))
@@ -418,6 +475,14 @@ func erasureActions(table erasureTableReport) []string {
 func dateOnly(timestamp string) string {
 	date, _, _ := strings.Cut(timestamp, "T")
 	return date
+}
+
+// erasureStep names the part of an erasure that covers a service.
+func erasureStep(service string) string {
+	if service == "foghorn" {
+		return erasureMediaStep
+	}
+	return service
 }
 
 // erasureEntries lists the manifest entries that run a service, one per cell
@@ -468,6 +533,32 @@ func (s *liveErasePreviewSource) RecordErasurePreview(ctx context.Context, tenan
 		return diagnosticAccessError("tenant-erasure-preview", err)
 	}
 	return nil
+}
+
+func (s *liveErasePreviewSource) Erasure(ctx context.Context, tenantID string) (*commodorepb.AccountErasure, error) {
+	state, err := s.commodore.AdminGetTenantAccountState(ctx, tenantID)
+	return state.GetErasure(), err
+}
+
+func (s *liveErasePreviewSource) TenantName(ctx context.Context, tenantID string) (string, error) {
+	client, _, cleanup, err := qmGRPCClientFromContext(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer cleanup()
+	defer client.Close()
+	response, err := client.GetTenant(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if response.GetTenant().GetId() != tenantID {
+		return "", fmt.Errorf("tenant not found")
+	}
+	return response.GetTenant().GetName(), nil
+}
+
+func (s *liveErasePreviewSource) Erase(ctx context.Context, req *commodorepb.AdminEraseTenantRequest) (*commodorepb.AccountErasure, error) {
+	return s.commodore.AdminEraseTenant(ctx, req)
 }
 
 func (s *liveErasePreviewSource) Targets(ctx context.Context) ([]erasureTarget, error) {

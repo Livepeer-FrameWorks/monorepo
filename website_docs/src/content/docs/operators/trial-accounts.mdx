@@ -267,18 +267,32 @@ frameworks admin tenants get <UUID>
 frameworks admin tenants history <UUID>
 ```
 
-### Preview an erasure
+### Erase a closed tenant
 
 Closing a tenant does not erase its data. To see what the platform holds of an account, what an
-erasure would delete, anonymise or keep and until when, and what blocks it, run:
+erasure would delete, anonymise or keep and until when, and what blocks it, run the preview:
 
 ```bash
 frameworks admin tenants erase <UUID>
 ```
 
-This is a preview only: nothing is erased, and there is no command that erases an account. The
-[CLI reference](/operators/cli-reference/#frameworks-admin-tenants-erase) explains each column and
-blocker.
+After you verified the person who asked, request the erasure. It cannot be undone:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
+frameworks admin tenants erase status <UUID>
+```
+
+The request completes only when every service and store has erased its part. Stored media, outside
+systems and backups have no eraser yet, so a request stays open and its status names them; erase
+those by hand and do not tell the person that everything is gone. Billing, Quartermaster and user
+records are erased after media and outside systems. Billing documents are kept until their
+retention date with the recipient they were issued to.
+
+An account that is suspended, contained, watched or on the platform blocklist is refused, so an
+erasure cannot lift a decision about abuse. Read the reason and settle that decision first. The
+[CLI reference](/operators/cli-reference/#frameworks-admin-tenants-erase) explains each column,
+blocker and state.
 
 ## Declare a test account in bootstrap
 

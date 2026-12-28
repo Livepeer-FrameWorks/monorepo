@@ -44,6 +44,7 @@ func NewRootCmd() *cobra.Command {
 				OutputJSON:         rootOutput == "json",
 				NoHints:            os.Getenv("CI") != "" || os.Getenv("FRAMEWORKS_NO_HINTS") != "",
 			})
+			warnAboutEmailInReason(cmd)
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
