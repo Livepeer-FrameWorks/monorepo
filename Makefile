@@ -5,7 +5,7 @@
 		validate-migrations verify-release-state test-release-state test-release-preflight release-preflight release-tag verify-schema verify-schema-migrations verify-schema-migrations-core verify-schema-postgres verify-navigator-db verify-lookout-db verify-bosun-db verify-skipper-db verify-periscope-metering-db verify-periscope-ingest-db verify-periscope-query-db verify-periscope-metering-chain verify-commodore-db verify-quartermaster-db verify-quartermaster-yugabyte-db verify-foghorn-db verify-foghorn-valkey verify-foghorn-test-selection verify-schema-yugabyte verify-schema-yugabyte-schema verify-schema-yugabyte-selection-contracts verify-schema-yugabyte-engine-contracts verify-schema-yugabyte-database-contracts verify-yugabyte-contract-lanes verify-yugabyte-service-suites verify-yugabyte-services verify-yugabyte-service verify-yugabyte-database verify-yugabyte-role-engine yugabyte-role-engine-contracts yugabyte-role-engine-collections yugabyte-role-engine-contracts-a yugabyte-role-engine-contracts-b verify-yugabyte-shared-fixture yugabyte-lane-1 yugabyte-lane-2 yugabyte-lane-3 yugabyte-lane-4 yugabyte-lane-5 yugabyte-lane-6 yugabyte-ci-matrix verify-yugabyte-commodore-contracts verify-yugabyte-purser-contracts verify-yugabyte-navigator-contracts verify-yugabyte-skipper-contracts verify-yugabyte-lookout-contracts verify-yugabyte-bosun-contracts verify-yugabyte-quartermaster-contracts verify-yugabyte-periscope-metering-contracts verify-yugabyte-foghorn-contracts verify-yugabyte-foghorn-contracts-a verify-yugabyte-foghorn-contracts-b verify-yugabyte-ha measure-yugabyte-connection-warmth verify-schema-clickhouse verify-feature-registry generate-pricing-catalog verify-pricing-catalog seed-demo seed-demo-postgres seed-demo-clickhouse reset-demo-databases-plan reset-demo-databases release-plan test-release-plan \
 		verify-backup-restore-postgres verify-backup-restore-clickhouse verify-backup-restore-yugabyte \
 		dead-code-install dead-code-go dead-code-ts dead-code-report dead-code \
-		ansible-lint-image ansible-galaxy-install ansible-lint ansible-yamllint ansible-test ansible-check ansible-molecule ansible-molecule-run ansible-molecule-all provision-hello
+		ansible-lint-image ansible-galaxy-install ansible-lint ansible-yamllint ansible-test ansible-check ansible-molecule ansible-molecule-run ansible-molecule-role ansible-molecule-all provision-hello
 
 # Prefer annotated git tags like v1.2.3; fallback to describe or dev
 VERSION ?= $(shell git describe --tags --match "v[0-9]*" --exact-match 2>/dev/null || git describe --tags --match "v[0-9]*" --dirty --always 2>/dev/null || echo "0.0.0-dev")
@@ -2824,9 +2824,7 @@ ansible-lint-image:
 ansible-galaxy-install: ansible-lint-image
 	@echo "=== Installing Ansible collections ==="
 	@mkdir -p $(ANSIBLE_DIR)/$(ANSIBLE_CACHE_REL) $(ANSIBLE_DIR)/.cache/roles $(ANSIBLE_LOCAL_TEMP) $(ANSIBLE_HOME)
-	cd $(ANSIBLE_DIR) && $(ANSIBLE_RUN) env $(ANSIBLE_ENV) ansible-galaxy collection install -r $(ANSIBLE_REQUIREMENTS_REL) -p $(ANSIBLE_CACHE_REL)
-	@echo "=== Installing Ansible roles ==="
-	cd $(ANSIBLE_DIR) && $(ANSIBLE_RUN) env $(ANSIBLE_ENV) ansible-galaxy role install --force -r $(ANSIBLE_REQUIREMENTS_REL) --roles-path .cache/roles
+	$(ANSIBLE_RUN) env $(ANSIBLE_ENV) $(CURDIR)/scripts/ansible-galaxy-deps.sh
 
 ansible-lint: ansible-galaxy-install
 	@echo "=== Linting frameworks.infra collection ==="
@@ -2855,9 +2853,13 @@ ansible-check: ansible-galaxy-install
 		) || exit 1; \
 	done
 
-ansible-molecule: ansible-galaxy-install ansible-molecule-run
+ansible-molecule: ansible-molecule-run
 
-ansible-molecule-run:
+# Molecule's dependency step asks Galaxy for community.docker unless the
+# collections are already installed, so the run installs them first.
+ansible-molecule-run: ansible-galaxy-install ansible-molecule-role
+
+ansible-molecule-role:
 ifndef ROLE
 	$(error ROLE is required, e.g. make ansible-molecule ROLE=postgres)
 endif
@@ -2871,7 +2873,7 @@ endif
 ansible-molecule-all: ansible-galaxy-install
 	@for role in $(ANSIBLE_MOLECULE_ROLES); do \
 		echo "=== Molecule $$role ==="; \
-		$(MAKE) ansible-molecule-run ROLE=$$role || exit 1; \
+		$(MAKE) ansible-molecule-role ROLE=$$role || exit 1; \
 	done
 
 provision-hello: ansible-galaxy-install

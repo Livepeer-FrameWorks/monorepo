@@ -20,23 +20,4 @@ runs:
 
     - if: steps.cache.outputs.cache-hit != 'true'
       shell: bash
-      working-directory: ansible
-      run: |
-        set -uo pipefail
-        mkdir -p .cache/collections .cache/roles
-        for attempt in 1 2 3; do
-          if ansible-galaxy collection install -r requirements.yml -p .cache/collections &&
-            ansible-galaxy role install -r requirements.yml --roles-path .cache/roles; then
-            exit 0
-          fi
-          echo "::warning::Galaxy did not serve the collections and roles; installing them from GitHub"
-          if ansible-galaxy collection install --no-deps -r requirements-github.yml -p .cache/collections &&
-            ansible-galaxy role install -r requirements-github.yml --roles-path .cache/roles; then
-            exit 0
-          fi
-          echo "::warning::ansible-galaxy install attempt ${attempt} failed"
-          if [[ ${attempt} -lt 3 ]]; then
-            sleep $((attempt * 30))
-          fi
-        done
-        exit 1
+      run: scripts/ansible-galaxy-deps.sh

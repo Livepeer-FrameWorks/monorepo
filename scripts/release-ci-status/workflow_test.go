@@ -152,3 +152,32 @@ func TestGalaxyFallbackPinsTheVersionsOfRequirements(t *testing.T) {
 		t.Error("the shared action does not fall back to requirements-github.yml")
 	}
 }
+
+// Galaxy outages must not fail a local molecule run either: the CI action and
+// the Makefile install through the one script that falls back to GitHub, and
+// ansible-molecule-run installs before Molecule, whose dependency step otherwise
+// asks Galaxy for community.docker.
+func TestMakefileInstallsGalaxyDependenciesThroughTheFallbackScript(t *testing.T) {
+	read := func(path ...string) string {
+		data, err := os.ReadFile(filepath.Join(append([]string{"..", ".."}, path...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if !strings.Contains(read("scripts", "ansible-galaxy-deps.sh"), "requirements-github.yml") {
+		t.Error("scripts/ansible-galaxy-deps.sh does not fall back to requirements-github.yml")
+	}
+	if !strings.Contains(read(".github", "actions", "ansible-galaxy-deps", "action.yml"), "scripts/ansible-galaxy-deps.sh") {
+		t.Error("the shared action does not install through scripts/ansible-galaxy-deps.sh")
+	}
+	makefile := read("Makefile")
+	install := regexp.MustCompile(`(?m)^ansible-galaxy-install:.*\n((?:\t.*\n)+)`).FindStringSubmatch(makefile)
+	if install == nil || !strings.Contains(install[1], "scripts/ansible-galaxy-deps.sh") || strings.Contains(install[1], "ansible-galaxy collection install") {
+		t.Error("make ansible-galaxy-install does not install through scripts/ansible-galaxy-deps.sh")
+	}
+	run := regexp.MustCompile(`(?m)^ansible-molecule-run:(.*)$`).FindStringSubmatch(makefile)
+	if run == nil || !strings.Contains(run[1], "ansible-galaxy-install") {
+		t.Error("make ansible-molecule-run runs Molecule without installing the collections first")
+	}
+}
