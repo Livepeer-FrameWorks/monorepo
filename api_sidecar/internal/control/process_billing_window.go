@@ -26,14 +26,24 @@ import (
 // window exactly as it billed the samples.
 const processBillingWindow = 10 * time.Second
 
+// processBillingWAL is the part of the trigger WAL that holds and seals billing windows.
+type processBillingWAL interface {
+	Stage(trigger *ipcpb.MistTrigger) error
+	Seal(sourceEventID string, sealedAt time.Time) error
+}
+
 type processBillingWindowState struct {
 	id      string
 	start   time.Time
 	trigger *ipcpb.MistTrigger
 }
 
+// processBillingAggregator keeps one open window per process. mu guards the maps and is never held
+// across disk I/O; the lock of a process key serialises that process's samples and the sealing of
+// its windows, so the samples of different processes stage concurrently.
 type processBillingAggregator struct {
 	mu   sync.Mutex
+	keys storage.KeyedMutex
 	open map[string]*processBillingWindowState
 	// unsealed holds windows, by source_event_id, whose seal failed; the sweeper retries them.
 	unsealed map[string]*processBillingWindowState
@@ -65,18 +75,25 @@ func RecordProcessBillingSample(processKey string, sample *ipcpb.MistTrigger) (s
 	return processBilling.add(triggerWAL, processKey, sample)
 }
 
-func (a *processBillingAggregator) add(wal *storage.TriggerWAL, processKey string, sample *ipcpb.MistTrigger) (string, error) {
+func (a *processBillingAggregator) add(wal processBillingWAL, processKey string, sample *ipcpb.MistTrigger) (string, error) {
 	triggerType := sample.GetTriggerType()
+	unlock := a.keys.Lock(processKey)
+	defer unlock()
+
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	now := a.now()
 	start := now.Truncate(processBillingWindow)
 	window := a.open[processKey]
+	var ended *processBillingWindowState
 	if window != nil && !window.start.Equal(start) {
 		delete(a.open, processKey)
-		a.sealLocked(wal, window, now)
-		window = nil
+		ended, window = window, nil
 	}
+	a.mu.Unlock()
+	if ended != nil {
+		a.seal(wal, ended, now)
+	}
+
 	fresh := window == nil
 	if fresh {
 		window = &processBillingWindowState{
@@ -100,17 +117,21 @@ func (a *processBillingAggregator) add(wal *storage.TriggerWAL, processKey strin
 	}
 	if merged.GetProcessBilling().GetIsFinal() {
 		// A final window is sealed now, so the window-end sweep must not seal it again.
+		a.mu.Lock()
 		delete(a.open, processKey)
-		a.sealLocked(wal, window, now)
+		a.mu.Unlock()
+		a.seal(wal, window, now)
 		return window.id, nil
 	}
+	a.mu.Lock()
 	a.open[processKey] = window
+	a.mu.Unlock()
 	return window.id, nil
 }
 
-// sealLocked hands a window to the forwarder. A window whose seal fails stays staged on disk and
-// is retried by the sweeper; a restart seals it as well.
-func (a *processBillingAggregator) sealLocked(wal *storage.TriggerWAL, window *processBillingWindowState, now time.Time) {
+// seal hands a window that is no longer open to the forwarder. A window whose seal fails stays
+// staged on disk and is retried by the sweeper; a restart seals it as well.
+func (a *processBillingAggregator) seal(wal processBillingWAL, window *processBillingWindowState, now time.Time) {
 	if err := wal.Seal(window.id, now); err != nil {
 		// A window without its staged file can never be sealed; retrying it would only repeat the
 		// failure every sweep.
@@ -123,7 +144,9 @@ func (a *processBillingAggregator) sealLocked(wal *storage.TriggerWAL, window *p
 			}
 			return
 		}
+		a.mu.Lock()
 		a.unsealed[window.id] = window
+		a.mu.Unlock()
 		if pkgLogger != nil {
 			pkgLogger.WithError(err).WithFields(logging.Fields{
 				"source_event_id": window.id,
@@ -136,25 +159,47 @@ func (a *processBillingAggregator) sealLocked(wal *storage.TriggerWAL, window *p
 	wakeupTriggerForwarder()
 }
 
-// sweep seals every window that has ended and retries failed seals.
-func (a *processBillingAggregator) sweep(wal *storage.TriggerWAL) {
+// sweep seals every window that has ended and retries failed seals. A window is sealed under its
+// process key's lock, so a sample of that process in flight finishes staging before the seal.
+func (a *processBillingAggregator) sweep(wal processBillingWAL) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	now := a.now()
+	retry := make([]*processBillingWindowState, 0, len(a.unsealed))
 	for id, window := range a.unsealed {
 		delete(a.unsealed, id)
-		a.sealLocked(wal, window, now)
+		retry = append(retry, window)
 	}
+	var ended []string
 	for key, window := range a.open {
-		if now.Before(window.start.Add(processBillingWindow)) {
-			continue
+		if !now.Before(window.start.Add(processBillingWindow)) {
+			ended = append(ended, key)
 		}
-		delete(a.open, key)
-		a.sealLocked(wal, window, now)
+	}
+	a.mu.Unlock()
+
+	for _, window := range retry {
+		a.seal(wal, window, now)
+	}
+	for _, key := range ended {
+		a.sweepKey(wal, key, now)
 	}
 }
 
-func processBillingSweepLoop(wal *storage.TriggerWAL) {
+func (a *processBillingAggregator) sweepKey(wal processBillingWAL, key string, now time.Time) {
+	unlock := a.keys.Lock(key)
+	defer unlock()
+	a.mu.Lock()
+	window := a.open[key]
+	if window == nil || now.Before(window.start.Add(processBillingWindow)) {
+		a.mu.Unlock()
+		return
+	}
+	delete(a.open, key)
+	a.mu.Unlock()
+	a.seal(wal, window, now)
+}
+
+func processBillingSweepLoop(wal processBillingWAL) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for range ticker.C {

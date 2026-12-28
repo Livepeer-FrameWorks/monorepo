@@ -1,6 +1,7 @@
 package control
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -208,5 +209,71 @@ func TestProcessBillingWindowSurvivesRestart(t *testing.T) {
 	events := pendingBilling(t, reopened)
 	if len(events) != 1 || events[0].GetDurationMs() != 4000 {
 		t.Fatalf("recovered windows = %+v, want one of 4000 ms", events)
+	}
+}
+
+// stageBlockingWAL holds the staging of the first sample of one stream until release is closed.
+type stageBlockingWAL struct {
+	*storage.TriggerWAL
+	stream  string
+	once    sync.Once
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (w *stageBlockingWAL) Stage(trigger *ipcpb.MistTrigger) error {
+	if trigger.GetProcessBilling().GetStreamName() == w.stream {
+		w.once.Do(func() {
+			close(w.entered)
+			<-w.release
+		})
+	}
+	return w.TriggerWAL.Stage(trigger)
+}
+
+func streamSample(stream string) *ipcpb.MistTrigger {
+	sample := avSample(1000, 1000, 30, 4000, false)
+	sample.GetProcessBilling().StreamName = stream
+	return sample
+}
+
+// The durable write of one process's sample does not hold up the samples of another process.
+func TestProcessBillingWindowProcessesDoNotWaitOnEachOther(t *testing.T) {
+	wal := &stageBlockingWAL{
+		TriggerWAL: withTestTriggerWAL(t), stream: "live+slow",
+		entered: make(chan struct{}), release: make(chan struct{}),
+	}
+	clock := &fakeClock{now: time.Unix(1_800_000_000, 0)}
+	agg := newTestAggregator(clock)
+
+	slow := make(chan error, 1)
+	go func() {
+		_, err := agg.add(wal, "pid-1\x00live+slow\x00video", streamSample("live+slow"))
+		slow <- err
+	}()
+	<-wal.entered
+
+	fast := make(chan error, 1)
+	go func() {
+		_, err := agg.add(wal, "pid-2\x00live+fast\x00video", streamSample("live+fast"))
+		fast <- err
+	}()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a sample waited behind another process's durable write")
+	}
+	close(wal.release)
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+
+	clock.now = clock.now.Add(processBillingWindow)
+	agg.sweep(wal)
+	if events := pendingBilling(t, wal.TriggerWAL); len(events) != 2 {
+		t.Fatalf("sealed windows = %+v, want one per process", events)
 	}
 }

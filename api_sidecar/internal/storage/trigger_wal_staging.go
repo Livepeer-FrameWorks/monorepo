@@ -40,9 +40,9 @@ func (w *TriggerWAL) Stage(trigger *ipcpb.MistTrigger) error {
 		return fmt.Errorf("trigger wal marshal: %w", err)
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if len(w.pathsByID[id]) > 0 {
+	unlock := w.entries.Lock(id)
+	defer unlock()
+	if w.IsPending(id) {
 		return fmt.Errorf("trigger wal: %s is already sealed", id)
 	}
 	if err := os.MkdirAll(w.stagingDir(), 0o700); err != nil {
@@ -52,21 +52,30 @@ func (w *TriggerWAL) Stage(trigger *ipcpb.MistTrigger) error {
 	if err := writeFileDurably(path, payload); err != nil {
 		return err
 	}
-	if err := syncDir(w.stagingDir()); err != nil {
+	if err := w.syncStagingDir(w.stagingDir()); err != nil {
 		return fmt.Errorf("trigger wal staging sync dir: %w", err)
 	}
 	return nil
 }
 
 // Seal moves a staged entry into the WAL, where the forwarder delivers it in the lane of its
-// trigger type. The entry's position is the seal time, so it lands at the tail of its lane.
+// trigger type. The entry's position is the seal time, so it lands at the tail of its lane. A seal
+// waits for a staging write of the same entry in flight, so it moves that write's content.
 func (w *TriggerWAL) Seal(sourceEventID string, sealedAt time.Time) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.sealLocked(sourceEventID, sealedAt)
+	unlock := w.entries.Lock(sourceEventID)
+	defer unlock()
+	if err := w.sealEntry(sourceEventID, sealedAt); err != nil {
+		return err
+	}
+	if err := syncDir(w.dir); err != nil {
+		return fmt.Errorf("trigger wal seal sync dir: %w", err)
+	}
+	return nil
 }
 
-func (w *TriggerWAL) sealLocked(sourceEventID string, sealedAt time.Time) error {
+// sealEntry renames a staged entry into the WAL and indexes it. The caller holds the entry's lock
+// and makes the WAL directory durable afterwards.
+func (w *TriggerWAL) sealEntry(sourceEventID string, sealedAt time.Time) error {
 	staged := w.stagedPath(sourceEventID)
 	trigger, err := readTriggerFile(staged)
 	if err != nil {
@@ -76,27 +85,31 @@ func (w *TriggerWAL) sealLocked(sourceEventID string, sealedAt time.Time) error 
 	if err := os.Rename(staged, path); err != nil {
 		return fmt.Errorf("trigger wal seal rename: %w", err)
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.addPathLocked(sourceEventID, path, TriggerLaneOf(trigger))
 	w.indexRuntimeLocked(sourceEventID, IngestRuntimeOrderKey(trigger))
-	if err := syncDir(w.dir); err != nil {
-		return fmt.Errorf("trigger wal seal sync dir: %w", err)
-	}
 	return nil
 }
 
+// sealLeftoverStaged runs while the WAL is opened, before any caller can stage or seal.
 func (w *TriggerWAL) sealLeftoverStaged() error {
 	staged, err := filepath.Glob(filepath.Join(w.stagingDir(), "*.pb"))
 	if err != nil {
 		return fmt.Errorf("trigger wal staging glob: %w", err)
 	}
-	w.mu.Lock()
-	defer w.mu.Unlock()
+	if len(staged) == 0 {
+		return nil
+	}
 	now := time.Now()
 	for _, path := range staged {
 		id := strings.TrimSuffix(filepath.Base(path), ".pb")
-		if sealErr := w.sealLocked(id, now); sealErr != nil {
+		if sealErr := w.sealEntry(id, now); sealErr != nil {
 			return sealErr
 		}
+	}
+	if err := syncDir(w.dir); err != nil {
+		return fmt.Errorf("trigger wal seal sync dir: %w", err)
 	}
 	return nil
 }

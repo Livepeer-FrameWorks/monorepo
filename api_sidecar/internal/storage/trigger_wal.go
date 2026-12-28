@@ -47,6 +47,13 @@ type TriggerWAL struct {
 	runtimeByID  map[string]string
 	idsByRuntime map[string]map[string]struct{}
 	changed      chan struct{}
+
+	// entries serialises the appends, staging writes and seal of one source_event_id, so their disk
+	// writes run outside mu.
+	entries KeyedMutex
+
+	// syncStagingDir makes a staged entry's directory entry durable.
+	syncStagingDir func(dir string) error
 }
 
 // TriggerLane separates the entries the forwarder drains independently.
@@ -149,6 +156,8 @@ func NewTriggerWAL(dir string) (*TriggerWAL, error) {
 		runtimeByID:  make(map[string]string),
 		idsByRuntime: make(map[string]map[string]struct{}),
 		changed:      make(chan struct{}),
+
+		syncStagingDir: syncDir,
 	}
 	for _, path := range files {
 		id, class, ok := parseEntryPath(path)
@@ -366,10 +375,11 @@ func (w *TriggerWAL) Append(trigger *ipcpb.MistTrigger) (bool, error) {
 		return false, errors.New("trigger wal: trigger missing request_id (source_event_id)")
 	}
 
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if len(w.pathsByID[id]) > 0 {
+	// The entry lock keeps a second append of the same id out until this one is indexed, so the
+	// disk writes can run outside mu without holding up the rest of the WAL.
+	unlock := w.entries.Lock(id)
+	defer unlock()
+	if w.IsPending(id) {
 		return false, nil
 	}
 
@@ -379,31 +389,13 @@ func (w *TriggerWAL) Append(trigger *ipcpb.MistTrigger) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("trigger wal marshal: %w", err)
 	}
-
-	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-	if err != nil {
-		return false, fmt.Errorf("trigger wal open: %w", err)
+	if err := writeFileDurably(path, payload); err != nil {
+		return false, err
 	}
-	if _, err := f.Write(payload); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return false, fmt.Errorf("trigger wal write: %w", err)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return false, fmt.Errorf("trigger wal fsync: %w", err)
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return false, fmt.Errorf("trigger wal close: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		return false, fmt.Errorf("trigger wal rename: %w", err)
-	}
+	w.mu.Lock()
 	w.addPathLocked(id, path, TriggerLaneOf(trigger))
 	w.indexRuntimeLocked(id, IngestRuntimeOrderKey(trigger))
+	w.mu.Unlock()
 	if err := syncDir(w.dir); err != nil {
 		return false, fmt.Errorf("trigger wal sync dir: %w", err)
 	}
