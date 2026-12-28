@@ -111,8 +111,10 @@
     error = null;
     try {
       const [result, ledger] = await Promise.all([
-        balanceQuery.fetch(),
-        transactionsQuery.fetch({ variables: { page: { first: 1 } } }).catch(() => null),
+        balanceQuery.fetch({ policy: "NetworkOnly" }),
+        transactionsQuery
+          .fetch({ policy: "NetworkOnly", variables: { page: { first: 1 } } })
+          .catch(() => null),
       ]);
       ledgerEmpty = ledger?.data?.balanceTransactionsConnection.totalCount === 0;
       if (result.data?.prepaidBalance) {

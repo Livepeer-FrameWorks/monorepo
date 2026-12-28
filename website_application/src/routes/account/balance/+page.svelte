@@ -211,10 +211,10 @@
     loading = true;
     try {
       const [balanceResult, txResult, billingResult, detailsResult] = await Promise.all([
-        balanceQuery.fetch(),
-        transactionsQuery.fetch({ variables: { page: { first: 10 } } }),
-        billingStatusQuery.fetch(),
-        billingDetailsQuery.fetch().catch(() => null),
+        balanceQuery.fetch({ policy: "NetworkOnly" }),
+        transactionsQuery.fetch({ policy: "NetworkOnly", variables: { page: { first: 10 } } }),
+        billingStatusQuery.fetch({ policy: "NetworkOnly" }),
+        billingDetailsQuery.fetch({ policy: "NetworkOnly" }).catch(() => null),
       ]);
 
       if (balanceResult.data?.prepaidBalance) {

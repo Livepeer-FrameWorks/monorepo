@@ -129,7 +129,7 @@
     const results = await Promise.all(
       ownedClusterIds.map(async (clusterId) => {
         const store = new GetPendingSubscriptionsStore();
-        await store.fetch({ variables: { clusterId } });
+        await store.fetch({ policy: "NetworkOnly", variables: { clusterId } });
         const subs = get(store)?.data?.pendingSubscriptions ?? [];
         return { clusterId, subscriptions: [...subs] };
       })
@@ -248,7 +248,10 @@
         const unmaskedToken = unmaskBootstrapToken(data.bootstrapToken);
         createdBootstrapToken = unmaskedToken?.token ?? null;
         toast.success(`Created cluster "${newClusterName}"`);
-        await Promise.all([accessStore.fetch(), subscriptionsStore.fetch()]);
+        await Promise.all([
+          accessStore.fetch({ policy: "NetworkOnly" }),
+          subscriptionsStore.fetch({ policy: "NetworkOnly" }),
+        ]);
         await fetchPendingApprovals();
       } else if (data?.__typename === "ValidationError") {
         toast.error(data.message);

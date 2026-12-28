@@ -263,10 +263,7 @@
     )
   );
   let loading = $derived(
-    $streamStore.fetching ||
-      $healthCoreStore.fetching ||
-      $viewerSessionsStore.fetching ||
-      $routingEventsStore.fetching
+    ($streamStore.fetching || $healthCoreStore.fetching) && !$healthCoreStore.data
   );
 
   // Aggregate viewer geography from viewer sessions
@@ -486,6 +483,7 @@
         streamUuid: stream?.streamId,
       });
       const result = await streamStore.fetch({
+        policy: "NetworkOnly",
         variables: { id: streamId, streamId: analyticsStreamId || streamId },
       });
 

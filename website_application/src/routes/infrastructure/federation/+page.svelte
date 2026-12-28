@@ -300,7 +300,11 @@
       const range = resolveTimeRange(timeRange);
       const timeRangeInput = { start: range.start, end: range.end };
 
-      await Promise.all([networkStore.fetch(), orchVantagesStore.fetch()]);
+      // The variables never change, so only the network has newer answers.
+      await Promise.all([
+        networkStore.fetch({ policy: "CacheAndNetwork" }),
+        orchVantagesStore.fetch({ policy: "CacheAndNetwork" }),
+      ]);
 
       if (authenticated) {
         await Promise.allSettled([

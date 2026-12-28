@@ -59,7 +59,7 @@
       } else {
         toast.success(`Connected to ${cluster.clusterName}`);
       }
-      await marketplaceStore.fetch();
+      await marketplaceStore.fetch({ policy: "NetworkOnly" });
     } catch {
       toast.error("Failed to connect to cluster");
     }

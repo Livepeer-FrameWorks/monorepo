@@ -236,14 +236,16 @@
 
   async function loadBillingData() {
     try {
-      // Load all billing data in parallel
+      // Also runs after a payment or a plan change, which the cache does not know of.
       await Promise.all([
-        billingStatusStore.fetch().catch(() => null),
-        billingLifecycleStore.fetch().catch(() => null),
-        billingDetailsStore.fetch().catch(() => null),
-        billingTiersStore.fetch().catch(() => null),
-        invoicesStore.fetch().catch(() => null),
-        paymentsStore.fetch({ variables: { page: { first: 50 } } }).catch(() => null),
+        billingStatusStore.fetch({ policy: "CacheAndNetwork" }).catch(() => null),
+        billingLifecycleStore.fetch({ policy: "CacheAndNetwork" }).catch(() => null),
+        billingDetailsStore.fetch({ policy: "CacheAndNetwork" }).catch(() => null),
+        billingTiersStore.fetch({ policy: "CacheAndNetwork" }).catch(() => null),
+        invoicesStore.fetch({ policy: "CacheAndNetwork" }).catch(() => null),
+        paymentsStore
+          .fetch({ policy: "CacheAndNetwork", variables: { page: { first: 50 } } })
+          .catch(() => null),
         loadBillingDocuments(),
       ]);
     } catch (err) {

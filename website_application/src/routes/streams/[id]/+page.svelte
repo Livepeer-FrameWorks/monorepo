@@ -489,6 +489,7 @@
         streamUuid: stream?.streamId,
       });
       const result = await streamStore.fetch({
+        policy: "NetworkOnly",
         variables: { id: streamId, streamId: analyticsStreamId || streamId },
       });
 
@@ -510,7 +511,7 @@
       await Promise.all([
         loadSavedMedia("dvr"),
         loadSavedMedia("clip"),
-        pushTargetsStore.fetch({ variables: { streamId } }),
+        pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } }),
         storageArtifactsStore.fetch({
           policy: "NetworkOnly",
           variables: {
@@ -533,6 +534,14 @@
     }
   }
 
+  // Asks the server again and keeps the page on screen meanwhile.
+  function refreshStream(analyticsStreamId: string) {
+    return streamStore.fetch({
+      policy: "CacheAndNetwork",
+      variables: { id: streamId, streamId: analyticsStreamId },
+    });
+  }
+
   async function loadLiveData() {
     try {
       const analyticsStreamId = resolveOperationalStreamId({
@@ -540,7 +549,7 @@
         streamUuid: stream?.streamId,
       });
       const [, targets] = await Promise.all([
-        streamStore.fetch({ variables: { id: streamId, streamId: analyticsStreamId } }),
+        refreshStream(analyticsStreamId),
         pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } }),
       ]);
       if (isNotFound(targets.errors)) {
@@ -602,7 +611,7 @@
           streamUuid: stream?.streamId,
         });
         if (analyticsStreamId) {
-          await streamStore.fetch({ variables: { id: streamId, streamId: analyticsStreamId } });
+          await refreshStream(analyticsStreamId);
         }
       } else {
         const errorResult = result.data?.refreshStreamKey as unknown as { message?: string };
@@ -717,7 +726,7 @@
         streamUuid: stream?.streamId,
       });
       if (analyticsStreamId) {
-        await streamStore.fetch({ variables: { id: streamId, streamId: analyticsStreamId } });
+        await refreshStream(analyticsStreamId);
       }
     } catch (err) {
       console.error("Failed to update stream:", err);
@@ -768,7 +777,7 @@
       });
       showCreatePushTargetModal = false;
       toast.success("Push target saved. It will start when delivery capacity is available.");
-      await pushTargetsStore.fetch({ variables: { streamId } });
+      await pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } });
     } catch (err) {
       console.error("Failed to create push target:", err);
       toast.error("Failed to add push target");
@@ -793,7 +802,7 @@
       showEditPushTargetModal = false;
       editingPushTarget = null;
       toast.success("Push target saved. Live changes are being reconciled.");
-      await pushTargetsStore.fetch({ variables: { streamId } });
+      await pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } });
     } catch (err) {
       console.error("Failed to update push target:", err);
       toast.error("Failed to update push target");
@@ -814,7 +823,7 @@
           ? "Push target disabled. Any live delivery is stopping."
           : "Push target enabled. It will start when delivery capacity is available."
       );
-      await pushTargetsStore.fetch({ variables: { streamId } });
+      await pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } });
     } catch (err) {
       console.error("Failed to toggle push target:", err);
       toast.error("Failed to toggle push target");
@@ -828,7 +837,7 @@
       actionLoading.deletePushTarget = targetId;
       await deletePushTargetMutation.mutate({ id: targetId });
       toast.success("Push target deleted");
-      await pushTargetsStore.fetch({ variables: { streamId } });
+      await pushTargetsStore.fetch({ policy: "NetworkOnly", variables: { streamId } });
     } catch (err) {
       console.error("Failed to delete push target:", err);
       toast.error("Failed to delete push target");

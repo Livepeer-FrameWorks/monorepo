@@ -855,7 +855,9 @@
           })
           .catch(() => null),
         // Fetch current artifact states for in-progress operations
-        artifactStatesStore.fetch({ variables: { first: 25 } }).catch(() => null),
+        artifactStatesStore
+          .fetch({ policy: "NetworkOnly", variables: { first: 25 } })
+          .catch(() => null),
         // Fetch storage events (freeze + relay cache fills)
         storageEventsStore
           .fetch({
