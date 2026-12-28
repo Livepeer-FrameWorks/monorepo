@@ -42,13 +42,28 @@ func ThumbnailVersionKey(assetKey, version, file string) string {
 // its own candidate key, so a retry never waits at the store behind the copy it abandoned.
 const thumbnailCandidateTries = 3
 
-// thumbnailCandidateKey is the candidate key of one promotion try (1-based): the token's version key for the first
-// try and the version segment "{token}.{try}" after it. The recorded version_key names the try that landed.
-func thumbnailCandidateKey(assetKey, token, file string, try int) string {
+// thumbnailCandidateSuffix is what one promotion try (1-based) appends to the token in its version segment: nothing for
+// the first try and ".{try}" after it.
+func thumbnailCandidateSuffix(try int) string {
 	if try <= 1 {
-		return ThumbnailVersionKey(assetKey, token, file)
+		return ""
 	}
-	return ThumbnailVersionKey(assetKey, fmt.Sprintf("%s.%d", token, try), file)
+	return fmt.Sprintf(".%d", try)
+}
+
+// thumbnailCandidateSuffixes lists the suffix of every try, for the cleanup statements that derive candidate keys.
+func thumbnailCandidateSuffixes() []string {
+	suffixes := make([]string, 0, thumbnailCandidateTries)
+	for try := 1; try <= thumbnailCandidateTries; try++ {
+		suffixes = append(suffixes, thumbnailCandidateSuffix(try))
+	}
+	return suffixes
+}
+
+// thumbnailCandidateKey is the candidate key of one promotion try (1-based). The recorded version_key names the try
+// that landed.
+func thumbnailCandidateKey(assetKey, token, file string, try int) string {
+	return ThumbnailVersionKey(assetKey, token+thumbnailCandidateSuffix(try), file)
 }
 
 // thumbnailCandidateKeys lists every candidate key a completion holding token may have written for file, so cleanup
@@ -760,7 +775,7 @@ func clearThumbnailReassert(ctx context.Context, dbh *sql.DB, attemptID string) 
 }
 
 // sqlExecer is satisfied by both *sql.DB and *sql.Tx, so cleanup enqueue can run inside a transaction that
-// ALSO performs the guarded terminal transition — the two must be atomic (see RecoverStuckThumbnailAttempts).
+// ALSO performs the guarded terminal transition — the two must be atomic.
 type sqlExecer = foghorndb.DBTX
 
 // EnqueueThumbnailCleanup durably enqueues object keys for S3 deletion by the shared staging-cleanup worker.
@@ -944,57 +959,23 @@ func DeleteThumbnailControlRowsTx(ctx context.Context, tx *sql.Tx, tenantID, ass
 	if err := LockThumbnailAssetTx(ctx, tx, assetKey); err != nil {
 		return err
 	}
-	// Lock the assignments while reconstructing every cleanup key. Publication
-	// takes the same assignment lock before touching staging_cleanup_queue, so
-	// deletion must preserve assignment -> queue order. Capturing the keys under
-	// that lock also prevents a publisher from changing its token/version key
-	// between reconstruction and deletion.
-	keys, kErr := assetThumbnailObjectKeys(ctx, tx, tenantID, assetKey)
-	if kErr != nil {
-		return kErr
+	backendID := localBackendFingerprint()
+	if backendID == "" {
+		// Without a local store the objects of an attempt cannot be attributed, but an asset without attempts has none.
+		owns, err := foghorndb.New(tx).AssetHasThumbnailAttempts(ctx, foghorndb.AssetHasThumbnailAttemptsParams{TenantID: tenantID, AssetKey: assetKey})
+		if err != nil || !owns {
+			return err
+		}
+		return fmt.Errorf("delete thumbnail control rows: no local backend fingerprint to attribute the objects of asset %s", assetKey)
 	}
-	// Delete assignments first. Objects and the active pointer cascade from
-	// those rows, preserving publication's assignment -> pointer lock order.
-	// Explicitly deleting the pointer first would invert that order and can
-	// deadlock with a publisher that already holds the assignment row.
-	q := foghorndb.New(tx)
-	// Cascades to foghorn.thumbnail_task_object and
-	// foghorn.thumbnail_active_pointer.
-	if err := q.DeleteThumbnailAssignments(ctx, foghorndb.DeleteThumbnailAssignmentsParams{TenantID: tenantID, AssetKey: assetKey}); err != nil {
-		return err
-	}
-	// Enqueue only after the assignment/pointer/object cascade. Both deletion
-	// and publication now acquire shared rows in assignment -> cleanup-queue
-	// order, eliminating the queue/assignment deadlock cycle.
-	return EnqueueThumbnailCleanup(ctx, tx, keys)
-}
-
-// assetThumbnailObjectKeys reconstructs the staging + candidate object keys for EVERY attempt of an asset while
-// locking the assignment rows. Used immediately before the asset's control rows are deleted so a late-promoted
-// object (whose row is about to vanish) is still swept. The candidate
-// segment is the attempt's publish token (`COALESCE(publish_lease_token, version)`) — matching exactly what a
-// completion promotes to (`v/{token}/…` and its later tries' `v/{token}.{n}/…`) — plus the recorded version_key column for a completion whose token was
-// re-minted by a peer since (so a prior holder's candidate is still reclaimed). A key whose object was never
-// promoted is a NotFound no-op. This is a backstop; the authoritative removal is the caller's `thumbnails/{hash}/`
-// prefix delete.
-func assetThumbnailObjectKeys(ctx context.Context, tx *sql.Tx, tenantID, assetKey string) ([]string, error) {
-	rows, err := foghorndb.New(tx).ListAssetThumbnailObjectKeys(ctx, foghorndb.ListAssetThumbnailObjectKeysParams{
-		TenantID: tenantID, AssetKey: assetKey,
+	// One statement locks the attempts, derives their keys, deletes them and enqueues the keys, so no row of the
+	// asset's history crosses the network under the fence. The keys cover the candidates of the attempt's token and the
+	// recorded version key, which names an earlier token when a peer re-minted it since. The caller's
+	// `thumbnails/{hash}/` prefix delete is the authoritative removal; a key whose object was never promoted is a
+	// NotFound no-op.
+	return foghorndb.New(tx).DeleteAssetThumbnailAttempts(ctx, foghorndb.DeleteAssetThumbnailAttemptsParams{
+		TenantID: tenantID, AssetKey: assetKey, BackendID: backendID, CandidateSuffixes: thumbnailCandidateSuffixes(),
 	})
-	if err != nil {
-		return nil, err
-	}
-	var keys []string
-	for _, row := range rows {
-		keys = append(keys, ThumbnailStagingKey(assetKey, row.AttemptID, row.FileName))
-		if strings.TrimSpace(row.Version) != "" {
-			keys = append(keys, thumbnailCandidateKeys(assetKey, row.Version, row.FileName)...)
-		}
-		if k := strings.TrimSpace(row.VersionKey); k != "" {
-			keys = append(keys, k)
-		}
-	}
-	return keys, nil
 }
 
 // ThumbnailRecoveryError identifies the SQL recovery phase, and for a row error the attempt, without losing its
@@ -1020,29 +1001,26 @@ const thumbnailRecoveryRowBackoff = 30 * time.Second
 
 func (e *ThumbnailRecoveryError) Unwrap() error { return e.Cause }
 
-// RecoverStuckThumbnailAttempts is the crash-recovery reconciler pass (DB-only). It (1) RE-DRIVES every attempt
-// left in 'publishing' — the idempotent pointer CAS completes a crash between promote and commit — and (2)
-// FAILS + SWEEPS every attempt still in an earlier non-terminal state (assigned/uploading/verifying) past its
-// lease expiry: its staging + any promoted version objects are enqueued for deletion and the attempt is marked
-// 'failed'. A failed attempt never activated, so enqueueing its version objects can never delete a live one. It
-// then GCs superseded published versions and (4) deletes failed attempts past their settle window with their objects
-// enqueued (RecoverStuckThumbnailAttemptsPass reports those as Discarded). Returns counts for observability (gced
-// counts superseded versions reclaimed this pass). `limit` bounds each phase per pass;
-// RecoverStuckThumbnailAttemptsPass also reports whether a phase selected a full batch.
+// RecoverStuckThumbnailAttempts is the DB-only cleanup and crash-recovery pass. It (1) fails every unfinished attempt
+// past its expiry, (2) deletes published versions displaced longer than thumbnailReaderSafetyHorizon ago, (3) deletes
+// failed attempts past failedThumbnailAttemptSettle, each with its objects enqueued for deletion in the same statement,
+// and (4) re-drives every attempt left in 'publishing', whose idempotent pointer CAS completes a crash between promote
+// and commit. `limit` bounds each phase. RecoverStuckThumbnailAttemptsPass reports the full outcome.
+//
+// The bulk phases come first and cost one round trip each, so the re-drives, which cost many each, cannot keep them
+// from running.
 //
 // A row that fails is backed off (recovery_next_attempt_at), which every phase's selection skips, and the pass
 // goes on with the next row and phase, so one row that always fails cannot stop the others. The returned error
-// joins every row and selection error of the pass, each a *ThumbnailRecoveryError. A cancelled context ends the
-// pass at once and backs nothing off.
+// joins every error of the pass, each a *ThumbnailRecoveryError. The end of ctx is the pass's time budget: the pass
+// stops, reports Backlog and backs nothing off, and that is not an error.
 func RecoverStuckThumbnailAttempts(ctx context.Context, dbh *sql.DB, now time.Time, limit int) (redriven, failed, gced int, err error) {
 	pass, err := RecoverStuckThumbnailAttemptsPass(ctx, dbh, now, limit)
 	return pass.Redriven, pass.Failed, pass.Collected, err
 }
 
-// ThumbnailRecoveryPass is the outcome of one guarded recovery pass. Backlog
-// reports that a phase selected a full batch, so more rows were due than the
-// pass could take. The counts are what this caller settled; rows another
-// replica settled from the same selection are not counted here.
+// ThumbnailRecoveryPass is the outcome of one pass. Backlog reports that a phase filled its batch or that the pass ran
+// out of time, so more rows may be due. The counts are what this caller settled.
 type ThumbnailRecoveryPass struct {
 	Redriven, Failed, Collected int
 	// Discarded counts failed attempts whose rows were deleted with their objects enqueued for cleanup.
@@ -1060,141 +1038,74 @@ func RecoverStuckThumbnailAttemptsPass(ctx context.Context, dbh *sql.DB, now tim
 	if limit <= 0 {
 		limit = 100
 	}
-	redriven, failed, gced := 0, 0, 0
-	result := func() ThumbnailRecoveryPass {
-		pass.Redriven, pass.Failed, pass.Collected = redriven, failed, gced
-		return pass
-	}
-
-	// EXPIRY is compared against DATABASE NOW() (not the caller's wall clock): the lease boundary must be owned by
-	// the DB so a replica with a fast clock cannot fail an attempt the DB still considers live, and so a
-	// selection-vs-settlement race cannot straddle the boundary. (The GC horizon in phase 3 stays caller-derived —
-	// it is a coarse reader-safety delay, not a lease.)
-	//
-	// Phase 1: re-drive NON-EXPIRED 'publishing' attempts (idempotent CAS completes a crash between promote and
-	// commit). Expired 'publishing' attempts are left for phase 2 to fail + sweep, so an expired attempt can
-	// never be published by the reconciler.
-	// Read the attempt id AND its PERSISTED publication token: a production 'publishing' row was fenced under a
-	// token, so the re-drive MUST carry that same token (the no-token wrapper would match zero rows and silently
-	// leave the attempt to expire+fail — a lost thumbnail). The objects were promoted to v/{token}/…, so re-driving
-	// under the persisted token also serves the objects that actually exist.
 	started := time.Now()
 	var errs []error
 	phaseError := func(phase, operation string, cause error) {
 		errs = append(errs, &ThumbnailRecoveryError{Phase: phase, Operation: operation, Elapsed: time.Since(started), Cause: cause})
 	}
 	q := foghorndb.New(dbh)
-	// rowFailed records a row error and backs the row off. It reports whether the pass must stop because its
-	// context ended; such an error says nothing about the row.
-	rowFailed := func(phase, attemptID string, cause error) bool {
+	// rowFailed records a row error and backs the row off.
+	rowFailed := func(phase, attemptID string, cause error) {
 		rowErr := &ThumbnailRecoveryError{Phase: phase, Operation: "settle", AttemptID: attemptID, Elapsed: time.Since(started), Cause: cause}
-		if ctx.Err() != nil {
-			errs = append(errs, rowErr)
-			return true
-		}
 		if bErr := q.BackoffUnleasedThumbnailRecovery(ctx, foghorndb.BackoffUnleasedThumbnailRecoveryParams{
 			BaseSeconds: int64(thumbnailRecoveryRowBackoff.Seconds()), ErrorMessage: cause.Error(), AttemptID: attemptID,
 		}); bErr != nil {
 			rowErr.Cause = errors.Join(cause, fmt.Errorf("back off: %w", bErr))
 		}
 		errs = append(errs, rowErr)
-		return false
 	}
-	pubRows, qErr := q.ListPublishingThumbnailAttempts(ctx, int32(limit))
+
+	// Expiry is compared against the database's NOW(), so a replica with a fast clock cannot fail an attempt the
+	// database still considers live. The superseded horizon is a coarse retention delay and comes from the caller. A
+	// cell without a local store claims no attempts and has no store to attribute their objects to.
+	if backendID := localBackendFingerprint(); backendID != "" {
+		settled := map[string]*int{"expired": &pass.Failed, "superseded": &pass.Collected, "failed": &pass.Discarded}
+		for _, phase := range thumbnailCleanupPhases(q, backendID, now.Add(-thumbnailReaderSafetyHorizon)) {
+			n, more := phase.run(ctx, limit,
+				func(attemptID string, cause error) { rowFailed(phase.name, attemptID, cause) },
+				func(operation string, cause error) { phaseError(phase.name, operation, cause) })
+			*settled[phase.name] = n
+			pass.Backlog = pass.Backlog || more
+			if ctx.Err() != nil {
+				return pass, errors.Join(errs...)
+			}
+		}
+	}
+
+	// Re-drive NON-EXPIRED 'publishing' attempts under their PERSISTED publication token: the publish CAS is fenced on
+	// it, and the objects were promoted to v/{token}/…. The selection leaves out attempts whose completion still holds
+	// its publish lease, and the re-drive skips an asset another transaction has fenced, so recovery never waits behind
+	// live publication. Only an attempt this pass published counts, so the caller's drain stops when nothing it can
+	// settle is left.
+	publishing, qErr := q.ListPublishingThumbnailAttempts(ctx, int32(limit))
+	if ctx.Err() != nil {
+		pass.Backlog = true
+		return pass, errors.Join(errs...)
+	}
 	if qErr != nil {
 		phaseError("publishing", "select", qErr)
 	}
-	pass.Backlog = pass.Backlog || len(pubRows) == limit
-	type publishingAttempt struct{ id, token string }
-	var publishing []publishingAttempt
-	for _, row := range pubRows {
-		publishing = append(publishing, publishingAttempt{id: row.AttemptID, token: row.Token})
-	}
-	// The selection leaves out attempts whose completion still holds its publish lease, and the re-drive skips an
-	// asset another transaction has fenced, so recovery never waits behind live publication. Only an attempt this
-	// pass published counts, so the caller's drain stops when nothing it can settle is left.
-	for _, pa := range publishing {
-		activated, pErr := publishThumbnailAttemptToken(ctx, dbh, pa.id, pa.token, true)
-		if pErr != nil {
-			if rowFailed("publishing", pa.id, pErr) {
-				return result(), errors.Join(errs...)
-			}
-			continue
-		}
+	pass.Backlog = pass.Backlog || len(publishing) == limit
+	for _, attempt := range publishing {
+		rowCtx, cancel := context.WithTimeout(ctx, thumbnailCleanupStepTimeout)
+		activated, pErr := publishThumbnailAttemptToken(rowCtx, dbh, attempt.AttemptID, attempt.Token, true)
+		cancel()
 		if activated {
-			redriven++
+			pass.Redriven++
+		}
+		if ctx.Err() != nil {
+			pass.Backlog = true
+			return pass, errors.Join(errs...)
+		}
+		if pErr != nil {
+			rowFailed("publishing", attempt.AttemptID, pErr)
 		}
 	}
 
-	// Phase 2: fail + sweep every non-terminal attempt past its lease — including 'publishing' (a completion
-	// that crashed after entering publishing but before committing the CAS). expiry < NOW() (DB-owned boundary).
-	// Oldest expiry first.
-	stuck, qErr2 := q.ListExpiredThumbnailAttemptIDs(ctx, int32(limit))
-	if qErr2 != nil {
-		phaseError("expired", "select", qErr2)
-	}
-	pass.Backlog = pass.Backlog || len(stuck) == limit
-	for _, id := range stuck {
-		didFail, fErr := failAndSweepThumbnailAttempt(ctx, dbh, id)
-		if fErr != nil {
-			if rowFailed("expired", id, fErr) {
-				return result(), errors.Join(errs...)
-			}
-			continue
-		}
-		if didFail {
-			failed++
-		}
-	}
-
-	// Phase 3: GC superseded published versions. A published attempt whose version is no longer the asset's active
-	// pointer is a stale internal backing set (per-token version-key objects still occupy storage). Version keys are
-	// no longer served directly — Chandler serves the DETERMINISTIC key (a copy of the active version) at /assets —
-	// so this is pure internal storage reclamation. It is still deferred by a reader-safety horizon past supersession
-	// (superseded_at) as conservative retention. The CURRENTLY active attempt is excluded (superseded_at IS NULL /
-	// version = active); its version key is the source of the live deterministic copy.
-	supersededHorizon := now.Add(-thumbnailReaderSafetyHorizon)
-	// Oldest-superseded-first so a backlog drains fairly rather than re-scanning the same arbitrary head. A full
-	// selection sets Backlog, and the caller re-runs the pass while it does: every replica selects the same oldest
-	// rows, so each one settles only a share of a full batch.
-	superseded, qErr3 := q.ListSupersededThumbnailAttemptIDs(ctx, foghorndb.ListSupersededThumbnailAttemptIDsParams{
-		SupersededAt: sql.NullTime{Time: supersededHorizon, Valid: true}, Limit: int32(limit),
-	})
-	if qErr3 != nil {
-		phaseError("superseded", "select", qErr3)
-	}
-	pass.Backlog = pass.Backlog || len(superseded) == limit
-	for _, id := range superseded {
-		collected, gcErr := gcSupersededThumbnailAttempt(ctx, dbh, id, supersededHorizon)
-		if gcErr != nil {
-			if rowFailed("superseded", id, gcErr) {
-				return result(), errors.Join(errs...)
-			}
-			continue
-		}
-		if collected {
-			gced++
-		}
-	}
-
-	// Phase 4: discard failed attempts. Nothing reads a failed attempt again, so once its uploads and promotion copies
-	// can no longer land (failedThumbnailAttemptSettle past its expiry) its row is deleted and its staging and
-	// candidate objects are enqueued in the same transaction. Bounded by limit like the other phases, so a large
-	// backlog drains over the drain passes of successive ticks.
-	discarded, discardFull, stop := collectFailedThumbnailAttemptsPhase(ctx, dbh, q, limit, rowFailed, phaseError)
-	pass.Discarded = discarded
-	pass.Backlog = pass.Backlog || discardFull
-	if stop {
-		return result(), errors.Join(errs...)
-	}
-
-	// Re-driving published-but-UNPROJECTED attempts (a crash between the publish CAS and the deterministic copy, or an
-	// S3 failure that outlasted the inline retry) is NOT done here: it does S3 work whose success is data-dependent
-	// (the source object may still be absent, the copy may keep failing), so a plain oldest-N drain would re-select the
-	// same poison rows every pass, count non-progress as progress, and starve newer projections. It runs in the LEASED
-	// recovery phase instead (ClaimUnprojectedPublishedThumbnailAttempts + ReprojectPublishedThumbnailAttempt), which
-	// backs off non-progressing rows and counts only real progress.
-	return result(), errors.Join(errs...)
+	// Published-but-UNPROJECTED attempts are not re-driven here: that copies objects, and its success depends on the
+	// store, so it runs in the leased recovery phase (ClaimUnprojectedPublishedThumbnailAttempts +
+	// ReprojectPublishedThumbnailAttempt), which backs off rows that make no progress.
+	return pass, errors.Join(errs...)
 }
 
 // thumbnailReaderSafetyHorizon is how long a superseded version key must remain before GC. The served object is the
@@ -1215,98 +1126,6 @@ func StuckIncompleteThumbnailAttemptIDs(ctx context.Context, dbh *sql.DB, now, s
 	return foghorndb.New(dbh).ListStuckIncompleteThumbnailAttemptIDs(ctx, foghorndb.ListStuckIncompleteThumbnailAttemptIDsParams{
 		Expiry: now, UpdatedAt: staleBefore, Limit: int32(limit),
 	})
-}
-
-// failAndSweepThumbnailAttempt atomically fails an EXPIRED abandoned attempt and enqueues its objects for cleanup.
-// The guarded terminal transition runs FIRST; the enqueue happens in the SAME transaction ONLY if we won it. A
-// concurrent completion that published the attempt makes the guarded UPDATE match zero rows, so a now-live
-// attempt's objects are never queued for deletion. The UPDATE re-checks `expiry <= NOW()` (DB-owned lease
-// boundary) so a still-live attempt selected under a fast replica clock is NOT failed out from under a completion
-// that is legitimately promoting it.
-//
-// The sweep is background recovery, so it does not wait for the asset fence: when a live completion or another
-// replica holds it, the attempt is skipped (false, nil) and a later pass settles it.
-func failAndSweepThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string) (bool, error) {
-	var swept bool
-	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
-		swept = false
-		q := foghorndb.New(tx)
-		if locked, lErr := tryLockThumbnailAttemptAsset(ctx, q, attemptID); lErr != nil {
-			return lErr
-		} else if !locked {
-			return errTxRollbackNoop
-		}
-		n, uErr := q.FailExpiredThumbnailAttempt(ctx, attemptID)
-		if uErr != nil {
-			return uErr
-		}
-		if n != 1 {
-			return errTxRollbackNoop // a concurrent completion moved it on; leave its objects untouched
-		}
-		// Reconstruct staging + candidate keys from the attempt's own segments (staging = attempt_id, candidate =
-		// COALESCE(publish_lease_token, version)), so a promoted-but-unrecorded object — a completion that died between
-		// S3 promote and MarkVerified — is swept even though version_key was never written to its row.
-		staging, version, kErr := reconstructAttemptObjectKeys(ctx, tx, attemptID)
-		if kErr != nil {
-			return kErr
-		}
-		keys := append(staging, version...)
-		if eErr := EnqueueThumbnailCleanup(ctx, tx, keys); eErr != nil {
-			return eErr
-		}
-		swept = true
-		return nil
-	})
-	if errors.Is(err, errTxRollbackNoop) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return swept, nil
-}
-
-// gcSupersededThumbnailAttempt atomically deletes a superseded published attempt and enqueues its version
-// objects. The guarded DELETE (still superseded past the horizon) runs FIRST; the enqueue happens in the SAME
-// transaction ONLY if the DELETE won — so a version that (impossibly) became active again is never queued.
-// It reports whether it settled the attempt: a held asset fence skips it for a later pass, like a row that is no
-// longer eligible.
-func gcSupersededThumbnailAttempt(ctx context.Context, dbh *sql.DB, attemptID string, supersededHorizon time.Time) (bool, error) {
-	var collected bool
-	err := database.WithRetryablePostgresTx(ctx, dbh, nil, func(tx *sql.Tx) error {
-		collected = false
-		q := foghorndb.New(tx)
-		if locked, lErr := tryLockThumbnailAttemptAsset(ctx, q, attemptID); lErr != nil {
-			return lErr
-		} else if !locked {
-			return errTxRollbackNoop
-		}
-		keys, kErr := foghorndb.New(tx).ListThumbnailVersionKeys(ctx, attemptID)
-		if kErr != nil {
-			return kErr
-		}
-		n, dErr := q.DeleteSupersededThumbnailAttempt(ctx, foghorndb.DeleteSupersededThumbnailAttemptParams{
-			AttemptID: attemptID, SupersededAt: sql.NullTime{Time: supersededHorizon, Valid: true},
-		})
-		if dErr != nil {
-			return dErr
-		}
-		if n != 1 {
-			return errTxRollbackNoop // no longer eligible (re-activated / already gone); enqueue nothing
-		}
-		if eErr := EnqueueThumbnailCleanup(ctx, tx, keys); eErr != nil {
-			return eErr
-		}
-		collected = true
-		return nil
-	})
-	if errors.Is(err, errTxRollbackNoop) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return collected, nil
 }
 
 func tryLockThumbnailAttemptAsset(ctx context.Context, q *foghorndb.Queries, attemptID string) (bool, error) {

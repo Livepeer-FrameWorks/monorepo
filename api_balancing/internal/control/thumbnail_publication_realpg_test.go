@@ -498,11 +498,13 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 		if _, err := PublishThumbnailAttemptToken(ctx, conn, attempt, tok); err != nil {
 			t.Fatal(err)
 		}
-		// The guarded fail-sweep, applied to the now-published attempt, must be a no-op and NEVER queue its live
-		// version object (the interleaving that previously deleted the live object).
-		didFail, err := failAndSweepThumbnailAttempt(ctx, conn, attempt)
-		if err != nil || didFail {
-			t.Fatalf("a published attempt must not be failed/swept: didFail=%v err=%v", didFail, err)
+		// Expiry settles unfinished attempts only: a published one past its expiry stays, and its live version object is
+		// never queued.
+		if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET expiry = NOW() - INTERVAL '1 minute' WHERE attempt_id = $1`, attempt); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 100); err != nil {
+			t.Fatal(err)
 		}
 		var cnt int
 		if err := conn.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.staging_cleanup_queue WHERE object_key = $1`, ThumbnailVersionKey(asset, tok, "poster.jpg")).Scan(&cnt); err != nil {
@@ -799,9 +801,8 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 	})
 
 	t.Run("concurrent publish vs recovery-sweep never strands the pointer", func(t *testing.T) {
-		// One goroutine publishes while another concurrently fail-sweeps the SAME attempt. The common asset fence
-		// followed by the assignment row lock serializes
-		// them: the outcome is EITHER activated-and-published OR failed-and-not-serving, NEVER a pointer serving
+		// One goroutine publishes while another runs cleanup over the SAME attempt, whose expiry has passed. The
+		// assignment row lock serializes them: the outcome is EITHER activated-and-published OR failed-and-not-serving, NEVER a pointer serving
 		// an attempt that is 'failed' with its version queued for deletion.
 		asset, attempt := "stream-concurrent", "att-concurrent"
 		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(time.Hour)); err != nil || !ok {
@@ -817,11 +818,14 @@ func TestThumbnailPublication_RealPG(t *testing.T) {
 		if _, err := EnterThumbnailPublishingToken(ctx, conn, attempt, tok); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET expiry = NOW() - INTERVAL '1 minute', publish_leased_until = NULL WHERE attempt_id = $1`, attempt); err != nil {
+			t.Fatal(err)
+		}
 		var wg sync.WaitGroup
 		wg.Add(2)
 		var pubErr, sweepErr error
 		go func() { defer wg.Done(); _, pubErr = PublishThumbnailAttemptToken(ctx, conn, attempt, tok) }()
-		go func() { defer wg.Done(); _, sweepErr = failAndSweepThumbnailAttempt(ctx, conn, attempt) }()
+		go func() { defer wg.Done(); _, sweepErr = RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 100) }()
 		wg.Wait()
 		if pubErr != nil || sweepErr != nil {
 			t.Fatalf("errors: pub=%v sweep=%v", pubErr, sweepErr)
@@ -1058,7 +1062,7 @@ SELECT EXISTS (
     WHERE datname = current_database()
       AND state = 'active'
       AND wait_event_type = 'Lock'
-      AND query LIKE '%SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token%'
+      AND query LIKE '%name: DeleteAssetThumbnailAttempts%'
 )`).Scan(&waiting); err != nil {
 			t.Fatal(err)
 		}
@@ -1110,61 +1114,52 @@ SELECT EXISTS (
 	}
 }
 
-// Background recovery never waits on an asset fence another transaction holds: the expired-attempt sweep and the
-// superseded-version GC skip a fenced asset at once, so they hold no connection while a live completion or another
-// replica owns it, and settle the attempt on the next pass once the fence clears.
-func TestThumbnailRecoverySkipsAFencedAssetInsteadOfWaiting_RealPG(t *testing.T) {
+// Cleanup waits for nobody: it needs no asset fence, so a held one does not delay it, and an attempt whose row a
+// completion has locked is left to a later pass.
+func TestThumbnailCleanupNeverWaitsForLiveWork_RealPG(t *testing.T) {
 	conn := startRealPG(t)
 	ctx := context.Background()
-	asset, attempt := "stream-fenced", "att-fenced"
-	if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", asset, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(time.Hour)); err != nil || !ok {
-		t.Fatalf("claim: ok=%v err=%v", ok, err)
+	for _, attempt := range []string{"att-fenced", "att-row-locked"} {
+		if ok, err := ClaimThumbnailAttempt(ctx, conn, attempt, "tenant-a", "stream-"+attempt, "node-1", "cluster-a", []string{"poster.jpg"}, time.Now().Add(-time.Minute)); err != nil || !ok {
+			t.Fatalf("claim: ok=%v err=%v", ok, err)
+		}
 	}
-	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.thumbnail_task_assignment SET expiry = NOW() - INTERVAL '1 minute' WHERE attempt_id = $1`, attempt); err != nil {
-		t.Fatal(err)
+	status := func(attempt string) string {
+		t.Helper()
+		var s string
+		if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
 	}
 
 	holder, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := foghorndb.New(holder).LockThumbnailAsset(ctx, foghorndb.LockThumbnailAssetParams{
-		LockNamespace: artifacts.ThumbnailAssetLockNamespace, AssetKey: asset,
-	}); err != nil {
-		_ = holder.Rollback()
+	defer holder.Rollback() //nolint:errcheck
+	if err = LockThumbnailAssetTx(ctx, holder, "stream-att-fenced"); err != nil {
 		t.Fatal(err)
 	}
-
+	if _, err = holder.ExecContext(ctx, `SELECT 1 FROM foghorn.thumbnail_task_assignment WHERE attempt_id = 'att-row-locked' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
 	started := time.Now()
-	swept, err := failAndSweepThumbnailAttempt(ctx, conn, attempt)
-	elapsed := time.Since(started)
-	if err != nil || swept {
-		_ = holder.Rollback()
-		t.Fatalf("sweep under a held asset fence: swept=%v err=%v, want a skip", swept, err)
+	pass, err := RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 100)
+	if elapsed := time.Since(started); err != nil || pass.Failed != 1 || elapsed > 2*time.Second {
+		t.Fatalf("pass beside live work = %+v err=%v after %s, want the unlocked attempt failed at once", pass, err, elapsed.Round(time.Millisecond))
 	}
-	if elapsed > 2*time.Second {
-		_ = holder.Rollback()
-		t.Fatalf("sweep waited %s on the held asset fence, want an immediate skip", elapsed.Round(time.Millisecond))
+	if got := status("att-fenced"); got != "failed" {
+		t.Fatalf("attempt of the fenced asset = %q, want failed", got)
 	}
-	collected, err := gcSupersededThumbnailAttempt(ctx, conn, attempt, time.Now())
-	if err != nil || collected {
-		_ = holder.Rollback()
-		t.Fatalf("superseded GC under a held asset fence: collected=%v err=%v, want a skip", collected, err)
+	if got := status("att-row-locked"); got != "assigned" {
+		t.Fatalf("row-locked attempt = %q, want it left alone", got)
 	}
 	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
-
-	swept, err = failAndSweepThumbnailAttempt(ctx, conn, attempt)
-	if err != nil || !swept {
-		t.Fatalf("sweep after the fence cleared: swept=%v err=%v, want the expired attempt failed", swept, err)
-	}
-	var status string
-	if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.thumbnail_task_assignment WHERE attempt_id = $1`, attempt).Scan(&status); err != nil {
-		t.Fatal(err)
-	}
-	if status != "failed" {
-		t.Fatalf("attempt status = %q after the sweep, want failed", status)
+	if pass, err := RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 100); err != nil || pass.Failed != 1 {
+		t.Fatalf("pass after the row was released = %+v err=%v, want it failed", pass, err)
 	}
 }
 
@@ -1320,6 +1315,10 @@ func TestThumbnailRecoveryDiscardsFailedAttemptsKeepingHeldKeys_RealPG(t *testin
 	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $2 WHERE attempt_id = $1 AND file_name = 'poster.jpg'`, "att-collides", ThumbnailVersionKey(asset, liveToken, "poster.jpg"))
 	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $2 WHERE attempt_id = $1 AND file_name = 'sprite.jpg'`, "att-collides", ThumbnailVersionKey(asset, inflightToken, "sprite.jpg"))
 	exec(`UPDATE foghorn.thumbnail_task_assignment SET publish_lease_token = 'tok-old-1' WHERE attempt_id = 'att-old-1'`)
+	// A recorded key outside the asset's versions is not the attempt's to delete.
+	const otherAssetKey = "thumbnails/another-asset/v/x/sprite.jpg"
+	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $1 WHERE attempt_id = 'att-old-2' AND file_name = 'poster.jpg'`, ThumbnailDeterministicKey(asset, "poster.jpg"))
+	exec(`UPDATE foghorn.thumbnail_task_object SET version_key = $1 WHERE attempt_id = 'att-old-2' AND file_name = 'sprite.jpg'`, otherAssetKey)
 
 	claim("att-settling", asset)
 	fail("att-settling", failedThumbnailAttemptSettle-time.Minute)
@@ -1380,11 +1379,11 @@ func TestThumbnailRecoveryDiscardsFailedAttemptsKeepingHeldKeys_RealPG(t *testin
 		}
 		for _, held := range []string{
 			ThumbnailVersionKey(asset, liveToken, f), ThumbnailVersionKey(asset, liveToken+".2", f),
-			ThumbnailVersionKey(asset, inflightToken, f), ThumbnailDeterministicKey(asset, f),
+			ThumbnailVersionKey(asset, inflightToken, f), ThumbnailDeterministicKey(asset, f), otherAssetKey,
 			ThumbnailStagingKey(asset, "att-live", f), ThumbnailStagingKey(asset, "att-inflight", f),
 		} {
 			if queued(held) {
-				t.Fatalf("%s is held by the published or in-flight attempt and must not be enqueued", held)
+				t.Fatalf("%s is not the failed attempts' to delete and must not be enqueued", held)
 			}
 		}
 		if queued(ThumbnailVersionKey("stream-failed-gc-pointed", pointedToken, f)) {

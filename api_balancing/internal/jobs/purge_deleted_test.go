@@ -96,6 +96,7 @@ func (f *fakeS3) AbortMultipartUpload(_ context.Context, key, uploadID string) e
 
 func newPurgeJob(t *testing.T, fake *fakeS3) (*PurgeDeletedJob, sqlmock.Sqlmock, func()) {
 	t.Helper()
+	useControlS3Client(t, controlS3Stub{})
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatalf("sqlmock: %v", err)
@@ -179,14 +180,8 @@ func expectThumbnailCleanup(mock sqlmock.Sqlmock, tenantID, hash string) {
 	mock.ExpectExec("pg_advisory_xact_lock").
 		WithArgs(sqlmock.AnyArg(), hash).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	// Under the asset + assignment locks, capture the deterministic object keys
-	// for every attempt before deleting; no rows here means nothing is enqueued
-	// after the cascade.
-	mock.ExpectQuery("FROM foghorn.thumbnail_task_assignment a\\s+JOIN foghorn.thumbnail_task_object o").
-		WithArgs(tenantID, hash).
-		WillReturnRows(sqlmock.NewRows([]string{"attempt_id", "version", "file_name"}))
-	mock.ExpectExec("DELETE FROM foghorn.thumbnail_task_assignment").
-		WithArgs(tenantID, hash).
+	mock.ExpectExec("name: DeleteAssetThumbnailAttempts").
+		WithArgs(testCellBackendID, sqlmock.AnyArg(), tenantID, hash).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectCommit()
 }
@@ -229,11 +224,8 @@ func TestPurgeFederatedPointerSweepsThumbnailsBeforeHardDelete(t *testing.T) {
 	mock.ExpectExec("pg_advisory_xact_lock").
 		WithArgs(sqlmock.AnyArg(), "pointer-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery("FROM foghorn.thumbnail_task_assignment a\\s+JOIN foghorn.thumbnail_task_object o").
-		WithArgs("tenant-a", "pointer-1").
-		WillReturnRows(sqlmock.NewRows([]string{"attempt_id", "version", "file_name"}))
-	mock.ExpectExec("DELETE FROM foghorn.thumbnail_task_assignment").
-		WithArgs("tenant-a", "pointer-1").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("name: DeleteAssetThumbnailAttempts").
+		WithArgs(testCellBackendID, sqlmock.AnyArg(), "tenant-a", "pointer-1").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("RestoreClaimedFederatedArtifactPointerAfterActiveAuthority|UPDATE foghorn.artifacts AS artifact").
 		WithArgs("pointer-1", "tenant-a", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec("DeleteFencedFederatedArtifactPointer|DELETE FROM foghorn.artifacts AS artifact").

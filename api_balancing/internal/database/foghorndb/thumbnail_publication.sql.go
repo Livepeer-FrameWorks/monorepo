@@ -62,6 +62,22 @@ func (q *Queries) ActivateThumbnailPointer(ctx context.Context, arg ActivateThum
 	return result.RowsAffected()
 }
 
+const assetHasThumbnailAttempts = `-- name: AssetHasThumbnailAttempts :one
+SELECT EXISTS(SELECT 1 FROM foghorn.thumbnail_task_assignment WHERE tenant_id = $1 AND asset_key = $2)
+`
+
+type AssetHasThumbnailAttemptsParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	AssetKey string `db:"asset_key" json:"asset_key"`
+}
+
+func (q *Queries) AssetHasThumbnailAttempts(ctx context.Context, arg AssetHasThumbnailAttemptsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, assetHasThumbnailAttempts, arg.TenantID, arg.AssetKey)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const clearThumbnailReassert = `-- name: ClearThumbnailReassert :exec
 UPDATE foghorn.thumbnail_task_assignment SET deterministic_reassert_at = NULL WHERE attempt_id = $1
 `
@@ -71,35 +87,50 @@ func (q *Queries) ClearThumbnailReassert(ctx context.Context, attemptID string) 
 	return err
 }
 
-const deleteSupersededThumbnailAttempt = `-- name: DeleteSupersededThumbnailAttempt :execrows
-DELETE FROM foghorn.thumbnail_task_assignment a USING foghorn.thumbnail_active_pointer p WHERE a.attempt_id = $1 AND p.asset_key = a.asset_key
-AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$2
+const deleteAssetThumbnailAttempts = `-- name: DeleteAssetThumbnailAttempts :exec
+WITH owned AS MATERIALIZED (
+    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+    WHERE a.tenant_id = $3 AND a.asset_key = $4
+    FOR UPDATE OF a
+), removed AS (
+    DELETE FROM foghorn.thumbnail_task_assignment a USING owned WHERE a.attempt_id = owned.attempt_id
+    RETURNING a.attempt_id, a.asset_key, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS token
+), objects AS MATERIALIZED (
+    SELECT r.asset_key, r.token, o.file_name, o.staging_key, o.version_key
+    FROM removed r JOIN foghorn.thumbnail_task_object o ON o.attempt_id = r.attempt_id
+)
+INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+SELECT k.object_key, $1::text FROM (
+    SELECT b.staging_key AS object_key FROM objects b
+    UNION
+    SELECT b.version_key FROM objects b WHERE b.version_key <> ''
+    UNION
+    SELECT 'thumbnails/' || b.asset_key || '/v/' || b.token || t.suffix || '/' || b.file_name
+    FROM objects b CROSS JOIN unnest($2::text[]) AS t(suffix)
+    WHERE b.token <> ''
+) k
+ORDER BY 1
+ON CONFLICT(object_key) DO UPDATE
+SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
 `
 
-type DeleteSupersededThumbnailAttemptParams struct {
-	AttemptID    string       `db:"attempt_id" json:"attempt_id"`
-	SupersededAt sql.NullTime `db:"superseded_at" json:"superseded_at"`
+type DeleteAssetThumbnailAttemptsParams struct {
+	BackendID         string   `db:"backend_id" json:"backend_id"`
+	CandidateSuffixes []string `db:"candidate_suffixes" json:"candidate_suffixes"`
+	TenantID          string   `db:"tenant_id" json:"tenant_id"`
+	AssetKey          string   `db:"asset_key" json:"asset_key"`
 }
 
-func (q *Queries) DeleteSupersededThumbnailAttempt(ctx context.Context, arg DeleteSupersededThumbnailAttemptParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSupersededThumbnailAttempt, arg.AttemptID, arg.SupersededAt)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const deleteThumbnailAssignments = `-- name: DeleteThumbnailAssignments :exec
-DELETE FROM foghorn.thumbnail_task_assignment WHERE tenant_id = $1 AND asset_key = $2
-`
-
-type DeleteThumbnailAssignmentsParams struct {
-	TenantID string `db:"tenant_id" json:"tenant_id"`
-	AssetKey string `db:"asset_key" json:"asset_key"`
-}
-
-func (q *Queries) DeleteThumbnailAssignments(ctx context.Context, arg DeleteThumbnailAssignmentsParams) error {
-	_, err := q.db.ExecContext(ctx, deleteThumbnailAssignments, arg.TenantID, arg.AssetKey)
+// Deletes every attempt of an asset and enqueues every staged, candidate and recorded version object it may own. The
+// attempts are locked first, then their queue rows, the order publication follows; the objects and the active pointer
+// cascade.
+func (q *Queries) DeleteAssetThumbnailAttempts(ctx context.Context, arg DeleteAssetThumbnailAttemptsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteAssetThumbnailAttempts,
+		arg.BackendID,
+		pq.Array(arg.CandidateSuffixes),
+		arg.TenantID,
+		arg.AssetKey,
+	)
 	return err
 }
 
@@ -161,19 +192,6 @@ type EnterThumbnailPublishingParams struct {
 
 func (q *Queries) EnterThumbnailPublishing(ctx context.Context, arg EnterThumbnailPublishingParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, enterThumbnailPublishing, arg.AttemptID, arg.PublishLeaseToken)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const failExpiredThumbnailAttempt = `-- name: FailExpiredThumbnailAttempt :execrows
-UPDATE foghorn.thumbnail_task_assignment SET status = 'failed', updated_at = NOW() WHERE attempt_id = $1
-AND status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<=NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
-`
-
-func (q *Queries) FailExpiredThumbnailAttempt(ctx context.Context, attemptID string) (int64, error) {
-	result, err := q.db.ExecContext(ctx, failExpiredThumbnailAttempt, attemptID)
 	if err != nil {
 		return 0, err
 	}
@@ -284,59 +302,14 @@ func (q *Queries) InsertThumbnailAssignment(ctx context.Context, arg InsertThumb
 	return err
 }
 
-const listAssetThumbnailObjectKeys = `-- name: ListAssetThumbnailObjectKeys :many
-SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS version, COALESCE(o.version_key, '') AS version_key, o.file_name
-FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
-WHERE a.tenant_id = $1 AND a.asset_key = $2
-FOR UPDATE OF a
-`
-
-type ListAssetThumbnailObjectKeysParams struct {
-	TenantID string `db:"tenant_id" json:"tenant_id"`
-	AssetKey string `db:"asset_key" json:"asset_key"`
-}
-
-type ListAssetThumbnailObjectKeysRow struct {
-	AttemptID  string `db:"attempt_id" json:"attempt_id"`
-	Version    string `db:"version" json:"version"`
-	VersionKey string `db:"version_key" json:"version_key"`
-	FileName   string `db:"file_name" json:"file_name"`
-}
-
-func (q *Queries) ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAssetThumbnailObjectKeysParams) ([]ListAssetThumbnailObjectKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAssetThumbnailObjectKeys, arg.TenantID, arg.AssetKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListAssetThumbnailObjectKeysRow{}
-	for rows.Next() {
-		var i ListAssetThumbnailObjectKeysRow
-		if err := rows.Scan(
-			&i.AttemptID,
-			&i.Version,
-			&i.VersionKey,
-			&i.FileName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listExpiredThumbnailAttemptIDs = `-- name: ListExpiredThumbnailAttemptIDs :many
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
+AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
-ORDER BY expiry LIMIT $1
+ORDER BY expiry LIMIT $1 FOR UPDATE SKIP LOCKED
 `
 
+// The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listExpiredThumbnailAttemptIDs, limit)
 	if err != nil {
@@ -430,10 +403,11 @@ func (q *Queries) ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, ar
 }
 
 const listSupersededThumbnailAttemptIDs = `-- name: ListSupersededThumbnailAttemptIDs :many
-SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
-WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
+SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
 AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
-ORDER BY a.superseded_at LIMIT $2
+AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+ORDER BY a.superseded_at LIMIT $2 FOR UPDATE OF a SKIP LOCKED
 `
 
 type ListSupersededThumbnailAttemptIDsParams struct {
@@ -441,6 +415,7 @@ type ListSupersededThumbnailAttemptIDsParams struct {
 	Limit        int32        `db:"limit" json:"limit"`
 }
 
+// The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
 func (q *Queries) ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listSupersededThumbnailAttemptIDs, arg.SupersededAt, arg.Limit)
 	if err != nil {
@@ -536,33 +511,6 @@ func (q *Queries) ListThumbnailObjects(ctx context.Context, attemptID string) ([
 			return nil, err
 		}
 		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listThumbnailVersionKeys = `-- name: ListThumbnailVersionKeys :many
-SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1
-`
-
-func (q *Queries) ListThumbnailVersionKeys(ctx context.Context, attemptID string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listThumbnailVersionKeys, attemptID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var version_key string
-		if err := rows.Scan(&version_key); err != nil {
-			return nil, err
-		}
-		items = append(items, version_key)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -674,9 +622,10 @@ func (q *Queries) MarkThumbnailPublished(ctx context.Context, attemptID string) 
 }
 
 const markThumbnailSuperseded = `-- name: MarkThumbnailSuperseded :exec
-UPDATE foghorn.thumbnail_task_assignment SET superseded_at = NOW() WHERE attempt_id = $1
+UPDATE foghorn.thumbnail_task_assignment SET superseded_at = NOW(), deterministic_reassert_at = NULL WHERE attempt_id = $1
 `
 
+// The served key's convergence belongs to the version that took over, so the displaced one's reassert clock goes.
 func (q *Queries) MarkThumbnailSuperseded(ctx context.Context, attemptID string) error {
 	_, err := q.db.ExecContext(ctx, markThumbnailSuperseded, attemptID)
 	return err

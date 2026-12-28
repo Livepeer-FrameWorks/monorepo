@@ -10,14 +10,13 @@ import (
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
 
-// Every replica selects the same oldest superseded versions, so each settles a
-// share of a full batch. A replica keeps draining while rows are left due;
-// stopping at the first pass below a full batch caps the whole cell at about
-// one batch per interval, under the rate a live stream supersedes versions.
+// A replica keeps draining while rows are left due, also after a pass that
+// settled less than a full batch: stopping there would cap it at about one
+// batch per interval.
 func TestThumbnailRecoveryKeepsDrainingWhileRowsAreLeftDue(t *testing.T) {
 	logger, _ := logrustest.NewNullLogger()
 	passes := 0
-	job := &ThumbnailRecoveryJob{logger: logger, batch: 20, stopCh: make(chan struct{}),
+	job := &ThumbnailRecoveryJob{logger: logger, stopCh: make(chan struct{}),
 		recoverPass: func(context.Context, *sql.DB, time.Time, int) (control.ThumbnailRecoveryPass, error) {
 			passes++
 			if passes <= 5 {
@@ -36,7 +35,7 @@ func TestThumbnailRecoveryKeepsDrainingWhileRowsAreLeftDue(t *testing.T) {
 func TestThumbnailRecoveryStopsWhenAFullSelectionSettlesNothing(t *testing.T) {
 	logger, _ := logrustest.NewNullLogger()
 	passes := 0
-	job := &ThumbnailRecoveryJob{logger: logger, batch: 20, stopCh: make(chan struct{}),
+	job := &ThumbnailRecoveryJob{logger: logger, stopCh: make(chan struct{}),
 		recoverPass: func(context.Context, *sql.DB, time.Time, int) (control.ThumbnailRecoveryPass, error) {
 			passes++
 			return control.ThumbnailRecoveryPass{Backlog: true}, nil
@@ -52,7 +51,7 @@ func TestThumbnailRecoveryStopsWhenAFullSelectionSettlesNothing(t *testing.T) {
 func TestThumbnailRecoveryKeepsDrainingFailedAttemptsWhileRowsAreLeftDue(t *testing.T) {
 	logger, _ := logrustest.NewNullLogger()
 	passes := 0
-	job := &ThumbnailRecoveryJob{logger: logger, batch: 20, stopCh: make(chan struct{}),
+	job := &ThumbnailRecoveryJob{logger: logger, stopCh: make(chan struct{}),
 		recoverPass: func(context.Context, *sql.DB, time.Time, int) (control.ThumbnailRecoveryPass, error) {
 			passes++
 			if passes <= 5 {

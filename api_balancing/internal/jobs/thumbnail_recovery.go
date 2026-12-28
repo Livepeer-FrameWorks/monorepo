@@ -12,11 +12,11 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 )
 
-// ThumbnailRecoveryJob is the crash-recovery reconciler for the thumbnail publication state machine. Each pass
-// re-drives attempts stuck in 'publishing' (the idempotent pointer CAS completes a crash between promote and
-// commit) and fails + sweeps attempts abandoned in an earlier state past their lease (their staging + version
-// objects are enqueued for the shared staging-cleanup worker). DB-only: the actual S3 deletes are done by
-// StagingCleanupJob draining foghorn.staging_cleanup_queue.
+// ThumbnailRecoveryJob is the crash-recovery reconciler for the thumbnail publication state machine. It runs two loops.
+// The re-drive loop completes attempts whose confirmation or projection was lost; each costs many round trips and store
+// copies. The cleanup loop settles attempts in bulk: it fails abandoned ones and deletes displaced and failed ones,
+// enqueueing their objects for StagingCleanupJob, which does the S3 deletes. The loops are separate because cleanup has
+// to outrun the versions live streams keep adding, however long the re-drives take.
 type ThumbnailRecoveryJob struct {
 	db          *sql.DB
 	logger      logging.Logger
@@ -42,6 +42,13 @@ const (
 	// the tail from peers that could re-drive it meanwhile.
 	thumbnailRecoveryMaxBatch    = 100
 	thumbnailRecoveryItemTimeout = 20 * time.Second
+	// thumbnailCleanupBatch is how many attempts each bulk cleanup statement settles, and thumbnailCleanupMaxPasses how
+	// many passes one run makes. Together they let a replica settle 1,000 attempts per phase each minute, against the
+	// 12 a minute a live stream adds, in a few seconds of short statements. The run stays bounded so that the objects
+	// it enqueues reach the storage cleanup worker about as fast as that worker deletes them.
+	thumbnailCleanupBatch      = 100
+	thumbnailCleanupMaxPasses  = 10
+	thumbnailCleanupPassBudget = 30 * time.Second
 )
 
 // ThumbnailRecoveryConfig configures the reconciler.
@@ -49,14 +56,14 @@ type ThumbnailRecoveryConfig struct {
 	DB       *sql.DB
 	Logger   logging.Logger
 	Interval time.Duration // How often to run (default: 1 minute)
-	Batch    int           // Max attempts re-driven / failed per phase per pass (default: 20, at most 100)
+	Batch    int           // Max attempts claimed per re-drive phase (default: 20, at most 100)
 	// Staleness is how long an incomplete (pre-publishing) attempt must be idle before recovery re-drives its
 	// completion — long enough that the node's completion is presumed lost, not in-flight (default: 2 minutes).
 	Staleness time.Duration
 	// Complete re-drives a stuck non-expired attempt's completion (verify -> promote -> publish) against its
 	// staged objects, returning progressed=true only when the attempt reached a terminal state this pass. Wired
 	// to control.CompleteThumbnailAttemptForRecovery; when nil, that recovery phase is skipped (the DB-only
-	// fail/GC phases still run).
+	// cleanup still runs).
 	Complete func(ctx context.Context, attemptID string) (bool, error)
 	// Reproject re-drives a published-but-unprojected attempt's deterministic projection (copy the winning version
 	// objects to the served key + expose has_thumbnails), returning progressed=true only when the projection
@@ -103,8 +110,9 @@ func NewThumbnailRecoveryJob(cfg ThumbnailRecoveryConfig) *ThumbnailRecoveryJob 
 
 // Start begins the background reconciler loop.
 func (j *ThumbnailRecoveryJob) Start() {
-	j.wg.Add(1)
-	go j.run()
+	j.wg.Add(2)
+	go j.run("thumbnail-recovery", j.reconcile)
+	go j.run("thumbnail-cleanup", j.cleanup)
 	j.logger.Info("Thumbnail recovery job started")
 }
 
@@ -115,17 +123,17 @@ func (j *ThumbnailRecoveryJob) Stop() {
 	j.logger.Info("Thumbnail recovery job stopped")
 }
 
-func (j *ThumbnailRecoveryJob) run() {
+func (j *ThumbnailRecoveryJob) run(name string, work func()) {
 	defer j.wg.Done()
-	ticker := NewJobTicker("thumbnail-recovery", j.interval, 0)
+	ticker := NewJobTicker(name, j.interval, 0)
 	defer ticker.Stop()
 
-	j.reconcile()
+	work()
 
 	for {
 		select {
 		case <-ticker.C:
-			j.reconcile()
+			work()
 		case <-j.stopCh:
 			return
 		}
@@ -185,39 +193,44 @@ func (j *ThumbnailRecoveryJob) reconcile() {
 	}
 	backlog += unprojBacklog
 
-	// DRAIN the guarded, self-clearing phases (re-drive 'publishing', fail+sweep expired, GC superseded). These
-	// transitions are idempotent under concurrency and terminalize/delete their rows, so they need no lease; the
-	// drain bounds a high-frequency-publication GC backlog. Each pass is oldest-first, so progress is fair. A row
-	// that fails is backed off by the pass and left out of the next one, so the drain goes on past it.
-	drained := j.drainGuardedRecovery()
-	if completed > 0 || backedOff > 0 || drained.redriven > 0 || drained.failed > 0 || drained.gced > 0 || drained.discarded > 0 || backlog > 0 || drained.rowErrors > 0 {
+	if completed > 0 || backedOff > 0 || backlog > 0 {
 		j.logger.WithFields(logging.Fields{
-			"completed": completed, "backed_off": backedOff, "redriven": drained.redriven,
-			"failed": drained.failed, "gced": drained.gced, "discarded": drained.discarded,
-			"backlog": backlog, "errors": drained.rowErrors,
+			"completed": completed, "backed_off": backedOff, "backlog": backlog,
 		}).Info("Thumbnail recovery pass complete")
 	}
 }
 
-// thumbnailRecoveryMaxDrainPasses bounds the guarded passes of one reconcile.
-const thumbnailRecoveryMaxDrainPasses = 20
+// cleanup runs the bulk phases and the re-drive of 'publishing' attempts. These transitions take row locks that skip
+// what another replica or a completion holds and leave their rows terminal or deleted, so they need no lease.
+func (j *ThumbnailRecoveryJob) cleanup() {
+	if j.db == nil {
+		return
+	}
+	drained := j.drainGuardedRecovery()
+	if drained != (guardedRecoveryTotals{}) {
+		j.logger.WithFields(logging.Fields{
+			"redriven": drained.redriven, "failed": drained.failed, "gced": drained.gced,
+			"discarded": drained.discarded, "errors": drained.rowErrors,
+		}).Info("Thumbnail cleanup pass complete")
+	}
+}
 
-// guardedRecoveryTotals sums the guarded passes of one reconcile.
+// guardedRecoveryTotals sums the guarded passes of one cleanup run.
 type guardedRecoveryTotals struct {
 	redriven, failed, gced, discarded, rowErrors int
 }
 
 // drainGuardedRecovery runs guarded recovery passes while they leave rows due
-// and settle some, at most thumbnailRecoveryMaxDrainPasses times.
+// and settle some, at most thumbnailCleanupMaxPasses times.
 func (j *ThumbnailRecoveryJob) drainGuardedRecovery() guardedRecoveryTotals {
 	recoverPass := j.recoverPass
 	if recoverPass == nil {
 		recoverPass = control.RecoverStuckThumbnailAttemptsPass
 	}
 	var totals guardedRecoveryTotals
-	for pass := 0; pass < thumbnailRecoveryMaxDrainPasses; pass++ {
-		drainCtx, drainCancel := stoppable(j.stopCh, 30*time.Second)
-		outcome, err := recoverPass(drainCtx, j.db, time.Now(), j.batch)
+	for pass := 0; pass < thumbnailCleanupMaxPasses; pass++ {
+		drainCtx, drainCancel := stoppable(j.stopCh, thumbnailCleanupPassBudget)
+		outcome, err := recoverPass(drainCtx, j.db, time.Now(), thumbnailCleanupBatch)
 		drainCancel()
 		totals.redriven += outcome.Redriven
 		totals.failed += outcome.Failed

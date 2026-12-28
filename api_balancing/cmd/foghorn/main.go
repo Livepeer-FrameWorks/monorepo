@@ -2357,9 +2357,9 @@ func main() {
 	staleFreezeJob.Start()
 	defer staleFreezeJob.Stop()
 
-	// Crash-recovery reconciler for the thumbnail publication state machine: re-drives attempts stuck in
-	// 'publishing' (idempotent pointer CAS) and fails + sweeps attempts abandoned past their lease (their
-	// staging/version objects go to the staging-cleanup queue below). DB-only.
+	// Crash-recovery reconciler for the thumbnail publication state machine: re-drives attempts whose completion or
+	// projection was lost, fails attempts abandoned past their lease and deletes displaced and failed ones (their
+	// staging/version objects go to the staging-cleanup queue below).
 	thumbnailRecoveryJob := jobs.NewThumbnailRecoveryJob(jobs.ThumbnailRecoveryConfig{
 		DB:       bgDB,
 		Logger:   logger,

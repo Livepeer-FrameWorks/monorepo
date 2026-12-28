@@ -80,7 +80,8 @@ AND (
        > (SELECT claim_seq FROM foghorn.thumbnail_task_assignment WHERE attempt_id = foghorn.thumbnail_active_pointer.active_version)
 );
 -- name: MarkThumbnailSuperseded :exec
-UPDATE foghorn.thumbnail_task_assignment SET superseded_at = NOW() WHERE attempt_id = $1;
+-- The served key's convergence belongs to the version that took over, so the displaced one's reassert clock goes.
+UPDATE foghorn.thumbnail_task_assignment SET superseded_at = NOW(), deterministic_reassert_at = NULL WHERE attempt_id = $1;
 -- name: MarkThumbnailPublished :execrows
 UPDATE foghorn.thumbnail_task_assignment SET status = 'published', updated_at = NOW() WHERE attempt_id = $1 AND status = 'publishing';
 -- name: ThumbnailProjectionEligible :one
@@ -118,15 +119,6 @@ JOIN foghorn.thumbnail_task_assignment a ON a.attempt_id = o.attempt_id WHERE o.
 -- name: ListThumbnailDestinations :many
 SELECT destination_cluster, COALESCE(backend_id, '') AS backend_id, bool_or(durable_backend_local) AS backend_local
 FROM foghorn.thumbnail_task_assignment WHERE tenant_id = $1 AND asset_key = $2 GROUP BY destination_cluster, backend_id;
--- name: DeleteThumbnailAssignments :exec
-DELETE FROM foghorn.thumbnail_task_assignment WHERE tenant_id = $1 AND asset_key = $2;
--- name: ListAssetThumbnailObjectKeys :many
-SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS version, COALESCE(o.version_key, '') AS version_key, o.file_name
-FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
-WHERE a.tenant_id = $1 AND a.asset_key = $2
-FOR UPDATE OF a;
--- name: ListThumbnailVersionKeys :many
-SELECT version_key FROM foghorn.thumbnail_task_object WHERE attempt_id = $1;
 -- name: ListPublishingThumbnailAttempts :many
 -- An attempt whose completion still holds its publish lease is in flight, not crashed.
 SELECT attempt_id, COALESCE(publish_lease_token, '') AS token FROM foghorn.thumbnail_task_assignment
@@ -134,19 +126,47 @@ WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL O
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
 ORDER BY updated_at LIMIT $1;
 -- name: ListExpiredThumbnailAttemptIDs :many
+-- The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
+AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
-ORDER BY expiry LIMIT $1;
+ORDER BY expiry LIMIT $1 FOR UPDATE SKIP LOCKED;
 -- name: ListSupersededThumbnailAttemptIDs :many
-SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key = a.asset_key
-WHERE a.status = 'published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
+-- The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
+SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
 AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
-ORDER BY a.superseded_at LIMIT $2;
+AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+ORDER BY a.superseded_at LIMIT $2 FOR UPDATE OF a SKIP LOCKED;
 -- name: ListStuckIncompleteThumbnailAttemptIDs :many
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying') AND expiry>$1 AND updated_at<$2 LIMIT $3;
--- name: FailExpiredThumbnailAttempt :execrows
-UPDATE foghorn.thumbnail_task_assignment SET status = 'failed', updated_at = NOW() WHERE attempt_id = $1
-AND status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<=NOW() AND (publish_leased_until IS NULL OR publish_leased_until<=NOW());
--- name: DeleteSupersededThumbnailAttempt :execrows
-DELETE FROM foghorn.thumbnail_task_assignment a USING foghorn.thumbnail_active_pointer p WHERE a.attempt_id = $1 AND p.asset_key = a.asset_key
-AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$2;
+-- name: AssetHasThumbnailAttempts :one
+SELECT EXISTS(SELECT 1 FROM foghorn.thumbnail_task_assignment WHERE tenant_id = $1 AND asset_key = $2);
+-- name: DeleteAssetThumbnailAttempts :exec
+-- Deletes every attempt of an asset and enqueues every staged, candidate and recorded version object it may own. The
+-- attempts are locked first, then their queue rows, the order publication follows; the objects and the active pointer
+-- cascade.
+WITH owned AS MATERIALIZED (
+    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+    WHERE a.tenant_id = sqlc.arg(tenant_id) AND a.asset_key = sqlc.arg(asset_key)
+    FOR UPDATE OF a
+), removed AS (
+    DELETE FROM foghorn.thumbnail_task_assignment a USING owned WHERE a.attempt_id = owned.attempt_id
+    RETURNING a.attempt_id, a.asset_key, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS token
+), objects AS MATERIALIZED (
+    SELECT r.asset_key, r.token, o.file_name, o.staging_key, o.version_key
+    FROM removed r JOIN foghorn.thumbnail_task_object o ON o.attempt_id = r.attempt_id
+)
+INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+SELECT k.object_key, sqlc.arg(backend_id)::text FROM (
+    SELECT b.staging_key AS object_key FROM objects b
+    UNION
+    SELECT b.version_key FROM objects b WHERE b.version_key <> ''
+    UNION
+    SELECT 'thumbnails/' || b.asset_key || '/v/' || b.token || t.suffix || '/' || b.file_name
+    FROM objects b CROSS JOIN unnest(sqlc.arg(candidate_suffixes)::text[]) AS t(suffix)
+    WHERE b.token <> ''
+) k
+ORDER BY 1
+ON CONFLICT(object_key) DO UPDATE
+SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id);

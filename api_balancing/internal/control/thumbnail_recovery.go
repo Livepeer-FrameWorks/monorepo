@@ -51,7 +51,7 @@ func ClaimStuckIncompleteThumbnailAttempts(ctx context.Context, dbh *sql.DB, sta
 // staleBefore, not backed off, not already leased). It mirrors ClaimStuckIncompleteThumbnailAttempts for the projection
 // re-drive: SKIP LOCKED + a fencing token so two replicas never re-project the same attempt, and due-ordering so a
 // poison row (source still absent, copy persistently failing) sinks and cannot starve healthy projections. A superseded
-// attempt is excluded (the JOIN on active_version) — the newer winner owns the served key. All time comparisons use
+// attempt is excluded — the newer winner owns the served key. All time comparisons use
 // DB NOW(); only staleBefore is caller-provided.
 func ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context, dbh *sql.DB, staleBefore time.Time, leaseTTL time.Duration, limit int) ([]ClaimedRecoveryAttempt, error) {
 	if dbh == nil {
@@ -78,8 +78,8 @@ func ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context, dbh *sql.DB
 // re-copies its bytes once (correcting a straggler overwrite), so this MUST be leased/backoff like the other phases: a
 // re-copy that keeps failing would otherwise be re-selected at the head every tick and starve newer winners' reasserts.
 // staleBefore is accepted for a uniform claim signature but unused — reassert dueness is `deterministic_reassert_at`,
-// which is DB NOW()-relative. Not JOINed to the active pointer: a superseded winner is still selected so its clock is
-// cleared (ReassertThumbnailProjection skips the copy for it).
+// which is DB NOW()-relative. A displaced attempt is not selected: the version that took over has its own clock, and
+// displacement clears this one.
 func ClaimDueReassertThumbnailAttempts(ctx context.Context, dbh *sql.DB, _ time.Time, leaseTTL time.Duration, limit int) ([]ClaimedRecoveryAttempt, error) {
 	if dbh == nil {
 		return nil, nil

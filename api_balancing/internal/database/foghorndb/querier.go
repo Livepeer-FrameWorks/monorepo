@@ -63,6 +63,7 @@ type Querier interface {
 	ArmStreamCleanupSecondSweep(ctx context.Context, arg ArmStreamCleanupSecondSweepParams) error
 	ArtifactHasActiveNodes(ctx context.Context, artifactHash string) (bool, error)
 	ArtifactLifecycleStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
+	AssetHasThumbnailAttempts(ctx context.Context, arg AssetHasThumbnailAttemptsParams) (bool, error)
 	AssetTombstoned(ctx context.Context, assetKey string) (bool, error)
 	AssignProcessingJobNode(ctx context.Context, arg AssignProcessingJobNodeParams) (int64, error)
 	// updated_at is the purge's retention anchor, read in the session time zone the purge compares it in. A row
@@ -151,6 +152,15 @@ type Querier interface {
 	// its id.
 	CloseOpenDVRChapterAt(ctx context.Context, arg CloseOpenDVRChapterAtParams) (int64, error)
 	ClosePreviousCurrentDVRChapters(ctx context.Context, arg ClosePreviousCurrentDVRChaptersParams) (int64, error)
+	// Deletes up to row_limit failed attempts recorded on this cell's store whose uploads and promotion copies can no
+	// longer land, oldest expiry first, and enqueues their staged and candidate objects. A version segment is the token of
+	// the completion that wrote it, so a segment that the pointer or an attempt that is not failed carries is left out: one
+	// lookup per deleted attempt and recorded key, whatever else the asset holds.
+	CollectFailedThumbnailAttempts(ctx context.Context, arg CollectFailedThumbnailAttemptsParams) (int32, error)
+	// Deletes up to row_limit published attempts displaced before the horizon, oldest first, and enqueues their version
+	// objects. Displacement is final, because only a 'publishing' attempt can take the pointer, so no asset fence is
+	// needed; the attempt a pointer names is left out all the same, since deleting it would cascade to the pointer.
+	CollectSupersededThumbnailAttempts(ctx context.Context, arg CollectSupersededThumbnailAttemptsParams) (int32, error)
 	CommitArtifactCreationCommand(ctx context.Context, arg CommitArtifactCreationCommandParams) (int64, error)
 	// Clip, thumbnail, index and chapter handlers have no later memory-admission report;
 	// dispatch ends their wait and releases their fairness protection.
@@ -235,9 +245,11 @@ type Querier interface {
 	DeferUnroutableProcessingJob(ctx context.Context, arg DeferUnroutableProcessingJobParams) error
 	DeleteArtifactNode(ctx context.Context, arg DeleteArtifactNodeParams) error
 	DeleteArtifactNodeIfNotNewer(ctx context.Context, arg DeleteArtifactNodeIfNotNewerParams) (string, error)
+	// Deletes every attempt of an asset and enqueues every staged, candidate and recorded version object it may own. The
+	// attempts are locked first, then their queue rows, the order publication follows; the objects and the active pointer
+	// cascade.
+	DeleteAssetThumbnailAttempts(ctx context.Context, arg DeleteAssetThumbnailAttemptsParams) error
 	DeleteClipCatalog(ctx context.Context, arg DeleteClipCatalogParams) (int64, error)
-	// Its objects and nothing else cascade; an attempt the active pointer names is never deleted.
-	DeleteCollectableFailedThumbnailAttempt(ctx context.Context, arg DeleteCollectableFailedThumbnailAttemptParams) (int64, error)
 	// Fenced on the version that was found collectable and on its still being past
 	// its validity: an apply that advanced the authority in between keeps it.
 	DeleteCollectedMediaAuthority(ctx context.Context, arg DeleteCollectedMediaAuthorityParams) (int64, error)
@@ -270,10 +282,8 @@ type Querier interface {
 	DeleteStagingCleanupItems(ctx context.Context, arg DeleteStagingCleanupItemsParams) (int64, error)
 	DeleteStaleControlReplicas(ctx context.Context, retentionSeconds int32) (int64, error)
 	DeleteStaleOrphanedArtifactNodes(ctx context.Context) (int64, error)
-	DeleteSupersededThumbnailAttempt(ctx context.Context, arg DeleteSupersededThumbnailAttemptParams) (int64, error)
 	DeleteTenantAuthorityGrants(ctx context.Context, tenantID string) error
 	DeleteTenantNodeAdmissions(ctx context.Context, tenantID string) (int64, error)
-	DeleteThumbnailAssignments(ctx context.Context, arg DeleteThumbnailAssignmentsParams) error
 	DeleteVODMetadata(ctx context.Context, artifactHash string) error
 	DeleteVodMetadata(ctx context.Context, artifactHash string) error
 	DequeueThumbnailCleanup(ctx context.Context, objectKeys []string) error
@@ -331,7 +341,10 @@ type Querier interface {
 	FailDtshAttempt(ctx context.Context, arg FailDtshAttemptParams) (string, error)
 	FailExhaustedOfflineEffects(ctx context.Context) ([]FailExhaustedOfflineEffectsRow, error)
 	FailExhaustedProcessingJob(ctx context.Context, arg FailExhaustedProcessingJobParams) (FailExhaustedProcessingJobRow, error)
-	FailExpiredThumbnailAttempt(ctx context.Context, attemptID string) (int64, error)
+	// Fails up to row_limit unfinished attempts past their expiry, oldest first, and enqueues their staged and candidate
+	// objects. The row lock decides against a completion: one that locked the attempt first is skipped here, and one that
+	// comes after finds it failed. SKIP LOCKED also gives concurrent replicas disjoint rows.
+	FailExpiredThumbnailAttempts(ctx context.Context, arg FailExpiredThumbnailAttemptsParams) (int32, error)
 	FailMainArtifactSync(ctx context.Context, arg FailMainArtifactSyncParams) error
 	FailOfflineEffect(ctx context.Context, arg FailOfflineEffectParams) error
 	// A queued thumbnail job is claimable only while its asset is published; one whose asset was deleted or
@@ -523,7 +536,6 @@ type Querier interface {
 	// originals without charging the same source object twice. One statement keeps
 	// completion from hiding an unknown-size artifact between separate reads.
 	GetTenantMediaFootprint(ctx context.Context, arg GetTenantMediaFootprintParams) (GetTenantMediaFootprintRow, error)
-	GetThumbnailActivePointer(ctx context.Context, assetKey string) (GetThumbnailActivePointerRow, error)
 	GetThumbnailActiveVersion(ctx context.Context, assetKey string) (string, error)
 	GetThumbnailAssetBackendSnapshot(ctx context.Context, arg GetThumbnailAssetBackendSnapshotParams) (GetThumbnailAssetBackendSnapshotRow, error)
 	GetThumbnailAssignment(ctx context.Context, attemptID string) (GetThumbnailAssignmentRow, error)
@@ -643,16 +655,14 @@ type Querier interface {
 	// index is older than newest_version, the highest version the node reported.
 	// The caller compares each one with the version of its own index.
 	ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArtifactsNeedingDtshSyncParams) ([]ListArtifactsNeedingDtshSyncRow, error)
-	ListAssetThumbnailObjectKeys(ctx context.Context, arg ListAssetThumbnailObjectKeysParams) ([]ListAssetThumbnailObjectKeysRow, error)
 	// The nodes holding the recording's segments that have not reached storage and
 	// could still: '' stands for rows recorded before segments carried their node.
 	ListAwaitedDVRSegmentHolders(ctx context.Context, artifactHash string) ([]string, error)
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
 	ListColdStorageUsage(ctx context.Context) ([]ListColdStorageUsageRow, error)
-	// Failed attempts recorded on this cell's store whose uploads and promotion copies can no longer land, oldest expiry
-	// first, from the (status, expiry) index.
-	ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]ListCollectableFailedThumbnailAttemptsRow, error)
+	// The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
+	ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]string, error)
 	// Authorities this cell can forget: past their validity, and issued so long ago
 	// that no older signed version of them can still verify, so forgetting the
 	// version fence cannot let one back in. A tombstone is never forgotten: it is
@@ -721,6 +731,7 @@ type Querier interface {
 	// recorded before segments carried their node.
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
 	ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error)
+	// The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
 	// Every complete copy of each artifact, ordered by node: the caller freezes
 	// from a copy on a node of the artifact's origin cluster, the only nodes the
@@ -744,9 +755,6 @@ type Querier interface {
 	// What this cell holds as valid at as_of, to tell the control plane whether it
 	// has anything to repeat.
 	ListHeldMediaAuthorityVersions(ctx context.Context, asOf time.Time) ([]ListHeldMediaAuthorityVersionsRow, error)
-	// The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
-	// candidate segment its keys derive from, beside the active pointer's token.
-	ListHeldThumbnailObjectKeys(ctx context.Context, assetKey string) ([]ListHeldThumbnailObjectKeysRow, error)
 	ListInspectedAssetNodeCopies(ctx context.Context, arg ListInspectedAssetNodeCopiesParams) ([]ListInspectedAssetNodeCopiesRow, error)
 	ListInspectedAssetNodes(ctx context.Context, arg ListInspectedAssetNodesParams) ([]string, error)
 	ListInspectedChapters(ctx context.Context, arg ListInspectedChaptersParams) ([]ListInspectedChaptersRow, error)
@@ -898,13 +906,13 @@ type Querier interface {
 	// node's copy is a previous version too. A chapter that is being finalized
 	// again still serves its current version and names no copy.
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
+	// The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error)
 	ListTenantArtifactNodes(ctx context.Context, arg ListTenantArtifactNodesParams) ([]string, error)
 	ListTenantArtifactSessionNames(ctx context.Context, tenantID string) ([]sql.NullString, error)
 	ListTenantAuthorityGrants(ctx context.Context, tenantID string) ([]ListTenantAuthorityGrantsRow, error)
 	ListThumbnailDestinations(ctx context.Context, arg ListThumbnailDestinationsParams) ([]ListThumbnailDestinationsRow, error)
 	ListThumbnailObjects(ctx context.Context, attemptID string) ([]ListThumbnailObjectsRow, error)
-	ListThumbnailVersionKeys(ctx context.Context, attemptID string) ([]string, error)
 	// A signed tombstone is the resurrection/version fence, but the pointer row is
 	// retained until its cell-local derivatives have been fenced and swept.
 	ListTombstonedFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListTombstonedFederatedArtifactPointersForPurgeRow, error)
@@ -1066,6 +1074,7 @@ type Querier interface {
 	MarkTenantAuthorityLocalSourceReady(ctx context.Context, arg MarkTenantAuthorityLocalSourceReadyParams) (int64, error)
 	MarkThumbnailProjected(ctx context.Context, arg MarkThumbnailProjectedParams) (int64, error)
 	MarkThumbnailPublished(ctx context.Context, attemptID string) (int64, error)
+	// The served key's convergence belongs to the version that took over, so the displaced one's reassert clock goes.
 	MarkThumbnailSuperseded(ctx context.Context, attemptID string) error
 	MediaAuthorityConfirmationRequired(ctx context.Context, arg MediaAuthorityConfirmationRequiredParams) (bool, error)
 	// The database counter includes tenant_id because that is the durable ownership domain.
@@ -1436,8 +1445,6 @@ type Querier interface {
 	TouchStartedDVR(ctx context.Context, arg TouchStartedDVRParams) (int64, error)
 	TouchVodOriginalCatalog(ctx context.Context, arg TouchVodOriginalCatalogParams) error
 	TryAcquireRestreamCapacityRearmLock(ctx context.Context) (bool, error)
-	// The asset fence of LockThumbnailAsset, taken without waiting.
-	TryLockThumbnailAsset(ctx context.Context, arg TryLockThumbnailAssetParams) (bool, error)
 	// Background recovery takes the asset fence without waiting: a held fence means a live completion or another
 	// replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
 	TryLockThumbnailAttemptAsset(ctx context.Context, arg TryLockThumbnailAttemptAssetParams) (bool, error)

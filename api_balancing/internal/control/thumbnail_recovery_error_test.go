@@ -2,8 +2,8 @@ package control
 
 import (
 	"context"
+	"database/sql/driver"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,43 +11,56 @@ import (
 )
 
 const (
-	recoveryPublishingSelect = "WHERE status = 'publishing'"
-	recoveryExpiredSelect    = "SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN"
-	recoverySupersededSelect = "SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment"
+	recoveryPublishingSelect = "name: ListPublishingThumbnailAttempts"
 	recoveryRowBackoff       = "UPDATE foghorn.thumbnail_task_assignment\\s+SET recovery_attempts = recovery_attempts \\+ 1"
 )
 
-// A selection that fails is reported with its phase, and the later phases
-// still run.
+// recoveryCleanupSteps are the bulk statements of a pass in order, each with the query that names its first row.
+var recoveryCleanupSteps = []struct{ phase, settle, oldest string }{
+	{"expired", "name: FailExpiredThumbnailAttempts", "name: ListExpiredThumbnailAttemptIDs"},
+	{"superseded", "name: CollectSupersededThumbnailAttempts", "name: ListSupersededThumbnailAttemptIDs"},
+	{"failed", "name: CollectFailedThumbnailAttempts", "name: ListCollectableFailedThumbnailAttempts"},
+}
+
+func useLocalThumbnailStore(t *testing.T) {
+	t.Helper()
+	prev := s3Client
+	s3Client = &mockS3Client{descBucket: "bucket", descEndpoint: "https://s3", descRegion: "eu", descPrefix: "p"}
+	t.Cleanup(func() { s3Client = prev })
+}
+
+func settledCount(n int) *sqlmock.Rows { return sqlmock.NewRows([]string{"count"}).AddRow(n) }
+
+func noPublishing() *sqlmock.Rows { return sqlmock.NewRows([]string{"attempt_id", "token"}) }
+
+// A statement that fails while no attempt is due is reported with its phase, and the later phases still run.
 func TestThumbnailRecoveryErrorNamesTheFailedDatabasePhase(t *testing.T) {
-	for _, phase := range []string{"publishing", "expired", "superseded"} {
+	useLocalThumbnailStore(t)
+	for _, phase := range []string{"expired", "superseded", "failed", "publishing"} {
 		t.Run(phase, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
+			conn, mock, err := sqlmock.New()
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
-			publishing := mock.ExpectQuery(recoveryPublishingSelect)
+			defer conn.Close()
+			for _, step := range recoveryCleanupSteps {
+				if step.phase == phase {
+					mock.ExpectQuery(step.settle).WillReturnError(context.DeadlineExceeded)
+					mock.ExpectQuery(step.oldest).WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}))
+				} else {
+					mock.ExpectQuery(step.settle).WillReturnRows(settledCount(0))
+				}
+			}
+			operation := "settle"
 			if phase == "publishing" {
-				publishing.WillReturnError(context.DeadlineExceeded)
+				operation = "select"
+				mock.ExpectQuery(recoveryPublishingSelect).WillReturnError(context.DeadlineExceeded)
 			} else {
-				publishing.WillReturnRows(sqlmock.NewRows([]string{"attempt_id", "token"}))
+				mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(noPublishing())
 			}
-			expired := mock.ExpectQuery(recoveryExpiredSelect)
-			if phase == "expired" {
-				expired.WillReturnError(context.DeadlineExceeded)
-			} else {
-				expired.WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}))
-			}
-			superseded := mock.ExpectQuery(recoverySupersededSelect)
-			if phase == "superseded" {
-				superseded.WillReturnError(context.DeadlineExceeded)
-			} else {
-				superseded.WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}))
-			}
-			_, _, _, err = RecoverStuckThumbnailAttempts(t.Context(), db, time.Now(), 18)
+			_, err = RecoverStuckThumbnailAttemptsPass(t.Context(), conn, time.Now(), 1)
 			var detail *ThumbnailRecoveryError
-			if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &detail) || detail.Phase != phase || detail.Operation != "select" || detail.Elapsed <= 0 {
+			if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &detail) || detail.Phase != phase || detail.Operation != operation || detail.Elapsed <= 0 {
 				t.Fatalf("database phase/cause lost: detail=%+v err=%v", detail, err)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
@@ -57,39 +70,42 @@ func TestThumbnailRecoveryErrorNamesTheFailedDatabasePhase(t *testing.T) {
 	}
 }
 
-// A row that cannot be settled is reported with its phase and attempt, backed
-// off so the next pass leaves it out, and the pass goes on.
-func TestThumbnailRecoveryErrorNamesTheFailedSettlementPhase(t *testing.T) {
-	for _, phase := range []string{"publishing", "expired", "superseded"} {
-		t.Run(phase, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
+// A batch that fails is halved down to the attempt that cannot be settled. That attempt is reported with its phase and
+// backed off, and the rest of the batch is settled in the same pass.
+func TestThumbnailRecoveryIsolatesTheAttemptThatCannotBeSettled(t *testing.T) {
+	useLocalThumbnailStore(t)
+	refused := errors.New("refused")
+	for _, phase := range recoveryCleanupSteps {
+		t.Run(phase.phase, func(t *testing.T) {
+			conn, mock, err := sqlmock.New()
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
-			rows := map[string]*sqlmock.Rows{
-				"publishing": sqlmock.NewRows([]string{"attempt_id", "token"}),
-				"expired":    sqlmock.NewRows([]string{"attempt_id"}),
-				"superseded": sqlmock.NewRows([]string{"attempt_id"}),
-			}
-			if phase == "publishing" {
-				rows[phase].AddRow("attempt", "token")
-			} else {
-				rows[phase].AddRow("attempt")
-			}
-			for _, step := range []struct{ name, query string }{
-				{"publishing", recoveryPublishingSelect}, {"expired", recoveryExpiredSelect}, {"superseded", recoverySupersededSelect},
-			} {
-				mock.ExpectQuery(step.query).WillReturnRows(rows[step.name])
-				if step.name == phase {
-					mock.ExpectBegin().WillReturnError(errors.New("connection reset"))
-					mock.ExpectExec(recoveryRowBackoff).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "attempt").WillReturnResult(sqlmock.NewResult(0, 1))
+			defer conn.Close()
+			for _, step := range recoveryCleanupSteps {
+				if step.phase != phase.phase {
+					mock.ExpectQuery(step.settle).WillReturnRows(settledCount(0))
+					continue
 				}
+				for range 3 { // batches of 4, 2 and 1
+					mock.ExpectQuery(step.settle).WillReturnError(refused)
+				}
+				mock.ExpectQuery(step.oldest).WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}).AddRow("attempt"))
+				mock.ExpectExec(recoveryRowBackoff).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), "attempt").WillReturnResult(sqlmock.NewResult(0, 1))
+				mock.ExpectQuery(step.settle).WillReturnRows(settledCount(3))
 			}
-			_, _, _, err = RecoverStuckThumbnailAttempts(t.Context(), db, time.Now(), 18)
+			mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(noPublishing())
+			pass, err := RecoverStuckThumbnailAttemptsPass(t.Context(), conn, time.Now(), 4)
+			joined, ok := err.(interface{ Unwrap() []error })
+			if !ok || len(joined.Unwrap()) != 1 {
+				t.Fatalf("pass error = %v, want exactly the failing attempt", err)
+			}
 			var detail *ThumbnailRecoveryError
-			if err == nil || !errors.As(err, &detail) || detail.Phase != phase || detail.Operation != "settle" || detail.AttemptID != "attempt" {
+			if !errors.As(err, &detail) || detail.Phase != phase.phase || detail.Operation != "settle" || detail.AttemptID != "attempt" || !errors.Is(err, refused) {
 				t.Fatalf("settlement phase/cause lost: detail=%+v err=%v", detail, err)
+			}
+			if pass.Failed+pass.Collected+pass.Discarded != 3 {
+				t.Fatalf("pass = %+v, want the other 3 attempts settled", pass)
 			}
 			if checkErr := mock.ExpectationsWereMet(); checkErr != nil {
 				t.Fatal(checkErr)
@@ -98,25 +114,31 @@ func TestThumbnailRecoveryErrorNamesTheFailedSettlementPhase(t *testing.T) {
 	}
 }
 
-// Every row of a phase is tried even when the ones before it fail.
+// Every publishing attempt is tried even when the ones before it fail, and each failure is backed off.
 func TestThumbnailRecoveryContinuesPastAFailingRow(t *testing.T) {
-	db, mock, err := sqlmock.New()
+	useLocalThumbnailStore(t)
+	conn, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(sqlmock.NewRows([]string{"attempt_id", "token"}))
-	mock.ExpectQuery(recoveryExpiredSelect).WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}).AddRow("first").AddRow("second"))
+	defer conn.Close()
+	for _, step := range recoveryCleanupSteps {
+		mock.ExpectQuery(step.settle).WillReturnRows(settledCount(0))
+	}
+	mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(noPublishing().AddRow("first", "token").AddRow("second", "token"))
 	for _, id := range []string{"first", "second"} {
 		mock.ExpectBegin().WillReturnError(errors.New("connection reset"))
 		mock.ExpectExec(recoveryRowBackoff).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), id).WillReturnResult(sqlmock.NewResult(0, 1))
 	}
-	mock.ExpectQuery(recoverySupersededSelect).WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}))
-	_, _, _, err = RecoverStuckThumbnailAttempts(t.Context(), db, time.Now(), 18)
+	_, err = RecoverStuckThumbnailAttemptsPass(t.Context(), conn, time.Now(), 18)
 	reported := map[string]bool{}
-	for _, joined := range err.(interface{ Unwrap() []error }).Unwrap() {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		t.Fatalf("pass error = %v, want both failing rows", err)
+	}
+	for _, one := range joined.Unwrap() {
 		var detail *ThumbnailRecoveryError
-		if errors.As(joined, &detail) {
+		if errors.As(one, &detail) && detail.Phase == "publishing" {
 			reported[detail.AttemptID] = true
 		}
 	}
@@ -128,24 +150,97 @@ func TestThumbnailRecoveryContinuesPastAFailingRow(t *testing.T) {
 	}
 }
 
-// A pass whose context ends stops at once and backs nothing off: the error
-// says nothing about the row.
-func TestThumbnailRecoveryStopsWhenItsContextEnds(t *testing.T) {
-	db, mock, err := sqlmock.New()
+// A pass whose time budget ends stops at once, reports that work is left, backs nothing off and is not an error,
+// whichever phase it is in. What failed before the budget ended is still reported.
+func TestThumbnailRecoveryLeavesTheRestWhenItsBudgetEnds(t *testing.T) {
+	useLocalThumbnailStore(t)
+	for name, tc := range map[string]struct {
+		expect  func(sqlmock.Sqlmock)
+		wantErr bool
+	}{
+		"bulk statement": {expect: func(mock sqlmock.Sqlmock) {
+			mock.ExpectQuery(recoveryCleanupSteps[0].settle).WillReturnRows(settledCount(0))
+			mock.ExpectQuery(recoveryCleanupSteps[1].settle).WillDelayFor(time.Second).WillReturnRows(settledCount(0))
+		}},
+		"re-drive": {expect: func(mock sqlmock.Sqlmock) {
+			for _, step := range recoveryCleanupSteps {
+				mock.ExpectQuery(step.settle).WillReturnRows(settledCount(0))
+			}
+			mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(noPublishing().AddRow("first", "token").AddRow("second", "token"))
+			mock.ExpectBegin().WillDelayFor(time.Second)
+		}},
+		"after a real error": {wantErr: true, expect: func(mock sqlmock.Sqlmock) {
+			mock.ExpectQuery(recoveryCleanupSteps[0].settle).WillReturnError(errors.New("refused"))
+			mock.ExpectQuery(recoveryCleanupSteps[0].settle).WillDelayFor(time.Second).WillReturnRows(settledCount(0))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+			defer cancel()
+			tc.expect(mock)
+			pass, err := RecoverStuckThumbnailAttemptsPass(ctx, conn, time.Now(), 18)
+			if (err != nil) != tc.wantErr || errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("ended pass = %v, want an error only for what failed before the end", err)
+			}
+			if !pass.Backlog {
+				t.Fatal("an ended pass must report that work is left")
+			}
+			if checkErr := mock.ExpectationsWereMet(); checkErr != nil {
+				t.Fatal(checkErr)
+			}
+		})
+	}
+}
+
+// Without a local store there is no backend to attribute objects to, so nothing is settled.
+func TestThumbnailRecoverySettlesNothingWithoutALocalStore(t *testing.T) {
+	prev := s3Client
+	s3Client = nil
+	t.Cleanup(func() { s3Client = prev })
+	conn, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
-	defer cancel()
-	mock.ExpectQuery(recoveryPublishingSelect).WillReturnRows(sqlmock.NewRows([]string{"attempt_id", "token"}))
-	mock.ExpectQuery(recoveryExpiredSelect).WillReturnRows(sqlmock.NewRows([]string{"attempt_id"}).AddRow("first").AddRow("second"))
-	mock.ExpectBegin().WillDelayFor(time.Second)
-	_, _, _, err = RecoverStuckThumbnailAttempts(ctx, db, time.Now(), 18)
-	if err == nil || strings.Contains(err.Error(), "second") {
-		t.Fatalf("ended pass = %v, want it stopped at the first row", err)
+	defer conn.Close()
+	mock.ExpectQuery(recoveryPublishingSelect).WithArgs([]driver.Value{int64(3)}...).WillReturnRows(noPublishing())
+	if _, err := RecoverStuckThumbnailAttemptsPass(t.Context(), conn, time.Now(), 3); err != nil {
+		t.Fatal(err)
 	}
-	if checkErr := mock.ExpectationsWereMet(); checkErr != nil {
-		t.Fatal(checkErr)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A cell without a local store can still purge an asset that has no attempts, and refuses one whose objects it could
+// not attribute.
+func TestDeleteThumbnailControlRowsWithoutALocalStore(t *testing.T) {
+	prev := s3Client
+	s3Client = nil
+	t.Cleanup(func() { s3Client = prev })
+	for _, owns := range []bool{false, true} {
+		conn, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		mock.ExpectBegin()
+		mock.ExpectExec("pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+		mock.ExpectQuery("name: AssetHasThumbnailAttempts").WithArgs("tenant", "asset").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(owns))
+		if owns {
+			mock.ExpectRollback()
+		} else {
+			mock.ExpectCommit()
+		}
+		if err := DeleteThumbnailControlRows(t.Context(), conn, "tenant", "asset"); (err != nil) != owns {
+			t.Errorf("asset with attempts=%v: err=%v", owns, err)
+		}
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Error(err)
+		}
+		_ = conn.Close()
 	}
 }

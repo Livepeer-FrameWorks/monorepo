@@ -1711,12 +1711,18 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_expired_range
 CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_recovery_due_range
     ON foghorn.thumbnail_task_assignment(recovery_next_attempt_at ASC)
     WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing');
-CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_unprojected_range
+-- Projection recovery works on attempts nothing has displaced, so these ranges hold at most the current version of each
+-- asset, however many displaced versions wait for collection.
+CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_unprojected_current_range
     ON foghorn.thumbnail_task_assignment(updated_at ASC)
-    WHERE status = 'published' AND deterministic_projected_at IS NULL;
-CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_reassert_due_range
+    WHERE status = 'published' AND deterministic_projected_at IS NULL AND superseded_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_reassert_current_range
     ON foghorn.thumbnail_task_assignment(deterministic_reassert_at ASC)
-    WHERE deterministic_reassert_at IS NOT NULL;
+    WHERE deterministic_reassert_at IS NOT NULL AND superseded_at IS NULL;
+-- Finds the attempt that owns a version segment, which is its publish token.
+CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_publish_token
+    ON foghorn.thumbnail_task_assignment(publish_lease_token)
+    WHERE publish_lease_token IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_foghorn_thumb_superseded_range
     ON foghorn.thumbnail_task_assignment(superseded_at ASC)
     INCLUDE (attempt_id, asset_key, version)
@@ -2325,6 +2331,12 @@ CREATE INDEX IF NOT EXISTS idx_media_object_authority_playback_id
 
 CREATE INDEX IF NOT EXISTS idx_media_object_authority_tenant
     ON foghorn.media_object_authority_projection(tenant_id, object_kind);
+
+-- The managed streams of a cell, read as a whole on each pass, apart from the authorities of every other stream and
+-- artifact.
+CREATE INDEX IF NOT EXISTS idx_media_object_authority_mist_native
+    ON foghorn.media_object_authority_projection(authority_id ASC)
+    WHERE object_kind = 'live_stream' AND ingest_mode = 'mist_native';
 
 CREATE INDEX IF NOT EXISTS idx_media_object_authority_artifact_hash
     ON foghorn.media_object_authority_projection(artifact_hash)

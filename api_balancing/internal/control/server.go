@@ -13307,7 +13307,7 @@ func beginThumbnailPromotion(ctx context.Context, dbh *sql.DB, a ThumbnailAssign
 	// PUBLICATION LEASE: acquire the single-flight fence BEFORE any S3 HEAD/promote. This makes the promotion of
 	// this attempt's version objects single-flight (a concurrent completion of the same attempt cannot double-copy
 	// and overwrite the immutable version key), and it blocks the recovery fail-sweep from expiring the attempt
-	// while this promotion is in flight (failAndSweep honors publish_leased_until). If we cannot acquire it —
+	// while this promotion is in flight (FailExpiredThumbnailAttempts honors publish_leased_until). If we cannot acquire it —
 	// another completion holds it, or the attempt is terminal/expired — leave it for that holder / recovery.
 	token, lErr := AcquireThumbnailPublishLease(ctx, dbh, attemptID, 2*time.Minute)
 	if lErr != nil {

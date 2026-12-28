@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const backoffThumbnailRecovery = `-- name: BackoffThumbnailRecovery :exec
@@ -63,8 +65,9 @@ UPDATE foghorn.thumbnail_task_assignment q
 SET recovery_leased_until = NOW() + ($1::bigint * INTERVAL '1 second'),
     recovery_lease_token = gen_random_uuid()::text
 WHERE q.attempt_id IN (
+    -- A displaced attempt never copies to the served key again, so its clock is not read.
     SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
-    WHERE a.deterministic_reassert_at IS NOT NULL AND a.deterministic_reassert_at <= NOW()
+    WHERE a.deterministic_reassert_at IS NOT NULL AND a.deterministic_reassert_at <= NOW() AND a.superseded_at IS NULL
       AND (a.recovery_leased_until IS NULL OR a.recovery_leased_until <= NOW())
       AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
     ORDER BY COALESCE(a.recovery_next_attempt_at, a.deterministic_reassert_at) ASC
@@ -218,60 +221,175 @@ func (q *Queries) ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context
 	return items, nil
 }
 
-const deleteCollectableFailedThumbnailAttempt = `-- name: DeleteCollectableFailedThumbnailAttempt :execrows
-DELETE FROM foghorn.thumbnail_task_assignment a
-WHERE a.attempt_id = $1 AND a.asset_key = $2 AND a.status = 'failed'
-  AND a.expiry < NOW() - ($3::bigint * INTERVAL '1 second')
-  AND a.backend_id = $4::text
-  AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
+const collectFailedThumbnailAttempts = `-- name: CollectFailedThumbnailAttempts :one
+WITH due AS MATERIALIZED (
+    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+    WHERE a.status = 'failed'
+      AND a.expiry < NOW() - ($1::bigint * INTERVAL '1 second')
+      AND a.backend_id = $2::text
+      AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+    ORDER BY a.expiry ASC
+    LIMIT $3
+    FOR UPDATE OF a SKIP LOCKED
+), removed AS (
+    DELETE FROM foghorn.thumbnail_task_assignment a USING due WHERE a.attempt_id = due.attempt_id
+    RETURNING a.attempt_id, a.asset_key, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS token
+), objects AS MATERIALIZED (
+    SELECT r.asset_key, r.token, o.file_name, o.staging_key, o.version_key
+    FROM removed r JOIN foghorn.thumbnail_task_object o ON o.attempt_id = r.attempt_id
+), candidates AS MATERIALIZED (
+    SELECT b.asset_key, b.token, 'thumbnails/' || b.asset_key || '/v/' || b.token || t.suffix || '/' || b.file_name AS object_key
+    FROM objects b CROSS JOIN unnest($4::text[]) AS t(suffix)
+    WHERE b.token <> ''
+    UNION
+    SELECT b.asset_key, regexp_replace(split_part(b.version_key, '/', 4), '\.[0-9]+$', ''), b.version_key
+    FROM objects b
+    WHERE starts_with(b.version_key, 'thumbnails/' || b.asset_key || '/v/')
+), segments AS MATERIALIZED (
+    SELECT c.asset_key, c.token FROM candidates c GROUP BY c.asset_key, c.token
+), unheld AS MATERIALIZED (
+    -- Scalar lookups keep this one index probe per segment.
+    SELECT s.asset_key, s.token FROM segments s
+    WHERE (SELECT p.active_token FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = s.asset_key) IS DISTINCT FROM s.token
+      AND (SELECT h.attempt_id FROM foghorn.thumbnail_task_assignment h
+           WHERE h.publish_lease_token = s.token AND h.status <> 'failed' LIMIT 1) IS NULL
+), queued AS (
+    INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+    SELECT k.object_key, $2::text FROM (
+        SELECT b.staging_key AS object_key FROM objects b
+        UNION
+        SELECT c.object_key FROM candidates c JOIN unheld u ON u.asset_key = c.asset_key AND u.token = c.token
+    ) k
+    ORDER BY 1
+    ON CONFLICT(object_key) DO UPDATE
+    SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
+)
+SELECT COUNT(*)::integer FROM removed
 `
 
-type DeleteCollectableFailedThumbnailAttemptParams struct {
-	AttemptID     string `db:"attempt_id" json:"attempt_id"`
-	AssetKey      string `db:"asset_key" json:"asset_key"`
-	SettleSeconds int64  `db:"settle_seconds" json:"settle_seconds"`
-	BackendID     string `db:"backend_id" json:"backend_id"`
+type CollectFailedThumbnailAttemptsParams struct {
+	SettleSeconds     int64    `db:"settle_seconds" json:"settle_seconds"`
+	BackendID         string   `db:"backend_id" json:"backend_id"`
+	RowLimit          int32    `db:"row_limit" json:"row_limit"`
+	CandidateSuffixes []string `db:"candidate_suffixes" json:"candidate_suffixes"`
 }
 
-// Its objects and nothing else cascade; an attempt the active pointer names is never deleted.
-func (q *Queries) DeleteCollectableFailedThumbnailAttempt(ctx context.Context, arg DeleteCollectableFailedThumbnailAttemptParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteCollectableFailedThumbnailAttempt,
-		arg.AttemptID,
-		arg.AssetKey,
+// Deletes up to row_limit failed attempts recorded on this cell's store whose uploads and promotion copies can no
+// longer land, oldest expiry first, and enqueues their staged and candidate objects. A version segment is the token of
+// the completion that wrote it, so a segment that the pointer or an attempt that is not failed carries is left out: one
+// lookup per deleted attempt and recorded key, whatever else the asset holds.
+func (q *Queries) CollectFailedThumbnailAttempts(ctx context.Context, arg CollectFailedThumbnailAttemptsParams) (int32, error) {
+	row := q.db.QueryRowContext(ctx, collectFailedThumbnailAttempts,
 		arg.SettleSeconds,
 		arg.BackendID,
+		arg.RowLimit,
+		pq.Array(arg.CandidateSuffixes),
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
-const getThumbnailActivePointer = `-- name: GetThumbnailActivePointer :one
-SELECT active_version, COALESCE(active_token, '')::text AS active_token
-FROM foghorn.thumbnail_active_pointer WHERE asset_key = $1
+const collectSupersededThumbnailAttempts = `-- name: CollectSupersededThumbnailAttempts :one
+WITH due AS MATERIALIZED (
+    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+    WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at < $1::timestamptz
+      AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+    ORDER BY a.superseded_at ASC
+    LIMIT $2
+    FOR UPDATE OF a SKIP LOCKED
+), removed AS (
+    DELETE FROM foghorn.thumbnail_task_assignment a USING due WHERE a.attempt_id = due.attempt_id
+    RETURNING a.attempt_id, COALESCE(NULLIF(a.backend_id, ''), $3::text) AS backend_id
+), queued AS (
+    -- The statement's snapshot still holds the object rows the delete cascades to.
+    INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+    SELECT o.version_key, MIN(r.backend_id)
+    FROM removed r JOIN foghorn.thumbnail_task_object o ON o.attempt_id = r.attempt_id
+    WHERE o.version_key <> ''
+    GROUP BY o.version_key
+    ORDER BY 1
+    ON CONFLICT(object_key) DO UPDATE
+    SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
+)
+SELECT COUNT(*)::integer FROM removed
 `
 
-type GetThumbnailActivePointerRow struct {
-	ActiveVersion string `db:"active_version" json:"active_version"`
-	ActiveToken   string `db:"active_token" json:"active_token"`
+type CollectSupersededThumbnailAttemptsParams struct {
+	SupersededBefore time.Time `db:"superseded_before" json:"superseded_before"`
+	RowLimit         int32     `db:"row_limit" json:"row_limit"`
+	BackendID        string    `db:"backend_id" json:"backend_id"`
 }
 
-func (q *Queries) GetThumbnailActivePointer(ctx context.Context, assetKey string) (GetThumbnailActivePointerRow, error) {
-	row := q.db.QueryRowContext(ctx, getThumbnailActivePointer, assetKey)
-	var i GetThumbnailActivePointerRow
-	err := row.Scan(&i.ActiveVersion, &i.ActiveToken)
-	return i, err
+// Deletes up to row_limit published attempts displaced before the horizon, oldest first, and enqueues their version
+// objects. Displacement is final, because only a 'publishing' attempt can take the pointer, so no asset fence is
+// needed; the attempt a pointer names is left out all the same, since deleting it would cascade to the pointer.
+func (q *Queries) CollectSupersededThumbnailAttempts(ctx context.Context, arg CollectSupersededThumbnailAttemptsParams) (int32, error) {
+	row := q.db.QueryRowContext(ctx, collectSupersededThumbnailAttempts, arg.SupersededBefore, arg.RowLimit, arg.BackendID)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const failExpiredThumbnailAttempts = `-- name: FailExpiredThumbnailAttempts :one
+WITH due AS MATERIALIZED (
+    SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+    WHERE a.status IN ('assigned', 'uploading', 'verifying', 'publishing') AND a.expiry < NOW()
+      AND (a.publish_leased_until IS NULL OR a.publish_leased_until <= NOW())
+      AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+    ORDER BY a.expiry ASC
+    LIMIT $1
+    FOR UPDATE OF a SKIP LOCKED
+), settled AS (
+    UPDATE foghorn.thumbnail_task_assignment a SET status = 'failed', updated_at = NOW()
+    FROM due WHERE a.attempt_id = due.attempt_id
+    RETURNING a.attempt_id, a.asset_key, COALESCE(NULLIF(a.publish_lease_token, ''), a.version) AS token
+), queued AS (
+    INSERT INTO foghorn.staging_cleanup_queue(object_key, backend_id)
+    SELECT k.object_key, $2::text FROM (
+        SELECT o.staging_key AS object_key
+        FROM settled s JOIN foghorn.thumbnail_task_object o ON o.attempt_id = s.attempt_id
+        UNION
+        SELECT 'thumbnails/' || s.asset_key || '/v/' || s.token || t.suffix || '/' || o.file_name
+        FROM settled s JOIN foghorn.thumbnail_task_object o ON o.attempt_id = s.attempt_id
+        CROSS JOIN unnest($3::text[]) AS t(suffix)
+        WHERE s.token <> ''
+    ) k
+    ORDER BY 1
+    ON CONFLICT(object_key) DO UPDATE
+    SET next_attempt_at = NOW(), leased_until = NULL, lease_token = NULL, backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
+)
+SELECT COUNT(*)::integer FROM settled
+`
+
+type FailExpiredThumbnailAttemptsParams struct {
+	RowLimit          int32    `db:"row_limit" json:"row_limit"`
+	BackendID         string   `db:"backend_id" json:"backend_id"`
+	CandidateSuffixes []string `db:"candidate_suffixes" json:"candidate_suffixes"`
+}
+
+// Fails up to row_limit unfinished attempts past their expiry, oldest first, and enqueues their staged and candidate
+// objects. The row lock decides against a completion: one that locked the attempt first is skipped here, and one that
+// comes after finds it failed. SKIP LOCKED also gives concurrent replicas disjoint rows.
+func (q *Queries) FailExpiredThumbnailAttempts(ctx context.Context, arg FailExpiredThumbnailAttemptsParams) (int32, error) {
+	row := q.db.QueryRowContext(ctx, failExpiredThumbnailAttempts, arg.RowLimit, arg.BackendID, pq.Array(arg.CandidateSuffixes))
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const listCollectableFailedThumbnailAttempts = `-- name: ListCollectableFailedThumbnailAttempts :many
-SELECT a.attempt_id, a.asset_key FROM foghorn.thumbnail_task_assignment a
+SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
 WHERE a.status = 'failed'
   AND a.expiry < NOW() - ($1::bigint * INTERVAL '1 second')
   AND a.backend_id = $2::text
   AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
+  AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
 ORDER BY a.expiry ASC
 LIMIT $3
+FOR UPDATE OF a SKIP LOCKED
 `
 
 type ListCollectableFailedThumbnailAttemptsParams struct {
@@ -280,70 +398,20 @@ type ListCollectableFailedThumbnailAttemptsParams struct {
 	RowLimit      int32  `db:"row_limit" json:"row_limit"`
 }
 
-type ListCollectableFailedThumbnailAttemptsRow struct {
-	AttemptID string `db:"attempt_id" json:"attempt_id"`
-	AssetKey  string `db:"asset_key" json:"asset_key"`
-}
-
-// Failed attempts recorded on this cell's store whose uploads and promotion copies can no longer land, oldest expiry
-// first, from the (status, expiry) index.
-func (q *Queries) ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]ListCollectableFailedThumbnailAttemptsRow, error) {
+// The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
+func (q *Queries) ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, listCollectableFailedThumbnailAttempts, arg.SettleSeconds, arg.BackendID, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListCollectableFailedThumbnailAttemptsRow{}
+	items := []string{}
 	for rows.Next() {
-		var i ListCollectableFailedThumbnailAttemptsRow
-		if err := rows.Scan(&i.AttemptID, &i.AssetKey); err != nil {
+		var attempt_id string
+		if err := rows.Scan(&attempt_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listHeldThumbnailObjectKeys = `-- name: ListHeldThumbnailObjectKeys :many
-SELECT a.attempt_id, COALESCE(NULLIF(a.publish_lease_token, ''), a.version)::text AS version,
-       COALESCE(o.version_key, '')::text AS version_key, o.file_name
-FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_task_object o ON o.attempt_id = a.attempt_id
-WHERE a.asset_key = $1 AND a.status <> 'failed'
-`
-
-type ListHeldThumbnailObjectKeysRow struct {
-	AttemptID  string `db:"attempt_id" json:"attempt_id"`
-	Version    string `db:"version" json:"version"`
-	VersionKey string `db:"version_key" json:"version_key"`
-	FileName   string `db:"file_name" json:"file_name"`
-}
-
-// The object keys an asset's attempts that are not failed still own: every file's recorded version key and the
-// candidate segment its keys derive from, beside the active pointer's token.
-func (q *Queries) ListHeldThumbnailObjectKeys(ctx context.Context, assetKey string) ([]ListHeldThumbnailObjectKeysRow, error) {
-	rows, err := q.db.QueryContext(ctx, listHeldThumbnailObjectKeys, assetKey)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListHeldThumbnailObjectKeysRow{}
-	for rows.Next() {
-		var i ListHeldThumbnailObjectKeysRow
-		if err := rows.Scan(
-			&i.AttemptID,
-			&i.Version,
-			&i.VersionKey,
-			&i.FileName,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
+		items = append(items, attempt_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -405,23 +473,6 @@ func (q *Queries) ThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.T
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
-}
-
-const tryLockThumbnailAsset = `-- name: TryLockThumbnailAsset :one
-SELECT pg_try_advisory_xact_lock($1::integer, hashtext($2::text))::boolean AS locked
-`
-
-type TryLockThumbnailAssetParams struct {
-	LockNamespace int32  `db:"lock_namespace" json:"lock_namespace"`
-	AssetKey      string `db:"asset_key" json:"asset_key"`
-}
-
-// The asset fence of LockThumbnailAsset, taken without waiting.
-func (q *Queries) TryLockThumbnailAsset(ctx context.Context, arg TryLockThumbnailAssetParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, tryLockThumbnailAsset, arg.LockNamespace, arg.AssetKey)
-	var locked bool
-	err := row.Scan(&locked)
-	return locked, err
 }
 
 const unprojectedThumbnailRecoveryBacklog = `-- name: UnprojectedThumbnailRecoveryBacklog :one

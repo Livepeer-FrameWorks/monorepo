@@ -9,9 +9,8 @@ import (
 	"time"
 )
 
-// One attempt whose cleanup fails every time must not stop cleanup of the
-// others: before, the pass returned at that row, and the next pass selected
-// the same row first, so nothing behind it was ever collected.
+// One attempt whose cleanup fails every time does not stop cleanup of the
+// others in its batch: it alone is reported and backed off.
 func TestThumbnailRecoveryContinuesPastAFailingAttempt_RealPG(t *testing.T) {
 	conn := startRealPG(t)
 	ctx := context.Background()

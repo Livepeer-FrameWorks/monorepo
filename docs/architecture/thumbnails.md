@@ -287,11 +287,19 @@ recovery phase so a persistently-failing source can't starve healthy projections
 after a reader-safety horizon so an in-flight read of the old version can't 404.
 
 A failed attempt is never read again. Once its uploads and promotion copies can no longer land (expiry plus the
-2 min completion deadline and the 5 min provider copy window), recovery deletes its row and enqueues its staging
-and candidate objects in the same transaction, a bounded batch per pass, so a backlog of failed rows drains over
-successive ticks. Only rows recorded on this cell's store are taken, a row the active pointer names is never
+2 min completion deadline and the 5 min provider copy window), cleanup deletes its row and enqueues its staging
+and candidate objects. Only rows recorded on this cell's store are taken, a row the active pointer names is never
 deleted, and a key that the published version, an in-flight attempt or the active pointer's token still owns is
 never enqueued.
+
+Cleanup (failing expired attempts, collecting superseded versions, collecting failed attempts) runs in its own loop,
+once a minute on every replica, apart from the re-drives. Each phase is one statement per batch of 100: it locks the
+oldest due rows with `SKIP LOCKED`, settles them and enqueues their objects, so a batch costs one round trip and reads
+only what the batch owns, however much history the asset has. It takes no asset fence. The rows are past the point
+where a completion can use them, and the row lock decides the one race left, a completion against the expiry, so an
+upload never waits for cleanup. A replica settles up to 1,000 attempts per phase a minute; a live stream adds 12. A
+batch that fails is halved until the one attempt that cannot be settled is alone, which is then logged and backed off.
+A pass that reaches its time budget leaves the rest to the next pass and logs nothing.
 
 Recovery only re-drives attempts that exist. A published clip or VOD whose one processing run produced no
 attempt at all (the Thumbs process failed, the mint was refused, the upload never landed) is picked up by the
@@ -358,8 +366,8 @@ rowless stream, and which triggers the Chandler cache invalidation above), then 
 fenced drainer (`StreamCleanupJob`, lease/token-fenced like the staging cleanup queue) sweeps the bytes per the
 snapshotted destination clusters and drops the control rows, retried from the durable row until confirmed gone.
 A completion racing the deletion is fenced (settled `failed`, no pointer flip) and its objects are swept by the
-drainer's full-prefix delete. High-frequency live churn is bounded by supersession GC (bounded oldest-first passes
-per recovery tick).
+drainer's full-prefix delete. High-frequency live churn is bounded by supersession GC (oldest first, see the
+cleanup loop above).
 
 ### Chandler (Static Asset Server)
 
@@ -472,16 +480,17 @@ Foghorn capability handshake at request time — Chandler only reads a static ob
 
 ### Key Files
 
-| File                                                      | Purpose                                                                            |
-| --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| `api_assets/cmd/chandler/main.go`                         | HTTP server, S3 client, LRU cache                                                  |
-| `api_assets/internal/handlers/assets.go`                  | GET /assets/{assetKey}/{file}; deterministic key → S3 read-through                 |
-| `api_assets/internal/cache/lru.go`                        | Thread-safe size-bounded LRU cache                                                 |
-| `api_sidecar/internal/config/manager.go`                  | THUMBNAIL_UPDATED trigger registration                                             |
-| `api_sidecar/internal/handlers/handlers.go`               | HandleThumbnailUpdated webhook                                                     |
-| `api_sidecar/internal/control/client.go`                  | SendThumbnailUploadRequest, handleThumbnailUploadResponse                          |
-| `api_balancing/internal/control/server.go`                | processThumbnailUploadRequest, completeThumbnailPublication                        |
-| `api_balancing/internal/control/thumbnail_publication.go` | Publication state machine: claim/verify/publish CAS, projection, recovery, cleanup |
-| `api_balancing/internal/control/server.go`                | Deterministic-key projection (versionKey→deterministic S3 copy)                    |
-| `api_balancing/internal/jobs/purge_deleted.go`            | Hard-purge sweep: thumbnail prefix + control-row cleanup                           |
-| `pkg/proto/ipc.proto`                                     | ThumbnailUpload\* control messages (attempt_id)                                    |
+| File                                                      | Purpose                                                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `api_assets/cmd/chandler/main.go`                         | HTTP server, S3 client, LRU cache                                         |
+| `api_assets/internal/handlers/assets.go`                  | GET /assets/{assetKey}/{file}; deterministic key → S3 read-through        |
+| `api_assets/internal/cache/lru.go`                        | Thread-safe size-bounded LRU cache                                        |
+| `api_sidecar/internal/config/manager.go`                  | THUMBNAIL_UPDATED trigger registration                                    |
+| `api_sidecar/internal/handlers/handlers.go`               | HandleThumbnailUpdated webhook                                            |
+| `api_sidecar/internal/control/client.go`                  | SendThumbnailUploadRequest, handleThumbnailUploadResponse                 |
+| `api_balancing/internal/control/server.go`                | processThumbnailUploadRequest, completeThumbnailPublication               |
+| `api_balancing/internal/control/thumbnail_publication.go` | Publication state machine: claim/verify/publish CAS, projection, recovery |
+| `api_balancing/internal/control/thumbnail_collection.go`  | Bulk cleanup of expired, superseded and failed attempts                   |
+| `api_balancing/internal/control/server.go`                | Deterministic-key projection (versionKey→deterministic S3 copy)           |
+| `api_balancing/internal/jobs/purge_deleted.go`            | Hard-purge sweep: thumbnail prefix + control-row cleanup                  |
+| `pkg/proto/ipc.proto`                                     | ThumbnailUpload\* control messages (attempt_id)                           |

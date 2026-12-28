@@ -49,9 +49,11 @@ func testThumbnailGCSelectionPlan(t *testing.T, db *sql.DB) {
 	}
 	var encoded []byte
 	err = db.QueryRowContext(t.Context(), `EXPLAIN (ANALYZE, FORMAT JSON)
- SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a JOIN foghorn.thumbnail_active_pointer p ON p.asset_key=a.asset_key
- WHERE a.status='published' AND a.version<>p.active_version AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
- ORDER BY a.superseded_at LIMIT 18`, cutoff).Scan(&encoded)
+ SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
+ WHERE a.status='published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
+ AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
+ AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key=a.asset_key)
+ ORDER BY a.superseded_at LIMIT 18 FOR UPDATE OF a SKIP LOCKED`, cutoff).Scan(&encoded)
 	if err != nil {
 		t.Fatal(err)
 	}
