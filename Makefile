@@ -1702,7 +1702,7 @@ PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPublicBillingBoundariesRetainTaxReview_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestBillingTaxReviewBannerScopesCurrentProvider_RealPG
 PURSER_DOMAIN_EVENTS_REALPG_TESTS := TestPurserDomainEventOutbox_RealPG|TestMollieBillingEventsCommitWithTheirState_RealPG
-FOGHORN_GRPC_REALPG_TESTS := TestRequestedUploadEventsCarryTheCaller_RealPG|TestRetentionCorrectionUnderAnOperatorHold_RealPG|TestVodImportRecordsSourceAndQueuesProcessing_RealPG|TestTerminalArtifactSettlesSyncStatus_RealPG|TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG|TestChapterDownloadSpanIsTheOwnersChapterLedger_RealPG
+FOGHORN_GRPC_REALPG_TESTS := TestRequestedUploadEventsCarryTheCaller_RealPG|TestStopReachesOnlyRecentlyEndedPublishers_RealPG|TestRetentionCorrectionUnderAnOperatorHold_RealPG|TestVodImportRecordsSourceAndQueuesProcessing_RealPG|TestTerminalArtifactSettlesSyncStatus_RealPG|TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG|TestChapterDownloadSpanIsTheOwnersChapterLedger_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := TestStorageEvictionOfDeletedArtifactReachesDecklogWithOwnerTenant_RealPG|TestVanishOnlyEndForwardsSessionEndFact_RealPG|TestStreamEndedAcrossHelmsmanRestartForwardsSessionEnd_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := $(FOGHORN_TRIGGERS_REALPG_TESTS)|TestStreamBufferPullMintsSessionEvents_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := $(FOGHORN_TRIGGERS_REALPG_TESTS)|TestPublisherAdmissionWAN_RealPG|TestEveryRestreamReasonIsStored_RealPG|TestUnconfirmedAbsenceKeepsPublisherSession_RealPG
@@ -1728,7 +1728,7 @@ verify-commodore-placement-test-selection:
 
 verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-purser-free-fallback-test-selection verify-purser-tier-downgrade-test-selection
 	@./scripts/check-go-test-selection.sh cli ./pkg/provisioner '$(CLI_PROVISIONER_REAL_ENGINE_TESTS)' '^Test' schema_verify
-	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_|TestCanonicalEmail_|TestRegisterNotifiesTheOwnerOfAMailboxAlias_|TestEmailLinkRequestLimits_|TestRecoveryRequestOutbox_).*RealPG$$'
+	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' '^(TestEveryPushTargetReasonIsStored_|TestValidateStreamKey_|TestSyncActiveIngestPlacement_|TestClearStreamActiveCluster_|TestPublisherLease_|TestCanonicalEmail_|TestStalledWorkersLeaveRequestsTheirConnections_|TestRegisterNotifiesTheOwnerOfAMailboxAlias_|TestEmailLinkRequestLimits_|TestRecoveryRequestOutbox_).*RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_TENANT_SUSPENSION_REALPG_TESTS)' '^TestTenantSuspension.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_PLACEMENT_ACTIVATION_REALPG_TESTS)' '^TestPlacementActivation.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_CELL_CAPABILITY_REALPG_TESTS)' '^(TestRecordCapability_|TestCapabilityAck_|TestReportCapability_|TestObligationLease).*_RealPG$$'

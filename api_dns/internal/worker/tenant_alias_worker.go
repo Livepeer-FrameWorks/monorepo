@@ -651,13 +651,13 @@ func (w *AliasApplyStateWorker) publishTenantSmartRecords(ctx context.Context, a
 				}
 				seen[key] = struct{}{}
 				if serviceType == "foghorn" {
-					if err := probeErrors[i]; err != nil {
-						if published[a.IP] && !hostedCertificateRejected(err) {
+					if probeErr := probeErrors[i]; probeErr != nil {
+						if published[a.IP] && !hostedCertificateRejected(probeErr) {
 							// Renewal lag and failed observations do not revoke a
 							// published member. A verified invalid certificate does.
-							w.logger.WithError(err).WithField("node_id", a.NodeID).Debug("Retaining published playback member")
+							w.logger.WithError(probeErr).WithField("node_id", a.NodeID).Debug("Retaining published playback member")
 						} else {
-							w.logger.WithFields(logging.Fields{"tenant_id": alias.TenantID, "node_id": a.NodeID, "error": err}).
+							w.logger.WithFields(logging.Fields{"tenant_id": alias.TenantID, "node_id": a.NodeID, "error": probeErr}).
 								Warn("Withholding hosted playback DNS until the current alias certificate is served")
 							continue
 						}
