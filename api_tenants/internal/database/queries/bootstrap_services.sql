@@ -118,6 +118,7 @@ RETURNING instances.id::text AS id;
 
 -- name: AdoptLegacyManifestRegistryInstances :many
 -- Explicit inventory evidence is required; an instance ID format proves no ownership.
+-- The list of instance IDs is a condition of its own, so they are read through their unique index.
 UPDATE quartermaster.service_instances AS instance
 SET registration_source='manifest', registry_owner=sqlc.arg(owner)::text, updated_at=NOW()
 FROM (SELECT unnest(sqlc.arg(instance_ids)::text[]) AS instance_id,
@@ -127,7 +128,8 @@ FROM (SELECT unnest(sqlc.arg(instance_ids)::text[]) AS instance_id,
              unnest(sqlc.arg(protocols)::text[]) AS protocol,
              unnest(sqlc.arg(ports)::integer[]) AS port) AS input
 JOIN quartermaster.services AS service ON service.name=input.service_name
-WHERE instance.instance_id=input.instance_id AND instance.service_id=service.service_id
+WHERE instance.instance_id=ANY(sqlc.arg(instance_ids)::text[])
+ AND instance.instance_id=input.instance_id AND instance.service_id=service.service_id
  AND instance.cluster_id=input.cluster_id
  AND instance.node_id=input.node_id AND instance.protocol=input.protocol AND instance.port=input.port
  AND (instance.registration_source='legacy' OR (instance.registration_source='manifest' AND instance.registry_owner=sqlc.arg(owner)::text))

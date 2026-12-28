@@ -14,6 +14,7 @@ type Querier interface {
 	AcceptClusterInviteRecord(ctx context.Context, inviteID string) (int64, error)
 	ActivateBootstrapTenantClusterAccess(ctx context.Context, arg ActivateBootstrapTenantClusterAccessParams) error
 	// Explicit inventory evidence is required; an instance ID format proves no ownership.
+	// The list of instance IDs is a condition of its own, so they are read through their unique index.
 	AdoptLegacyManifestRegistryInstances(ctx context.Context, arg AdoptLegacyManifestRegistryInstancesParams) ([]string, error)
 	ApplyTenantBillingEntitlements(ctx context.Context, arg ApplyTenantBillingEntitlementsParams) (int64, error)
 	ApproveClusterSubscriptionRecord(ctx context.Context, arg ApproveClusterSubscriptionRecordParams) error

@@ -21,7 +21,8 @@ FROM (SELECT unnest($2::text[]) AS instance_id,
              unnest($6::text[]) AS protocol,
              unnest($7::integer[]) AS port) AS input
 JOIN quartermaster.services AS service ON service.name=input.service_name
-WHERE instance.instance_id=input.instance_id AND instance.service_id=service.service_id
+WHERE instance.instance_id=ANY($2::text[])
+ AND instance.instance_id=input.instance_id AND instance.service_id=service.service_id
  AND instance.cluster_id=input.cluster_id
  AND instance.node_id=input.node_id AND instance.protocol=input.protocol AND instance.port=input.port
  AND (instance.registration_source='legacy' OR (instance.registration_source='manifest' AND instance.registry_owner=$1::text))
@@ -39,6 +40,7 @@ type AdoptLegacyManifestRegistryInstancesParams struct {
 }
 
 // Explicit inventory evidence is required; an instance ID format proves no ownership.
+// The list of instance IDs is a condition of its own, so they are read through their unique index.
 func (q *Queries) AdoptLegacyManifestRegistryInstances(ctx context.Context, arg AdoptLegacyManifestRegistryInstancesParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, adoptLegacyManifestRegistryInstances,
 		arg.Owner,
