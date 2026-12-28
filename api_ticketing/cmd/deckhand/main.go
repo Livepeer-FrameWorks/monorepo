@@ -14,6 +14,7 @@ import (
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	qmevents "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -23,6 +24,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/version"
 
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc"
@@ -224,7 +226,7 @@ func main() {
 		// The gRPC server is built after the port is bound, so HTTP health
 		// and the Chatwoot webhook serve while the TLS files are still being synced.
 		GRPC: []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCPort, Build: func(ctx context.Context) (*grpc.Server, error) {
-			return newGRPCServer(ctx, cfg, logger, deckhandServer)
+			return newGRPCServer(ctx, cfg, logger, deckhandServer, chatwootClient)
 		}}},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
@@ -233,7 +235,7 @@ func main() {
 
 // newGRPCServer builds the Deckhand gRPC server. It waits up to two minutes
 // for the TLS files, and stops waiting when ctx ends.
-func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.Logger, deckhandServer deckhandpb.DeckhandServiceServer) (*grpc.Server, error) {
+func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.Logger, deckhandServer deckhandpb.DeckhandServiceServer, chatwootClient *chatwoot.Client) (*grpc.Server, error) {
 	metadataPolicy, policyErr := middleware.ParseMetadataPolicy(cfg.MetadataPolicy)
 	if policyErr != nil {
 		return nil, policyErr
@@ -276,6 +278,9 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.
 	}
 	grpcSrv := grpcutil.NewServer(serverOpts...)
 	deckhandpb.RegisterDeckhandServiceServer(grpcSrv, deckhandServer)
+	erasurepb.RegisterTenantErasureServiceServer(grpcSrv, &erasureserver.Server{
+		Outside: map[string]erasureserver.OutsideEraser{"chatwoot": chatwootClient.EraseTenant},
+	})
 
 	// Register gRPC health checking service
 	hs := health.NewServer()
