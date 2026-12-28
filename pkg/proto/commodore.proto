@@ -211,6 +211,11 @@ service InternalService {
   // reconciler's single-writer projection path.
   rpc UpdateArtifactCatalogSnapshot(UpdateArtifactCatalogSnapshotRequest) returns (UpdateArtifactCatalogSnapshotResponse);
 
+  // ResolveMediaRetention answers until when finished assets of one tenant are
+  // to be kept, by the customer's choice. A media cell asks before it expires
+  // media and before it frees the bytes of expired media. At most 200 assets.
+  rpc ResolveMediaRetention(ResolveMediaRetentionRequest) returns (ResolveMediaRetentionResponse);
+
   // Resolve clip hash to tenant context (for analytics enrichment and playback)
   rpc ResolveClipHash(ResolveClipHashRequest) returns (ResolveClipHashResponse);
 
@@ -1350,6 +1355,38 @@ message MediaTrack {
   optional int32 channels = 8;        // audio
   optional int32 sample_rate = 9;     // audio (Hz)
   optional string source_track = 10;  // track a process output (rendition, transcode) was derived from; unset on original tracks
+}
+
+message ResolveMediaRetentionRequest {
+  string tenant_id = 1;
+  repeated MediaRetentionQuestion assets = 2;
+}
+
+// MediaRetentionQuestion is one asset as its cell holds it.
+message MediaRetentionQuestion {
+  string artifact_hash = 1;
+  string artifact_type = 2; // dvr | clip | vod | chapter
+  // recording_hash is a chapter's recording; its retention is the recording's.
+  string recording_hash = 3;
+  string stream_internal_name = 4;
+  // anchor_at is the time retention counts from: the end of a recording, the
+  // creation of any other asset. Unset when the cell cannot tell.
+  google.protobuf.Timestamp anchor_at = 5;
+  google.protobuf.Timestamp retention_until = 6; // the cell's horizon; unset = keep forever
+}
+
+message ResolveMediaRetentionResponse {
+  repeated MediaRetentionAnswer answers = 1;
+}
+
+message MediaRetentionAnswer {
+  string artifact_hash = 1;
+  // known is false when the choice or the plan could not be read. The asset must
+  // then be neither expired nor purged.
+  bool known = 2;
+  // retention_until is the horizon the asset should have, never earlier than the
+  // cell's unless that was recorded as unknown; unset with known = keep forever.
+  google.protobuf.Timestamp retention_until = 3;
 }
 
 // UpdateArtifactCatalogSnapshot carries the authoritative catalog state. MOST fields are

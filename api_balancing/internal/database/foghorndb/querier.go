@@ -139,6 +139,10 @@ type Querier interface {
 	ClaimUnstartedDVRIntents(ctx context.Context, arg ClaimUnstartedDVRIntentsParams) ([]ClaimUnstartedDVRIntentsRow, error)
 	ClaimVodAbort(ctx context.Context, arg ClaimVodAbortParams) (int64, error)
 	ClaimVodCompletion(ctx context.Context, arg ClaimVodCompletionParams) (int64, error)
+	// A deletion by retention leaves a horizon that had passed. One a customer or
+	// operator asked for also recorded an artifact_deleted event, for the asset or
+	// for the recording that was deleted with it.
+	ClassifyDeletedArtifacts(ctx context.Context) (int64, error)
 	ClearCurrentChaptersForInactiveDVRs(ctx context.Context) (int64, error)
 	ClearDVRStopObligation(ctx context.Context, arg ClearDVRStopObligationParams) error
 	ClearDtshAttempt(ctx context.Context, arg ClearDtshAttemptParams) (string, error)
@@ -338,6 +342,8 @@ type Querier interface {
 	ExpireMediaRecoveryArtifact(ctx context.Context, arg ExpireMediaRecoveryArtifactParams) (string, error)
 	ExpireOperatorRestoreReservation(ctx context.Context, arg ExpireOperatorRestoreReservationParams) error
 	ExpireStrandedCreationCommands(ctx context.Context, arg ExpireStrandedCreationCommandsParams) (int64, error)
+	// Applies only while the artifact still has the horizon the answer was given for.
+	ExtendExpiredArtifactRetention(ctx context.Context, arg ExtendExpiredArtifactRetentionParams) (int64, error)
 	ExtendOperatorRetainedArtifact(ctx context.Context, arg ExtendOperatorRetainedArtifactParams) (int64, error)
 	ExtendOperatorRetainedDVRChapters(ctx context.Context, arg ExtendOperatorRetainedDVRChaptersParams) (int64, error)
 	FailAdmissionEffect(ctx context.Context, arg FailAdmissionEffectParams) error
@@ -744,7 +750,8 @@ type Querier interface {
 	// its parent lock. node_id is the node holding the segment, empty for a row
 	// recorded before segments carried their node.
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
-	ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error)
+	// recording_hash and anchor_at place a chapter with its recording.
+	ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error)
 	// The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
 	// Every complete copy of each artifact, ordered by node: the caller freezes
@@ -934,6 +941,8 @@ type Querier interface {
 	// retained until its cell-local derivatives have been fenced and swept.
 	ListTombstonedFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListTombstonedFederatedArtifactPointersForPurgeRow, error)
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
+	// A chapter is placed with its recording, which was deleted in the same transaction.
+	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
 	LockActiveStreamIngestSession(ctx context.Context, arg LockActiveStreamIngestSessionParams) (LockActiveStreamIngestSessionRow, error)
@@ -1408,6 +1417,7 @@ type Querier interface {
 	SetArtifactNodeLastEmittedVersions(ctx context.Context, arg SetArtifactNodeLastEmittedVersionsParams) error
 	SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSyncStatusParams) error
 	SetBillingAttributionCursor(ctx context.Context, arg SetBillingAttributionCursorParams) error
+	SetChapterDeletionCause(ctx context.Context, arg SetChapterDeletionCauseParams) error
 	// A recording has no media file of its own; its catalog tracks are those of
 	// its most recently finalized chapter.
 	SetChapterParentRecordingTracks(ctx context.Context, arg SetChapterParentRecordingTracksParams) error
@@ -1424,6 +1434,7 @@ type Querier interface {
 	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)
 	SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorRestoreUploadParams) (int64, error)
 	SetOperatorRestoreVODDuration(ctx context.Context, arg SetOperatorRestoreVODDurationParams) error
+	SetPurgeVerdict(ctx context.Context, arg SetPurgeVerdictParams) (int64, error)
 	// SettleAdmissionLegs merges what the callback completed into the flags the locked row holds now, so an
 	// acknowledgement that arrived during the dispatch is kept, and ends the row once every leg is done.
 	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (bool, error)

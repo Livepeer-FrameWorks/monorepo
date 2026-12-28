@@ -597,6 +597,9 @@ type Querier interface {
 	// tenant_id after them. Without statistics YugabyteDB otherwise reads a whole
 	// tenant for every chapter. ARRAY(SELECT ...) keeps a long list a key lookup.
 	ListRecordingChapterHashes(ctx context.Context, arg ListRecordingChapterHashesParams) ([]string, error)
+	ListRetentionChoiceClips(ctx context.Context, arg ListRetentionChoiceClipsParams) ([]ListRetentionChoiceClipsRow, error)
+	ListRetentionChoiceDVRs(ctx context.Context, arg ListRetentionChoiceDVRsParams) ([]ListRetentionChoiceDVRsRow, error)
+	ListRetentionChoiceVODs(ctx context.Context, arg ListRetentionChoiceVODsParams) ([]ListRetentionChoiceVODsRow, error)
 	ListRevokedSessionRetentionKeys(ctx context.Context, arg ListRevokedSessionRetentionKeysParams) ([]ListRevokedSessionRetentionKeysRow, error)
 	// Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 	// session tokens, so this read spans tenants. is_active is false for every

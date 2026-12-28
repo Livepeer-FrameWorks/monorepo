@@ -581,9 +581,17 @@ choice or plan never refuses the asset: it is created without expiry, marked
 continuous-archive document. A `NULL` `retention_until` keeps the artifact, except
 a failed clip or VOD, which expires by age.
 
+Before an artifact with a horizon is soft-deleted, the job asks Commodore
+(`ResolveMediaRetention`, 200 assets per call, grouped by tenant) until when the
+customer keeps it. A later horizon is written to the artifact, and to a
+recording's chapters, instead of deleting it. An unknown choice or an
+unreachable Commodore leaves the artifact for the next pass. The retention sweep
+corrects horizons ahead of time; this check covers a correction that has not
+arrived when the horizon passes.
+
 ```sql
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', updated_at = NOW(), deletion_cause = 'retention'
 WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND (
     (retention_until IS NOT NULL AND retention_until < NOW())
@@ -624,8 +632,18 @@ has no local S3 and still needs the federation delegate to free remote bytes.
 Deleting the row while bytes remain elsewhere would strand them. S3 (or the
 cross-cluster delegate) is deleted first; the DB row is hard-deleted only after that
 cleanup **definitively succeeds**, so a failure leaves the row for the next cycle to
-retry. Tenant identity comes from Foghorn's denormalized `artifacts.tenant_id` (no
-Commodore round-trip on the purge path).
+retry. Tenant identity comes from Foghorn's denormalized `artifacts.tenant_id`.
+
+**Media deleted by retention needs a confirmed choice.** `deletion_cause` says why
+an artifact was deleted: `retention`, or `other` for a delete somebody asked for.
+Rows without a cause are classified from their horizon and their
+`artifact_deleted` event. Before the bytes of a `retention` row are freed, the job
+asks Commodore whether the horizon was the customer's choice and records
+`purge_verdict`: `purge` frees them, `keep` holds them for a restore, and an
+unanswered question is asked again on the next run. Once the catalog entry is gone,
+only a horizon of thirty days after the recording ended is doubted, because that is
+the substitute for a choice that could not be read. A chapter whose recording
+cannot be identified stays.
 
 ```sql
 SELECT a.artifact_hash, a.artifact_type, a.tenant_id, ...
@@ -634,6 +652,7 @@ LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_type IN ('clip', 'dvr', 'vod')
   AND a.status IN ('deleted', 'failed')
   AND a.updated_at < NOW() - INTERVAL '30 days'
+  AND (a.deletion_cause = 'other' OR a.purge_verdict = 'purge')
   AND NOT EXISTS (
     SELECT 1 FROM foghorn.artifact_nodes an
     WHERE an.artifact_hash = a.artifact_hash AND an.is_orphaned = false

@@ -2285,7 +2285,13 @@ func main() {
 	go startStorageSnapshotScheduler(triggerProcessor, logger)
 
 	// Start retention job (marks expired assets as deleted)
+	// A nil client must stay a nil interface: without Commodore nothing expires.
+	var retentionChoices jobs.RetentionChoices
+	if commodoreClient != nil {
+		retentionChoices = commodoreClient
+	}
 	retentionJob := jobs.NewRetentionJob(jobs.RetentionConfig{
+		Choices:        retentionChoices,
 		RecoveryClient: purserClient,
 		DB:             bgDB,
 		Logger:         logger,
@@ -2591,6 +2597,7 @@ func main() {
 		RetentionAge:            artifacts.DeletedArtifactRetention,
 		Cleaner:                 purgeCleaner,
 		AllowCrossClusterDelete: federationServer != nil,
+		Choices:                 retentionChoices,
 	})
 	purgeDeletedJob.Start()
 	defer purgeDeletedJob.Stop()

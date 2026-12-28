@@ -63,6 +63,32 @@ func (q *Queries) ClaimStaleUploadingVOD(ctx context.Context, arg ClaimStaleUplo
 	return result.RowsAffected()
 }
 
+const classifyDeletedArtifacts = `-- name: ClassifyDeletedArtifacts :execrows
+UPDATE foghorn.artifacts a
+SET deletion_cause = CASE
+    WHEN a.retention_until IS NULL OR a.retention_until > a.updated_at THEN 'other'
+    WHEN EXISTS (SELECT 1 FROM foghorn.artifact_event_outbox e
+                 WHERE e.event_kind = 'artifact_deleted' AND e.tenant_id = a.tenant_id AND e.artifact_id = a.artifact_hash) THEN 'other'
+    WHEN a.origin_type = 'dvr_chapter' AND EXISTS (
+        SELECT 1 FROM foghorn.artifacts p
+        JOIN foghorn.artifact_event_outbox e ON e.event_kind = 'artifact_deleted' AND e.tenant_id = p.tenant_id AND e.artifact_id = p.artifact_hash
+        WHERE p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr' AND p.status = 'deleted'
+          AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at) THEN 'other'
+    ELSE 'retention' END
+WHERE a.status = 'deleted' AND a.federated_pointer = false AND a.deletion_cause IS NULL
+`
+
+// A deletion by retention leaves a horizon that had passed. One a customer or
+// operator asked for also recorded an artifact_deleted event, for the asset or
+// for the recording that was deleted with it.
+func (q *Queries) ClassifyDeletedArtifacts(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, classifyDeletedArtifacts)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deferFederatedArtifactPointerPurgeClaim = `-- name: DeferFederatedArtifactPointerPurgeClaim :execrows
 UPDATE foghorn.artifacts
 SET federated_purge_lease_until = NOW() + CAST($1 AS text)::interval
@@ -362,6 +388,7 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
   AND a.updated_at < NOW() - CAST($1 AS text)::interval
   AND a.catalog_revision > 0
   AND a.catalog_synced_rev >= a.catalog_revision
+  AND (a.deletion_cause = 'other' OR a.purge_verdict = 'purge')
   AND NOT EXISTS (
       SELECT 1 FROM foghorn.artifact_nodes AS an
       WHERE an.artifact_hash = a.artifact_hash
@@ -463,6 +490,7 @@ WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
   AND a.updated_at < NOW() - CAST($1 AS text)::interval
   AND a.catalog_revision > 0
   AND a.catalog_synced_rev >= a.catalog_revision
+  AND (a.deletion_cause = 'other' OR a.purge_verdict = 'purge')
   AND NOT EXISTS (
       SELECT 1 FROM foghorn.artifact_nodes AS an
       WHERE an.artifact_hash = a.artifact_hash
@@ -813,6 +841,80 @@ func (q *Queries) ListTombstonedFederatedArtifactPointersForPurge(ctx context.Co
 	return items, nil
 }
 
+const listUnconfirmedRetentionPurges = `-- name: ListUnconfirmedRetentionPurges :many
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type, COALESCE(a.origin_type, '')::text AS origin_type,
+       COALESCE(a.stream_internal_name, '')::text AS stream_internal_name, a.retention_until,
+       COALESCE(parent.artifact_hash, '')::text AS recording_hash,
+       parent.ended_at AS recording_ended_at, a.ended_at, a.created_at
+FROM foghorn.artifacts a
+LEFT JOIN LATERAL (
+    SELECT p.artifact_hash, p.ended_at FROM foghorn.artifacts p
+    WHERE a.origin_type = 'dvr_chapter' AND p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr' AND p.status = 'deleted'
+      AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at
+    ORDER BY p.ended_at DESC LIMIT 1
+) parent ON TRUE
+WHERE a.status = 'deleted' AND a.federated_pointer = false
+  AND a.deletion_cause = 'retention' AND a.purge_verdict IS NULL
+  AND a.updated_at < NOW() - CAST($1 AS text)::interval
+  AND a.artifact_hash > $2::text
+ORDER BY a.artifact_hash
+LIMIT $3
+`
+
+type ListUnconfirmedRetentionPurgesParams struct {
+	RetentionInterval string `db:"retention_interval" json:"retention_interval"`
+	AfterHash         string `db:"after_hash" json:"after_hash"`
+	PageLimit         int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListUnconfirmedRetentionPurgesRow struct {
+	ArtifactHash       string       `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string       `db:"tenant_id" json:"tenant_id"`
+	ArtifactType       string       `db:"artifact_type" json:"artifact_type"`
+	OriginType         string       `db:"origin_type" json:"origin_type"`
+	StreamInternalName string       `db:"stream_internal_name" json:"stream_internal_name"`
+	RetentionUntil     sql.NullTime `db:"retention_until" json:"retention_until"`
+	RecordingHash      string       `db:"recording_hash" json:"recording_hash"`
+	RecordingEndedAt   sql.NullTime `db:"recording_ended_at" json:"recording_ended_at"`
+	EndedAt            sql.NullTime `db:"ended_at" json:"ended_at"`
+	CreatedAt          sql.NullTime `db:"created_at" json:"created_at"`
+}
+
+// A chapter is placed with its recording, which was deleted in the same transaction.
+func (q *Queries) ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnconfirmedRetentionPurges, arg.RetentionInterval, arg.AfterHash, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnconfirmedRetentionPurgesRow{}
+	for rows.Next() {
+		var i ListUnconfirmedRetentionPurgesRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.ArtifactType,
+			&i.OriginType,
+			&i.StreamInternalName,
+			&i.RetentionUntil,
+			&i.RecordingHash,
+			&i.RecordingEndedAt,
+			&i.EndedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markFailedArtifactsDeleted = `-- name: MarkFailedArtifactsDeleted :execrows
 UPDATE foghorn.artifacts a
 SET status = 'deleted'
@@ -915,6 +1017,26 @@ type RestoreClaimedFederatedArtifactPointerAfterActiveAuthorityParams struct {
 
 func (q *Queries) RestoreClaimedFederatedArtifactPointerAfterActiveAuthority(ctx context.Context, arg RestoreClaimedFederatedArtifactPointerAfterActiveAuthorityParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, restoreClaimedFederatedArtifactPointerAfterActiveAuthority, arg.ArtifactHash, arg.TenantID, arg.PurgeToken)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const setPurgeVerdict = `-- name: SetPurgeVerdict :execrows
+UPDATE foghorn.artifacts SET purge_verdict = $1::text
+WHERE artifact_hash = $2 AND tenant_id = $3::text::uuid
+  AND status = 'deleted' AND deletion_cause = 'retention' AND purge_verdict IS NULL
+`
+
+type SetPurgeVerdictParams struct {
+	Verdict      string `db:"verdict" json:"verdict"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+func (q *Queries) SetPurgeVerdict(ctx context.Context, arg SetPurgeVerdictParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setPurgeVerdict, arg.Verdict, arg.ArtifactHash, arg.TenantID)
 	if err != nil {
 		return 0, err
 	}

@@ -71,8 +71,12 @@ type retentionSweepPass struct {
 	deadCells   map[string]bool
 }
 
+func newRetentionSweepPass() *retentionSweepPass {
+	return &retentionSweepPass{caps: map[string]int32{}, unknownCaps: map[string]bool{}, deadCells: map[string]bool{}}
+}
+
 func (s *CommodoreServer) sweepRetentionOnce(ctx context.Context) {
-	pass := &retentionSweepPass{caps: map[string]int32{}, unknownCaps: map[string]bool{}, deadCells: map[string]bool{}}
+	pass := newRetentionSweepPass()
 	queries := commodoredb.New(s.db)
 	for _, kind := range []string{"dvr", "clip", "vod"} {
 		after := nilUUID
@@ -160,11 +164,6 @@ func (s *CommodoreServer) settleRetention(ctx context.Context, pass *retentionSw
 
 // decideRetention compares an asset's horizon with the customer's choice.
 func (s *CommodoreServer) decideRetention(ctx context.Context, pass *retentionSweepPass, asset unsettledAsset) (retentionDecision, error) {
-	target := map[string]commodorepb.MediaRetentionTarget{
-		"dvr":  commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_DVR,
-		"clip": commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_CLIP,
-		"vod":  commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD,
-	}[asset.kind]
 	asIs := retentionDecision{choiceDays: asset.RetentionChoiceDays, until: asset.RetentionUntil}
 
 	// A retention the customer set on the asset itself comes before any default.
@@ -201,19 +200,30 @@ func (s *CommodoreServer) decideRetention(ctx context.Context, pass *retentionSw
 		if err != nil {
 			return retentionDecision{}, err
 		}
-		resolved, err := s.resolveInitialRetentionWithBound(ctx, target, asset.TenantID, asset.StreamID, limit)
+		resolved, err := s.resolveInitialRetentionWithBound(ctx, retentionTargets[asset.kind], asset.TenantID, asset.StreamID, limit)
 		if err != nil {
 			return retentionDecision{}, err
 		}
 		days = sql.NullInt32{Int32: resolved, Valid: true}
 	}
-	chosen := sql.NullTime{Time: asset.AnchorAt.Add(time.Duration(days.Int32) * 24 * time.Hour), Valid: days.Int32 > 0}
+	chosen := retentionHorizon(asset.AnchorAt, days.Int32)
 	// A horizon nobody chose is replaced by the choice. Any other is only ever
 	// extended: a longer one may have been granted deliberately.
 	if asset.RetentionUnresolved || retentionFallsShort(asset.RetentionUntil, chosen) {
 		return retentionDecision{choiceDays: days, until: chosen, push: true}, nil
 	}
 	return retentionDecision{choiceDays: days, until: asset.RetentionUntil}, nil
+}
+
+var retentionTargets = map[string]commodorepb.MediaRetentionTarget{
+	"dvr":  commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_DVR,
+	"clip": commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_CLIP,
+	"vod":  commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD,
+}
+
+// retentionHorizon is the end of a retention in days; zero days keep forever.
+func retentionHorizon(anchor time.Time, days int32) sql.NullTime {
+	return sql.NullTime{Time: anchor.Add(time.Duration(days) * 24 * time.Hour), Valid: days > 0}
 }
 
 func retentionFallsShort(current, chosen sql.NullTime) bool {

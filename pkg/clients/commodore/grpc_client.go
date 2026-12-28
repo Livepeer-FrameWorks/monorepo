@@ -984,6 +984,11 @@ func (c *GRPCClient) ResolveVodID(ctx context.Context, vodID string) (*commodore
 	})
 }
 
+// ResolveMediaRetention asks Commodore until when a tenant's assets are to be kept.
+func (c *GRPCClient) ResolveMediaRetention(ctx context.Context, req *commodorepb.ResolveMediaRetentionRequest) (*commodorepb.ResolveMediaRetentionResponse, error) {
+	return c.internal.ResolveMediaRetention(withServiceAuth(ctx), req)
+}
+
 // MintChapterPlaybackID asks Commodore to mint (or return the existing)
 // public playback_id for a hidden chapter artifact. Idempotent on
 // chapter_id.

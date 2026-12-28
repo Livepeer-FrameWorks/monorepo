@@ -43,6 +43,7 @@ type PurgeDeletedJob struct {
 	// remote rows entirely — otherwise a page of permanently-undeletable remote rows would occupy every fixed
 	// LIMIT pass and starve reapable local rows. When true, remote rows are re-admitted to the sweep.
 	crossClusterDeleteEnabled bool
+	choices                   RetentionChoices
 	// purgeAfterHash is where the last purge pass stopped when its time ran
 	// out; the next pass resumes after it. Empty starts from the beginning.
 	purgeAfterHash string
@@ -68,6 +69,9 @@ type PurgeDeletedConfig struct {
 	// AllowCrossClusterDelete must match the federation server's AllowFederationMutations. Disabled deployments
 	// skip remote rows so undelegatable work cannot starve local reaping.
 	AllowCrossClusterDelete bool
+	// Choices confirms that media deleted by retention was to go; without it the
+	// purge frees none of that media.
+	Choices RetentionChoices
 }
 
 // NewPurgeDeletedJob creates a new purge deleted job
@@ -91,6 +95,7 @@ func NewPurgeDeletedJob(cfg PurgeDeletedConfig) *PurgeDeletedJob {
 		lifecycleCtx:              lifecycleCtx,
 		cancel:                    cancel,
 		crossClusterDeleteEnabled: cfg.AllowCrossClusterDelete,
+		choices:                   cfg.Choices,
 	}
 }
 
@@ -120,6 +125,9 @@ func (j *PurgeDeletedJob) run() {
 	// Run once at startup, staggered by 1 hour to avoid startup load.
 	// Keep the timer inside the lifecycle loop so Stop cannot leave a delayed
 	// purge callback behind.
+	classifyCtx, cancel := context.WithTimeout(j.lifecycleCtx, time.Minute)
+	j.classifyDeletions(classifyCtx)
+	cancel()
 	firstRun := time.NewTimer(purgeDeletedFirstRun)
 	defer firstRun.Stop()
 
@@ -192,6 +200,69 @@ func (j *PurgeDeletedJob) markFailedArtifactsDeleted(ctx context.Context) {
 	}
 }
 
+// classifyDeletions records why each deleted artifact was deleted. It also runs
+// when the job starts: the evidence of a requested deletion is pruned after 30
+// days.
+func (j *PurgeDeletedJob) classifyDeletions(ctx context.Context) {
+	if _, err := foghorndb.New(j.db).ClassifyDeletedArtifacts(ctx); err != nil {
+		j.logger.WithError(err).Warn("Purge: classifying deleted artifacts failed; unclassified ones stay")
+	}
+}
+
+// confirmRetentionPurges asks, for media that retention deleted and whose bytes
+// are due, whether the customer's choice was to delete it. Media deleted against
+// the choice is kept for a restore; an unanswered question is asked again.
+func (j *PurgeDeletedJob) confirmRetentionPurges(ctx context.Context) {
+	queries := foghorndb.New(j.db)
+	kept := 0
+	for after := ""; ctx.Err() == nil; {
+		rows, err := queries.ListUnconfirmedRetentionPurges(ctx, foghorndb.ListUnconfirmedRetentionPurgesParams{RetentionInterval: j.retentionAge.String(), AfterHash: after, PageLimit: retentionChoicePage})
+		if err != nil {
+			j.logger.WithError(err).Warn("Purge: listing media deleted by retention failed; it stays")
+			return
+		}
+		if len(rows) == 0 {
+			break
+		}
+		after = rows[len(rows)-1].ArtifactHash
+		questions := make([]retentionQuestion, 0, len(rows))
+		for _, row := range rows {
+			artifactType, anchor := row.ArtifactType, row.CreatedAt
+			switch {
+			case row.OriginType == "dvr_chapter":
+				artifactType, anchor = "chapter", row.RecordingEndedAt
+			case artifactType == "dvr" && row.EndedAt.Valid:
+				anchor = row.EndedAt
+			}
+			questions = append(questions, retentionQuestion{
+				hash: row.ArtifactHash, tenantID: row.TenantID, artifactType: artifactType, recordingHash: row.RecordingHash,
+				stream: row.StreamInternalName, anchorAt: anchor, until: row.RetentionUntil,
+			})
+		}
+		confirmed := askRetentionChoices(ctx, j.choices, j.logger, questions)
+		for _, row := range rows {
+			until, known := confirmed[row.ArtifactHash]
+			if !known {
+				continue
+			}
+			verdict := "purge"
+			if !until.Valid || until.Time.After(time.Now()) {
+				verdict = "keep"
+				kept++
+			}
+			if _, err := queries.SetPurgeVerdict(ctx, foghorndb.SetPurgeVerdictParams{Verdict: verdict, ArtifactHash: row.ArtifactHash, TenantID: row.TenantID}); err != nil {
+				j.logger.WithError(err).WithField("artifact_hash", row.ArtifactHash).Warn("Purge: recording the verdict failed; the media stays")
+			}
+		}
+		if len(rows) < retentionChoicePage {
+			break
+		}
+	}
+	if kept > 0 {
+		j.logger.WithField("count", kept).Error("Purge: retention deleted media the customer chose to keep; its bytes stay for a restore")
+	}
+}
+
 // adoptCellStoreForUnattributedArtifacts records this cell's store as the
 // backend of purgeable, locally-owned rows that carry none, so the cleaner's
 // exact backend match can free their bytes. Rows recorded on another store
@@ -243,6 +314,8 @@ func (j *PurgeDeletedJob) purgeArtifactBytesAndRows(ctx context.Context) {
 		return
 	}
 	j.markFailedArtifactsDeleted(ctx)
+	j.classifyDeletions(ctx)
+	j.confirmRetentionPurges(ctx)
 	j.adoptCellStoreForUnattributedArtifacts(ctx)
 
 	// BACKEND AFFINITY: only claim rows recorded on THIS cell's store — ownership is read from recorded evidence, never

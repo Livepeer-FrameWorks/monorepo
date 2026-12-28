@@ -26,6 +26,7 @@ import (
 // 4. Helmsman deletes local files (and notifies Foghorn)
 // 5. PurgeDeletedJob eventually hard-deletes the DB record
 type RetentionJob struct {
+	choices        RetentionChoices
 	recoveryClient mediaRecoveryClient
 	recoveryMu     sync.Mutex
 	recoveryCursor string
@@ -40,6 +41,9 @@ type RetentionJob struct {
 
 // RetentionConfig holds configuration for the retention job
 type RetentionConfig struct {
+	// Choices confirms each horizon before it is acted on; without it nothing
+	// with a horizon expires.
+	Choices        RetentionChoices
 	RecoveryClient mediaRecoveryClient
 	DB             *sql.DB
 	Logger         logging.Logger
@@ -59,6 +63,7 @@ func NewRetentionJob(cfg RetentionConfig) *RetentionJob {
 		retentionDays = 30
 	}
 	return &RetentionJob{
+		choices:        cfg.Choices,
 		recoveryClient: cfg.RecoveryClient,
 		db:             cfg.DB,
 		logger:         cfg.Logger,
@@ -126,45 +131,89 @@ func (j *RetentionJob) scan() {
 	// SELECT the eligible artifacts (do NOT bulk-delete): each is then expired in its OWN
 	// transaction below, so the soft-delete and its deletion-lifecycle outbox event commit
 	// atomically. A bulk UPDATE followed by a fire-and-forget emit loses the analytics event on a
-	// crash/nil-client/enqueue error. Bounded per pass so the per-row work can't run unbounded.
-	rows, err := foghorndb.New(j.db).ListExpiredArtifacts(ctx, int32(j.retentionDays))
-
-	if err != nil {
-		j.logger.WithError(err).Error("Failed to query expired artifacts")
-		return
-	}
-
-	type expiredRow struct {
-		hash, artifactType             string
-		internalName, tenantID, userID sql.NullString
-		sizeBytes                      sql.NullInt64
-		retentionUntil                 sql.NullTime
-		startedAt, endedAt             sql.NullTime
-		manifestPath                   sql.NullString
-	}
-	var candidates []expiredRow
-	for _, row := range rows {
-		candidates = append(candidates, expiredRow{
-			hash: row.ArtifactHash, artifactType: row.ArtifactType,
-			internalName: row.StreamInternalName,
-			tenantID:     sql.NullString{String: row.TenantID, Valid: row.TenantID != ""},
-			userID:       sql.NullString{String: row.UserID, Valid: row.UserID != ""},
-			sizeBytes:    row.SizeBytes, retentionUntil: row.RetentionUntil,
-			startedAt: row.StartedAt, endedAt: row.EndedAt, manifestPath: row.ManifestPath,
-		})
-	}
-
-	affected := 0
-	for _, r := range candidates {
-		if j.expireArtifactTx(ctx, r.hash, r.artifactType, r.internalName, r.tenantID, r.userID,
-			r.sizeBytes, r.retentionUntil) {
-			affected++
+	// crash/nil-client/enqueue error. Artifacts that stay (unknown choice) are paged past.
+	affected, waiting := 0, 0
+	for after := ""; ctx.Err() == nil; {
+		rows, err := foghorndb.New(j.db).ListExpiredArtifacts(ctx, foghorndb.ListExpiredArtifactsParams{RetentionDays: int32(j.retentionDays), AfterHash: after, PageLimit: retentionChoicePage})
+		if err != nil {
+			j.logger.WithError(err).Error("Failed to query expired artifacts")
+			break
+		}
+		if len(rows) == 0 {
+			break
+		}
+		after = rows[len(rows)-1].ArtifactHash
+		// The horizon on the artifact was written when it was created or finalized.
+		// Right before it costs the media, the owner of the choice confirms it.
+		var questions []retentionQuestion
+		for _, row := range rows {
+			if !row.RetentionUntil.Valid {
+				continue // a failed artifact without a horizon expires by age
+			}
+			artifactType := row.ArtifactType
+			if row.RecordingHash != "" {
+				artifactType = "chapter"
+			}
+			questions = append(questions, retentionQuestion{
+				hash: row.ArtifactHash, tenantID: row.TenantID, artifactType: artifactType, recordingHash: row.RecordingHash,
+				stream: row.StreamInternalName.String, anchorAt: sql.NullTime{Time: row.AnchorAt, Valid: true}, until: row.RetentionUntil,
+			})
+		}
+		confirmed := askRetentionChoices(ctx, j.choices, j.logger, questions)
+		for _, row := range rows {
+			if row.RetentionUntil.Valid {
+				until, known := confirmed[row.ArtifactHash]
+				if !known {
+					waiting++
+					continue
+				}
+				if !until.Valid || until.Time.After(time.Now()) {
+					j.extendRetention(ctx, row, until)
+					continue
+				}
+			}
+			if j.expireArtifactTx(ctx, row.ArtifactHash, row.ArtifactType, row.StreamInternalName,
+				sql.NullString{String: row.TenantID, Valid: row.TenantID != ""}, sql.NullString{String: row.UserID, Valid: row.UserID != ""},
+				row.SizeBytes, row.RetentionUntil) {
+				affected++
+			}
+		}
+		if len(rows) < retentionChoicePage {
+			break
 		}
 	}
 
 	if affected > 0 {
 		j.logger.WithField("count", affected).Info("Marked expired artifacts as deleted")
 	}
+	if waiting > 0 {
+		j.logger.WithField("count", waiting).Warn("Expired artifacts stay until the customer's retention choice is known")
+	}
+}
+
+// extendRetention gives an artifact the horizon the customer chose instead of
+// expiring it, and a recording's chapters with it.
+func (j *RetentionJob) extendRetention(ctx context.Context, row foghorndb.ListExpiredArtifactsRow, until sql.NullTime) {
+	err := database.WithRetryablePostgresTx(ctx, j.db, nil, func(tx *sql.Tx) error {
+		changed, err := foghorndb.New(tx).ExtendExpiredArtifactRetention(ctx, foghorndb.ExtendExpiredArtifactRetentionParams{
+			RetentionUntil: until, ArtifactHash: row.ArtifactHash, TenantID: row.TenantID, ExpiredAt: row.RetentionUntil.Time,
+		})
+		if err != nil || changed == 0 || row.ArtifactType != "dvr" {
+			return err
+		}
+		var chapters any
+		if until.Valid {
+			chapters = until.Time
+		}
+		_, err = control.PropagateChapterRetentionTx(ctx, tx, row.TenantID, row.ArtifactHash, chapters)
+		return err
+	})
+	fields := logging.Fields{"artifact_hash": row.ArtifactHash, "tenant_id": row.TenantID, "expired_at": row.RetentionUntil.Time, "retention_until": until.Time, "keep_forever": !until.Valid}
+	if err != nil {
+		j.logger.WithError(err).WithFields(fields).Warn("Retention: writing the customer's choice failed; the artifact stays")
+		return
+	}
+	j.logger.WithFields(fields).Warn("Retention: an artifact had expired earlier than the customer chose; it stays")
 }
 
 // expireArtifactTx expires ONE artifact atomically and returns true when it was actually deleted.
@@ -223,8 +272,19 @@ func (j *RetentionJob) expireArtifactWithGuard(ctx context.Context, hash, artifa
 			stage = "cascade"
 			tenant := ""
 			tenant = deletedTenantID
-			if _, cErr := control.CascadeDVRChildrenTx(ctx, tx, hash, tenant); cErr != nil {
+			children, cErr := control.CascadeDVRChildrenTx(ctx, tx, hash, tenant)
+			if cErr != nil {
 				return cErr
+			}
+			// The chapters went for the reason their recording did.
+			cause := "other"
+			if guard == nil && retentionUntil.Valid {
+				cause = "retention"
+			}
+			if len(children) > 0 {
+				if cErr = foghorndb.New(tx).SetChapterDeletionCause(ctx, foghorndb.SetChapterDeletionCauseParams{DeletionCause: cause, TenantID: tenant, ArtifactHashes: children}); cErr != nil {
+					return cErr
+				}
 			}
 		}
 

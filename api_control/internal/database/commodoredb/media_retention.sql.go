@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const applyClipRetentionState = `-- name: ApplyClipRetentionState :exec
@@ -287,6 +289,195 @@ func (q *Queries) GetVodOriginalPolicy(ctx context.Context, tenantID string) (sq
 	var keep_vod_originals sql.NullBool
 	err := row.Scan(&keep_vod_originals)
 	return keep_vod_originals, err
+}
+
+const listRetentionChoiceClips = `-- name: ListRetentionChoiceClips :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, clip_hash AS artifact_hash, stream_id::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.clips
+WHERE tenant_id = $1::uuid AND clip_hash = ANY($2::text[])
+`
+
+type ListRetentionChoiceClipsParams struct {
+	TenantID       string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+type ListRetentionChoiceClipsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+func (q *Queries) ListRetentionChoiceClips(ctx context.Context, arg ListRetentionChoiceClipsParams) ([]ListRetentionChoiceClipsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRetentionChoiceClips, arg.TenantID, pq.Array(arg.ArtifactHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRetentionChoiceClipsRow{}
+	for rows.Next() {
+		var i ListRetentionChoiceClipsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRetentionChoiceDVRs = `-- name: ListRetentionChoiceDVRs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, dvr_hash AS artifact_hash, COALESCE(stream_id::text, '')::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, (created_at + COALESCE(duration, 0) * INTERVAL '1 millisecond')::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.dvr_recordings
+WHERE tenant_id = $1::uuid AND dvr_hash = ANY($2::text[])
+`
+
+type ListRetentionChoiceDVRsParams struct {
+	TenantID       string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+type ListRetentionChoiceDVRsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+func (q *Queries) ListRetentionChoiceDVRs(ctx context.Context, arg ListRetentionChoiceDVRsParams) ([]ListRetentionChoiceDVRsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRetentionChoiceDVRs, arg.TenantID, pq.Array(arg.ArtifactHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRetentionChoiceDVRsRow{}
+	for rows.Next() {
+		var i ListRetentionChoiceDVRsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRetentionChoiceVODs = `-- name: ListRetentionChoiceVODs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, vod_hash AS artifact_hash, ''::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.vod_assets
+WHERE tenant_id = $1::uuid AND vod_hash = ANY($2::text[])
+`
+
+type ListRetentionChoiceVODsParams struct {
+	TenantID       string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+type ListRetentionChoiceVODsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+func (q *Queries) ListRetentionChoiceVODs(ctx context.Context, arg ListRetentionChoiceVODsParams) ([]ListRetentionChoiceVODsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRetentionChoiceVODs, arg.TenantID, pq.Array(arg.ArtifactHashes))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRetentionChoiceVODsRow{}
+	for rows.Next() {
+		var i ListRetentionChoiceVODsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listUnsettledRetentionClips = `-- name: ListUnsettledRetentionClips :many

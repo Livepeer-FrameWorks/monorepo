@@ -253,3 +253,27 @@ WHERE id = sqlc.arg(id)::uuid AND tenant_id = sqlc.arg(tenant_id)::uuid AND rete
 -- The customer changed the retention while the sweep wrote its own to the cell.
 UPDATE commodore.vod_assets SET retention_settled_at = NULL
 WHERE id = sqlc.arg(id)::uuid AND tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: ListRetentionChoiceClips :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, clip_hash AS artifact_hash, stream_id::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.clips
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND clip_hash = ANY(sqlc.arg(artifact_hashes)::text[]);
+
+-- name: ListRetentionChoiceDVRs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, dvr_hash AS artifact_hash, COALESCE(stream_id::text, '')::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, (created_at + COALESCE(duration, 0) * INTERVAL '1 millisecond')::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.dvr_recordings
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND dvr_hash = ANY(sqlc.arg(artifact_hashes)::text[]);
+
+-- name: ListRetentionChoiceVODs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, vod_hash AS artifact_hash, ''::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.vod_assets
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND vod_hash = ANY(sqlc.arg(artifact_hashes)::text[]);

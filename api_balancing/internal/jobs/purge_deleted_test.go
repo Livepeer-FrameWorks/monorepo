@@ -778,7 +778,13 @@ func TestFederatedPointerScheduleDoesNotInheritLocalPurgeCancellation(t *testing
 }
 
 func TestPurgeJobStopCancelsIndependentSchedules(t *testing.T) {
-	j := NewPurgeDeletedJob(PurgeDeletedConfig{Logger: logging.NewLogger()})
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mock.ExpectExec("ClassifyDeletedArtifacts").WillReturnResult(sqlmock.NewResult(0, 0))
+	j := NewPurgeDeletedJob(PurgeDeletedConfig{DB: db, Logger: logging.NewLogger()})
 	j.Start()
 	done := make(chan struct{})
 	go func() {

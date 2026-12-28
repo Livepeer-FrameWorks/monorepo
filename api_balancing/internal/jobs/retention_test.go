@@ -35,7 +35,7 @@ func TestNewRetentionJobDefaults(t *testing.T) {
 func TestRetentionScan(t *testing.T) {
 	selCols := []string{
 		"artifact_hash", "artifact_type", "stream_internal_name", "tenant_id", "user_id",
-		"size_bytes", "retention_until", "started_at", "ended_at", "manifest_path",
+		"size_bytes", "retention_until", "recording_hash", "anchor_at",
 	}
 	// expectExpireTx pins one non-DVR artifact's per-row expiry transaction: the guarded soft-
 	// delete RE-EVALUATES the expiry predicate (RETURNING tenant) and the durable lifecycle outbox
@@ -58,10 +58,10 @@ func TestRetentionScan(t *testing.T) {
 		defer mockDB.Close()
 
 		// SELECT (not bulk UPDATE) finds candidates; each is then expired in its own tx.
-		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30).
+		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30, "", retentionChoicePage).
 			WillReturnRows(sqlmock.NewRows(selCols).
-				AddRow("clip-1", "clip", "s1", "t1", "u1", int64(100), nil, nil, nil, nil).
-				AddRow("vod-1", "vod", nil, "t1", "u1", nil, nil, nil, nil, nil))
+				AddRow("clip-1", "clip", "s1", "t1", "u1", int64(100), nil, "", time.Now()).
+				AddRow("vod-1", "vod", nil, "t1", "u1", nil, nil, "", time.Now()))
 		expectExpireTx(mock, "clip-1")
 		expectExpireTx(mock, "vod-1")
 
@@ -79,7 +79,7 @@ func TestRetentionScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer mockDB.Close()
-		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30).
+		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30, "", retentionChoicePage).
 			WillReturnRows(sqlmock.NewRows(selCols))
 		j := NewRetentionJob(RetentionConfig{DB: mockDB, Logger: logging.NewLogger()})
 		j.scan()
@@ -97,9 +97,9 @@ func TestRetentionScan(t *testing.T) {
 		// The explicit-deadline branch (retention_until elapsed) precedes the age fallback, and
 		// the 'dvr_chapter' exclusion lives INSIDE the fallback branch.
 		mock.ExpectQuery(`retention_until IS NOT NULL AND retention_until < NOW\(\)[\s\S]*artifact_type <> 'dvr'[\s\S]*origin_type, ''\) <> 'dvr_chapter'[\s\S]*retention_until IS NULL`).
-			WithArgs(30).
+			WithArgs(30, "", retentionChoicePage).
 			WillReturnRows(sqlmock.NewRows(selCols).
-				AddRow("chap-art-1", "vod", nil, "t1", "u1", nil, nil, nil, nil, nil))
+				AddRow("chap-art-1", "vod", nil, "t1", "u1", nil, nil, "", time.Now()))
 		expectExpireTx(mock, "chap-art-1")
 		j := NewRetentionJob(RetentionConfig{DB: mockDB, Logger: logging.NewLogger()})
 		j.scan()
@@ -114,9 +114,9 @@ func TestRetentionScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer mockDB.Close()
-		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30).
+		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30, "", retentionChoicePage).
 			WillReturnRows(sqlmock.NewRows(selCols).
-				AddRow("legacy-chapter-1", "chapter", nil, "t1", "u1", nil, nil, nil, nil, nil))
+				AddRow("legacy-chapter-1", "chapter", nil, "t1", "u1", nil, nil, "", time.Now()))
 		expectExpireTx(mock, "legacy-chapter-1")
 
 		j := NewRetentionJob(RetentionConfig{DB: mockDB, Logger: logging.NewLogger()})
@@ -133,7 +133,7 @@ func TestRetentionScan(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer mockDB.Close()
-		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30).WillReturnError(errors.New("boom"))
+		mock.ExpectQuery(`SELECT artifact_hash.*FROM foghorn.artifacts`).WithArgs(30, "", retentionChoicePage).WillReturnError(errors.New("boom"))
 		j := NewRetentionJob(RetentionConfig{DB: mockDB, Logger: logging.NewLogger()})
 		j.scan() // must not panic
 		if err := mock.ExpectationsWereMet(); err != nil {

@@ -9,11 +9,14 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const expireArtifactIfStillEligible = `-- name: ExpireArtifactIfStillEligible :one
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', updated_at = NOW(), purge_verdict = NULL,
+    deletion_cause = CASE WHEN retention_until IS NULL THEN 'other' ELSE 'retention' END
 WHERE artifact_hash = $1
   AND status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND federated_pointer = false
@@ -42,7 +45,7 @@ func (q *Queries) ExpireArtifactIfStillEligible(ctx context.Context, arg ExpireA
 }
 
 const expireMediaRecoveryArtifact = `-- name: ExpireMediaRecoveryArtifact :one
-UPDATE foghorn.artifacts SET status='deleted',updated_at=NOW()
+UPDATE foghorn.artifacts SET status='deleted',updated_at=NOW(),deletion_cause='other',purge_verdict=NULL
 WHERE tenant_id=$1::text::uuid AND artifact_hash=$2
  AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
  AND created_at<=$3::timestamptz AND COALESCE(ended_at,created_at)<NOW()-INTERVAL '30 days' AND federated_pointer=false
@@ -64,9 +67,43 @@ func (q *Queries) ExpireMediaRecoveryArtifact(ctx context.Context, arg ExpireMed
 	return tenant_id, err
 }
 
+const extendExpiredArtifactRetention = `-- name: ExtendExpiredArtifactRetention :execrows
+UPDATE foghorn.artifacts
+SET retention_until = $1
+WHERE artifact_hash = $2 AND tenant_id = $3::text::uuid
+  AND federated_pointer = false
+  AND status IN ('completed', 'completed_partial', 'ready', 'failed')
+  AND retention_until = $4::timestamp
+`
+
+type ExtendExpiredArtifactRetentionParams struct {
+	RetentionUntil sql.NullTime `db:"retention_until" json:"retention_until"`
+	ArtifactHash   string       `db:"artifact_hash" json:"artifact_hash"`
+	TenantID       string       `db:"tenant_id" json:"tenant_id"`
+	ExpiredAt      time.Time    `db:"expired_at" json:"expired_at"`
+}
+
+// Applies only while the artifact still has the horizon the answer was given for.
+func (q *Queries) ExtendExpiredArtifactRetention(ctx context.Context, arg ExtendExpiredArtifactRetentionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, extendExpiredArtifactRetention,
+		arg.RetentionUntil,
+		arg.ArtifactHash,
+		arg.TenantID,
+		arg.ExpiredAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const listExpiredArtifacts = `-- name: ListExpiredArtifacts :many
 SELECT artifact_hash, artifact_type, stream_internal_name, tenant_id::text AS tenant_id,
-       COALESCE(user_id::text, '')::text AS user_id, size_bytes, retention_until, started_at, ended_at, manifest_path
+       COALESCE(user_id::text, '')::text AS user_id, size_bytes, retention_until,
+       COALESCE((SELECT c.artifact_hash FROM foghorn.dvr_chapters c WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1), '')::text AS recording_hash,
+       COALESCE((SELECT p.ended_at FROM foghorn.dvr_chapters c JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
+                 WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1),
+                CASE WHEN artifact_type = 'dvr' THEN COALESCE(ended_at, created_at) ELSE created_at END)::timestamp AS anchor_at
 FROM foghorn.artifacts
 WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND federated_pointer = false
@@ -79,8 +116,16 @@ WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
           AND status = 'failed'
           AND created_at < NOW() - make_interval(days => $1::integer))
   )
-LIMIT 500
+  AND artifact_hash > $2::text
+ORDER BY artifact_hash
+LIMIT $3
 `
+
+type ListExpiredArtifactsParams struct {
+	RetentionDays int32  `db:"retention_days" json:"retention_days"`
+	AfterHash     string `db:"after_hash" json:"after_hash"`
+	PageLimit     int32  `db:"page_limit" json:"page_limit"`
+}
 
 type ListExpiredArtifactsRow struct {
 	ArtifactHash       string         `db:"artifact_hash" json:"artifact_hash"`
@@ -90,13 +135,13 @@ type ListExpiredArtifactsRow struct {
 	UserID             string         `db:"user_id" json:"user_id"`
 	SizeBytes          sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
 	RetentionUntil     sql.NullTime   `db:"retention_until" json:"retention_until"`
-	StartedAt          sql.NullTime   `db:"started_at" json:"started_at"`
-	EndedAt            sql.NullTime   `db:"ended_at" json:"ended_at"`
-	ManifestPath       sql.NullString `db:"manifest_path" json:"manifest_path"`
+	RecordingHash      string         `db:"recording_hash" json:"recording_hash"`
+	AnchorAt           time.Time      `db:"anchor_at" json:"anchor_at"`
 }
 
-func (q *Queries) ListExpiredArtifacts(ctx context.Context, retentionDays int32) ([]ListExpiredArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredArtifacts, retentionDays)
+// recording_hash and anchor_at place a chapter with its recording.
+func (q *Queries) ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredArtifacts, arg.RetentionDays, arg.AfterHash, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -112,9 +157,8 @@ func (q *Queries) ListExpiredArtifacts(ctx context.Context, retentionDays int32)
 			&i.UserID,
 			&i.SizeBytes,
 			&i.RetentionUntil,
-			&i.StartedAt,
-			&i.EndedAt,
-			&i.ManifestPath,
+			&i.RecordingHash,
+			&i.AnchorAt,
 		); err != nil {
 			return nil, err
 		}
@@ -214,4 +258,21 @@ func (q *Queries) ListMediaRecoveryTenants(ctx context.Context, afterTenantID st
 		return nil, err
 	}
 	return items, nil
+}
+
+const setChapterDeletionCause = `-- name: SetChapterDeletionCause :exec
+UPDATE foghorn.artifacts SET deletion_cause = $1::text
+WHERE tenant_id = $2::text::uuid AND artifact_hash = ANY($3::text[])
+  AND status = 'deleted'
+`
+
+type SetChapterDeletionCauseParams struct {
+	DeletionCause  string   `db:"deletion_cause" json:"deletion_cause"`
+	TenantID       string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
+}
+
+func (q *Queries) SetChapterDeletionCause(ctx context.Context, arg SetChapterDeletionCauseParams) error {
+	_, err := q.db.ExecContext(ctx, setChapterDeletionCause, arg.DeletionCause, arg.TenantID, pq.Array(arg.ArtifactHashes))
+	return err
 }

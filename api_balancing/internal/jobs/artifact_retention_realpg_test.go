@@ -31,7 +31,7 @@ func TestRetentionKeepsPermanentMedia_RealPG(t *testing.T) {
 			CASE WHEN $6='' THEN NULL ELSE NOW()-$6::interval END)`,
 			test.hash, test.kind, retentionTenant, test.state, test.origin, test.deadline)
 	}
-	job := NewRetentionJob(RetentionConfig{DB: db, Logger: logging.NewLogger()})
+	job := NewRetentionJob(RetentionConfig{DB: db, Logger: logging.NewLogger(), Choices: retentionChoiceFake(confirmHorizon)})
 	job.scan()
 	for _, test := range cases {
 		t.Run(test.hash, func(t *testing.T) {
@@ -49,7 +49,7 @@ func TestRetentionKeepsPermanentMedia_RealPG(t *testing.T) {
 			(artifact_hash,artifact_type,tenant_id,status,created_at)
 			VALUES ('recovered-clip','clip',$1::uuid,'failed',NOW()-INTERVAL '31 days')`, retentionTenant)
 		q := foghorndb.New(db)
-		selected, err := q.ListExpiredArtifacts(t.Context(), 30)
+		selected, err := q.ListExpiredArtifacts(t.Context(), foghorndb.ListExpiredArtifactsParams{RetentionDays: 30, PageLimit: 10})
 		if err != nil || len(selected) != 1 || selected[0].ArtifactHash != "recovered-clip" {
 			t.Fatalf("failed candidate = %v, %v", selected, err)
 		}

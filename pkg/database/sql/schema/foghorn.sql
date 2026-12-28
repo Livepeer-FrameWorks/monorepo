@@ -206,6 +206,13 @@ CREATE TABLE IF NOT EXISTS foghorn.artifacts (
     -- when origin_type is set.
     origin_type     VARCHAR(32),
     origin_id       VARCHAR(64),
+    -- Why a deleted artifact was deleted: 'retention' = its horizon passed,
+    -- 'other' = somebody or another rule asked for it, NULL = not yet classified.
+    -- Media deleted by retention is freed only once Commodore confirmed that the
+    -- horizon was the customer's choice (purge_verdict 'purge'); 'keep' means it
+    -- was not, and the media waits for a restore.
+    deletion_cause  VARCHAR(16),
+    purge_verdict   VARCHAR(8),
     -- library_visible=false hides the artifact from user-facing library
     -- listings (e.g. chapter-origin artifacts) without affecting playback
     -- resolution through the explicit artifact path.

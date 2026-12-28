@@ -55,6 +55,7 @@ const (
 	InternalService_RegisterDVR_FullMethodName                        = "/commodore.InternalService/RegisterDVR"
 	InternalService_UpdateDVRRetention_FullMethodName                 = "/commodore.InternalService/UpdateDVRRetention"
 	InternalService_UpdateArtifactCatalogSnapshot_FullMethodName      = "/commodore.InternalService/UpdateArtifactCatalogSnapshot"
+	InternalService_ResolveMediaRetention_FullMethodName              = "/commodore.InternalService/ResolveMediaRetention"
 	InternalService_ResolveClipHash_FullMethodName                    = "/commodore.InternalService/ResolveClipHash"
 	InternalService_ResolveDVRHash_FullMethodName                     = "/commodore.InternalService/ResolveDVRHash"
 	InternalService_ResolveArtifactPlaybackID_FullMethodName          = "/commodore.InternalService/ResolveArtifactPlaybackID"
@@ -262,6 +263,10 @@ type InternalServiceClient interface {
 	// a non-origin cluster cannot clobber origin-owned state regardless of its revision. This is the
 	// reconciler's single-writer projection path.
 	UpdateArtifactCatalogSnapshot(ctx context.Context, in *UpdateArtifactCatalogSnapshotRequest, opts ...grpc.CallOption) (*UpdateArtifactCatalogSnapshotResponse, error)
+	// ResolveMediaRetention answers until when finished assets of one tenant are
+	// to be kept, by the customer's choice. A media cell asks before it expires
+	// media and before it frees the bytes of expired media. At most 200 assets.
+	ResolveMediaRetention(ctx context.Context, in *ResolveMediaRetentionRequest, opts ...grpc.CallOption) (*ResolveMediaRetentionResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(ctx context.Context, in *ResolveClipHashRequest, opts ...grpc.CallOption) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -704,6 +709,16 @@ func (c *internalServiceClient) UpdateArtifactCatalogSnapshot(ctx context.Contex
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(UpdateArtifactCatalogSnapshotResponse)
 	err := c.cc.Invoke(ctx, InternalService_UpdateArtifactCatalogSnapshot_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalServiceClient) ResolveMediaRetention(ctx context.Context, in *ResolveMediaRetentionRequest, opts ...grpc.CallOption) (*ResolveMediaRetentionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveMediaRetentionResponse)
+	err := c.cc.Invoke(ctx, InternalService_ResolveMediaRetention_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1338,6 +1353,10 @@ type InternalServiceServer interface {
 	// a non-origin cluster cannot clobber origin-owned state regardless of its revision. This is the
 	// reconciler's single-writer projection path.
 	UpdateArtifactCatalogSnapshot(context.Context, *UpdateArtifactCatalogSnapshotRequest) (*UpdateArtifactCatalogSnapshotResponse, error)
+	// ResolveMediaRetention answers until when finished assets of one tenant are
+	// to be kept, by the customer's choice. A media cell asks before it expires
+	// media and before it frees the bytes of expired media. At most 200 assets.
+	ResolveMediaRetention(context.Context, *ResolveMediaRetentionRequest) (*ResolveMediaRetentionResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -1575,6 +1594,9 @@ func (UnimplementedInternalServiceServer) UpdateDVRRetention(context.Context, *U
 }
 func (UnimplementedInternalServiceServer) UpdateArtifactCatalogSnapshot(context.Context, *UpdateArtifactCatalogSnapshotRequest) (*UpdateArtifactCatalogSnapshotResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UpdateArtifactCatalogSnapshot not implemented")
+}
+func (UnimplementedInternalServiceServer) ResolveMediaRetention(context.Context, *ResolveMediaRetentionRequest) (*ResolveMediaRetentionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveMediaRetention not implemented")
 }
 func (UnimplementedInternalServiceServer) ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveClipHash not implemented")
@@ -2274,6 +2296,24 @@ func _InternalService_UpdateArtifactCatalogSnapshot_Handler(srv interface{}, ctx
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(InternalServiceServer).UpdateArtifactCatalogSnapshot(ctx, req.(*UpdateArtifactCatalogSnapshotRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalService_ResolveMediaRetention_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveMediaRetentionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ResolveMediaRetention(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ResolveMediaRetention_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ResolveMediaRetention(ctx, req.(*ResolveMediaRetentionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3250,6 +3290,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateArtifactCatalogSnapshot",
 			Handler:    _InternalService_UpdateArtifactCatalogSnapshot_Handler,
+		},
+		{
+			MethodName: "ResolveMediaRetention",
+			Handler:    _InternalService_ResolveMediaRetention_Handler,
 		},
 		{
 			MethodName: "ResolveClipHash",
