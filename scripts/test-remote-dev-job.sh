@@ -390,7 +390,7 @@ set +e
 PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
   REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
   REMOTE_DEV_TEST_AVAILABLE_KB=1000000 REMOTE_DEV_TEST_FIXTURE="$fixture" \
-  bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/should-not-start"'
+  bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 2 bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/should-not-start"'
 status=$?
 set -e
 [[ "$status" = 75 && ! -e "$fixture/should-not-start" ]] || {
@@ -403,7 +403,7 @@ for available_kb in 46874999 46875000; do
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
     REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
     REMOTE_DEV_TEST_AVAILABLE_KB="$available_kb" REMOTE_DEV_TEST_FIXTURE="$fixture" \
-    bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/budget-$REMOTE_DEV_TEST_AVAILABLE_KB"'
+    bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 2 bash -c 'touch "$REMOTE_DEV_TEST_FIXTURE/budget-$REMOTE_DEV_TEST_AVAILABLE_KB"'
   status=$?
   set -e
   if [[ "$available_kb" = 46874999 ]]; then
@@ -497,6 +497,43 @@ for available_kb in 15624999 15625000; do
     }
   fi
 done
+
+# A job short of disk stays in the queue and starts once the job that holds the other budget ends.
+capacity="$fixture/disk-wait"
+mkdir -p "$capacity"
+disk_wait_job() {
+  PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
+    REMOTE_DEV_HOST=fixture REMOTE_DEV_PORT=22 REMOTE_DEV_USER=fixture \
+    REMOTE_DEV_TEST_AVAILABLE_KB=80000000 REMOTE_DEV_TEST_CASE_DIR="$capacity" \
+    bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 60 bash -c "$1"
+}
+# shellcheck disable=SC2016
+disk_wait_job 'touch "$REMOTE_DEV_TEST_CASE_DIR/first-ready"; while [[ ! -e "$REMOTE_DEV_TEST_CASE_DIR/release" ]]; do sleep 0.05; done' &
+first_job=$!
+for _ in $(seq 1 100); do
+  [[ ! -f "$capacity/first-ready" ]] || break
+  sleep 0.05
+done
+# shellcheck disable=SC2016
+disk_wait_job 'touch "$REMOTE_DEV_TEST_CASE_DIR/second-started"' >"$capacity/second.out" 2>&1 &
+second_job=$!
+for _ in $(seq 1 200); do
+  ! grep -qF 'workspace disk is below 96 GB free' "$capacity/second.out" || break
+  sleep 0.05
+done
+started_early=''
+[[ ! -e "$capacity/second-started" ]] || started_early=1
+touch "$capacity/release"
+wait "$first_job"
+set +e
+wait "$second_job"
+status=$?
+set -e
+if [[ -n $started_early || $status != 0 || ! -e "$capacity/second-started" ]]; then
+  echo "FAIL: a job short of disk did not wait for the running job to end (status $status)" >&2
+  cat "$capacity/second.out" >&2
+  exit 1
+fi
 
 for available_kb in 31249999 31250000; do
   capacity="$fixture/memory-capacity-$available_kb"
