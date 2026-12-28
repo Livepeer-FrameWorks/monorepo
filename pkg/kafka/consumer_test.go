@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
@@ -18,6 +19,8 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestConsumerProcessRecordsBlocksPartitionOnFailure(t *testing.T) {
@@ -437,33 +440,45 @@ func TestRunLagTrackerStopsWhenContextIsCancelled(t *testing.T) {
 	}
 }
 
-// A late event of an erased account must not reach a handler, and one whose
-// account cannot be checked must be read again.
-func TestConsumerRefusesEventsOfErasedTenants(t *testing.T) {
+type erasedList struct {
+	tenants []string
+	err     error
+}
+
+func (l erasedList) ErasedTenants(context.Context) ([]string, error) { return l.tenants, l.err }
+
+// A late event of an erased account must not reach a handler. A list that cannot
+// be read holds up nobody's events.
+func TestConsumerDropsOnlyEventsOfErasedTenants(t *testing.T) {
 	record := func(offset int64, tenant string) *kgo.Record {
-		return &kgo.Record{Topic: "t", Partition: int32(offset % 2), Offset: offset, Headers: []kgo.RecordHeader{{Key: "tenant_id", Value: []byte(tenant)}}}
+		return &kgo.Record{Topic: "t", Offset: offset, Headers: []kgo.RecordHeader{{Key: "tenant_id", Value: []byte(tenant)}}}
 	}
-	var handled []int64
-	unknown := errors.New("list not read yet")
-	var options consumerOptions
-	WithoutErasedTenants(func(tenant string) (bool, error) {
-		if tenant == "unknown" {
-			return false, unknown
+	for name, tc := range map[string]struct {
+		list    erasedList
+		unread  bool
+		handled []int64
+	}{
+		"listed":                  {list: erasedList{tenants: []string{"erased"}}, handled: []int64{0, 2}},
+		"no answer":               {list: erasedList{err: errors.New("offline")}, handled: []int64{0, 1, 2, 3}},
+		"older Commodore":         {list: erasedList{err: status.Error(codes.Unimplemented, "unknown service")}, handled: []int64{0, 1, 2, 3}},
+		"before the first answer": {unread: true, handled: []int64{0, 1, 2, 3}},
+	} {
+		fence := erasure.NewFence(tc.list, logrus.New())
+		if !tc.unread {
+			ctx, stop := context.WithCancel(t.Context())
+			stop()
+			fence.Run(ctx)
 		}
-		return tenant == "erased", nil
-	})(&options)
-	consumer := &Consumer{logger: logrus.New(), erased: options.erased, handlers: map[string]Handler{"t": func(_ context.Context, msg Message) error {
-		handled = append(handled, msg.Offset)
-		return nil
-	}}}
-	commit, failedAt := consumer.handleRecords(t.Context(), []*kgo.Record{record(0, "live"), record(2, "erased"), record(4, ""), record(6, "erased"), record(1, "unknown"), record(3, "live")})
-	if !slices.Equal(handled, []int64{0, 4}) {
-		t.Errorf("handled %v, want 0 and 4", handled)
-	}
-	if len(commit) != 1 || commit[0].Offset != 6 {
-		t.Errorf("commit = %v, want offset 6", commit)
-	}
-	if want := map[topicPartition]int64{{topic: "t", partition: 1}: 1}; len(failedAt) != 1 || failedAt[topicPartition{topic: "t", partition: 1}] != want[topicPartition{topic: "t", partition: 1}] {
-		t.Errorf("failed = %v, want %v", failedAt, want)
+		var options consumerOptions
+		WithoutErasedTenants(fence.Erased)(&options)
+		var handled []int64
+		consumer := &Consumer{logger: logrus.New(), erased: options.erased, handlers: map[string]Handler{"t": func(_ context.Context, msg Message) error {
+			handled = append(handled, msg.Offset)
+			return nil
+		}}}
+		commit, failedAt := consumer.handleRecords(t.Context(), []*kgo.Record{record(0, "live"), record(1, "erased"), record(2, ""), record(3, "erased")})
+		if !slices.Equal(handled, tc.handled) || len(failedAt) != 0 || len(commit) != 1 || commit[0].Offset != 3 {
+			t.Errorf("%s: handled %v, failed %v, commit %v; want %v handled and offset 3 committed", name, handled, failedAt, commit, tc.handled)
+		}
 	}
 }

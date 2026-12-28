@@ -81,7 +81,7 @@ var serviceDependencies = map[string][]ServiceDependency{
 		{TargetServiceID: "deckhand", EnvKey: "DECKHAND_GRPC_ADDR", Transport: "grpc", Optional: true, Purpose: "erasing the support contact of a closed account"},
 	},
 	"deckhand": {
-		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "confirmation of account erasures"},
+		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Optional: true, Purpose: "confirmation of account erasures"},
 		{TargetServiceID: "quartermaster", EnvKey: "QUARTERMASTER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "tenant and bootstrap lookups"},
 		{TargetServiceID: "purser", EnvKey: "PURSER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "support billing context"},
 		{TargetServiceID: "decklog", EnvKey: "DECKLOG_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Purpose: "support service events"},
@@ -113,17 +113,17 @@ var serviceDependencies = map[string][]ServiceDependency{
 		{TargetServiceID: "decklog", EnvKey: "DECKLOG_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Purpose: "tenant incident realtime service events"},
 	},
 	"navigator": {
-		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "confirmation of account erasures"},
+		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Optional: true, Purpose: "confirmation of account erasures"},
 		{TargetServiceID: "quartermaster", EnvKey: "QUARTERMASTER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "edge address and tenant/cluster authorization lookups"},
 		{TargetServiceID: "decklog", EnvKey: "DECKLOG_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Purpose: "custom domain domain events"},
 	},
 	"network-observer": {
-		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "confirmation of account erasures"},
+		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Optional: true, Purpose: "confirmation of account erasures"},
 		{TargetServiceID: "decklog", EnvKey: "DECKLOG_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Purpose: "external discovery observation publication"},
 		{TargetServiceID: "quartermaster", EnvKey: "QUARTERMASTER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "service registration that publishes its mesh DNS name"},
 	},
 	"periscope-ingest": {
-		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "list of erased accounts, whose late events are not stored"},
+		{TargetServiceID: "commodore", EnvKey: "COMMODORE_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Optional: true, Purpose: "list of erased accounts, whose late events are not stored"},
 		{TargetServiceID: "quartermaster", EnvKey: "QUARTERMASTER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Optional: true, Purpose: "service bootstrap"},
 	},
 	"periscope-query": {

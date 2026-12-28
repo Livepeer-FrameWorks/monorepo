@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
@@ -18,13 +17,8 @@ func TestUsageReportOfAnErasedAccountIsNotStored(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	jm.erased = func(tenant string) (bool, error) { return tenant == erased, nil }
+	jm.erased = func(tenant string) bool { return tenant == erased }
 	if err = jm.handleBillingMessage(t.Context(), kafka.Message{Topic: "billing.usage_reports", Value: report}); err != nil {
 		t.Errorf("the report of an erased account: %v, want it dropped", err)
-	}
-	unknown := errors.New("Commodore did not answer")
-	jm.erased = func(string) (bool, error) { return false, unknown }
-	if err = jm.handleBillingMessage(t.Context(), kafka.Message{Topic: "billing.usage_reports", Value: report}); !errors.Is(err, unknown) {
-		t.Errorf("without a list of erased accounts: %v, want the report to wait", err)
 	}
 }

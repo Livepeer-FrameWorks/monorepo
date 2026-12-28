@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"errors"
 	"testing"
 	"time"
 
@@ -15,19 +14,16 @@ import (
 func TestEventsAboutStreamsOfErasedAccountsAreNotStored(t *testing.T) {
 	owner, erased, other := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	stream := uuid.NewString()
-	unknown := errors.New("Commodore did not answer")
 	for name, tc := range map[string]struct {
-		stream  string
-		failure error
-		rows    int
+		stream string
+		rows   int
 	}{
 		"another account": {stream: other, rows: 1},
 		"erased":          {stream: erased},
-		"unknown":         {stream: other, failure: unknown},
 	} {
 		conn := newFakeClickhouseConn()
 		h := NewAnalyticsHandler(conn, logging.NewLogger(), nil)
-		h.SkipErasedStreams(func(tenant string) (bool, error) { return tenant == erased, tc.failure })
+		h.SkipErasedStreams(func(tenant string) bool { return tenant == erased })
 		event := func(kind string, payload *ipcpb.MistTrigger) kafka.AnalyticsEvent {
 			return kafka.AnalyticsEvent{EventID: uuid.NewString(), EventType: kind, TenantID: owner, Timestamp: time.Unix(1710000000, 0), Data: mustMistTriggerData(t, payload)}
 		}
@@ -38,8 +34,8 @@ func TestEventsAboutStreamsOfErasedAccountsAreNotStored(t *testing.T) {
 			LoadBalancingData: &ipcpb.LoadBalancingData{StreamId: &stream, StreamTenantId: &tc.stream, Status: "success"},
 		}}))
 		for table, err := range map[string]error{"federation_events": federation, "routing_decisions": routing} {
-			if !errors.Is(err, tc.failure) {
-				t.Errorf("%s, %s: %v, want %v", name, table, err, tc.failure)
+			if err != nil {
+				t.Errorf("%s, %s: %v", name, table, err)
 			}
 			rows := 0
 			if batch := conn.batches[table]; batch != nil {

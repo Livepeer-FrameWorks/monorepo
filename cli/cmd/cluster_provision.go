@@ -7644,11 +7644,11 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 	}
 	if baseName == "commodore" && strings.TrimSpace(env["NETWORK_OBSERVER_URL"]) == "" {
 		if name, observer, ok := declaredNetworkObserver(manifest); ok {
-			observerURL, err := networkObserverMeshURL(manifest, name, observer)
-			if err != nil {
-				return nil, fmt.Errorf("service commodore: %w", err)
+			// Only account erasures use it, and they report an observer that
+			// Commodore has no address of.
+			if observerURL, err := networkObserverMeshURL(manifest, name, observer); err == nil {
+				env["NETWORK_OBSERVER_URL"] = observerURL
 			}
-			env["NETWORK_OBSERVER_URL"] = observerURL
 		}
 	}
 	if baseName == "foghorn" || baseName == "vmauth" {

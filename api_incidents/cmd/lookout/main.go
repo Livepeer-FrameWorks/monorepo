@@ -82,13 +82,10 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Commodore session-validation client")
 	}
 	defer func() { _ = commodoreClient.Close() }()
-	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+	erasureAuthority := erasureclient.NewAuthority(erasureclient.GRPCConfig{
 		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
 		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
 	})
-	if err != nil {
-		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
-	}
 	defer func() { _ = erasureAuthority.Close() }()
 	sessionFeed, closeSessionFeed, err := revocationkafka.Connect(context.Background(), sessionrevocations.Config{
 		Secret: []byte(cfg.JWTSecret), List: commodoreClient.ListRecentSessionRevocations, Logger: logger,

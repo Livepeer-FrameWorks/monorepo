@@ -29,7 +29,7 @@ type ingestConsumerConfig struct {
 	mirrorPrefixes []string
 	dlqTopic       string
 	auth           kafka.Auth
-	erased         func(tenantID string) (bool, error)
+	erased         func(tenantID string) bool
 }
 
 // newIngestConsumer builds the Kafka consumer that projects every subscribed

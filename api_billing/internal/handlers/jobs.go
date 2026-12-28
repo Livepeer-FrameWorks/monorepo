@@ -418,7 +418,7 @@ type JobManager struct {
 	x402Reconciler    *X402Reconciler
 	taxHandler        *X402Handler
 	kafkaConsumer     *kafka.Consumer
-	erased            func(tenantID string) (bool, error)
+	erased            func(tenantID string) bool
 	stopCh            chan struct{}
 	billingTopic      string
 	commodoreClient   CommodoreClient
@@ -722,14 +722,8 @@ func (jm *JobManager) handleBillingMessage(ctx context.Context, msg kafka.Messag
 	}
 	// Reports of older releases name their account only in the payload, and stay
 	// in Kafka for a year.
-	if jm.erased != nil && summary.TenantID != "" {
-		erased, fenceErr := jm.erased(summary.TenantID)
-		if fenceErr != nil {
-			return fenceErr
-		}
-		if erased {
-			return nil
-		}
+	if jm.erased != nil && summary.TenantID != "" && jm.erased(summary.TenantID) {
+		return nil
 	}
 	if envelopeErr := validateUsageSummaryEnvelope(summary); envelopeErr != nil {
 		if quarantineErr := jm.quarantineUsageReport(ctx, msg, &summary, envelopeErr.Error()); quarantineErr != nil {

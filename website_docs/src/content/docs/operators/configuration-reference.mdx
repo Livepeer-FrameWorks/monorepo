@@ -690,7 +690,7 @@ Read by `api_analytics_ingest/cmd/periscope`.
 | `DECKLOG_DLQ_KAFKA_TOPIC` | string | `decklog_events_dlq` |  | v0.3.0 | Kafka topic that receives analytics and service events whose handler failed with a non-retryable error. |
 | `RAW_MIST_TRIGGERS_KAFKA_TOPIC` | string | `analytics.raw_mist_triggers` |  | v0.3.0 | Kafka topic of raw MistTrigger envelopes projected into raw_mist_triggers. - disables consumption on this instance. |
 | `MIRROR_REGION_PREFIXES` | list |  |  | v0.3.0 | Comma-separated MirrorMaker2 source cluster aliases. The mirrored copy of every consumed topic, including the raw MistTrigger topic, is also consumed for each alias. Empty consumes only local topics. |
-| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that lists erased accounts, whose late events are not stored. Events wait in Kafka while the list is older than eight minutes. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that lists erased accounts, whose late events are not stored. Without an answer the last list stays in use and every other event is processed. |
 | `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address used for service registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |

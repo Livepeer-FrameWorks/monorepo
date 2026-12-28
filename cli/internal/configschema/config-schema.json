@@ -3824,7 +3824,7 @@
           "type": "string",
           "default": "commodore:19001",
           "introduced": "v0.3.26",
-          "description": "Commodore gRPC address that lists erased accounts, whose late events are not stored. Events wait in Kafka while the list is older than eight minutes."
+          "description": "Commodore gRPC address that lists erased accounts, whose late events are not stored. Without an answer the last list stays in use and every other event is processed."
         },
         {
           "key": "COMMODORE_GRPC_TLS_SERVER_NAME",

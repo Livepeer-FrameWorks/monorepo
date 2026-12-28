@@ -232,13 +232,10 @@ func main() {
 	defer func() { _ = qmGRPCClient.Close() }()
 
 	// Create Commodore gRPC client for stream termination on suspension
-	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+	erasureAuthority := erasureclient.NewAuthority(erasureclient.GRPCConfig{
 		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
 		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
 	})
-	if err != nil {
-		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
-	}
 	defer func() { _ = erasureAuthority.Close() }()
 	commodoreClient, err := commodoreclnt.NewGRPCClient(commodoreclnt.GRPCConfig{
 		GRPCAddr:      cfg.CommodoreGRPCAddr,

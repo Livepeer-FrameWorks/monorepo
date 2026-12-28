@@ -113,13 +113,10 @@ func main() {
 	}
 	defer func() { _ = purserClient.Close() }()
 
-	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+	erasureAuthority := erasureclient.NewAuthority(erasureclient.GRPCConfig{
 		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
 		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
 	})
-	if err != nil {
-		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
-	}
 	defer func() { _ = erasureAuthority.Close() }()
 
 	// Create Decklog gRPC client (for real-time events)

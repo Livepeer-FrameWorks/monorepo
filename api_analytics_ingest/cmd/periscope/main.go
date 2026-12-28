@@ -112,13 +112,10 @@ func main() {
 		dlq = dlqProducer
 	}
 
-	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+	erasureAuthority := erasureclient.NewAuthority(erasureclient.GRPCConfig{
 		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
 		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
 	})
-	if err != nil {
-		logger.WithError(err).Fatal("Failed to create the client that lists erased accounts")
-	}
 	defer func() { _ = erasureAuthority.Close() }()
 	fence := erasureclient.NewFence(erasureAuthority, logger)
 	fenceCtx, stopFence := context.WithCancel(context.Background())

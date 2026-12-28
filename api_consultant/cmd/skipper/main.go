@@ -159,13 +159,10 @@ func main() {
 		defer func() { _ = purserClient.Close() }()
 	}
 
-	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+	erasureAuthority := erasureclient.NewAuthority(erasureclient.GRPCConfig{
 		GRPCAddr: appCfg.CommodoreGRPCAddr, ServerName: appCfg.CommodoreGRPCTLSServerName, Logger: logger,
 		ServiceToken: serviceToken, AllowInsecure: appCfg.AllowInsecure, CACertFile: appCfg.CAPath,
 	})
-	if err != nil {
-		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
-	}
 	defer func() { _ = erasureAuthority.Close() }()
 	commodoreClient, err := commodoreclient.NewGRPCClient(commodoreclient.GRPCConfig{
 		GRPCAddr:      appCfg.CommodoreGRPCAddr,

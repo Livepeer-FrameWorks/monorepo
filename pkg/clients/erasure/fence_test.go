@@ -4,32 +4,78 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
+
+	"github.com/sirupsen/logrus"
+	logtest "github.com/sirupsen/logrus/hooks/test"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
-func TestFenceAnswersOnlyFromARecentList(t *testing.T) {
-	now, failure := time.Now(), error(nil)
-	fence := &Fence{now: func() time.Time { return now }, list: func(context.Context) ([]string, error) { return []string{"ABCD"}, failure }}
-	if _, err := fence.Erased("abcd"); !errors.Is(err, ErrFenceUnknown) {
-		t.Fatalf("before the first list: %v", err)
-	}
-	if err := fence.refresh(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	for tenant, want := range map[string]bool{"abcd": true, "other": false} {
-		if got, err := fence.Erased(tenant); err != nil || got != want {
-			t.Errorf("%s: erased = %v, %v; want %v", tenant, got, err, want)
+type scriptedList struct {
+	tenants []string
+	err     error
+}
+
+func (l *scriptedList) ErasedTenants(context.Context) ([]string, error) { return l.tenants, l.err }
+
+// The first list decides nothing before it is read, and the last one keeps
+// refusing its accounts through every kind of failure.
+func TestFenceKeepsTheLastList(t *testing.T) {
+	logger, logged := logtest.NewNullLogger()
+	list := &scriptedList{err: errors.New("offline")}
+	fence := NewFence(list, logger)
+	for range 3 {
+		if fence.Erased("abcd") {
+			t.Fatal("an account counts as erased before the first list")
+		}
+		if wait := fence.refresh(t.Context()); wait != fenceRetry {
+			t.Errorf("retry after %s", wait)
 		}
 	}
-	now, failure = now.Add(fenceStale), errors.New("offline")
-	if err := fence.refresh(t.Context()); err == nil {
-		t.Fatal("the refresh must fail")
+	if n := len(logged.AllEntries()); n != 1 {
+		t.Errorf("%d log lines for one lasting failure, want 1", n)
 	}
-	if got, err := fence.Erased("abcd"); err != nil || !got {
-		t.Errorf("within the limit: %v, %v", got, err)
+	list.tenants, list.err = []string{"ABCD"}, nil
+	fence.refresh(t.Context())
+	for _, failure := range []error{nil, errors.New("offline"), status.Error(codes.Unimplemented, "older release")} {
+		if failure != nil {
+			list.tenants, list.err = nil, failure
+			fence.refresh(t.Context())
+		}
+		if !fence.Erased("abcd") || fence.Erased("other") {
+			t.Errorf("after %v: the last list is not in use", failure)
+		}
 	}
-	now = now.Add(time.Second)
-	if _, err := fence.Erased("other"); !errors.Is(err, ErrFenceUnknown) {
-		t.Errorf("after the limit: %v, want ErrFenceUnknown", err)
+	list.err = nil
+	fence.refresh(t.Context())
+	if fence.Erased("abcd") {
+		t.Error("the new list is not in use")
+	}
+}
+
+func TestFenceSaysOnceThatCommodoreHasNoList(t *testing.T) {
+	logger, logged := logtest.NewNullLogger()
+	fence := NewFence(&scriptedList{err: status.Error(codes.Unimplemented, "unknown service")}, logger)
+	for range 3 {
+		if wait := fence.refresh(t.Context()); wait != fenceRefresh {
+			t.Errorf("asked again after %s, want %s", wait, fenceRefresh)
+		}
+	}
+	if entries := logged.AllEntries(); len(entries) != 1 || entries[0].Level != logrus.InfoLevel {
+		t.Errorf("logged %v, want one line at info", entries)
+	}
+}
+
+// A certificate file that is missing when a service starts must not stop it.
+func TestAuthorityConnectsWhenItIsAsked(t *testing.T) {
+	authority := NewAuthority(GRPCConfig{GRPCAddr: "localhost:1", CACertFile: t.TempDir() + "/missing.pem", Logger: logrus.New()})
+	if _, err := authority.ErasedTenants(t.Context()); err == nil {
+		t.Error("a call without a readable certificate succeeded")
+	}
+	if _, err := authority.Confirm(t.Context(), "request", "tenant"); err == nil {
+		t.Error("an erasure was confirmed without Commodore")
+	}
+	if err := authority.Close(); err != nil {
+		t.Error(err)
 	}
 }

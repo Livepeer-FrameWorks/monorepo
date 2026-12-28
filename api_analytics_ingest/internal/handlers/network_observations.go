@@ -54,8 +54,8 @@ func (h *AnalyticsHandler) processNetworkObservation(ctx context.Context, event 
 		if privateTenant, err = uuid.Parse(fmt.Sprint(value)); err != nil {
 			return fmt.Errorf("invalid stream scope")
 		}
-		if erased, erasedErr := h.streamErased(privateTenant.String()); erasedErr != nil || erased {
-			return erasedErr
+		if h.streamErased(privateTenant.String()) {
+			return nil
 		}
 	}
 	switch p := payload.(type) {
