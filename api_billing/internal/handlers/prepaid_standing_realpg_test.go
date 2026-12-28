@@ -55,7 +55,7 @@ func balanceOf(t *testing.T, db *sql.DB, tenantID string) (balance int64) {
 func TestSuspensionIgnoresABalanceThatWasCreditedSince_RealPG(t *testing.T) {
 	db := startPurserUsageRealPG(t)
 	ctx := context.Background()
-	enforcer := NewThresholdEnforcer(db, logging.NewLogger(), nil, nil, nil, nil)
+	enforcer := NewThresholdEnforcer(db, logging.NewLogger(), nil, nil, nil)
 
 	tenantID := prepaidTenant(t, db, "active", -1100)
 	if _, err := db.Exec(`UPDATE purser.prepaid_balances SET balance_cents = balance_cents + 5000 WHERE tenant_id = $1`, tenantID); err != nil {

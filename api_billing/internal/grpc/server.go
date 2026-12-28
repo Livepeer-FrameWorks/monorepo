@@ -407,7 +407,7 @@ func NewPurserServer(db *sql.DB, logger logging.Logger, metrics *ServerMetrics, 
 		priceFeed:           priceFeed,
 		x402handler:         handlers.NewX402Handler(db, logger, hdwallet, rpcClient, commodoreClient, geoipReader),
 		decklogClient:       eventSender,
-		thresholdEnforcer:   handlers.NewThresholdEnforcer(db, logger, commodoreClient, nil, billing, tierReconciler),
+		thresholdEnforcer:   handlers.NewThresholdEnforcer(db, logger, commodoreClient, billing, tierReconciler),
 		tierReconciler:      tierReconciler,
 		billing:             billing,
 	}
@@ -5283,7 +5283,7 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 		}
 		// A credit sets the subscription's status from the balance it leaves, so it locks the subscription before the
 		// balance like every other path that holds both. A debit is left to the threshold enforcer, which also stops
-		// streams and notifies the tenant.
+		// streams.
 		var (
 			standing *handlers.PrepaidStanding
 			err      error

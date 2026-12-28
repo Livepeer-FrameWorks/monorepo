@@ -107,6 +107,26 @@ func (q *Queries) GetCachedVATValidation(ctx context.Context, arg GetCachedVATVa
 	return i, err
 }
 
+const getSuspensionNotice = `-- name: GetSuspensionNotice :one
+SELECT s.status, COALESCE(s.billing_email, '')::text AS recipient, COALESCE(b.balance_cents, 0)::bigint AS balance_cents
+FROM purser.tenant_subscriptions s
+LEFT JOIN purser.prepaid_balances b ON b.tenant_id = s.tenant_id AND b.currency = 'EUR'
+WHERE s.tenant_id = $1::text::uuid
+`
+
+type GetSuspensionNoticeRow struct {
+	Status       string `db:"status" json:"status"`
+	Recipient    string `db:"recipient" json:"recipient"`
+	BalanceCents int64  `db:"balance_cents" json:"balance_cents"`
+}
+
+func (q *Queries) GetSuspensionNotice(ctx context.Context, tenantID string) (GetSuspensionNoticeRow, error) {
+	row := q.db.QueryRowContext(ctx, getSuspensionNotice, tenantID)
+	var i GetSuspensionNoticeRow
+	err := row.Scan(&i.Status, &i.Recipient, &i.BalanceCents)
+	return i, err
+}
+
 const getTenantBillingEmail = `-- name: GetTenantBillingEmail :one
 SELECT billing_email
 FROM purser.tenant_subscriptions

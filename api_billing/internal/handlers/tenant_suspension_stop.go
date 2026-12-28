@@ -6,8 +6,10 @@ import (
 	"errors"
 	"time"
 
+	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/subscriptions"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 )
 
@@ -38,4 +40,33 @@ func (jm *JobManager) stopSuspendedTenantStreams(ctx context.Context, tenantID s
 	}
 	_, err = jm.commodoreClient.TerminateTenantStreams(ctx, tenantID, "insufficient_balance")
 	return err
+}
+
+// sendSuspensionNotice emails a suspended tenant once per suspension, whatever
+// charge or reversal caused it. A subscription that already resumed gets none.
+// Without any address the suspension shows only in the account.
+func (jm *JobManager) sendSuspensionNotice(ctx context.Context, tenantID string) error {
+	notice, err := purserdb.New(jm.db).GetSuspensionNotice(ctx, tenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if notice.Status != "suspended" {
+		return nil
+	}
+	recipient, err := billingRecipient(ctx, jm.commodoreClient, tenantID, notice.Recipient)
+	if errors.Is(err, errNoBillingRecipient) {
+		jm.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Suspension notice not sent")
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	tenantName := ""
+	if tenant, infoErr := jm.billing.getTenantInfo(tenantID); infoErr == nil && tenant != nil {
+		tenantName = tenant.Name
+	}
+	return jm.emailService.SendAccountSuspendedEmail(recipient, tenantName, float64(notice.BalanceCents)/100, billing.LedgerCurrency)
 }

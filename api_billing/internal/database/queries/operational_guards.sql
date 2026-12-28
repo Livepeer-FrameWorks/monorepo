@@ -93,6 +93,12 @@ SET status = 'suspended', updated_at = NOW()
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND status = 'active';
 
+-- name: GetSuspensionNotice :one
+SELECT s.status, COALESCE(s.billing_email, '')::text AS recipient, COALESCE(b.balance_cents, 0)::bigint AS balance_cents
+FROM purser.tenant_subscriptions s
+LEFT JOIN purser.prepaid_balances b ON b.tenant_id = s.tenant_id AND b.currency = 'EUR'
+WHERE s.tenant_id = sqlc.arg(tenant_id)::text::uuid;
+
 -- name: GetTenantBillingEmail :one
 SELECT billing_email
 FROM purser.tenant_subscriptions

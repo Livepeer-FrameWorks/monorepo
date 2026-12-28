@@ -9,7 +9,6 @@ import (
 
 	"frameworks/api_billing/internal/database/purserdb"
 
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
@@ -21,7 +20,6 @@ type ThresholdEnforcer struct {
 	db              *sql.DB
 	logger          logging.Logger
 	commodoreClient CommodoreClient
-	emailService    *EmailService
 	billing         *Service
 	dnsRevoker      DNSEntitlementRevoker
 }
@@ -30,12 +28,11 @@ type DNSEntitlementRevoker interface {
 	RevokeDNSEntitlements(ctx context.Context, tenantID string) error
 }
 
-func NewThresholdEnforcer(db *sql.DB, logger logging.Logger, commodoreClient CommodoreClient, emailService *EmailService, billing *Service, dnsRevoker DNSEntitlementRevoker) *ThresholdEnforcer {
+func NewThresholdEnforcer(db *sql.DB, logger logging.Logger, commodoreClient CommodoreClient, billing *Service, dnsRevoker DNSEntitlementRevoker) *ThresholdEnforcer {
 	return &ThresholdEnforcer{
 		db:              db,
 		logger:          logger,
 		commodoreClient: commodoreClient,
-		emailService:    emailService,
 		billing:         billing,
 		dnsRevoker:      dnsRevoker,
 	}
@@ -117,8 +114,8 @@ func (e *ThresholdEnforcer) invalidateTenantCache(ctx context.Context, tenantID,
 // suspendTenantForBalance sets the tenant's status from the balance it has
 // when the subscription lock is held, not from balanceCents: a credit that
 // committed after the debit that reported it keeps a funded tenant active.
-// A suspension commits account.suspended with it, and every external call runs
-// after that commit.
+// A suspension commits account.suspended and the durable stream stop and email
+// with it, and every external call runs after that commit.
 func (e *ThresholdEnforcer) suspendTenantForBalance(ctx context.Context, tenantID string, balanceCents int64) error {
 	var (
 		change    PrepaidStandingChange
@@ -189,40 +186,5 @@ func (e *ThresholdEnforcer) suspendTenantForBalance(ctx context.Context, tenantI
 
 		e.invalidateTenantCache(ctx, tenantID, "suspended")
 	}
-
-	e.notifyTenantSuspended(tenantID, balanceCents)
 	return nil
-}
-
-func (e *ThresholdEnforcer) notifyTenantSuspended(tenantID string, balanceCents int64) {
-	if e.emailService == nil {
-		return
-	}
-
-	billingEmail, err := purserdb.New(e.db).GetTenantBillingEmail(context.Background(), tenantID)
-	if err != nil {
-		e.logger.WithFields(logging.Fields{
-			"tenant_id": tenantID,
-			"error":     err,
-		}).Warn("Failed to load billing email for suspension notification")
-		return
-	}
-	recipient, err := billingRecipient(context.Background(), e.commodoreClient, tenantID, billingEmail.String)
-	if err != nil {
-		e.logger.WithError(err).WithField("tenant_id", tenantID).Warn("No recipient for suspension notification")
-		return
-	}
-
-	tenantName := ""
-	if tenantInfo, err := e.billing.getTenantInfo(tenantID); err == nil && tenantInfo != nil {
-		tenantName = tenantInfo.Name
-	}
-
-	balance := float64(balanceCents) / 100
-	if err := e.emailService.SendAccountSuspendedEmail(recipient, tenantName, balance, billing.LedgerCurrency); err != nil {
-		e.logger.WithFields(logging.Fields{
-			"tenant_id": tenantID,
-			"error":     err,
-		}).Warn("Failed to send suspension notification email")
-	}
 }

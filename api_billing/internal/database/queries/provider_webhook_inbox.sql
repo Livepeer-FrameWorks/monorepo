@@ -298,11 +298,17 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND intent_id = sqlc.arg(inten
   AND outcome IN ('requested', 'pending')
 FOR UPDATE;
 
--- name: EnqueueSuspendedTenantStop :exec
+-- name: EnqueueTenantSuspension :exec
+-- Queues what a suspension owes outside its transaction: the stop of the
+-- tenant's streams and the email to the tenant. They are separate rows, so a
+-- cell that cannot be reached neither delays nor repeats the email.
 INSERT INTO purser.provider_webhook_inbox AS inbox (
     provider, event_key, headers, raw_payload
 )
 VALUES ('tenant_suspension', 'tenant-suspension:' || sqlc.arg(tenant_id)::text,
+        jsonb_build_object('tenant_id', sqlc.arg(tenant_id)::text),
+        convert_to(jsonb_build_object('tenant_id', sqlc.arg(tenant_id)::text)::text, 'UTF8')),
+       ('suspension_notice', 'suspension-notice:' || sqlc.arg(tenant_id)::text,
         jsonb_build_object('tenant_id', sqlc.arg(tenant_id)::text),
         convert_to(jsonb_build_object('tenant_id', sqlc.arg(tenant_id)::text)::text, 'UTF8'))
 ON CONFLICT (provider, event_key) DO UPDATE SET

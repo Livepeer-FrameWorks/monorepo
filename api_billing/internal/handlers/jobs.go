@@ -481,7 +481,7 @@ func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient Commodo
 		billingTopic:      billingTopic,
 		commodoreClient:   commodoreClient,
 		periscopeClient:   periscopeSvc,
-		thresholdEnforcer: NewThresholdEnforcer(database, log, commodoreClient, emailSvc, billing, tierReconciler),
+		thresholdEnforcer: NewThresholdEnforcer(database, log, commodoreClient, billing, tierReconciler),
 		tierReconciler:    tierReconciler,
 		billing:           billing,
 		fxSyncer:          fx.NewSyncer(database, log, fx.HTTPFetcher(&http.Client{}), fxAgeGauge),
@@ -500,6 +500,7 @@ func wireAdvanceBilling(billing *Service, jm *JobManager) {
 	billing.chargeAdvanceBaseFee = jm.ChargeAdvanceBaseFee
 	billing.chargeTierUpgradeInvoice = jm.chargeTierUpgradeInvoice
 	billing.stopSuspendedTenantStreams = jm.stopSuspendedTenantStreams
+	billing.sendSuspensionNotice = jm.sendSuspensionNotice
 	billing.recoverHeldDowngrade = jm.recoverHeldDowngrade
 }
 
@@ -1732,7 +1733,7 @@ func (jm *JobManager) suspendTenantForBalance(ctx context.Context, tenantID stri
 		if err != nil || rowsAffected == 0 {
 			return err
 		}
-		return purserdb.New(tx).EnqueueSuspendedTenantStop(ctx, tenantID)
+		return purserdb.New(tx).EnqueueTenantSuspension(ctx, tenantID)
 	})
 	if err != nil {
 		return err

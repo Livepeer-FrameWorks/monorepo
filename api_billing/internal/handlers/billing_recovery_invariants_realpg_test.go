@@ -194,13 +194,21 @@ func TestSuspensionStopRetriesAndRespectsResumption_RealPG(t *testing.T) {
 			client := &suspensionRetryClient{down: true}
 			tenant.jobs.commodoreClient = client
 			wireAdvanceBilling(tenant.svc, tenant.jobs)
-			enforcer := NewThresholdEnforcer(db, tenant.jobs.logger, client, nil, tenant.svc, nil)
+			enforcer := NewThresholdEnforcer(db, tenant.jobs.logger, client, tenant.svc, nil)
 			if err := enforcer.suspendTenantForBalance(t.Context(), tenant.id, -1001); err != nil {
 				t.Fatal(err)
 			}
 			var queued int
 			if err := db.QueryRow(`SELECT count(*) FROM purser.provider_webhook_inbox WHERE provider='tenant_suspension' AND event_key=$1`, "tenant-suspension:"+tenant.id).Scan(&queued); err != nil || queued != 1 {
 				t.Fatalf("suspension omitted durable stop: count=%d err=%v", queued, err)
+			}
+			// The worker below takes one row at a time; the notice is settled here.
+			notice, err := db.Exec(`UPDATE purser.provider_webhook_inbox SET status='processed' WHERE provider='suspension_notice' AND event_key=$1 AND status='pending'`, "suspension-notice:"+tenant.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if notices, _ := notice.RowsAffected(); notices != 1 {
+				t.Fatalf("suspension queued %d notices, want one", notices)
 			}
 			worker := &outbox.Worker[providerWebhookPayload]{Config: providerWebhookWorkerConfig(), Store: &providerWebhookInboxStore{db: db}, Dispatcher: &providerWebhookDispatcher{service: tenant.svc}, Logger: tenant.jobs.logger}
 			worker.ProcessBatch(t.Context())

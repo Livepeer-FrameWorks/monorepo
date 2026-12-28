@@ -263,6 +263,24 @@ func (d *providerWebhookDispatcher) Dispatch(ctx context.Context, payload provid
 		}
 		return nil, nil
 	}
+	if payload.Provider == "suspension_notice" {
+		var notice struct {
+			TenantID string `json:"tenant_id"`
+		}
+		if err := json.Unmarshal(payload.Body, &notice); err != nil {
+			return nil, err
+		}
+		if notice.TenantID == "" || payload.EventKey != "suspension-notice:"+notice.TenantID {
+			return nil, errors.New("invalid internal suspension notice record")
+		}
+		if d.service.sendSuspensionNotice == nil {
+			return []string{"suspension_notice"}, errors.New("suspension notice delivery is not configured")
+		}
+		if err := d.service.sendSuspensionNotice(ctx, notice.TenantID); err != nil {
+			return []string{"suspension_notice"}, err
+		}
+		return nil, nil
+	}
 	if payload.Provider == "tier_upgrade" {
 		var upgrade struct {
 			ID       string `json:"id"`

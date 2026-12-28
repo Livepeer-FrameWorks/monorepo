@@ -84,7 +84,7 @@ func (p *PrepaidStanding) SettleTx(ctx context.Context, tx *sql.Tx) (PrepaidStan
 		if err != nil || rows == 0 {
 			return PrepaidStandingUnchanged, err
 		}
-		if err := queries.EnqueueSuspendedTenantStop(ctx, p.tenantID); err != nil {
+		if err := queries.EnqueueTenantSuspension(ctx, p.tenantID); err != nil {
 			return PrepaidStandingUnchanged, err
 		}
 		if err := billingevents.NewAndEnqueue(ctx, tx, p.tenantID, p.tenantID, &publicv1.AccountSuspended{

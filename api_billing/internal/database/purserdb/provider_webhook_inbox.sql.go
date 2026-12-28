@@ -174,11 +174,14 @@ func (q *Queries) EnqueueProviderWebhook(ctx context.Context, arg EnqueueProvide
 	return err
 }
 
-const enqueueSuspendedTenantStop = `-- name: EnqueueSuspendedTenantStop :exec
+const enqueueTenantSuspension = `-- name: EnqueueTenantSuspension :exec
 INSERT INTO purser.provider_webhook_inbox AS inbox (
     provider, event_key, headers, raw_payload
 )
 VALUES ('tenant_suspension', 'tenant-suspension:' || $1::text,
+        jsonb_build_object('tenant_id', $1::text),
+        convert_to(jsonb_build_object('tenant_id', $1::text)::text, 'UTF8')),
+       ('suspension_notice', 'suspension-notice:' || $1::text,
         jsonb_build_object('tenant_id', $1::text),
         convert_to(jsonb_build_object('tenant_id', $1::text)::text, 'UTF8'))
 ON CONFLICT (provider, event_key) DO UPDATE SET
@@ -190,8 +193,11 @@ ON CONFLICT (provider, event_key) DO UPDATE SET
     updated_at = NOW()
 `
 
-func (q *Queries) EnqueueSuspendedTenantStop(ctx context.Context, tenantID string) error {
-	_, err := q.db.ExecContext(ctx, enqueueSuspendedTenantStop, tenantID)
+// Queues what a suspension owes outside its transaction: the stop of the
+// tenant's streams and the email to the tenant. They are separate rows, so a
+// cell that cannot be reached neither delays nor repeats the email.
+func (q *Queries) EnqueueTenantSuspension(ctx context.Context, tenantID string) error {
+	_, err := q.db.ExecContext(ctx, enqueueTenantSuspension, tenantID)
 	return err
 }
 

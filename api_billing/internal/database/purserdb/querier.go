@@ -268,8 +268,11 @@ type Querier interface {
 	// Provider acceptance is distinct from confirmed bank settlement.
 	EnqueueRefundSettlement(ctx context.Context, arg EnqueueRefundSettlementParams) error
 	EnqueueStripeMeterEvents(ctx context.Context, arg EnqueueStripeMeterEventsParams) error
-	EnqueueSuspendedTenantStop(ctx context.Context, tenantID string) error
 	EnqueueTenantBillingClosure(ctx context.Context, tenantID string) error
+	// Queues what a suspension owes outside its transaction: the stop of the
+	// tenant's streams and the email to the tenant. They are separate rows, so a
+	// cell that cannot be reached neither delays nor repeats the email.
+	EnqueueTenantSuspension(ctx context.Context, tenantID string) error
 	EnqueueTenantVerificationRefresh(ctx context.Context, tenantID string) error
 	EnqueueTierUpgrade(ctx context.Context, arg EnqueueTierUpgradeParams) error
 	// Service-wide discovery gives every unconfirmed downgrade durable work. A move
@@ -602,6 +605,7 @@ type Querier interface {
 	GetSubscriptionTierForGrant(ctx context.Context, tenantID string) (GetSubscriptionTierForGrantRow, error)
 	// The operator invoice refund Purser marked succeeded for a provider refund.
 	GetSucceededOperatorInvoiceRefundByProviderRefund(ctx context.Context, arg GetSucceededOperatorInvoiceRefundByProviderRefundParams) (GetSucceededOperatorInvoiceRefundByProviderRefundRow, error)
+	GetSuspensionNotice(ctx context.Context, tenantID string) (GetSuspensionNoticeRow, error)
 	// grant_expires_at bounds admission only for a grant that recorded its assigned
 	// tier, which the expiry sweep must restore. A row without that assignment has
 	// nothing to restore once expired: collection readiness alone decides, and the

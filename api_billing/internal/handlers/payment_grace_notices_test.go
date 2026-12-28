@@ -98,21 +98,47 @@ func unreachableMailServer() *EmailService {
 	return &EmailService{smtpHost: "127.0.0.1", smtpPort: 1, fromEmail: "billing@example.test", allowInsecure: true, logger: logging.NewLogger()}
 }
 
-func TestSuspensionNoticeFallsBackToTheVerifiedAdminEmail(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
+// Every suspension queues the same notice, so it is sent the same way whether
+// usage, a statement, an operator debit or a reversed payment caused it.
+func TestSuspensionNotice(t *testing.T) {
+	const tenant = "11111111-1111-4111-8111-111111111111"
+	verified := &primaryUserCommodore{user: &commodorepb.GetTenantPrimaryUserResponse{Email: "a@example.test", FreeTierEligible: true}}
+	for name, tc := range map[string]struct {
+		status, billingEmail string
+		commodore            *primaryUserCommodore
+		wantErr              string
+	}{
+		"billing email":        {"suspended", "billing@example.test", &primaryUserCommodore{}, "connection refused"},
+		"verified admin email": {"suspended", "", verified, "connection refused"},
+		"no address":           {"suspended", "", &primaryUserCommodore{}, ""},
+		"resumed":              {"active", "billing@example.test", verified, ""},
+		"lookup failed":        {"suspended", "", &primaryUserCommodore{err: status.Error(codes.Unavailable, "down")}, "look up the tenant's admin email"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, mock, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			mock.ExpectQuery("-- name: GetSuspensionNotice").WithArgs(tenant).WillReturnRows(
+				sqlmock.NewRows([]string{"status", "recipient", "balance_cents"}).AddRow(tc.status, tc.billingEmail, -1100))
+			service := &Service{db: db, logger: logging.NewLogger()}
+			wireAdvanceBilling(service, &JobManager{db: db, logger: service.logger, billing: service, emailService: unreachableMailServer(), commodoreClient: tc.commodore})
+			_, err = (&providerWebhookDispatcher{service: service}).Dispatch(t.Context(), providerWebhookPayload{
+				Provider: "suspension_notice", EventKey: "suspension-notice:" + tenant, Body: []byte(`{"tenant_id":"` + tenant + `"}`),
+			})
+			if got := errorText(err); (tc.wantErr == "") != (got == "") || !strings.Contains(got, tc.wantErr) {
+				t.Fatalf("delivery error = %q, want %q", got, tc.wantErr)
+			}
+		})
 	}
-	defer db.Close()
-	mock.ExpectQuery("-- name: GetTenantBillingEmail").WillReturnRows(sqlmock.NewRows([]string{"billing_email"}).AddRow(nil))
-	logger := logging.NewLogger()
-	hook := logrustest.NewLocal(logger)
-	commodore := &primaryUserCommodore{user: &commodorepb.GetTenantPrimaryUserResponse{Email: "a@example.test", FreeTierEligible: true}}
-	enforcer := NewThresholdEnforcer(db, logger, commodore, unreachableMailServer(), &Service{db: db, logger: logger}, nil)
-	enforcer.notifyTenantSuspended("tenant", -1000)
-	if last := hook.LastEntry(); last == nil || last.Message != "Failed to send suspension notification email" {
-		t.Fatalf("no email was attempted: %+v", last)
+}
+
+func errorText(err error) string {
+	if err == nil {
+		return ""
 	}
+	return err.Error()
 }
 
 type captureArg struct{ into *driver.Value }

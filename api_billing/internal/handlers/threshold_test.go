@@ -44,7 +44,7 @@ func TestEnforcePrepaidThresholds_ZeroCrossingInvalidatesCache(t *testing.T) {
 	defer mockDB.Close()
 
 	commodore := &mockCommodoreClient{}
-	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), commodore, nil, nil, nil)
+	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), commodore, nil, nil)
 	tenantID := "tenant-123"
 
 	mock.ExpectQuery(`SELECT COALESCE\(billing_model, 'postpaid'\)`).
@@ -74,7 +74,7 @@ func TestEnforcePrepaidThresholds_SuspendsBelowThreshold(t *testing.T) {
 	}
 	defer mockDB.Close()
 
-	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, nil, nil)
+	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, nil)
 	tenantID := "a0000000-0000-4000-8000-000000000456"
 
 	mock.ExpectQuery(`SELECT COALESCE\(billing_model, 'postpaid'\)`).
@@ -90,7 +90,7 @@ func TestEnforcePrepaidThresholds_SuspendsBelowThreshold(t *testing.T) {
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("EnqueueSuspendedTenantStop").WithArgs(tenantID).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("EnqueueTenantSuspension").WithArgs(tenantID).WillReturnResult(sqlmock.NewResult(0, 1))
 	expectDomainEvent(mock, "account.suspended", tenantID)
 	mock.ExpectCommit()
 
@@ -114,7 +114,7 @@ func TestEnforcePrepaidThresholds_SuspensionRollsBackWhenEventInsertFails(t *tes
 	defer mockDB.Close()
 
 	revoker := &recordingDNSRevoker{}
-	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, nil, revoker)
+	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, revoker)
 	tenantID := "a0000000-0000-4000-8000-000000000457"
 
 	mock.ExpectQuery(`SELECT COALESCE\(billing_model, 'postpaid'\)`).
@@ -130,7 +130,7 @@ func TestEnforcePrepaidThresholds_SuspensionRollsBackWhenEventInsertFails(t *tes
 	mock.ExpectExec("UPDATE purser.tenant_subscriptions").
 		WithArgs(tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec("EnqueueSuspendedTenantStop").WithArgs(tenantID).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("EnqueueTenantSuspension").WithArgs(tenantID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO purser\.domain_event_outbox`).
 		WillReturnError(errors.New("outbox unavailable"))
 	mock.ExpectRollback()
@@ -161,7 +161,7 @@ func TestEnforcePrepaidThresholds_DoesNotSuspendAtThreshold(t *testing.T) {
 	}
 	defer mockDB.Close()
 
-	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, nil, nil)
+	enforcer := NewThresholdEnforcer(mockDB, logging.NewLogger(), nil, nil, nil)
 	tenantID := "tenant-789"
 
 	mock.ExpectQuery(`SELECT COALESCE\(billing_model, 'postpaid'\)`).
