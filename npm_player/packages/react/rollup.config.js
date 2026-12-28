@@ -3,7 +3,9 @@ import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import babel from "@rollup/plugin-babel";
 import typescript from "@rollup/plugin-typescript";
+import ts from "typescript";
 import url from "@rollup/plugin-url";
+import { buildTypescript } from "../../../scripts/rollup-one-shot-typescript.mjs";
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
@@ -45,6 +47,7 @@ export default [
     plugins: [
       ...commonPlugins,
       typescript({
+        typescript: buildTypescript(ts),
         tsconfig: "./tsconfig.json",
         declaration: false,
         declarationDir: undefined,

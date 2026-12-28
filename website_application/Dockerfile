@@ -68,7 +68,7 @@ COPY pkg/graphql/operations/ pkg/graphql/operations/
 COPY pkg/graphql/public/catalog.json pkg/graphql/public/catalog.json
 
 # ensure skill files are present in static assets
-COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/
+COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/rollup-one-shot-typescript.mjs scripts/
 RUN cd website_application && ../scripts/copy-agent-files.sh static
 
 # build the app (increase memory for Houdini codegen + Vite SSR + adapter-node)

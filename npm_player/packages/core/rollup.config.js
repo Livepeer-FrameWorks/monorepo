@@ -3,6 +3,8 @@ import { join } from "path";
 import resolve from "@rollup/plugin-node-resolve";
 import commonjs from "@rollup/plugin-commonjs";
 import typescript from "@rollup/plugin-typescript";
+import ts from "typescript";
+import { buildTypescript } from "../../../scripts/rollup-one-shot-typescript.mjs";
 
 const isDevelopment = process.env.NODE_ENV === "development";
 
@@ -87,6 +89,7 @@ export default [
     plugins: [
       ...commonPlugins,
       typescript({
+        typescript: buildTypescript(ts),
         tsconfig: "./tsconfig.main.json",
         declaration: false,
         declarationDir: undefined,
@@ -108,6 +111,7 @@ export default [
     plugins: [
       resolve(),
       typescript({
+        typescript: buildTypescript(ts),
         tsconfig: "./tsconfig.worker.json",
         declaration: false,
         declarationDir: undefined,

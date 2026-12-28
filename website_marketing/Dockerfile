@@ -49,7 +49,7 @@ COPY website_marketing/ website_marketing/
 COPY docs/skills/ docs/skills/
 
 # build the marketing site
-COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/
+COPY scripts/copy-agent-files.sh scripts/check-deployment-hosts.mjs scripts/render-public-runtime-config.mjs scripts/rollup-one-shot-typescript.mjs scripts/
 RUN cd website_marketing && ../scripts/copy-agent-files.sh public
 RUN pnpm --filter frameworks-website... run build
 
