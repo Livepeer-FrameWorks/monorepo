@@ -124,13 +124,14 @@ func TestConnectionLifetimeSpreadsRetirementWithinTheLastQuarter(t *testing.T) {
 func TestBulkheadConfigsSplitDefaultBudget(t *testing.T) {
 	base := DefaultConfig()
 	foreground, background, inventory := BulkheadConfigs()
-	if got := foreground.MaxOpenConns + background.MaxOpenConns + inventory.MaxOpenConns; got != base.MaxOpenConns {
-		t.Fatalf("foreground+background+inventory MaxOpenConns = %d, want DefaultConfig's %d", got, base.MaxOpenConns)
+	live := LivePoolConfig()
+	if got := foreground.MaxOpenConns + background.MaxOpenConns + live.MaxOpenConns + inventory.MaxOpenConns; got != base.MaxOpenConns {
+		t.Fatalf("foreground+background+live+inventory MaxOpenConns = %d, want DefaultConfig's %d", got, base.MaxOpenConns)
 	}
-	if foreground.MaxOpenConns != 15 || background.MaxOpenConns != 7 || inventory.MaxOpenConns != 3 {
-		t.Fatalf("split = %d/%d/%d, want 15/7/3", foreground.MaxOpenConns, background.MaxOpenConns, inventory.MaxOpenConns)
+	if foreground.MaxOpenConns != 15 || background.MaxOpenConns != 4 || live.MaxOpenConns != 3 || inventory.MaxOpenConns != 3 {
+		t.Fatalf("split = %d/%d/%d/%d, want 15/4/3/3", foreground.MaxOpenConns, background.MaxOpenConns, live.MaxOpenConns, inventory.MaxOpenConns)
 	}
-	for name, cfg := range map[string]Config{"foreground": foreground, "background": background, "inventory": inventory} {
+	for name, cfg := range map[string]Config{"foreground": foreground, "background": background, "live": live, "inventory": inventory} {
 		if cfg.MaxIdleConns != cfg.MaxOpenConns {
 			t.Fatalf("%s MaxIdleConns = %d, want MaxOpenConns %d so the pool stays warm", name, cfg.MaxIdleConns, cfg.MaxOpenConns)
 		}

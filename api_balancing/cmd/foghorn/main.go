@@ -436,11 +436,12 @@ func main() {
 
 	// Connect to database. db serves request paths (publisher admission,
 	// playback routing, node control, federation); bgDB serves periodic jobs,
-	// outbox drains, and recovery loops; inventoryDB serves node inventory
-	// persistence. Work that holds every connection of one pool cannot make
+	// outbox drains, and recovery loops; liveDB serves the thumbnails of live
+	// streams; inventoryDB serves node inventory persistence. Work that holds every connection of one pool cannot make
 	// another pool's callers wait.
 	dbConfig, bgDBConfig, inventoryDBConfig := database.BulkheadConfigs()
-	for _, poolCfg := range []*database.Config{&dbConfig, &bgDBConfig, &inventoryDBConfig} {
+	liveDBConfig := database.LivePoolConfig()
+	for _, poolCfg := range []*database.Config{&dbConfig, &bgDBConfig, &liveDBConfig, &inventoryDBConfig} {
 		poolCfg.ServiceName = "foghorn"
 		poolCfg.URL = cfg.DatabaseURL
 	}
@@ -448,6 +449,8 @@ func main() {
 	defer db.Close()
 	bgDB := database.MustConnect(bgDBConfig, logger)
 	defer bgDB.Close()
+	liveDB := database.MustConnect(liveDBConfig, logger)
+	defer liveDB.Close()
 	inventoryDB := database.MustConnect(inventoryDBConfig, logger)
 	defer inventoryDB.Close()
 	migrationCtx, stopMigrations := context.WithCancel(context.Background())
@@ -457,6 +460,8 @@ func main() {
 	defer control.SetDB(nil)
 	control.SetBackgroundDB(bgDB)
 	defer control.SetBackgroundDB(nil)
+	control.SetLiveDB(liveDB)
+	defer control.SetLiveDB(nil)
 	control.SetInventoryDB(inventoryDB)
 	defer control.SetInventoryDB(nil)
 
@@ -520,6 +525,7 @@ func main() {
 	// Add health checks
 	healthChecker.AddCheck("database", monitoring.DatabaseHealthCheck(db))
 	healthChecker.AddCheck("database_background", monitoring.DatabaseHealthCheck(bgDB))
+	healthChecker.AddCheck("database_live", monitoring.DatabaseHealthCheck(liveDB))
 	healthChecker.AddCheck("database_inventory", monitoring.DatabaseHealthCheck(inventoryDB))
 	if redisClient != nil {
 		healthChecker.AddCheck("redis", redisHealthCheck(redisClient))
@@ -763,6 +769,7 @@ func main() {
 	metricsCollector.RegisterDBStats(
 		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
 		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+		monitoring.DBPool{Name: monitoring.DBPoolLive, DB: liveDB},
 		monitoring.DBPool{Name: monitoring.DBPoolInventory, DB: inventoryDB},
 	)
 

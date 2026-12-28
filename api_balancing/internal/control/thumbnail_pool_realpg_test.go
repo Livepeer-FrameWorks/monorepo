@@ -21,6 +21,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 // TestThumbnailLoadLeavesAdmissionHeadroom_RealYugabyte publishes 90 live thumbnail sets a minute through the control
@@ -49,6 +50,10 @@ func TestThumbnailLoadLeavesAdmissionHeadroom_RealYugabyte(t *testing.T) {
 	for i := range streams {
 		streams[i] = fmt.Sprintf("%s-%d", prefix, i)
 	}
+	streamIDs := make([]string, streamCount)
+	for i, name := range streams {
+		streamIDs[i] = liveTestStreamID(name)
+	}
 	setupLiveThumbnailNode(t, streams...)
 
 	foregroundCfg, backgroundCfg, _ := database.BulkheadConfigs()
@@ -62,10 +67,11 @@ func TestThumbnailLoadLeavesAdmissionHeadroom_RealYugabyte(t *testing.T) {
 		return pool
 	}
 	foreground, background := openPool(foregroundCfg), openPool(backgroundCfg)
-	previousDB, previousBG := db, bgDB
+	previousDB, previousBG, previousLive := db, bgDB, livePool
 	SetDB(foreground)
 	SetBackgroundDB(background)
-	t.Cleanup(func() { SetDB(previousDB); SetBackgroundDB(previousBG) })
+	SetLiveDB(openPool(database.LivePoolConfig()))
+	t.Cleanup(func() { SetDB(previousDB); SetBackgroundDB(previousBG); SetLiveDB(previousLive) })
 
 	ctx := context.Background()
 	recordings := make([]string, recordingCount)
@@ -213,10 +219,10 @@ VALUES ($1, 'dvr', $2::uuid, 'recording', $1)`, recordings[i], tenantID); err !=
 		t.Errorf("%d segment records failed", segmentFailures.Load())
 	}
 	var published, active int
-	if err := admin.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.thumbnail_task_assignment WHERE asset_key LIKE $1 || '%' AND status = 'published' AND deterministic_projected_at IS NOT NULL`, prefix).Scan(&published); err != nil {
+	if err := admin.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.thumbnail_task_assignment WHERE asset_key = ANY($1) AND status = 'published' AND deterministic_projected_at IS NOT NULL`, pq.Array(streamIDs)).Scan(&published); err != nil {
 		t.Fatal(err)
 	}
-	if err := admin.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.thumbnail_active_pointer WHERE asset_key LIKE $1 || '%'`, prefix).Scan(&active); err != nil {
+	if err := admin.QueryRowContext(ctx, `SELECT COUNT(*) FROM foghorn.thumbnail_active_pointer WHERE asset_key = ANY($1)`, pq.Array(streamIDs)).Scan(&active); err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("thumbnails: %d requested, %d assigned, %d published and projected; foreground pool waits %d for %s",

@@ -99,7 +99,7 @@ func (c *distantConn) QueryContext(ctx context.Context, query string, args []dri
 	switch name {
 	case "GetThumbnailAssignment":
 		attempt := args[0].Value
-		return one(attempt, "tenant-1", "stream-pool-id", "node-1", "cluster-a", "assigned", attempt, time.Now().Add(time.Hour)), nil
+		return one(attempt, "tenant-1", liveTestStreamID("stream-pool"), "node-1", "cluster-a", "assigned", attempt, time.Now().Add(time.Hour)), nil
 	case "ListThumbnailObjects":
 		rows := &distantRows{}
 		for _, file := range thumbnailTestFiles {
@@ -111,7 +111,7 @@ func (c *distantConn) QueryContext(ctx context.Context, query string, args []dri
 	case "AcquireThumbnailPublishLease":
 		return one(uuid.NewString()), nil
 	case "LockPublishableThumbnailAttempt":
-		return one("stream-pool-id", "tenant-1"), nil
+		return one(liveTestStreamID("stream-pool"), "tenant-1"), nil
 	case "GetThumbnailActiveVersion":
 		return one("previous-attempt"), nil
 	case "UnprojectedThumbnailEligible":
@@ -147,13 +147,13 @@ func (r *distantRows) Next(dest []driver.Value) error {
 var thumbnailTestFiles = []string{"poster.jpg", "sprite.jpg", "sprite.vtt"}
 
 // setupLiveThumbnailNode makes node-1 the producer of the named live streams, with an object store that answers at
-// once. A stream's thumbnail key is its name with "-id" appended.
+// once. A stream's thumbnail key is its liveTestStreamID.
 func setupLiveThumbnailNode(t *testing.T, streams ...string) {
 	t.Helper()
 	setupArtifactTestDeps(t)
 	identity.SetDefault(identity.NewResolver(identity.Config{
 		RegistrySource: func(_ context.Context, name string) (identity.StreamIdentity, error) {
-			return identity.StreamIdentity{InternalName: name, StreamID: name + "-id", TenantID: "tenant-1", OriginClusterID: "cluster-a"}, nil
+			return identity.StreamIdentity{InternalName: name, StreamID: liveTestStreamID(name), TenantID: "tenant-1", OriginClusterID: "cluster-a"}, nil
 		},
 	}))
 	prevShared, prevLocal, prevRegister := platformSharedConfig.Load(), localClusterID, registerThumbnailServingCellFn
@@ -193,6 +193,10 @@ func publishLiveThumbnails(name string, logger logging.Logger) bool {
 	return true
 }
 
+func liveTestStreamID(name string) string {
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(name)).String()
+}
+
 func quietLogger() logging.Logger {
 	logger := logrus.New()
 	logger.SetOutput(io.Discard)
@@ -207,12 +211,19 @@ func usePools(t *testing.T, distant *distantDatabase) (foreground, background *s
 	foreground.SetMaxIdleConns(foregroundCfg.MaxIdleConns)
 	background.SetMaxOpenConns(backgroundCfg.MaxOpenConns)
 	background.SetMaxIdleConns(backgroundCfg.MaxIdleConns)
-	prevDB, prevBG := db, bgDB
+	liveCfg := database.LivePoolConfig()
+	live := sql.OpenDB(distant)
+	live.SetMaxOpenConns(liveCfg.MaxOpenConns)
+	live.SetMaxIdleConns(liveCfg.MaxIdleConns)
+	prevDB, prevBG, prevLive := db, bgDB, livePool
 	SetDB(foreground)
 	SetBackgroundDB(background)
+	SetLiveDB(live)
 	t.Cleanup(func() {
 		SetDB(prevDB)
 		SetBackgroundDB(prevBG)
+		SetLiveDB(prevLive)
+		_ = live.Close()
 	})
 	return foreground, background
 }
@@ -233,6 +244,31 @@ func TestLiveThumbnailPublicationRoundTrips(t *testing.T) {
 		t.Logf("one live publication of %d files: %d round trips, %s of connection time", len(thumbnailTestFiles), distant.roundTrips.Load(), time.Duration(distant.roundTrips.Load())*remoteLeaderRoundTrip)
 		if got := distant.roundTrips.Load(); got > 31 {
 			t.Errorf("one live publication cost %d round trips, want at most 31", got)
+		}
+	})
+}
+
+// Background jobs that hold every background connection must not keep live thumbnails from being published.
+func TestLiveThumbnailsPublishWhileBackgroundJobsHoldTheirPool(t *testing.T) {
+	setupLiveThumbnailNode(t, "stream-pool")
+	synctest.Test(t, func(t *testing.T) {
+		resetControlLanes(t)
+		foreground, background := usePools(t, &distantDatabase{})
+		defer foreground.Close()
+		defer background.Close()
+		for range background.Stats().MaxOpenConnections {
+			conn, err := background.Conn(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+		}
+		started := time.Now()
+		if !publishLiveThumbnails("stream-pool", quietLogger()) {
+			t.Fatalf("a live upload request was dropped after %s because background jobs held their connections", time.Since(started))
+		}
+		if elapsed := time.Since(started); elapsed > 10*time.Second {
+			t.Fatalf("a live thumbnail set took %s while background jobs held their connections", elapsed)
 		}
 	})
 }
@@ -366,8 +402,11 @@ func TestThumbnailPublicationLeavesViewersAndPublishersHeadroom(t *testing.T) {
 
 // resetControlLanes gives the test lanes of its own: a synctest bubble only advances past waits on channels made in it.
 func resetControlLanes(t *testing.T) {
-	prevSegments, prevThumbnails := dvrSegmentRecordLane, thumbnailDatabaseLane
+	prevSegments, prevThumbnails, prevLive := dvrSegmentRecordLane, thumbnailDatabaseLane, liveThumbnailDatabaseLane
 	dvrSegmentRecordLane = make(chan struct{}, cap(prevSegments))
 	thumbnailDatabaseLane = make(chan struct{}, cap(prevThumbnails))
-	t.Cleanup(func() { dvrSegmentRecordLane, thumbnailDatabaseLane = prevSegments, prevThumbnails })
+	liveThumbnailDatabaseLane = make(chan struct{}, cap(prevLive))
+	t.Cleanup(func() {
+		dvrSegmentRecordLane, thumbnailDatabaseLane, liveThumbnailDatabaseLane = prevSegments, prevThumbnails, prevLive
+	})
 }

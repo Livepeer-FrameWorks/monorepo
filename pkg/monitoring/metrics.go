@@ -241,6 +241,7 @@ const (
 	DBPoolPrimary    = "primary"
 	DBPoolForeground = "foreground"
 	DBPoolBackground = "background"
+	DBPoolLive       = "live"
 	DBPoolInventory  = "inventory"
 )
 

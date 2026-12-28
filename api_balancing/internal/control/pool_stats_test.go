@@ -16,17 +16,18 @@ func TestDatabasePoolStatsReportsEachDistinctPool(t *testing.T) {
 		t.Cleanup(func() { _ = conn.Close() })
 		return conn
 	}
-	prevDB, prevBg, prevInv := db, bgDB, invDB
-	t.Cleanup(func() { db, bgDB, invDB = prevDB, prevBg, prevInv })
+	prevDB, prevBg, prevLive, prevInv := db, bgDB, livePool, invDB
+	t.Cleanup(func() { db, bgDB, livePool, invDB = prevDB, prevBg, prevLive, prevInv })
 
-	db, bgDB, invDB = open(), open(), open()
+	db, bgDB, livePool, invDB = open(), open(), open(), open()
 	db.SetMaxOpenConns(15)
-	bgDB.SetMaxOpenConns(7)
+	bgDB.SetMaxOpenConns(4)
+	livePool.SetMaxOpenConns(3)
 	invDB.SetMaxOpenConns(3)
 	got := DatabasePoolStats()
-	want := map[string]int{"foreground": 15, "background": 7, "inventory": 3}
+	want := map[string]int{"foreground": 15, "background": 4, "live": 3, "inventory": 3}
 	if len(got) != len(want) {
-		t.Fatalf("pools = %+v, want foreground, background and inventory", got)
+		t.Fatalf("pools = %+v, want foreground, background, live and inventory", got)
 	}
 	for _, p := range got {
 		if want[p.Name] != p.MaxOpen {
@@ -35,7 +36,7 @@ func TestDatabasePoolStatsReportsEachDistinctPool(t *testing.T) {
 	}
 
 	// A process without separate pools reports the shared one once.
-	bgDB, invDB = nil, nil
+	bgDB, livePool, invDB = nil, nil, nil
 	if got := DatabasePoolStats(); len(got) != 1 || got[0].Name != "foreground" {
 		t.Fatalf("pools with one shared pool = %+v, want only foreground", got)
 	}

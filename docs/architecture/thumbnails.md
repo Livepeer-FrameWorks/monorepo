@@ -240,13 +240,15 @@ Foghorn (verify → promote → publish, all guarded, token-fenced)
     backfill / Commodore projection
 ```
 
-**Database use.** Mint and completion run on Foghorn's background pool, at most 5 at a time per process
-(`thumbnailDatabaseLane`), and never hold a place across an object-store request, so thumbnails cannot take the
+**Database use.** Mint and completion of a live stream's thumbnails have a database pool of their own (3 connections,
+`liveThumbnailDatabaseLane`), so background jobs cannot hold them up. When those are taken, they also use a free place
+of the background pool. Artifact thumbnails and thumbnail recovery run on the background pool, at most 2 at a time per
+process (`thumbnailDatabaseLane`). No place is held across an object-store request, so thumbnails cannot take the
 connections that viewers, publishers and recordings use. A live publication of three files costs about 31 round
-trips. At 115 ms to the database leader that is about 3.6 s of connection time, so one process publishes about 84
-sets a minute there. Above that, a live mint that waits more than 3 s for a place is dropped, and the stream asks
-again with its next sprite; an artifact mint waits its whole 20 s, and a completion that finds no place in 2 minutes
-is left to recovery.
+trips. At 115 ms to the database leader that is about 3.6 s of connection time, so one process publishes about 50
+sets a minute there while background jobs hold their whole pool, and about 84 when they do not. Above that, a live
+mint that waits more than 3 s for a place is dropped, and the stream asks again with its next sprite; an artifact mint
+waits its whole 20 s, and a completion that finds no place in 2 minutes is left to recovery.
 
 Control-row deletion follows publication's row order as well. It deletes the
 tenant-scoped assignment first; foreign-key cascades remove its attempt objects

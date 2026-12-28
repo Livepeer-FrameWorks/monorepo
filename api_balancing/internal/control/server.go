@@ -1344,6 +1344,22 @@ func SetBackgroundDB(database *sql.DB) {
 	bgDB = database
 }
 
+var livePool *sql.DB
+
+// SetLiveDB sets the pool that database work of live streams outside the request paths uses, so periodic jobs
+// cannot take its connections.
+func SetLiveDB(database *sql.DB) {
+	livePool = database
+}
+
+// liveDB returns the live pool, or backgroundDB's pool when no live pool is set.
+func liveDB() *sql.DB {
+	if livePool != nil {
+		return livePool
+	}
+	return backgroundDB()
+}
+
 var invDB *sql.DB
 
 // SetInventoryDB sets the pool node inventory persistence uses, so its presence refresh never waits
@@ -13004,8 +13020,8 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 		laneWait = liveThumbnailMintLaneWait
 	}
 	var claim ThumbnailClaimOutcome
-	claimErr := inThumbnailLane(mintCtx, laneWait, func() (err error) {
-		claim, err = ClaimThumbnailAttemptOutcome(mintCtx, backgroundDB(), attemptID, thumbTenantID, thumbnailKey, nodeID, storageCluster, fileNames, time.Now().Add(expiry))
+	claimErr := inThumbnailLane(mintCtx, isLive, laneWait, func(dbh *sql.DB) (err error) {
+		claim, err = ClaimThumbnailAttemptOutcome(mintCtx, dbh, attemptID, thumbTenantID, thumbnailKey, nodeID, storageCluster, fileNames, time.Now().Add(expiry))
 		return err
 	})
 	claimFields := logging.Fields{
@@ -13064,7 +13080,7 @@ func processThumbnailUploadRequest(requestID string, req *ipcpb.ThumbnailUploadR
 				logger.WithFields(logging.Fields{"file_name": t.fileName, "s3_key": stagingKey, "error": err}).
 					Error("Failed to presign a thumbnail object; failing the whole attempt (no partial assignment)")
 				failCtx, failCancel := context.WithTimeout(context.Background(), 5*time.Second)
-				if fErr := FailThumbnailAttempt(failCtx, backgroundDB(), attemptID); fErr != nil {
+				if fErr := inThumbnailLane(failCtx, isLive, 5*time.Second, func(dbh *sql.DB) error { return FailThumbnailAttempt(failCtx, dbh, attemptID) }); fErr != nil {
 					logger.WithError(fErr).WithField("attempt_id", attemptID).Warn("Failed to fail thumbnail attempt after presign error; recovery will sweep on lease expiry")
 				}
 				failCancel()
@@ -13115,13 +13131,12 @@ func processThumbnailUploaded(req *ipcpb.ThumbnailUploaded, nodeID string, logge
 func completeThumbnailPublication(ctx context.Context, attemptID, echoedKey, nodeID string, logger logging.Logger) {
 	ctx, cancel := context.WithTimeout(ctx, thumbnailCompletionDeadline)
 	defer cancel()
-	dbh := backgroundDB()
 	var (
 		a     ThumbnailAssignment
 		objs  []ThumbnailObject
 		found bool
 	)
-	err := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() (err error) {
+	err := inThumbnailLane(ctx, isLiveThumbnailKey(echoedKey), thumbnailCompletionDeadline, func(dbh *sql.DB) (err error) {
 		a, objs, found, err = LoadThumbnailAttempt(ctx, dbh, attemptID)
 		return err
 	})
@@ -13152,7 +13167,7 @@ func completeThumbnailPublication(ctx context.Context, attemptID, echoedKey, nod
 		logger.WithField("attempt_id", attemptID).Warn("Thumbnail completion: attempt already failed; dropping")
 		return
 	}
-	finishThumbnailPublication(ctx, dbh, a, objs, nodeID, logger)
+	finishThumbnailPublication(ctx, isLiveThumbnailKey(a.AssetKey), a, objs, nodeID, logger)
 }
 
 // finishThumbnailPublication runs the S3 verify -> promote -> publish core for an already-loaded, non-terminal
@@ -13160,8 +13175,9 @@ func completeThumbnailPublication(ctx context.Context, attemptID, echoedKey, nod
 // its immutable version key, then flips the active pointer and runs the best-effort side effects. Shared by the
 // node completion and the recovery reconciler (which re-drives a completion whose ThumbnailUploaded was lost, so
 // a one-shot VOD thumbnail is not permanently orphaned). nodeID is only best-effort has_thumbnails backfill
-// attribution; the publication itself is bound to the server-minted attempt id.
-func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAssignment, objs []ThumbnailObject, nodeID string, logger logging.Logger) {
+// attribution; the publication itself is bound to the server-minted attempt id. live runs the database steps in the
+// live lane; recovery is background work even for a live stream's attempt.
+func finishThumbnailPublication(ctx context.Context, live bool, a ThumbnailAssignment, objs []ThumbnailObject, nodeID string, logger logging.Logger) {
 	attemptID := a.AttemptID
 	// BOUND the S3 verify/promote/settle work to well under the candidate-cleanup grace (thumbnailCompletionDeadline
 	// << thumbnailCandidateCleanupGrace). This does NOT prove the object store cannot land a CopyObject after our
@@ -13182,7 +13198,7 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 	}
 	var candidateKeys []string
 	var publishToken string
-	if laneErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+	if laneErr := inThumbnailLane(ctx, live, thumbnailCompletionDeadline, func(dbh *sql.DB) error {
 		candidateKeys, publishToken = beginThumbnailPromotion(ctx, dbh, a, objs, logger)
 		return nil
 	}); laneErr != nil {
@@ -13237,7 +13253,7 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 	}
 
 	activated := false
-	if laneErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+	if laneErr := inThumbnailLane(ctx, live, thumbnailCompletionDeadline, func(dbh *sql.DB) error {
 		activated = publishPromotedThumbnail(ctx, dbh, attemptID, a.AssetKey, publishToken, verified, candidateKeys, logger)
 		return nil
 	}); laneErr != nil {
@@ -13265,7 +13281,7 @@ func finishThumbnailPublication(ctx context.Context, dbh *sql.DB, a ThumbnailAss
 		// delayed delete sweep) when it lands within the copy window — the contract is eventual, with a straggler past
 		// the assumed provider tail an accepted residual risk. See docs/architecture/thumbnails.md.
 		if copyPublishedThumbnail(ctx, s3Client, a.AssetKey, projected, logger) {
-			if mErr := inThumbnailLane(ctx, thumbnailCompletionDeadline, func() error {
+			if mErr := inThumbnailLane(ctx, live, thumbnailCompletionDeadline, func(dbh *sql.DB) error {
 				marked, hasArtifact, err := settleThumbnailProjection(ctx, dbh, attemptID, a.AssetKey, a.TenantID, a.DestinationCluster)
 				if marked && hasArtifact {
 					// Node-authorized convergence: has_thumbnails is already flipped by the settle; this backfills a MISSING
@@ -13549,7 +13565,7 @@ func CompleteThumbnailAttemptForRecovery(ctx context.Context, attemptID string, 
 	case "published", "failed":
 		return false, nil // already terminal before this pass; not progress WE made
 	}
-	finishThumbnailPublication(ctx, dbh, a, objs, a.NodeID, logger)
+	finishThumbnailPublication(ctx, false, a, objs, a.NodeID, logger)
 	// finishThumbnailPublication reports failures only via logs; re-read to learn whether the attempt actually
 	// reached a terminal state this pass (published or settled-failed) vs was left stuck for retry.
 	after, _, ok, aErr := LoadThumbnailAttempt(ctx, dbh, attemptID)

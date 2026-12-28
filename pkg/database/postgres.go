@@ -95,10 +95,12 @@ func DefaultConfig() Config {
 	}
 }
 
-// The shares of DefaultConfig's connections that BulkheadConfigs gives the
-// background and inventory pools; the foreground pool keeps the rest.
+// The shares of DefaultConfig's connections that BulkheadConfigs and
+// LivePoolConfig give the background, live and inventory pools; the foreground
+// pool keeps the rest.
 const (
-	backgroundPoolConns = 7
+	backgroundPoolConns = 4
+	livePoolConns       = 3
 	inventoryPoolConns  = 3
 )
 
@@ -107,6 +109,7 @@ const (
 	PoolPrimary    = "primary"
 	PoolForeground = "foreground"
 	PoolBackground = "background"
+	PoolLive       = "live"
 	PoolInventory  = "inventory"
 )
 
@@ -116,13 +119,13 @@ const (
 // presence refresh keeps origin copies live for relay and federation. Work
 // that holds every connection of one pool makes only work on that pool wait.
 // Each pool keeps DefaultConfig's warm-connection settings (MaxIdleConns
-// equals MaxOpenConns), and together they open at most DefaultConfig's
-// MaxOpenConns against the database.
+// equals MaxOpenConns), and together with LivePoolConfig's pool they open at
+// most DefaultConfig's MaxOpenConns against the database.
 func BulkheadConfigs() (foreground, background, inventory Config) {
 	foreground = DefaultConfig()
 	background = DefaultConfig()
 	inventory = DefaultConfig()
-	foreground.MaxOpenConns -= backgroundPoolConns + inventoryPoolConns
+	foreground.MaxOpenConns -= backgroundPoolConns + livePoolConns + inventoryPoolConns
 	foreground.MaxIdleConns = foreground.MaxOpenConns
 	background.MaxOpenConns = backgroundPoolConns
 	background.MaxIdleConns = backgroundPoolConns
@@ -132,6 +135,17 @@ func BulkheadConfigs() (foreground, background, inventory Config) {
 	background.Pool = PoolBackground
 	inventory.Pool = PoolInventory
 	return foreground, background, inventory
+}
+
+// LivePoolConfig is the fourth pool of BulkheadConfigs' split, for database
+// work of live streams that runs outside the request paths. Periodic jobs must
+// not use it.
+func LivePoolConfig() Config {
+	live := DefaultConfig()
+	live.MaxOpenConns = livePoolConns
+	live.MaxIdleConns = livePoolConns
+	live.Pool = PoolLive
+	return live
 }
 
 func configurePool(db *sql.DB, cfg Config) {
