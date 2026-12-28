@@ -172,7 +172,7 @@ Certificates are issued via ACME DNS-01 challenges through the provider authorit
 
 Once issued, certificates are distributed to edge nodes via **ConfigSeed** — Foghorn pushes TLS bundles to Helmsman over the existing gRPC control stream. Edges do not need direct access to the ACME provider.
 
-Navigator's daily renewal pass renews a platform TLS bundle only while it is
+Navigator's hourly renewal pass renews a platform TLS bundle only while it is
 still declared: listed by Quartermaster, the cluster wildcard of an active
 cluster, or one of the platform multi-SAN bundles. Removing a cluster from
 Quartermaster removes its Quartermaster bundles, so Navigator's copy of a bundle
@@ -182,6 +182,11 @@ renews no platform bundle; the DNS reconciler re-ensures declared bundles on
 its next tick. Certificates fetched one at a time with
 `frameworks edge provision --fetch-cert` are not renewed in the background;
 Navigator reissues one when it is requested again within 30 days of expiry.
+
+An order that gets no certificate ends after 5 minutes. Navigator orders the same
+domains again after 1 minute and doubles the wait after each failure, up to 6 hours
+or the time the certificate authority asks for. Orders for platform names do not wait
+for orders of customer domains.
 
 ### Tenant URL Surface
 
@@ -307,7 +312,7 @@ check the actual listener before declaring playback ready.
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cert_issuing` | Quartermaster signaled entitled intent; Navigator is running ACME (LE primary, GTS fallback).                                                                      |
 | `cert_issued`  | Cert exists; tenant URLs become visible once Navigator has at least one ACK-gated DNS member.                                                                      |
-| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried on the next pass.                                                                        |
+| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried after a growing wait.                                                                    |
 | `tearing_down` | Tenant downgraded / cancelled; Navigator clears DNS, per-edge distribution, the tenant TLS bundle, and tenant certificates without active custom-domain authority. |
 
 Additions are ACK-gated: Helmsman applies the ConfigSeed, Foghorn reports
@@ -360,7 +365,7 @@ edge-distributed bundle includes it. Only `cert_issuing` and `cert_issued` domai
 join bundle orders, so one broken custom domain cannot block issuance or renewal
 for the tenant alias and healthy SANs. A failed order marks only that domain
 `cert_failed` (Navigator logs the ACME error with the tenant and domain) and
-retries after `next_attempt_at`, 15 minutes later. A domain whose CNAMEs have not verified within 7 days becomes
+retries after `next_attempt_at`, 15 minutes later or more after repeated failures. A domain whose CNAMEs have not verified within 7 days becomes
 `verification_failed` and is no longer retried; a new `EnsureCustomDomain` for it,
 such as the tenant removing and adding the domain again, restarts verification. No bundle is rebuilt, because the serving bundle never contained the
 failed SAN. A failed renewal leaves every domain's status and SAN in place while

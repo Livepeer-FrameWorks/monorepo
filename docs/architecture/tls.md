@@ -537,7 +537,7 @@ returns key material.
   order or Navigator stops before storing it, the current certificate stays.
 - **Keep the old one.** The statement that stores or deletes a certificate also
   copies the previous one, with its encrypted key, to
-  `navigator.superseded_certificates`. This includes ordinary renewals. The daily
+  `navigator.superseded_certificates`. This includes ordinary renewals. The hourly
   renewal worker deletes rows whose certificate has expired.
 - **Distribute.** Consumers read a replacement as they read a renewal: Foghorn's
   external listener within 30 seconds, edges through the hourly ConfigSeed or

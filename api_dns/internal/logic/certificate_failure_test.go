@@ -45,8 +45,7 @@ func TestCertificateOrderFailureIsLoggedNotStored(t *testing.T) {
 			h.manager.SetLogger(logger)
 			h.acme.obtainErr = errors.New(tc.detail)
 			h.store.pendingAliases = []store.TenantAlias{*h.alias}
-			_, err := h.manager.ProcessPendingTenantAliases(context.Background(), customDomainTestRoot, customDomainTestEmail)
-			require.NoError(t, err)
+			require.NoError(t, h.manager.ProcessPendingTenantAliases(context.Background(), customDomainTestRoot, customDomainTestEmail, runNow))
 			check(t, h.store.aliasError, hook)
 		})
 	}

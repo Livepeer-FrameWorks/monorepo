@@ -99,6 +99,19 @@ completion and lifecycle writes carry the generation they started under, so a
 delayed completion cannot cross a same-label reactivation or an a → b → a ABA
 transition. A database-backed issuance lease serializes each certificate or TLS
 bundle order across Navigator replicas; the cache is rechecked after acquisition.
+A second lease per domain name keeps two bundles that share a name from being
+ordered at the same time.
+
+Certificate orders run in the background, so a reconcile pass publishes DNS
+records without waiting for them. Certificates for the platform's own names have
+their own workers; tenant aliases, custom domains and tenant-owned clusters share
+others. An order ends after 5 minutes. After a failure the same set of domains is
+ordered again after 1 minute, and the wait doubles per failure up to 6 hours, or
+until the time the CA asks for if that is later. A changed set of domains is
+ordered at once. When a CA refuses every new order of the account, Navigator sends
+it none until the limit ends and uses the next CA if there is one. The waits are in
+`navigator.certificate_order_retries`, so every replica and a restarted Navigator
+keep them.
 
 Custom-domain lifecycle uses the same authority rule. A custom domain has exactly
 one served certificate: the tenant's `tenant:{id}` multi-SAN bundle. Navigator
@@ -107,7 +120,7 @@ never orders a per-domain certificate. After CNAME verification a domain waits i
 the alias's own first order. It then moves to `cert_issuing`, the bundle is
 re-ordered with its SAN, and success records the bundle's issuer and expiry on the
 row and publishes `cert_issued`. A failed order moves only that domain to
-`cert_failed` with `next_attempt_at` 15 minutes out. Nothing is rebuilt: the
+`cert_failed` with `next_attempt_at` at least 15 minutes out. Nothing is rebuilt: the
 last-good bundle never contained the SAN, and `cert_failed` domains are excluded
 from later orders. A failed renewal of an existing bundle is not a status change.
 The still-valid bundle keeps serving, so Navigator records `last_renewal_error`

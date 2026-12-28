@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-acme/lego/v4/certificate"
 	"github.com/go-acme/lego/v4/challenge"
+	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/go-acme/lego/v4/lego"
 	"github.com/go-acme/lego/v4/registration"
 	"github.com/stretchr/testify/require"
@@ -38,10 +39,13 @@ type fakeStore struct {
 	saveCertCalled               int
 	saveBundleCalled             int
 	saveAccountCalled            int
-	issuanceLeaseHeld            bool
-	issuanceLeaseOwners          []string
-	issuanceLeaseRenewed         bool
-	renewIssuanceLeaseFunc       func() (bool, error)
+	// issuanceLeaseHeld makes every lease another owner's.
+	issuanceLeaseHeld      bool
+	issuanceLeases         map[string]bool
+	orderRetries           map[string]store.CertificateOrderRetry
+	issuanceLeaseOwners    []string
+	issuanceLeaseRenewed   bool
+	renewIssuanceLeaseFunc func() (bool, error)
 	// customDomains, keyed by domain, backs the custom-domain lifecycle with
 	// the same transition fences as the SQL queries. Nil leaves those methods
 	// as permissive no-ops for tests outside the lifecycle.
@@ -80,24 +84,51 @@ func (f *fakeStore) SaveTLSBundle(ctx context.Context, bundle *store.TLSBundle) 
 	return f.saveTLSBundleFunc(ctx, bundle)
 }
 
-func (f *fakeStore) TryAcquireCertificateIssuanceLease(_ context.Context, _, owner string, _ time.Duration) (bool, error) {
+func (f *fakeStore) TryAcquireCertificateIssuanceLease(_ context.Context, leaseKey, owner string, _ time.Duration) (bool, error) {
 	f.issuanceLeaseOwners = append(f.issuanceLeaseOwners, owner)
-	if f.issuanceLeaseHeld {
+	if f.issuanceLeaseHeld || f.issuanceLeases[leaseKey] {
 		return false, nil
 	}
-	f.issuanceLeaseHeld = true
+	if f.issuanceLeases == nil {
+		f.issuanceLeases = map[string]bool{}
+	}
+	f.issuanceLeases[leaseKey] = true
 	return true, nil
 }
 
-func (f *fakeStore) RenewCertificateIssuanceLease(_ context.Context, _, _ string, _ time.Duration) (bool, error) {
+func (f *fakeStore) RenewCertificateIssuanceLease(_ context.Context, leaseKey, _ string, _ time.Duration) (bool, error) {
 	if f.renewIssuanceLeaseFunc != nil {
 		return f.renewIssuanceLeaseFunc()
 	}
-	if !f.issuanceLeaseHeld {
+	if !f.issuanceLeases[leaseKey] {
 		return false, nil
 	}
 	f.issuanceLeaseRenewed = true
 	return true, nil
+}
+
+func (f *fakeStore) CertificateOrderRetries(_ context.Context, keys []string) (map[string]store.CertificateOrderRetry, error) {
+	out := map[string]store.CertificateOrderRetry{}
+	for _, key := range keys {
+		if retry, ok := f.orderRetries[key]; ok {
+			retry.Waiting = retry.NextAttemptAt.After(time.Now())
+			out[key] = retry
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) SaveCertificateOrderRetry(_ context.Context, key string, failures int, delay time.Duration) error {
+	if f.orderRetries == nil {
+		f.orderRetries = map[string]store.CertificateOrderRetry{}
+	}
+	f.orderRetries[key] = store.CertificateOrderRetry{Failures: failures, NextAttemptAt: time.Now().Add(delay)}
+	return nil
+}
+
+func (f *fakeStore) ClearCertificateOrderRetry(_ context.Context, key string) error {
+	delete(f.orderRetries, key)
+	return nil
 }
 
 func TestIssuanceLeaseOwnerIsUniquePerAttempt(t *testing.T) {
@@ -122,7 +153,7 @@ func TestIssuanceLeaseMustStillBeOwnedBeforePublish(t *testing.T) {
 	require.NoError(t, err)
 	defer release()
 
-	fakeStore.issuanceLeaseHeld = false
+	fakeStore.issuanceLeases = nil
 	err = manager.renewIssuanceLeaseForPublish(context.Background(), "tls-bundle:tenant:tenant-123", owner)
 	require.ErrorIs(t, err, store.ErrIssuanceInProgress)
 }
@@ -172,8 +203,8 @@ func TestTenantBundleSANsIncludeOnlyIssuingAndIssuedCustomDomains(t *testing.T) 
 	require.ElementsMatch(t, []string{"issuing.example.test", "issued.example.test"}, domains)
 }
 
-func (f *fakeStore) ReleaseCertificateIssuanceLease(context.Context, string, string) error {
-	f.issuanceLeaseHeld = false
+func (f *fakeStore) ReleaseCertificateIssuanceLease(_ context.Context, leaseKey, _ string) error {
+	delete(f.issuanceLeases, leaseKey)
 	return nil
 }
 
@@ -416,7 +447,7 @@ type fakeACMEClient struct {
 	resource        *certificate.Resource
 }
 
-func (f *fakeACMEClient) SetDNS01Provider(provider challenge.Provider) error {
+func (f *fakeACMEClient) SetDNS01Provider(provider challenge.Provider, _ ...dns01.ChallengeOption) error {
 	f.provider = provider
 	return nil
 }
@@ -941,12 +972,12 @@ func (h *customDomainHarness) row(domain string) *store.TenantCustomDomain {
 	return h.store.customDomains[domain]
 }
 
-func (h *customDomainHarness) reconcile(t *testing.T, lookup func(context.Context, string) (string, error)) int {
+func (h *customDomainHarness) reconcile(t *testing.T, lookup func(context.Context, string) (string, error)) {
 	t.Helper()
-	processed, err := h.manager.ProcessPendingCustomDomains(context.Background(), customDomainTestRoot, customDomainTestEmail, lookup)
-	require.NoError(t, err)
-	return processed
+	require.NoError(t, h.manager.ProcessPendingCustomDomains(context.Background(), customDomainTestRoot, customDomainTestEmail, lookup, runNow))
 }
+
+func runNow(_ string, work func()) { work() }
 
 // A reconcile pass fails a domain still pending after the verification period
 // before it tries to verify anything, so the expired domain is not verified.
@@ -956,12 +987,11 @@ func TestProcessPendingCustomDomainsExpiresStaleVerification(t *testing.T) {
 		store.TenantCustomDomain{Domain: "fresh.example.com", Status: "pending_verification", VerificationStartedAt: time.Now()},
 	)
 	lookups := 0
-	processed := h.reconcile(t, func(context.Context, string) (string, error) {
+	h.reconcile(t, func(context.Context, string) (string, error) {
 		lookups++
 		return "", nil
 	})
 
-	require.Equal(t, 1, processed)
 	require.Equal(t, "verification_failed", h.row("stale.example.com").Status)
 	require.Equal(t, "pending_verification", h.row("fresh.example.com").Status)
 	require.Equal(t, 1, lookups, "only the domain still inside its period is verified")
@@ -1003,12 +1033,12 @@ func TestCustomDomainWaitsForIssuedAliasBeforeJoiningTenantBundle(t *testing.T) 
 	require.NoError(t, err)
 	require.Equal(t, tenantAliasTestSANs, h.acme.obtainedDomains)
 
-	require.Zero(t, h.reconcile(t, lookup))
+	h.reconcile(t, lookup)
 	require.Equal(t, "pending_alias", h.row("media.example.com").Status)
 	require.Equal(t, 1, h.acme.obtainCalled)
 
 	h.alias.Status = "cert_issued"
-	require.Equal(t, 1, h.reconcile(t, lookup))
+	h.reconcile(t, lookup)
 	require.Equal(t, "cert_issued", h.row("media.example.com").Status)
 	require.Equal(t, 2, h.acme.obtainCalled)
 	require.Equal(t, append(slices.Clone(tenantAliasTestSANs), "media.example.com"), h.acme.obtainedDomains)
@@ -1039,7 +1069,7 @@ func TestCustomDomainIssuanceFailureDefersRetryWithoutBundleRebuild(t *testing.T
 	require.Empty(t, h.saved)
 	require.Equal(t, "cert_issued", h.row("healthy.example.com").Status)
 
-	require.Zero(t, h.reconcile(t, lookup))
+	h.reconcile(t, lookup)
 	require.Zero(t, lookups, "cert_failed domain was re-verified before next_attempt_at")
 	require.Equal(t, "cert_failed", broken.Status)
 	require.Equal(t, 1, h.acme.obtainCalled)
@@ -1112,7 +1142,7 @@ func TestRemovedCustomDomainLeavesTenantBundleSANs(t *testing.T) {
 	)
 	require.NoError(t, h.manager.RemoveCustomDomain(context.Background(), "tenant-1", "gone.example.com"))
 
-	require.Equal(t, 1, h.reconcile(t, func(context.Context, string) (string, error) { return "acme", nil }))
+	h.reconcile(t, func(context.Context, string) (string, error) { return "acme", nil })
 	require.Equal(t, append(slices.Clone(tenantAliasTestSANs), "kept.example.com"), h.acme.obtainedDomains)
 	require.Nil(t, h.row("gone.example.com"))
 	require.Equal(t, "cert_issued", h.row("kept.example.com").Status)

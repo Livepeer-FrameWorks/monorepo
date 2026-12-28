@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +21,7 @@ import (
 )
 
 type fakeRenewStore struct {
+	mu              sync.Mutex
 	certs           []store.Certificate
 	bundles         []store.TLSBundle
 	aliases         map[string]*store.TenantAlias
@@ -49,6 +51,8 @@ func (f *fakeRenewStore) GetTenantAlias(_ context.Context, tenantID string) (*st
 }
 
 func (f *fakeRenewStore) RecordTenantCustomDomainRenewalFailure(_ context.Context, tenantID, errMsg string) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.renewalFailures = append(f.renewalFailures, renewalFailure{tenantID: tenantID, errMsg: errMsg})
 	return 1, nil
 }
@@ -57,13 +61,17 @@ func (f *fakeRenewStore) DeleteExpiredSupersededCertificates(context.Context) (i
 	return 0, nil
 }
 
+func (f *fakeRenewStore) DeleteStaleCertificateOrderRetries(context.Context) (int64, error) {
+	return 0, nil
+}
+
 func (f *fakeRenewStore) DeleteExpiredCertificateIssuanceLeases(context.Context) (int64, error) {
 	return 0, nil
 }
 
 type fakeIssuer struct {
-	results       []error
-	calls         []string
+	mu            sync.Mutex
+	results       map[string]error // by bundle ID
 	bundles       []string
 	tenantBundles []tenantBundleCall
 }
@@ -73,40 +81,31 @@ type tenantBundleCall struct {
 	subdomain string
 }
 
-func (f *fakeIssuer) IssueCertificate(ctx context.Context, tenantID, domain, email string) (string, string, time.Time, error) {
-	f.calls = append(f.calls, domain)
-	if len(f.results) == 0 {
-		return "", "", time.Time{}, nil
-	}
-	err := f.results[0]
-	f.results = f.results[1:]
-	return "", "", time.Time{}, err
-}
-
-func (f *fakeIssuer) EnsureTLSBundle(ctx context.Context, bundleID string, domains []string, email string) (*store.TLSBundle, error) {
+func (f *fakeIssuer) EnsureTLSBundle(_ context.Context, bundleID string, domains []string, _ string) (*store.TLSBundle, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.bundles = append(f.bundles, bundleID)
-	if len(f.results) == 0 {
-		return &store.TLSBundle{BundleID: bundleID, Domains: domains}, nil
-	}
-	err := f.results[0]
-	f.results = f.results[1:]
-	if err != nil {
+	if err := f.results[bundleID]; err != nil {
 		return nil, err
 	}
 	return &store.TLSBundle{BundleID: bundleID, Domains: domains}, nil
 }
 
 func (f *fakeIssuer) EnsureTenantWildcardCertificate(_ context.Context, tenantID, subdomain, _, _, _ string) (*store.TLSBundle, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.tenantBundles = append(f.tenantBundles, tenantBundleCall{tenantID: tenantID, subdomain: subdomain})
-	if len(f.results) == 0 {
-		return &store.TLSBundle{BundleID: "tenant:" + tenantID}, nil
-	}
-	err := f.results[0]
-	f.results = f.results[1:]
-	if err != nil {
+	if err := f.results["tenant:"+tenantID]; err != nil {
 		return nil, err
 	}
 	return &store.TLSBundle{BundleID: "tenant:" + tenantID}, nil
+}
+
+// renewOnce runs one pass and waits for the orders it submitted.
+func renewOnce(t *testing.T, worker *RenewalWorker) {
+	t.Helper()
+	worker.renewCertificates(t.Context())
+	waitIdle(t, worker.platformOrders, worker.tenantOrders)
 }
 
 // fakeScopeQM serves Quartermaster's cluster and TLS bundle lists one page per
@@ -172,60 +171,19 @@ func logEntries(hook *logrustest.Hook, message string) []*logrus.Entry {
 	return out
 }
 
-func TestRenewalWorkerRetriesWithBackoff(t *testing.T) {
-	retryErr := errors.New("rate limit: 429")
-	renewStore := &fakeRenewStore{
-		bundles: []store.TLSBundle{{BundleID: logic.BundleIDPlatformEdgeGlobal, Domains: []string{"edge.example.com"}}},
-	}
-	issuer := &fakeIssuer{
-		results: []error{retryErr, retryErr, nil},
-	}
-	var sleeps []time.Duration
-
-	worker := &RenewalWorker{
-		store:       renewStore,
-		certManager: issuer,
-		qm:          &fakeScopeQM{},
-		logger:      logging.NewLogger(),
-		acmeEmail:   "ops@example.com",
-		sleep: func(ctx context.Context, duration time.Duration) error {
-			sleeps = append(sleeps, duration)
-			return nil
-		},
-	}
-
-	worker.renewCertificates(context.Background())
-
-	require.Equal(t, []string{logic.BundleIDPlatformEdgeGlobal, logic.BundleIDPlatformEdgeGlobal, logic.BundleIDPlatformEdgeGlobal}, issuer.bundles)
-	require.Equal(t, []time.Duration{30 * time.Second, 60 * time.Second}, sleeps)
-}
-
-func TestRenewalWorkerSkipsRetriesOnNonRetryableErrorAndContinues(t *testing.T) {
-	nonRetryErr := errors.New("invalid response")
+// A failed renewal neither stops the pass nor is repeated within it: its retry
+// time, kept in the store, decides which later pass orders again.
+func TestRenewalWorkerContinuesAfterAFailedOrder(t *testing.T) {
 	renewStore := &fakeRenewStore{
 		bundles: []store.TLSBundle{
 			{BundleID: logic.BundleIDPlatformEdgeGlobal, Domains: []string{"edge.example.com"}},
 			{BundleID: logic.BundleIDPoolAssignedGlobal, Domains: []string{"foghorn.example.com"}},
 		},
 	}
-	issuer := &fakeIssuer{
-		results: []error{nonRetryErr, nil},
-	}
-
-	worker := &RenewalWorker{
-		store:       renewStore,
-		certManager: issuer,
-		qm:          &fakeScopeQM{},
-		logger:      logging.NewLogger(),
-		acmeEmail:   "ops@example.com",
-		sleep: func(ctx context.Context, duration time.Duration) error {
-			return nil
-		},
-	}
-
-	worker.renewCertificates(context.Background())
-
-	require.Equal(t, []string{logic.BundleIDPlatformEdgeGlobal, logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
+	issuer := &fakeIssuer{results: map[string]error{logic.BundleIDPlatformEdgeGlobal: errors.New("rate limit: 429")}}
+	worker := NewRenewalWorker(renewStore, issuer, &fakeScopeQM{}, logging.NewLogger(), "example.com", "ops@example.com")
+	renewOnce(t, worker)
+	require.ElementsMatch(t, []string{logic.BundleIDPlatformEdgeGlobal, logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
 }
 
 // Certificate rows are the cache behind IssueCertificate, which reissues a
@@ -243,9 +201,10 @@ func TestRenewalWorkerDoesNotRenewCertificateRows(t *testing.T) {
 	}
 	issuer := &fakeIssuer{}
 	worker := NewRenewalWorker(renewStore, issuer, &fakeScopeQM{}, logging.NewLogger(), "frameworks.network", "ops@example.com")
-	worker.renewCertificates(context.Background())
+	renewOnce(t, worker)
 
-	require.Empty(t, issuer.calls)
+	require.Empty(t, issuer.bundles)
+	require.Empty(t, issuer.tenantBundles)
 }
 
 func TestRenewalWorkerRenewsTenantTLSOnlyThroughIssuedAliasBundles(t *testing.T) {
@@ -264,7 +223,7 @@ func TestRenewalWorkerRenewsTenantTLSOnlyThroughIssuedAliasBundles(t *testing.T)
 	}
 	issuer := &fakeIssuer{}
 	worker := NewRenewalWorker(renewStore, issuer, &fakeScopeQM{}, logging.NewLogger(), "frameworks.network", "ops@example.com")
-	worker.renewCertificates(context.Background())
+	renewOnce(t, worker)
 
 	require.Equal(t, []tenantBundleCall{{tenantID: tenantID, subdomain: "alias"}}, issuer.tenantBundles)
 	require.Equal(t, []string{logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
@@ -288,14 +247,14 @@ func TestTenantBundleRenewalFailureRecordsCustomDomainRenewalError(t *testing.T)
 			fencedTenant:  {TenantID: fencedTenant, Subdomain: "fenced", Status: "cert_issued"},
 		},
 	}
-	issuer := &fakeIssuer{results: []error{
-		errors.New("acme: order rejected"),
-		store.ErrIssuanceInProgress,
-		store.ErrAuthorityLost,
-		errors.New("acme: platform order rejected"),
+	issuer := &fakeIssuer{results: map[string]error{
+		"tenant:" + failingTenant:        errors.New("acme: order rejected"),
+		"tenant:" + leasedTenant:         store.ErrIssuanceInProgress,
+		"tenant:" + fencedTenant:         store.ErrAuthorityLost,
+		logic.BundleIDPoolAssignedGlobal: errors.New("acme: platform order rejected"),
 	}}
 	worker := NewRenewalWorker(renewStore, issuer, &fakeScopeQM{}, logging.NewLogger(), "frameworks.network", "ops@example.com")
-	worker.renewCertificates(context.Background())
+	renewOnce(t, worker)
 
 	require.Len(t, issuer.tenantBundles, 3)
 	require.Equal(t, []string{logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
@@ -306,7 +265,7 @@ func TestRenewalWorkerChecksBundlesWhenNoCertificatesExpire(t *testing.T) {
 	renewStore := &fakeRenewStore{bundles: []store.TLSBundle{{BundleID: logic.BundleIDPoolAssignedGlobal, Domains: []string{"platform.example.test"}}}}
 	issuer := &fakeIssuer{}
 	worker := NewRenewalWorker(renewStore, issuer, &fakeScopeQM{}, logging.NewLogger(), "frameworks.network", "ops@example.com")
-	worker.renewCertificates(context.Background())
+	renewOnce(t, worker)
 	require.Equal(t, []string{logic.BundleIDPoolAssignedGlobal}, issuer.bundles)
 }
 
@@ -353,9 +312,9 @@ func TestRenewalWorkerRenewsOnlyDeclaredPlatformBundles(t *testing.T) {
 	logger.SetLevel(logrus.DebugLevel)
 	hook := logrustest.NewLocal(logger)
 	worker := NewRenewalWorker(renewStore, issuer, qm, logger, "frameworks.network", "ops@example.com")
-	worker.renewCertificates(context.Background())
+	renewOnce(t, worker)
 
-	require.Equal(t, []string{secondPageBundle, activeBundle, logic.BundleIDPlatformEdgeGlobal}, issuer.bundles)
+	require.ElementsMatch(t, []string{secondPageBundle, activeBundle, logic.BundleIDPlatformEdgeGlobal}, issuer.bundles)
 	require.Equal(t, []tenantBundleCall{{tenantID: tenantID, subdomain: "alias"}}, issuer.tenantBundles)
 	require.Empty(t, logEntries(hook, "Failed to renew tls bundle"))
 
@@ -394,7 +353,7 @@ func TestRenewalWorkerSkipsPlatformBundlesWhenDeclaredScopeIsUnreadable(t *testi
 			logger := logging.NewLogger()
 			hook := logrustest.NewLocal(logger)
 			worker := NewRenewalWorker(renewStore, issuer, qm, logger, "frameworks.network", "ops@example.com")
-			worker.renewCertificates(context.Background())
+			renewOnce(t, worker)
 
 			require.Empty(t, issuer.bundles)
 			require.Equal(t, []tenantBundleCall{{tenantID: tenantID, subdomain: "alias"}}, issuer.tenantBundles)

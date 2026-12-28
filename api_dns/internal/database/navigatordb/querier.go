@@ -12,9 +12,11 @@ import (
 
 type Querier interface {
 	CompleteTenantCustomDomainIssuance(ctx context.Context, arg CompleteTenantCustomDomainIssuanceParams) (int64, error)
+	DeleteCertificateOrderRetry(ctx context.Context, orderKey string) error
 	DeleteExpiredCertificateIssuanceLeases(ctx context.Context) (int64, error)
 	DeleteExpiredSupersededCertificates(ctx context.Context) (int64, error)
 	DeletePlatformCertificate(ctx context.Context, domain string) error
+	DeleteStaleCertificateOrderRetries(ctx context.Context) (int64, error)
 	DeleteTenantAlias(ctx context.Context, tenantID string) (int64, error)
 	DeleteTenantAliasRetirement(ctx context.Context, arg DeleteTenantAliasRetirementParams) error
 	DeleteTenantCertificate(ctx context.Context, arg DeleteTenantCertificateParams) error
@@ -49,6 +51,7 @@ type Querier interface {
 	InsertTenantAliasRetirement(ctx context.Context, arg InsertTenantAliasRetirementParams) error
 	ListAllCertificates(ctx context.Context) ([]ListAllCertificatesRow, error)
 	ListAllTLSBundles(ctx context.Context) ([]ListAllTLSBundlesRow, error)
+	ListCertificateOrderRetries(ctx context.Context, orderKeys []string) ([]ListCertificateOrderRetriesRow, error)
 	ListExpiringTLSBundles(ctx context.Context, expiresAt time.Time) ([]NavigatorTlsBundle, error)
 	ListPendingTenantAliases(ctx context.Context) ([]NavigatorTenantAlias, error)
 	ListPlatformCertificates(ctx context.Context) ([]NavigatorCertificate, error)
@@ -80,6 +83,7 @@ type Querier interface {
 	// revocation, or the alias intent is absent — the caller reports applied=false
 	// for both and the Quartermaster backstop re-drives the absent-alias case.
 	RevokeTenantAliasClusterAuthority(ctx context.Context, arg RevokeTenantAliasClusterAuthorityParams) (bool, error)
+	SaveCertificateOrderRetry(ctx context.Context, arg SaveCertificateOrderRetryParams) error
 	SaveInternalCA(ctx context.Context, arg SaveInternalCAParams) (time.Time, error)
 	SaveInternalCertificate(ctx context.Context, arg SaveInternalCertificateParams) (SaveInternalCertificateRow, error)
 	SavePlatformACMEAccount(ctx context.Context, arg SavePlatformACMEAccountParams) (SavePlatformACMEAccountRow, error)

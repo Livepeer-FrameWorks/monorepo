@@ -596,6 +596,60 @@ func (s *Store) DeleteExpiredCertificateIssuanceLeases(ctx context.Context) (int
 	return rows, err
 }
 
+// CertificateOrderRetry is the state of a certificate order that failed.
+type CertificateOrderRetry struct {
+	Failures      int
+	NextAttemptAt time.Time
+	// Waiting is true until NextAttemptAt, by the database's clock.
+	Waiting bool
+}
+
+// CertificateOrderRetries returns the recorded retries among keys.
+func (s *Store) CertificateOrderRetries(ctx context.Context, keys []string) (map[string]CertificateOrderRetry, error) {
+	var rows []navigatordb.ListCertificateOrderRetriesRow
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var queryErr error
+		rows, queryErr = s.q.ListCertificateOrderRetries(ctx, keys)
+		return queryErr
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]CertificateOrderRetry, len(rows))
+	for _, row := range rows {
+		out[row.OrderKey] = CertificateOrderRetry{Failures: int(row.Failures), NextAttemptAt: row.NextAttemptAt, Waiting: row.Waiting}
+	}
+	return out, nil
+}
+
+// SaveCertificateOrderRetry holds orders under key back for delay.
+func (s *Store) SaveCertificateOrderRetry(ctx context.Context, key string, failures int, delay time.Duration) error {
+	return database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		return s.q.SaveCertificateOrderRetry(ctx, navigatordb.SaveCertificateOrderRetryParams{
+			OrderKey: key, Failures: int32(failures), DelaySeconds: int64(delay / time.Second),
+		})
+	})
+}
+
+// ClearCertificateOrderRetry forgets the failures under key.
+func (s *Store) ClearCertificateOrderRetry(ctx context.Context, key string) error {
+	return database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		return s.q.DeleteCertificateOrderRetry(ctx, key)
+	})
+}
+
+// DeleteStaleCertificateOrderRetries removes retries that nothing has ordered
+// for since long after they were due, such as those of a removed domain.
+func (s *Store) DeleteStaleCertificateOrderRetries(ctx context.Context) (int64, error) {
+	var rows int64
+	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
+		var queryErr error
+		rows, queryErr = s.q.DeleteStaleCertificateOrderRetries(ctx)
+		return queryErr
+	})
+	return rows, err
+}
+
 func (s *Store) ListExpiringTLSBundles(ctx context.Context, threshold time.Duration) ([]TLSBundle, error) {
 	expiryLimit := time.Now().Add(threshold)
 	var rows []navigatordb.NavigatorTlsBundle

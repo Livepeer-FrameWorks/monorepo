@@ -154,9 +154,9 @@ func setVerifyFailure(ctx context.Context, st customDomainStore, row store.Tenan
 	return fmt.Errorf("%s", msg)
 }
 
-// customDomainIssueRetryDelay spaces tenant bundle orders after a custom
-// domain's SAN failed, so a persistently broken domain does not place an ACME
-// order on every reconcile tick.
+// customDomainIssueRetryDelay is the least time before a custom domain whose SAN
+// failed joins another tenant bundle order. Repeated failures wait longer
+// (orderRetryDelay).
 const customDomainIssueRetryDelay = 15 * time.Minute
 
 // IssueCustomDomainCertificate admits a verified domain into the tenant bundle,
@@ -184,7 +184,17 @@ func (m *CertManager) IssueCustomDomainCertificate(ctx context.Context, row stor
 	if !transitioned {
 		return nil
 	}
-	bundle, err := m.EnsureTenantWildcardCertificate(ctx, row.TenantID, alias.Subdomain, TenantAliasZoneLabel, rootDomain, email)
+	return m.orderCustomDomain(ctx, row, alias.Subdomain, rootDomain, email)
+}
+
+// orderCustomDomain orders the tenant bundle for a cert_issuing domain. While
+// another order for the bundle runs, the domain stays cert_issuing and the next
+// pass continues it, which also picks up a domain whose process stopped.
+func (m *CertManager) orderCustomDomain(ctx context.Context, row store.TenantCustomDomain, tenantSubdomain, rootDomain, email string) error {
+	bundle, err := m.EnsureTenantWildcardCertificate(ctx, row.TenantID, tenantSubdomain, TenantAliasZoneLabel, rootDomain, email)
+	if errors.Is(err, store.ErrIssuanceInProgress) {
+		return err
+	}
 	if err == nil && !slices.Contains(bundle.Domains, row.Domain) {
 		err = fmt.Errorf("tenant tls bundle does not cover %s", row.Domain)
 	}
@@ -206,7 +216,11 @@ func (m *CertManager) IssueCustomDomainCertificate(ctx context.Context, row stor
 // nothing to rebuild; the next scheduled bundle order simply omits it.
 func (m *CertManager) failCustomDomainIssue(ctx context.Context, row store.TenantCustomDomain, cause error) error {
 	m.logOrderFailure(row.TenantID, row.Domain, cause)
-	if _, statusErr := m.store.FailTenantCustomDomainIssuance(ctx, row.TenantID, row.Domain, CertificateOrderFailureText(cause), customDomainIssueRetryDelay); statusErr != nil {
+	delay := customDomainIssueRetryDelay
+	if retry := (*OrderRetryError)(nil); errors.As(cause, &retry) {
+		delay = max(delay, time.Until(retry.RetryAt))
+	}
+	if _, statusErr := m.store.FailTenantCustomDomainIssuance(ctx, row.TenantID, row.Domain, CertificateOrderFailureText(cause), delay); statusErr != nil {
 		return fmt.Errorf("cert issue + status update: %w (status: %w)", cause, statusErr)
 	}
 	return cause
@@ -263,7 +277,7 @@ type customDomainStore interface {
 }
 
 // ProcessPendingCustomDomains runs the per-tick custom-domain reconciler.
-// Returns the number of rows whose status transitioned.
+// Each tenant's domains go to run together, because they share one bundle.
 //
 // pending_verification → verified:      both CNAMEs resolve to the platform.
 // pending_verification → verification_failed: CustomDomainVerificationPeriod passed.
@@ -271,6 +285,7 @@ type customDomainStore interface {
 // pending_alias        → verified:      the tenant alias bundle is issued.
 // verified             → cert_issued:   the tenant bundle now includes the SAN.
 // verified             → cert_failed:   the tenant bundle order failed.
+// cert_issuing         → as verified:   an order that did not finish is continued.
 // cert_failed          → verified:      next_attempt_at passed and CNAMEs still resolve.
 // tearing_down         → (deleted):     the tenant bundle no longer includes the SAN.
 //
@@ -278,72 +293,78 @@ type customDomainStore interface {
 // from navigator.tenant_aliases.subdomain), used to compute the expected
 // traffic CNAME target. Returning empty + nil means "tenant has no alias"
 // and the custom domain stays in pending_verification until it does.
-func (m *CertManager) ProcessPendingCustomDomains(ctx context.Context, rootDomain, email string, tenantSubdomainLookup func(ctx context.Context, tenantID string) (string, error)) (int, error) {
+func (m *CertManager) ProcessPendingCustomDomains(ctx context.Context, rootDomain, email string, tenantSubdomainLookup func(ctx context.Context, tenantID string) (string, error), run TenantWork) error {
 	rootDomain = strings.TrimSpace(rootDomain)
 	if rootDomain == "" {
-		return 0, fmt.Errorf("rootDomain is required")
+		return fmt.Errorf("rootDomain is required")
 	}
-	expired, err := m.store.ExpireTenantCustomDomainVerifications(ctx, CustomDomainVerificationPeriod)
+	if _, err := m.store.ExpireTenantCustomDomainVerifications(ctx, CustomDomainVerificationPeriod); err != nil {
+		return fmt.Errorf("expire custom domain verifications: %w", err)
+	}
+	rows, err := m.store.ListTenantCustomDomainsByStatus(ctx, []string{"pending_verification", "verified", "pending_alias", "cert_issuing", "cert_failed", "tearing_down"})
 	if err != nil {
-		return 0, fmt.Errorf("expire custom domain verifications: %w", err)
+		return fmt.Errorf("list custom domains: %w", err)
 	}
-	rows, err := m.store.ListTenantCustomDomainsByStatus(ctx, []string{"pending_verification", "verified", "pending_alias", "cert_failed", "tearing_down"})
-	if err != nil {
-		return 0, fmt.Errorf("list custom domains: %w", err)
-	}
-	now := time.Now()
-	processed := expired
+	byTenant := map[string][]store.TenantCustomDomain{}
+	var tenants []string
 	for _, row := range rows {
-		switch row.Status {
-		case "pending_alias":
-			alias, aliasErr := m.store.GetTenantAlias(ctx, row.TenantID)
-			if aliasErr != nil || alias.Status != "cert_issued" {
-				continue
-			}
-			promoted, statusErr := m.store.SetTenantCustomDomainStatus(ctx, row.TenantID, row.Domain, "pending_alias", "verified", "")
-			if statusErr != nil || !promoted {
-				continue
-			}
-			processed++
-			row.Status = "verified"
-			if issueErr := m.IssueCustomDomainCertificate(ctx, row, rootDomain, email); issueErr != nil {
-				// The issuance path persists the failure on the row.
-				continue
-			}
-		case "cert_failed":
-			if row.NextAttemptAt.Valid && row.NextAttemptAt.Time.After(now) {
-				continue
-			}
-			sub, lookupErr := tenantSubdomainLookup(ctx, row.TenantID)
-			if lookupErr != nil || sub == "" {
-				continue
-			}
-			if err := m.VerifyCustomDomain(ctx, row, sub, rootDomain); err != nil {
-				continue
-			}
-			processed++
-		case "pending_verification":
-			sub, lookupErr := tenantSubdomainLookup(ctx, row.TenantID)
-			if lookupErr != nil || sub == "" {
-				continue
-			}
-			if err := m.VerifyCustomDomain(ctx, row, sub, rootDomain); err != nil {
-				continue
-			}
-			processed++
-		// Fall through to issuance on the next tick to avoid blocking
-		// the worker on a slow ACME order.
-		case "verified":
-			if err := m.IssueCustomDomainCertificate(ctx, row, rootDomain, email); err != nil {
-				continue
-			}
-			processed++
-		case "tearing_down":
-			if err := m.FinalizeCustomDomainRemoval(ctx, row.TenantID, row.Domain, rootDomain, email); err != nil {
-				continue
-			}
-			processed++
+		if _, seen := byTenant[row.TenantID]; !seen {
+			tenants = append(tenants, row.TenantID)
 		}
+		byTenant[row.TenantID] = append(byTenant[row.TenantID], row)
 	}
-	return processed, nil
+	for _, tenantID := range tenants {
+		run("domains:"+tenantID, func() {
+			for _, row := range byTenant[tenantID] {
+				m.processPendingCustomDomain(ctx, row, rootDomain, email, tenantSubdomainLookup)
+			}
+		})
+	}
+	return nil
+}
+
+// processPendingCustomDomain advances one domain. Each step stores its own
+// failure on the row, and the next pass continues from there.
+func (m *CertManager) processPendingCustomDomain(ctx context.Context, row store.TenantCustomDomain, rootDomain, email string, tenantSubdomainLookup func(ctx context.Context, tenantID string) (string, error)) {
+	switch row.Status {
+	case "pending_alias":
+		alias, err := m.store.GetTenantAlias(ctx, row.TenantID)
+		if err != nil || alias.Status != "cert_issued" {
+			return
+		}
+		promoted, err := m.store.SetTenantCustomDomainStatus(ctx, row.TenantID, row.Domain, "pending_alias", "verified", "")
+		if err != nil || !promoted {
+			return
+		}
+		row.Status = "verified"
+		m.stepFailed(row, m.IssueCustomDomainCertificate(ctx, row, rootDomain, email))
+	case "pending_verification", "cert_failed":
+		if row.Status == "cert_failed" && row.NextAttemptAt.Valid && row.NextAttemptAt.Time.After(time.Now()) {
+			return
+		}
+		sub, err := tenantSubdomainLookup(ctx, row.TenantID)
+		if err != nil || sub == "" {
+			return
+		}
+		// The next pass orders the certificate of a domain verified here.
+		m.stepFailed(row, m.VerifyCustomDomain(ctx, row, sub, rootDomain))
+	case "verified":
+		m.stepFailed(row, m.IssueCustomDomainCertificate(ctx, row, rootDomain, email))
+	case "cert_issuing":
+		alias, err := m.store.GetTenantAlias(ctx, row.TenantID)
+		if err != nil || alias.Status != "cert_issued" {
+			return
+		}
+		m.stepFailed(row, m.orderCustomDomain(ctx, row, alias.Subdomain, rootDomain, email))
+	case "tearing_down":
+		m.stepFailed(row, m.FinalizeCustomDomainRemoval(ctx, row.TenantID, row.Domain, rootDomain, email))
+	}
+}
+
+func (m *CertManager) stepFailed(row store.TenantCustomDomain, err error) {
+	if err != nil && m.logger != nil {
+		m.logger.WithError(err).WithFields(logging.Fields{
+			"tenant_id": row.TenantID, "domain": row.Domain, "status": row.Status,
+		}).Debug("Custom domain step failed; the next pass continues")
+	}
 }

@@ -59,11 +59,11 @@ func TestPeriscopeIngestDeclaresBothRuntimeStores(t *testing.T) {
 
 func TestNavigatorCapabilitiesCoverAliasWorkQueues(t *testing.T) {
 	capabilities := CapabilitiesFor("navigator", EnginePostgres)
-	if len(capabilities) != 2 {
-		t.Fatalf("Navigator capabilities = %d, want edge state and retirement queue", len(capabilities))
+	if len(capabilities) != 3 {
+		t.Fatalf("Navigator capabilities = %d, want edge state, retirement queue and order retries", len(capabilities))
 	}
-	if capabilities[0].Name != "tenant edge apply state" || capabilities[1].Name != "tenant alias retirement queue" {
-		t.Fatalf("Navigator capability names = %q, %q", capabilities[0].Name, capabilities[1].Name)
+	if capabilities[0].Name != "tenant edge apply state" || capabilities[1].Name != "tenant alias retirement queue" || capabilities[2].Name != "certificate order retries" {
+		t.Fatalf("Navigator capability names = %q, %q, %q", capabilities[0].Name, capabilities[1].Name, capabilities[2].Name)
 	}
 }
 

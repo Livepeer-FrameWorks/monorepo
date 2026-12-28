@@ -91,6 +91,7 @@ var capabilityCatalog = map[string][]Capability{
 	"navigator": {
 		{Name: "tenant edge apply state", Engine: EnginePostgres, Probe: "SELECT tenant_id, cluster_id, node_id, bundle_id, state, last_seed_version, last_delivery_sequence FROM navigator.tenant_edge_apply_state LIMIT 0"},
 		{Name: "tenant alias retirement queue", Engine: EnginePostgres, Probe: "SELECT tenant_id, subdomain, requested_at, attempts, last_error FROM navigator.tenant_alias_retirements LIMIT 0"},
+		{Name: "certificate order retries", Engine: EnginePostgres, Probe: "SELECT order_key, failures, next_attempt_at FROM navigator.certificate_order_retries LIMIT 0", IntroducedIn: "v0.3.26"},
 	},
 	"network-observer": {
 		{Name: "durable network observation inbox", Engine: EnginePostgres, Probe: "SELECT i.tenant_id,i.id,i.status,i.error_code,i.payload,l.pending_bytes,l.last_processed_at FROM network_observer.observation_inbox i,network_observer.inbox_limits l LIMIT 0", IntroducedIn: "v0.3.16"},

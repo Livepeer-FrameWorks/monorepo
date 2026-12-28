@@ -36,6 +36,8 @@ type acmeTestServer struct {
 	orders  int
 	// rateLimited refuses every new order.
 	rateLimited bool
+	// silent holds every new order until it closes.
+	silent chan struct{}
 }
 
 func newACMETestServer(t *testing.T) *acmeTestServer {
@@ -65,6 +67,9 @@ type acmeJWS struct {
 }
 
 func (s *acmeTestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if s.silent != nil && r.URL.Path == "/new-order" {
+		<-s.silent
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	nonce := make([]byte, 8)

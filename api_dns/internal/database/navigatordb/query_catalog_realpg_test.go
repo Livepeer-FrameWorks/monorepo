@@ -1132,8 +1132,8 @@ func assertNoTenantEdgeRows(t *testing.T, ctx context.Context, db *sql.DB, tenan
 func prepareNavigatorQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := navigatorGeneratedQueries(t)
-	if len(queries) != 64 {
-		t.Fatalf("found %d generated Navigator queries, want 64", len(queries))
+	if len(queries) != 68 {
+		t.Fatalf("found %d generated Navigator queries, want 68", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
@@ -1206,6 +1206,13 @@ func navigatorGeneratedQueries(t *testing.T) []navigatorGeneratedQuery {
 
 func startNavigatorQueryCatalogRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "navigator_query_catalog", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -1228,10 +1235,6 @@ func startNavigatorQueryCatalogRealPG(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {

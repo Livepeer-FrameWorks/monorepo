@@ -942,6 +942,13 @@ VALUES ('tenant:' || $1::text, '["issued.example.test"]'::jsonb, 'bundle-cert', 
 
 func startNavigatorStoreRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "navigator_store", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -964,10 +971,6 @@ func startNavigatorStoreRealPG(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {
@@ -1013,4 +1016,39 @@ func startNavigatorStoreRealYugabyte(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	return db
+}
+
+func TestNavigatorCertificateOrderRetries_RealPG(t *testing.T) {
+	db := startNavigatorStoreRealPG(t)
+	ctx := t.Context()
+	store := NewStore(db, nil)
+	if err := store.SaveCertificateOrderRetry(ctx, "domains:a", 1, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveCertificateOrderRetry(ctx, "domains:a", 2, 2*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SaveCertificateOrderRetry(ctx, "domains:b", 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	retries, err := store.CertificateOrderRetries(ctx, []string{"domains:a", "domains:b", "domains:c"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := retries["domains:a"], retries["domains:b"]
+	if len(retries) != 2 || a.Failures != 2 || !a.Waiting || time.Until(a.NextAttemptAt) < time.Hour || b.Failures != 1 || b.Waiting {
+		t.Fatalf("retries = %+v", retries)
+	}
+	if err := store.ClearCertificateOrderRetry(ctx, "domains:a"); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := store.DeleteStaleCertificateOrderRetries(ctx); err != nil || deleted != 0 {
+		t.Fatalf("deleted a retry that was due just now: %d %v", deleted, err)
+	}
+	if _, err := db.ExecContext(ctx, `UPDATE navigator.certificate_order_retries SET next_attempt_at = NOW() - INTERVAL '8 days'`); err != nil {
+		t.Fatal(err)
+	}
+	if deleted, err := store.DeleteStaleCertificateOrderRetries(ctx); err != nil || deleted != 1 {
+		t.Fatalf("stale retries deleted = %d %v, want 1", deleted, err)
+	}
 }

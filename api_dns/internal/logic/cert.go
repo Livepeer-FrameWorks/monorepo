@@ -25,6 +25,7 @@ import (
 	"github.com/go-acme/lego/v4/certcrypto"
 	"github.com/go-acme/lego/v4/certificate"
 	"github.com/go-acme/lego/v4/challenge"
+	"github.com/go-acme/lego/v4/challenge/dns01"
 	"github.com/go-acme/lego/v4/lego"
 	"github.com/go-acme/lego/v4/providers/dns/bunny"
 	"github.com/go-acme/lego/v4/providers/dns/cloudflare"
@@ -36,6 +37,7 @@ const platformCertTenantID = ""
 
 // CertManager handles certificate issuance logic
 type certStore interface {
+	certOrderStore
 	GetCertificate(ctx context.Context, tenantID, domain string) (*store.Certificate, error)
 	SaveCertificate(ctx context.Context, tenantID string, cert *store.Certificate) error
 	DeleteCertificate(ctx context.Context, tenantID, domain string) error
@@ -78,7 +80,7 @@ type certStore interface {
 }
 
 type acmeClient interface {
-	SetDNS01Provider(provider challenge.Provider) error
+	SetDNS01Provider(provider challenge.Provider, opts ...dns01.ChallengeOption) error
 	Register() (*registration.Resource, error)
 	// RegisterWithEAB is used by CAs that require External Account
 	// Binding (Google Trust Services). Let's Encrypt clients can leave
@@ -96,6 +98,7 @@ type CertManager struct {
 	settingsSource               func() IssuanceSettings
 	// acmeHTTPClient sends revocations; orders use the client of lego.Config.
 	acmeHTTPClient *http.Client
+	orderTimeout   time.Duration
 	lookupCNAME    func(ctx context.Context, host string) (string, error)
 	logger         logging.Logger
 }
@@ -128,6 +131,7 @@ func NewCertManager(s certStore) *CertManager {
 		store:             s,
 		lookupCNAME:       net.DefaultResolver.LookupCNAME,
 		acmeClientFactory: newLegoClient,
+		orderTimeout:      certificateOrderTimeout,
 		acmeHTTPClient:    &http.Client{Timeout: 30 * time.Second, Transport: http.DefaultTransport},
 		dnsProviderFactory: func() (challenge.Provider, error) {
 			return cloudflare.NewDNSProvider()
@@ -321,7 +325,7 @@ func (m *CertManager) issueCertificate(ctx context.Context, tenantID, domain, em
 		return "", "", time.Time{}, fmt.Errorf("failed to check certificate cache: %w", err)
 	}
 	leaseKey := "certificate:" + tenantID + ":" + domain
-	leaseOwner, release, err := m.acquireIssuanceLease(ctx, leaseKey)
+	leaseOwner, release, err := m.acquireOrderLeases(ctx, leaseKey, []string{domain})
 	if err != nil {
 		return "", "", time.Time{}, err
 	}
@@ -350,26 +354,12 @@ func (m *CertManager) issueCertificate(ctx context.Context, tenantID, domain, em
 		}
 	}
 
-	var certificatePEM, privateKeyPEM string
-	var expiry time.Time
-	var issuedBy CAProvider
-	var lastErr error
-	for _, ca := range cas {
-		certificatePEM, privateKeyPEM, expiry, lastErr = m.obtainCertificate(ctx, tenantID, []string{domain}, email, ca)
-		if lastErr == nil {
-			issuedBy = ca
-			break
-		}
-		if !isRateLimitError(lastErr) {
-			break
-		}
-		// Rate-limited: try next CA in the order.
-	}
-	if lastErr != nil {
-		return "", "", time.Time{}, lastErr
+	issued, err := m.orderCertificate(ctx, tenantID, []string{domain}, email, cas, m.providerFactoryFor([]string{domain}), replaceKey != "")
+	if err != nil {
+		return "", "", time.Time{}, err
 	}
 
-	if reuseErr := refuseReusedKey(certificatePEM, replaceKey); reuseErr != nil {
+	if reuseErr := refuseReusedKey(issued.certPEM, replaceKey); reuseErr != nil {
 		return "", "", time.Time{}, reuseErr
 	}
 
@@ -377,10 +367,10 @@ func (m *CertManager) issueCertificate(ctx context.Context, tenantID, domain, em
 	// so renewals route correctly.
 	newCert := &store.Certificate{
 		Domain:    domain,
-		CertPEM:   certificatePEM,
-		KeyPEM:    privateKeyPEM,
-		ExpiresAt: expiry,
-		IssuerCA:  string(issuedBy),
+		CertPEM:   issued.certPEM,
+		KeyPEM:    issued.keyPEM,
+		ExpiresAt: issued.expiresAt,
+		IssuerCA:  string(issued.issuer),
 	}
 	if err := m.renewIssuanceLeaseForPublish(ctx, leaseKey, leaseOwner); err != nil {
 		return "", "", time.Time{}, err
@@ -389,7 +379,7 @@ func (m *CertManager) issueCertificate(ctx context.Context, tenantID, domain, em
 		return "", "", time.Time{}, fmt.Errorf("failed to save certificate: %w", err)
 	}
 
-	return newCert.CertPEM, newCert.KeyPEM, expiry, nil
+	return newCert.CertPEM, newCert.KeyPEM, newCert.ExpiresAt, nil
 }
 
 // pinnedCAOrder tries the CA that issued the current certificate first, then
@@ -446,12 +436,7 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 		}
 	}
 	if providerFactory == nil {
-		providerFactory = m.dnsProviderFactory
-		if m.dnsProviderForDomainsFactory != nil {
-			providerFactory = func() (challenge.Provider, error) {
-				return m.dnsProviderForDomainsFactory(domains)
-			}
-		}
+		providerFactory = m.providerFactoryFor(domains)
 	}
 
 	var pinnedCA CAProvider
@@ -473,7 +458,7 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 		return nil, fmt.Errorf("failed to check tls bundle cache: %w", err)
 	}
 	leaseKey := "tls-bundle:" + bundleID
-	leaseOwner, release, err := m.acquireIssuanceLease(ctx, leaseKey)
+	leaseOwner, release, err := m.acquireOrderLeases(ctx, leaseKey, domains)
 	if err != nil {
 		return nil, err
 	}
@@ -497,34 +482,21 @@ func (m *CertManager) ensureTLSBundle(ctx context.Context, bundleID string, doma
 	} else {
 		cas = caOrder(m.issuanceSettings())
 	}
-	var certificatePEM, privateKeyPEM string
-	var expiry time.Time
-	var issuingCA CAProvider
-	var lastErr error
-	for _, ca := range cas {
-		certificatePEM, privateKeyPEM, expiry, lastErr = m.obtainCertificateWith(ctx, platformCertTenantID, domains, email, ca, providerFactory)
-		if lastErr == nil {
-			issuingCA = ca
-			break
-		}
-		if !isRateLimitError(lastErr) {
-			break
-		}
+	issued, err := m.orderCertificate(ctx, platformCertTenantID, domains, email, cas, providerFactory, replaceKey != "")
+	if err != nil {
+		return nil, err
 	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
-	if reuseErr := refuseReusedKey(certificatePEM, replaceKey); reuseErr != nil {
+	if reuseErr := refuseReusedKey(issued.certPEM, replaceKey); reuseErr != nil {
 		return nil, reuseErr
 	}
 
 	bundle := &store.TLSBundle{
 		BundleID:           bundleID,
 		Domains:            domains,
-		CertPEM:            certificatePEM,
-		KeyPEM:             privateKeyPEM,
-		ExpiresAt:          expiry,
-		IssuerCA:           string(issuingCA),
+		CertPEM:            issued.certPEM,
+		KeyPEM:             issued.keyPEM,
+		ExpiresAt:          issued.expiresAt,
+		IssuerCA:           string(issued.issuer),
 		AuthoritySubdomain: authoritySubdomain,
 		AuthorityVersion:   authorityVersion,
 	}
@@ -570,14 +542,13 @@ func (m *CertManager) GetTLSBundle(ctx context.Context, bundleID string) (*store
 	return m.store.GetTLSBundle(ctx, bundleID)
 }
 
-func (m *CertManager) obtainCertificate(ctx context.Context, tenantID string, domains []string, email string, ca CAProvider) (certPEM, keyPEM string, expiresAt time.Time, err error) {
-	providerFactory := m.dnsProviderFactory
-	if m.dnsProviderForDomainsFactory != nil {
-		providerFactory = func() (challenge.Provider, error) {
-			return m.dnsProviderForDomainsFactory(domains)
-		}
+func (m *CertManager) providerFactoryFor(domains []string) func() (challenge.Provider, error) {
+	if m.dnsProviderForDomainsFactory == nil {
+		return m.dnsProviderFactory
 	}
-	return m.obtainCertificateWith(ctx, tenantID, domains, email, ca, providerFactory)
+	return func() (challenge.Provider, error) {
+		return m.dnsProviderForDomainsFactory(domains)
+	}
 }
 
 // obtainCertificateWith runs ACME issuance with an explicit DNS-01 provider
@@ -601,21 +572,23 @@ func (m *CertManager) obtainCertificateWith(ctx context.Context, tenantID string
 	config := lego.NewConfig(user)
 	config.CADirURL = caCfg.DirectoryURL
 	config.Certificate.KeyType = certcrypto.EC256
+	orderCtx, cancel := context.WithTimeout(ctx, m.orderTimeout)
+	defer cancel()
+	config.HTTPClient.Transport = &orderTransport{ctx: orderCtx, base: config.HTTPClient.Transport}
 
 	client, err := m.acmeClientFactory(config)
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("failed to create lego client: %w", err)
 	}
 
-	if providerFactory == nil {
-		providerFactory = m.dnsProviderFactory
-	}
-
 	provider, err := providerFactory()
 	if err != nil {
 		return "", "", time.Time{}, fmt.Errorf("failed to create DNS provider: %w", err)
 	}
-	if challengeErr := client.SetDNS01Provider(&resilientDNSProvider{provider: provider}); challengeErr != nil {
+	if challengeErr := client.SetDNS01Provider(&orderDNSProvider{
+		Provider: &resilientDNSProvider{provider: provider}, ctx: orderCtx,
+		cleanupUntil: time.Now().Add(m.orderTimeout + certificateOrderCleanup),
+	}, dns01.WrapPreCheck(orderPreCheck(orderCtx))); challengeErr != nil {
 		return "", "", time.Time{}, fmt.Errorf("failed to set DNS provider: %w", challengeErr)
 	}
 
@@ -635,6 +608,9 @@ func (m *CertManager) obtainCertificateWith(ctx context.Context, tenantID string
 		Bundle:  true,
 	})
 	if err != nil {
+		if orderCtx.Err() != nil && ctx.Err() == nil {
+			err = fmt.Errorf("no certificate within %s: %w", m.orderTimeout, err)
+		}
 		return "", "", time.Time{}, fmt.Errorf("failed to obtain certificate: %w", err)
 	}
 
@@ -736,8 +712,8 @@ func newLegoClient(config *lego.Config) (acmeClient, error) {
 	return &legoClient{client: client}, nil
 }
 
-func (l *legoClient) SetDNS01Provider(provider challenge.Provider) error {
-	return l.client.Challenge.SetDNS01Provider(provider)
+func (l *legoClient) SetDNS01Provider(provider challenge.Provider, opts ...dns01.ChallengeOption) error {
+	return l.client.Challenge.SetDNS01Provider(provider, opts...)
 }
 
 func (l *legoClient) Register() (*registration.Resource, error) {

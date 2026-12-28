@@ -2,12 +2,14 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"frameworks/api_dns/internal/logic"
+	"frameworks/api_dns/internal/store"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -26,6 +28,10 @@ type DNSReconciler struct {
 	healthStaleSeconds int
 	dnsRecordsEnabled  bool
 	physicalSweeps     sweepCoalescer
+	// The pass only submits certificate orders to the lanes, so an order that
+	// takes minutes delays neither the DNS records nor the next pass.
+	platformOrders *orderLane
+	tenantOrders   *orderLane
 }
 
 type quartermasterClient interface {
@@ -48,6 +54,8 @@ func NewDNSReconciler(dnsManager *logic.DNSManager, certManager *logic.CertManag
 		serviceTypes:       serviceTypes,
 		healthStaleSeconds: healthStaleSeconds,
 		dnsRecordsEnabled:  true,
+		platformOrders:     newOrderLane(platformOrderLimit),
+		tenantOrders:       newOrderLane(tenantOrderLimit),
 	}
 }
 
@@ -78,6 +86,7 @@ func (r *DNSReconciler) Start(ctx context.Context) {
 }
 
 func (r *DNSReconciler) reconcile(ctx context.Context) {
+	var tenantClusters map[string]struct{}
 	if r.dnsRecordsEnabled {
 		for _, serviceType := range r.serviceTypes {
 			switch pkgdns.ProviderForServiceType(serviceType) {
@@ -112,7 +121,7 @@ func (r *DNSReconciler) reconcile(ctx context.Context) {
 			}
 		}
 
-		r.ensureClusterWildcardCerts(ctx)
+		tenantClusters = r.ensureClusterWildcardCerts(ctx)
 		r.ensureGlobalPlatformCerts(ctx)
 		r.ensureInfraZone(ctx)
 		r.syncPhysicalInstanceEndpoints(ctx)
@@ -120,7 +129,7 @@ func (r *DNSReconciler) reconcile(ctx context.Context) {
 		r.processPendingCustomDomains(ctx)
 	}
 
-	r.ensureTLSBundles(ctx)
+	r.ensureTLSBundles(ctx, tenantClusters)
 }
 
 // ensureInfraZone delegates the infra Bunny zone before ensureTLSBundles issues
@@ -290,13 +299,8 @@ func (r *DNSReconciler) processPendingCustomDomains(ctx context.Context) {
 		}
 		return alias.Subdomain, nil
 	}
-	processed, err := r.certManager.ProcessPendingCustomDomains(ctx, r.rootDomain, r.acmeEmail, lookup)
-	if err != nil {
+	if err := r.certManager.ProcessPendingCustomDomains(ctx, r.rootDomain, r.acmeEmail, lookup, r.tenantOrders.submit); err != nil {
 		r.logger.WithError(err).Warn("Custom-domain worker failed")
-		return
-	}
-	if processed > 0 {
-		r.logger.WithField("count", processed).Debug("Processed custom-domain transitions")
 	}
 }
 
@@ -312,13 +316,8 @@ func (r *DNSReconciler) processPendingTenantAliases(ctx context.Context) {
 		r.logger.WithError(err).WithField("zone_label", logic.TenantAliasZoneLabel).Warn("Failed to ensure tenant alias Bunny zone")
 		return
 	}
-	processed, err := r.certManager.ProcessPendingTenantAliases(ctx, r.rootDomain, r.acmeEmail)
-	if err != nil {
+	if err := r.certManager.ProcessPendingTenantAliases(ctx, r.rootDomain, r.acmeEmail, r.tenantOrders.submit); err != nil {
 		r.logger.WithError(err).Warn("Tenant alias intent worker failed")
-		return
-	}
-	if processed > 0 {
-		r.logger.WithField("count", processed).Debug("Processed tenant alias intents")
 	}
 }
 
@@ -344,27 +343,48 @@ func (r *DNSReconciler) ensureGlobalPlatformCerts(ctx context.Context) {
 		}
 	}
 
-	if _, err := r.certManager.EnsurePoolAssignedGlobalCertificate(ctx, r.rootDomain, r.acmeEmail); err != nil {
-		r.logger.WithError(err).Warn("Failed to ensure pool-assigned global multi-SAN certificate")
-	}
+	r.platformOrders.submit(logic.BundleIDPoolAssignedGlobal, func() {
+		bundle, err := r.certManager.EnsurePoolAssignedGlobalCertificate(ctx, r.rootDomain, r.acmeEmail)
+		r.logEnsuredBundle(logic.BundleIDPoolAssignedGlobal, "", bundle, err)
+	})
+	r.platformOrders.submit(logic.BundleIDPlatformEdgeGlobal, func() {
+		bundle, err := r.certManager.EnsurePlatformEdgeGlobalCertificate(ctx, r.rootDomain, r.acmeEmail)
+		r.logEnsuredBundle(logic.BundleIDPlatformEdgeGlobal, "", bundle, err)
+	})
+}
 
-	if _, err := r.certManager.EnsurePlatformEdgeGlobalCertificate(ctx, r.rootDomain, r.acmeEmail); err != nil {
-		r.logger.WithError(err).Warn("Failed to ensure platform-edge global multi-SAN certificate")
+func (r *DNSReconciler) logEnsuredBundle(bundleID, clusterID string, bundle *store.TLSBundle, err error) {
+	log := r.logger.WithFields(logging.Fields{"bundle_id": bundleID, "cluster_id": clusterID})
+	switch {
+	case err == nil:
+		log.WithFields(logging.Fields{"domains": bundle.Domains, "expires_at": bundle.ExpiresAt}).Debug("Ensured TLS bundle")
+	case errors.Is(err, store.ErrIssuanceInProgress), errors.Is(err, logic.ErrOrderDeferred):
+		log.WithError(err).Debug("TLS bundle order waits")
+	default:
+		log.WithError(err).Warn("Failed to ensure TLS bundle")
 	}
 }
 
-func (r *DNSReconciler) ensureClusterWildcardCerts(ctx context.Context) {
+// ensureClusterWildcardCerts returns the IDs of the tenant-owned clusters it
+// found, whose certificates are ordered in the tenant lane.
+func (r *DNSReconciler) ensureClusterWildcardCerts(ctx context.Context) map[string]struct{} {
 	if r.certManager == nil || r.qmClient == nil || strings.TrimSpace(r.acmeEmail) == "" {
-		return
+		return nil
 	}
 
 	clusters, err := r.clustersDueCertificates(ctx)
 	if err != nil {
 		r.logger.WithError(err).Warn("Failed to list clusters for wildcard certificate issuance")
-		return
+		return nil
 	}
 
+	tenantClusters := map[string]struct{}{}
 	for _, cluster := range clusters {
+		lane := r.platformOrders
+		if isTenantOwnedCluster(cluster) {
+			tenantClusters[cluster.GetClusterId()] = struct{}{}
+			lane = r.tenantOrders
+		}
 		clusterSlug := logic.ClusterSlug(cluster)
 		if clusterSlug == "" || clusterSlug == "default" {
 			continue
@@ -373,18 +393,13 @@ func (r *DNSReconciler) ensureClusterWildcardCerts(ctx context.Context) {
 			r.logger.WithError(zoneErr).WithField("cluster", cluster.GetClusterId()).Warn("Failed to ensure media cluster DNS zone")
 			continue
 		}
-		bundle, certErr := r.certManager.EnsureClusterWildcardCertificate(ctx, clusterSlug, r.rootDomain, r.acmeEmail)
-		if certErr != nil {
-			r.logger.WithError(certErr).WithField("cluster", cluster.GetClusterId()).Warn("Failed to ensure cluster TLS bundle")
-			continue
-		}
-		r.logger.WithFields(logging.Fields{
-			"cluster":    cluster.GetClusterId(),
-			"bundle_id":  bundle.BundleID,
-			"domains":    bundle.Domains,
-			"expires_at": bundle.ExpiresAt,
-		}).Debug("Ensured cluster TLS bundle")
+		bundleID := logic.ClusterBundleID(clusterSlug)
+		lane.submit(bundleID, func() {
+			bundle, certErr := r.certManager.EnsureClusterWildcardCertificate(ctx, clusterSlug, r.rootDomain, r.acmeEmail)
+			r.logEnsuredBundle(bundleID, cluster.GetClusterId(), bundle, certErr)
+		})
 	}
+	return tenantClusters
 }
 
 // clustersDueCertificates returns the active edge clusters that get a wildcard
@@ -463,7 +478,7 @@ func isGlobalServiceZone(serviceType string) bool {
 	return false
 }
 
-func (r *DNSReconciler) ensureTLSBundles(ctx context.Context) {
+func (r *DNSReconciler) ensureTLSBundles(ctx context.Context, tenantClusters map[string]struct{}) {
 	if r.certManager == nil || r.qmClient == nil {
 		return
 	}
@@ -490,17 +505,14 @@ func (r *DNSReconciler) ensureTLSBundles(ctx context.Context) {
 		if email == "" {
 			email = r.acmeEmail
 		}
-		result, ensureErr := r.certManager.EnsureTLSBundle(ctx, bundle.GetBundleId(), bundle.GetDomains(), email)
-		if ensureErr != nil {
-			r.logger.WithError(ensureErr).WithField("bundle_id", bundle.GetBundleId()).Warn("Failed to ensure tls bundle")
-			continue
+		lane := r.platformOrders
+		if _, ok := tenantClusters[bundle.GetClusterId()]; ok {
+			lane = r.tenantOrders
 		}
-		r.logger.WithFields(logging.Fields{
-			"bundle_id":  result.BundleID,
-			"domains":    result.Domains,
-			"expires_at": result.ExpiresAt,
-			"cluster_id": bundle.GetClusterId(),
-		}).Debug("Ensured tls bundle")
+		lane.submit(bundle.GetBundleId(), func() {
+			result, ensureErr := r.certManager.EnsureTLSBundle(ctx, bundle.GetBundleId(), bundle.GetDomains(), email)
+			r.logEnsuredBundle(bundle.GetBundleId(), bundle.GetClusterId(), result, ensureErr)
+		})
 	}
 }
 

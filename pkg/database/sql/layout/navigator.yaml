@@ -10,6 +10,7 @@ colocated_tables:
   - navigator.tls_bundles
   - navigator.superseded_certificates
   - navigator.certificate_issuance_leases
+  - navigator.certificate_order_retries
   - navigator.internal_ca
   - navigator.internal_certificates
   - navigator.tenant_aliases

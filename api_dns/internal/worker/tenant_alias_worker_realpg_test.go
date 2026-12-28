@@ -131,6 +131,13 @@ func (d *countingTenantAliasDNS) ReconcileRecordSet(context.Context, int64, stri
 
 func startTenantAliasWorkerRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "tenant_alias_worker", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -153,10 +160,6 @@ func startTenantAliasWorkerRealPG(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/navigator.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {

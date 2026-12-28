@@ -254,61 +254,42 @@ func tenantIDFromBundleID(bundleID string) (string, bool) {
 	return tenantID, true
 }
 
-// ProcessPendingTenantAliases is the worker pass: for each tenant in
-// status cert_issuing or cert_failed, run EnsureTenantWildcardCertificate
-// and transition the row's status accordingly. Tenants in tearing_down
-// state get cleaned up.
+// TenantWork runs work for one tenant, now or later, and at most once at a
+// time per key.
+type TenantWork func(key string, work func())
+
+// ProcessPendingTenantAliases is the worker pass: it hands each tenant in
+// status cert_issuing or cert_failed to run, which orders the tenant's
+// certificate and transitions the row accordingly.
 //
-// Returns the number of aliases processed (any state transition counts).
 // Caller drives the cadence. Typical interval: 30s reconciler tick.
-func (m *CertManager) ProcessPendingTenantAliases(ctx context.Context, rootDomain, email string) (int, error) {
+func (m *CertManager) ProcessPendingTenantAliases(ctx context.Context, rootDomain, email string, run TenantWork) error {
 	rootDomain = strings.TrimSpace(rootDomain)
 	if rootDomain == "" {
-		return 0, fmt.Errorf("rootDomain is required")
+		return fmt.Errorf("rootDomain is required")
 	}
-	tenantZoneLabel := TenantAliasZoneLabel
-
 	pending, err := m.store.ListPendingTenantAliases(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("list pending aliases: %w", err)
+		return fmt.Errorf("list pending aliases: %w", err)
 	}
-
-	processed := 0
 	for _, alias := range pending {
-		// Validate subdomain still passes reserved-slug checks.
-		if pkgdns.IsReservedTenantSlug(alias.Subdomain, nil) {
-			transitioned, statusErr := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, "cert_failed", "subdomain is reserved")
-			if statusErr != nil {
-				return processed, fmt.Errorf("set cert_failed status: %w", statusErr)
-			}
-			if transitioned {
-				processed++
-			}
-			continue
-		}
-
-		_, certErr := m.EnsureTenantWildcardCertificate(ctx, alias.TenantID, alias.Subdomain, tenantZoneLabel, rootDomain, email)
-		if certErr != nil {
-			if errors.Is(certErr, store.ErrIssuanceInProgress) {
-				continue
-			}
-			m.logOrderFailure(alias.TenantID, alias.Subdomain, certErr)
-			transitioned, statusErr := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, "cert_failed", CertificateOrderFailureText(certErr))
-			if statusErr != nil {
-				return processed, fmt.Errorf("set cert_failed status: %w", statusErr)
-			}
-			if transitioned {
-				processed++
-			}
-			continue
-		}
-		transitioned, statusErr := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, "cert_issued", "")
-		if statusErr != nil {
-			return processed, fmt.Errorf("set cert_issued status: %w", statusErr)
-		}
-		if transitioned {
-			processed++
-		}
+		run("alias:"+alias.TenantID, func() { m.processPendingTenantAlias(ctx, alias, rootDomain, email) })
 	}
-	return processed, nil
+	return nil
+}
+
+func (m *CertManager) processPendingTenantAlias(ctx context.Context, alias store.TenantAlias, rootDomain, email string) {
+	status, failure := "cert_issued", ""
+	if pkgdns.IsReservedTenantSlug(alias.Subdomain, nil) {
+		status, failure = "cert_failed", "subdomain is reserved"
+	} else if _, err := m.EnsureTenantWildcardCertificate(ctx, alias.TenantID, alias.Subdomain, TenantAliasZoneLabel, rootDomain, email); err != nil {
+		if errors.Is(err, store.ErrIssuanceInProgress) || errors.Is(err, ErrOrderDeferred) {
+			return
+		}
+		m.logOrderFailure(alias.TenantID, alias.Subdomain, err)
+		status, failure = "cert_failed", CertificateOrderFailureText(err)
+	}
+	if _, err := m.store.SetTenantAliasStatus(ctx, alias.TenantID, alias.Subdomain, alias.AuthorityVersion, status, failure); err != nil {
+		m.warn(err, "Failed to store the status of a tenant alias")
+	}
 }
