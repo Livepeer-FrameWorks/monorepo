@@ -5370,7 +5370,7 @@ usable egress (85% of budget), and the applied revision, or marks application un
 does not report it. `--output json` returns the same budget state as JSON.
 
 Manifest `bandwidth_mbps` applies to both directions on every provision; zero restores both
-defaults. Logged-in `edge deploy --bandwidth-mbps` waits up to two minutes for registration before
+defaults, and a manifest without the field leaves the current budget alone. Logged-in `edge deploy --bandwidth-mbps` waits up to two minutes for registration before
 writing the budget. If it cannot save it, the output supplies an explicit follow-up command.
 Changing a budget applies live without re-provisioning or restarting MistServer.
 

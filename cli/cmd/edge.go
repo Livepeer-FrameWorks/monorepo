@@ -1348,8 +1348,12 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 				fmt.Fprintf(cmd.OutOrStdout(), "    Domain: %s\n", nodeDomain)
 			}
 			caps := node.ResolvedCapabilities(manifest.Capabilities)
-			if bw := node.ResolvedBandwidthMbps(manifest.BandwidthMbps); bw > 0 || len(caps) > 0 {
-				fmt.Fprintf(cmd.OutOrStdout(), "    Capacity: bandwidth_mbps=%d capabilities=%s\n", bw, strings.Join(caps, ","))
+			if bw := node.ResolvedBandwidthMbps(manifest.BandwidthMbps); bw != nil || len(caps) > 0 {
+				budget := "unchanged"
+				if bw != nil {
+					budget = strconv.Itoa(*bw)
+				}
+				fmt.Fprintf(cmd.OutOrStdout(), "    Capacity: bandwidth_mbps=%s capabilities=%s\n", budget, strings.Join(caps, ","))
 			}
 		}
 		fmt.Fprintln(cmd.OutOrStdout(), "\nRunning remote dry-run checks...")
@@ -1417,7 +1421,7 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 		nodeTelemetryURL := edgeManifestTelemetryWriteURL(manifest, clusterManifest, clusterID)
 		pinnedFoghornAddr := edgeManifestNodePinnedFoghornAddr(n)
 		cellFoghornAddr := edgeManifestFoghornGRPCAddr(manifest.RootDomain, clusterID)
-		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, pinnedFoghornAddr, cellFoghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedBandwidthMbps(manifest.BandwidthMbps), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, func(cfg *provisioner.EdgeProvisionConfig) error {
+		node, err := prepareManifestEdgeNode(cmd, controlCtx, n.SSH, opts.SSHKey, n.Name, nodeDomain, poolDomain, clusterID, n.Region, manifest.Email, token, n.ExternalIP, false, n.RegisterQM, opts.SkipPreflight, opts.Timeout, nodeMode, effectiveVersion, opts.ONNXProfile, pinnedFoghornAddr, cellFoghornAddr, n.FoghornTLSServerName, controlCABundlePEM, nodeTelemetryURL, "", n.TelemetryAddress, n.ResolvedCapabilities(manifest.Capabilities), n.ResolvedMaxTranscodes(manifest.MaxTranscodes), n.ResolvedStorageBytes(manifest.StorageBytes), dryRun, opts.ForceReenroll, func(cfg *provisioner.EdgeProvisionConfig) error {
 			cfg.DNS = n.DNS
 			cfg.HostPins = n.HostPins
 			if opts.HostBaseline != nil {
@@ -1430,7 +1434,7 @@ func runEdgeProvisionFromManifest(cmd *cobra.Command, cliCtx fwcfg.Context, opts
 			prepareFailures = append(prepareFailures, edgeRolloutResult{Name: n.Name, Err: err})
 			continue
 		}
-		node.CommitCapacity = provisionedCapacityCommit(cmd.OutOrStdout(), edgeControlAccessFor(controlCtx), clusterID, n.Name, n.ResolvedBandwidthMbps(manifest.BandwidthMbps))
+		node.CommitCapacity = manifestCapacityCommit(cmd.OutOrStdout(), edgeControlAccessFor(controlCtx), clusterID, n, manifest)
 
 		nodes = append(nodes, node)
 	}
@@ -1794,7 +1798,7 @@ func populateEdgePreRegistration(ctx context.Context, cmd *cobra.Command, cliCtx
 // canonical IP from the manifest's hosts inventory; it bypasses the remote
 // ifconfig.me probe in both the preregistration and Quartermaster
 // registration paths.
-func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, pinnedFoghornAddr, cellFoghornAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, bandwidthMbps, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool, hostBaseline func(*provisioner.EdgeProvisionConfig) error) (edgeRolloutNode, error) {
+func prepareManifestEdgeNode(cmd *cobra.Command, cliCtx fwcfg.Context, sshTarget, sshKey, nodeName, nodeDomain, poolDomain, clusterID, region, email, enrollmentToken, knownExternalIP string, fetchCert, registerNode, skipPreflight bool, timeout time.Duration, mode, version, onnxProfile, pinnedFoghornAddr, cellFoghornAddr, foghornGRPCTLSServerName, caBundlePEM, telemetryURL, telemetryToken, telemetryAddress string, capabilities []string, maxTranscodes int, storageCapacityBytes uint64, dryRun, forceReenroll bool, hostBaseline func(*provisioner.EdgeProvisionConfig) error) (edgeRolloutNode, error) {
 	// Already-enrolled detection: reuse the identity a completed install
 	// left on the host instead of re-running PreRegisterEdge (Foghorn
 	// resolves enrolled nodes by fingerprint; a re-presented token only

@@ -820,7 +820,7 @@ on the `frameworks edge provision` command when an explicit key is needed.
 - `fetch_cert` (deprecated) - Ignored for edge manifests; enrolled edge TLS is delivered by Foghorn `ConfigSeed`
 - `mode` (optional) - Default node mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`.
 - `capabilities` (optional) - Default enabled Helmsman capabilities: `ingest`, `edge`, `storage`, `processing`. Empty means all capabilities enabled.
-- `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction.
+- `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction. Without the field, provisioning leaves the budget set through `edge capacity set`, the dashboard or the API alone.
 - `max_transcodes` (optional) - Default number of processing jobs (transcodes, DVR chapter finalizes, thumbnails) each node runs at once and reports as its slots. Unset or `0` sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget.
 - `storage_capacity_bytes` (optional) - Default local storage capacity reported by Helmsman.
 - `nodes` (required)
@@ -842,7 +842,7 @@ Edge telemetry ingress is control-plane managed. Enrolled edge nodes receive rem
 - `register_qm` (optional)
 - `mode` (optional) - Per-node override, `container` or `native` (`docker` is a deprecated alias for `container`)
 - `capabilities` (optional) - Per-node override for enabled capabilities
-- `bandwidth_mbps` (optional) - Per-node override of `bandwidth_mbps`, written through the API on each provision
+- `bandwidth_mbps` (optional) - Per-node override of `bandwidth_mbps`, written through the API on each provision; `0` resets this node even when the manifest sets a default
 - `max_transcodes` (optional) - Per-node transcode limit override
 - `storage_capacity_bytes` (optional) - Per-node storage capacity override
 - `labels` (optional)

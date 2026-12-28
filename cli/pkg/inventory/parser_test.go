@@ -557,8 +557,8 @@ nodes:
 	if err != nil {
 		t.Fatalf("LoadEdgeWithHosts returned error: %v", err)
 	}
-	if got := manifest.Nodes[0].ResolvedBandwidthMbps(manifest.BandwidthMbps); got != 1000 {
-		t.Fatalf("resolved bandwidth = %d, want 1000", got)
+	if got := manifest.Nodes[0].ResolvedBandwidthMbps(manifest.BandwidthMbps); got == nil || *got != 1000 {
+		t.Fatalf("resolved bandwidth = %v, want 1000", got)
 	}
 	if got := strings.Join(manifest.Nodes[0].ResolvedCapabilities(manifest.Capabilities), ","); got != "edge" {
 		t.Fatalf("resolved capabilities = %q, want edge", got)

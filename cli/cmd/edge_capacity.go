@@ -14,6 +14,7 @@ import (
 	"frameworks/cli/internal/controlplane"
 	fwcredentials "frameworks/cli/internal/credentials"
 	"frameworks/cli/pkg/clients/bridge"
+	"frameworks/cli/pkg/inventory"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -270,6 +271,16 @@ func writeProvisionedCapacity(ctx context.Context, qm provisionCapacityQM, clust
 	}
 	_, err = qm.SetNodeCapacity(ctx, &quartermasterpb.SetNodeCapacityRequest{NodeId: node.GetNodeId(), EgressBudgetBytesPerSec: budget, IngressBudgetBytesPerSec: budget, ExpectedRevision: current.GetRevision(), Actor: &commonpb.RequestActor{AuthType: "service", UserId: "frameworks-cli"}})
 	return node.GetNodeId(), err
+}
+
+// manifestCapacityCommit returns the write of the budget the manifest names for
+// the node, or nil when it names none and the budget in the API stands.
+func manifestCapacityCommit(w io.Writer, access edgeControlAccess, clusterID string, node inventory.EdgeNode, manifest *inventory.EdgeManifest) func(context.Context) error {
+	mbps := node.ResolvedBandwidthMbps(manifest.BandwidthMbps)
+	if mbps == nil {
+		return nil
+	}
+	return provisionedCapacityCommit(w, access, clusterID, node.Name, *mbps)
 }
 
 func provisionedCapacityCommit(w io.Writer, access edgeControlAccess, clusterID, selector string, mbps int) func(context.Context) error {

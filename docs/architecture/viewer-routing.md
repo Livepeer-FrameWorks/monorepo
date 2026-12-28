@@ -345,7 +345,8 @@ Operators can use the node page, Mac tray, GraphQL `setNodeCapacity`, MCP
 `set_node_capacity`, or `frameworks edge capacity set NODE --egress-mbps 2000
 --ingress-mbps 1000`. CLI values are decimal Mbit/s; `default` resets a direction.
 Manifest `bandwidth_mbps` writes both directions through the API on every provision,
-including an unchanged host; zero restores defaults. Token-only installation refuses the
+including an unchanged host; zero restores defaults, and a manifest without it leaves the
+budget in the API alone. Token-only installation refuses the
 bandwidth flag and prints the authenticated capacity command. No provisioning environment
 variable controls the budget.
 

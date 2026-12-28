@@ -632,7 +632,7 @@ type EdgeManifest struct {
 	FetchCert       bool       `yaml:"fetch_cert,omitempty"`       // Deprecated for manifest provisioning; edge TLS is delivered by ConfigSeed
 	Mode            string     `yaml:"mode,omitempty"`             // "container" (default; single edge image) or "native" ("docker" = deprecated alias)
 	Capabilities    []string   `yaml:"capabilities,omitempty"`     // Default node capabilities: ingest, edge, storage, processing
-	BandwidthMbps   int        `yaml:"bandwidth_mbps,omitempty"`   // Default egress bandwidth limit advertised by Helmsman
+	BandwidthMbps   *int       `yaml:"bandwidth_mbps,omitempty"`   // Default budget for both directions; 0 restores the platform default, unset leaves each node's budget alone
 	MaxTranscodes   int        `yaml:"max_transcodes,omitempty"`   // Default local transcoding concurrency limit
 	StorageBytes    uint64     `yaml:"storage_capacity_bytes,omitempty"`
 	Nodes           []EdgeNode `yaml:"nodes"`
@@ -656,7 +656,7 @@ type EdgeNode struct {
 	RegisterQM           bool              `yaml:"register_qm,omitempty"`             // Register in Quartermaster
 	Mode                 string            `yaml:"mode,omitempty"`                    // Per-node mode override ("container"|"native"; "docker" = deprecated alias)
 	Capabilities         []string          `yaml:"capabilities,omitempty"`            // Per-node capability override
-	BandwidthMbps        int               `yaml:"bandwidth_mbps,omitempty"`
+	BandwidthMbps        *int              `yaml:"bandwidth_mbps,omitempty"`
 	MaxTranscodes        int               `yaml:"max_transcodes,omitempty"`
 	StorageBytes         uint64            `yaml:"storage_capacity_bytes,omitempty"`
 	ExternalIP           string            `yaml:"-"` // Populated by MergeEdgeHosts from the inventory; lets registration skip the remote ifconfig.me probe.
@@ -680,8 +680,10 @@ func (n EdgeNode) ResolvedCapabilities(defaults []string) []string {
 	return append([]string(nil), defaults...)
 }
 
-func (n EdgeNode) ResolvedBandwidthMbps(defaultValue int) int {
-	if n.BandwidthMbps > 0 {
+// ResolvedBandwidthMbps returns the node's budget, else the manifest's, else nil:
+// the manifest says nothing about this node's budget.
+func (n EdgeNode) ResolvedBandwidthMbps(defaultValue *int) *int {
+	if n.BandwidthMbps != nil {
 		return n.BandwidthMbps
 	}
 	return defaultValue

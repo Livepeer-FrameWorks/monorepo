@@ -1008,7 +1008,7 @@ func (m *EdgeManifest) Validate() error {
 	if len(m.Nodes) == 0 {
 		return fmt.Errorf("at least one node is required")
 	}
-	if m.BandwidthMbps < 0 {
+	if m.BandwidthMbps != nil && *m.BandwidthMbps < 0 {
 		return fmt.Errorf("bandwidth_mbps must be non-negative")
 	}
 	if m.MaxTranscodes < 0 {
@@ -1030,7 +1030,7 @@ func (m *EdgeManifest) Validate() error {
 		if node.SSH == "" {
 			return fmt.Errorf("node '%s': ssh target is required", node.Name)
 		}
-		if node.BandwidthMbps < 0 {
+		if node.BandwidthMbps != nil && *node.BandwidthMbps < 0 {
 			return fmt.Errorf("node '%s': bandwidth_mbps must be non-negative", node.Name)
 		}
 		if node.MaxTranscodes < 0 {
