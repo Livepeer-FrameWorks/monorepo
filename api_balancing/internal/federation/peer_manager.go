@@ -1780,8 +1780,9 @@ func (pm *PeerManager) connectPeer(request peerConnectRequest) {
 		if ps.mailbox == nil {
 			ps.mailbox = newPeerMailbox()
 		}
-		// What an earlier connection left here are ends of streams. They are only
-		// for a peer that still carries their tenant.
+		// Of what an earlier connection left here only the ends of streams are
+		// still true, and only for a peer that still carries their tenant.
+		ps.mailbox.keepRemovals()
 		ps.mailbox.retainTenants(func(tenantID string) bool {
 			if len(ps.tenantIDs) == 0 {
 				return ps.lifecycle != peerStreamScoped
@@ -1822,7 +1823,6 @@ func (pm *PeerManager) connectPeer(request peerConnectRequest) {
 		if owned {
 			ps.connected = false
 			ps.stream = nil
-			ps.mailbox.keepRemovals()
 		}
 		pm.mu.Unlock()
 		if owned {
