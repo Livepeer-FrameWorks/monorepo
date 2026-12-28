@@ -677,7 +677,7 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_segment_repair_edge_requests (
     reported_at TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segment_repair_edge_requests_created
-    ON foghorn.dvr_segment_repair_edge_requests(created_at);
+    ON foghorn.dvr_segment_repair_edge_requests(created_at ASC);
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;
 -- Idempotent chapter finalization: at most one chapter-origin artifact

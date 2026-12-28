@@ -2691,6 +2691,65 @@ is told again until its update drops it. A chapter repair waits while an edge
 holds a complete copy of unknown size, and a VOD that is not a chapter waits
 until no edge holds a complete copy.
 
+### frameworks asset restore-segments
+
+Add DVR segments whose media still exists but whose rows are missing from the
+recording's segment ledger, then rebuild the chapters they belong to. Name the
+recording by its DVR hash, its playback ID or one of its chapters. The CLI
+needs `ffprobe` and `ffmpeg`, and a platform-operator session.
+
+```bash
+frameworks asset restore-segments <dvr-hash> --from-edge
+frameworks asset restore-segments <dvr-hash> --from ./backups/dvr/<stream>/<dvr-hash>/segments
+frameworks asset restore-segments <dvr-hash> --from ./backups/dvr/<stream>/<dvr-hash>/segments --apply
+```
+
+The segments come from one of two places. With `--from-edge`, the recording's
+node lists its segment files and uploads the ones the ledger lacks to their
+storage keys, the keys normal segment uploads use. With `--from <dir>`, they
+come from a folder of copies, such as a backup; only regular, nonempty `.ts`
+files directly in the folder count.
+
+Each segment's timing comes from its media, never from its file number. The
+CLI reads the first and last video packet of every file. Files whose
+timestamps run on without a break form a run. A run whose length matches a
+ledger gap places its media on the wall clock at that gap. The offset between
+media time and wall clock must be the same for at least two runs, or a stored
+neighbouring row whose media is read must confirm it. Every placed segment
+must fill a whole gap, continuous within 20 ms with the row before and the row
+after, and must not overlap a row. Ledger timing is the segment's playlist time
+and EXTINF, rounded to the millisecond, and real copies match it to within
+1 ms, so 20 ms leaves room for rounding and is less than one frame at 30 fps.
+Each refused segment is printed with its reason. Files the ledger already holds
+are skipped.
+
+Without `--apply` the ledger, storage and chapters are not changed. The
+command prints each segment it would add with its timing, the gaps it fills,
+the refused segments, and for each chapter in range what happens to it. A
+`--from-edge` dry run still copies the files to storage so they can be read.
+`--apply` uploads the copies, then Foghorn checks the timing and every stored
+size again and adds the rows. The repair is recorded in
+`foghorn.operator_dvr_segment_repairs`: the operator, the source, the segments
+and the rebuilt chapters.
+
+What happens to a chapter depends on whether it still holds its segments:
+
+- A chapter that still holds them is queued to finalize again from its stored
+  segments, as `asset refinalize` does.
+- A reclaimed chapter's segments are deleted, so the CLI rebuilds its media.
+  It cuts the published file into the runs between timestamp jumps and puts
+  each restored segment into its hole in media order. A hole nothing fills
+  stays a jump. The CLI checks that the result holds the planned media, then
+  publishes it through `asset restore --repair`, with the same track checks,
+  replacement of edge copies, wait and audit. After the publish, the storage
+  copies of the restored segments are reclaimed like the rest of the chapter.
+
+The rebuilt chapter keeps the main video and audio tracks. The dry run shows
+each chapter's duration, its media before and after the splice, and its holes.
+Reading the published file issues a download grant, recorded like
+`asset share`. If a rebuild is interrupted, the next run resumes it. A second
+run after a finished repair finds nothing to do.
+
 ### frameworks storage audit
 
 Compare VOD and clip attempt objects on the selected Foghorn backend against

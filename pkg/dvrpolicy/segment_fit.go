@@ -109,10 +109,20 @@ func near(a, b int64) bool { return a-b <= SegmentFitToleranceMs && b-a <= Segme
 // the row after; another media timeline (PTS restarted) is found the same way
 // among the runs left. Every file not placed is refused with the reason.
 func FitSegments(rows []LedgerSpan, media []MediaSegment, anchors []Anchor) FitResult {
+	names := make([]string, len(rows))
+	for i, row := range rows {
+		names[i] = row.Name
+	}
+	return FitSegmentsInGaps(LedgerGaps(rows), names, media, anchors)
+}
+
+// FitSegmentsInGaps is FitSegments for a ledger given by its gaps and the
+// names of its rows, as Foghorn's plan returns it.
+func FitSegmentsInGaps(gaps []LedgerGap, ledgerNames []string, media []MediaSegment, anchors []Anchor) FitResult {
 	var result FitResult
-	inLedger := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		inLedger[row.Name] = true
+	inLedger := make(map[string]bool, len(ledgerNames))
+	for _, name := range ledgerNames {
+		inLedger[name] = true
 	}
 	seen := map[string]bool{}
 	var files []MediaSegment
@@ -148,7 +158,6 @@ func FitSegments(rows []LedgerSpan, media []MediaSegment, anchors []Anchor) FitR
 		}
 	}
 
-	gaps := LedgerGaps(rows)
 	usedGap := make([]bool, len(gaps))
 	remaining := runs
 	var primary *int64
@@ -181,7 +190,7 @@ func FitSegments(rows []LedgerSpan, media []MediaSegment, anchors []Anchor) FitR
 	for _, run := range remaining {
 		reason := "no wall-clock time can be derived for its media: fewer than two runs of segments fit ledger gaps on one media timeline, and no ledger row's media anchors it"
 		if primary != nil {
-			reason = explainMisfit(run, *primary, rows, gaps)
+			reason = explainMisfit(run, *primary, gaps)
 		}
 		for _, f := range run {
 			result.Refused = append(result.Refused, SegmentRefusal{f.Name, reason})
@@ -287,22 +296,25 @@ func fitsUnder(runs []mediaRun, gaps []LedgerGap, usedGap []bool, offset int64) 
 }
 
 // explainMisfit says where a run's media lands on the wall clock under offset
-// and why that does not fill a gap.
-func explainMisfit(run mediaRun, offset int64, rows []LedgerSpan, gaps []LedgerGap) string {
+// and why that does not fill a gap. Outside the gaps the ledger has rows.
+func explainMisfit(run mediaRun, offset int64, gaps []LedgerGap) string {
 	start, end := run.first()+offset, run.end()+offset
 	where := fmt.Sprintf("its media lands at %s-%s", wall(start), wall(end))
-	for _, row := range rows {
-		if overlap := min(end, row.EndMs) - max(start, row.StartMs); overlap > SegmentFitToleranceMs {
-			return fmt.Sprintf("%s and overlaps ledger row %s by %d ms", where, row.Name, overlap)
-		}
-	}
 	for _, gap := range gaps {
-		if start >= gap.StartMs-SegmentFitToleranceMs && end <= gap.EndMs+SegmentFitToleranceMs {
+		if end <= gap.StartMs+SegmentFitToleranceMs || start >= gap.EndMs-SegmentFitToleranceMs {
+			continue
+		}
+		switch {
+		case start < gap.StartMs-SegmentFitToleranceMs:
+			return fmt.Sprintf("%s and overlaps ledger row %s by %d ms", where, gap.Before, gap.StartMs-start)
+		case end > gap.EndMs+SegmentFitToleranceMs:
+			return fmt.Sprintf("%s and overlaps ledger row %s by %d ms", where, gap.After, end-gap.EndMs)
+		default:
 			return fmt.Sprintf("%s and fills %s s of the %s s ledger gap %s-%s; a repair fills whole gaps, from the row before to the row after",
 				where, secs(end-start), secs(gap.EndMs-gap.StartMs), wall(gap.StartMs), wall(gap.EndMs))
 		}
 	}
-	return where + ", outside every ledger gap"
+	return where + ", which overlaps recorded ledger rows: no ledger gap is there"
 }
 
 // CheckPlacements returns the placed spans that do not fill ledger gaps:
@@ -357,6 +369,9 @@ func CheckPlacements(rows []LedgerSpan, placed []LedgerSpan) []SegmentRefusal {
 }
 
 func secs(ms int64) string { return fmt.Sprintf("%.3f", float64(ms)/1000) }
+
+// WallTime prints a Unix millisecond time as UTC, or as seconds when it is not one.
+func WallTime(ms int64) string { return wall(ms) }
 
 // wall prints a Unix millisecond time as UTC, or as seconds when it is not one.
 func wall(ms int64) string {

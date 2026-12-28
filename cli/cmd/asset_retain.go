@@ -46,6 +46,17 @@ func newAssetRetainCmd() *cobra.Command {
 }
 
 func withOperatorAssetCell(ctx context.Context, identifier, service string, fn func(context.Context, *fhclient.GRPCClient, *commodorepb.AdminResolveAssetResponse) error) error {
+	return withOperatorAssetCellResolver(ctx, identifier, service, func(rpc context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse, _ assetResolver) error {
+		return fn(rpc, client, identity)
+	})
+}
+
+// assetResolver resolves another identifier of the same platform in Commodore.
+type assetResolver func(ctx context.Context, identifier string) (*commodorepb.AdminResolveAssetResponse, error)
+
+// withOperatorAssetCellResolver is withOperatorAssetCell that also hands fn a
+// resolver, for a command that acts on assets related to the one named.
+func withOperatorAssetCellResolver(ctx context.Context, identifier, service string, fn func(context.Context, *fhclient.GRPCClient, *commodorepb.AdminResolveAssetResponse, assetResolver) error) error {
 	cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
@@ -77,7 +88,16 @@ func withOperatorAssetCell(ctx context.Context, identifier, service string, fn f
 		return err
 	}
 	defer client.Close()
-	return fn(withOperatorBearer(ctx, jwt), client, identity)
+	resolve := func(ctx context.Context, other string) (*commodorepb.AdminResolveAssetResponse, error) {
+		rpc, cancel := adminRPCContext(ctx, operatorBearerSource(jwt)())
+		defer cancel()
+		resolved, resolveErr := cm.AdminResolveAsset(rpc, &commodorepb.AdminResolveAssetRequest{Identifier: other})
+		if resolveErr != nil {
+			return nil, fmt.Errorf("resolve %s in Commodore: %w", other, resolveErr)
+		}
+		return resolved, nil
+	}
+	return fn(withOperatorBearer(ctx, jwt), client, identity, resolve)
 }
 
 func parseAssetRetentionDeadline(raw string, now time.Time) (time.Time, error) {
