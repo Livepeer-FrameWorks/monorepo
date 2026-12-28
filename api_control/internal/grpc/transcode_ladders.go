@@ -140,6 +140,9 @@ func (s *CommodoreServer) GetTranscodeLadderPolicy(ctx context.Context, req *com
 	if t := req.GetTenantId(); t != "" && t != tenantID {
 		return nil, status.Error(codes.PermissionDenied, "tenant mismatch")
 	}
+	if permissionErr := requireTenantStreamPermission(ctx, "streams:read"); permissionErr != nil {
+		return nil, permissionErr
+	}
 	return s.transcodeLadderPolicy(ctx, tenantID)
 }
 

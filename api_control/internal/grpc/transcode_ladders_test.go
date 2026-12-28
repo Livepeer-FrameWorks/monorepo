@@ -10,6 +10,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -169,6 +170,18 @@ func TestTranscodeLadderWritesRefuseALadderTheTierDoesNotAllow(t *testing.T) {
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Commodore owns the ladder policy's permissions, so every caller (GraphQL, MCP) gets the same
+// check: an API token reads it only with streams:read and sets it only with streams:write.
+func TestTranscodeLadderPolicyRequiresStreamScopes(t *testing.T) {
+	server, _, done := newMockServer(t)
+	defer done()
+	token := context.WithValue(ctxAs("u1", testTenantID, "owner"), ctxkeys.KeyAuthType, "api_token")
+	_, err := server.GetTranscodeLadderPolicy(token, &commodorepb.GetTranscodeLadderPolicyRequest{})
+	wantCode(t, err, codes.PermissionDenied)
+	_, err = server.SetTenantTranscodeLadder(token, &commodorepb.SetTenantTranscodeLadderRequest{TranscodeLadder: "uhd"})
+	wantCode(t, err, codes.PermissionDenied)
 }
 
 func TestSetTenantTranscodeLadderStoresAnAllowedLadder(t *testing.T) {
