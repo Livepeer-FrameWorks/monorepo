@@ -136,3 +136,47 @@ func TestReconcileRecordSetPromotesExistingRecordToGeographicRouting(t *testing.
 		t.Fatalf("existing provider record updates = %d, want 1", updates.Load())
 	}
 }
+
+// Clearing a name succeeds only when Bunny no longer lists its records.
+func TestReconcileRecordSetClearsARecordSet(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status  int // answer of the first deletion
+		gone    bool
+		wantErr bool
+	}{
+		"deleted":                  {status: http.StatusNoContent, gone: true},
+		"deleted by somebody else": {status: http.StatusNotFound, gone: true},
+		"rate limit":               {status: http.StatusTooManyRequests, wantErr: true},
+		"the server fails":         {status: http.StatusInternalServerError, wantErr: true},
+		"the key was taken back":   {status: http.StatusUnauthorized, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var deleted atomic.Bool
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodDelete && r.URL.Path == "/dnszone/7/records/10" {
+					deleted.Store(tc.gone)
+					w.WriteHeader(tc.status)
+					if tc.status == http.StatusNotFound {
+						_, _ = w.Write([]byte(`{"ErrorKey":"dnszone.record_not_found","Field":"RecordId","Message":"not found"}`))
+					}
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				if deleted.Load() {
+					_, _ = w.Write([]byte(`{"Id":7,"Domain":"cdn.example.com","Records":[]}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"Id":7,"Domain":"cdn.example.com","Records":[{"Id":10,"Type":0,"Name":"acme","Value":"203.0.113.10","Ttl":30}]}`))
+			}))
+			defer server.Close()
+			client := NewClient("test-key")
+			client.baseURL = server.URL
+			if err := client.ReconcileRecordSet(t.Context(), 7, "acme", RecordTypeA, nil); (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, want failure %v", err, tc.wantErr)
+			}
+			if err := client.ReconcileRecordSet(t.Context(), 7, "acme", RecordTypeA, nil); (err != nil) != tc.wantErr {
+				t.Fatalf("repeat: err = %v, want failure %v", err, tc.wantErr)
+			}
+		})
+	}
+}

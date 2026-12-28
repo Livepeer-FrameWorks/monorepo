@@ -30,7 +30,10 @@ tables:
     columns: id node_id cluster_id service_type cert_pem key_pem expires_at created_at updated_at
   navigator.superseded_certificates:
     rule: delete
-    tenant: tenant_id
+    tenant:
+      - tenant_id
+      - prefix:
+          subject: ["tenant:{tenant}"]
     columns: id subject_kind subject tenant_id domains cert_pem key_pem expires_at issuer_ca
       superseded_at revoked_at
   navigator.tenant_alias_cluster_authority:
@@ -57,8 +60,13 @@ tables:
     tenant: tenant_id
     columns: tenant_id cluster_id node_id bundle_id bundle_version state last_seed_version
       last_delivery_sequence last_ack_at in_dns_at updated_at
+  # The certificate of a customer's subdomain and custom domains, beside those
+  # of the platform.
   navigator.tls_bundles:
-    rule: not_personal
+    rule: delete
+    tenant:
+      - prefix:
+          bundle_id: ["tenant:{tenant}"]
     columns: id bundle_id domains cert_pem key_pem expires_at created_at updated_at issuer_ca
       version
   public._schema_baseline:

@@ -34,3 +34,16 @@ ON CONFLICT (tenant_id, email, ca) DO UPDATE SET
     registration_json = EXCLUDED.registration_json,
     private_key_pem = EXCLUDED.private_key_pem
 RETURNING id, tenant_id, created_at;
+
+-- name: ListTenantACMEAccounts :many
+SELECT id, tenant_id, email, registration_json, private_key_pem, created_at, ca
+FROM navigator.acme_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+ORDER BY id;
+
+-- name: DeleteTenantACMEAccount :execrows
+DELETE FROM navigator.acme_accounts
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND id = sqlc.arg(id)::uuid;
+
+-- name: CountTenantACMEAccounts :one
+SELECT COUNT(*) FROM navigator.acme_accounts WHERE tenant_id = sqlc.arg(tenant_id)::uuid;

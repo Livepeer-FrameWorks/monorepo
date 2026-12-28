@@ -38,6 +38,10 @@ type acmeTestServer struct {
 	rateLimited bool
 	// silent holds every new order until it closes.
 	silent chan struct{}
+	// deactivated is set by an account that ended itself; accountStatus answers
+	// the attempt with a failure instead.
+	deactivated   bool
+	accountStatus int
 }
 
 func newACMETestServer(t *testing.T) *acmeTestServer {
@@ -108,6 +112,22 @@ func (s *acmeTestServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	case "/account":
 		reply(http.StatusCreated, "/account/1", map[string]string{"status": "valid"})
+	case "/account/1":
+		var request struct {
+			Status string `json:"status"`
+		}
+		_ = json.Unmarshal(payload, &request)
+		switch {
+		case s.accountStatus != 0:
+			reply(s.accountStatus, "", map[string]any{"type": "urn:ietf:params:acme:error:rateLimited", "status": s.accountStatus})
+		case s.deactivated:
+			reply(http.StatusUnauthorized, "", map[string]any{"type": "urn:ietf:params:acme:error:unauthorized", "detail": "account is deactivated", "status": 401})
+		case request.Status != "deactivated":
+			reply(http.StatusBadRequest, "", map[string]any{"type": "urn:ietf:params:acme:error:malformed", "status": 400})
+		default:
+			s.deactivated = true
+			reply(http.StatusOK, "", map[string]string{"status": "deactivated"})
+		}
 	case "/new-order":
 		if s.rateLimited {
 			reply(http.StatusTooManyRequests, "", map[string]any{"type": "urn:ietf:params:acme:error:rateLimited", "detail": "too many certificates already issued", "status": 429})

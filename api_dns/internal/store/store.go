@@ -767,3 +767,31 @@ func (s *Store) SaveInternalCertificate(ctx context.Context, cert *InternalCerti
 		return queryErr
 	})
 }
+
+// ListTenantACMEAccounts returns the certificate authority accounts of a tenant.
+func (s *Store) ListTenantACMEAccounts(ctx context.Context, tenantID string) ([]ACMEAccount, error) {
+	rows, err := s.q.ListTenantACMEAccounts(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]ACMEAccount, 0, len(rows))
+	for _, row := range rows {
+		account := acmeAccountFromDB(row)
+		if account.PrivateKeyPEM, err = s.decryptField(account.PrivateKeyPEM); err != nil {
+			return nil, fmt.Errorf("decrypt ACME private key: %w", err)
+		}
+		accounts = append(accounts, account)
+	}
+	return accounts, nil
+}
+
+// CountTenantACMEAccounts counts the certificate authority accounts of a tenant.
+func (s *Store) CountTenantACMEAccounts(ctx context.Context, tenantID string) (int64, error) {
+	return s.q.CountTenantACMEAccounts(ctx, tenantID)
+}
+
+// DeleteTenantACMEAccount forgets a certificate authority account of a tenant.
+func (s *Store) DeleteTenantACMEAccount(ctx context.Context, tenantID, id string) error {
+	_, err := s.q.DeleteTenantACMEAccount(ctx, navigatordb.DeleteTenantACMEAccountParams{TenantID: tenantID, ID: id})
+	return err
+}

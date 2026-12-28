@@ -11,6 +11,35 @@ import (
 	"time"
 )
 
+const countTenantACMEAccounts = `-- name: CountTenantACMEAccounts :one
+SELECT COUNT(*) FROM navigator.acme_accounts WHERE tenant_id = $1::uuid
+`
+
+func (q *Queries) CountTenantACMEAccounts(ctx context.Context, tenantID string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countTenantACMEAccounts, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteTenantACMEAccount = `-- name: DeleteTenantACMEAccount :execrows
+DELETE FROM navigator.acme_accounts
+WHERE tenant_id = $1::uuid AND id = $2::uuid
+`
+
+type DeleteTenantACMEAccountParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	ID       string `db:"id" json:"id"`
+}
+
+func (q *Queries) DeleteTenantACMEAccount(ctx context.Context, arg DeleteTenantACMEAccountParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTenantACMEAccount, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getPlatformACMEAccount = `-- name: GetPlatformACMEAccount :one
 SELECT id, tenant_id, email, registration_json, private_key_pem, created_at, ca
 FROM navigator.acme_accounts
@@ -62,6 +91,44 @@ func (q *Queries) GetTenantACMEAccount(ctx context.Context, arg GetTenantACMEAcc
 		&i.Ca,
 	)
 	return i, err
+}
+
+const listTenantACMEAccounts = `-- name: ListTenantACMEAccounts :many
+SELECT id, tenant_id, email, registration_json, private_key_pem, created_at, ca
+FROM navigator.acme_accounts
+WHERE tenant_id = $1::uuid
+ORDER BY id
+`
+
+func (q *Queries) ListTenantACMEAccounts(ctx context.Context, tenantID string) ([]NavigatorAcmeAccount, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantACMEAccounts, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NavigatorAcmeAccount{}
+	for rows.Next() {
+		var i NavigatorAcmeAccount
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.Email,
+			&i.RegistrationJson,
+			&i.PrivateKeyPem,
+			&i.CreatedAt,
+			&i.Ca,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const savePlatformACMEAccount = `-- name: SavePlatformACMEAccount :one

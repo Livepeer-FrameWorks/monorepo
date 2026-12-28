@@ -288,6 +288,11 @@ func main() {
 		}
 	})
 
+	nameEraser := &logic.TenantNameEraser{Certs: certManager, Names: certStore, RootDomain: rootDomain, Wake: aliasWorker.WakeTenant}
+	if bunnyClient != nil && cfg.DNSRecordsEnabled {
+		nameEraser.Records = bunnyClient
+	}
+
 	// === gRPC Server ===
 	// Staging the internal-CA certificate and waiting for the TLS files can take
 	// up to 2 minutes, so the server builds in the background while HTTP health
@@ -344,6 +349,10 @@ func main() {
 		erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{
 			Stores:           []erasureserver.Store{{Database: "navigator", Conn: db}},
 			ServiceTokenOnly: true,
+			Outside: map[string]erasureserver.OutsideEraser{
+				"certificate authorities": nameEraser.EraseCertificateAccounts,
+				"dns providers":           nameEraser.EraseDNSNames,
+			},
 		})
 
 		// gRPC health service so external probes can use gRPC health checks

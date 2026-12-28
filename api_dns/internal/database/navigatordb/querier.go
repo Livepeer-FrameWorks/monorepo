@@ -12,11 +12,13 @@ import (
 
 type Querier interface {
 	CompleteTenantCustomDomainIssuance(ctx context.Context, arg CompleteTenantCustomDomainIssuanceParams) (int64, error)
+	CountTenantACMEAccounts(ctx context.Context, tenantID string) (int64, error)
 	DeleteCertificateOrderRetry(ctx context.Context, orderKey string) error
 	DeleteExpiredCertificateIssuanceLeases(ctx context.Context) (int64, error)
 	DeleteExpiredSupersededCertificates(ctx context.Context) (int64, error)
 	DeletePlatformCertificate(ctx context.Context, domain string) error
 	DeleteStaleCertificateOrderRetries(ctx context.Context) (int64, error)
+	DeleteTenantACMEAccount(ctx context.Context, arg DeleteTenantACMEAccountParams) (int64, error)
 	DeleteTenantAlias(ctx context.Context, tenantID string) (int64, error)
 	DeleteTenantAliasRetirement(ctx context.Context, arg DeleteTenantAliasRetirementParams) error
 	DeleteTenantCertificate(ctx context.Context, arg DeleteTenantCertificateParams) error
@@ -56,6 +58,7 @@ type Querier interface {
 	ListPendingTenantAliases(ctx context.Context) ([]NavigatorTenantAlias, error)
 	ListPlatformCertificates(ctx context.Context) ([]NavigatorCertificate, error)
 	ListSupersededCertificates(ctx context.Context) ([]ListSupersededCertificatesRow, error)
+	ListTenantACMEAccounts(ctx context.Context, tenantID string) ([]NavigatorAcmeAccount, error)
 	ListTenantAliasAuthorizedClusters(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantAliasRetirementLabels(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantAliasRetirements(ctx context.Context) ([]NavigatorTenantAliasRetirement, error)
