@@ -486,7 +486,19 @@ message ControlMessage {
     // its next NodeLifecycleUpdate. A Helmsman that predates the message
     // ignores it.
     LocalWarmupCheckRequest local_warmup_check_request = 192;
+    // Foghorn -> Helmsman: the packages of the release this node runs, for the
+    // records beside their installed files. Sent once per connection and again
+    // when they change. A Helmsman that predates the message ignores it.
+    InstalledPackages installed_packages = 194;
   }
+}
+
+// InstalledPackages names the release packages of components whose version the
+// node reports. Helmsman completes the records of those that it finds
+// installed, as an update that installs them would leave them. It installs,
+// restarts and reloads nothing for this message.
+message InstalledPackages {
+  repeated DesiredComponent components = 1;
 }
 
 // LocalWarmupCheckRequest asks Helmsman for a new LocalWarmupCheck.

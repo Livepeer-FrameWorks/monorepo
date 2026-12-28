@@ -2462,6 +2462,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				handleHelmsmanRestartRequest(logger, msg.GetRequestId(), x.HelmsmanRestartRequest)
 			case *ipcpb.ControlMessage_MistPackageProofRequest:
 				handleMistPackageProofRequest(logger, msg.GetRequestId())
+			case *ipcpb.ControlMessage_InstalledPackages:
+				go handleInstalledPackages(logger, x.InstalledPackages)
 			case *ipcpb.ControlMessage_LocalWarmupCheckRequest:
 				handleLocalWarmupCheckRequest(logger, msg.GetRequestId(), x.LocalWarmupCheckRequest)
 			case *ipcpb.ControlMessage_FreezePermissionResponse:

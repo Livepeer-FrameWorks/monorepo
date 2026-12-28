@@ -27,6 +27,7 @@ const desiredStateApplyTimeout = 15 * time.Minute
 var (
 	mistUpdateHold            = control.MistUpdateHold
 	sendDesiredStateUpdate    = control.SendDesiredStateUpdate
+	sendInstalledPackages     = control.SendInstalledPackages
 	pushOperationalMode       = control.PushOperationalMode
 	nodeConnectedHere         = control.NodeConnectedHere
 	requestHelmsmanRestart    = control.RequestHelmsmanRestart

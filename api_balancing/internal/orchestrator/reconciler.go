@@ -190,6 +190,7 @@ func reconcileTarget(ctx context.Context, qm *qmclient.GRPCClient, target *quart
 				}
 				return recordHold(ctx, node.NodeID, targetRelease, progress, hold)
 			}
+			sendInstalledPackages(node.NodeID, installedReleasePackages(components, current, node))
 			if fenced {
 				return restoreNodeRouting(ctx, node.NodeID)
 			}
@@ -402,6 +403,23 @@ func mistRetryDue(ctx context.Context, nodeID, attemptID string) (bool, error) {
 type updateRetry struct {
 	node     *state.NodeState
 	progress updateProgress
+}
+
+// installedReleasePackages lists the release packages of the components that
+// the node reports at the release's version, and whose install Helmsman records
+// beside the files.
+func installedReleasePackages(components map[string]releaseComponent, current map[string]string, node *state.NodeState) []*ipcpb.DesiredComponent {
+	var installed []*ipcpb.DesiredComponent
+	for _, name := range []string{"helmsman", "mist"} {
+		desired := components[name]
+		if desired.Version == "" || current[name] != desired.Version {
+			continue
+		}
+		if selected, ok := releaseComponentForNode(name, desired, node); ok {
+			installed = append(installed, desiredComponentMessage(name, selected))
+		}
+	}
+	return installed
 }
 
 // releaseArtifactMissing reports whether the node needs a component that the

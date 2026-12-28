@@ -83,7 +83,7 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 			return mistWaitsForHelmsman
 		}
 		componentInstallMu.Lock()
-		result, running := runningMistPackageResult(component, version)
+		result, running := runningMistPackageResult(ctx, component, version)
 		componentInstallMu.Unlock()
 		if running {
 			return result
@@ -114,7 +114,7 @@ func Apply(ctx context.Context, component *ipcpb.DesiredComponent) Result {
 		return mistWaitsForHelmsman
 	}
 	if name == "mist" {
-		if result, running := runningMistPackageResult(component, version); running {
+		if result, running := runningMistPackageResult(ctx, component, version); running {
 			return result
 		}
 	}
@@ -381,22 +381,36 @@ func applyHelmsman(ctx context.Context, artifact string, component *ipcpb.Desire
 	return true, nil
 }
 
-// writeBinaryReceipt records the sha256 of the installed Helmsman beside it.
-// The Ansible helmsman role compares the two and installs its own artifact
-// when they differ.
+// binaryReceiptFile holds the sha256 of the installed Helmsman beside it. The
+// Ansible helmsman role compares the two and installs its own artifact when
+// they differ.
+const binaryReceiptFile = ".binary-sha256"
+
 func writeBinaryReceipt(exe string) error {
-	file, err := os.Open(exe)
+	receipt, err := binaryReceipt(exe)
 	if err != nil {
 		return err
+	}
+	return writeRecord(filepath.Join(filepath.Dir(exe), binaryReceiptFile), receipt)
+}
+
+func binaryReceipt(exe string) ([]byte, error) {
+	file, err := os.Open(exe)
+	if err != nil {
+		return nil, err
 	}
 	defer file.Close()
 	sum := sha256.New()
 	if _, err := io.Copy(sum, file); err != nil {
-		return err
+		return nil, err
 	}
-	path := filepath.Join(filepath.Dir(exe), ".binary-sha256")
+	return []byte(hex.EncodeToString(sum.Sum(nil)) + "\n"), nil
+}
+
+// writeRecord replaces an install record in one step.
+func writeRecord(path string, content []byte) error {
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(hex.EncodeToString(sum.Sum(nil))+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(tmp, content, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -590,12 +604,21 @@ func completeMistReload(ctx context.Context, controllerPath string, unclearSigna
 }
 
 // writeMistManagedMetadata writes the install marker and the manifest of the
-// package staged in stagedRoot, which will run from installRoot. The Ansible
-// mistserver role writes the manifest byte for byte the same.
+// package staged in stagedRoot, which will run from installRoot.
 func writeMistManagedMetadata(stagedRoot, installRoot string, component *ipcpb.DesiredComponent) error {
 	if err := writeComponentInstallSentinel(stagedRoot, component); err != nil {
 		return err
 	}
+	manifest, err := mistManifest(installRoot, component)
+	if err != nil {
+		return err
+	}
+	return writeRecord(filepath.Join(stagedRoot, "manifest.json"), manifest)
+}
+
+// mistManifest is the manifest.json of the package that runs from installRoot.
+// The Ansible mistserver role writes it byte for byte the same.
+func mistManifest(installRoot string, component *ipcpb.DesiredComponent) ([]byte, error) {
 	profile := strings.TrimSpace(component.GetOnnxProfile())
 	if profile == "" {
 		profile = "cpu"
@@ -626,24 +649,21 @@ func writeMistManagedMetadata(stagedRoot, installRoot string, component *ipcpb.D
 	encoder.SetEscapeHTML(false)
 	encoder.SetIndent("", "    ")
 	if err := encoder.Encode(manifest); err != nil {
-		return err
+		return nil, err
 	}
-	path := filepath.Join(stagedRoot, "manifest.json")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, payload.Bytes(), 0o644); err != nil {
-		return err
+	return payload.Bytes(), nil
+}
+
+// installIdentity is what the install marker of component is named after.
+func installIdentity(component *ipcpb.DesiredComponent) string {
+	if checksum := strings.TrimSpace(component.GetChecksum()); checksum != "" {
+		return checksum
 	}
-	return os.Rename(tmp, path)
+	return strings.TrimSpace(component.GetArtifactUrl())
 }
 
 func writeComponentInstallSentinel(root string, component *ipcpb.DesiredComponent) error {
-	if component == nil {
-		return nil
-	}
-	identity := strings.TrimSpace(component.GetChecksum())
-	if identity == "" {
-		identity = strings.TrimSpace(component.GetArtifactUrl())
-	}
+	identity := installIdentity(component)
 	if identity == "" {
 		return nil
 	}
