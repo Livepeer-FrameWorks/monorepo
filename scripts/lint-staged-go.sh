@@ -3,6 +3,8 @@ set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
+GOFLAGS=$(scripts/go-flags.sh)
+export GOFLAGS
 
 # Git hooks export GIT_DIR (linked worktrees) and a relative GIT_INDEX_FILE. Once
 # golangci-lint runs from a module directory, git would take that directory as the

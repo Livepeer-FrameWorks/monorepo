@@ -2,6 +2,8 @@
 # Run golangci-lint on all Go modules and save output to reports/lint-report.txt
 
 set -e
+GOFLAGS=$("$(dirname "${BASH_SOURCE[0]}")/go-flags.sh")
+export GOFLAGS
 
 REPORT_DIR="${REPORT_DIR:-reports}"
 REPORT_FILE="$REPORT_DIR/lint-report.txt"

@@ -32,6 +32,15 @@ set -f
 export GOWORK=off
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+GOFLAGS=$("$repo/scripts/go-flags.sh")
+export GOFLAGS
+
+# Worktrees build identical test binaries, and Go does not recheck files a test reads outside its module (the
+# Makefile, ansible/, website_docs/), so one worktree's cached pass would answer for another whose files differ.
+# Go keys every test result on GODEBUG, and the runtime ignores settings it does not know.
+checkout=$(printf '%s' "$repo" | cksum | cut -d' ' -f1)
+export GODEBUG="${GODEBUG:+$GODEBUG,}frameworkscheckout=$checkout"
+
 module_dir=$(cd "$1" && pwd)
 shift
 if (( $# == 0 )); then

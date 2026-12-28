@@ -112,4 +112,32 @@ if out=$(run ./execs); then
 fi
 expect "edited script" "$out" execs fail
 
+# Two checkouts whose test binaries are identical and whose files outside the module differ: the pass cached in one
+# must not answer for the other.
+for checkout in good bad; do
+  mkdir -p "$work/$checkout/scripts" "$work/$checkout/mod"
+  cp "$repo/scripts/go-test-module.sh" "$repo/scripts/go-flags.sh" "$repo/scripts/go-test-uncached-packages.txt" "$work/$checkout/scripts/"
+  cp "$mod/go.mod" "$work/$checkout/mod/"
+  cat >"$work/$checkout/mod/outside_test.go" <<'EOF'
+package outside
+
+import (
+	"os"
+	"testing"
+)
+
+func TestOutside(t *testing.T) {
+	if got, err := os.ReadFile("../input.txt"); err != nil || string(got) != "good" {
+		t.Fatalf("input.txt: %q %v", got, err)
+	}
+}
+EOF
+  printf '%s' "$checkout" >"$work/$checkout/input.txt"
+done
+GO_TEST_RACE=0 "$work/good/scripts/go-test-module.sh" "$work/good/mod" >/dev/null
+if out=$(GO_TEST_RACE=0 "$work/bad/scripts/go-test-module.sh" "$work/bad/mod" 2>&1); then
+  printf 'a checkout was served the cached pass of another one:\n%s\n' "$out" >&2
+  exit 1
+fi
+
 echo 'go-test-module.sh caches only tests whose inputs Go tracks.'

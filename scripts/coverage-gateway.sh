@@ -15,6 +15,8 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+GOFLAGS=$("$repo_root/scripts/go-flags.sh")
+export GOFLAGS
 cd "$repo_root/api_gateway"
 
 profile="$(mktemp)"

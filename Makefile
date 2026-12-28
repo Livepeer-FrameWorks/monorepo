@@ -14,6 +14,8 @@ BUILD_DATE ?= $(shell date -u '+%Y-%m-%dT%H:%M:%SZ')
 GO_BUILD_TAGS ?= nomsgpack
 GO_TAG_FLAGS = $(if $(strip $(GO_BUILD_TAGS)),-tags=$(GO_BUILD_TAGS),)
 GO_LINT_TAG_FLAGS = $(if $(strip $(GO_BUILD_TAGS)),--build-tags=$(GO_BUILD_TAGS),)
+# Every recipe and the scripts it calls run Go with these flags, so worktrees share one build cache.
+export GOFLAGS := $(shell $(CURDIR)/scripts/go-flags.sh)
 SQLC_VERSION ?= v1.31.1
 GOLANGCI_LINT_VERSION ?= v2.14.0
 
@@ -1367,11 +1369,12 @@ lint: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
 
-# Tests of the scripts behind make test, test-affected, verify-affected and the migration
+# Tests of the scripts behind the Go build flags, make test, test-affected, verify-affected and the migration
 # contracts, and the checks that verify-schema-migrations stays a subset of
 # verify-prepush and that no migration contract reruns another contract's test.
 .PHONY: test-go-test-scripts
 test-go-test-scripts:
+	@bash scripts/test-go-flags.sh
 	@bash scripts/test-go-test-module.sh
 	@bash scripts/test-affected-go-packages.sh
 	@python3 scripts/test-affected-prepush-stages.py

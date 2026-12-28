@@ -10,6 +10,8 @@ fi
 module_dir=$1
 coverage_name=$2
 shift 2
+GOFLAGS=$("$(dirname "${BASH_SOURCE[0]}")/go-flags.sh")
+export GOFLAGS
 
 # On the suite-owned Yugabyte engine (run-yugabyte-contract-fixture.sh) a test process leaves databases behind when it
 # exits: the baselines it held for reuse and the databases it cached across tests. Every tablet they keep counts against

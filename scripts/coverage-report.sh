@@ -10,7 +10,9 @@
 
 # Don't exit on error - some modules may have no tests
 set +e
-export GOFLAGS="${GOFLAGS:--tags=nomsgpack}"
+GOFLAGS=$("$(dirname "${BASH_SOURCE[0]}")/go-flags.sh")
+[[ "$GOFLAGS" == *-tags* ]] || GOFLAGS="$GOFLAGS -tags=nomsgpack"
+export GOFLAGS
 
 REPORT_DIR="reports"
 REPORT_FILE="$REPORT_DIR/coverage-report.txt"

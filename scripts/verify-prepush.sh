@@ -12,9 +12,9 @@
 # end whatever the others do; the summary lists each stage's result and duration, and the exit status is non-zero
 # when any stage failed.
 #
-# Worktrees live in <checkout>.prepush beside the checkout: a fixed path, so Go's build and lint caches, which key
-# on the package directory, carry over between runs, and on the checkout's filesystem, so pnpm links packages from
-# its store instead of copying them.
+# Worktrees live in <checkout>.prepush beside the checkout: a fixed path, so Go's test cache, which keys on the
+# absolute paths of the files a test reads, carries over between runs, and on the checkout's filesystem, so pnpm
+# links packages from its store instead of copying them.
 set -uo pipefail
 
 self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
