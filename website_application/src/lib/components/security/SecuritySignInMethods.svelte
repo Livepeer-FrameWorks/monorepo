@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, onDestroy } from "svelte";
+  import { resolve } from "$app/paths";
   import { connect, getConnectors } from "wagmi/actions";
   import { wagmiConfig } from "$lib/wallet/config";
   import {
@@ -184,8 +185,13 @@
         {#if identity.email}
           <p class="text-sm">{identity.email}</p>
           {#if !identity.emailVerified}<p class="text-sm text-warning">
-              Verify your email before using password sign-in. Check your inbox for the verification
-              link.
+              Verify your email before using password sign-in. Open the link we emailed to this
+              address.
+              <a
+                href={resolve(`/verify-email?email=${encodeURIComponent(identity.email)}`)}
+                class="text-info underline underline-offset-2 hover:text-primary"
+                >Request a new verification link</a
+              >
             </p>{/if}
           <div>
             <label for="security-current-password" class="block text-sm font-medium mb-2"

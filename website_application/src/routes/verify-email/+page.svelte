@@ -17,6 +17,10 @@
   let loading = $state(false);
   let signInHref = $state<string>(resolve("/login"));
 
+  // Set when the visitor comes from a sign-in or a notice about an unverified
+  // address, which sends no new email.
+  let unverifiedEmail = $state("");
+
   // Resend form state
   let resendEmail = $state("");
   let resendLoading = $state(false);
@@ -47,7 +51,8 @@
     );
     const fragment = new URLSearchParams(window.location.hash.slice(1));
     const token = fragment.get("token") ?? page.url.searchParams.get("token");
-    resendEmail = page.url.searchParams.get("email") ?? "";
+    unverifiedEmail = page.url.searchParams.get("email") ?? "";
+    resendEmail = unverifiedEmail;
     const cleanParams = new SvelteURLSearchParams(page.url.searchParams);
     cleanParams.delete("token");
     const cleanSearch = cleanParams.toString();
@@ -267,8 +272,13 @@
         </div>
         <div class="slab-body--padded">
           <p class="text-muted-foreground mb-4">
-            We've sent a verification email to your address. Please click the link in the email to
-            verify your account.
+            {#if unverifiedEmail}
+              <strong class="text-foreground break-all">{unverifiedEmail}</strong> is not verified yet.
+              Click the link in the verification email we sent to this address, or request a new one below.
+            {:else}
+              We've sent a verification email to your address. Please click the link in the email to
+              verify your account.
+            {/if}
           </p>
 
           <div class="space-y-2 text-sm text-muted-foreground mb-4">

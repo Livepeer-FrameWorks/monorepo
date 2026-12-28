@@ -334,16 +334,13 @@
               Error
             </p>
             <p class="text-destructive text-sm">{error}</p>
-            {#if error.toLowerCase().includes("not verified") || error
-                .toLowerCase()
-                .includes("verify")}
+            {#if isEmailVerificationRequired({ error })}
               <p class="mt-2 text-sm text-muted-foreground">
                 Need a new verification link? <a
                   href={resolve("/verify-email")}
                   class="text-info underline underline-offset-2 hover:text-primary"
+                  >Resend verification email</a
                 >
-                  Resend verification email
-                </a>
               </p>
             {/if}
           </div>

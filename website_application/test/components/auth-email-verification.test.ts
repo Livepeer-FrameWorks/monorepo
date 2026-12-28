@@ -65,6 +65,31 @@ describe("email verification link", () => {
     expect(screen.queryByText("Verification Failed")).toBeNull();
   });
 
+  it("tells who signs in with an unverified address so, without claiming a new email", async () => {
+    const pathname = resolve("/verify-email");
+    window.history.replaceState({}, "", `${pathname}?email=owner%2Btv%40example.test`);
+    page.url = pageURL(pathname);
+
+    render(VerifyEmailPage);
+
+    expect(await screen.findByText("owner+tv@example.test")).toBeTruthy();
+    expect(document.body.textContent).toMatch(/is not verified yet/);
+    expect(document.body.textContent).not.toMatch(/We've sent a verification email/);
+    expect(screen.getByPlaceholderText<HTMLInputElement>("Enter your email").value).toBe(
+      "owner+tv@example.test"
+    );
+  });
+
+  it("tells who just registered that the email is on its way", async () => {
+    const pathname = resolve("/verify-email");
+    window.history.replaceState({}, "", pathname);
+    page.url = pageURL(pathname);
+
+    render(VerifyEmailPage);
+
+    expect(await screen.findByText(/We've sent a verification email/)).toBeTruthy();
+  });
+
   it("accepts a password-reset fragment without leaving its token in the URL", async () => {
     const token = "test-reset-token";
     const pathname = resolve("/reset-password");

@@ -243,6 +243,17 @@ describe("Account Security", () => {
     );
     expect(mocks.password).not.toHaveBeenCalled();
   });
+  it("links the notice about an unverified email to a new verification email", async () => {
+    mocks.identity.mockResolvedValue(identity("owner+tv@example.test", false));
+    render(SecurityPage);
+    const link = await screen.findByRole("link", { name: "Request a new verification link" });
+    expect(link.getAttribute("href")).toBe("/verify-email?email=owner%2Btv%40example.test");
+    cleanup();
+    mocks.identity.mockResolvedValue(identity());
+    render(SecurityPage);
+    await screen.findByText("owner@example.test");
+    expect(screen.queryByRole("link", { name: "Request a new verification link" })).toBeNull();
+  });
   it("protects the final wallet and confirms ordinary unlinking", async () => {
     mocks.identity.mockResolvedValue(identity("", false, [wallets[0]]));
     render(SecurityPage);
