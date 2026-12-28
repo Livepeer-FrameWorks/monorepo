@@ -632,6 +632,7 @@ jobs:
               - 'pkg/tenants/**'
               - 'pkg/topology/**'
               - 'pkg/transcode/contract/**'
+              - 'pkg/testutil/latencyproxy/**'
             yugabyte_periscope:
               - 'api_analytics_query/internal/**'
               - 'api_analytics_query/cmd/**'
