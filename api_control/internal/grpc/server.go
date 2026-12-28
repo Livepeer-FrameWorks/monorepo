@@ -8611,7 +8611,7 @@ func multistreamStatus(value string) publicv1.MultistreamStatus {
 func pushTargetStatusReasonMessage(reason commodorepb.PushTargetStatusReason) string {
 	switch reason {
 	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_DESTINATION_REJECTED:
-		return "destination rejected by operator policy"
+		return restream.ErrPushTargetDestination.Error()
 	case commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_NETWORK_ERROR,
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_PROCESS_ERROR:
 		return "restream delivery interrupted"
@@ -8662,7 +8662,7 @@ func pushTargetStatusReasonCode(reason commodorepb.PushTargetStatusReason) strin
 func sanitizePushTargetStatusError(raw string) string {
 	switch strings.TrimSpace(raw) {
 	case "delivery capacity exhausted",
-		"destination rejected by operator policy",
+		restream.ErrPushTargetDestination.Error(),
 		"restream target configuration is invalid",
 		"edge sidecar upgrade required for restream activation",
 		"target push did not become active",

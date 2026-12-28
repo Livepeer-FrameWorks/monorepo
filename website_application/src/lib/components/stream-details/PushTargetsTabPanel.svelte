@@ -89,7 +89,7 @@
   function getReasonLabel(reasonCode?: string | null): string | null {
     const labels: Record<string, string> = {
       completed: "Delivery completed",
-      destination_rejected: "Destination rejected",
+      destination_rejected: "Destination must be a public address",
       network_error: "Network interruption",
       process_error: "Delivery process error",
       capacity_exhausted: "Delivery capacity exhausted",

@@ -434,7 +434,7 @@ func TestUpdatePushTargetStatusRequiresServiceAuth(t *testing.T) {
 
 func TestSanitizePushTargetStatusErrorPreservesOnlyBoundedReasons(t *testing.T) {
 	reasons := map[commodorepb.PushTargetStatusReason]string{
-		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_DESTINATION_REJECTED:  "destination rejected by operator policy",
+		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_DESTINATION_REJECTED:  "destination is not allowed: it must be a public RTMP, RTMPS or SRT address, not a private, reserved or blocked one",
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_NETWORK_ERROR:         "restream delivery interrupted",
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_PROCESS_ERROR:         "restream delivery interrupted",
 		commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_CAPACITY_EXHAUSTED:    "delivery capacity exhausted",

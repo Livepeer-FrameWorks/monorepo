@@ -11,8 +11,10 @@ import (
 const MaxPushTargetURIBytes = 4096
 
 // ErrPushTargetDestination marks a push target whose form is acceptable but
-// whose host the destination policy refuses.
-var ErrPushTargetDestination = errors.New("destination is not allowed by operator policy")
+// whose host the destination policy refuses. Its text is what the tenant reads,
+// on save and as the target's last error: it names the rule but not the address
+// a name resolved to or which rule matched, which would describe the network.
+var ErrPushTargetDestination = errors.New("destination is not allowed: it must be a public RTMP, RTMPS or SRT address, not a private, reserved or blocked one")
 
 // pushTargetSchemes are the outputs a multistream target may start in Mist.
 // Every other scheme names another Mist output, some of which run a command

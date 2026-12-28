@@ -278,7 +278,7 @@ func TestValidatePushTargetURI_RedactsOperatorPolicyDetails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected operator-policy rejection")
 	}
-	if got := err.Error(); got != "destination is not allowed by operator policy" {
+	if got := err.Error(); got != "destination is not allowed: it must be a public RTMP, RTMPS or SRT address, not a private, reserved or blocked one" {
 		t.Fatalf("unexpected tenant-facing policy error: %q", got)
 	}
 }

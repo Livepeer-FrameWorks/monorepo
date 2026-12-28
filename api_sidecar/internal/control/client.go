@@ -4310,7 +4310,7 @@ func handleActivatePushTargets(logger logging.Logger, req *ipcpb.ActivatePushTar
 				"stream_name": req.GetStreamName(), "target_id": target.GetTargetId(),
 			}).Warn("Refusing restream target rejected by destination policy")
 			rejectedTargets = append(rejectedTargets, target)
-			rejectedOutcomes = append(rejectedOutcomes, activationFailureOutcome(target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, "destination rejected by operator policy"))
+			rejectedOutcomes = append(rejectedOutcomes, activationFailureOutcome(target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, restream.ErrPushTargetDestination.Error()))
 			continue
 		}
 		validationErr := policy.ValidateURI(validationCtx, parsed)
@@ -4325,7 +4325,7 @@ func handleActivatePushTargets(logger logging.Logger, req *ipcpb.ActivatePushTar
 				"stream_name": req.GetStreamName(), "target_id": target.GetTargetId(),
 			}).Warn("Refusing restream target rejected by destination policy")
 			rejectedTargets = append(rejectedTargets, target)
-			rejectedOutcomes = append(rejectedOutcomes, activationFailureOutcome(target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, "destination rejected by operator policy"))
+			rejectedOutcomes = append(rejectedOutcomes, activationFailureOutcome(target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, restream.ErrPushTargetDestination.Error()))
 			continue
 		}
 		validTargets = append(validTargets, target)
@@ -4390,7 +4390,7 @@ func handleActivatePushTargets(logger logging.Logger, req *ipcpb.ActivatePushTar
 	pushes, err := mistClient.PushList()
 	if err != nil {
 		for _, target := range rejectedTargets {
-			sendActivationFailureStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, "destination rejected by operator policy")
+			sendActivationFailureStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, restream.ErrPushTargetDestination.Error())
 		}
 		for _, target := range retryableTargets {
 			sendActivationRetryStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_NETWORK_ERROR, "destination DNS resolution unavailable")
@@ -4662,7 +4662,7 @@ func handleActivatePushTargets(logger logging.Logger, req *ipcpb.ActivatePushTar
 		}
 	}
 	for _, target := range rejectedTargets {
-		sendActivationFailureStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, "destination rejected by operator policy")
+		sendActivationFailureStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED, restream.ErrPushTargetDestination.Error())
 	}
 	for _, target := range retryableTargets {
 		sendActivationRetryStatus(logger, req, target, ipcpb.RestreamReason_RESTREAM_REASON_NETWORK_ERROR, "destination DNS resolution unavailable")

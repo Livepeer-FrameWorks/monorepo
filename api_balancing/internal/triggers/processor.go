@@ -8804,7 +8804,7 @@ func (p *Processor) HandleTerminalPushTargetActivation(nodeID string, result *ip
 		var message string
 		switch outcome.GetReason() {
 		case ipcpb.RestreamReason_RESTREAM_REASON_DESTINATION_REJECTED:
-			message = "destination rejected by operator policy"
+			message = restream.ErrPushTargetDestination.Error()
 		case ipcpb.RestreamReason_RESTREAM_REASON_CONFIGURATION_ERROR:
 			message = "restream target configuration is invalid"
 		default:
