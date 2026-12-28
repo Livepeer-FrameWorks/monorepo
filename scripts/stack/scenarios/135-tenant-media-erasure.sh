@@ -120,8 +120,9 @@ requested() {
 }
 eventually 300 'the closed account accepts the erasure request' requested || finish
 media() { # <jq filter>: whether the media step of the request satisfies it
-  # The next call is due at once instead of after five minutes.
-  pg_fixture commodore "UPDATE commodore.account_erasure_services SET retry_after = NOW() WHERE tenant_id='$TENANT' AND service='media' AND state='waiting'" >/dev/null
+  # The next call is due a minute after the last one instead of five. Earlier,
+  # a call that still runs would lose its claim.
+  pg_fixture commodore "UPDATE commodore.account_erasure_services SET retry_after = NOW() WHERE tenant_id='$TENANT' AND service='media' AND state='waiting' AND attempted_at < NOW() - INTERVAL '1 minute'" >/dev/null
   operator_cli admin tenants erase status "$TENANT" --output json >"$WORK/status" 2>/dev/null || return 1
   echo "    media: $(jq -c '.services[] | select(.service=="media") | [.erasure, .waiting_for, .last_error, .unconfirmed]' "$WORK/status")"
   jq -e --arg edge "$EDGE_B_NODE" ".services[] | select(.service==\"media\") | (.waiting_for // \"\") as \$left | $1" "$WORK/status" >/dev/null 2>&1
