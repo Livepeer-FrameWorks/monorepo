@@ -192,7 +192,7 @@ expect "an api_billing change selects the billing scenarios and the smoke set, n
   affected_has "27 54 ${smoke//,/ }" 69 api_billing/internal/handlers/x.go
 smoke_and_named() {
   local got
-  got=$(STACK_SCENARIOS=smoke,04,25 bash "$here/scenarios/list.sh" | xargs -n1 basename | cut -d- -f1 | paste -sd, -)
+  got=$(STACK_TARGET=stack STACK_SCENARIOS=smoke,04,25 bash "$here/scenarios/list.sh" | xargs -n1 basename | cut -d- -f1 | paste -sd, -)
   [ "$got" = 01,04,05,06,07,25,47,112 ] || { echo "      selected: $got"; return 1; }
 }
 expect "smoke beside scenario numbers adds the smoke set to them" smoke_and_named
