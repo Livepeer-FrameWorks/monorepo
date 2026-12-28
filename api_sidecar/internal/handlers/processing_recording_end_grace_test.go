@@ -59,6 +59,12 @@ type recordingGeometry struct {
 	// and its completed result was lost. The fake Mist then truncates the push
 	// target when the push starts, as Mist's recorder does.
 	previousVersion bool
+	// readinessExit, when set, is the PROCESS_EXIT the fake Mist reports
+	// once, as soon as the job's stream booted.
+	readinessExit func(streamName string) ProcessExitEvent
+	// endsBeforePush lets the job report its result before its recording
+	// push starts; the result is left for awaitResult.
+	endsBeforePush bool
 }
 
 const (
@@ -79,6 +85,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	}
 	var booted atomic.Bool
 	var fallbackSignalled atomic.Bool
+	var readinessExitSignalled atomic.Bool
 	var startupListed sync.Once
 	startupListedCh := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +156,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 						RouteProcessExit(ProcessExitEvent{StreamName: hx.streamName, ProcessType: "Livepeer", ExitCode: 2, BootCount: 1, Status: "unrecoverable", Reason: "fixture gateway refused source during readiness"})
 					}
 				}
+			}
+			if shape.readinessExit != nil && readinessExitSignalled.CompareAndSwap(false, true) {
+				RouteProcessExit(shape.readinessExit(hx.streamName))
 			}
 			if shape.noAudio {
 				delete(active[hx.streamName].(map[string]any)["health"].(map[string]any), "audio_AAC_1ch_48000hz_1")
@@ -251,6 +261,17 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			Params:            map[string]string{"output_stream_name": "clipstream"},
 		}
 		run(h.handleClip, req)
+	case "thumbnail":
+		hx.outputPath = filepath.Join(storage, "processing", artifactHash+".thumbnails.mkv")
+		hx.publishedPath = hx.outputPath
+		req := &ipcpb.ProcessingJobRequest{
+			JobId:         "thumbnail-" + artifactHash,
+			JobType:       mist.ProcessingJobTypeThumbnail,
+			ArtifactHash:  artifactHash,
+			SourceUrl:     srv.URL + "/source.mkv",
+			ProcessesJson: `[{"process":"Thumbs","inconsequential":true,"restart_type":"disabled"}]`,
+		}
+		run(h.Handle, req)
 	case "chapter":
 		base := time.Now().Add(-time.Minute).UnixMilli()
 		hx.publishedPath = filepath.Join(storage, "vod", artifactHash+".mkv")
@@ -281,6 +302,10 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 		}
 		select {
 		case result := <-hx.results:
+			if shape.endsBeforePush {
+				hx.results <- result
+				return hx
+			}
 			t.Fatalf("%s job ended before its recording push: %q (%s)", kind, result.GetStatus(), result.GetError())
 		case <-time.After(20 * time.Millisecond):
 		}

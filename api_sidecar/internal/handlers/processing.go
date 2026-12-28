@@ -1931,6 +1931,9 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
 				log.WithFields(evtFields).Error("Critical process unrecoverable while waiting for processing readiness")
 				return nil, 0, fmt.Errorf("%s process failed during readiness: %s", evt.ProcessType, evt.Reason)
+			case req.GetJobType() == mist.ProcessingJobTypeThumbnail && thumbsProcessGone(evt):
+				log.WithFields(evtFields).Error("Thumbnail: Thumbs process exited for good while waiting for processing readiness")
+				return nil, 0, thumbsProcessGoneError(evt)
 			case evt.Status == "unrecoverable":
 				log.WithFields(evtFields).Warn("Non-critical process failed while waiting for processing readiness")
 			case evt.Status == "retrying":

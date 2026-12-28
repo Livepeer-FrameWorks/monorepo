@@ -48,6 +48,18 @@ func thumbnailUploadSettled(jobStart, lastUpdate, lastConfirmed, now time.Time) 
 	return lastUpdate.After(jobStart) && lastConfirmed.After(lastUpdate) && now.Sub(lastUpdate) >= thumbnailSettleQuiet
 }
 
+// thumbsProcessGone reports whether a PROCESS_EXIT leaves a thumbnail job without its Thumbs process:
+// Mist will not start it again ("unrecoverable", or "disabled" for a process whose restarts are
+// disabled, as a job's are). The job's push would only drive the asset through a stream that makes
+// no thumbnails, holding a processing slot for the asset's length.
+func thumbsProcessGone(evt ProcessExitEvent) bool {
+	return evt.ProcessType == "Thumbs" && (evt.Status == "unrecoverable" || evt.Status == "disabled")
+}
+
+func thumbsProcessGoneError(evt ProcessExitEvent) error {
+	return fmt.Errorf("the job's Thumbs process exited for good (exit %d, %s): %s", evt.ExitCode, evt.Status, evt.Reason)
+}
+
 // handleThumbnail regenerates the thumbnails of a published clip or VOD from its stored media. The asset's media
 // and state stay untouched: the source is staged to a scratch file, the recording that drives the processing
 // stream to its end is a scratch file, and both are removed. Only the Thumbs processes of the job's config run.
@@ -176,10 +188,10 @@ loop:
 				return
 			}
 
-			if evt.Status == "unrecoverable" && evt.ProcessType == "Thumbs" {
+			if thumbsProcessGone(evt) {
 				log.WithFields(processExitFields(evt)).Error("Thumbnail: Thumbs process failed")
 				h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
-				h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("Thumbs process failed: %s", evt.Reason), nil, "", 0)
+				h.sendResult(send, req.GetJobId(), "failed", thumbsProcessGoneError(evt).Error(), nil, "", 0)
 				return
 			}
 		case <-progressTicker.C:
