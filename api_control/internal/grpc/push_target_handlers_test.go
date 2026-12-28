@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"strings"
 	"testing"
 	"time"
@@ -608,4 +609,37 @@ func (e encryptedArg) Match(v driver.Value) bool {
 		return false
 	}
 	return fieldcrypt.IsEncrypted(s)
+}
+
+// A stored host that is not a valid name is never sent to an edge, so no edge
+// reports on it. The target itself says why it does not push.
+func TestPushTargetWithAnInvalidHostShowsWhyItIsWithheld(t *testing.T) {
+	s, _, _, done := newPushTargetTestServer(t)
+	defer done()
+	now := sql.NullTime{Time: time.Now(), Valid: true}
+	read := func(uri string, enabled bool) *commodorepb.PushTarget {
+		t.Helper()
+		stored, err := s.fieldEncryptor.Encrypt(uri)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err := s.pushTargetResponse("pt", "stream", sql.NullString{}, "name", stored, "AUTO", sql.NullBool{Bool: enabled, Valid: true},
+			sql.NullString{String: "idle", Valid: true}, "unspecified", sql.NullString{}, sql.NullTime{}, now, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return target
+	}
+	const invalid = "rtmp://ho\u200dst.example/live/key"
+	if _, dialable := s.dialableURI("push_target", "pt", invalid); dialable {
+		t.Fatal("the test needs a host that is withheld")
+	}
+	if got := read(invalid, true); got.GetStatus() != "failed" || got.GetReasonCode() != "destination_rejected" || got.GetLastError() != restream.ErrPushTargetDestination.Error() {
+		t.Errorf("withheld target = %s %s %q", got.GetStatus(), got.GetReasonCode(), got.GetLastError())
+	}
+	for name, got := range map[string]*commodorepb.PushTarget{"disabled": read(invalid, false), "valid": read("rtmp://live.example.test/app/key", true)} {
+		if got.GetStatus() != "idle" || got.GetReasonCode() != "unspecified" || got.GetLastError() != "" {
+			t.Errorf("%s target = %s %s %q, want its stored status", name, got.GetStatus(), got.GetReasonCode(), got.GetLastError())
+		}
+	}
 }

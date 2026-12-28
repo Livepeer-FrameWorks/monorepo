@@ -8066,6 +8066,13 @@ func (s *CommodoreServer) pushTargetResponse(
 		s.logger.WithError(err).WithField("push_target_id", id).Warn("Failed to decrypt target_uri")
 		return nil, fmt.Errorf("decrypt push target %s: %w", id, err)
 	}
+	// dialableURI keeps such a target from every edge, so no edge reports on it.
+	if _, hostErr := hostname.NormalizeURI(strings.TrimSpace(decryptedURI)); hostErr != nil && isEnabled.Bool {
+		const rejected = commodorepb.PushTargetStatusReason_PUSH_TARGET_STATUS_REASON_DESTINATION_REJECTED
+		targetStatus = sql.NullString{String: "failed", Valid: true}
+		reasonCode = pushTargetStatusReasonCode(rejected)
+		lastError = sql.NullString{String: pushTargetStatusReasonMessage(rejected), Valid: true}
+	}
 	return pushTargetMetadataResponse(id, streamID, platform, name, maskTargetURI(decryptedURI), videoChoice, isEnabled,
 		targetStatus, reasonCode, lastError, lastPushedAt, createdAt, updatedAt)
 }
