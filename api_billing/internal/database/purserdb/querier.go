@@ -36,7 +36,9 @@ type Querier interface {
 	AddPendingTopupRefundedAmount(ctx context.Context, arg AddPendingTopupRefundedAmountParams) (AddPendingTopupRefundedAmountRow, error)
 	AddPrepaidBalance(ctx context.Context, arg AddPrepaidBalanceParams) (int64, error)
 	AddX402TenantBalanceRollup(ctx context.Context, arg AddX402TenantBalanceRollupParams) error
-	AdoptLegacyUsageRecord(ctx context.Context, arg AdoptLegacyUsageRecordParams) (int64, error)
+	// One report's records in one statement, at most one per usage type. Returns
+	// the usage types whose stored record took over this report's identity.
+	AdoptLegacyUsageRecords(ctx context.Context, arg AdoptLegacyUsageRecordsParams) ([]string, error)
 	AdvanceConsumedX402Attempt(ctx context.Context, arg AdvanceConsumedX402AttemptParams) error
 	// scanned_at is when the cursor last reached the finalized head it was scanning
 	// toward; a batch that leaves blocks below that head does not move it.
@@ -244,11 +246,13 @@ type Querier interface {
 	DeleteSubscriptionEntitlementOverrides(ctx context.Context, subscriptionID uuid.UUID) error
 	DeleteSubscriptionOperatorGrant(ctx context.Context, subscriptionID string) (int64, error)
 	DeleteSubscriptionPricingOverrides(ctx context.Context, subscriptionID uuid.UUID) error
-	DeleteUsageRunningTotals(ctx context.Context, tenantID string) error
 	DisableAutomaticTopup(ctx context.Context, arg DisableAutomaticTopupParams) error
 	// Platform-wide: an unsent ending notice whose grant no longer ends at that
 	// time (extended, shortened or already ended) has nothing left to announce.
 	DiscardStaleOperatorGrantEndingNotices(ctx context.Context) (int64, error)
+	// Leaves a row that belongs to no window, so a read that started before cannot
+	// save its totals.
+	DiscardUsageRunningTotals(ctx context.Context, tenantID string) error
 	EndClosedTenantGrantAtCutoff(ctx context.Context, tenantID string) error
 	EnqueueAutomaticTopup(ctx context.Context, arg EnqueueAutomaticTopupParams) error
 	EnqueueBillingEventOutbox(ctx context.Context, arg EnqueueBillingEventOutboxParams) (uuid.UUID, error)
@@ -650,8 +654,8 @@ type Querier interface {
 	GetTierUpgrade(ctx context.Context, arg GetTierUpgradeParams) (GetTierUpgradeRow, error)
 	GetTierUpgradeInvoice(ctx context.Context, arg GetTierUpgradeInvoiceParams) (GetTierUpgradeInvoiceRow, error)
 	GetUpdatedSubscriptionEventState(ctx context.Context, tenantID string) (GetUpdatedSubscriptionEventStateRow, error)
-	// The totals counted so far of a tenant's open phase. Totals of another window
-	// are of an earlier phase and do not count.
+	// The totals counted so far for a tenant. Totals of another window are of an
+	// earlier phase and do not count. updated_at identifies what was read.
 	GetUsageRunningTotals(ctx context.Context, arg GetUsageRunningTotalsParams) (GetUsageRunningTotalsRow, error)
 	GetVATValidationAtQuote(ctx context.Context, arg GetVATValidationAtQuoteParams) (GetVATValidationAtQuoteRow, error)
 	GetX402CurrentBalance(ctx context.Context, arg GetX402CurrentBalanceParams) (int64, error)
@@ -1298,6 +1302,9 @@ type Querier interface {
 	// Persist the original request before provider I/O; retries retain identical parameters.
 	// An unjournalled request with unknown submission provenance may only be located.
 	SaveCheckoutProviderRequest(ctx context.Context, arg SaveCheckoutProviderRequestParams) (SaveCheckoutProviderRequestRow, error)
+	// Saves totals extended from the row read at read_version (NULL: there was
+	// none). A row that changed since is kept: totals counted before a stored
+	// record was rewritten never replace the discard that followed it.
 	SaveUsageRunningTotals(ctx context.Context, arg SaveUsageRunningTotalsParams) error
 	ScheduleTenantTierDowngrade(ctx context.Context, arg ScheduleTenantTierDowngradeParams) error
 	// Paid advance changes need the durable upgrade boundary instead of another setup.
@@ -1433,7 +1440,8 @@ type Querier interface {
 	// subscription and balance rows. Line keys are distinct. An empty string in a
 	// nullable column's array stands for NULL.
 	UpsertInvoiceLineItems(ctx context.Context, arg UpsertInvoiceLineItemsParams) error
-	UpsertLegacyProviderUsageRecord(ctx context.Context, arg UpsertLegacyProviderUsageRecordParams) error
+	// One report's provider usage in one statement, each record at most once.
+	UpsertLegacyProviderUsageRecords(ctx context.Context, arg UpsertLegacyProviderUsageRecordsParams) error
 	// An existing draft is updated without proposing an insert (UpsertInvoiceDraft).
 	UpsertManualReviewInvoice(ctx context.Context, arg UpsertManualReviewInvoiceParams) (uuid.UUID, error)
 	UpsertMeteringSource(ctx context.Context, arg UpsertMeteringSourceParams) (string, error)

@@ -15,46 +15,69 @@ import (
 	"github.com/lib/pq"
 )
 
-const adoptLegacyUsageRecord = `-- name: AdoptLegacyUsageRecord :execrows
-UPDATE purser.usage_records
-SET unit = $1,
-    report_id = $2,
-    usage_details = $3::jsonb,
+const adoptLegacyUsageRecords = `-- name: AdoptLegacyUsageRecords :many
+UPDATE purser.usage_records stored
+SET unit = record.unit,
+    report_id = $1::text,
+    usage_details = record.usage_details::jsonb,
     updated_at = NOW()
-WHERE tenant_id = $4::text::uuid
-  AND cluster_id = $5
-  AND source_id = 'legacy'
-  AND usage_type = $6
-  AND period_start = $7
-  AND period_end = $8
+FROM (
+    SELECT unnest($6::text[]) AS usage_type,
+           unnest($7::text[]) AS unit,
+           unnest($8::text[]) AS usage_details
+) record
+WHERE stored.tenant_id = $2::text::uuid
+  AND stored.cluster_id = $3::text
+  AND stored.source_id = 'legacy'
+  AND stored.usage_type = record.usage_type
+  AND stored.period_start = $4::timestamptz
+  AND stored.period_end = $5::timestamptz
+RETURNING stored.usage_type
 `
 
-type AdoptLegacyUsageRecordParams struct {
-	Unit         string          `db:"unit" json:"unit"`
-	ReportID     string          `db:"report_id" json:"report_id"`
-	UsageDetails json.RawMessage `db:"usage_details" json:"usage_details"`
-	TenantID     string          `db:"tenant_id" json:"tenant_id"`
-	ClusterID    string          `db:"cluster_id" json:"cluster_id"`
-	UsageType    string          `db:"usage_type" json:"usage_type"`
-	PeriodStart  sql.NullTime    `db:"period_start" json:"period_start"`
-	PeriodEnd    sql.NullTime    `db:"period_end" json:"period_end"`
+type AdoptLegacyUsageRecordsParams struct {
+	ReportID     string    `db:"report_id" json:"report_id"`
+	TenantID     string    `db:"tenant_id" json:"tenant_id"`
+	ClusterID    string    `db:"cluster_id" json:"cluster_id"`
+	PeriodStart  time.Time `db:"period_start" json:"period_start"`
+	PeriodEnd    time.Time `db:"period_end" json:"period_end"`
+	UsageTypes   []string  `db:"usage_types" json:"usage_types"`
+	Units        []string  `db:"units" json:"units"`
+	UsageDetails []string  `db:"usage_details" json:"usage_details"`
 }
 
-func (q *Queries) AdoptLegacyUsageRecord(ctx context.Context, arg AdoptLegacyUsageRecordParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, adoptLegacyUsageRecord,
-		arg.Unit,
+// One report's records in one statement, at most one per usage type. Returns
+// the usage types whose stored record took over this report's identity.
+func (q *Queries) AdoptLegacyUsageRecords(ctx context.Context, arg AdoptLegacyUsageRecordsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, adoptLegacyUsageRecords,
 		arg.ReportID,
-		arg.UsageDetails,
 		arg.TenantID,
 		arg.ClusterID,
-		arg.UsageType,
 		arg.PeriodStart,
 		arg.PeriodEnd,
+		pq.Array(arg.UsageTypes),
+		pq.Array(arg.Units),
+		pq.Array(arg.UsageDetails),
 	)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var usage_type string
+		if err := rows.Scan(&usage_type); err != nil {
+			return nil, err
+		}
+		items = append(items, usage_type)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const advanceSubscriptionBillingPeriod = `-- name: AdvanceSubscriptionBillingPeriod :execrows
@@ -2187,23 +2210,30 @@ func (q *Queries) UpsertInvoiceForPeriod(ctx context.Context, arg UpsertInvoiceF
 	return id, err
 }
 
-const upsertLegacyProviderUsageRecord = `-- name: UpsertLegacyProviderUsageRecord :exec
+const upsertLegacyProviderUsageRecords = `-- name: UpsertLegacyProviderUsageRecords :exec
 INSERT INTO purser.provider_usage_records (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,
     usage_type, unit, usage_value, dimensions, dimension_key,
     source_id, report_id, period_start, period_end,
     granularity, value_kind, source, usage_details
-) VALUES (
-    $1::text::uuid, $2,
-    $3, $4,
-    $5, $6, $7::double precision,
-    COALESCE($8::jsonb, '{}'::jsonb),
-    encode(digest(COALESCE($8::jsonb, '{}'::jsonb)::text, 'sha256'), 'hex'),
-    'legacy', $9, $10,
-    $11, 'minute_5', 'delta', $12,
-    $13::jsonb
 )
+SELECT $1::text::uuid, $2::text,
+       record.provider_tenant_id, record.provider_cluster_id,
+       record.usage_type, record.unit, record.usage_value, record.dimensions::jsonb,
+       encode(digest(record.dimensions::jsonb::text, 'sha256'), 'hex'),
+       'legacy', $3::text,
+       $4::timestamptz, $5::timestamptz,
+       'minute_5', 'delta', $6::text, record.usage_details::jsonb
+FROM (
+    SELECT unnest($7::text[]) AS provider_tenant_id,
+           unnest($8::text[]) AS provider_cluster_id,
+           unnest($9::text[]) AS usage_type,
+           unnest($10::text[]) AS unit,
+           unnest($11::double precision[]) AS usage_value,
+           unnest($12::text[]) AS dimensions,
+           unnest($13::text[]) AS usage_details
+) record
 ON CONFLICT (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,
@@ -2218,37 +2248,38 @@ ON CONFLICT (
     updated_at = NOW()
 `
 
-type UpsertLegacyProviderUsageRecordParams struct {
-	UsageTenantID     string          `db:"usage_tenant_id" json:"usage_tenant_id"`
-	WorkClusterID     string          `db:"work_cluster_id" json:"work_cluster_id"`
-	ProviderTenantID  string          `db:"provider_tenant_id" json:"provider_tenant_id"`
-	ProviderClusterID string          `db:"provider_cluster_id" json:"provider_cluster_id"`
-	UsageType         string          `db:"usage_type" json:"usage_type"`
-	Unit              string          `db:"unit" json:"unit"`
-	UsageValue        float64         `db:"usage_value" json:"usage_value"`
-	Dimensions        json.RawMessage `db:"dimensions" json:"dimensions"`
-	ReportID          string          `db:"report_id" json:"report_id"`
-	PeriodStart       time.Time       `db:"period_start" json:"period_start"`
-	PeriodEnd         time.Time       `db:"period_end" json:"period_end"`
-	Source            string          `db:"source" json:"source"`
-	UsageDetails      json.RawMessage `db:"usage_details" json:"usage_details"`
+type UpsertLegacyProviderUsageRecordsParams struct {
+	UsageTenantID      string    `db:"usage_tenant_id" json:"usage_tenant_id"`
+	WorkClusterID      string    `db:"work_cluster_id" json:"work_cluster_id"`
+	ReportID           string    `db:"report_id" json:"report_id"`
+	PeriodStart        time.Time `db:"period_start" json:"period_start"`
+	PeriodEnd          time.Time `db:"period_end" json:"period_end"`
+	Source             string    `db:"source" json:"source"`
+	ProviderTenantIds  []string  `db:"provider_tenant_ids" json:"provider_tenant_ids"`
+	ProviderClusterIds []string  `db:"provider_cluster_ids" json:"provider_cluster_ids"`
+	UsageTypes         []string  `db:"usage_types" json:"usage_types"`
+	Units              []string  `db:"units" json:"units"`
+	UsageValues        []float64 `db:"usage_values" json:"usage_values"`
+	Dimensions         []string  `db:"dimensions" json:"dimensions"`
+	UsageDetails       []string  `db:"usage_details" json:"usage_details"`
 }
 
-func (q *Queries) UpsertLegacyProviderUsageRecord(ctx context.Context, arg UpsertLegacyProviderUsageRecordParams) error {
-	_, err := q.db.ExecContext(ctx, upsertLegacyProviderUsageRecord,
+// One report's provider usage in one statement, each record at most once.
+func (q *Queries) UpsertLegacyProviderUsageRecords(ctx context.Context, arg UpsertLegacyProviderUsageRecordsParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLegacyProviderUsageRecords,
 		arg.UsageTenantID,
 		arg.WorkClusterID,
-		arg.ProviderTenantID,
-		arg.ProviderClusterID,
-		arg.UsageType,
-		arg.Unit,
-		arg.UsageValue,
-		arg.Dimensions,
 		arg.ReportID,
 		arg.PeriodStart,
 		arg.PeriodEnd,
 		arg.Source,
-		arg.UsageDetails,
+		pq.Array(arg.ProviderTenantIds),
+		pq.Array(arg.ProviderClusterIds),
+		pq.Array(arg.UsageTypes),
+		pq.Array(arg.Units),
+		pq.Array(arg.UsageValues),
+		pq.Array(arg.Dimensions),
+		pq.Array(arg.UsageDetails),
 	)
 	return err
 }

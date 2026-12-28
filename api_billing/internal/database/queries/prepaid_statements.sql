@@ -107,25 +107,35 @@ SELECT ((
 ))::bigint AS records;
 
 -- name: GetUsageRunningTotals :one
--- The totals counted so far of a tenant's open phase. Totals of another window
--- are of an earlier phase and do not count.
-SELECT counted_before, totals
+-- The totals counted so far for a tenant. Totals of another window are of an
+-- earlier phase and do not count. updated_at identifies what was read.
+SELECT counted_before, totals, updated_at,
+       (window_start = sqlc.arg(window_start)::timestamptz
+        AND window_end = sqlc.arg(window_end)::timestamptz
+        AND chain_from = sqlc.arg(chain_from)::timestamptz)::boolean AS same_window
 FROM purser.usage_running_totals
-WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
-  AND window_start = sqlc.arg(window_start)::timestamptz
-  AND window_end = sqlc.arg(window_end)::timestamptz
-  AND chain_from = sqlc.arg(chain_from)::timestamptz;
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
 -- name: SaveUsageRunningTotals :exec
+-- Saves totals extended from the row read at read_version (NULL: there was
+-- none). A row that changed since is kept: totals counted before a stored
+-- record was rewritten never replace the discard that followed it.
 INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
 VALUES (sqlc.arg(tenant_id)::text::uuid, sqlc.arg(window_start)::timestamptz, sqlc.arg(window_end)::timestamptz,
-        sqlc.arg(chain_from)::timestamptz, sqlc.arg(counted_before)::timestamptz, sqlc.arg(totals)::jsonb, NOW())
+        sqlc.arg(chain_from)::timestamptz, sqlc.arg(counted_before)::timestamptz, sqlc.arg(totals)::jsonb, clock_timestamp())
 ON CONFLICT (tenant_id) DO UPDATE SET
     window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
-    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = NOW();
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = EXCLUDED.updated_at
+WHERE purser.usage_running_totals.updated_at = sqlc.narg(read_version)::timestamptz;
 
--- name: DeleteUsageRunningTotals :exec
-DELETE FROM purser.usage_running_totals WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
+-- name: DiscardUsageRunningTotals :exec
+-- Leaves a row that belongs to no window, so a read that started before cannot
+-- save its totals.
+INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
+VALUES (sqlc.arg(tenant_id)::text::uuid, 'epoch', 'epoch', 'epoch', 'epoch', '[]'::jsonb, clock_timestamp())
+ON CONFLICT (tenant_id) DO UPDATE SET
+    window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = EXCLUDED.updated_at;
 
 -- name: SumPhaseUsageReceivedBetween :many
 -- The usage of CollectPhaseUsage that reached Purser in [received_from,

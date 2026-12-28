@@ -311,12 +311,18 @@ func (q *Queries) CountPhaseUsageReceivedSince(ctx context.Context, arg CountPha
 	return records, err
 }
 
-const deleteUsageRunningTotals = `-- name: DeleteUsageRunningTotals :exec
-DELETE FROM purser.usage_running_totals WHERE tenant_id = $1::text::uuid
+const discardUsageRunningTotals = `-- name: DiscardUsageRunningTotals :exec
+INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
+VALUES ($1::text::uuid, 'epoch', 'epoch', 'epoch', 'epoch', '[]'::jsonb, clock_timestamp())
+ON CONFLICT (tenant_id) DO UPDATE SET
+    window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = EXCLUDED.updated_at
 `
 
-func (q *Queries) DeleteUsageRunningTotals(ctx context.Context, tenantID string) error {
-	_, err := q.db.ExecContext(ctx, deleteUsageRunningTotals, tenantID)
+// Leaves a row that belongs to no window, so a read that started before cannot
+// save its totals.
+func (q *Queries) DiscardUsageRunningTotals(ctx context.Context, tenantID string) error {
+	_, err := q.db.ExecContext(ctx, discardUsageRunningTotals, tenantID)
 	return err
 }
 
@@ -707,37 +713,44 @@ func (q *Queries) GetSubscriptionPrepaidPhase(ctx context.Context, tenantID stri
 }
 
 const getUsageRunningTotals = `-- name: GetUsageRunningTotals :one
-SELECT counted_before, totals
+SELECT counted_before, totals, updated_at,
+       (window_start = $1::timestamptz
+        AND window_end = $2::timestamptz
+        AND chain_from = $3::timestamptz)::boolean AS same_window
 FROM purser.usage_running_totals
-WHERE tenant_id = $1::text::uuid
-  AND window_start = $2::timestamptz
-  AND window_end = $3::timestamptz
-  AND chain_from = $4::timestamptz
+WHERE tenant_id = $4::text::uuid
 `
 
 type GetUsageRunningTotalsParams struct {
-	TenantID    string    `db:"tenant_id" json:"tenant_id"`
 	WindowStart time.Time `db:"window_start" json:"window_start"`
 	WindowEnd   time.Time `db:"window_end" json:"window_end"`
 	ChainFrom   time.Time `db:"chain_from" json:"chain_from"`
+	TenantID    string    `db:"tenant_id" json:"tenant_id"`
 }
 
 type GetUsageRunningTotalsRow struct {
 	CountedBefore time.Time       `db:"counted_before" json:"counted_before"`
 	Totals        json.RawMessage `db:"totals" json:"totals"`
+	UpdatedAt     time.Time       `db:"updated_at" json:"updated_at"`
+	SameWindow    bool            `db:"same_window" json:"same_window"`
 }
 
-// The totals counted so far of a tenant's open phase. Totals of another window
-// are of an earlier phase and do not count.
+// The totals counted so far for a tenant. Totals of another window are of an
+// earlier phase and do not count. updated_at identifies what was read.
 func (q *Queries) GetUsageRunningTotals(ctx context.Context, arg GetUsageRunningTotalsParams) (GetUsageRunningTotalsRow, error) {
 	row := q.db.QueryRowContext(ctx, getUsageRunningTotals,
-		arg.TenantID,
 		arg.WindowStart,
 		arg.WindowEnd,
 		arg.ChainFrom,
+		arg.TenantID,
 	)
 	var i GetUsageRunningTotalsRow
-	err := row.Scan(&i.CountedBefore, &i.Totals)
+	err := row.Scan(
+		&i.CountedBefore,
+		&i.Totals,
+		&i.UpdatedAt,
+		&i.SameWindow,
+	)
 	return i, err
 }
 
@@ -1093,10 +1106,11 @@ func (q *Queries) ReadPrepaidBasis(ctx context.Context, arg ReadPrepaidBasisPara
 const saveUsageRunningTotals = `-- name: SaveUsageRunningTotals :exec
 INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
 VALUES ($1::text::uuid, $2::timestamptz, $3::timestamptz,
-        $4::timestamptz, $5::timestamptz, $6::jsonb, NOW())
+        $4::timestamptz, $5::timestamptz, $6::jsonb, clock_timestamp())
 ON CONFLICT (tenant_id) DO UPDATE SET
     window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
-    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = NOW()
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = EXCLUDED.updated_at
+WHERE purser.usage_running_totals.updated_at = $7::timestamptz
 `
 
 type SaveUsageRunningTotalsParams struct {
@@ -1106,8 +1120,12 @@ type SaveUsageRunningTotalsParams struct {
 	ChainFrom     time.Time       `db:"chain_from" json:"chain_from"`
 	CountedBefore time.Time       `db:"counted_before" json:"counted_before"`
 	Totals        json.RawMessage `db:"totals" json:"totals"`
+	ReadVersion   sql.NullTime    `db:"read_version" json:"read_version"`
 }
 
+// Saves totals extended from the row read at read_version (NULL: there was
+// none). A row that changed since is kept: totals counted before a stored
+// record was rewritten never replace the discard that followed it.
 func (q *Queries) SaveUsageRunningTotals(ctx context.Context, arg SaveUsageRunningTotalsParams) error {
 	_, err := q.db.ExecContext(ctx, saveUsageRunningTotals,
 		arg.TenantID,
@@ -1116,6 +1134,7 @@ func (q *Queries) SaveUsageRunningTotals(ctx context.Context, arg SaveUsageRunni
 		arg.ChainFrom,
 		arg.CountedBefore,
 		arg.Totals,
+		arg.ReadVersion,
 	)
 	return err
 }

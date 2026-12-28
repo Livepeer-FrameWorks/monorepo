@@ -71,8 +71,13 @@ func collectRunningPhaseUsage(ctx context.Context, db purserdb.DBTX, tenantID st
 	saved, err := queries.GetUsageRunningTotals(ctx, purserdb.GetUsageRunningTotalsParams{
 		TenantID: tenantID, WindowStart: phase.start, WindowEnd: phase.end, ChainFrom: phase.splitStart(),
 	})
+	var readVersion sql.NullTime
 	switch {
 	case err == nil:
+		readVersion = sql.NullTime{Time: saved.UpdatedAt, Valid: true}
+		if !saved.SameWindow {
+			break
+		}
 		var held []usageTotal
 		if err = json.Unmarshal(saved.Totals, &held); err != nil {
 			return nil, nil, fmt.Errorf("decode running usage totals: %w", err)
@@ -107,7 +112,7 @@ func collectRunningPhaseUsage(ctx context.Context, db purserdb.DBTX, tenantID st
 		}
 		if err = queries.SaveUsageRunningTotals(ctx, purserdb.SaveUsageRunningTotalsParams{
 			TenantID: tenantID, WindowStart: phase.start, WindowEnd: phase.end, ChainFrom: phase.splitStart(),
-			CountedBefore: complete, Totals: encoded,
+			CountedBefore: complete, Totals: encoded, ReadVersion: readVersion,
 		}); err != nil {
 			return nil, nil, fmt.Errorf("save running usage totals: %w", err)
 		}

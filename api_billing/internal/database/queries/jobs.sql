@@ -38,18 +38,26 @@ SELECT EXISTS (
     SELECT 1 FROM purser.usage_reports WHERE report_id = sqlc.arg(report_id)
 );
 
--- name: AdoptLegacyUsageRecord :execrows
-UPDATE purser.usage_records
-SET unit = sqlc.arg(unit),
-    report_id = sqlc.arg(report_id),
-    usage_details = sqlc.arg(usage_details)::jsonb,
+-- name: AdoptLegacyUsageRecords :many
+-- One report's records in one statement, at most one per usage type. Returns
+-- the usage types whose stored record took over this report's identity.
+UPDATE purser.usage_records stored
+SET unit = record.unit,
+    report_id = sqlc.arg(report_id)::text,
+    usage_details = record.usage_details::jsonb,
     updated_at = NOW()
-WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
-  AND cluster_id = sqlc.arg(cluster_id)
-  AND source_id = 'legacy'
-  AND usage_type = sqlc.arg(usage_type)
-  AND period_start = sqlc.arg(period_start)
-  AND period_end = sqlc.arg(period_end);
+FROM (
+    SELECT unnest(sqlc.arg(usage_types)::text[]) AS usage_type,
+           unnest(sqlc.arg(units)::text[]) AS unit,
+           unnest(sqlc.arg(usage_details)::text[]) AS usage_details
+) record
+WHERE stored.tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND stored.cluster_id = sqlc.arg(cluster_id)::text
+  AND stored.source_id = 'legacy'
+  AND stored.usage_type = record.usage_type
+  AND stored.period_start = sqlc.arg(period_start)::timestamptz
+  AND stored.period_end = sqlc.arg(period_end)::timestamptz
+RETURNING stored.usage_type;
 
 -- name: InsertUsageReportReceipt :exec
 INSERT INTO purser.usage_reports (
@@ -861,23 +869,31 @@ ON CONFLICT (
     period_start, period_end
 ) DO NOTHING;
 
--- name: UpsertLegacyProviderUsageRecord :exec
+-- name: UpsertLegacyProviderUsageRecords :exec
+-- One report's provider usage in one statement, each record at most once.
 INSERT INTO purser.provider_usage_records (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,
     usage_type, unit, usage_value, dimensions, dimension_key,
     source_id, report_id, period_start, period_end,
     granularity, value_kind, source, usage_details
-) VALUES (
-    sqlc.arg(usage_tenant_id)::text::uuid, sqlc.arg(work_cluster_id),
-    sqlc.arg(provider_tenant_id), sqlc.arg(provider_cluster_id),
-    sqlc.arg(usage_type), sqlc.arg(unit), sqlc.arg(usage_value)::double precision,
-    COALESCE(sqlc.arg(dimensions)::jsonb, '{}'::jsonb),
-    encode(digest(COALESCE(sqlc.arg(dimensions)::jsonb, '{}'::jsonb)::text, 'sha256'), 'hex'),
-    'legacy', sqlc.arg(report_id), sqlc.arg(period_start),
-    sqlc.arg(period_end), 'minute_5', 'delta', sqlc.arg(source),
-    sqlc.arg(usage_details)::jsonb
 )
+SELECT sqlc.arg(usage_tenant_id)::text::uuid, sqlc.arg(work_cluster_id)::text,
+       record.provider_tenant_id, record.provider_cluster_id,
+       record.usage_type, record.unit, record.usage_value, record.dimensions::jsonb,
+       encode(digest(record.dimensions::jsonb::text, 'sha256'), 'hex'),
+       'legacy', sqlc.arg(report_id)::text,
+       sqlc.arg(period_start)::timestamptz, sqlc.arg(period_end)::timestamptz,
+       'minute_5', 'delta', sqlc.arg(source)::text, record.usage_details::jsonb
+FROM (
+    SELECT unnest(sqlc.arg(provider_tenant_ids)::text[]) AS provider_tenant_id,
+           unnest(sqlc.arg(provider_cluster_ids)::text[]) AS provider_cluster_id,
+           unnest(sqlc.arg(usage_types)::text[]) AS usage_type,
+           unnest(sqlc.arg(units)::text[]) AS unit,
+           unnest(sqlc.arg(usage_values)::double precision[]) AS usage_value,
+           unnest(sqlc.arg(dimensions)::text[]) AS dimensions,
+           unnest(sqlc.arg(usage_details)::text[]) AS usage_details
+) record
 ON CONFLICT (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,

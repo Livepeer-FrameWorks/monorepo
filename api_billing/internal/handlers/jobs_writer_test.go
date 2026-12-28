@@ -475,9 +475,9 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 	// rating conversion. The tier prices hot at $1/GiB-month, so the
 	// resulting metered line is $2.00.
 	mock.ExpectQuery(`-- name: GetUsageRunningTotals`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart).
-		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals"}).
-			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`)))
+		WithArgs(periodStart, periodEnd, periodStart, tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals", "updated_at", "same_window"}).
+			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`), clock, true))
 	mock.ExpectQuery(`-- name: SumPhaseUsageReceivedBetween`).
 		WithArgs(tenantID, clock.Add(-billingBasisMargin), nil, periodEnd, periodStart, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "total", "peak"}).
@@ -573,9 +573,9 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 	// 5,256,000 GiB-seconds = 2 GiB-months under the GiB-seconds→GiB-month
 	// rating conversion. Tier prices hot at $1/GiB-month → $2 metered.
 	mock.ExpectQuery(`-- name: GetUsageRunningTotals`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart).
-		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals"}).
-			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`)))
+		WithArgs(periodStart, periodEnd, periodStart, tenantID).
+		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals", "updated_at", "same_window"}).
+			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`), clock, true))
 	mock.ExpectQuery(`-- name: SumPhaseUsageReceivedBetween`).
 		WithArgs(tenantID, clock.Add(-billingBasisMargin), nil, periodEnd, periodStart, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "total", "peak"}).

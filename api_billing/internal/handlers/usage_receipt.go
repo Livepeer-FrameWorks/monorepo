@@ -118,25 +118,18 @@ func (r *usageReceipt) writeAdjustmentsTx(ctx context.Context, queries *purserdb
 
 // writeLegacyTx stores a report in the legacy envelope: a record a migration
 // already stored under its old identity is adopted, the others are inserted.
+// The subscription row is locked, so the number of statements does not depend
+// on the number of records.
 func (r *usageReceipt) writeLegacyTx(ctx context.Context, queries *purserdb.Queries) error {
+	adopted, err := r.adoptLegacyRecordsTx(ctx, queries)
+	if err != nil {
+		return err
+	}
 	fresh := r.records
 	fresh.UsageTypes, fresh.Units, fresh.Dimensions = nil, nil, nil
 	fresh.DimensionKeys, fresh.UsageValues, fresh.UsageDetails = nil, nil, nil
 	for i, usageType := range r.records.UsageTypes {
-		adopted, err := queries.AdoptLegacyUsageRecord(ctx, purserdb.AdoptLegacyUsageRecordParams{
-			Unit: r.records.Units[i], ReportID: r.reportID, UsageDetails: json.RawMessage(r.records.UsageDetails[i]),
-			TenantID: r.tenantID, ClusterID: r.clusterID, UsageType: usageType,
-			PeriodStart: sql.NullTime{Time: r.periodStart, Valid: true},
-			PeriodEnd:   sql.NullTime{Time: r.periodEnd, Valid: true},
-		})
-		if err != nil {
-			return fmt.Errorf("adopt migrated legacy usage %s: %w", usageType, err)
-		}
-		if adopted > 0 {
-			// Adoption rewrites a stored record, which running totals may have counted.
-			if err = queries.DeleteUsageRunningTotals(ctx, r.tenantID); err != nil {
-				return fmt.Errorf("discard running usage totals: %w", err)
-			}
+		if adopted[usageType] {
 			continue
 		}
 		fresh.UsageTypes = append(fresh.UsageTypes, usageType)
@@ -146,23 +139,89 @@ func (r *usageReceipt) writeLegacyTx(ctx context.Context, queries *purserdb.Quer
 		fresh.UsageValues = append(fresh.UsageValues, r.records.UsageValues[i])
 		fresh.UsageDetails = append(fresh.UsageDetails, r.records.UsageDetails[i])
 	}
-	if err := r.writeRecordsTx(ctx, queries, fresh); err != nil {
+	if err = r.writeRecordsTx(ctx, queries, fresh); err != nil {
 		return err
 	}
-	for i, usageType := range r.provider.UsageTypes {
-		err := queries.UpsertLegacyProviderUsageRecord(ctx, purserdb.UpsertLegacyProviderUsageRecordParams{
-			UsageTenantID: r.tenantID, WorkClusterID: r.clusterID,
-			ProviderTenantID: r.provider.ProviderTenantIds[i], ProviderClusterID: r.provider.ProviderClusterIds[i],
-			UsageType: usageType, Unit: r.provider.Units[i], UsageValue: r.provider.UsageValues[i],
-			Dimensions: json.RawMessage(r.provider.Dimensions[i]), ReportID: r.reportID,
-			PeriodStart: r.periodStart, PeriodEnd: r.periodEnd, Source: r.source,
-			UsageDetails: json.RawMessage(r.provider.UsageDetails[i]),
-		})
-		if err != nil {
-			return fmt.Errorf("upsert legacy provider usage %s/%s: %w", r.provider.ProviderTenantIds[i], usageType, err)
-		}
+	if err = r.upsertLegacyProviderUsageTx(ctx, queries); err != nil {
+		return err
 	}
 	return r.writeAdjustmentsTx(ctx, queries)
+}
+
+// adoptLegacyRecordsTx returns the usage types whose stored record was adopted.
+// The old identity has no dimensions, so the last record of a type is the one
+// that counts.
+func (r *usageReceipt) adoptLegacyRecordsTx(ctx context.Context, queries *purserdb.Queries) (map[string]bool, error) {
+	if len(r.records.UsageTypes) == 0 {
+		return nil, nil
+	}
+	params := purserdb.AdoptLegacyUsageRecordsParams{
+		ReportID: r.reportID, TenantID: r.tenantID, ClusterID: r.clusterID,
+		PeriodStart: r.periodStart, PeriodEnd: r.periodEnd,
+	}
+	position := map[string]int{}
+	for i, usageType := range r.records.UsageTypes {
+		at, seen := position[usageType]
+		if !seen {
+			position[usageType] = len(params.UsageTypes)
+			params.UsageTypes = append(params.UsageTypes, usageType)
+			params.Units = append(params.Units, r.records.Units[i])
+			params.UsageDetails = append(params.UsageDetails, r.records.UsageDetails[i])
+			continue
+		}
+		params.Units[at], params.UsageDetails[at] = r.records.Units[i], r.records.UsageDetails[i]
+	}
+	types, err := queries.AdoptLegacyUsageRecords(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("adopt migrated legacy usage: %w", err)
+	}
+	if len(types) == 0 {
+		return nil, nil
+	}
+	// Adoption rewrites stored records, which running totals may have counted.
+	if err = queries.DiscardUsageRunningTotals(ctx, r.tenantID); err != nil {
+		return nil, fmt.Errorf("discard running usage totals: %w", err)
+	}
+	adopted := make(map[string]bool, len(types))
+	for _, usageType := range types {
+		adopted[usageType] = true
+	}
+	return adopted, nil
+}
+
+// upsertLegacyProviderUsageTx stores the last record of each identity: one
+// statement cannot update the same row twice.
+func (r *usageReceipt) upsertLegacyProviderUsageTx(ctx context.Context, queries *purserdb.Queries) error {
+	if len(r.provider.UsageTypes) == 0 {
+		return nil
+	}
+	params := purserdb.UpsertLegacyProviderUsageRecordsParams{
+		UsageTenantID: r.tenantID, WorkClusterID: r.clusterID, ReportID: r.reportID,
+		PeriodStart: r.periodStart, PeriodEnd: r.periodEnd, Source: r.source,
+	}
+	last := map[[4]string]int{}
+	identity := func(i int) [4]string {
+		return [4]string{r.provider.ProviderTenantIds[i], r.provider.ProviderClusterIds[i], r.provider.UsageTypes[i], r.provider.DimensionKeys[i]}
+	}
+	for i := range r.provider.UsageTypes {
+		last[identity(i)] = i
+	}
+	for i, usageType := range r.provider.UsageTypes {
+		if last[identity(i)] != i {
+			continue
+		}
+		params.ProviderTenantIds = append(params.ProviderTenantIds, r.provider.ProviderTenantIds[i])
+		params.ProviderClusterIds = append(params.ProviderClusterIds, r.provider.ProviderClusterIds[i])
+		params.UsageTypes = append(params.UsageTypes, usageType)
+		params.Units = append(params.Units, r.provider.Units[i])
+		params.UsageValues = append(params.UsageValues, r.provider.UsageValues[i])
+		params.Dimensions = append(params.Dimensions, r.provider.Dimensions[i])
+		params.UsageDetails = append(params.UsageDetails, r.provider.UsageDetails[i])
+	}
+	if err := queries.UpsertLegacyProviderUsageRecords(ctx, params); err != nil {
+		return fmt.Errorf("upsert legacy provider usage: %w", err)
+	}
+	return nil
 }
 
 // prepareUsageReceipt validates a usage summary and encodes its rows. Records
