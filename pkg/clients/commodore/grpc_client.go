@@ -989,6 +989,11 @@ func (c *GRPCClient) ResolveMediaRetention(ctx context.Context, req *commodorepb
 	return c.internal.ResolveMediaRetention(withServiceAuth(ctx), req)
 }
 
+// RestoreExpiredMedia registers media again that retention deleted against the customer's choice.
+func (c *GRPCClient) RestoreExpiredMedia(ctx context.Context, req *commodorepb.RestoreExpiredMediaRequest) (*commodorepb.RestoreExpiredMediaResponse, error) {
+	return c.internal.RestoreExpiredMedia(withServiceAuth(ctx), req)
+}
+
 // MintChapterPlaybackID asks Commodore to mint (or return the existing)
 // public playback_id for a hidden chapter artifact. Idempotent on
 // chapter_id.

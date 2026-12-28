@@ -56,6 +56,7 @@ const (
 	InternalService_UpdateDVRRetention_FullMethodName                 = "/commodore.InternalService/UpdateDVRRetention"
 	InternalService_UpdateArtifactCatalogSnapshot_FullMethodName      = "/commodore.InternalService/UpdateArtifactCatalogSnapshot"
 	InternalService_ResolveMediaRetention_FullMethodName              = "/commodore.InternalService/ResolveMediaRetention"
+	InternalService_RestoreExpiredMedia_FullMethodName                = "/commodore.InternalService/RestoreExpiredMedia"
 	InternalService_ResolveClipHash_FullMethodName                    = "/commodore.InternalService/ResolveClipHash"
 	InternalService_ResolveDVRHash_FullMethodName                     = "/commodore.InternalService/ResolveDVRHash"
 	InternalService_ResolveArtifactPlaybackID_FullMethodName          = "/commodore.InternalService/ResolveArtifactPlaybackID"
@@ -267,6 +268,12 @@ type InternalServiceClient interface {
 	// to be kept, by the customer's choice. A media cell asks before it expires
 	// media and before it frees the bytes of expired media. At most 200 assets.
 	ResolveMediaRetention(ctx context.Context, in *ResolveMediaRetentionRequest, opts ...grpc.CallOption) (*ResolveMediaRetentionResponse, error)
+	// RestoreExpiredMedia registers media again that retention deleted against the
+	// customer's choice: a recording with its chapters, chapters of a registered
+	// recording, a clip or an upload. All of it is registered or none. The media
+	// cell that holds the artifacts calls it before it restores its own rows, and
+	// may repeat it.
+	RestoreExpiredMedia(ctx context.Context, in *RestoreExpiredMediaRequest, opts ...grpc.CallOption) (*RestoreExpiredMediaResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(ctx context.Context, in *ResolveClipHashRequest, opts ...grpc.CallOption) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -719,6 +726,16 @@ func (c *internalServiceClient) ResolveMediaRetention(ctx context.Context, in *R
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ResolveMediaRetentionResponse)
 	err := c.cc.Invoke(ctx, InternalService_ResolveMediaRetention_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalServiceClient) RestoreExpiredMedia(ctx context.Context, in *RestoreExpiredMediaRequest, opts ...grpc.CallOption) (*RestoreExpiredMediaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RestoreExpiredMediaResponse)
+	err := c.cc.Invoke(ctx, InternalService_RestoreExpiredMedia_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1357,6 +1374,12 @@ type InternalServiceServer interface {
 	// to be kept, by the customer's choice. A media cell asks before it expires
 	// media and before it frees the bytes of expired media. At most 200 assets.
 	ResolveMediaRetention(context.Context, *ResolveMediaRetentionRequest) (*ResolveMediaRetentionResponse, error)
+	// RestoreExpiredMedia registers media again that retention deleted against the
+	// customer's choice: a recording with its chapters, chapters of a registered
+	// recording, a clip or an upload. All of it is registered or none. The media
+	// cell that holds the artifacts calls it before it restores its own rows, and
+	// may repeat it.
+	RestoreExpiredMedia(context.Context, *RestoreExpiredMediaRequest) (*RestoreExpiredMediaResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -1597,6 +1620,9 @@ func (UnimplementedInternalServiceServer) UpdateArtifactCatalogSnapshot(context.
 }
 func (UnimplementedInternalServiceServer) ResolveMediaRetention(context.Context, *ResolveMediaRetentionRequest) (*ResolveMediaRetentionResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveMediaRetention not implemented")
+}
+func (UnimplementedInternalServiceServer) RestoreExpiredMedia(context.Context, *RestoreExpiredMediaRequest) (*RestoreExpiredMediaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RestoreExpiredMedia not implemented")
 }
 func (UnimplementedInternalServiceServer) ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveClipHash not implemented")
@@ -2314,6 +2340,24 @@ func _InternalService_ResolveMediaRetention_Handler(srv interface{}, ctx context
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(InternalServiceServer).ResolveMediaRetention(ctx, req.(*ResolveMediaRetentionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalService_RestoreExpiredMedia_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RestoreExpiredMediaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).RestoreExpiredMedia(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_RestoreExpiredMedia_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).RestoreExpiredMedia(ctx, req.(*RestoreExpiredMediaRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3294,6 +3338,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResolveMediaRetention",
 			Handler:    _InternalService_ResolveMediaRetention_Handler,
+		},
+		{
+			MethodName: "RestoreExpiredMedia",
+			Handler:    _InternalService_RestoreExpiredMedia_Handler,
 		},
 		{
 			MethodName: "ResolveClipHash",

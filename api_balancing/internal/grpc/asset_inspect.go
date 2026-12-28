@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/control"
@@ -69,6 +70,11 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 	if err := s.inspectAssetObjects(ctx, q, report, a, req.GetObjectCursor()); err != nil {
 		return nil, s.assetInspectionError(err)
 	}
+	if a.Status == "deleted" && req.GetObjectCursor() == "" {
+		if err := s.inspectDeletion(ctx, q, report, a); err != nil {
+			return nil, s.assetInspectionError(err)
+		}
+	}
 	if a.DurationMs > 0 {
 		report.DurationMs = &a.DurationMs
 	}
@@ -85,6 +91,75 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 		}
 	}
 	return report, nil
+}
+
+// inspectDeletion reports why and when an asset was deleted, the chapters that
+// went with a recording, and whether the recorded objects are still in storage.
+func (s *FoghornGRPCServer) inspectDeletion(ctx context.Context, q *foghorndb.Queries, report *foghornpb.InspectAssetResponse, a foghorndb.GetInspectedAssetRow) error {
+	report.DeletionCause, report.PurgeVerdict, report.DeletedAt = a.DeletionCause, a.PurgeVerdict, optionalTimestamp(a.UpdatedAt)
+	if a.OriginType == "dvr_chapter" {
+		report.ArtifactType = "chapter"
+	}
+	if a.FederatedPointer {
+		return nil
+	}
+	var heads []*foghornpb.InspectedObjectHead
+	add := func(hash, backend, role, key string) {
+		if key == "" {
+			return
+		}
+		head := &foghornpb.InspectedObjectHead{ArtifactHash: hash, Role: role, Key: key}
+		if local := s.localBackendID(); local == "" || backend != local {
+			head.Error = "stored on a backend this cell cannot read"
+		}
+		heads = append(heads, head)
+	}
+	add(a.ArtifactHash, a.BackendID, "active", report.GetActiveObjectKey())
+	add(a.ArtifactHash, a.BackendID, "index", report.GetActiveDtshKey())
+	add(a.ArtifactHash, a.BackendID, "original", a.OriginalKey)
+	if a.ArtifactType == "dvr" {
+		chapters, _, err := s.deletedChaptersOfRecording(ctx, q, report.GetTenantId(), a.ArtifactHash, a.StreamInternalName, a.UpdatedAt.Time)
+		if err != nil {
+			return err
+		}
+		for _, chapter := range chapters {
+			if len(report.Chapters) >= inspectedChapterLimit {
+				report.ChaptersTruncated = true
+				break
+			}
+			report.Chapters = append(report.Chapters, &foghornpb.InspectedChapter{
+				ChapterId: chapter.proof.ChapterID, PlaybackArtifactHash: chapter.row.ArtifactHash, State: "deleted",
+				StartMs: chapter.proof.StartMs, EndMs: chapter.proof.EndMs,
+			})
+			add(chapter.row.ArtifactHash, chapter.row.BackendID, "active", chapter.row.ActiveObjectKey)
+			add(chapter.row.ArtifactHash, chapter.row.BackendID, "index", chapter.row.ActiveDtshKey)
+		}
+	}
+	s.headObjects(ctx, heads)
+	report.ObjectHeads = heads
+	return nil
+}
+
+// headObjects looks each object without a recorded error up in storage.
+func (s *FoghornGRPCServer) headObjects(ctx context.Context, heads []*foghornpb.InspectedObjectHead) {
+	var lookups sync.WaitGroup
+	slots := make(chan struct{}, 16)
+	for _, head := range heads {
+		if head.Error != "" {
+			continue
+		}
+		slots <- struct{}{}
+		lookups.Go(func() {
+			defer func() { <-slots }()
+			exists, size, _, err := s.s3Client.HeadObjectInfo(ctx, head.Key)
+			if err != nil {
+				head.Error = err.Error()
+				return
+			}
+			head.Exists, head.SizeBytes = exists, size
+		})
+	}
+	lookups.Wait()
 }
 
 // inspectStoredIndex reads a stored index for asset inspection.

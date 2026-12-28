@@ -463,7 +463,7 @@ func validateMediaObject(envelope *mediaauthoritypb.AuthorityEnvelope, payload *
 			return err
 		}
 		artifact := payload.GetArtifact()
-		if artifact == nil || strings.TrimSpace(artifact.GetArtifactId()) == "" || ArtifactAuthorityID(artifact.GetArtifactId()) != envelope.GetAuthorityId() || artifact.GetArtifactHash() == "" || artifact.GetArtifactKind() == 0 {
+		if artifact == nil || strings.TrimSpace(artifact.GetArtifactId()) == "" || ArtifactAuthorityID(artifact.GetArtifactId()) != envelope.GetAuthorityId() || artifact.GetArtifactHash() == "" || artifact.GetArtifactKind() == 0 || artifact.GetSupersedesArtifactId() == artifact.GetArtifactId() {
 			return fmt.Errorf("%w: artifact identity mismatch", ErrMalformed)
 		}
 	default:

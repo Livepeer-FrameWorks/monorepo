@@ -867,7 +867,7 @@ func buildArtifactAuthorityPayload(source commodoredb.GetArtifactMediaAuthorityS
 		PlaybackPolicy:  policy,
 		Object: &mediaauthoritypb.MediaObjectAuthority_Artifact{Artifact: &mediaauthoritypb.ArtifactAuthority{
 			ArtifactId: source.AuthorityID, ArtifactHash: source.ArtifactHash, ArtifactKind: kind, ParentStreamId: source.StreamID,
-			ParentStreamInternalName: source.ParentStreamInternalName,
+			ParentStreamInternalName: source.ParentStreamInternalName, SupersedesArtifactId: source.SupersedesID,
 		}},
 	}, nil
 }

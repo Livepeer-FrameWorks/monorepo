@@ -60,6 +60,7 @@ type Querier interface {
 	// Millisecond arithmetic on an interval keeps the value exact.
 	AnchorDVRStartAtFirstMedia(ctx context.Context, arg AnchorDVRStartAtFirstMediaParams) error
 	ArmStreamCleanupSecondSweep(ctx context.Context, arg ArmStreamCleanupSecondSweepParams) error
+	ArtifactAuthoritySuperseded(ctx context.Context, arg ArtifactAuthoritySupersededParams) (bool, error)
 	ArtifactHasActiveNodes(ctx context.Context, artifactHash string) (bool, error)
 	ArtifactLifecycleStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
 	AssetHasThumbnailAttempts(ctx context.Context, arg AssetHasThumbnailAttemptsParams) (bool, error)
@@ -141,7 +142,8 @@ type Querier interface {
 	ClaimVodCompletion(ctx context.Context, arg ClaimVodCompletionParams) (int64, error)
 	// A deletion by retention leaves a horizon that had passed. One a customer or
 	// operator asked for also recorded an artifact_deleted event, for the asset or
-	// for the recording that was deleted with it.
+	// for the recording that was deleted with it. A failed artifact that went without
+	// such a request while its media is still held was deleted by its age alone.
 	ClassifyDeletedArtifacts(ctx context.Context) (int64, error)
 	ClearCurrentChaptersForInactiveDVRs(ctx context.Context) (int64, error)
 	ClearDVRStopObligation(ctx context.Context, arg ClearDVRStopObligationParams) error
@@ -303,6 +305,8 @@ type Querier interface {
 	// Detaching it lets ClaimUnstartedDVRIntents start the session a fresh recording;
 	// it returns the detached session.
 	DetachEndedWriterFromLiveSession(ctx context.Context, artifactHash string) (DetachEndedWriterFromLiveSessionRow, error)
+	// The signed record of the deleted authority stays and keeps refusing its return.
+	DropSupersededArtifactProjection(ctx context.Context, arg DropSupersededArtifactProjectionParams) (int64, error)
 	DtshSyncedForArtifact(ctx context.Context, artifactHash string) (bool, error)
 	EndLapsedPendingIngestSession(ctx context.Context, arg EndLapsedPendingIngestSessionParams) (EndLapsedPendingIngestSessionRow, error)
 	EndPullBuffersForEvent(ctx context.Context, arg EndPullBuffersForEventParams) ([]EndPullBuffersForEventRow, error)
@@ -445,6 +449,7 @@ type Querier interface {
 	GetDVRLifecycleContext(ctx context.Context, artifactHash string) (GetDVRLifecycleContextRow, error)
 	GetDVROwnerTenant(ctx context.Context, artifactHash string) (string, error)
 	GetDVRParentArtifactStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
+	GetDVRRecordedMediaEnd(ctx context.Context, artifactHash string) (GetDVRRecordedMediaEndRow, error)
 	GetDVRReportAuthorization(ctx context.Context, arg GetDVRReportAuthorizationParams) (GetDVRReportAuthorizationRow, error)
 	GetDVRRetentionDays(ctx context.Context, artifactHash string) (sql.NullInt32, error)
 	GetDVRRetentionUntil(ctx context.Context, artifactHash string) (sql.NullTime, error)
@@ -553,6 +558,7 @@ type Querier interface {
 	GetThumbnailAssetBackendSnapshot(ctx context.Context, arg GetThumbnailAssetBackendSnapshotParams) (GetThumbnailAssetBackendSnapshotRow, error)
 	GetThumbnailAssignment(ctx context.Context, attemptID string) (GetThumbnailAssignmentRow, error)
 	GetThumbnailPointerState(ctx context.Context, assetKey string) (GetThumbnailPointerStateRow, error)
+	GetUndeleteCandidate(ctx context.Context, arg GetUndeleteCandidateParams) (GetUndeleteCandidateRow, error)
 	GetUniqueDVRRecordingOrigin(ctx context.Context, arg GetUniqueDVRRecordingOriginParams) (string, error)
 	GetVodAsset(ctx context.Context, artifactHash string) (GetVodAssetRow, error)
 	GetVodCompletionContract(ctx context.Context, artifactHash string) (GetVodCompletionContractRow, error)
@@ -735,6 +741,9 @@ type Querier interface {
 	// it still holds. Re-driven when the node registers, since a delete sent to an
 	// earlier connection, or deferred in its sidecar's memory, did not survive it.
 	ListDeletedArtifactsOnNode(ctx context.Context, nodeID string) ([]ListDeletedArtifactsOnNodeRow, error)
+	// Every deleted chapter of the recording's stream; the caller proves which ones
+	// belong to the recording.
+	ListDeletedChaptersOfStream(ctx context.Context, arg ListDeletedChaptersOfStreamParams) ([]ListDeletedChaptersOfStreamRow, error)
 	ListDeletedClipNodes(ctx context.Context, maxAge string) ([]ListDeletedClipNodesRow, error)
 	ListDeletedDVRNodes(ctx context.Context, maxAge string) ([]ListDeletedDVRNodesRow, error)
 	ListDeletedDVRParentsWithChapters(ctx context.Context, limit int32) ([]ListDeletedDVRParentsWithChaptersRow, error)
@@ -876,6 +885,7 @@ type Querier interface {
 	// One page of a recording's reclaimed segments in sequence order. A recording
 	// can hold hundreds of thousands, so the repair pass never lists it whole.
 	ListReclaimedDVRSegmentsFrom(ctx context.Context, arg ListReclaimedDVRSegmentsFromParams) ([]ListReclaimedDVRSegmentsFromRow, error)
+	ListRecordingsOfStream(ctx context.Context, arg ListRecordingsOfStreamParams) ([]string, error)
 	// Recover every expired federated-pointer saga on the short cadence. The
 	// current signed-authority state selects the same guarded fence that ordinary
 	// discovery would use: tombstone wins, active authority restores only after
@@ -888,6 +898,8 @@ type Querier interface {
 	// They are the recordings ReclaimRepairableFailedDVR and
 	// CompleteRepairedPartialDVR accept. The oldest change comes first.
 	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
+	// The catalog IDs deleted artifacts had, from the signed authority this cell holds.
+	ListReplacedArtifactIDs(ctx context.Context, arg ListReplacedArtifactIDsParams) ([]ListReplacedArtifactIDsRow, error)
 	// The tenant of each reported artifact this cell knows, and whether the
 	// reporting node already has a recorded copy of it.
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
@@ -941,7 +953,8 @@ type Querier interface {
 	// retained until its cell-local derivatives have been fenced and swept.
 	ListTombstonedFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListTombstonedFederatedArtifactPointersForPurgeRow, error)
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
-	// A chapter is placed with its recording, which was deleted in the same transaction.
+	// A chapter is placed with its recording: by its chapter row, or, when that went
+	// with the recording, by the recording deleted in the same transaction.
 	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
@@ -1062,6 +1075,7 @@ type Querier interface {
 	MarkDVRStarting(ctx context.Context, arg MarkDVRStartingParams) (int64, error)
 	MarkDVRStopPending(ctx context.Context, arg MarkDVRStopPendingParams) error
 	MarkExhaustedArtifactFailed(ctx context.Context, arg MarkExhaustedArtifactFailedParams) (int64, error)
+	// Only what failed without leaving media; the rest goes when its retention ends.
 	MarkFailedArtifactsDeleted(ctx context.Context, retentionInterval string) (int64, error)
 	MarkIngestDisconnectRequested(ctx context.Context, arg MarkIngestDisconnectRequestedParams) (int64, error)
 	MarkIngestDisconnected(ctx context.Context, arg MarkIngestDisconnectedParams) (int64, error)
@@ -1191,6 +1205,10 @@ type Querier interface {
 	RearmAdmissionPushTargetsAfterRuntimeEnd(ctx context.Context, arg RearmAdmissionPushTargetsAfterRuntimeEndParams) (int64, error)
 	RearmCapacityPendingPushTargetEffectByID(ctx context.Context, arg RearmCapacityPendingPushTargetEffectByIDParams) (int64, error)
 	RearmCooledDownRuntimePushTargetEffectByID(ctx context.Context, arg RearmCooledDownRuntimePushTargetEffectByIDParams) (int64, error)
+	// A chapter owns the segments that start in its range. The reclaimed ones are in
+	// its finalized media; the others are recorded as left out of it, so the reclaim
+	// sweep keeps them.
+	RebuildDVRChapter(ctx context.Context, arg RebuildDVRChapterParams) error
 	RecallTenantTrust(ctx context.Context, tenantID string) (bool, error)
 	// Moves a recording that failed for having no uploaded segment back to
 	// 'finalizing' once its ledger holds a stored segment again, so finalization
@@ -1479,6 +1497,10 @@ type Querier interface {
 	// Background recovery takes the asset fence without waiting: a held fence means a live completion or another
 	// replica's pass owns the asset, and the row is picked up on a later pass. A missing attempt locks nothing.
 	TryLockThumbnailAttemptAsset(ctx context.Context, arg TryLockThumbnailAttemptAssetParams) (bool, error)
+	// Undoes a deletion by retention, only while it is still the one that was
+	// checked. An operator hold is left as it is. A clip or upload whose processing
+	// failed is failed again, with its original.
+	UndeleteArtifact(ctx context.Context, arg UndeleteArtifactParams) (string, error)
 	UnprojectedThumbnailEligible(ctx context.Context, attemptID string) (bool, error)
 	UnprojectedThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.Time) (int32, error)
 	UpdateArtifactReportMetadata(ctx context.Context, arg UpdateArtifactReportMetadataParams) error

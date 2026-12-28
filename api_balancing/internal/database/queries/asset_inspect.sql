@@ -15,7 +15,9 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(a.dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
        COALESCE(a.s3_url, '')::text AS s3_url, COALESCE(v.s3_key, '')::text AS vod_key,
        COALESCE(v.original_s3_key, '')::text AS original_key,
-       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms,
+       COALESCE(a.origin_type, '')::text AS origin_type, COALESCE(a.origin_id, '')::text AS origin_id,
+       COALESCE(a.deletion_cause, '')::text AS deletion_cause, COALESCE(a.purge_verdict, '')::text AS purge_verdict, a.updated_at
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash);

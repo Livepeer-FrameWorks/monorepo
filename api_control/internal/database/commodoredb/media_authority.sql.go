@@ -972,7 +972,8 @@ SELECT c.id::text AS authority_id, 'clip'::text AS artifact_kind, c.clip_hash AS
        c.requires_auth, COALESCE(c.playback_policy::text, '')::text AS playback_policy,
        COALESCE(c.playback_webhook_secret_enc, '')::text AS playback_webhook_secret_enc,
        TRUE AS parent_stream_exists, COALESCE(parent.internal_name, '')::text AS parent_stream_internal_name,
-       COALESCE(EXTRACT(EPOCH FROM (NOW()::timestamp - c.created_at)), 1e12)::bigint AS age_seconds
+       COALESCE(EXTRACT(EPOCH FROM (NOW() - COALESCE(c.restored_at, c.created_at::timestamptz))), 1e12)::bigint AS age_seconds,
+       COALESCE(c.supersedes_id::text, '')::text AS supersedes_id
 FROM commodore.clips AS c
 LEFT JOIN commodore.streams AS parent ON parent.id = c.stream_id
 WHERE c.id = $1::uuid
@@ -985,7 +986,8 @@ SELECT d.id::text, 'dvr'::text, d.dvr_hash, d.tenant_id::text, d.user_id::text,
        COALESCE(CASE WHEN d.playback_authority_ready THEN d.playback_webhook_secret_enc ELSE parent.playback_webhook_secret_enc END, '')::text,
        EXISTS (SELECT 1 FROM commodore.streams AS parent WHERE parent.id = d.stream_id) AS parent_stream_exists,
        COALESCE(d.stream_internal_name, '')::text AS parent_stream_internal_name,
-       COALESCE(EXTRACT(EPOCH FROM (NOW()::timestamp - d.created_at)), 1e12)::bigint
+       COALESCE(EXTRACT(EPOCH FROM (NOW() - COALESCE(d.restored_at, d.created_at::timestamptz))), 1e12)::bigint,
+       COALESCE(d.supersedes_id::text, '')::text
 FROM commodore.dvr_recordings AS d
 LEFT JOIN commodore.streams AS parent ON parent.id = d.stream_id AND parent.tenant_id = d.tenant_id
 WHERE d.id = $1::uuid
@@ -998,7 +1000,8 @@ SELECT v.id::text,
        COALESCE(v.playback_webhook_secret_enc, '')::text,
        TRUE AS parent_stream_exists,
        COALESCE(parent_dvr.stream_internal_name, parent_stream.internal_name, '')::text AS parent_stream_internal_name,
-       COALESCE(EXTRACT(EPOCH FROM (NOW()::timestamp - v.created_at)), 1e12)::bigint
+       COALESCE(EXTRACT(EPOCH FROM (NOW() - COALESCE(v.restored_at, v.created_at::timestamptz))), 1e12)::bigint,
+       COALESCE(v.supersedes_id::text, '')::text
 FROM commodore.vod_assets AS v
 LEFT JOIN commodore.dvr_chapter_playback AS chapter
   ON chapter.tenant_id = v.tenant_id AND chapter.artifact_hash = v.vod_hash
@@ -1024,8 +1027,11 @@ type GetArtifactMediaAuthoritySourceRow struct {
 	ParentStreamExists       bool   `db:"parent_stream_exists" json:"parent_stream_exists"`
 	ParentStreamInternalName string `db:"parent_stream_internal_name" json:"parent_stream_internal_name"`
 	AgeSeconds               int64  `db:"age_seconds" json:"age_seconds"`
+	SupersedesID             string `db:"supersedes_id" json:"supersedes_id"`
 }
 
+// A restored artifact is as young as its restore: cells that hold its deleted
+// predecessor refuse it without asking, so the new authority goes to them.
 func (q *Queries) GetArtifactMediaAuthoritySource(ctx context.Context, authorityID string) (GetArtifactMediaAuthoritySourceRow, error) {
 	row := q.db.QueryRowContext(ctx, getArtifactMediaAuthoritySource, authorityID)
 	var i GetArtifactMediaAuthoritySourceRow
@@ -1045,6 +1051,7 @@ func (q *Queries) GetArtifactMediaAuthoritySource(ctx context.Context, authority
 		&i.ParentStreamExists,
 		&i.ParentStreamInternalName,
 		&i.AgeSeconds,
+		&i.SupersedesID,
 	)
 	return i, err
 }

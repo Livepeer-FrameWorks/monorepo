@@ -1064,13 +1064,19 @@ func WithDVRChapterMutationTx(ctx context.Context, artifactHash string, fn func(
 		return sql.ErrConnDone
 	}
 	return database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		if err := foghorndb.New(tx).LockDVRChapterMutation(ctx, foghorndb.LockDVRChapterMutationParams{
-			LockNamespace: dvrChapterMutationLockNamespace,
-			ArtifactHash:  artifactHash,
-		}); err != nil {
+		if err := LockDVRChapterMutationTx(ctx, tx, artifactHash); err != nil {
 			return err
 		}
 		return fn(tx)
+	})
+}
+
+// LockDVRChapterMutationTx takes the lock every change to a recording's
+// chapters holds, until the transaction ends.
+func LockDVRChapterMutationTx(ctx context.Context, tx *sql.Tx, artifactHash string) error {
+	return foghorndb.New(tx).LockDVRChapterMutation(ctx, foghorndb.LockDVRChapterMutationParams{
+		LockNamespace: dvrChapterMutationLockNamespace,
+		ArtifactHash:  artifactHash,
 	})
 }
 

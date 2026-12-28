@@ -435,6 +435,12 @@ func (c *GRPCClient) ReindexAsset(ctx context.Context, req *foghornpb.ReindexAss
 	return c.dvr.ReindexAsset(ctx, req)
 }
 
+// UndeleteAsset checks and restores every object of a recording, so only the
+// caller's own deadline ends it.
+func (c *GRPCClient) UndeleteAsset(ctx context.Context, req *foghornpb.UndeleteAssetRequest) (*foghornpb.UndeleteAssetResponse, error) {
+	return c.dvr.UndeleteAsset(ctx, req)
+}
+
 func (c *GRPCClient) BeginAssetRestore(ctx context.Context, req *foghornpb.BeginAssetRestoreRequest) (*foghornpb.BeginAssetRestoreResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

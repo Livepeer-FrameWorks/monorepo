@@ -1736,8 +1736,13 @@ type ArtifactAuthority struct {
 	// Carried in signed authority so a non-origin media cell does not need a
 	// local artifact registry row or a control-plane lookup to arrange bytes.
 	ParentStreamInternalName string `protobuf:"bytes,5,opt,name=parent_stream_internal_name,json=parentStreamInternalName,proto3" json:"parent_stream_internal_name,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Set when this artifact is one that expired and was restored: the ID of the
+	// artifact it takes the place of. A deleted authority never becomes active
+	// again, so the restored artifact has its own; a cell that holds it drops the
+	// deleted one for the same hash, whichever arrives first.
+	SupersedesArtifactId string `protobuf:"bytes,6,opt,name=supersedes_artifact_id,json=supersedesArtifactId,proto3" json:"supersedes_artifact_id,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *ArtifactAuthority) Reset() {
@@ -1801,6 +1806,13 @@ func (x *ArtifactAuthority) GetParentStreamId() string {
 func (x *ArtifactAuthority) GetParentStreamInternalName() string {
 	if x != nil {
 		return x.ParentStreamInternalName
+	}
+	return ""
+}
+
+func (x *ArtifactAuthority) GetSupersedesArtifactId() string {
+	if x != nil {
+		return x.SupersedesArtifactId
 	}
 	return ""
 }
@@ -2135,14 +2147,15 @@ const file_media_authority_proto_rawDesc = "" +
 	"\x10dvr_chapter_mode\x18\t \x01(\tR\x0edvrChapterMode\x12?\n" +
 	"\x1cdvr_chapter_interval_seconds\x18\n" +
 	" \x01(\x05R\x19dvrChapterIntervalSeconds\x12F\n" +
-	"\x1fpublisher_configuration_version\x18\v \x01(\rR\x1dpublisherConfigurationVersion\"\x86\x02\n" +
+	"\x1fpublisher_configuration_version\x18\v \x01(\rR\x1dpublisherConfigurationVersion\"\xbc\x02\n" +
 	"\x11ArtifactAuthority\x12\x1f\n" +
 	"\vartifact_id\x18\x01 \x01(\tR\n" +
 	"artifactId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12B\n" +
 	"\rartifact_kind\x18\x03 \x01(\x0e2\x1d.media_authority.ArtifactKindR\fartifactKind\x12(\n" +
 	"\x10parent_stream_id\x18\x04 \x01(\tR\x0eparentStreamId\x12=\n" +
-	"\x1bparent_stream_internal_name\x18\x05 \x01(\tR\x18parentStreamInternalName\"\xfd\x06\n" +
+	"\x1bparent_stream_internal_name\x18\x05 \x01(\tR\x18parentStreamInternalName\x124\n" +
+	"\x16supersedes_artifact_id\x18\x06 \x01(\tR\x14supersedesArtifactId\"\xfd\x06\n" +
 	"\x14MediaObjectAuthority\x12%\n" +
 	"\x0eschema_version\x18\x01 \x01(\rR\rschemaVersion\x12A\n" +
 	"\vobject_kind\x18\x02 \x01(\x0e2 .media_authority.MediaObjectKindR\n" +

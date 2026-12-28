@@ -775,6 +775,10 @@ CREATE TABLE IF NOT EXISTS commodore.clips (
     retention_choice_days INTEGER,
     retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
     retention_settled_at TIMESTAMPTZ,
+    -- A row brought back after retention deleted it: the ID of the deleted row it
+    -- takes the place of, and when. The media authority names both identities.
+    supersedes_id UUID,
+    restored_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -870,6 +874,10 @@ CREATE TABLE IF NOT EXISTS commodore.dvr_recordings (
     retention_choice_days INTEGER,
     retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
     retention_settled_at TIMESTAMPTZ,
+    -- A row brought back after retention deleted it: the ID of the deleted row it
+    -- takes the place of, and when. The media authority names both identities.
+    supersedes_id UUID,
+    restored_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -1006,6 +1014,10 @@ CREATE TABLE IF NOT EXISTS commodore.vod_assets (
     retention_choice_days INTEGER,
     retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
     retention_settled_at TIMESTAMPTZ,
+    -- A row brought back after retention deleted it: the ID of the deleted row it
+    -- takes the place of, and when. The media authority names both identities.
+    supersedes_id UUID,
+    restored_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -1088,6 +1100,9 @@ CREATE TABLE IF NOT EXISTS commodore.artifact_catalog_tombstones (
     deleted_at TIMESTAMP NOT NULL DEFAULT NOW(),
     PRIMARY KEY (tenant_id, kind, artifact_hash)
 );
+-- Operator lookup of a deleted asset by its hash alone.
+CREATE INDEX IF NOT EXISTS idx_commodore_artifact_tombstones_hash
+    ON commodore.artifact_catalog_tombstones(artifact_hash ASC);
 
 -- Durable, idempotent artifact CREATION intents. Written BEFORE the cross-service
 -- Foghorn create so a crash or a lost/ambiguous create response leaves a

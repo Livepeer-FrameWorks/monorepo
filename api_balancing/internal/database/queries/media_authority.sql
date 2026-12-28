@@ -113,7 +113,7 @@ WITH upserted AS (
 INSERT INTO foghorn.media_object_authority_projection (
     authority_id, authority_version, object_kind, tenant_id, user_id, internal_name,
     playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy,
-    stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind,
+    stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, supersedes_artifact_id,
     local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256,
     valid_until, updated_at
 ) VALUES (
@@ -124,6 +124,7 @@ INSERT INTO foghorn.media_object_authority_projection (
     sqlc.arg(playback_policy), NULLIF(sqlc.arg(stream_id)::text, '')::uuid,
     NULLIF(sqlc.arg(ingest_mode)::text, ''), NULLIF(sqlc.arg(artifact_id)::text, ''),
     NULLIF(sqlc.arg(artifact_hash)::text, ''), NULLIF(sqlc.arg(artifact_kind)::text, ''),
+    NULLIF(sqlc.arg(supersedes_artifact_id)::text, ''),
     FALSE, FALSE, FALSE, sqlc.narg(publishing_credential_sha256), sqlc.arg(valid_until), NOW()
 )
 ON CONFLICT (authority_id) DO UPDATE
@@ -142,6 +143,7 @@ SET authority_version = EXCLUDED.authority_version,
     artifact_id = EXCLUDED.artifact_id,
     artifact_hash = EXCLUDED.artifact_hash,
     artifact_kind = EXCLUDED.artifact_kind,
+    supersedes_artifact_id = EXCLUDED.supersedes_artifact_id,
     local_read_ready = CASE
         WHEN sqlc.arg(preserve_local_read_ready)::boolean
         THEN foghorn.media_object_authority_projection.local_read_ready
@@ -186,6 +188,19 @@ WHERE upserted.lifecycle = 'active'
         AND tombstone.lifecycle = 'tombstone'
         AND tombstone.authority_id <> upserted.authority_id
   );
+
+-- name: DropSupersededArtifactProjection :execrows
+-- The signed record of the deleted authority stays and keeps refusing its return.
+DELETE FROM foghorn.media_object_authority_projection
+WHERE authority_id = sqlc.arg(authority_id) AND object_kind = 'artifact'
+  AND tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)::text;
+
+-- name: ArtifactAuthoritySuperseded :one
+SELECT EXISTS (
+    SELECT 1 FROM foghorn.media_object_authority_projection
+    WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)::text
+      AND supersedes_artifact_id = sqlc.arg(artifact_id)::text
+);
 
 -- name: InsertMediaAuthorityApplyAudit :exec
 INSERT INTO foghorn.media_authority_apply_audit (

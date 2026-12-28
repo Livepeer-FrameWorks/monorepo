@@ -74,6 +74,7 @@ type FoghornMediaObjectAuthorityProjection struct {
 	ArtifactID                 sql.NullString `db:"artifact_id" json:"artifact_id"`
 	ArtifactHash               sql.NullString `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactKind               sql.NullString `db:"artifact_kind" json:"artifact_kind"`
+	SupersedesArtifactID       sql.NullString `db:"supersedes_artifact_id" json:"supersedes_artifact_id"`
 	LocalReadReady             bool           `db:"local_read_ready" json:"local_read_ready"`
 	LocalIngestReady           bool           `db:"local_ingest_ready" json:"local_ingest_ready"`
 	LocalSourceReady           bool           `db:"local_source_ready" json:"local_source_ready"`

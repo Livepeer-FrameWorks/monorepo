@@ -221,8 +221,8 @@ func TestCompileAuthorityChecksAccessBeforeTenantLookupSucceeds(t *testing.T) {
 					object.ObjectKind = mediapb.MediaObjectKind_MEDIA_OBJECT_KIND_ARTIFACT
 					mock.ExpectQuery("GetArtifactMediaAuthoritySource").WithArgs(objectID).WillReturnRows(sqlmock.NewRows([]string{
 						"authority_id", "artifact_kind", "artifact_hash", "tenant_id", "user_id", "stream_id", "internal_name", "playback_id",
-						"origin_cluster_id", "requires_auth", "playback_policy", "playback_webhook_secret_enc", "parent_stream_exists", "parent_stream_internal_name", "age_seconds",
-					}).AddRow(objectID, "vod", "hash", tenantID, "user", "", "internal", "playback", "", true, tt.policy, "", true, "", 0))
+						"origin_cluster_id", "requires_auth", "playback_policy", "playback_webhook_secret_enc", "parent_stream_exists", "parent_stream_internal_name", "age_seconds", "supersedes_id",
+					}).AddRow(objectID, "vod", "hash", tenantID, "user", "", "internal", "playback", "", true, tt.policy, "", true, "", 0, ""))
 				} else {
 					object.ObjectKind = mediapb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM
 					object.Object = &mediapb.MediaObjectAuthority_LiveStream{LiveStream: &mediapb.LiveStreamAuthority{

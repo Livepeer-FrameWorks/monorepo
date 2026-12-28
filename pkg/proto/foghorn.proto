@@ -108,6 +108,13 @@ service DVRControlService {
   // its playback policy.
   rpc IssueOperatorViewerGrant(IssueOperatorViewerGrantRequest) returns (IssueOperatorViewerGrantResponse);
   rpc ReindexAsset(ReindexAssetRequest) returns (ReindexAssetResponse);
+  // UndeleteAsset brings back media that retention deleted against the
+  // customer's choice: a recording with its chapters, a clip or an upload, with
+  // the retention the customer chose. It refuses media somebody deleted, media
+  // whose retention ended as chosen. An item is restored only while its object is
+  // in storage with the recorded size; for any other it reports the object to put
+  // back, and a repeated call restores it then. Without apply it only reports. An interrupted call is completed by repeating it.
+  rpc UndeleteAsset(UndeleteAssetRequest) returns (UndeleteAssetResponse);
   rpc BeginAssetRestore(BeginAssetRestoreRequest) returns (BeginAssetRestoreResponse);
   rpc CompleteAssetRestore(CompleteAssetRestoreRequest) returns (CompleteAssetRestoreResponse);
 
@@ -263,6 +270,46 @@ message ReindexAssetResponse {
   int64 required_index_version = 3;
 }
 
+message UndeleteAssetRequest {
+  string tenant_id = 1;
+  string artifact_hash = 2; // a recording, one of its chapters, a clip or an upload
+  bool apply = 3;
+}
+
+message UndeleteAssetResponse {
+  string artifact_hash = 1; // the recording when a chapter was named
+  string artifact_type = 2;
+  bool applied = 3;
+  google.protobuf.Timestamp retention_until = 4; // the customer's choice; unset = keep forever
+  repeated UndeletedMedia media = 5;
+  repeated UndeleteRefusal refused = 6;
+}
+
+message UndeletedMedia {
+  string artifact_hash = 1;
+  string artifact_type = 2; // dvr | clip | vod | chapter
+  string chapter_id = 3;
+  int64 start_ms = 4;
+  int64 end_ms = 5;
+  int64 size_bytes = 6;
+  string playback_id = 7; // empty when a new one will be made
+  bool playback_id_kept = 8;
+  // Why processing failed before the deletion: the item comes back as failed,
+  // with its original.
+  string processing_error = 9;
+}
+
+message UndeleteRefusal {
+  string artifact_hash = 1;
+  string reason = 2;
+  // Set when the stored object is missing or has another size: put the original
+  // file back at this place and repeat the call.
+  bool needs_reupload = 3;
+  string object_key = 4;
+  string object_url = 5;
+  int64 expected_size_bytes = 6;
+}
+
 message BeginAssetRestoreRequest {
   string tenant_id = 1;
   string artifact_hash = 2;
@@ -355,6 +402,25 @@ message InspectAssetResponse {
   // The operator restore whose file is the stored media; unset when the stored
   // media is not a restored file.
   InspectedRestore operator_restore = 31;
+  // Set for a deleted asset. deletion_cause is retention, other (somebody asked
+  // for it) or empty when not yet classified; purge_verdict says for one deleted
+  // by retention whether its bytes may be freed (purge) or stay (keep), and is
+  // empty until that was decided.
+  google.protobuf.Timestamp deleted_at = 32;
+  string deletion_cause = 33;
+  string purge_verdict = 34;
+  // The recorded objects of a deleted asset, and of the chapters deleted with a
+  // recording, each looked up in storage.
+  repeated InspectedObjectHead object_heads = 35;
+}
+
+message InspectedObjectHead {
+  string artifact_hash = 1;
+  string role = 2; // active | index | original
+  string key = 3;
+  bool exists = 4;
+  int64 size_bytes = 5;
+  string error = 6; // the lookup failed; exists is unknown
 }
 
 message InspectedRestore {

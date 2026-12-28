@@ -575,6 +575,11 @@ func applyProjection(ctx context.Context, queries *foghorndb.Queries, verified *
 		params.ArtifactID = object.GetArtifact().GetArtifactId()
 		params.ArtifactHash = object.GetArtifact().GetArtifactHash()
 		params.ArtifactKind = artifactKind(object.GetArtifact().GetArtifactKind())
+		params.SupersedesArtifactID = object.GetArtifact().GetSupersedesArtifactId()
+		superseded, err := settleSupersededArtifact(ctx, queries, object)
+		if err != nil || superseded {
+			return err
+		}
 	}
 	if err := queries.UpsertMediaObjectAuthorityProjection(ctx, params); err != nil {
 		return fmt.Errorf("apply media-object authority projection: %w", err)
@@ -594,6 +599,30 @@ func applyProjection(ctx context.Context, queries *foghorndb.Queries, verified *
 		}
 	}
 	return nil
+}
+
+// settleSupersededArtifact makes the deleted artifact and the one restored in
+// its place exclude each other whichever arrives first: the restored one drops
+// the deleted one's projection, and reports superseded for the deleted one when
+// the restored one is already held. Both applies hold the lock of their common
+// artifact hash.
+func settleSupersededArtifact(ctx context.Context, queries *foghorndb.Queries, object *mediaauthoritypb.MediaObjectAuthority) (superseded bool, err error) {
+	artifact := object.GetArtifact()
+	if previous := artifact.GetSupersedesArtifactId(); previous != "" {
+		previousID := sharedauthority.ArtifactAuthorityID(previous)
+		if _, err = queries.DropSupersededArtifactProjection(ctx, foghorndb.DropSupersededArtifactProjectionParams{
+			AuthorityID: previousID, TenantID: object.GetTenantId(), ArtifactHash: artifact.GetArtifactHash(),
+		}); err != nil {
+			return false, fmt.Errorf("drop superseded artifact authority: %w", err)
+		}
+	}
+	superseded, err = queries.ArtifactAuthoritySuperseded(ctx, foghorndb.ArtifactAuthoritySupersededParams{
+		TenantID: object.GetTenantId(), ArtifactHash: artifact.GetArtifactHash(), ArtifactID: artifact.GetArtifactId(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("check superseding artifact authority: %w", err)
+	}
+	return superseded, nil
 }
 
 func (s *Store) readinessPreservation(current foghorndb.GetMediaAuthorityForUpdateRow, currentErr error, verified *sharedauthority.Verified) readinessPreservation {

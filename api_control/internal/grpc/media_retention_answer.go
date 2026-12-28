@@ -35,15 +35,15 @@ func (s *CommodoreServer) ResolveMediaRetention(ctx context.Context, req *commod
 	resp := &commodorepb.ResolveMediaRetentionResponse{}
 	for _, question := range req.GetAssets() {
 		answer := &commodorepb.MediaRetentionAnswer{ArtifactHash: question.GetArtifactHash()}
-		until, err := s.answerRetention(ctx, pass, tenantID, question, rows)
+		decision, err := s.answerRetention(ctx, pass, tenantID, question, rows)
 		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{
 				"tenant_id": tenantID, "artifact_hash": question.GetArtifactHash(), "artifact_type": question.GetArtifactType(),
 			}).Warn("Retention of an asset is unknown; its cell keeps it")
 		} else {
 			answer.Known = true
-			if until.Valid {
-				answer.RetentionUntil = timestamppb.New(until.Time)
+			if decision.until.Valid {
+				answer.RetentionUntil = timestamppb.New(decision.until.Time)
 			}
 		}
 		resp.Answers = append(resp.Answers, answer)
@@ -99,13 +99,13 @@ func (s *CommodoreServer) retentionChoiceRows(ctx context.Context, tenantID stri
 	return found, nil
 }
 
-func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSweepPass, tenantID string, question *commodorepb.MediaRetentionQuestion, rows map[string]unsettledAsset) (sql.NullTime, error) {
+func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSweepPass, tenantID string, question *commodorepb.MediaRetentionQuestion, rows map[string]unsettledAsset) (retentionDecision, error) {
 	kind, hash := retentionSubject(question)
 	if kind != "dvr" && kind != "clip" && kind != "vod" {
-		return sql.NullTime{}, errors.New("unsupported artifact type")
+		return retentionDecision{}, errors.New("unsupported artifact type")
 	}
 	if question.GetAnchorAt() == nil {
-		return sql.NullTime{}, errors.New("the time its retention counts from is not recorded")
+		return retentionDecision{}, errors.New("the time its retention counts from is not recorded")
 	}
 	anchor, until := question.GetAnchorAt().AsTime(), sql.NullTime{}
 	if question.GetRetentionUntil() != nil {
@@ -114,8 +114,7 @@ func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSw
 	asset, registered := rows[kind+":"+hash]
 	if registered {
 		asset.AnchorAt, asset.RetentionUntil = anchor, until
-		decision, err := s.decideRetention(ctx, pass, asset)
-		return decision.until, err
+		return s.decideRetention(ctx, pass, asset)
 	}
 
 	// The catalog entry is gone with the choice made for this asset. Only the
@@ -123,7 +122,7 @@ func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSw
 	// was chosen. The day of tolerance covers a chapter counted from its own end.
 	substitute := anchor.Add(safeFallbackRetentionDays * 24 * time.Hour)
 	if !until.Valid || until.Time.Sub(substitute).Abs() > 24*time.Hour {
-		return until, nil
+		return retentionDecision{until: until}, nil
 	}
 	asset = unsettledAsset{kind: kind}
 	asset.TenantID, asset.ArtifactHash, asset.AnchorAt, asset.RetentionUntil = tenantID, hash, anchor, until
@@ -132,7 +131,7 @@ func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSw
 			InternalName: question.GetStreamInternalName(), TenantID: tenantID,
 		})
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			return sql.NullTime{}, err
+			return retentionDecision{}, err
 		}
 		asset.StreamID = streamID
 	}
@@ -140,11 +139,10 @@ func (s *CommodoreServer) answerRetention(ctx context.Context, pass *retentionSw
 	// so media of a closed account does not wait for billing.
 	uncapped, err := s.resolveInitialRetentionWithBound(ctx, retentionTargets[kind], tenantID, asset.StreamID, 0)
 	if err != nil {
-		return sql.NullTime{}, err
+		return retentionDecision{}, err
 	}
 	if !retentionFallsShort(until, retentionHorizon(anchor, uncapped)) {
-		return until, nil
+		return retentionDecision{until: until}, nil
 	}
-	decision, err := s.decideRetention(ctx, pass, asset)
-	return decision.until, err
+	return s.decideRetention(ctx, pass, asset)
 }

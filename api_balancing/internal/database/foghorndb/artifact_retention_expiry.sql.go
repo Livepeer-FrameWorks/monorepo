@@ -27,6 +27,7 @@ WHERE artifact_hash = $1
           AND COALESCE(origin_type, '') <> 'dvr_chapter'
           AND retention_until IS NULL
           AND status = 'failed'
+          AND NOT foghorn.artifact_has_media(artifact_hash)
           AND created_at < NOW() - make_interval(days => $2::integer))
   )
 RETURNING tenant_id::text
@@ -114,6 +115,7 @@ WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
           AND COALESCE(origin_type, '') <> 'dvr_chapter'
           AND retention_until IS NULL
           AND status = 'failed'
+          AND NOT foghorn.artifact_has_media(artifact_hash)
           AND created_at < NOW() - make_interval(days => $1::integer))
   )
   AND artifact_hash > $2::text

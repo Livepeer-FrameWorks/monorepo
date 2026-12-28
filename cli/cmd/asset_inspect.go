@@ -25,7 +25,7 @@ type assetInspectSource struct {
 func newAssetCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "asset", Short: "Inspect and diagnose stored media"}
 	cmd.AddCommand(newAssetInspectCmd(), newAssetProbeCmd(), newAssetRetainCmd(), newAssetShareCmd(), newAssetRefinalizeCmd(), newAssetReindexCmd())
-	cmd.AddCommand(newAssetRestoreCmd())
+	cmd.AddCommand(newAssetRestoreCmd(), newAssetUndeleteCmd())
 	return cmd
 }
 
@@ -36,6 +36,8 @@ func newAssetInspectCmd() *cobra.Command {
 		Short: "Show a media asset's catalog, storage, and edge inventory",
 		Long: `Resolve a media identifier in Commodore and query the owning Foghorn cell.
 Storage inventory is collected by Foghorn from the artifact's recorded backend.
+A deleted asset is found by its artifact hash or chapter ID; the report then says
+why it was deleted and whether its objects are still in storage.
 Requires a platform-operator login and records the diagnostic access.`,
 		Example: "  frameworks asset inspect SROBdwEfprlLxtuX --output json",
 		Args:    cobra.ExactArgs(1),
@@ -173,6 +175,31 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	fmt.Fprintf(&body, "  Playback %s  DVR %s  Chapter %s\n", dashIfEmpty(identity.GetPlaybackId()), dashIfEmpty(report.GetDvrHash()), dashIfEmpty(identity.GetChapterId()))
 	fmt.Fprintf(&body, "  Stream %s  Origin %s  Storage %s\n", dashIfEmpty(report.GetStreamId()), dashIfEmpty(report.GetOriginClusterId()), dashIfEmpty(report.GetStorageClusterId()))
 	fmt.Fprintf(&body, "  Status %s  Sync %s\n", dashIfEmpty(report.GetStatus()), dashIfEmpty(report.GetSyncStatus()))
+	if at := report.GetDeletedAt(); at != nil {
+		cause := map[string]string{"retention": "by retention", "other": "on request"}[report.GetDeletionCause()]
+		if cause == "" {
+			cause = "for a reason not yet classified"
+		}
+		fmt.Fprintf(&body, "  DELETED %s %s", at.AsTime().Format("2006-01-02T15:04:05Z07:00"), cause)
+		if report.GetDeletionCause() == "retention" {
+			verdict := report.GetPurgeVerdict()
+			if verdict == "" {
+				verdict = "stay until the customer's retention choice is checked"
+			}
+			fmt.Fprintf(&body, ", bytes %s (bring back: frameworks asset undelete %s)", verdict, report.GetArtifactHash())
+		}
+		fmt.Fprintln(&body)
+	}
+	for _, head := range report.GetObjectHeads() {
+		state := "MISSING"
+		switch {
+		case head.GetError() != "":
+			state = "unknown (" + head.GetError() + ")"
+		case head.GetExists():
+			state = fmt.Sprintf("present %d bytes", head.GetSizeBytes())
+		}
+		fmt.Fprintf(&body, "    %s %-8s %s  %q\n", head.GetArtifactHash(), head.GetRole(), state, head.GetKey())
+	}
 	if report.GetSyncError() != "" {
 		fmt.Fprintf(&body, "  Sync error %q  attempts %d  last %s\n", report.GetSyncError(), report.GetSyncFailureCount(), formatOptionalTime(report.GetLastSyncAttempt()))
 	}

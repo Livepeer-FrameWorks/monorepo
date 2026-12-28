@@ -216,6 +216,13 @@ service InternalService {
   // media and before it frees the bytes of expired media. At most 200 assets.
   rpc ResolveMediaRetention(ResolveMediaRetentionRequest) returns (ResolveMediaRetentionResponse);
 
+  // RestoreExpiredMedia registers media again that retention deleted against the
+  // customer's choice: a recording with its chapters, chapters of a registered
+  // recording, a clip or an upload. All of it is registered or none. The media
+  // cell that holds the artifacts calls it before it restores its own rows, and
+  // may repeat it.
+  rpc RestoreExpiredMedia(RestoreExpiredMediaRequest) returns (RestoreExpiredMediaResponse);
+
   // Resolve clip hash to tenant context (for analytics enrichment and playback)
   rpc ResolveClipHash(ResolveClipHashRequest) returns (ResolveClipHashResponse);
 
@@ -1373,6 +1380,49 @@ message MediaRetentionQuestion {
   // creation of any other asset. Unset when the cell cannot tell.
   google.protobuf.Timestamp anchor_at = 5;
   google.protobuf.Timestamp retention_until = 6; // the cell's horizon; unset = keep forever
+}
+
+message RestoreExpiredMediaRequest {
+  string tenant_id = 1;
+  string source_cluster_id = 2; // the origin cell
+  bool dry_run = 3;             // check everything, register nothing
+  // retention is the asset, or the recording, whose choice decides.
+  MediaRetentionQuestion retention = 4;
+  repeated ExpiredMedia assets = 5; // a recording comes before its chapters
+}
+
+message ExpiredMedia {
+  string artifact_hash = 1;
+  string artifact_type = 2; // dvr | clip | vod | chapter
+  // artifact_id is the catalog ID it had, from its signed deletion. Its playback
+  // ID and routing name are read from that; without it both are new.
+  string artifact_id = 3;
+  string internal_name = 4;
+  string stream_internal_name = 5;
+  string user_id = 6;
+  google.protobuf.Timestamp created_at = 7;
+  string storage_cluster_id = 8;
+  string chapter_id = 9;
+  string recording_hash = 10;
+  int64 start_ms = 11;
+  int64 duration_ms = 12;
+  string title = 13;
+  string description = 14;
+  string filename = 15;
+  string content_type = 16;
+}
+
+message RestoreExpiredMediaResponse {
+  google.protobuf.Timestamp retention_until = 1; // unset = keep forever
+  repeated RestoredMedia assets = 2;
+}
+
+message RestoredMedia {
+  string artifact_hash = 1;
+  // playback_id is empty in a dry run when a new one would be made.
+  string playback_id = 2;
+  bool playback_id_kept = 3;
+  bool already_registered = 4;
 }
 
 message ResolveMediaRetentionResponse {
@@ -3745,6 +3795,10 @@ message AdminResolveAssetResponse {
   string dvr_hash = 6;
   string chapter_id = 7;
   shared.MediaDownloadName download_name = 8; // Naming inputs for a clip, chapter, or VOD download.
+  // Set when the asset was deleted. Its catalog entry is gone, so only the
+  // identity, kind and origin are known, and it is found by artifact hash or
+  // chapter ID, not by playback ID.
+  google.protobuf.Timestamp deleted_at = 9;
 }
 
 message AdminRecordDiagnosticReadRequest {

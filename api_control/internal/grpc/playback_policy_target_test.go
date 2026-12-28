@@ -228,9 +228,9 @@ func TestSetPlaybackPolicy_RecordingReusesWebhookSecret(t *testing.T) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"authority_id", "artifact_kind", "artifact_hash", "tenant_id", "user_id", "stream_id", "internal_name",
 			"playback_id", "origin_cluster_id", "requires_auth", "playback_policy", "playback_webhook_secret_enc",
-			"parent_stream_exists", "parent_stream_internal_name", "age_seconds",
+			"parent_stream_exists", "parent_stream_internal_name", "age_seconds", "supersedes_id",
 		}).AddRow(policyTestRecordingID, "dvr", policyTestRecordingHash, testTenantID, "u1", policyTestStreamID, "dvr-internal",
-			"DVRPlayback", "", true, `{"type":"webhook"}`, "enc-secret", true, "stream-internal", 10))
+			"DVRPlayback", "", true, `{"type":"webhook"}`, "enc-secret", true, "stream-internal", 10, ""))
 	mock.ExpectQuery(`(?s)UPDATE commodore\.dvr_recordings AS dvr.*RETURNING dvr\.dvr_hash, dvr\.id`).
 		WithArgs(true, sqlmock.AnyArg(), sql.NullString{String: "enc-secret", Valid: true}, policyTestRecordingHash, testTenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"dvr_hash", "id"}).AddRow(policyTestRecordingHash, policyTestRecordingID))

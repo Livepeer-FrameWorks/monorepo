@@ -1,10 +1,12 @@
 -- name: ClassifyDeletedArtifacts :execrows
 -- A deletion by retention leaves a horizon that had passed. One a customer or
 -- operator asked for also recorded an artifact_deleted event, for the asset or
--- for the recording that was deleted with it.
+-- for the recording that was deleted with it. A failed artifact that went without
+-- such a request while its media is still held was deleted by its age alone.
 UPDATE foghorn.artifacts a
 SET deletion_cause = CASE
-    WHEN a.retention_until IS NULL OR a.retention_until > a.updated_at THEN 'other'
+    WHEN (a.retention_until IS NULL OR a.retention_until > a.updated_at)
+        AND NOT (COALESCE(a.error_message, '') <> '' AND foghorn.artifact_has_media(a.artifact_hash)) THEN 'other'
     WHEN EXISTS (SELECT 1 FROM foghorn.artifact_event_outbox e
                  WHERE e.event_kind = 'artifact_deleted' AND e.tenant_id = a.tenant_id AND e.artifact_id = a.artifact_hash) THEN 'other'
     WHEN a.origin_type = 'dvr_chapter' AND EXISTS (
@@ -16,7 +18,8 @@ SET deletion_cause = CASE
 WHERE a.status = 'deleted' AND a.federated_pointer = false AND a.deletion_cause IS NULL;
 
 -- name: ListUnconfirmedRetentionPurges :many
--- A chapter is placed with its recording, which was deleted in the same transaction.
+-- A chapter is placed with its recording: by its chapter row, or, when that went
+-- with the recording, by the recording deleted in the same transaction.
 SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type, COALESCE(a.origin_type, '')::text AS origin_type,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name, a.retention_until,
        COALESCE(parent.artifact_hash, '')::text AS recording_hash,
@@ -24,9 +27,10 @@ SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type, COALESC
 FROM foghorn.artifacts a
 LEFT JOIN LATERAL (
     SELECT p.artifact_hash, p.ended_at FROM foghorn.artifacts p
-    WHERE a.origin_type = 'dvr_chapter' AND p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr' AND p.status = 'deleted'
-      AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at
-    ORDER BY p.ended_at DESC LIMIT 1
+    WHERE a.origin_type = 'dvr_chapter' AND p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr'
+      AND (EXISTS (SELECT 1 FROM foghorn.dvr_chapters c WHERE c.playback_artifact_hash = a.artifact_hash AND c.artifact_hash = p.artifact_hash)
+        OR (p.status = 'deleted' AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at))
+    ORDER BY (p.status <> 'deleted') DESC, p.ended_at DESC LIMIT 1
 ) parent ON TRUE
 WHERE a.status = 'deleted' AND a.federated_pointer = false
   AND a.deletion_cause = 'retention' AND a.purge_verdict IS NULL
@@ -41,11 +45,13 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id = sqlc.arg(tenant_id
   AND status = 'deleted' AND deletion_cause = 'retention' AND purge_verdict IS NULL;
 
 -- name: MarkFailedArtifactsDeleted :execrows
+-- Only what failed without leaving media; the rest goes when its retention ends.
 UPDATE foghorn.artifacts a
-SET status = 'deleted'
+SET status = 'deleted', deletion_cause = 'other'
 WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
   AND a.federated_pointer = false
   AND a.status = 'failed'
+  AND NOT foghorn.artifact_has_media(a.artifact_hash)
   AND a.updated_at < NOW() - CAST(sqlc.arg(retention_interval) AS text)::interval
   AND NOT EXISTS (
       SELECT 1 FROM foghorn.artifact_nodes AS an

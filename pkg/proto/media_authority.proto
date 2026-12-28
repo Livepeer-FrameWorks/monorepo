@@ -256,6 +256,11 @@ message ArtifactAuthority {
   // Carried in signed authority so a non-origin media cell does not need a
   // local artifact registry row or a control-plane lookup to arrange bytes.
   string parent_stream_internal_name = 5;
+  // Set when this artifact is one that expired and was restored: the ID of the
+  // artifact it takes the place of. A deleted authority never becomes active
+  // again, so the restored artifact has its own; a cell that holds it drops the
+  // deleted one for the same hash, whichever arrives first.
+  string supersedes_artifact_id = 6;
 }
 
 // MediaObjectAuthority freezes media identity, admission, and sealed credentials.

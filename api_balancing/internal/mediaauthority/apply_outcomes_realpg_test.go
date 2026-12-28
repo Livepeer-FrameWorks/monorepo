@@ -19,7 +19,14 @@ import (
 
 func startMediaAuthorityRealPG(t *testing.T) *sql.DB {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
+	schema, err := dbsql.Content.ReadFile("schema/foghorn.sql")
+	if err != nil {
+		t.Fatalf("read foghorn schema: %v", err)
+	}
+	if conn, _, ok := dockerpg.OpenNativePostgresBaseline(t, "authority", schema); ok {
+		return conn
+	}
+	if _, lookErr := exec.LookPath("docker"); lookErr != nil {
 		t.Skip("docker not available")
 	}
 	name := fmt.Sprintf("fw-foghorn-authority-realpg-%d", time.Now().UnixNano())
@@ -42,10 +49,6 @@ func startMediaAuthorityRealPG(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = conn.Close() })
 	if err = dockerpg.WaitReady(conn, name); err != nil {
 		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/foghorn.sql")
-	if err != nil {
-		t.Fatalf("read foghorn schema: %v", err)
 	}
 	if _, err = conn.Exec(string(schema)); err != nil {
 		t.Fatalf("apply foghorn schema: %v", err)

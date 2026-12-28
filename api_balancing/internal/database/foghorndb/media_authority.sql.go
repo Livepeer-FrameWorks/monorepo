@@ -12,6 +12,27 @@ import (
 	"time"
 )
 
+const artifactAuthoritySuperseded = `-- name: ArtifactAuthoritySuperseded :one
+SELECT EXISTS (
+    SELECT 1 FROM foghorn.media_object_authority_projection
+    WHERE tenant_id = $1::uuid AND artifact_hash = $2::text
+      AND supersedes_artifact_id = $3::text
+)
+`
+
+type ArtifactAuthoritySupersededParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactID   string `db:"artifact_id" json:"artifact_id"`
+}
+
+func (q *Queries) ArtifactAuthoritySuperseded(ctx context.Context, arg ArtifactAuthoritySupersededParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, artifactAuthoritySuperseded, arg.TenantID, arg.ArtifactHash, arg.ArtifactID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const beginMediaAuthorityConfirmation = `-- name: BeginMediaAuthorityConfirmation :one
 SELECT clock_timestamp()::timestamptz AS started_at
 `
@@ -141,6 +162,27 @@ WHERE tenant_id = $1::uuid
 func (q *Queries) DeleteTenantAuthorityGrants(ctx context.Context, tenantID string) error {
 	_, err := q.db.ExecContext(ctx, deleteTenantAuthorityGrants, tenantID)
 	return err
+}
+
+const dropSupersededArtifactProjection = `-- name: DropSupersededArtifactProjection :execrows
+DELETE FROM foghorn.media_object_authority_projection
+WHERE authority_id = $1 AND object_kind = 'artifact'
+  AND tenant_id = $2::uuid AND artifact_hash = $3::text
+`
+
+type DropSupersededArtifactProjectionParams struct {
+	AuthorityID  string `db:"authority_id" json:"authority_id"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+// The signed record of the deleted authority stays and keeps refusing its return.
+func (q *Queries) DropSupersededArtifactProjection(ctx context.Context, arg DropSupersededArtifactProjectionParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, dropSupersededArtifactProjection, arg.AuthorityID, arg.TenantID, arg.ArtifactHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const getLocalMediaObjectAuthorityByInternalName = `-- name: GetLocalMediaObjectAuthorityByInternalName :one
@@ -795,7 +837,7 @@ func (q *Queries) GetMediaAuthorityRestoreFence(ctx context.Context) (time.Time,
 }
 
 const getMediaObjectAuthorityByInternalName = `-- name: GetMediaObjectAuthorityByInternalName :one
-SELECT authority_id, authority_version, object_kind, tenant_id, user_id, internal_name, playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy, stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256, valid_until, updated_at
+SELECT authority_id, authority_version, object_kind, tenant_id, user_id, internal_name, playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy, stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, supersedes_artifact_id, local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256, valid_until, updated_at
 FROM foghorn.media_object_authority_projection
 WHERE internal_name = $1
 `
@@ -820,6 +862,7 @@ func (q *Queries) GetMediaObjectAuthorityByInternalName(ctx context.Context, int
 		&i.ArtifactID,
 		&i.ArtifactHash,
 		&i.ArtifactKind,
+		&i.SupersedesArtifactID,
 		&i.LocalReadReady,
 		&i.LocalIngestReady,
 		&i.LocalSourceReady,
@@ -831,7 +874,7 @@ func (q *Queries) GetMediaObjectAuthorityByInternalName(ctx context.Context, int
 }
 
 const getMediaObjectAuthorityByPlaybackID = `-- name: GetMediaObjectAuthorityByPlaybackID :one
-SELECT authority_id, authority_version, object_kind, tenant_id, user_id, internal_name, playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy, stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256, valid_until, updated_at
+SELECT authority_id, authority_version, object_kind, tenant_id, user_id, internal_name, playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy, stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, supersedes_artifact_id, local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256, valid_until, updated_at
 FROM foghorn.media_object_authority_projection
 WHERE lower(playback_id) = lower($1)
 `
@@ -856,6 +899,7 @@ func (q *Queries) GetMediaObjectAuthorityByPlaybackID(ctx context.Context, playb
 		&i.ArtifactID,
 		&i.ArtifactHash,
 		&i.ArtifactKind,
+		&i.SupersedesArtifactID,
 		&i.LocalReadReady,
 		&i.LocalIngestReady,
 		&i.LocalSourceReady,
@@ -1676,7 +1720,7 @@ WITH upserted AS (
 INSERT INTO foghorn.media_object_authority_projection (
     authority_id, authority_version, object_kind, tenant_id, user_id, internal_name,
     playback_id, lifecycle, origin_cluster_id, playback_policy_kind, playback_policy,
-    stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind,
+    stream_id, ingest_mode, artifact_id, artifact_hash, artifact_kind, supersedes_artifact_id,
     local_read_ready, local_ingest_ready, local_source_ready, publishing_credential_sha256,
     valid_until, updated_at
 ) VALUES (
@@ -1687,7 +1731,8 @@ INSERT INTO foghorn.media_object_authority_projection (
     $11, NULLIF($12::text, '')::uuid,
     NULLIF($13::text, ''), NULLIF($14::text, ''),
     NULLIF($15::text, ''), NULLIF($16::text, ''),
-    FALSE, FALSE, FALSE, $17, $18, NOW()
+    NULLIF($17::text, ''),
+    FALSE, FALSE, FALSE, $18, $19, NOW()
 )
 ON CONFLICT (authority_id) DO UPDATE
 SET authority_version = EXCLUDED.authority_version,
@@ -1705,18 +1750,19 @@ SET authority_version = EXCLUDED.authority_version,
     artifact_id = EXCLUDED.artifact_id,
     artifact_hash = EXCLUDED.artifact_hash,
     artifact_kind = EXCLUDED.artifact_kind,
+    supersedes_artifact_id = EXCLUDED.supersedes_artifact_id,
     local_read_ready = CASE
-        WHEN $19::boolean
+        WHEN $20::boolean
         THEN foghorn.media_object_authority_projection.local_read_ready
         ELSE FALSE
     END,
     local_ingest_ready = CASE
-        WHEN $20::boolean
+        WHEN $21::boolean
         THEN foghorn.media_object_authority_projection.local_ingest_ready
         ELSE FALSE
     END,
     local_source_ready = CASE
-        WHEN $21::boolean
+        WHEN $22::boolean
         THEN foghorn.media_object_authority_projection.local_source_ready
         ELSE FALSE
     END,
@@ -1768,6 +1814,7 @@ type UpsertMediaObjectAuthorityProjectionParams struct {
 	ArtifactID                 string    `db:"artifact_id" json:"artifact_id"`
 	ArtifactHash               string    `db:"artifact_hash" json:"artifact_hash"`
 	ArtifactKind               string    `db:"artifact_kind" json:"artifact_kind"`
+	SupersedesArtifactID       string    `db:"supersedes_artifact_id" json:"supersedes_artifact_id"`
 	PublishingCredentialSha256 []byte    `db:"publishing_credential_sha256" json:"publishing_credential_sha256"`
 	ValidUntil                 time.Time `db:"valid_until" json:"valid_until"`
 	PreserveLocalReadReady     bool      `db:"preserve_local_read_ready" json:"preserve_local_read_ready"`
@@ -1793,6 +1840,7 @@ func (q *Queries) UpsertMediaObjectAuthorityProjection(ctx context.Context, arg 
 		arg.ArtifactID,
 		arg.ArtifactHash,
 		arg.ArtifactKind,
+		arg.SupersedesArtifactID,
 		arg.PublishingCredentialSha256,
 		arg.ValidUntil,
 		arg.PreserveLocalReadReady,

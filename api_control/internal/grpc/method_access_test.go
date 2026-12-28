@@ -60,6 +60,8 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 			commodorepb.InternalService_ResolveClipHash_FullMethodName:              TestHashLookupsForAForeignViewer,
 			commodorepb.InternalService_ResolveDVRHash_FullMethodName:               TestHashLookupsForAForeignViewer,
 			commodorepb.InternalService_ResolveVodHash_FullMethodName:               TestHashLookupsForAForeignViewer,
+			commodorepb.InternalService_ResolveMediaRetention_FullMethodName:        TestResolveMediaRetentionKeepsCustomersApart,
+			commodorepb.InternalService_RestoreExpiredMedia_FullMethodName:          TestRestoreExpiredMediaKeepsCustomersApart,
 			commodorepb.InternalService_CheckStreamKey_FullMethodName:               TestCheckStreamKeyMasksCrossTenantIdentity,
 			commodorepb.InternalService_ValidateStreamKey_FullMethodName:            TestInteractiveValidateStreamKeyMasksCrossTenantIdentity,
 			commodorepb.InternalService_ResolvePlaybackPolicy_FullMethodName:        TestResolvePlaybackPolicyHidesCrossTenantPolicy,

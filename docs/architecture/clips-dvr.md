@@ -579,7 +579,9 @@ For clips and VOD, Commodore resolves the retention at creation; a clip's
 choice or plan never refuses the asset: it is created without expiry, marked
 `retention_unresolved`, and settled by the retention sweep described in the
 continuous-archive document. A `NULL` `retention_until` keeps the artifact, except
-a failed clip or VOD, which expires by age.
+a failed clip or VOD without any media, which expires by age. A failed one whose
+original is still held (`foghorn.artifact_has_media`: a stored object, a finished
+upload, a node copy or segments) follows the customer's retention like any other.
 
 Before an artifact with a horizon is soft-deleted, the job asks Commodore
 (`ResolveMediaRetention`, 200 assets per call, grouped by tenant) until when the
@@ -597,6 +599,7 @@ WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
     (retention_until IS NOT NULL AND retention_until < NOW())
     OR
     (retention_until IS NULL AND status = 'failed' AND artifact_type <> 'dvr'
+     AND NOT foghorn.artifact_has_media(artifact_hash)
      AND created_at < NOW() - make_interval(days => $retention_days))
   )
 ```
@@ -622,8 +625,8 @@ observation can count, so the files go as soon as the absence converges.
 
 ### PurgeDeletedJob
 
-Final cleanup of `status IN ('deleted','failed')` artifacts past the retention age,
-once no non-orphaned node copy remains. Runs every 24 hours.
+Final cleanup of deleted artifacts, and of failed ones without any media, past the
+retention age, once no non-orphaned node copy remains. Runs every 24 hours.
 
 **Fail-closed — bytes first, then the row.** The sweep is gated on the artifact
 cleaner being wired: if it is absent, the job does **nothing** this cycle (it does
@@ -643,7 +646,24 @@ asks Commodore whether the horizon was the customer's choice and records
 unanswered question is asked again on the next run. Once the catalog entry is gone,
 only a horizon of thirty days after the recording ended is doubted, because that is
 the substitute for a choice that could not be read. A chapter whose recording
-cannot be identified stays.
+cannot be identified stays. A failed item that was deleted by its age while its
+original was still held counts as deleted by retention, so it is kept too.
+
+**An operator can undo a deletion by retention** (`UndeleteAsset`,
+`frameworks asset undelete`). The chapter rows are gone by then, but a chapter ID is
+a hash of its recording, the chapter policy and its start time, so
+`RecordingChapterIDs` derives every ID a recording can have and a match proves the
+link. Each object is looked up first; an artifact becomes ready only while its object
+has the recorded size, and one that is missing is reported for re-upload and restored
+by a repeated call. An upload whose processing had failed comes back as failed, with its
+original. Commodore registers the media first (`RestoreExpiredMedia`), with
+the customer's current choice, then the cell restores its rows in one transaction.
+Its rows stay deleted until then, so a repeated call completes an interrupted one.
+
+A signed deletion is final for its authority ID. Restored media therefore gets a new
+catalog ID, and its authority names the one it replaces (`supersedes_artifact_id`).
+Every cell drops the replaced projection, and ignores a deletion of it that arrives
+later.
 
 ```sql
 SELECT a.artifact_hash, a.artifact_type, a.tenant_id, ...

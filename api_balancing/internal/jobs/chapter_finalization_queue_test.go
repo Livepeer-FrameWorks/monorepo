@@ -11,6 +11,7 @@ import (
 
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 )
 
@@ -41,13 +42,13 @@ func TestChapterFinalizationDeadline(t *testing.T) {
 	}
 }
 
-// chapterPlaybackArtifactHash must be deterministic (retries point at the same
+// dvr.ChapterArtifactHash must be deterministic (retries point at the same
 // artifact row by construction) and namespaced by the "dvr_chapter:" prefix so
 // it can't collide with a bare sha256 of some other id.
 func TestChapterPlaybackArtifactHash(t *testing.T) {
 	const id = "chapter-abc"
-	h1 := chapterPlaybackArtifactHash(id)
-	h2 := chapterPlaybackArtifactHash(id)
+	h1 := dvr.ChapterArtifactHash(id)
+	h2 := dvr.ChapterArtifactHash(id)
 
 	if h1 != h2 {
 		t.Errorf("not deterministic: %q != %q", h1, h2)
@@ -55,7 +56,7 @@ func TestChapterPlaybackArtifactHash(t *testing.T) {
 	if len(h1) != 32 {
 		t.Errorf("hash length = %d, want 32", len(h1))
 	}
-	if chapterPlaybackArtifactHash("chapter-xyz") == h1 {
+	if dvr.ChapterArtifactHash("chapter-xyz") == h1 {
 		t.Error("distinct chapter ids must produce distinct hashes")
 	}
 

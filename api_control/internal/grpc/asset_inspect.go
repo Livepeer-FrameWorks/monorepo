@@ -8,11 +8,13 @@ import (
 	"unicode"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (s *CommodoreServer) AdminResolveAsset(ctx context.Context, req *commodorepb.AdminResolveAssetRequest) (*commodorepb.AdminResolveAssetResponse, error) {
@@ -34,7 +36,7 @@ func (s *CommodoreServer) AdminResolveAsset(ctx context.Context, req *commodorep
 	}
 	switch len(rows) {
 	case 0:
-		return nil, status.Error(codes.NotFound, "asset identifier is absent from the media catalog")
+		return s.resolveDeletedAsset(ctx, id)
 	case 1:
 		a := rows[0]
 		return &commodorepb.AdminResolveAssetResponse{
@@ -62,4 +64,34 @@ func (s *CommodoreServer) operatorDownloadName(ctx context.Context, tenantID, ha
 		return nil
 	}
 	return mediaDownloadName(row)
+}
+
+// resolveDeletedAsset finds an asset whose catalog entry went with its deletion.
+func (s *CommodoreServer) resolveDeletedAsset(ctx context.Context, id string) (*commodorepb.AdminResolveAssetResponse, error) {
+	chapterHash := dvr.ChapterArtifactHash(id)
+	var rows []commodoredb.ResolveDeletedAssetIdentityRow
+	if err := s.retryPostgres(ctx, func() error {
+		var err error
+		rows, err = commodoredb.New(s.db).ResolveDeletedAssetIdentity(ctx, commodoredb.ResolveDeletedAssetIdentityParams{Identifier: id, ChapterArtifactHash: chapterHash})
+		return err
+	}); err != nil {
+		s.logger.WithError(err).Error("Resolve deleted asset identity failed")
+		return nil, status.Error(codes.Internal, "could not resolve asset identity")
+	}
+	switch len(rows) {
+	case 0:
+		return nil, status.Error(codes.NotFound, "asset identifier is absent from the media catalog; a deleted asset is found by its artifact hash or chapter ID, not by its playback ID")
+	case 1:
+		a := rows[0]
+		resp := &commodorepb.AdminResolveAssetResponse{
+			TenantId: a.TenantID, ArtifactHash: a.ArtifactHash, ArtifactType: a.Kind,
+			OriginClusterId: a.OriginClusterID, DeletedAt: timestamppb.New(a.DeletedAt),
+		}
+		if a.ArtifactHash == chapterHash {
+			resp.ArtifactType, resp.ChapterId = "chapter", id
+		}
+		return resp, nil
+	default:
+		return nil, status.Error(codes.FailedPrecondition, "asset identifier matches multiple deleted assets")
+	}
 }

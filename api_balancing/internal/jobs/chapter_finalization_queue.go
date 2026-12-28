@@ -2,9 +2,7 @@ package jobs
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvr"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -402,7 +401,7 @@ func (q *ChapterFinalizationQueue) dispatchChapterAttempt(ctx context.Context, c
 		}).Info("Chapter finalize: recording origin gone; dispatching to alternate processing node via S3 recovery")
 	}
 
-	playbackHash := chapterPlaybackArtifactHash(c.ChapterID)
+	playbackHash := dvr.ChapterArtifactHash(c.ChapterID)
 	if allocErr := q.ensurePlaybackArtifactRow(ctx, playbackHash, c, parent); allocErr != nil {
 		return false, fmt.Errorf("allocate playback artifact: %w", allocErr)
 	}
@@ -737,16 +736,6 @@ func chapterFinalizationDeadline(c control.DVRChapterRow) time.Duration {
 		d = chapterFinalizationMaxTimeout
 	}
 	return d
-}
-
-// chapterPlaybackArtifactHash is the deterministic playback artifact
-// hash for a chapter. The unique partial index on
-// foghorn.artifacts(origin_id) WHERE origin_type='dvr_chapter' enforces
-// idempotency at the DB layer; this helper just keeps retries pointing
-// at the same row by construction.
-func chapterPlaybackArtifactHash(chapterID string) string {
-	h := sha256.Sum256([]byte("dvr_chapter:" + chapterID))
-	return hex.EncodeToString(h[:])[:32]
 }
 
 // chapterInternalName is the bare routing identifier stored on

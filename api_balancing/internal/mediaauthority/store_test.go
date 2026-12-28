@@ -637,6 +637,8 @@ func TestApplyProjectionTombstonesFederatedPointerAndSettlesCatalogRevision(t *t
 			}},
 		},
 	}
+	mock.ExpectQuery(regexp.QuoteMeta("SELECT EXISTS (\n    SELECT 1 FROM foghorn.media_object_authority_projection")).
+		WithArgs(tenantID, artifactHash, "artifact-id").WillReturnRows(sqlmock.NewRows([]string{"superseded"}).AddRow(false))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO foghorn.media_object_authority_projection")).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE foghorn.artifacts\nSET status = 'deleted', federated_purge_eligible_at = NOW(), updated_at = NOW()")).
