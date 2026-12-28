@@ -246,7 +246,8 @@ services:
       internal-pki:
         condition: service_completed_successfully
     networks: [frameworks]
-    mem_limit: 1g
+    # A gateway holds the segments in flight; 4K uploads take it past 1 GiB.
+    mem_limit: 2g
     logging: *stack-logging
 
   livepeer-proxy-a:
@@ -319,7 +320,8 @@ services:
       internal-pki:
         condition: service_completed_successfully
     networks: [frameworks]
-    mem_limit: 1g
+    # A gateway holds the segments in flight; 4K uploads take it past 1 GiB.
+    mem_limit: 2g
     logging: *stack-logging
 
   livepeer-proxy-b:
