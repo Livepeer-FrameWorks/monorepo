@@ -296,6 +296,11 @@
     return sortDirection === "asc" ? ArrowUp : ArrowDown;
   }
 
+  // The server refuses to delete a chapter or change its retention on its own.
+  function managedByRecording(kind: MediaKind) {
+    return kind === "chapter";
+  }
+
   function openRetentionDialog(asset: MediaAsset) {
     retentionDialogTarget = {
       type: asset.kind === "clip" ? "CLIP" : asset.kind === "dvr" ? "DVR" : "VOD",
@@ -310,18 +315,27 @@
     if (!confirm(`Delete ${kindLabel(asset.kind)} "${asset.title}"? Storage is freed immediately.`))
       return;
     let data: DeleteMutationResult;
-    if (asset.kind === "clip") {
-      data = (await deleteClipMutation.mutate({ id: asset.hash })).data?.deleteClip;
-    } else if (asset.kind === "dvr") {
-      data = (await deleteDvrMutation.mutate({ dvrHash: asset.hash })).data?.deleteDVR;
-    } else {
-      data = (await deleteVodMutation.mutate({ id: asset.hash })).data?.deleteVodAsset;
+    try {
+      if (asset.kind === "clip") {
+        data = (await deleteClipMutation.mutate({ id: asset.hash })).data?.deleteClip;
+      } else if (asset.kind === "dvr") {
+        data = (await deleteDvrMutation.mutate({ dvrHash: asset.hash })).data?.deleteDVR;
+      } else {
+        data = (await deleteVodMutation.mutate({ id: asset.hash })).data?.deleteVodAsset;
+      }
+    } catch {
+      toast.error(`Failed to delete ${kindLabel(asset.kind)}`);
+      return;
     }
     if (data && "success" in data) {
       toast.success(`${kindLabel(asset.kind)} deleted`);
       await loadArtifacts(false);
-    } else if (data && "message" in data) {
-      toast.error(String(data.message));
+    } else {
+      toast.error(
+        data && "message" in data
+          ? String(data.message)
+          : `Failed to delete ${kindLabel(asset.kind)}`
+      );
     }
   }
 
@@ -507,17 +521,26 @@
             <td class="p-3 text-right font-mono">{costCellLabel(asset)}</td>
             <td class="p-3 text-right">
               <div class="flex justify-end gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onclick={() => openRetentionDialog(asset)}
-                  title="Change retention"
-                >
-                  <Clock class="w-4 h-4" />
-                </Button>
-                <Button size="sm" variant="ghost" onclick={() => deleteAsset(asset)} title="Delete">
-                  <Trash2 class="w-4 h-4 text-destructive" />
-                </Button>
+                {#if managedByRecording(asset.kind)}
+                  <span class="text-xs text-muted-foreground">Managed by its recording</span>
+                {:else}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onclick={() => openRetentionDialog(asset)}
+                    title="Change retention"
+                  >
+                    <Clock class="w-4 h-4" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onclick={() => deleteAsset(asset)}
+                    title="Delete"
+                  >
+                    <Trash2 class="w-4 h-4 text-destructive" />
+                  </Button>
+                {/if}
               </div>
             </td>
           </tr>
