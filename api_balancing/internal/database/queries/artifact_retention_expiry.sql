@@ -75,3 +75,24 @@ WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND artifact_hash=sqlc.arg(artif
  AND created_at<=sqlc.arg(cutoff_at)::timestamptz AND COALESCE(ended_at,created_at)<NOW()-INTERVAL '30 days' AND federated_pointer=false
  AND status IN ('completed','completed_partial','ready','failed')
 RETURNING tenant_id::text;
+
+-- name: ListRetentionAudit :many
+-- Media with a horizon that is there, or that retention deleted while its objects
+-- are not freed yet. Deleted chapters follow their recording. An empty tenant_id
+-- reads every tenant: the caller is a platform operator.
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.status,
+       (CASE WHEN a.origin_type = 'dvr_chapter' THEN 'chapter' ELSE a.artifact_type END)::text AS artifact_type,
+       COALESCE(a.stream_internal_name, '')::text AS stream_internal_name, a.retention_until::timestamp AS retention_until,
+       COALESCE(parent.artifact_hash, '')::text AS recording_hash,
+       parent.ended_at AS recording_ended_at, a.ended_at, a.created_at
+FROM foghorn.artifacts a
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.tenant_id = a.tenant_id
+WHERE a.federated_pointer = false AND a.retention_until IS NOT NULL
+  AND (a.status IN ('completed', 'completed_partial', 'ready', 'failed')
+       OR (a.status = 'deleted' AND a.deletion_cause = 'retention' AND a.purge_verdict IS DISTINCT FROM 'purge'
+           AND COALESCE(a.origin_type, '') <> 'dvr_chapter'))
+  AND (sqlc.arg(tenant_id)::text = '' OR a.tenant_id = NULLIF(sqlc.arg(tenant_id)::text, '')::uuid)
+  AND a.artifact_hash > sqlc.arg(after_hash)::text
+ORDER BY a.artifact_hash
+LIMIT sqlc.arg(page_limit);

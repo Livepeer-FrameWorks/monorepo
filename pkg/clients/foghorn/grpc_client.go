@@ -441,6 +441,12 @@ func (c *GRPCClient) UndeleteAsset(ctx context.Context, req *foghornpb.UndeleteA
 	return c.dvr.UndeleteAsset(ctx, req)
 }
 
+func (c *GRPCClient) AuditMediaRetention(ctx context.Context, req *foghornpb.AuditMediaRetentionRequest) (*foghornpb.AuditMediaRetentionResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.AuditMediaRetention(ctx, req)
+}
+
 func (c *GRPCClient) BeginAssetRestore(ctx context.Context, req *foghornpb.BeginAssetRestoreRequest) (*foghornpb.BeginAssetRestoreResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

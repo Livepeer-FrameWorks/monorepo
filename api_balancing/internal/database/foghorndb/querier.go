@@ -909,6 +909,10 @@ type Querier interface {
 	// The tenant of each reported artifact this cell knows, and whether the
 	// reporting node already has a recorded copy of it.
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
+	// Media with a horizon that is there, or that retention deleted while its objects
+	// are not freed yet. Deleted chapters follow their recording. An empty tenant_id
+	// reads every tenant: the caller is a platform operator.
+	ListRetentionAudit(ctx context.Context, arg ListRetentionAuditParams) ([]ListRetentionAuditRow, error)
 	ListSavedDVRChaptersBackward(ctx context.Context, arg ListSavedDVRChaptersBackwardParams) ([]ListSavedDVRChaptersBackwardRow, error)
 	ListSavedDVRChaptersForward(ctx context.Context, arg ListSavedDVRChaptersForwardParams) ([]ListSavedDVRChaptersForwardRow, error)
 	ListStaleAbortingVODs(ctx context.Context, arg ListStaleAbortingVODsParams) ([]ListStaleAbortingVODsRow, error)

@@ -259,3 +259,78 @@ func (q *Queries) ListMediaRecoveryTenants(ctx context.Context, afterTenantID st
 	}
 	return items, nil
 }
+
+const listRetentionAudit = `-- name: ListRetentionAudit :many
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.status,
+       (CASE WHEN a.origin_type = 'dvr_chapter' THEN 'chapter' ELSE a.artifact_type END)::text AS artifact_type,
+       COALESCE(a.stream_internal_name, '')::text AS stream_internal_name, a.retention_until::timestamp AS retention_until,
+       COALESCE(parent.artifact_hash, '')::text AS recording_hash,
+       parent.ended_at AS recording_ended_at, a.ended_at, a.created_at
+FROM foghorn.artifacts a
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.tenant_id = a.tenant_id
+WHERE a.federated_pointer = false AND a.retention_until IS NOT NULL
+  AND (a.status IN ('completed', 'completed_partial', 'ready', 'failed')
+       OR (a.status = 'deleted' AND a.deletion_cause = 'retention' AND a.purge_verdict IS DISTINCT FROM 'purge'
+           AND COALESCE(a.origin_type, '') <> 'dvr_chapter'))
+  AND ($1::text = '' OR a.tenant_id = NULLIF($1::text, '')::uuid)
+  AND a.artifact_hash > $2::text
+ORDER BY a.artifact_hash
+LIMIT $3
+`
+
+type ListRetentionAuditParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	AfterHash string `db:"after_hash" json:"after_hash"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListRetentionAuditRow struct {
+	ArtifactHash       string         `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string         `db:"tenant_id" json:"tenant_id"`
+	Status             sql.NullString `db:"status" json:"status"`
+	ArtifactType       string         `db:"artifact_type" json:"artifact_type"`
+	StreamInternalName string         `db:"stream_internal_name" json:"stream_internal_name"`
+	RetentionUntil     time.Time      `db:"retention_until" json:"retention_until"`
+	RecordingHash      string         `db:"recording_hash" json:"recording_hash"`
+	RecordingEndedAt   sql.NullTime   `db:"recording_ended_at" json:"recording_ended_at"`
+	EndedAt            sql.NullTime   `db:"ended_at" json:"ended_at"`
+	CreatedAt          sql.NullTime   `db:"created_at" json:"created_at"`
+}
+
+// Media with a horizon that is there, or that retention deleted while its objects
+// are not freed yet. Deleted chapters follow their recording. An empty tenant_id
+// reads every tenant: the caller is a platform operator.
+func (q *Queries) ListRetentionAudit(ctx context.Context, arg ListRetentionAuditParams) ([]ListRetentionAuditRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRetentionAudit, arg.TenantID, arg.AfterHash, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRetentionAuditRow{}
+	for rows.Next() {
+		var i ListRetentionAuditRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.Status,
+			&i.ArtifactType,
+			&i.StreamInternalName,
+			&i.RetentionUntil,
+			&i.RecordingHash,
+			&i.RecordingEndedAt,
+			&i.EndedAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

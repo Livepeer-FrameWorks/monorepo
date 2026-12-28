@@ -1864,6 +1864,25 @@ sessions. Earlier finals, ledger rows and start events are read from 25 hours
 before the earliest listed start; start events are kept 90 days. The command
 only reads and accepts a platform-operator session or a service token.
 
+### frameworks cluster diagnose media-retention
+
+List the recordings, chapters, clips and uploads whose retention date is not the
+one the customer chose: on the asset, on its stream, or as the account default,
+within the plan. Every media cell sends the dates it holds to Commodore, which
+answers with the choice. `chosen=forever` or a later date than `retention_until`
+means the media would go too early. `status=deleted` means retention already
+removed it while its files are not freed yet: `frameworks asset undelete` brings
+it back. `chosen=unknown` means Commodore could not tell the choice; that media
+is kept. A date later than the choice is not listed, because an operator or the
+customer may have granted it. `--tenant` takes one tenant UUID, `--service` one
+Foghorn entry of the manifest. The command changes nothing and requires a
+platform-operator login.
+
+```bash
+frameworks cluster diagnose media-retention
+frameworks cluster diagnose media-retention --tenant <tenant-uuid> --output json
+```
+
 ### frameworks cluster diagnose cluster-pricing
 
 Show every cluster's pricing as Purser bills it: pricing model, currency, base

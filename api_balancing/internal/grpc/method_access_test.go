@@ -50,6 +50,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:    TestListNodeUpdateStatusHidesOtherTenantsNodes,
 			foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName: TestIssueOperatorViewerGrantKeepsCustomersApart,
 			foghornpb.DVRControlService_UndeleteAsset_FullMethodName:            TestUndeleteAssetKeepsCustomersApart,
+			foghornpb.DVRControlService_AuditMediaRetention_FullMethodName:      TestAuditMediaRetentionKeepsCustomersApart,
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "called by Commodore, Purser, Quartermaster, Bridge and other Foghorns with the service token; the listener refuses every user token", Methods: []string{

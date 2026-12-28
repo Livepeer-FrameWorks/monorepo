@@ -459,6 +459,7 @@ const (
 	DVRControlService_IssueOperatorViewerGrant_FullMethodName  = "/foghorn.DVRControlService/IssueOperatorViewerGrant"
 	DVRControlService_ReindexAsset_FullMethodName              = "/foghorn.DVRControlService/ReindexAsset"
 	DVRControlService_UndeleteAsset_FullMethodName             = "/foghorn.DVRControlService/UndeleteAsset"
+	DVRControlService_AuditMediaRetention_FullMethodName       = "/foghorn.DVRControlService/AuditMediaRetention"
 	DVRControlService_BeginAssetRestore_FullMethodName         = "/foghorn.DVRControlService/BeginAssetRestore"
 	DVRControlService_CompleteAssetRestore_FullMethodName      = "/foghorn.DVRControlService/CompleteAssetRestore"
 	DVRControlService_ResetFailedDVRChapters_FullMethodName    = "/foghorn.DVRControlService/ResetFailedDVRChapters"
@@ -529,6 +530,9 @@ type DVRControlServiceClient interface {
 	// in storage with the recorded size; for any other it reports the object to put
 	// back, and a repeated call restores it then. Without apply it only reports. An interrupted call is completed by repeating it.
 	UndeleteAsset(ctx context.Context, in *UndeleteAssetRequest, opts ...grpc.CallOption) (*UndeleteAssetResponse, error)
+	// AuditMediaRetention lists this cell's media that would go, or went, before
+	// the customer's retention choice allows, one page at a time. It only reads.
+	AuditMediaRetention(ctx context.Context, in *AuditMediaRetentionRequest, opts ...grpc.CallOption) (*AuditMediaRetentionResponse, error)
 	BeginAssetRestore(ctx context.Context, in *BeginAssetRestoreRequest, opts ...grpc.CallOption) (*BeginAssetRestoreResponse, error)
 	CompleteAssetRestore(ctx context.Context, in *CompleteAssetRestoreRequest, opts ...grpc.CallOption) (*CompleteAssetRestoreResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
@@ -730,6 +734,16 @@ func (c *dVRControlServiceClient) UndeleteAsset(ctx context.Context, in *Undelet
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) AuditMediaRetention(ctx context.Context, in *AuditMediaRetentionRequest, opts ...grpc.CallOption) (*AuditMediaRetentionResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AuditMediaRetentionResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_AuditMediaRetention_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *dVRControlServiceClient) BeginAssetRestore(ctx context.Context, in *BeginAssetRestoreRequest, opts ...grpc.CallOption) (*BeginAssetRestoreResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(BeginAssetRestoreResponse)
@@ -843,6 +857,9 @@ type DVRControlServiceServer interface {
 	// in storage with the recorded size; for any other it reports the object to put
 	// back, and a repeated call restores it then. Without apply it only reports. An interrupted call is completed by repeating it.
 	UndeleteAsset(context.Context, *UndeleteAssetRequest) (*UndeleteAssetResponse, error)
+	// AuditMediaRetention lists this cell's media that would go, or went, before
+	// the customer's retention choice allows, one page at a time. It only reads.
+	AuditMediaRetention(context.Context, *AuditMediaRetentionRequest) (*AuditMediaRetentionResponse, error)
 	BeginAssetRestore(context.Context, *BeginAssetRestoreRequest) (*BeginAssetRestoreResponse, error)
 	CompleteAssetRestore(context.Context, *CompleteAssetRestoreRequest) (*CompleteAssetRestoreResponse, error)
 	// ResetFailedDVRChapters returns a recording's failed_permanent and
@@ -924,6 +941,9 @@ func (UnimplementedDVRControlServiceServer) ReindexAsset(context.Context, *Reind
 }
 func (UnimplementedDVRControlServiceServer) UndeleteAsset(context.Context, *UndeleteAssetRequest) (*UndeleteAssetResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UndeleteAsset not implemented")
+}
+func (UnimplementedDVRControlServiceServer) AuditMediaRetention(context.Context, *AuditMediaRetentionRequest) (*AuditMediaRetentionResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method AuditMediaRetention not implemented")
 }
 func (UnimplementedDVRControlServiceServer) BeginAssetRestore(context.Context, *BeginAssetRestoreRequest) (*BeginAssetRestoreResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method BeginAssetRestore not implemented")
@@ -1267,6 +1287,24 @@ func _DVRControlService_UndeleteAsset_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_AuditMediaRetention_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AuditMediaRetentionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).AuditMediaRetention(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_AuditMediaRetention_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).AuditMediaRetention(ctx, req.(*AuditMediaRetentionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DVRControlService_BeginAssetRestore_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(BeginAssetRestoreRequest)
 	if err := dec(in); err != nil {
@@ -1431,6 +1469,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UndeleteAsset",
 			Handler:    _DVRControlService_UndeleteAsset_Handler,
+		},
+		{
+			MethodName: "AuditMediaRetention",
+			Handler:    _DVRControlService_AuditMediaRetention_Handler,
 		},
 		{
 			MethodName: "BeginAssetRestore",

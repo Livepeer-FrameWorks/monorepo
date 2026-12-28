@@ -115,6 +115,9 @@ service DVRControlService {
   // in storage with the recorded size; for any other it reports the object to put
   // back, and a repeated call restores it then. Without apply it only reports. An interrupted call is completed by repeating it.
   rpc UndeleteAsset(UndeleteAssetRequest) returns (UndeleteAssetResponse);
+  // AuditMediaRetention lists this cell's media that would go, or went, before
+  // the customer's retention choice allows, one page at a time. It only reads.
+  rpc AuditMediaRetention(AuditMediaRetentionRequest) returns (AuditMediaRetentionResponse);
   rpc BeginAssetRestore(BeginAssetRestoreRequest) returns (BeginAssetRestoreResponse);
   rpc CompleteAssetRestore(CompleteAssetRestoreRequest) returns (CompleteAssetRestoreResponse);
 
@@ -308,6 +311,29 @@ message UndeleteRefusal {
   string object_key = 4;
   string object_url = 5;
   int64 expected_size_bytes = 6;
+}
+
+message AuditMediaRetentionRequest {
+  string tenant_id = 1; // empty = every tenant
+  string after_artifact_hash = 2; // next_artifact_hash of the previous page
+}
+
+message AuditMediaRetentionResponse {
+  int32 checked = 1;
+  repeated MediaRetentionMismatch mismatches = 2;
+  string next_artifact_hash = 3; // empty on the last page
+}
+
+message MediaRetentionMismatch {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string artifact_type = 3; // dvr | clip | vod | chapter
+  string recording_hash = 4; // a chapter's recording
+  string status = 5; // deleted = retention already removed it; its objects are not freed yet
+  google.protobuf.Timestamp retention_until = 6; // the cell's horizon
+  // The horizon the customer chose; unset with choice_known = keep forever.
+  google.protobuf.Timestamp chosen_until = 7;
+  bool choice_known = 8; // false: Commodore could not tell the choice
 }
 
 message BeginAssetRestoreRequest {

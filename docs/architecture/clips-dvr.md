@@ -637,6 +637,10 @@ cross-cluster delegate) is deleted first; the DB row is hard-deleted only after 
 cleanup **definitively succeeds**, so a failure leaves the row for the next cycle to
 retry. Tenant identity comes from Foghorn's denormalized `artifacts.tenant_id`.
 
+**Retention can be compared with the choice at any time.** `frameworks cluster
+diagnose media-retention` lists, per cell, the media whose horizon is not the
+customer's choice, whose choice is unknown, or that retention deleted against it.
+
 **Media deleted by retention needs a confirmed choice.** `deletion_cause` says why
 an artifact was deleted: `retention`, or `other` for a delete somebody asked for.
 Every deletion writes it in its own transaction. Rows without one are classified from
