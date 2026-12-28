@@ -253,8 +253,7 @@ remove_orphan_containers() {
 }
 
 # Tries to admit this job now. Returns 0 holding its slot lock, 1 with
-# $wait_reason and $wait_kind (lane | memory) set, or 75 when it cannot start
-# without maintenance.
+# $wait_reason and $wait_kind (exclusion | lane | disk | memory) set.
 # Succeeds, with $wait_reason set, when a running job's class rules out
 # starting a job of class $1 now.
 excluded() {
@@ -337,9 +336,11 @@ try_admit() {
   required_gb=$((minimum_free_gb * occupied))
   available_kb=$(df -Pk . | awk 'NR == 2 {print $4}')
   if [[ ! $available_kb =~ ^[0-9]+$ ]] || ((available_kb * 1024 < required_gb * 1000000000)); then
-    printf 'remote-dev: workspace disk is below %s GB free for %s occupied heavy-job slots; run scripts/remote-dev.sh storage %s --apply before retrying\n' "$required_gb" "$occupied" "$slot" >&2
+    wait_kind=disk
+    wait_reason="workspace disk is below $required_gb GB free for $occupied occupied heavy-job slots; finished workspaces and scripts/remote-dev.sh storage $slot --apply free it"
     exec {slot_fd}>&- {admission_fd}>&-
-    return 75
+    slot_fd=''
+    return 1
   fi
   required_memory_gb=$((minimum_free_memory_gb * occupied))
   available_memory_kb=$(awk '$1 == "MemAvailable:" {print $2}' "$meminfo")
@@ -369,8 +370,7 @@ dequeue() {
   ticket_file=''
 }
 
-# Waits in the queue until admitted (0), until max_wait seconds passed (75), or
-# until admission is impossible without maintenance (75).
+# Waits in the queue until admitted (0) or until max_wait seconds passed (75).
 admit() {
   local seq tickets head head_kind waited=0 last_reason='' position status
   until queue_lock; do sleep "$queue_poll_seconds"; done
@@ -398,7 +398,7 @@ admit() {
       # lane when it ends, whatever runs in the other lane.
       local passable=''
       if [[ $head != "$ticket_file" ]]; then
-        if [[ $class == short && $head_kind != memory ]]; then
+        if [[ $class == short && $head_kind != memory && $head_kind != disk ]]; then
           passable=1
         elif [[ $head_kind == exclusion ]] && (excluded "$(record_field "$head" 2)"); then
           passable=1
@@ -422,10 +422,6 @@ admit() {
           "$wait_kind" >"$ticket_file.tmp" && mv -f "$ticket_file.tmp" "$ticket_file"
       fi
       queue_unlock
-      if ((status == 75)); then
-        dequeue
-        return 75
-      fi
     else
       wait_reason='the queue lock did not come free within 10 s'
       position='?'

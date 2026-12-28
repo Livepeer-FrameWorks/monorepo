@@ -134,8 +134,8 @@ configured shared Go cache. An uncatchable host/process kill can still require o
 Admission budgets 48 GB of free workspace disk and 16 GB of available memory per running job,
 counting slots held outside the queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The
 first job needs 48 GB free, a second needs 96 GB, and a third needs 144 GB. Admissions share a
-lock so simultaneous starts cannot reuse one allocation. A job short of memory waits in the queue;
-insufficient disk returns 75, because only storage maintenance frees it. Check
+lock so simultaneous starts cannot reuse one allocation. A job short of memory or disk waits in
+the queue and says so in `status` and `queue`; it starts when a running job ends or space comes free. Check
 `/srv/frameworks-dev`, not `/`: the build disk can be full while the OS disk
 has space. This admission budget is not a filesystem quota for running jobs.
 Use `storage <slot> --usage` to identify the actual devices and filesystem sizes;
