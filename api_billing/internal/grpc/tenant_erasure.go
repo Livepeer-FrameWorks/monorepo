@@ -12,8 +12,10 @@ import (
 
 func (s *PurserServer) tenantErasure() *erasureserver.Server {
 	return &erasureserver.Server{
-		Stores:   []erasureserver.Store{{Database: "purser", Conn: s.db}},
-		Blockers: s.erasureBlockers,
+		Stores:    []erasureserver.Store{{Database: "purser", Conn: s.db}},
+		Blockers:  s.erasureBlockers,
+		Outside:   s.outsideErasers(),
+		Addresses: s.billingAddresses,
 	}
 }
 

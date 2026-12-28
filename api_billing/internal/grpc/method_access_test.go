@@ -31,7 +31,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 	registerPurserServices(server, &PurserServer{db: recorder.DB(), logger: logging.NewLogger()})
 
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "purser", Recorder: recorder, MaxListed: 71,
+		Server: server, Audience: "purser", Recorder: recorder, MaxListed: 73,
 		Requests: map[string]proto.Message{
 			purserpb.PrepaidService_GetPendingTopup_FullMethodName: &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: methodaccess.ObjectID}},
 		},
@@ -43,6 +43,10 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 			purserpb.ClusterPricingService_ListClusterPricings_FullMethodName: TestListClusterPricingsStaysWithTheCallersClusters,
 		},
 		Listed: []methodaccess.Listed{
+			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
+				erasurepb.TenantErasureService_EraseOutsideSystem_FullMethodName,
+				erasurepb.TenantErasureService_ListTenantAddresses_FullMethodName,
+			}},
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; purserServiceOnlyMethods refuses every user token", Methods: purserServiceOnlyMethods()},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform billing administration and ledger changes for any tenant", Methods: []string{
 				erasurepb.TenantErasureService_CountTenantData_FullMethodName,

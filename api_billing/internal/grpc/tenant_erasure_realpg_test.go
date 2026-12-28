@@ -3,6 +3,7 @@
 package grpc
 
 import (
+	"database/sql"
 	"slices"
 	"strings"
 	"testing"
@@ -12,7 +13,8 @@ import (
 	"github.com/google/uuid"
 )
 
-func TestTenantErasureBlockers_RealPG(t *testing.T) {
+func openErasurePurser(t *testing.T) *sql.DB {
+	t.Helper()
 	baseline, err := dbsql.Content.ReadFile("schema/purser.sql")
 	if err != nil {
 		t.Fatal(err)
@@ -21,6 +23,11 @@ func TestTenantErasureBlockers_RealPG(t *testing.T) {
 	if !ok {
 		db = startPurserTransitionRealPG(t)
 	}
+	return db
+}
+
+func TestTenantErasureBlockers_RealPG(t *testing.T) {
+	db := openErasurePurser(t)
 	server := &PurserServer{db: db}
 	tenantID, otherTenant, tierID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	exec := func(query string, args ...any) {
@@ -55,6 +62,12 @@ func TestTenantErasureBlockers_RealPG(t *testing.T) {
 		"open_billing: top-ups or crypto deposits that are not finished: 1",
 		"open_billing: closing the billing account has not finished",
 		"prepaid_balance: prepaid balance is not zero: 250 cents EUR")
+	expect(otherTenant,
+		"open_billing: subscriptions that are not cancelled: 1",
+		"open_billing: closing the billing account has not finished")
+
+	// Suspended for unpaid bills is a matter of billing, not a decision about abuse.
+	exec(`UPDATE purser.tenant_subscriptions SET status='suspended' WHERE tenant_id=$1`, otherTenant)
 	expect(otherTenant,
 		"open_billing: subscriptions that are not cancelled: 1",
 		"open_billing: closing the billing account has not finished")

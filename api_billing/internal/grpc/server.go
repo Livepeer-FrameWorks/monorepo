@@ -298,6 +298,17 @@ type mollieBillingClient interface {
 	ExtractMandateInfo(mandate *mollielib.Mandate, customerID string) mollie.MandateInfo
 }
 
+// stripeCustomerEraser and mollieCustomerEraser delete an erased account's
+// customer at the provider.
+type stripeCustomerEraser interface {
+	TenantCustomers(ctx context.Context, tenantID string) ([]string, error)
+	EraseCustomer(ctx context.Context, tenantID, customerID string) (bool, error)
+}
+
+type mollieCustomerEraser interface {
+	EraseCustomer(ctx context.Context, customerID string) (bool, error)
+}
+
 // PurserServer implements the Purser gRPC services
 type PurserServer struct {
 	purserpb.UnimplementedBillingServiceServer
@@ -318,6 +329,8 @@ type PurserServer struct {
 	metrics             *ServerMetrics
 	stripeClient        stripeBillingClient
 	mollieClient        mollieBillingClient
+	stripeCustomers     stripeCustomerEraser
+	mollieCustomers     mollieCustomerEraser
 	quartermasterClient commercialQuartermasterClient
 	commodoreClient     handlers.CommodoreClient
 	hdwallet            *handlers.HDWallet
@@ -396,7 +409,7 @@ func NewPurserServer(db *sql.DB, logger logging.Logger, metrics *ServerMetrics, 
 		}
 		return metrics.TierAccessReconciliationFailures
 	}())
-	return &PurserServer{
+	server := &PurserServer{
 		db:                  db,
 		logger:              logger,
 		metrics:             metrics,
@@ -413,6 +426,13 @@ func NewPurserServer(db *sql.DB, logger logging.Logger, metrics *ServerMetrics, 
 		tierReconciler:      tierReconciler,
 		billing:             billing,
 	}
+	if stripeClient != nil {
+		server.stripeCustomers = stripeClient
+	}
+	if mollieClient != nil {
+		server.mollieCustomers = mollieClient
+	}
+	return server
 }
 
 // markProviderIntentFailed records a failed call. The repository releases only

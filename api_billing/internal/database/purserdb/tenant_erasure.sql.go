@@ -52,6 +52,47 @@ func (q *Queries) GetTenantErasureBlockers(ctx context.Context, tenantID string)
 	return i, err
 }
 
+const listTenantBillingAddresses = `-- name: ListTenantBillingAddresses :many
+WITH addresses AS (
+  SELECT lower(btrim(billing_email)) AS address, tenant_id FROM purser.tenant_subscriptions WHERE COALESCE(btrim(billing_email), '') <> ''
+  UNION SELECT lower(btrim(customer_email)), tenant_id FROM purser.crypto_invoices WHERE btrim(customer_email) <> ''
+)
+SELECT a.address::text AS address,
+  EXISTS (SELECT 1 FROM addresses o WHERE o.address = a.address AND o.tenant_id <> a.tenant_id)::boolean AS shared
+FROM addresses a
+WHERE a.tenant_id = $1::text::uuid
+ORDER BY a.address
+`
+
+type ListTenantBillingAddressesRow struct {
+	Address string `db:"address" json:"address"`
+	Shared  bool   `db:"shared" json:"shared"`
+}
+
+// The addresses that billing mail of the tenant went to.
+func (q *Queries) ListTenantBillingAddresses(ctx context.Context, tenantID string) ([]ListTenantBillingAddressesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantBillingAddresses, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantBillingAddressesRow{}
+	for rows.Next() {
+		var i ListTenantBillingAddressesRow
+		if err := rows.Scan(&i.Address, &i.Shared); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantNonZeroBalances = `-- name: ListTenantNonZeroBalances :many
 SELECT currency::text AS currency, balance_cents
 FROM purser.prepaid_balances
@@ -74,6 +115,59 @@ func (q *Queries) ListTenantNonZeroBalances(ctx context.Context, tenantID string
 	for rows.Next() {
 		var i ListTenantNonZeroBalancesRow
 		if err := rows.Scan(&i.Currency, &i.BalanceCents); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantProviderCustomers = `-- name: ListTenantProviderCustomers :many
+WITH customers AS (
+  SELECT 'stripe' AS provider, stripe_customer_id::text AS customer_id, tenant_id FROM purser.tenant_subscriptions
+  UNION SELECT 'stripe', stripe_customer_id::text, tenant_id FROM purser.cluster_subscriptions
+  UNION SELECT 'stripe', stripe_customer_id::text, tenant_id FROM purser.automatic_topup_settings
+  UNION SELECT 'stripe', customer_id::text, tenant_id FROM purser.automatic_topup_attempts
+  UNION SELECT 'mollie', mollie_customer_id::text, tenant_id FROM purser.mollie_customers
+  UNION SELECT 'mollie', mollie_customer_id::text, tenant_id FROM purser.mollie_mandates
+  UNION SELECT provider::text, provider_customer_id::text, tenant_id FROM purser.payment_provider_intents
+  UNION SELECT provider::text, provider_object_id::text, tenant_id FROM purser.provider_payment_objects WHERE object_type = 'customer'
+)
+SELECT c.customer_id::text AS customer_id,
+  EXISTS (SELECT 1 FROM customers o WHERE o.provider = c.provider AND o.customer_id = c.customer_id AND o.tenant_id <> c.tenant_id)::boolean AS shared
+FROM customers c
+WHERE c.tenant_id = $1::text::uuid AND c.provider = $2::text AND COALESCE(c.customer_id, '') <> ''
+ORDER BY c.customer_id
+`
+
+type ListTenantProviderCustomersParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	Provider string `db:"provider" json:"provider"`
+}
+
+type ListTenantProviderCustomersRow struct {
+	CustomerID string `db:"customer_id" json:"customer_id"`
+	Shared     bool   `db:"shared" json:"shared"`
+}
+
+// Every customer the tenant has or had at a payment provider. A customer that
+// another tenant also uses is shared and must stay.
+func (q *Queries) ListTenantProviderCustomers(ctx context.Context, arg ListTenantProviderCustomersParams) ([]ListTenantProviderCustomersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantProviderCustomers, arg.TenantID, arg.Provider)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantProviderCustomersRow{}
+	for rows.Next() {
+		var i ListTenantProviderCustomersRow
+		if err := rows.Scan(&i.CustomerID, &i.Shared); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
