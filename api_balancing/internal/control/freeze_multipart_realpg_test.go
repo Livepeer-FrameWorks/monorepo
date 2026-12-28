@@ -78,11 +78,11 @@ func TestMultipartFreezeState_RealPG(t *testing.T) {
 	if renew(tenant, attempt, node) != 1 || renew(tenant, attempt, node) != 0 {
 		t.Fatal("the attempt must renew once and then not again within a minute")
 	}
-	if rows, err := q.ResetStaleFreezeAttempts(ctx, 1800); err != nil || len(rows) != 0 {
+	if rows, err := q.ResetStaleFreezeAttempts(ctx, foghorndb.ResetStaleFreezeAttemptsParams{StaleSeconds: 1800, RowLimit: 10}); err != nil || len(rows) != 0 {
 		t.Fatalf("stale recovery reset a renewed attempt: %+v, %v", rows, err)
 	}
 	exec(`UPDATE foghorn.artifacts SET last_sync_attempt = NOW() - INTERVAL '31 minutes' WHERE artifact_hash = $1`, hash)
-	if rows, err := q.ResetStaleFreezeAttempts(ctx, 1800); err != nil || len(rows) != 1 {
+	if rows, err := q.ResetStaleFreezeAttempts(ctx, foghorndb.ResetStaleFreezeAttemptsParams{StaleSeconds: 1800, RowLimit: 10}); err != nil || len(rows) != 1 {
 		t.Fatalf("stale recovery reset %d stalled attempts, %v; want 1", len(rows), err)
 	}
 	if renew(tenant, attempt, node) != 0 {

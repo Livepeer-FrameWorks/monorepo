@@ -34,6 +34,24 @@ func EnqueueStagingCleanupTx(ctx context.Context, tx *sql.Tx, objectKey string) 
 	})
 }
 
+// EnqueueStagingCleanupsTx is EnqueueStagingCleanupTx for several objects in one statement.
+func EnqueueStagingCleanupsTx(ctx context.Context, tx *sql.Tx, objectKeys []string) error {
+	keys := make([]string, 0, len(objectKeys))
+	for _, key := range objectKeys {
+		if strings.TrimSpace(key) != "" {
+			keys = append(keys, key)
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	bid := localBackendFingerprint()
+	if bid == "" {
+		return fmt.Errorf("enqueue staging cleanup: no local backend fingerprint to attribute %d objects", len(keys))
+	}
+	return foghorndb.New(tx).EnqueueOwnedStagingCleanups(ctx, foghorndb.EnqueueOwnedStagingCleanupsParams{ObjectKeys: keys, BackendID: bid})
+}
+
 // EnqueueDtshAttemptGarbageTx enqueues BOTH deletable objects a .dtsh attempt can leave behind — its staging
 // upload `<key>.dtsh.staging.<req>` AND its promoted-but-unreferenced candidate `<key>.dtsh.att-<req>` — on the
 // SAME transaction. A .dtsh completion can promote the versioned candidate and THEN lose the DB CAS (or be

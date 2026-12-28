@@ -39,6 +39,25 @@ func (q *Queries) EnqueueOwnedStagingCleanup(ctx context.Context, arg EnqueueOwn
 	return err
 }
 
+const enqueueOwnedStagingCleanups = `-- name: EnqueueOwnedStagingCleanups :exec
+INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id)
+SELECT DISTINCT k.object_key, $1::text
+FROM (SELECT unnest($2::text[]) AS object_key) AS k
+ORDER BY 1
+ON CONFLICT (object_key) DO UPDATE
+SET backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id)
+`
+
+type EnqueueOwnedStagingCleanupsParams struct {
+	BackendID  string   `db:"backend_id" json:"backend_id"`
+	ObjectKeys []string `db:"object_keys" json:"object_keys"`
+}
+
+func (q *Queries) EnqueueOwnedStagingCleanups(ctx context.Context, arg EnqueueOwnedStagingCleanupsParams) error {
+	_, err := q.db.ExecContext(ctx, enqueueOwnedStagingCleanups, arg.BackendID, pq.Array(arg.ObjectKeys))
+	return err
+}
+
 const getFreezeMultipartUpload = `-- name: GetFreezeMultipartUpload :one
 SELECT COALESCE(upload_id, '')::text AS upload_id, COALESCE(expected_size_bytes, 0)::bigint AS expected_size_bytes
 FROM foghorn.freeze_publication_ledger

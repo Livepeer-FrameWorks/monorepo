@@ -311,6 +311,7 @@ type Querier interface {
 	EnqueueOfflineEffect(ctx context.Context, arg EnqueueOfflineEffectParams) error
 	EnqueueOperatorStorageReclaim(ctx context.Context, arg EnqueueOperatorStorageReclaimParams) (int64, error)
 	EnqueueOwnedStagingCleanup(ctx context.Context, arg EnqueueOwnedStagingCleanupParams) error
+	EnqueueOwnedStagingCleanups(ctx context.Context, arg EnqueueOwnedStagingCleanupsParams) error
 	EnqueuePushTargetStatus(ctx context.Context, arg EnqueuePushTargetStatusParams) error
 	EnqueueSigningKeyUse(ctx context.Context, arg EnqueueSigningKeyUseParams) error
 	// A terminal trigger may have queued the key already, without the upload id that only the ledger holds.
@@ -1348,7 +1349,7 @@ type Querier interface {
 	RequeueUnreportedNodeProcessingJobs(ctx context.Context, arg RequeueUnreportedNodeProcessingJobsParams) (int64, error)
 	ReserveOperatorAssetRestore(ctx context.Context, arg ReserveOperatorAssetRestoreParams) (int64, error)
 	ReserveProcessingNode(ctx context.Context, arg ReserveProcessingNodeParams) (int64, error)
-	ResetStaleFreezeAttempts(ctx context.Context, staleSeconds int64) ([]ResetStaleFreezeAttemptsRow, error)
+	ResetStaleFreezeAttempts(ctx context.Context, arg ResetStaleFreezeAttemptsParams) ([]ResetStaleFreezeAttemptsRow, error)
 	ResolveActiveDVRNodes(ctx context.Context, dollar_1 []string) ([]ResolveActiveDVRNodesRow, error)
 	ResolveArtifactTenants(ctx context.Context, dollar_1 []string) ([]ResolveArtifactTenantsRow, error)
 	ResolveClipInternalNameByRequestID(ctx context.Context, requestID sql.NullString) (string, error)

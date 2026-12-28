@@ -21,7 +21,9 @@ WITH stale AS (
       AND sync_request_id IS NOT NULL
       AND sync_node_id IS NOT NULL
       AND COALESCE(last_sync_attempt, updated_at) < NOW() - $1::bigint * INTERVAL '1 second'
-    FOR UPDATE
+    ORDER BY COALESCE(last_sync_attempt, updated_at), artifact_hash
+    LIMIT $2
+    FOR UPDATE SKIP LOCKED
 )
 UPDATE foghorn.artifacts a
 SET storage_location = 'local',
@@ -35,13 +37,18 @@ WHERE a.artifact_hash = stale.artifact_hash
 RETURNING stale.canonical_key, stale.attempt_id
 `
 
+type ResetStaleFreezeAttemptsParams struct {
+	StaleSeconds int64 `db:"stale_seconds" json:"stale_seconds"`
+	RowLimit     int32 `db:"row_limit" json:"row_limit"`
+}
+
 type ResetStaleFreezeAttemptsRow struct {
 	CanonicalKey string `db:"canonical_key" json:"canonical_key"`
 	AttemptID    string `db:"attempt_id" json:"attempt_id"`
 }
 
-func (q *Queries) ResetStaleFreezeAttempts(ctx context.Context, staleSeconds int64) ([]ResetStaleFreezeAttemptsRow, error) {
-	rows, err := q.db.QueryContext(ctx, resetStaleFreezeAttempts, staleSeconds)
+func (q *Queries) ResetStaleFreezeAttempts(ctx context.Context, arg ResetStaleFreezeAttemptsParams) ([]ResetStaleFreezeAttemptsRow, error) {
+	rows, err := q.db.QueryContext(ctx, resetStaleFreezeAttempts, arg.StaleSeconds, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

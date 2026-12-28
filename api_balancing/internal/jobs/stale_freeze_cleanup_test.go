@@ -9,6 +9,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 )
 
 func TestStaleFreezeCleanup_Defaults(t *testing.T) {
@@ -55,23 +56,21 @@ func TestStaleFreezeCleanup_ResetsToLocalPending(t *testing.T) {
 	// attempt id + canonical key so the abandoned attempt's staging object is enqueued for deletion.
 	mock.ExpectBegin()
 	mock.ExpectQuery("UPDATE foghorn.artifacts.*sync_status = 'failed'.*sync_request_id = NULL.*sync_node_id = NULL.*RETURNING").
-		WithArgs(int64(1800)).
+		WithArgs(int64(1800), int32(staleFreezeBatch)).
 		WillReturnRows(sqlmock.NewRows([]string{"canonical_key", "attempt_id"}).
 			AddRow("tenant-1/clips/hash.mp4", "att-1").
 			AddRow("", "")) // a row with no key/attempt is skipped
 	// The non-empty row enqueues its staging (main + .dtsh) AND its published candidate (main + .dtsh); the
 	// empty row is skipped.
 	k, a := "tenant-1/clips/hash.mp4", "att-1"
-	for _, key := range []string{
-		control.FreezeStagingKey(k, a),
-		control.FreezeStagingKey(k+".dtsh", a),
-		control.FreezePublishKey(k, a),
-		control.FreezePublishDtshKey(k, a),
-	} {
-		mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
-			WithArgs(key, sqlmock.AnyArg()).
-			WillReturnResult(sqlmock.NewResult(0, 1))
-	}
+	mock.ExpectExec("INSERT INTO foghorn.staging_cleanup_queue").
+		WithArgs(sqlmock.AnyArg(), pq.Array([]string{
+			control.FreezeStagingKey(k, a),
+			control.FreezeStagingKey(k+".dtsh", a),
+			control.FreezePublishKey(k, a),
+			control.FreezePublishDtshKey(k, a),
+		})).
+		WillReturnResult(sqlmock.NewResult(0, 4))
 	mock.ExpectCommit()
 
 	j.cleanup()
@@ -120,7 +119,7 @@ func TestStaleFreezeCleanup_ZeroDuration_ClampsToOne(t *testing.T) {
 
 	mock.ExpectBegin()
 	mock.ExpectQuery("UPDATE foghorn.artifacts").
-		WithArgs(int64(1)).
+		WithArgs(int64(1), int32(staleFreezeBatch)).
 		WillReturnRows(sqlmock.NewRows([]string{"canonical_key", "attempt_id"}))
 	mock.ExpectCommit()
 

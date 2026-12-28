@@ -114,7 +114,46 @@ func TestStaleFreezeCleanup_RealPG(t *testing.T) {
 	// The abandoned attempt's staging object was DURABLY enqueued for deletion in the SAME transaction as
 	// the reset (the StagingCleanupJob drains it) — recovery no longer leaks staging on a best-effort delete.
 	wantKey := control.FreezeStagingKey("vod/tenant/fz/fz.mp4", "reqF")
-	if got := scalar(`SELECT object_key FROM foghorn.staging_cleanup_queue`); got != wantKey {
+	if got := scalar("SELECT object_key FROM foghorn.staging_cleanup_queue WHERE object_key = '" + wantKey + "'"); got != wantKey {
 		t.Fatalf("recovery must enqueue the abandoned attempt's staging object %q, got %q", wantKey, got)
 	}
+}
+
+// A backlog of abandoned uploads larger than one transaction can hold is recovered in one pass with the database far
+// away, and an artifact another transaction holds is left for the next pass instead of being waited for.
+func TestStaleFreezeCleanupRecoversALargeBacklog_RealPG(t *testing.T) {
+	const backlog = 90
+	conn := useDistantDatabase(t, 120*time.Millisecond)
+	useControlS3Client(t, controlS3Stub{})
+	if _, err := conn.Exec(`INSERT INTO foghorn.artifacts
+		(artifact_hash, artifact_type, tenant_id, status, sync_status, storage_location, sync_request_id, sync_node_id, sync_object_key, last_sync_attempt)
+		SELECT 'backlog-' || n, 'vod', $1::uuid, 'ready', 'in_progress', 'freezing', 'req-' || n, 'node', 'vod/tenant/' || n || '.mp4', NOW() - INTERVAL '2 hours'
+		FROM generate_series(1, $2::int) AS n`, admissionJobTenant, backlog); err != nil {
+		t.Fatalf("seed backlog: %v", err)
+	}
+	holder, err := conn.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback() }()
+	if _, err := holder.Exec(`SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = 'backlog-1' FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+
+	job := NewStaleFreezeCleanupJob(StaleFreezeCleanupConfig{DB: control.GetDB(), Logger: logging.NewLogger()})
+	started := time.Now()
+	job.cleanup()
+	elapsed := time.Since(started)
+
+	var recovered, queued int
+	if err := conn.QueryRow(`SELECT count(*) FROM foghorn.artifacts WHERE sync_status = 'failed' AND storage_location = 'local' AND sync_request_id IS NULL`).Scan(&recovered); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.QueryRow(`SELECT count(*) FROM foghorn.staging_cleanup_queue`).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if recovered != backlog-1 || queued != 4*(backlog-1) {
+		t.Fatalf("one pass of %s recovered %d uploads and queued %d abandoned objects, want %d and %d", elapsed, recovered, queued, backlog-1, 4*(backlog-1))
+	}
+	t.Logf("recovered %d uploads in %s", recovered, elapsed.Round(time.Millisecond))
 }

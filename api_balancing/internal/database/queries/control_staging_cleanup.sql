@@ -4,6 +4,14 @@ VALUES (sqlc.arg(object_key), sqlc.arg(backend_id))
 ON CONFLICT (object_key) DO UPDATE
 SET backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id);
 
+-- name: EnqueueOwnedStagingCleanups :exec
+INSERT INTO foghorn.staging_cleanup_queue (object_key, backend_id)
+SELECT DISTINCT k.object_key, sqlc.arg(backend_id)::text
+FROM (SELECT unnest(sqlc.arg(object_keys)::text[]) AS object_key) AS k
+ORDER BY 1
+ON CONFLICT (object_key) DO UPDATE
+SET backend_id = COALESCE(foghorn.staging_cleanup_queue.backend_id, EXCLUDED.backend_id);
+
 -- name: RecordPublicationPair :exec
 INSERT INTO foghorn.freeze_publication_ledger
     (object_key, artifact_hash, tenant_id, request_id, guarded, backend_id)

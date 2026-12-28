@@ -10,7 +10,9 @@ WITH stale AS (
       AND sync_request_id IS NOT NULL
       AND sync_node_id IS NOT NULL
       AND COALESCE(last_sync_attempt, updated_at) < NOW() - sqlc.arg(stale_seconds)::bigint * INTERVAL '1 second'
-    FOR UPDATE
+    ORDER BY COALESCE(last_sync_attempt, updated_at), artifact_hash
+    LIMIT sqlc.arg(row_limit)
+    FOR UPDATE SKIP LOCKED
 )
 UPDATE foghorn.artifacts a
 SET storage_location = 'local',

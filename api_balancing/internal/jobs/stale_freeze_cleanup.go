@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"sync"
 	"time"
 
@@ -114,86 +115,76 @@ func (j *StaleFreezeCleanupJob) reportOldestUnsaved() {
 	j.oldestUnsaved(age)
 }
 
+// staleFreezeBatch is how many abandoned attempts one transaction recovers.
+const staleFreezeBatch = 50
+
+// cleanup recovers abandoned attempts in batches that each commit on their own, so a pass that runs out of time keeps
+// what it recovered. A completion or another replica working on an artifact is never waited for: its row is skipped
+// and looked at again in the next pass.
 func (j *StaleFreezeCleanupJob) cleanup() {
 	ctx, cancel := stoppable(j.stopCh, 30*time.Second)
 	defer cancel()
 
-	staleAfterSeconds := int64(j.staleAfter.Seconds())
-	if staleAfterSeconds <= 0 {
-		staleAfterSeconds = 1
-	}
-
-	// The reset AND the durable enqueue of each abandoned attempt's staging object commit as ONE transaction,
-	// so recovery is atomic: a crash can never reset the row without also scheduling its staging cleanup.
-	type staleAttempt struct{ canonicalKey, attemptID string }
-	var stale []staleAttempt
-	stage := "begin"
-	failedAttemptID := ""
-	err := database.WithRetryablePostgresTxWithHook(ctx, j.db, nil, func(error, int) { stage = "begin" }, func(tx *sql.Tx) error {
-		// Recover FREEZE attempts whose completion never arrived (node crashed mid-sync, dropped stream). A
-		// freeze attempt is uniquely identified by storage_location='freezing' AND a complete attempt identity
-		// (request + node) — the state ClaimFreezeAttempt sets. This is scoped narrowly ON PURPOSE: a
-		// multipart VOD ingest (CreateVodUpload) is ALSO sync_status='in_progress' but with
-		// storage_location='pending' and NO freeze identity, and has its own upload-expiry recovery — this job
-		// must never rewrite a live multipart upload to failed/local. Timeout keyed on last_sync_attempt (when
-		// the attempt was dispatched), not updated_at, so unrelated row touches don't reset the clock. Clearing
-		// the identity ensures a late completion from the abandoned attempt is rejected by the completion guard.
-		// Capture the attempt's canonical key + attempt id in a CTE BEFORE the UPDATE clears sync_request_id —
-		// a plain RETURNING would observe the already-NULLed value (PostgreSQL RETURNING sees the NEW row), so
-		// the staging enqueue below would enqueue nothing. The CTE's SELECT ... FOR UPDATE snapshots the old
-		// identity; the UPDATE joins it and RETURNS the OLD attempt id so we can enqueue that attempt's staging
-		// object for durable deletion.
-		stage = "reset"
-		stale = nil
-		rowsRes, err := foghorndb.New(tx).ResetStaleFreezeAttempts(ctx, staleAfterSeconds)
+	recovered := 0
+	defer func() {
+		if recovered > 0 {
+			j.logger.WithField("count", recovered).Warn("Recovered stale in-progress sync attempts for retry")
+		}
+	}()
+	for {
+		count, err := j.recoverBatch(ctx)
 		if err != nil {
-			return err
+			j.logger.WithError(err).Warn("Failed to recover stale in-progress sync attempts")
+			return
 		}
-
-		for _, row := range rowsRes {
-			stale = append(stale, staleAttempt{row.CanonicalKey, row.AttemptID})
+		recovered += count
+		if count < staleFreezeBatch {
+			return
 		}
+	}
+}
 
-		// Durably enqueue each abandoned attempt's STAGING object AND its published CANDIDATE (+ the candidate's
-		// co-located .dtsh) for deletion, on THIS transaction. The candidate is what a completion promotes to
-		// OUTSIDE its transaction, so a promote that succeeded but whose completion then failed/rolled back leaves
-		// that candidate orphaned; it is deterministic from the persisted (sync_object_key, attempt id), so it is
-		// derived and collected here. Safe because recovery CLEARS the attempt identity, so no future attempt
-		// reuses this attempt id / candidate key. The StagingCleanupJob drains with retries.
+// recoverBatch resets up to staleFreezeBatch abandoned attempts and queues their objects for deletion in ONE
+// transaction, so a crash can never reset a row without also scheduling its staging cleanup.
+//
+// A freeze attempt is uniquely identified by storage_location='freezing' AND a complete attempt identity (request +
+// node), the state ClaimFreezeAttempt sets. A multipart VOD ingest (CreateVodUpload) is ALSO sync_status='in_progress'
+// but with storage_location='pending' and NO freeze identity, has its own upload-expiry recovery, and is never
+// touched here. The timeout is keyed on last_sync_attempt (when the attempt was dispatched), not updated_at, so
+// unrelated row touches don't reset the clock. Clearing the identity ensures a late completion from the abandoned
+// attempt is rejected by the completion guard; the query returns the identity the row held before that.
+func (j *StaleFreezeCleanupJob) recoverBatch(ctx context.Context) (int, error) {
+	params := foghorndb.ResetStaleFreezeAttemptsParams{StaleSeconds: max(int64(j.staleAfter.Seconds()), 1), RowLimit: staleFreezeBatch}
+	count := 0
+	err := database.WithRetryablePostgresTx(ctx, j.db, nil, func(tx *sql.Tx) error {
+		stale, err := foghorndb.New(tx).ResetStaleFreezeAttempts(ctx, params)
+		if err != nil {
+			return fmt.Errorf("reset stale freeze attempts: %w", err)
+		}
+		count = len(stale)
+		// Each attempt can leave its STAGING objects AND its published CANDIDATES. A completion promotes the
+		// candidate OUTSIDE its transaction, so a promote whose completion then failed or rolled back leaves it
+		// orphaned; its key is deterministic from the persisted (sync_object_key, attempt id). Recovery clears the
+		// attempt identity, so no future attempt reuses these keys. The StagingCleanupJob drains with retries.
+		keys := make([]string, 0, 4*len(stale))
 		for _, a := range stale {
-			if a.canonicalKey == "" || a.attemptID == "" {
+			if a.CanonicalKey == "" || a.AttemptID == "" {
 				continue
 			}
-			for _, key := range []string{
-				control.FreezeStagingKey(a.canonicalKey, a.attemptID),         // main staging
-				control.FreezeStagingKey(a.canonicalKey+".dtsh", a.attemptID), // .dtsh staging
-				control.FreezePublishKey(a.canonicalKey, a.attemptID),         // published media candidate
-				control.FreezePublishDtshKey(a.canonicalKey, a.attemptID),     // published .dtsh candidate
-			} {
-				if eErr := control.EnqueueStagingCleanupTx(ctx, tx, key); eErr != nil {
-					stage, failedAttemptID = "enqueue", a.attemptID
-					return eErr
-				}
-			}
+			keys = append(keys,
+				control.FreezeStagingKey(a.CanonicalKey, a.AttemptID),
+				control.FreezeStagingKey(a.CanonicalKey+".dtsh", a.AttemptID),
+				control.FreezePublishKey(a.CanonicalKey, a.AttemptID),
+				control.FreezePublishDtshKey(a.CanonicalKey, a.AttemptID),
+			)
 		}
-
-		stage = "commit"
+		if err := control.EnqueueStagingCleanupsTx(ctx, tx, keys); err != nil {
+			return fmt.Errorf("enqueue abandoned freeze cleanup: %w", err)
+		}
 		return nil
 	})
 	if err != nil {
-		switch stage {
-		case "begin":
-			j.logger.WithError(err).Warn("Failed to begin stale freeze recovery tx")
-		case "reset":
-			j.logger.WithError(err).Warn("Failed to reset stale in-progress sync attempts")
-		case "enqueue":
-			j.logger.WithError(err).WithField("attempt_id", failedAttemptID).Warn("Failed to enqueue abandoned freeze cleanup")
-		default:
-			j.logger.WithError(err).Warn("Failed to commit stale freeze recovery")
-		}
-		return
+		return 0, err
 	}
-	if len(stale) > 0 {
-		j.logger.WithField("count", len(stale)).Warn("Recovered stale in-progress sync attempts for retry")
-	}
+	return count, nil
 }
