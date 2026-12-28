@@ -23,10 +23,13 @@ type bootstrapQuartermaster struct {
 	*clientstest.FakeQuartermaster
 	err   error
 	calls int
+	// clientIP is the machine address of the last call.
+	clientIP string
 }
 
-func (q *bootstrapQuartermaster) BootstrapInfrastructureNode(context.Context, *quartermasterpb.BootstrapInfrastructureNodeRequest) (*quartermasterpb.BootstrapInfrastructureNodeResponse, error) {
+func (q *bootstrapQuartermaster) BootstrapInfrastructureNode(_ context.Context, req *quartermasterpb.BootstrapInfrastructureNodeRequest) (*quartermasterpb.BootstrapInfrastructureNodeResponse, error) {
 	q.calls++
+	q.clientIP = req.GetClientIp()
 	return &quartermasterpb.BootstrapInfrastructureNodeResponse{}, q.err
 }
 
@@ -68,6 +71,9 @@ func TestInfrastructureBootstrapIsLimitedPerClientIP(t *testing.T) {
 			}
 			if code := post("198.51.100.9:4000"); code == http.StatusTooManyRequests {
 				t.Fatal("another client address shared the exhausted bucket")
+			}
+			if qm.clientIP != "198.51.100.9" {
+				t.Fatalf("Quartermaster was told the machine calls from %q", qm.clientIP)
 			}
 			if tc.err != nil && (!strings.Contains(logs.String(), "203.0.113.7") || strings.Contains(logs.String(), "presented-token")) {
 				t.Fatalf("the refusal log needs the client address and no token: %s", logs)

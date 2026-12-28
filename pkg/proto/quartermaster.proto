@@ -1858,6 +1858,9 @@ message BootstrapEdgeNodeRequest {
   // Rotate an existing node key after state loss. Requires a valid enrollment
   // token and exact ownership, cluster, and stable-fingerprint continuity.
   bool rotate_node_identity = 12;
+  // Address the machine's connection reached the calling service from, compared
+  // with the token's expected_ip. Read only from a caller with the service token.
+  string client_ip = 13;
 }
 
 // Matches pkg/api/quartermaster/types.go:BootstrapEdgeNodeResponse (lines 247-251)
@@ -1883,6 +1886,9 @@ message BootstrapInfrastructureNodeRequest {
   optional string wireguard_ip = 8;         // json:"wireguard_ip,omitempty"
   optional string wireguard_public_key = 9; // json:"wireguard_public_key,omitempty"
   optional int32 wireguard_port = 10;       // json:"wireguard_port,omitempty"
+  // Address the machine's request reached the calling service from, compared
+  // with the token's expected_ip. Read only from a caller with the service token.
+  string client_ip = 11;
 }
 
 message BootstrapInfrastructureNodeResponse {
@@ -2062,6 +2068,8 @@ message ValidateBootstrapTokenResponse {
   string bootstrap_foghorn_grpc_addr = 8; // json:"bootstrap_foghorn_grpc_addr,omitempty"
   // Authoritative controller binding for non-consuming preregistration.
   string bootstrap_control_cell_id = 9; // json:"bootstrap_control_cell_id,omitempty"
+  // The token enrolls only the machine at its expected_ip.
+  bool address_bound = 10; // json:"address_bound,omitempty"
 }
 
 // ============================================================================

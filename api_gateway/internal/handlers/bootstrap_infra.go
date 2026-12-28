@@ -91,6 +91,7 @@ func (h *InfrastructureBootstrapHandler) Handle(c *gin.Context) {
 		Token:              body.Token,
 		NodeType:           body.NodeType,
 		WireguardPublicKey: &body.WireguardPublicKey,
+		ClientIp:           sharedmw.AttributedClientIP(c),
 	}
 	if body.NodeID != "" {
 		req.NodeId = &body.NodeID

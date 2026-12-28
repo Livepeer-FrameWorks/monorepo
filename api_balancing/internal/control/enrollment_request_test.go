@@ -54,6 +54,9 @@ func TestBuildBootstrapEdgeNodeRequest_UsesPeerAddressWhenForwardedMissing(t *te
 	if len(req.GetIps()) != 1 || req.GetIps()[0] != "203.0.113.5" {
 		t.Fatalf("expected peer host IP, got %+v", req.GetIps())
 	}
+	if req.GetClientIp() != "203.0.113.5" {
+		t.Fatalf("machine address = %q, want the peer host", req.GetClientIp())
+	}
 	if len(req.GetServedClusterIds()) != 0 {
 		t.Fatalf("expected no served clusters, got %v", req.GetServedClusterIds())
 	}

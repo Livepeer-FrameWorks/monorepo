@@ -68,6 +68,13 @@ A refusal answers `FailedPrecondition` with the names of the fields. It is count
 `quartermaster_machine_caller_refusals_total{operation,reason}` and logged with the node and the
 caller's address.
 
+An enrollment token can be bound to an address (`expected_ip`). A machine enrolls through Foghorn
+(edges) or Bridge (infrastructure nodes), so these report the address they saw in `client_ip`, and
+Quartermaster compares that. It reads `client_ip` only from a caller that presents the service
+token; any other caller is compared by its own address. Pre-registration comes from Bridge or an
+operator's CLI and does not compare the address, and for a bound token it returns no telemetry
+credential: the machine receives that after it enrolled.
+
 ## Which services a machine can run
 
 `infrastructure_nodes.platform_services` lists the platform services the operator's manifest runs

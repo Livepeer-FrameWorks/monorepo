@@ -130,6 +130,7 @@ func buildBootstrapEdgeNodeRequest(_ context.Context, reg *ipcpb.Register, nodeI
 	req := &quartermasterpb.BootstrapEdgeNodeRequest{Token: token, Hostname: nodeID, ServedClusterIds: servedClusterIDs}
 	if ip := controlPeerIP(peerAddr); ip != "" {
 		req.Ips = []string{ip}
+		req.ClientIp = ip
 	}
 	if reg != nil {
 		req.NodeIdentityPublicKeyEd25519 = append([]byte(nil), reg.GetNodeIdentityPublicKeyEd25519()...)
@@ -12413,19 +12414,15 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		return nil, status.Errorf(codes.InvalidArgument, "enrollment_token is required")
 	}
 
-	// Extract client IP from gRPC peer for token IP-binding validation
-	var clientIP string
-	if p, ok := peer.FromContext(ctx); ok {
-		if host, _, err := net.SplitHostPort(p.Addr.String()); err == nil {
-			clientIP = host
-		}
-	}
-
 	// Validate token without consuming. PreRegisterEdge is advisory only — it
 	// previews edge identity and stages TLS certs but creates no database
 	// records. Consumption is deferred to BootstrapEdgeNode, which creates
 	// the infrastructure_nodes record. Consuming here would burn single-use
 	// tokens before Helmsman can enroll via BootstrapEdgeNode.
+	//
+	// The caller is Bridge or an operator's CLI, not the machine, so its address
+	// says nothing about a token's address binding. BootstrapEdgeNode enforces
+	// that on the machine's own connection.
 	validateFn := validateBootstrapTokenFn
 	if validateFn == nil {
 		if quartermasterClient == nil {
@@ -12433,9 +12430,8 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		}
 		validateFn = func(c context.Context, t string) (*quartermasterpb.ValidateBootstrapTokenResponse, error) {
 			return quartermasterClient.ValidateBootstrapTokenEx(c, &quartermasterpb.ValidateBootstrapTokenRequest{
-				Token:    t,
-				ClientIp: clientIP,
-				Consume:  false,
+				Token:   t,
+				Consume: false,
 			})
 		}
 	}
@@ -12506,7 +12502,11 @@ func (s *EdgeProvisioningServer) PreRegisterEdge(ctx context.Context, req *fogho
 		ClusterId:        clusterID,
 		FoghornGrpcAddr:  foghornAddr,
 		InternalCaBundle: readConfiguredCABundle(),
-		Telemetry:        buildEdgeTelemetryConfig(nodeID, clusterID, strings.TrimSpace(valResp.GetTenantId())),
+	}
+	// The telemetry token is a credential, so the holder of an address-bound
+	// token gets it only in the machine's ConfigSeed, after enrollment.
+	if !valResp.GetAddressBound() {
+		resp.Telemetry = buildEdgeTelemetryConfig(nodeID, clusterID, strings.TrimSpace(valResp.GetTenantId()))
 	}
 
 	return resp, nil

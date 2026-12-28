@@ -926,7 +926,7 @@ func newAdminBootstrapTokensCreateCmd() *cobra.Command {
 	cmd.Flags().StringVar(&kind, "kind", "edge_node", "token kind: edge_node|service|infrastructure_node")
 	cmd.Flags().StringVar(&tenantID, "tenant-id", "", "tenant id (defaults to active context's SystemTenantID)")
 	cmd.Flags().StringVar(&clusterID, "cluster-id", "", "cluster id (defaults to active context's ClusterID)")
-	cmd.Flags().StringVar(&expectedIP, "expected-ip", "", "expected client IP (optional)")
+	cmd.Flags().StringVar(&expectedIP, "expected-ip", "", "address the machine must connect from; behind NAT its public address (optional)")
 	cmd.Flags().StringVar(&ttl, "ttl", "24h", "time-to-live (e.g., 24h, 7d)")
 	cmd.Flags().StringVar(&name, "name", "Bootstrap Token", "display name for the token")
 	cmd.Flags().IntVar(&usageLimit, "usage-limit", 0, "maximum allowed uses (default 0 = single use)")

@@ -24,12 +24,14 @@ func TestPreRegisterEdgeTelemetryTokenNeedsTheNamedNode(t *testing.T) {
 		ownerErr error
 		code     codes.Code
 		ttl      time.Duration
+		bound    bool
 	}{
 		{name: "node of another cluster", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-victim", NodeStatus: "active"}, code: codes.FailedPrecondition},
 		{name: "evicted node", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-own", NodeStatus: "evicted"}, code: codes.PermissionDenied},
 		{name: "owner unreadable", ownerErr: status.Error(codes.Unavailable, "down"), code: codes.Unavailable},
 		{name: "reinstall of an enrolled node", owner: &quartermasterpb.NodeOwnerResponse{NodeId: "edge-named", ClusterId: "cluster-own", NodeStatus: "active"}, ttl: lifetime},
 		{name: "new node", ownerErr: status.Error(codes.NotFound, "Node not found"), ttl: lifetime},
+		{name: "address-bound token gets none", ownerErr: status.Error(codes.NotFound, "Node not found"), bound: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			key := mustGenerateTelemetryTestKey(t)
@@ -38,7 +40,7 @@ func TestPreRegisterEdgeTelemetryTokenNeedsTheNamedNode(t *testing.T) {
 				t.Fatal(err)
 			}
 			useFoghornConfig(t, &appconfig.Foghorn{PlatformRootDomain: "example.com", EdgeTelemetryJWTPrivateKeyPEMB64: encodeTelemetryTestPEM("EC PRIVATE KEY", der)})
-			setMockValidator(t, &quartermasterpb.ValidateBootstrapTokenResponse{Valid: true, Kind: "edge_node", ClusterId: "cluster-own", TenantId: "tenant-own"})
+			setMockValidator(t, &quartermasterpb.ValidateBootstrapTokenResponse{Valid: true, Kind: "edge_node", ClusterId: "cluster-own", TenantId: "tenant-own", AddressBound: test.bound})
 			previous := getNodeOwnerFn
 			t.Cleanup(func() { getNodeOwnerFn = previous })
 			getNodeOwnerFn = func(context.Context, string) (*quartermasterpb.NodeOwnerResponse, error) {
@@ -49,6 +51,12 @@ func TestPreRegisterEdgeTelemetryTokenNeedsTheNamedNode(t *testing.T) {
 				t.Fatalf("PreRegisterEdge error = %v, want %s", err, test.code)
 			}
 			if test.code != codes.OK {
+				return
+			}
+			if test.bound {
+				if resp.GetTelemetry() != nil {
+					t.Fatal("an address-bound token got a telemetry credential before the machine enrolled")
+				}
 				return
 			}
 			claims := &edgeTelemetryClaims{}

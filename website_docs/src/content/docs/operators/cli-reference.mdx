@@ -2950,7 +2950,7 @@ frameworks admin bootstrap-tokens revoke <token-id>
 - `--ttl` - Time-to-live (e.g., `24h`, `7d`) (default: `24h`)
 - `--tenant-id` - Tenant ID (defaults to the active context's system tenant; required for `edge_node`)
 - `--cluster-id` - Cluster ID (defaults to the active context's cluster; required for `edge_node`). An `infrastructure_node` token without one works only if the enrollment request names the cluster.
-- `--expected-ip` - Expected client IP for validation (optional)
+- `--expected-ip` - Address the machine must connect from when it enrolls; behind NAT its public address (optional)
 - `--usage-limit` - Maximum uses; omit or set `0` for single use
 
 ---

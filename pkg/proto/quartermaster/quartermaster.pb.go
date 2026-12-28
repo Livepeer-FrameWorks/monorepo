@@ -11342,8 +11342,11 @@ type BootstrapEdgeNodeRequest struct {
 	// Rotate an existing node key after state loss. Requires a valid enrollment
 	// token and exact ownership, cluster, and stable-fingerprint continuity.
 	RotateNodeIdentity bool `protobuf:"varint,12,opt,name=rotate_node_identity,json=rotateNodeIdentity,proto3" json:"rotate_node_identity,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Address the machine's connection reached the calling service from, compared
+	// with the token's expected_ip. Read only from a caller with the service token.
+	ClientIp      string `protobuf:"bytes,13,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BootstrapEdgeNodeRequest) Reset() {
@@ -11460,6 +11463,13 @@ func (x *BootstrapEdgeNodeRequest) GetRotateNodeIdentity() bool {
 	return false
 }
 
+func (x *BootstrapEdgeNodeRequest) GetClientIp() string {
+	if x != nil {
+		return x.ClientIp
+	}
+	return ""
+}
+
 // Matches pkg/api/quartermaster/types.go:BootstrapEdgeNodeResponse (lines 247-251)
 type BootstrapEdgeNodeResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -11538,8 +11548,11 @@ type BootstrapInfrastructureNodeRequest struct {
 	WireguardIp        *string `protobuf:"bytes,8,opt,name=wireguard_ip,json=wireguardIp,proto3,oneof" json:"wireguard_ip,omitempty"`                        // json:"wireguard_ip,omitempty"
 	WireguardPublicKey *string `protobuf:"bytes,9,opt,name=wireguard_public_key,json=wireguardPublicKey,proto3,oneof" json:"wireguard_public_key,omitempty"` // json:"wireguard_public_key,omitempty"
 	WireguardPort      *int32  `protobuf:"varint,10,opt,name=wireguard_port,json=wireguardPort,proto3,oneof" json:"wireguard_port,omitempty"`                // json:"wireguard_port,omitempty"
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Address the machine's request reached the calling service from, compared
+	// with the token's expected_ip. Read only from a caller with the service token.
+	ClientIp      string `protobuf:"bytes,11,opt,name=client_ip,json=clientIp,proto3" json:"client_ip,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BootstrapInfrastructureNodeRequest) Reset() {
@@ -11640,6 +11653,13 @@ func (x *BootstrapInfrastructureNodeRequest) GetWireguardPort() int32 {
 		return *x.WireguardPort
 	}
 	return 0
+}
+
+func (x *BootstrapInfrastructureNodeRequest) GetClientIp() string {
+	if x != nil {
+		return x.ClientIp
+	}
+	return ""
 }
 
 type BootstrapInfrastructureNodeResponse struct {
@@ -12852,8 +12872,10 @@ type ValidateBootstrapTokenResponse struct {
 	BootstrapFoghornGrpcAddr string `protobuf:"bytes,8,opt,name=bootstrap_foghorn_grpc_addr,json=bootstrapFoghornGrpcAddr,proto3" json:"bootstrap_foghorn_grpc_addr,omitempty"` // json:"bootstrap_foghorn_grpc_addr,omitempty"
 	// Authoritative controller binding for non-consuming preregistration.
 	BootstrapControlCellId string `protobuf:"bytes,9,opt,name=bootstrap_control_cell_id,json=bootstrapControlCellId,proto3" json:"bootstrap_control_cell_id,omitempty"` // json:"bootstrap_control_cell_id,omitempty"
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// The token enrolls only the machine at its expected_ip.
+	AddressBound  bool `protobuf:"varint,10,opt,name=address_bound,json=addressBound,proto3" json:"address_bound,omitempty"` // json:"address_bound,omitempty"
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ValidateBootstrapTokenResponse) Reset() {
@@ -12947,6 +12969,13 @@ func (x *ValidateBootstrapTokenResponse) GetBootstrapControlCellId() string {
 		return x.BootstrapControlCellId
 	}
 	return ""
+}
+
+func (x *ValidateBootstrapTokenResponse) GetAddressBound() bool {
+	if x != nil {
+		return x.AddressBound
+	}
+	return false
 }
 
 // Matches pkg/api/quartermaster/types.go:InfrastructureSyncRequest (lines 440-444)
@@ -18521,7 +18550,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x11cluster_is_active\x18\b \x01(\bR\x0fclusterIsActiveB\x12\n" +
 	"\x10_owner_tenant_idB\x0e\n" +
 	"\f_tenant_nameB\x14\n" +
-	"\x12_foghorn_grpc_addr\"\xb9\x04\n" +
+	"\x12_foghorn_grpc_addr\"\xd6\x04\n" +
 	"\x18BootstrapEdgeNodeRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1a\n" +
 	"\bhostname\x18\x02 \x01(\tR\bhostname\x12\x10\n" +
@@ -18538,7 +18567,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x12served_cluster_ids\x18\n" +
 	" \x03(\tR\x10servedClusterIds\x12F\n" +
 	" node_identity_public_key_ed25519\x18\v \x01(\fR\x1cnodeIdentityPublicKeyEd25519\x120\n" +
-	"\x14rotate_node_identity\x18\f \x01(\bR\x12rotateNodeIdentityB\x0e\n" +
+	"\x14rotate_node_identity\x18\f \x01(\bR\x12rotateNodeIdentity\x12\x1b\n" +
+	"\tclient_ip\x18\r \x01(\tR\bclientIpB\x0e\n" +
 	"\f_macs_sha256B\x14\n" +
 	"\x12_machine_id_sha256B\x14\n" +
 	"\x12_target_cluster_id\"p\n" +
@@ -18546,7 +18576,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1b\n" +
 	"\ttenant_id\x18\x02 \x01(\tR\btenantId\x12\x1d\n" +
 	"\n" +
-	"cluster_id\x18\x03 \x01(\tR\tclusterId\"\x98\x04\n" +
+	"cluster_id\x18\x03 \x01(\tR\tclusterId\"\xb5\x04\n" +
 	"\"BootstrapInfrastructureNodeRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1b\n" +
 	"\tnode_type\x18\x02 \x01(\tR\bnodeType\x12\x1c\n" +
@@ -18560,7 +18590,8 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\fwireguard_ip\x18\b \x01(\tH\x04R\vwireguardIp\x88\x01\x01\x125\n" +
 	"\x14wireguard_public_key\x18\t \x01(\tH\x05R\x12wireguardPublicKey\x88\x01\x01\x12*\n" +
 	"\x0ewireguard_port\x18\n" +
-	" \x01(\x05H\x06R\rwireguardPort\x88\x01\x01B\n" +
+	" \x01(\x05H\x06R\rwireguardPort\x88\x01\x01\x12\x1b\n" +
+	"\tclient_ip\x18\v \x01(\tR\bclientIpB\n" +
 	"\n" +
 	"\b_node_idB\x0e\n" +
 	"\f_external_ipB\x0e\n" +
@@ -18755,7 +18786,7 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x1dValidateBootstrapTokenRequest\x12\x14\n" +
 	"\x05token\x18\x01 \x01(\tR\x05token\x12\x1b\n" +
 	"\tclient_ip\x18\x02 \x01(\tR\bclientIp\x12\x18\n" +
-	"\aconsume\x18\x03 \x01(\bR\aconsume\"\xf9\x02\n" +
+	"\aconsume\x18\x03 \x01(\bR\aconsume\"\x9e\x03\n" +
 	"\x1eValidateBootstrapTokenResponse\x12\x14\n" +
 	"\x05valid\x18\x01 \x01(\bR\x05valid\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1d\n" +
@@ -18766,7 +18797,9 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\bmetadata\x18\x06 \x01(\v2\x17.google.protobuf.StructR\bmetadata\x12*\n" +
 	"\x11foghorn_grpc_addr\x18\a \x01(\tR\x0ffoghornGrpcAddr\x12=\n" +
 	"\x1bbootstrap_foghorn_grpc_addr\x18\b \x01(\tR\x18bootstrapFoghornGrpcAddr\x129\n" +
-	"\x19bootstrap_control_cell_id\x18\t \x01(\tR\x16bootstrapControlCellId\"\xfa\x01\n" +
+	"\x19bootstrap_control_cell_id\x18\t \x01(\tR\x16bootstrapControlCellId\x12#\n" +
+	"\raddress_bound\x18\n" +
+	" \x01(\bR\faddressBound\"\xfa\x01\n" +
 	"\x19InfrastructureSyncRequest\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +

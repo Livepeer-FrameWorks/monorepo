@@ -64,6 +64,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/health"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/peer"
 	"google.golang.org/grpc/reflection"
 	"google.golang.org/grpc/status"
@@ -97,6 +98,8 @@ type QuartermasterServer struct {
 	consentReviewPrivateKey     ed25519.PrivateKey
 	geoipReader                 *geoip.Reader
 	metrics                     *ServerMetrics
+	// serviceTokens recognise a service on the enrollment methods, which the auth interceptor lets anyone call.
+	serviceTokens auth.ServiceTokens
 
 	// tenantAdmission answers ValidateTenant's billing lookups from Purser;
 	// nil when no Purser client is configured.
@@ -7115,6 +7118,21 @@ func extractClientIP(ctx context.Context) string {
 	return host
 }
 
+// enrollingMachineIP returns the address an enrolling machine connects from.
+// Machines enroll through Foghorn or Bridge, which report the address they saw;
+// the enrollment methods are open to anyone, so only a caller that presents the
+// service token is believed. Any other caller is taken to be the machine.
+func (s *QuartermasterServer) enrollingMachineIP(ctx context.Context, reportedIP string) string {
+	if reportedIP != "" {
+		for _, value := range metadata.ValueFromIncomingContext(ctx, "authorization") {
+			if token, ok := strings.CutPrefix(value, "Bearer "); ok && s.serviceTokens.Matches(token) {
+				return reportedIP
+			}
+		}
+	}
+	return extractClientIP(ctx)
+}
+
 func validateExpectedIP(expectedIP sql.NullString, clientIP string) bool {
 	if !expectedIP.Valid || expectedIP.String == "" {
 		return true
@@ -7187,7 +7205,7 @@ func (s *QuartermasterServer) BootstrapEdgeNode(ctx context.Context, req *quarte
 			return s.refuseEnrollmentToken(ctx, txQueries, token)
 		}
 
-		clientIP := extractClientIP(ctx)
+		clientIP := s.enrollingMachineIP(ctx, req.GetClientIp())
 		if !validateExpectedIP(tokenRow.ExpectedIP, clientIP) {
 			return status.Error(codes.PermissionDenied, "client IP does not match token expected_ip")
 		}
@@ -7405,7 +7423,7 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 		if idRaw := strings.TrimSpace(req.GetNodeId()); idRaw != "" && req.WireguardPublicKey != nil {
 			pubRaw := strings.TrimSpace(*req.WireguardPublicKey)
 			if pubRaw != "" {
-				resp, replayErr := s.bootstrapReplay(ctx, tx, token, idRaw, pubRaw)
+				resp, replayErr := s.bootstrapReplay(ctx, tx, token, idRaw, pubRaw, req.GetClientIp())
 				if replayErr != nil {
 					return replayErr
 				}
@@ -7437,7 +7455,7 @@ func (s *QuartermasterServer) BootstrapInfrastructureNode(ctx context.Context, r
 			return status.Error(codes.PermissionDenied, "token is bound to a purpose and cannot enroll a node")
 		}
 
-		clientIP := extractClientIP(ctx)
+		clientIP := s.enrollingMachineIP(ctx, req.GetClientIp())
 		if !validateExpectedIP(tokenRow.ExpectedIP, clientIP) {
 			return status.Error(codes.PermissionDenied, "client IP does not match token expected_ip")
 		}
@@ -7782,7 +7800,7 @@ func (s *QuartermasterServer) SetNodeEnrollmentOrigin(ctx context.Context, req *
 //     matches the request
 //   - if the token carries a cluster binding, the stored row's cluster_id
 //     must match
-func (s *QuartermasterServer) bootstrapReplay(ctx context.Context, tx *sql.Tx, token, nodeID, wgPub string) (*quartermasterpb.BootstrapInfrastructureNodeResponse, error) {
+func (s *QuartermasterServer) bootstrapReplay(ctx context.Context, tx *sql.Tx, token, nodeID, wgPub, reportedIP string) (*quartermasterpb.BootstrapInfrastructureNodeResponse, error) {
 	txQueries := quartermasterdb.New(tx)
 	tokenRow, err := txQueries.GetBootstrapReplayToken(ctx, hashBootstrapToken(token))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -7794,7 +7812,7 @@ func (s *QuartermasterServer) bootstrapReplay(ctx context.Context, tx *sql.Tx, t
 	if time.Now().After(tokenRow.ExpiresAt) {
 		return nil, s.refuseEnrollmentToken(ctx, txQueries, token)
 	}
-	if !validateExpectedIP(tokenRow.ExpectedIP, extractClientIP(ctx)) {
+	if !validateExpectedIP(tokenRow.ExpectedIP, s.enrollingMachineIP(ctx, reportedIP)) {
 		return nil, status.Error(codes.PermissionDenied, "client IP does not match token expected_ip")
 	}
 
@@ -8498,8 +8516,9 @@ func (s *QuartermasterServer) validateBootstrapToken(ctx context.Context, req *q
 	}
 
 	resp := &quartermasterpb.ValidateBootstrapTokenResponse{
-		Valid: true,
-		Kind:  tokenRow.Kind,
+		Valid:        true,
+		Kind:         tokenRow.Kind,
+		AddressBound: tokenRow.ExpectedIP.Valid && tokenRow.ExpectedIP.String != "",
 	}
 	if tokenRow.TenantID.Valid {
 		resp.TenantId = tokenRow.TenantID.String
@@ -11841,6 +11860,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 		qmServer.peerWatch.ctx = cfg.PeerWatchContext
 		qmServer.membershipWatch.ctx = cfg.PeerWatchContext
 	}
+	qmServer.serviceTokens = auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}
 	qmServer.SetQuartermasterGRPCAddr(cfg.AdvertiseGRPCAddr)
 	qmServer.SetPlatformRootDomain(cfg.PlatformRootDomain)
 	qmServer.SetPhysicalEndpointStaleSeconds(cfg.PhysicalEndpointStaleSeconds)
