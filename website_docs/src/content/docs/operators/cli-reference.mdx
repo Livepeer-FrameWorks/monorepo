@@ -444,6 +444,9 @@ directory, 128 MiB in the user cache directory and 128 MiB in Ansible's local te
 (`~/.ansible/tmp`), added up when they share a filesystem. If space is short the command stops and
 names the filesystem and what is missing. `--dry-run` runs the same check.
 
+The CLI unpacks its Ansible content into `frameworks/ansible-bundle` in the user cache directory. When
+a CLI version unpacks its own, it removes those of other versions that no running CLI uses.
+
 ### frameworks cluster provision
 
 Deploy services to hosts based on the cluster manifest.

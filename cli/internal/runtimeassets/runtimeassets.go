@@ -51,6 +51,15 @@ type resolver struct {
 	getwd     func() (string, error)
 	getenv    func(string) string
 
+	// otherCLIRuns reports whether another CLI process may be running.
+	otherCLIRuns func() bool
+
+	// bundle is the ansible bundle in use, with its lock, which is held until
+	// the process ends.
+	bundleMu   sync.Mutex
+	bundle     string
+	bundleLock *os.File
+
 	hashOnce sync.Once
 	hash     string
 	hashErr  error
@@ -70,6 +79,8 @@ func defaultRes() *resolver {
 			cacheRoot: os.UserCacheDir,
 			getwd:     os.Getwd,
 			getenv:    os.Getenv,
+
+			otherCLIRuns: otherCLIRuns,
 		}
 	})
 	return defaultResolver
@@ -197,45 +208,6 @@ func embeddedHas(fsys fs.FS, name string) bool {
 	}
 	_, err := fs.Stat(fsys, name)
 	return err == nil
-}
-
-// extractAnsible materializes the embedded tree under
-// <user cache>/frameworks/ansible-bundle/<version>-<content hash>/. The
-// directory is written under a temporary name and renamed into place, so an
-// existing directory is always complete and is reused as-is; concurrent CLIs
-// racing on first use each build a private copy and the loser discards its own.
-func (r *resolver) extractAnsible() (string, error) {
-	hash, err := r.contentHash()
-	if err != nil {
-		return "", err
-	}
-	cacheRoot, err := r.cacheRoot()
-	if err != nil {
-		return "", fmt.Errorf("locate user cache dir: %w", err)
-	}
-	parent := filepath.Join(cacheRoot, "frameworks", "ansible-bundle")
-	final := filepath.Join(parent, sanitizeVersion(r.version)+"-"+hash[:16])
-	if _, statErr := os.Stat(filepath.Join(final, "ansible.cfg")); statErr == nil {
-		return final, nil
-	}
-	if mkErr := os.MkdirAll(parent, 0o755); mkErr != nil {
-		return "", fmt.Errorf("create %s: %w", parent, mkErr)
-	}
-	tmp, err := os.MkdirTemp(parent, ".extract-")
-	if err != nil {
-		return "", fmt.Errorf("create extract dir: %w", err)
-	}
-	defer os.RemoveAll(tmp)
-	if err := writeTree(r.ansible, tmp); err != nil {
-		return "", fmt.Errorf("extract embedded ansible tree: %w", err)
-	}
-	if err := os.Rename(tmp, final); err != nil {
-		if _, statErr := os.Stat(filepath.Join(final, "ansible.cfg")); statErr == nil {
-			return final, nil
-		}
-		return "", fmt.Errorf("install ansible tree at %s: %w", final, err)
-	}
-	return final, nil
 }
 
 func (r *resolver) contentHash() (string, error) {
