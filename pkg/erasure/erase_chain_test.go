@@ -26,26 +26,26 @@ const rowsSchema = `
 CREATE SCHEMA shop;
 CREATE TABLE shop.accounts (id int PRIMARY KEY, tenant_id uuid);
 CREATE TABLE shop.boxes (id int PRIMARY KEY, account_id int REFERENCES shop.accounts);
-CREATE TABLE shop.labels (box_id int REFERENCES shop.boxes);
-CREATE TABLE shop.audit (tenant_id uuid, ends_at timestamptz);
+CREATE TABLE shop.labels (box_id int NOT NULL REFERENCES shop.boxes);
+CREATE TABLE shop.audit (tenant_id uuid NOT NULL, ends_at timestamptz NOT NULL);
 INSERT INTO shop.accounts VALUES (1, '%[1]s'), (2, '%[2]s');
 INSERT INTO shop.boxes VALUES (10, 1), (20, 2);
 INSERT INTO shop.labels VALUES (10), (10), (20);
 INSERT INTO shop.audit VALUES ('%[1]s', now() + interval '1 day');
 `
 
-// Rows that are found through other rows go before those, and rows with another
-// rule or of another account stay.
-func TestDeleteTenantRowsKeepsOtherAccounts_RealPG(t *testing.T) {
+// Rows that are found through other rows go before those, also in a table
+// without a primary key, and rows with another rule or of another account stay.
+func TestEraseFollowsAChainOfTables_RealPG(t *testing.T) {
 	db, err := parseDatabase([]byte(rowsRegistry))
 	if err != nil {
 		t.Fatal(err)
 	}
 	conn := openPostgres(t, "erase_rows", fmt.Sprintf(rowsSchema, tenantA, tenantB))
 	for _, want := range []int64{4, 0} {
-		deleted, err := DeleteTenantRows(t.Context(), conn, db, tenantA)
-		if err != nil || deleted != want {
-			t.Fatalf("deleted %d rows (%v), want %d", deleted, err, want)
+		result, err := Erase(t.Context(), conn, db, Request{TenantID: tenantA})
+		if err != nil || result.Deleted != want || !result.Done() {
+			t.Fatalf("result = %+v (%v), want %d deleted rows and nothing left", result, err, want)
 		}
 	}
 	var accounts, boxes, labels, audit int

@@ -934,6 +934,10 @@ message EraseTenantMediaRequest {
 message EraseTenantMediaResponse {
   // What the cell still holds. Empty means a recount found nothing.
   repeated TenantMediaRemaining remaining = 1;
+  // What was written off, because nobody can confirm any more that it is
+  // deleted: an edge_copy on a node that was evicted or retired, and
+  // object_versions in a bucket whose store does not list them.
+  repeated TenantMediaRemaining unconfirmed = 2;
 }
 
 // TenantMediaRemaining is one thing a cell still holds of an account.

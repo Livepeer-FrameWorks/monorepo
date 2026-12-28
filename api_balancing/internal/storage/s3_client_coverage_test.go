@@ -45,6 +45,14 @@ type fakeS3API struct {
 	uploadPages  []*s3.ListMultipartUploadsOutput
 	uploadsErr   error
 	uploadsIn    []*s3.ListMultipartUploadsInput
+	versions     func(*s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error)
+}
+
+func (f *fakeS3API) ListObjectVersions(_ context.Context, params *s3.ListObjectVersionsInput, _ ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error) {
+	if f.versions == nil {
+		return &s3.ListObjectVersionsOutput{}, nil
+	}
+	return f.versions(params)
 }
 
 func (f *fakeS3API) ListMultipartUploads(_ context.Context, params *s3.ListMultipartUploadsInput, _ ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error) {

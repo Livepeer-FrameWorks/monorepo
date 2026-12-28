@@ -48,6 +48,15 @@ func StartTerminalNodeLoop(ctx context.Context, interval time.Duration, logger l
 	}
 }
 
+// TerminalNodes returns which of nodeIDs Quartermaster has evicted or retired.
+func TerminalNodes(ctx context.Context, nodeIDs []string) ([]string, error) {
+	client := quartermasterClient
+	if client == nil {
+		return nil, errors.New("no connection to Quartermaster")
+	}
+	return client.ListTerminalNodes(ctx, nodeIDs)
+}
+
 // endTerminalNodes deletes the saved admission of each terminal node and ends
 // its streams on every replica. A failed lookup changes nothing.
 func endTerminalNodes(ctx context.Context, listTerminal listTerminalNodesFunc) error {

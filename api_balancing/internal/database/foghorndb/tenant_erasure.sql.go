@@ -145,6 +145,31 @@ func (q *Queries) DeleteTenantArtifactForErasure(ctx context.Context, arg Delete
 	return result.RowsAffected()
 }
 
+const forgetTenantErasureCopies = `-- name: ForgetTenantErasureCopies :execrows
+DELETE FROM foghorn.artifact_nodes AS node
+USING foghorn.artifacts AS artifact, foghorn.tenant_erasures AS erasure
+WHERE artifact.artifact_hash = node.artifact_hash
+  AND artifact.tenant_id = $1::uuid
+  AND artifact.status = 'deleted'
+  AND erasure.tenant_id = artifact.tenant_id
+  AND node.node_id = ANY($2::text[])
+`
+
+type ForgetTenantErasureCopiesParams struct {
+	TenantID string   `db:"tenant_id" json:"tenant_id"`
+	NodeIds  []string `db:"node_ids" json:"node_ids"`
+}
+
+// Forgets the copies of deleted artifacts on nodes that left the platform, so
+// the artifacts can be purged.
+func (q *Queries) ForgetTenantErasureCopies(ctx context.Context, arg ForgetTenantErasureCopiesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, forgetTenantErasureCopies, arg.TenantID, pq.Array(arg.NodeIds))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getTenantAuthorityForErasure = `-- name: GetTenantAuthorityForErasure :one
 SELECT decision_reason, (valid_until <= NOW())::boolean AS expired
 FROM foghorn.tenant_authority_projection
@@ -434,6 +459,37 @@ func (q *Queries) ListTenantErasureCopies(ctx context.Context, arg ListTenantEra
 	return items, nil
 }
 
+const listTenantErasureHolders = `-- name: ListTenantErasureHolders :many
+SELECT DISTINCT node.node_id::text AS node_id
+FROM foghorn.artifact_nodes node
+JOIN foghorn.artifacts artifact ON artifact.artifact_hash = node.artifact_hash
+WHERE artifact.tenant_id = $1::uuid
+ORDER BY 1
+`
+
+func (q *Queries) ListTenantErasureHolders(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantErasureHolders, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantErasureNames = `-- name: ListTenantErasureNames :many
 SELECT DISTINCT name::text AS name FROM (
     SELECT stream_internal_name AS name FROM foghorn.artifacts WHERE artifacts.tenant_id = $1::uuid
@@ -460,6 +516,48 @@ func (q *Queries) ListTenantErasureNames(ctx context.Context, tenantID string) (
 			return nil, err
 		}
 		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantErasureUnconfirmed = `-- name: ListTenantErasureUnconfirmed :many
+SELECT kind, name, copies, detail
+FROM foghorn.tenant_erasure_unconfirmed
+WHERE tenant_id = $1::uuid
+ORDER BY kind, name
+`
+
+type ListTenantErasureUnconfirmedRow struct {
+	Kind   string `db:"kind" json:"kind"`
+	Name   string `db:"name" json:"name"`
+	Copies int64  `db:"copies" json:"copies"`
+	Detail string `db:"detail" json:"detail"`
+}
+
+func (q *Queries) ListTenantErasureUnconfirmed(ctx context.Context, tenantID string) ([]ListTenantErasureUnconfirmedRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantErasureUnconfirmed, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantErasureUnconfirmedRow{}
+	for rows.Next() {
+		var i ListTenantErasureUnconfirmedRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.Name,
+			&i.Copies,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -594,6 +692,32 @@ func (q *Queries) RecordTenantErasureAssets(ctx context.Context, tenantID string
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const recordTenantErasureUnconfirmed = `-- name: RecordTenantErasureUnconfirmed :exec
+INSERT INTO foghorn.tenant_erasure_unconfirmed AS unconfirmed (tenant_id, kind, name, copies, detail)
+VALUES ($1::uuid, $2, $3, $4, $5)
+ON CONFLICT (tenant_id, kind, name) DO UPDATE
+SET copies = GREATEST(unconfirmed.copies, EXCLUDED.copies), detail = EXCLUDED.detail
+`
+
+type RecordTenantErasureUnconfirmedParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	Kind     string `db:"kind" json:"kind"`
+	Name     string `db:"name" json:"name"`
+	Copies   int64  `db:"copies" json:"copies"`
+	Detail   string `db:"detail" json:"detail"`
+}
+
+func (q *Queries) RecordTenantErasureUnconfirmed(ctx context.Context, arg RecordTenantErasureUnconfirmedParams) error {
+	_, err := q.db.ExecContext(ctx, recordTenantErasureUnconfirmed,
+		arg.TenantID,
+		arg.Kind,
+		arg.Name,
+		arg.Copies,
+		arg.Detail,
+	)
+	return err
 }
 
 const settleTenantErasureMedia = `-- name: SettleTenantErasureMedia :one

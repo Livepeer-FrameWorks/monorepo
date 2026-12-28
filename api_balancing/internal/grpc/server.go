@@ -46,7 +46,6 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -284,10 +283,7 @@ func (s *FoghornGRPCServer) RegisterServices(grpcServer *grpc.Server) {
 	foghornpb.RegisterMediaPlacementControlServiceServer(grpcServer, s)
 	foghornpb.RegisterNodeControlServiceServer(grpcServer, s)
 	sharedpb.RegisterArtifactCreationStatusServiceServer(grpcServer, s)
-	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{
-		Stores:    []erasureserver.Store{{Database: "foghorn", Conn: s.db}},
-		NotErased: &erasurepb.ErasureBlocker{Code: erasureserver.WaitingMedia, Detail: "recordings, clips, uploads and thumbnails are not erased"},
-	})
+	erasurepb.RegisterTenantErasureServiceServer(grpcServer, s.tenantErasure())
 }
 
 // enrichClusterID returns the cluster for an operation. Prefers explicit

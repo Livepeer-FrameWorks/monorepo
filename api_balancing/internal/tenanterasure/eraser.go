@@ -50,6 +50,11 @@ type Deleter interface {
 type ObjectStore interface {
 	DeletePrefix(ctx context.Context, prefix string) (int, error)
 	ListPrefix(ctx context.Context, prefix string) ([]string, error)
+	// DeleteVersions deletes the versions that deleted and overwritten objects
+	// left behind. storage.ErrVersionsNotListed says that the store does not show
+	// whether it has any.
+	DeleteVersions(ctx context.Context, prefix string) (int, error)
+	Bucket() string
 	ListMultipartUploads(ctx context.Context, prefix string) ([]storage.OpenUpload, error)
 	AbortMultipartUpload(ctx context.Context, key, uploadID string) error
 }
@@ -73,6 +78,9 @@ type Eraser struct {
 	Cells []string
 	// Nodes returns the cluster of every edge node of the cell, connected or not.
 	Nodes func() (map[string]string, error)
+	// Terminal returns which of the nodes were evicted or retired. Such a node
+	// can never connect again.
+	Terminal func(ctx context.Context, nodeIDs []string) ([]string, error)
 	// MayHold reports whether a node of the cluster can have the tenant's media.
 	MayHold func(ctx context.Context, clusterID, tenantID string) (bool, error)
 	// Send tells a node to delete an artifact.
@@ -88,6 +96,15 @@ type Remaining struct {
 	Count int64
 	// Detail says why it is still there.
 	Detail string
+}
+
+// Result is what one pass leaves.
+type Result struct {
+	// Remaining is empty when a recount found nothing.
+	Remaining []Remaining
+	// Unconfirmed is what an earlier or this pass wrote off, because nobody can
+	// confirm any more that it is deleted.
+	Unconfirmed []Remaining
 }
 
 type pass struct {
@@ -107,31 +124,42 @@ func (p *pass) failed(kind, name string, err error) {
 	p.remains(kind, name, 1, err.Error())
 }
 
-// Run does one pass over the tenant and returns what the cell still holds; an
-// empty list says that a recount found nothing. A pass is bounded and safe to
+func (p *pass) unconfirmed(ctx context.Context, kind, name string, copies int64, detail string) error {
+	return p.queries.RecordTenantErasureUnconfirmed(ctx, foghorndb.RecordTenantErasureUnconfirmedParams{TenantID: p.tenant, Kind: kind, Name: name, Copies: copies, Detail: detail})
+}
+
+// Run does one pass over the tenant and returns what the cell still holds. A pass is bounded and safe to
 // repeat, also at the same time on another replica. An error means the pass did
 // not start.
 //
 // streamsPending says that the catalog still deletes streams of the account. It
 // needs the cell's answers for them, so the rows and keys stay until then.
-func (e *Eraser) Run(ctx context.Context, tenantID, requestedBy string, streamsPending bool) ([]Remaining, error) {
+func (e *Eraser) Run(ctx context.Context, tenantID, requestedBy string, streamsPending bool) (Result, error) {
 	p := &pass{Eraser: e, tenant: tenantID, requestedBy: requestedBy, streamsPending: streamsPending, queries: foghorndb.New(e.DB)}
 	authority, err := p.queries.GetTenantAuthorityForErasure(ctx, tenantID)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
-		return nil, fmt.Errorf("read the account's state in this cell: %w", err)
+		return Result{}, fmt.Errorf("read the account's state in this cell: %w", err)
 	case !authority.Expired && authority.DecisionReason != "account_closed":
-		return nil, ErrTenantOpen
+		return Result{}, ErrTenantOpen
 	}
 	if err := p.queries.StartTenantErasure(ctx, tenantID); err != nil {
-		return nil, fmt.Errorf("record the erasure: %w", err)
+		return Result{}, fmt.Errorf("record the erasure: %w", err)
 	}
 	if _, err := p.queries.RecordTenantErasureAssets(ctx, tenantID); err != nil {
-		return nil, fmt.Errorf("record the account's asset keys: %w", err)
+		return Result{}, fmt.Errorf("record the account's asset keys: %w", err)
 	}
 	p.run(ctx)
-	return p.remaining, nil
+	unconfirmed, err := p.queries.ListTenantErasureUnconfirmed(ctx, tenantID)
+	if err != nil {
+		return Result{}, fmt.Errorf("list what could not be confirmed: %w", err)
+	}
+	result := Result{Remaining: p.remaining}
+	for _, item := range unconfirmed {
+		result.Unconfirmed = append(result.Unconfirmed, Remaining{Kind: item.Kind, Name: item.Name, Count: item.Copies, Detail: item.Detail})
+	}
+	return result, nil
 }
 
 func (p *pass) run(ctx context.Context) {
@@ -237,7 +265,8 @@ func (p *pass) deleteMedia(ctx context.Context) {
 
 // dropCopies tells every node that can have a copy of a deleted artifact to
 // delete it, reports the nodes that have not confirmed, and returns the
-// artifacts no node has.
+// artifacts no node has. A node that was evicted or retired can never confirm,
+// so its copies are written off by name.
 func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 	nodes, err := p.Nodes()
 	if err != nil {
@@ -254,7 +283,21 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 			candidates = append(candidates, node)
 		}
 	}
-	owed := map[string]int64{}
+	holders, err := p.queries.ListTenantErasureHolders(ctx, p.tenant)
+	if err != nil {
+		return nil, err
+	}
+	asked := append(slices.Clone(candidates), holders...)
+	slices.Sort(asked)
+	asked = slices.Compact(asked)
+	var left []string
+	undecided := ""
+	if len(asked) > 0 {
+		if left, err = p.Terminal(ctx, asked); err != nil {
+			left, undecided = nil, "; whether it left the platform is unknown: "+err.Error()
+		}
+	}
+	owed, writtenOff := map[string]int64{}, map[string]int64{}
 	sends := 0
 	for after := ""; ; {
 		page, err := p.queries.ListTenantErasureCopies(ctx, foghorndb.ListTenantErasureCopiesParams{TenantID: p.tenant, AfterHash: after, PageSize: copiesPage})
@@ -269,6 +312,13 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 					owing = append(owing, node)
 				}
 			}
+			owing = slices.DeleteFunc(owing, func(node string) bool {
+				if !slices.Contains(left, node) {
+					return false
+				}
+				writtenOff[node]++
+				return true
+			})
 			for _, node := range owing {
 				owed[node]++
 				if _, unreachable := unknown[node]; unreachable || sends >= sendsPerPass {
@@ -292,13 +342,24 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 		if reason := unknown[node]; reason != "" {
 			detail = "not reached: " + reason
 		}
-		p.remains("edge_copy", node, owed[node], detail)
+		p.remains("edge_copy", node, owed[node], detail+undecided)
+	}
+	// The record comes first: without the copies nothing names the node.
+	for node, copies := range writtenOff {
+		if err := p.unconfirmed(ctx, "edge_copy", node, copies, "the node was evicted or retired; the deletion of its local files is not confirmed"); err != nil {
+			return nil, err
+		}
+	}
+	if len(left) > 0 {
+		if _, err := p.queries.ForgetTenantErasureCopies(ctx, foghorndb.ForgetTenantErasureCopiesParams{TenantID: p.tenant, NodeIds: left}); err != nil {
+			return nil, err
+		}
 	}
 	return gone, nil
 }
 
 // sweepObjects empties every prefix that belongs to the tenant or to one of its
-// assets and lists it again.
+// assets, old versions included, and lists it again.
 func (p *pass) sweepObjects(ctx context.Context) {
 	if p.Objects != nil {
 		for _, kind := range []string{"clips", "dvr", "vod"} {
@@ -353,6 +414,13 @@ func (p *pass) sweepPrefix(ctx context.Context, prefix string) error {
 	if _, err = p.Objects.DeletePrefix(ctx, prefix); err != nil {
 		return err
 	}
+	_, err = p.Objects.DeleteVersions(ctx, prefix)
+	if errors.Is(err, storage.ErrVersionsNotListed) {
+		err = p.unconfirmed(ctx, "object_versions", p.Objects.Bucket(), 1, err.Error()+"; old versions of the account's objects may remain in the bucket")
+	}
+	if err != nil {
+		return err
+	}
 	left, err := p.Objects.ListPrefix(ctx, prefix)
 	if err != nil {
 		return err
@@ -401,18 +469,17 @@ func (p *pass) deleteRowsAndKeys(ctx context.Context) {
 		p.failed("row", "", err)
 		return
 	}
-	if _, err = erasure.DeleteTenantRows(ctx, p.DB, registry, p.tenant); err != nil {
-		p.failed("row", "", err)
-		return
-	}
-	counts, err := erasure.Count(ctx, p.DB, registry, p.tenant)
+	result, err := erasure.Erase(ctx, p.DB, registry, erasure.Request{TenantID: p.tenant})
 	if err != nil {
 		p.failed("row", "", err)
 		return
 	}
-	for _, count := range counts {
-		if count.Deleted() > 0 {
-			p.remains("row", count.Table, count.Deleted(), "rows of the account")
+	if !result.Counted {
+		p.remains("row", "", 1, "the deletion of the account's rows continues")
+	}
+	for _, count := range result.Counts {
+		if count.Remaining() > 0 {
+			p.remains("row", count.Table, count.Remaining(), "rows of the account")
 		}
 	}
 }

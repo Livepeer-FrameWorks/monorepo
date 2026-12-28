@@ -339,6 +339,10 @@ tables:
     rule: not_personal
     tenant: tenant_id
     columns: asset_key tenant_id artifact_type swept_at
+  foghorn.tenant_erasure_unconfirmed:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id kind name copies detail recorded_at
   foghorn.tenant_erasures:
     rule: not_personal
     tenant: tenant_id

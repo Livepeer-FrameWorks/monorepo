@@ -308,7 +308,7 @@ func postgresDatabases(t *testing.T) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return slices.DeleteFunc(names, func(name string) bool { return name == ClickHouseDatabase || name == "foghorn" })
+	return slices.DeleteFunc(names, func(name string) bool { return name == ClickHouseDatabase })
 }
 
 func openRegistered(t *testing.T, name string) (*sql.DB, *Database) {
@@ -423,14 +423,25 @@ var seedOverrides = func() map[string]map[string]string {
 		"original_amount_cents": "1", "original_currency": "'EUR'", "eur_amount_cents": "1",
 		"fx_units_per_eur": "1", "fx_source": "'identity'", "fx_reference_date": "current_date",
 	}
+	fence := map[string]string{"value": "4503599627370496"}
 	return map[string]map[string]string{
-		"bosun.webhook_notification_outbox":  {"kind": "'endpoint_disabled'"},
-		"commodore.media_authority_versions": {"issued_at": "now()", "refresh_after": "now()", "valid_until": tomorrow, "payload_sha256": sum},
-		"commodore.media_placement_changes":  {"policy_digest": digest, "review_digest": digest, "request_sha256": sum},
-		"commodore.media_placement_policies": {"scope_kind": "'stream'"},
-		"lookout.cluster_scopes":             {"scope": "'tenant'"},
-		"lookout.incidents":                  {"scope": "'tenant'"},
-		"purser.automatic_topup_settings":    {"monthly_gross_limit_minor": "1000", "net_amount_minor": "1000"},
+		"bosun.webhook_notification_outbox":          {"kind": "'endpoint_disabled'"},
+		"commodore.media_authority_versions":         {"issued_at": "now()", "refresh_after": "now()", "valid_until": tomorrow, "payload_sha256": sum},
+		"commodore.media_placement_changes":          {"policy_digest": digest, "review_digest": digest, "request_sha256": sum},
+		"commodore.media_placement_policies":         {"scope_kind": "'stream'"},
+		"foghorn.artifact_node_copy_version_counter": fence,
+		"foghorn.config_seed_apply_ack_outbox":       {"result_signature": sum},
+		"foghorn.dvr_chapters":                       {"source_omitted_sequences": "'{}'", "end_ms": "2"},
+		"foghorn.media_authorities":                  {"issued_at": "now()", "refresh_after": "now()", "valid_until": tomorrow, "payload_sha256": sum},
+		"foghorn.media_object_authority_projection":  {"object_kind": "'live_stream'", "artifact_id": "NULL", "artifact_hash": "NULL", "artifact_kind": "NULL"},
+		"foghorn.node_admissions":                    {"public_key_ed25519": sum, "fingerprint_sha256": "sha256(gen_random_uuid()::text::bytea)"},
+		"foghorn.node_control_fence_counter":         fence,
+		"foghorn.source_projection_revision_counter": fence,
+		"foghorn.tenant_authority_grants":            {"subscription_status": "'active'"},
+		"foghorn.thumbnail_claim_counter":            fence,
+		"lookout.cluster_scopes":                     {"scope": "'tenant'"},
+		"lookout.incidents":                          {"scope": "'tenant'"},
+		"purser.automatic_topup_settings":            {"monthly_gross_limit_minor": "1000", "net_amount_minor": "1000"},
 		"purser.billing_invoices": {
 			"tax_status": "'no_supply'", "net_eur_cents": "0", "vat_eur_cents": "0", "gross_eur_cents": "0",
 			"document_net_minor": "0", "document_vat_minor": "0", "document_gross_minor": "0",

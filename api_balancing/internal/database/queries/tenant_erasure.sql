@@ -208,3 +208,33 @@ WHERE asset_key = ANY(sqlc.arg(asset_keys)::text[]) AND artifact_type <> 'stream
 -- name: ListTenantErasureAssetKeys :many
 SELECT asset_key FROM foghorn.tenant_erasure_assets
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: ListTenantErasureHolders :many
+SELECT DISTINCT node.node_id::text AS node_id
+FROM foghorn.artifact_nodes node
+JOIN foghorn.artifacts artifact ON artifact.artifact_hash = node.artifact_hash
+WHERE artifact.tenant_id = sqlc.arg(tenant_id)::uuid
+ORDER BY 1;
+
+-- Forgets the copies of deleted artifacts on nodes that left the platform, so
+-- the artifacts can be purged.
+-- name: ForgetTenantErasureCopies :execrows
+DELETE FROM foghorn.artifact_nodes AS node
+USING foghorn.artifacts AS artifact, foghorn.tenant_erasures AS erasure
+WHERE artifact.artifact_hash = node.artifact_hash
+  AND artifact.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND artifact.status = 'deleted'
+  AND erasure.tenant_id = artifact.tenant_id
+  AND node.node_id = ANY(sqlc.arg(node_ids)::text[]);
+
+-- name: RecordTenantErasureUnconfirmed :exec
+INSERT INTO foghorn.tenant_erasure_unconfirmed AS unconfirmed (tenant_id, kind, name, copies, detail)
+VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(kind), sqlc.arg(name), sqlc.arg(copies), sqlc.arg(detail))
+ON CONFLICT (tenant_id, kind, name) DO UPDATE
+SET copies = GREATEST(unconfirmed.copies, EXCLUDED.copies), detail = EXCLUDED.detail;
+
+-- name: ListTenantErasureUnconfirmed :many
+SELECT kind, name, copies, detail
+FROM foghorn.tenant_erasure_unconfirmed
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid
+ORDER BY kind, name;

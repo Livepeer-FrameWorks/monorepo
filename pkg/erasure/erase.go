@@ -204,7 +204,8 @@ func (b *sqlBuilder) deletion(name string) (string, []any, error) {
 	default:
 		return "", nil, nil
 	}
-	return fmt.Sprintf("DELETE FROM %s WHERE %s", name, b.chosen(name, due+b.unreferenced(name, "t"))), b.args, nil
+	chosen, err := b.chosen(name, due+b.unreferenced(name, "t"))
+	return fmt.Sprintf("DELETE FROM %s WHERE %s", name, chosen), b.args, err
 }
 
 func (b *sqlBuilder) anonymisation(name string) (string, []any, error) {
@@ -213,12 +214,16 @@ func (b *sqlBuilder) anonymisation(name string) (string, []any, error) {
 	if err != nil || len(assignments) == 0 {
 		return "", nil, err
 	}
-	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", name, strings.Join(assignments, ", "), b.chosen(name, pending)), b.args, nil
+	chosen, err := b.chosen(name, pending)
+	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", name, strings.Join(assignments, ", "), chosen), b.args, err
 }
 
 // chosen limits a statement to one batch of the account's own rows.
-func (b *sqlBuilder) chosen(name, condition string) string {
-	keys := b.catalog.keys[name]
+func (b *sqlBuilder) chosen(name, condition string) (string, error) {
+	keys := b.catalog.keyOf(name)
+	if len(keys) == 0 {
+		return "", errors.New("the table has no primary key and a column that can be NULL, so its rows cannot be told apart")
+	}
 	aliased := make([]string, len(keys))
 	for i, key := range keys {
 		aliased[i] = "t." + key
@@ -230,7 +235,7 @@ func (b *sqlBuilder) chosen(name, condition string) string {
 		}
 	}
 	return fmt.Sprintf("(%s) IN (SELECT %s FROM %s AS t WHERE %s AND %s LIMIT %d)",
-		strings.Join(keys, ", "), strings.Join(aliased, ", "), name, own, condition, eraseBatch)
+		strings.Join(keys, ", "), strings.Join(aliased, ", "), name, own, condition, eraseBatch), nil
 }
 
 // foreign is the condition under which the row also leads to another tenant, or

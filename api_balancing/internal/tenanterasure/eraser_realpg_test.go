@@ -25,6 +25,25 @@ type bucket struct {
 	objects map[string]bool
 	uploads map[string]string
 	refuse  string
+	// versions are old versions by key; versionsHidden is a store that does not
+	// list them.
+	versions       map[string]bool
+	versionsHidden bool
+}
+
+func (b *bucket) Bucket() string { return "media-bucket" }
+func (b *bucket) DeleteVersions(_ context.Context, prefix string) (int, error) {
+	if b.versionsHidden {
+		return 0, storage.ErrVersionsNotListed
+	}
+	n := 0
+	for key := range b.versions {
+		if strings.HasPrefix(key, prefix) {
+			delete(b.versions, key)
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (b *bucket) Delete(_ context.Context, key string) error { delete(b.objects, key); return nil }
@@ -79,7 +98,10 @@ type cell struct {
 	db      *sql.DB
 	bucket  *bucket
 	offline map[string]bool
+	left    []string
 	sent    []string
+	// unconfirmed is what the last pass wrote off.
+	unconfirmed []Remaining
 }
 
 // newCell is a cell with two edge nodes and one node in a cluster that never
@@ -90,12 +112,21 @@ func newCell(t *testing.T) *cell {
 	control.SetDB(db)
 	t.Cleanup(func() { control.SetDB(nil) })
 	mustExec(t, db, `INSERT INTO foghorn.cell_storage_identity (backend_id, bucket, endpoint, region, prefix) VALUES ($1, 'b', 'e', 'r', '') ON CONFLICT DO NOTHING`, cellStore)
-	c := &cell{db: db, bucket: &bucket{objects: map[string]bool{}, uploads: map[string]string{}}, offline: map[string]bool{}}
+	c := &cell{db: db, bucket: &bucket{objects: map[string]bool{}, uploads: map[string]string{}, versions: map[string]bool{}}, offline: map[string]bool{}}
 	c.Eraser = &Eraser{
 		DB: db, Logger: logging.NewLogger(), Deleter: softDelete{db}, Objects: c.bucket,
 		Cleaner: &artifacts.Cleaner{LocalCluster: "cluster-a", S3: c.bucket, LocalBackendID: cellStore},
 		Nodes: func() (map[string]string, error) {
 			return map[string]string{"edge-1": "cluster-a", "edge-2": "cluster-a", "stranger": "cluster-private"}, nil
+		},
+		Terminal: func(_ context.Context, nodes []string) ([]string, error) {
+			var left []string
+			for _, node := range c.left {
+				if slices.Contains(nodes, node) {
+					left = append(left, node)
+				}
+			}
+			return left, nil
 		},
 		MayHold: func(_ context.Context, cluster, _ string) (bool, error) { return cluster == "cluster-a", nil },
 		Send: func(node, _, hash string) error {
@@ -130,11 +161,12 @@ func (c *cell) uploadsExpire(t *testing.T) {
 
 func (c *cell) pass(t *testing.T) []Remaining {
 	t.Helper()
-	remaining, err := c.Run(t.Context(), erasedTenant, "operator-1", false)
+	result, err := c.Run(t.Context(), erasedTenant, "operator-1", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return remaining
+	c.unconfirmed = result.Unconfirmed
+	return result.Remaining
 }
 
 func kinds(remaining []Remaining) []string {
@@ -233,11 +265,11 @@ func TestErasureSweepsWhatNoRowNames_RealPG(t *testing.T) {
 		t.Error("rows went while objects remained")
 	}
 	c.bucket.refuse = ""
-	remaining, err := c.Run(t.Context(), erasedTenant, "operator-1", true)
+	result, err := c.Run(t.Context(), erasedTenant, "operator-1", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expect(t, remaining, "stream")
+	expect(t, result.Remaining, "stream")
 	if n := count(t, c.db, `SELECT count(*) FROM foghorn.stream_cleanup_obligation`); n != 1 {
 		t.Error("rows went while the catalog still deletes streams")
 	}
@@ -245,6 +277,73 @@ func TestErasureSweepsWhatNoRowNames_RealPG(t *testing.T) {
 	if len(c.bucket.objects) != 1 || len(c.bucket.uploads) != 1 {
 		t.Errorf("left %v and %v, want the other tenant's", c.bucket.objects, c.bucket.uploads)
 	}
+}
+
+// A registered node blocks however long it is away. One that was evicted or
+// retired blocks no longer, and the result names it for every copy it did not
+// confirm, with or without a copy on record.
+func TestErasureWritesOffOnlyNodesThatLeft_RealPG(t *testing.T) {
+	c := newCell(t)
+	c.Nodes = func() (map[string]string, error) {
+		return map[string]string{"edge-1": "cluster-a", "edge-2": "cluster-a", "edge-3": "cluster-a", "stranger": "cluster-private"}, nil
+	}
+	c.artifact(t, "video", "vod", erasedTenant)
+	mustExec(t, c.db, `INSERT INTO foghorn.artifact_nodes (artifact_hash, node_id, is_orphaned, last_seen_at) VALUES ('video', 'edge-2', true, NOW() - INTERVAL '90 days')`)
+	c.offline["edge-2"], c.offline["edge-3"] = true, true
+	c.pass(t)
+	c.acknowledge(t)
+	expect(t, c.pass(t), "edge_copy edge-2", "edge_copy edge-3", "artifact_purge")
+	expect(t, c.unconfirmed)
+
+	c.left = []string{"edge-1", "edge-2"}
+	expect(t, c.pass(t), "edge_copy edge-3", "artifact_purge")
+	expect(t, c.unconfirmed, "edge_copy edge-2")
+	c.left = append(c.left, "edge-3")
+	expect(t, c.pass(t), "upload")
+	c.uploadsExpire(t)
+	for range 2 {
+		expect(t, c.pass(t))
+		expect(t, c.unconfirmed, "edge_copy edge-2", "edge_copy edge-3")
+	}
+	if c.unconfirmed[0].Count != 1 || !strings.Contains(c.unconfirmed[0].Detail, "not confirmed") {
+		t.Errorf("unconfirmed = %+v", c.unconfirmed)
+	}
+}
+
+// Without an answer from Quartermaster no node is written off.
+func TestErasureKeepsNodesWhenTheirStateIsUnknown_RealPG(t *testing.T) {
+	c := newCell(t)
+	c.artifact(t, "video", "vod", erasedTenant)
+	c.offline["edge-2"] = true
+	c.Terminal = func(context.Context, []string) ([]string, error) { return nil, errors.New("quartermaster is away") }
+	c.pass(t)
+	c.acknowledge(t)
+	remaining := c.pass(t)
+	expect(t, remaining, "edge_copy edge-2", "artifact_purge")
+	expect(t, c.unconfirmed)
+	if !strings.Contains(remaining[0].Detail, "quartermaster is away") {
+		t.Errorf("detail = %q, want why the node cannot be written off", remaining[0].Detail)
+	}
+}
+
+func TestErasureDeletesOldVersionsOrNamesTheBucket_RealPG(t *testing.T) {
+	c := newCell(t)
+	c.artifact(t, "video", "vod", erasedTenant)
+	old := "vod/" + erasedTenant + "/long-gone/file.mp4"
+	c.bucket.versions[old], c.bucket.versions["thumbnails/video/poster.jpg"], c.bucket.versions["vod/"+otherTenant+"/a.mp4"] = true, true, true
+	c.pass(t)
+	c.acknowledge(t)
+	c.pass(t)
+	c.uploadsExpire(t)
+	expect(t, c.pass(t))
+	expect(t, c.unconfirmed)
+	if len(c.bucket.versions) != 1 {
+		t.Errorf("versions left: %v, want the other tenant's", c.bucket.versions)
+	}
+
+	c.bucket.versionsHidden = true
+	expect(t, c.pass(t))
+	expect(t, c.unconfirmed, "object_versions media-bucket")
 }
 
 // Pointers and chapters have no delete call of their own.

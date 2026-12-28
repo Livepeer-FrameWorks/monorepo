@@ -2192,11 +2192,12 @@ func main() {
 		foghornServer.SetArtifactCleaner(artifactCleaner)
 	}
 	tenantEraser := &tenanterasure.Eraser{
-		DB:      db,
-		Logger:  logger,
-		Cleaner: artifactCleaner,
-		Cells:   slices.Compact([]string{controlCellID, foghornCfg.ClusterID}),
-		Nodes:   func() (map[string]string, error) { return erasureNodes(placementMembership) },
+		DB:       db,
+		Logger:   logger,
+		Cleaner:  artifactCleaner,
+		Cells:    slices.Compact([]string{controlCellID, foghornCfg.ClusterID}),
+		Nodes:    func() (map[string]string, error) { return erasureNodes(placementMembership) },
+		Terminal: control.TerminalNodes,
 		MayHold: func(ctx context.Context, clusterID, tenantID string) (bool, error) {
 			return control.NewTenantMediaHolders().ClusterMayHold(ctx, clusterID, tenantID)
 		},

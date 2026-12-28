@@ -3,6 +3,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
@@ -35,6 +37,7 @@ type s3API interface {
 	AbortMultipartUpload(ctx context.Context, params *s3.AbortMultipartUploadInput, optFns ...func(*s3.Options)) (*s3.AbortMultipartUploadOutput, error)
 	ListParts(ctx context.Context, params *s3.ListPartsInput, optFns ...func(*s3.Options)) (*s3.ListPartsOutput, error)
 	ListMultipartUploads(ctx context.Context, params *s3.ListMultipartUploadsInput, optFns ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error)
+	ListObjectVersions(ctx context.Context, params *s3.ListObjectVersionsInput, optFns ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error)
 }
 
 // s3Presigner is the minimal presign surface S3Client depends on.
@@ -965,4 +968,101 @@ func (c *S3Client) GeneratePresignedGETAttachment(ctx context.Context, key, file
 		return "", fmt.Errorf("presign original download: %w", err)
 	}
 	return req.URL, nil
+}
+
+// ErrVersionsNotListed says that the store does not show whether it keeps old
+// versions of deleted and overwritten objects.
+var ErrVersionsNotListed = errors.New("the store does not list object versions")
+
+// DeleteVersions deletes every version and delete marker of the keys under
+// prefix and returns how many. ErrVersionsNotListed means that old versions may
+// remain; every other error is worth another try.
+func (c *S3Client) DeleteVersions(ctx context.Context, prefix string) (int, error) {
+	fullPrefix := c.fullKey(prefix)
+	input := &s3.ListObjectVersionsInput{Bucket: aws.String(c.config.Bucket), Prefix: aws.String(fullPrefix)}
+	deleted := 0
+	for {
+		page, err := c.listVersions(ctx, input)
+		if err != nil {
+			return deleted, err
+		}
+		var objects []types.ObjectIdentifier
+		for _, version := range page.Versions {
+			objects = append(objects, types.ObjectIdentifier{Key: version.Key, VersionId: version.VersionId})
+		}
+		for _, marker := range page.DeleteMarkers {
+			objects = append(objects, types.ObjectIdentifier{Key: marker.Key, VersionId: marker.VersionId})
+		}
+		for _, object := range objects {
+			if !strings.HasPrefix(aws.ToString(object.Key), fullPrefix) {
+				return deleted, fmt.Errorf("storage returned a version outside the requested prefix")
+			}
+		}
+		if len(objects) > 0 {
+			out, deleteErr := c.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{Bucket: aws.String(c.config.Bucket), Delete: &types.Delete{Objects: objects}})
+			if deleteErr != nil {
+				return deleted, fmt.Errorf("failed to delete object versions: %w", deleteErr)
+			}
+			deleted += len(objects) - len(out.Errors)
+			if len(out.Errors) > 0 {
+				kept := out.Errors[0]
+				return deleted, fmt.Errorf("failed to delete %d of %d object versions, first %s: %s: %s", len(out.Errors), len(objects),
+					aws.ToString(kept.Key), aws.ToString(kept.Code), aws.ToString(kept.Message))
+			}
+		}
+		if !aws.ToBool(page.IsTruncated) {
+			break
+		}
+		if page.NextKeyMarker == nil || aws.ToString(page.NextKeyMarker) == aws.ToString(input.KeyMarker) &&
+			aws.ToString(page.NextVersionIdMarker) == aws.ToString(input.VersionIdMarker) {
+			return deleted, fmt.Errorf("storage returned a truncated version listing without a next page")
+		}
+		input.KeyMarker, input.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
+	}
+	if deleted > 0 {
+		return deleted, nil
+	}
+	return 0, c.confirmVersionListing(ctx)
+}
+
+func (c *S3Client) listVersions(ctx context.Context, input *s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error) {
+	page, err := c.client.ListObjectVersions(ctx, input)
+	var refusal smithy.APIError
+	if errors.As(err, &refusal) {
+		switch refusal.ErrorCode() {
+		case "NotImplemented", "MethodNotAllowed", "AccessDenied":
+			return nil, fmt.Errorf("%w: %s", ErrVersionsNotListed, refusal.ErrorCode())
+		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to list object versions: %w", err)
+	}
+	return page, nil
+}
+
+// confirmVersionListing tells an empty version listing from a store that
+// ignores the request. Every existing object has at least one version, also in
+// a bucket without versioning.
+func (c *S3Client) confirmVersionListing(ctx context.Context) error {
+	objects, err := c.client.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket: aws.String(c.config.Bucket), Prefix: aws.String(c.fullKey("")), MaxKeys: aws.Int32(1),
+	})
+	if err != nil {
+		return fmt.Errorf("failed to list objects: %w", err)
+	}
+	if len(objects.Contents) == 0 {
+		return nil
+	}
+	key := objects.Contents[0].Key
+	page, err := c.listVersions(ctx, &s3.ListObjectVersionsInput{Bucket: aws.String(c.config.Bucket), Prefix: key, MaxKeys: aws.Int32(1)})
+	if err != nil {
+		return err
+	}
+	if len(page.Versions)+len(page.DeleteMarkers) > 0 {
+		return nil
+	}
+	if _, err = c.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(c.config.Bucket), Key: key}); err != nil {
+		return fmt.Errorf("failed to compare the version listing with an object: %w", err)
+	}
+	return fmt.Errorf("%w: it answers without the versions of existing objects", ErrVersionsNotListed)
 }

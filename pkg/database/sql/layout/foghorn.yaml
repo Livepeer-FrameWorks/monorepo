@@ -28,6 +28,7 @@ colocated_tables:
   - foghorn.node_relay_delete_cursor
   - foghorn.operator_retention_audit
   - foghorn.operator_asset_restores
+  - foghorn.tenant_erasure_unconfirmed
   - foghorn.tenant_erasures
   - foghorn.tenant_erasure_assets
   - public._schema_baseline

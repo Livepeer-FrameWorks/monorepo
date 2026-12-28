@@ -451,6 +451,9 @@ type Querier interface {
 	FindArtifactHashForSession(ctx context.Context, arg FindArtifactHashForSessionParams) (string, error)
 	FindDVRStartRaceWinner(ctx context.Context, arg FindDVRStartRaceWinnerParams) (FindDVRStartRaceWinnerRow, error)
 	FindLatestDVRForStream(ctx context.Context, arg FindLatestDVRForStreamParams) (FindLatestDVRForStreamRow, error)
+	// Forgets the copies of deleted artifacts on nodes that left the platform, so
+	// the artifacts can be purged.
+	ForgetTenantErasureCopies(ctx context.Context, arg ForgetTenantErasureCopiesParams) (int64, error)
 	GetAbortableVodUpload(ctx context.Context, arg GetAbortableVodUploadParams) (GetAbortableVodUploadRow, error)
 	GetActiveObjectKeyBackfillCursor(ctx context.Context) (string, error)
 	GetAdmissionEffectSourceRevision(ctx context.Context, arg GetAdmissionEffectSourceRevisionParams) (int64, error)
@@ -1089,7 +1092,9 @@ type Querier interface {
 	// The tenant's deleted artifacts with the nodes that still have a copy on
 	// record and the nodes that confirmed after media_deleted_at that they hold none.
 	ListTenantErasureCopies(ctx context.Context, arg ListTenantErasureCopiesParams) ([]ListTenantErasureCopiesRow, error)
+	ListTenantErasureHolders(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantErasureNames(ctx context.Context, tenantID string) ([]string, error)
+	ListTenantErasureUnconfirmed(ctx context.Context, tenantID string) ([]ListTenantErasureUnconfirmedRow, error)
 	// Streams with thumbnails and no cleanup recorded yet.
 	ListTenantStreamsWithThumbnails(ctx context.Context, arg ListTenantStreamsWithThumbnailsParams) ([]string, error)
 	ListThumbnailDestinations(ctx context.Context, arg ListThumbnailDestinationsParams) ([]ListThumbnailDestinationsRow, error)
@@ -1447,6 +1452,7 @@ type Querier interface {
 	// Records every asset key of the tenant that a row still names. Thumbnails of a
 	// live stream are kept under the stream's ID.
 	RecordTenantErasureAssets(ctx context.Context, tenantID string) (int64, error)
+	RecordTenantErasureUnconfirmed(ctx context.Context, arg RecordTenantErasureUnconfirmedParams) error
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
 	// Refreshes presence for the copies unchanged inventory snapshots of several
 	// nodes still assert, one (node, artifact, report time) triple per copy, and

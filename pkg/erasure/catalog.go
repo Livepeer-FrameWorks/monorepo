@@ -111,6 +111,22 @@ func readCatalog(ctx context.Context, conn Querier) (*catalog, error) {
 	return c, nil
 }
 
+// keyOf lists the columns that name a row: the primary key, or every column of
+// a table without one. Rows that are equal in every column are erased
+// together. NULL equals nothing, so a nullable column cannot be part of it.
+func (c *catalog) keyOf(name string) []string {
+	if keys := c.keys[name]; len(keys) > 0 {
+		return keys
+	}
+	columns := sortedKeys(c.columns[name])
+	for _, column := range columns {
+		if !c.columns[name][column].notNull {
+			return nil
+		}
+	}
+	return columns
+}
+
 func eachRow(ctx context.Context, conn Querier, query string, read func(*sql.Rows) error) error {
 	rows, err := conn.QueryContext(ctx, query)
 	if err != nil {

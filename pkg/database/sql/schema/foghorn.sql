@@ -3049,6 +3049,19 @@ CREATE TABLE IF NOT EXISTS foghorn.tenant_erasure_assets (
 CREATE INDEX IF NOT EXISTS idx_foghorn_tenant_erasure_assets_tenant
     ON foghorn.tenant_erasure_assets(tenant_id, asset_key ASC);
 
+-- What was written off when the media of an erased tenant was deleted: files on
+-- a node that left the platform, and old object versions in a bucket whose
+-- store does not list them.
+CREATE TABLE IF NOT EXISTS foghorn.tenant_erasure_unconfirmed (
+    tenant_id   UUID NOT NULL,
+    kind        TEXT NOT NULL,          -- edge_copy or object_versions
+    name        TEXT NOT NULL,          -- the node or the bucket
+    copies      BIGINT NOT NULL,
+    detail      TEXT NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (tenant_id, kind, name)
+);
+
 -- Drops the insert of a row whose tenant is being erased (argument started) or
 -- has no media left (argument closed).
 CREATE OR REPLACE FUNCTION foghorn.skip_erased_tenant_row() RETURNS trigger AS $$

@@ -46,6 +46,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Recorder: recorder, MaxListed: 69,
 		Proofs: map[string]func(*testing.T){
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:       TestEraseTenantDataRefusesEveryCustomer,
 			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:  TestSetNodeOperationalMode_ForeignTenantDenied,
 			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:           TestGetNodeHealth_ForeignTenantDenied,
 			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:    TestListNodeUpdateStatusHidesOtherTenantsNodes,
@@ -108,7 +109,6 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 				foghornrelaypb.FoghornRelay_ForwardCommand_FullMethodName,
 				sharedpb.ArtifactCreationStatusService_AckArtifactCreationCommand_FullMethodName,
 				sharedpb.ArtifactCreationStatusService_GetArtifactCreationStatus_FullMethodName,
-				erasurepb.TenantErasureService_EraseTenantData_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform operator diagnosis or repair of any tenant's media", Methods: []string{
 				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
