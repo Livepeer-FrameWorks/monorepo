@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
 const collectPhaseDimensionedUsage = `-- name: CollectPhaseDimensionedUsage :many
@@ -260,44 +261,50 @@ func (q *Queries) ConvertDraftToPrepaidStatement(ctx context.Context, arg Conver
 	return i, err
 }
 
-const countPhaseUsageReceivedBefore = `-- name: CountPhaseUsageReceivedBefore :one
+const countPhaseUsageReceivedSince = `-- name: CountPhaseUsageReceivedSince :one
 SELECT ((
     SELECT COUNT(*)
     FROM purser.usage_records ur
     WHERE ur.tenant_id = $1::text::uuid
-      AND ur.period_start < $2::timestamptz
-      AND ur.period_end > LEAST($3::timestamptz, $4::timestamptz)
-      AND ur.created_at < $5::timestamptz
+      AND ur.created_at >= ($2::timestamptz)::timestamp
+      AND ($3::timestamptz IS NULL OR ur.created_at < $3::timestamptz)
+      AND ur.period_start < $4::timestamptz
+      AND ur.period_end > LEAST($5::timestamptz, $6::timestamptz)
 ) + (
     SELECT COUNT(*)
     FROM purser.usage_adjustments ua
     WHERE ua.tenant_id = $1::text::uuid
-      AND ua.period_start < $2::timestamptz
-      AND ua.period_end > LEAST($3::timestamptz, $4::timestamptz)
-      AND ua.created_at < $5::timestamptz
+      AND ua.created_at >= $2::timestamptz
+      AND ($3::timestamptz IS NULL OR ua.created_at < $3::timestamptz)
+      AND ua.period_start < $4::timestamptz
+      AND ua.period_end > LEAST($5::timestamptz, $6::timestamptz)
       AND ua.status = 'applied'
 ))::bigint AS records
 `
 
-type CountPhaseUsageReceivedBeforeParams struct {
-	TenantID       string    `db:"tenant_id" json:"tenant_id"`
-	WindowEnd      time.Time `db:"window_end" json:"window_end"`
-	ChainFrom      time.Time `db:"chain_from" json:"chain_from"`
-	WindowStart    time.Time `db:"window_start" json:"window_start"`
-	ReceivedBefore time.Time `db:"received_before" json:"received_before"`
+type CountPhaseUsageReceivedSinceParams struct {
+	TenantID       string       `db:"tenant_id" json:"tenant_id"`
+	ReceivedSince  time.Time    `db:"received_since" json:"received_since"`
+	ReceivedBefore sql.NullTime `db:"received_before" json:"received_before"`
+	WindowEnd      time.Time    `db:"window_end" json:"window_end"`
+	ChainFrom      time.Time    `db:"chain_from" json:"chain_from"`
+	WindowStart    time.Time    `db:"window_start" json:"window_start"`
 }
 
 // How many usage records and usage corrections of the split period back to
-// chain_from reached Purser before received_before. A switch compares it,
-// under the subscription row lock, with the count it rated to see whether
-// usage arrived while its closing document was rated.
-func (q *Queries) CountPhaseUsageReceivedBefore(ctx context.Context, arg CountPhaseUsageReceivedBeforeParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countPhaseUsageReceivedBefore,
+// chain_from reached Purser from received_since on, and before received_before
+// when set. A document is rated before the transaction that writes it, which
+// compares this count under the subscription row lock with the one it rated
+// after. received_since keeps the read as small as recent usage; it lies far
+// enough back (billingBasisMargin) to cover every row written meanwhile.
+func (q *Queries) CountPhaseUsageReceivedSince(ctx context.Context, arg CountPhaseUsageReceivedSinceParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countPhaseUsageReceivedSince,
 		arg.TenantID,
+		arg.ReceivedSince,
+		arg.ReceivedBefore,
 		arg.WindowEnd,
 		arg.ChainFrom,
 		arg.WindowStart,
-		arg.ReceivedBefore,
 	)
 	var records int64
 	err := row.Scan(&records)
@@ -491,13 +498,16 @@ SELECT COALESCE(SUM(amount_cents), 0)::bigint AS since_period_start_cents,
        ), 0)::bigint AS usage_cents
 FROM purser.balance_transactions
 WHERE tenant_id = $2::text::uuid
-  AND created_at >= $3::timestamptz
+  AND created_at >= GREATEST($3::timestamptz, $4::timestamptz)
+  AND ($5::timestamptz IS NULL OR created_at < $5::timestamptz)
 `
 
 type GetPrepaidStatementLedgerParams struct {
-	PeriodEnd   time.Time `db:"period_end" json:"period_end"`
-	TenantID    string    `db:"tenant_id" json:"tenant_id"`
-	PeriodStart time.Time `db:"period_start" json:"period_start"`
+	PeriodEnd    time.Time    `db:"period_end" json:"period_end"`
+	TenantID     string       `db:"tenant_id" json:"tenant_id"`
+	PeriodStart  time.Time    `db:"period_start" json:"period_start"`
+	PostedFrom   sql.NullTime `db:"posted_from" json:"posted_from"`
+	PostedBefore sql.NullTime `db:"posted_before" json:"posted_before"`
 }
 
 type GetPrepaidStatementLedgerRow struct {
@@ -508,11 +518,19 @@ type GetPrepaidStatementLedgerRow struct {
 	UsageCents            int64 `db:"usage_cents" json:"usage_cents"`
 }
 
-// Balance movements a statement states, read under the prepaid balance lock:
-// everything posted since the period start and since its end, and the
-// top-ups and usage deductions posted inside the period.
+// Balance movements a statement states: everything posted since the period
+// start and since its end, and the top-ups and usage deductions posted inside
+// the period. posted_from and posted_before split the read: the movements
+// before a time no open transaction can still post at are read ahead, and only
+// the later ones under the prepaid balance lock.
 func (q *Queries) GetPrepaidStatementLedger(ctx context.Context, arg GetPrepaidStatementLedgerParams) (GetPrepaidStatementLedgerRow, error) {
-	row := q.db.QueryRowContext(ctx, getPrepaidStatementLedger, arg.PeriodEnd, arg.TenantID, arg.PeriodStart)
+	row := q.db.QueryRowContext(ctx, getPrepaidStatementLedger,
+		arg.PeriodEnd,
+		arg.TenantID,
+		arg.PeriodStart,
+		arg.PostedFrom,
+		arg.PostedBefore,
+	)
 	var i GetPrepaidStatementLedgerRow
 	err := row.Scan(
 		&i.SincePeriodStartCents,
@@ -906,6 +924,85 @@ func (q *Queries) ListPrepaidDoubleCharges(ctx context.Context, arg ListPrepaidD
 	return items, nil
 }
 
+const readClusterPriceVersions = `-- name: ReadClusterPriceVersions :one
+SELECT COALESCE(string_agg(concat_ws(':', history.cluster_id, history.version_id), ',' ORDER BY history.cluster_id, history.version_id), '')::text AS versions
+FROM purser.cluster_pricing_history history
+WHERE history.cluster_id = ANY($1::text[])
+  AND history.effective_from <= $2::timestamptz
+  AND (history.effective_to IS NULL OR history.effective_to > $2::timestamptz)
+`
+
+type ReadClusterPriceVersionsParams struct {
+	ClusterIds []string  `db:"cluster_ids" json:"cluster_ids"`
+	AsOf       time.Time `db:"as_of" json:"as_of"`
+}
+
+// The price versions of the clusters in force at as_of, as one comparable text.
+func (q *Queries) ReadClusterPriceVersions(ctx context.Context, arg ReadClusterPriceVersionsParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, readClusterPriceVersions, pq.Array(arg.ClusterIds), arg.AsOf)
+	var versions string
+	err := row.Scan(&versions)
+	return versions, err
+}
+
+const readPrepaidBasis = `-- name: ReadPrepaidBasis :one
+SELECT (CASE WHEN ts.status = 'active' THEN COALESCE(ts.billing_model, 'postpaid') ELSE 'postpaid' END)::text AS billing_model,
+       ts.billing_period_start, ts.billing_period_end,
+       basis.observed_since::timestamptz AS observed_since,
+       (SELECT COUNT(*) FROM purser.prepaid_usage_settlements settlement
+        WHERE settlement.tenant_id = ts.tenant_id AND settlement.created_at >= basis.observed_since)::bigint AS settlements,
+       md5(concat_ws('|', ts.id, ts.tier_id, tier.tier_name, tier.base_price, tier.currency, tier.metering_enabled,
+           (SELECT concat_ws(':', COALESCE(og.base_price::text, '-'), og.waive_usage) FROM purser.subscription_operator_grants og
+            WHERE og.subscription_id = ts.id AND (og.expires_at IS NULL OR og.expires_at > NOW())),
+           (SELECT string_agg(concat_ws(':', r.meter, r.model, r.currency, r.included_quantity, r.unit_price, r.config::text), ',' ORDER BY r.meter)
+            FROM purser.tier_pricing_rules r WHERE r.tier_id = ts.tier_id),
+           'overrides',
+           (SELECT string_agg(concat_ws(':', o.meter, COALESCE(o.model, '-'), COALESCE(o.currency, '-'),
+                   COALESCE(o.included_quantity::text, '-'), COALESCE(o.unit_price::text, '-'), o.config::text), ',' ORDER BY o.meter)
+            FROM purser.subscription_pricing_overrides o WHERE o.subscription_id = ts.id)))::text AS prices
+FROM purser.tenant_subscriptions ts
+JOIN purser.billing_tiers tier ON tier.id = ts.tier_id
+CROSS JOIN LATERAL (SELECT COALESCE($1::timestamptz, NOW() - INTERVAL '2 hours') AS observed_since) basis
+WHERE ts.tenant_id = $2::text::uuid
+ORDER BY ts.created_at DESC
+LIMIT 1
+`
+
+type ReadPrepaidBasisParams struct {
+	ObservedSince sql.NullTime `db:"observed_since" json:"observed_since"`
+	TenantID      string       `db:"tenant_id" json:"tenant_id"`
+}
+
+type ReadPrepaidBasisRow struct {
+	BillingModel       string       `db:"billing_model" json:"billing_model"`
+	BillingPeriodStart sql.NullTime `db:"billing_period_start" json:"billing_period_start"`
+	BillingPeriodEnd   sql.NullTime `db:"billing_period_end" json:"billing_period_end"`
+	ObservedSince      time.Time    `db:"observed_since" json:"observed_since"`
+	Settlements        int64        `db:"settlements" json:"settlements"`
+	Prices             string       `db:"prices" json:"prices"`
+}
+
+// What a prepaid amount is computed from besides usage: the subscription's
+// model and period, the tier prices, overrides and operator grant in force, and
+// how many settlements were written from observed_since on (two hours before now
+// when unset). An amount is computed outside the transaction that charges it;
+// that transaction reads this again under its locks and charges only when
+// nothing changed. Every settlement inserts a row, so an equal count means the
+// settled total is still the one the amount was reduced by.
+func (q *Queries) ReadPrepaidBasis(ctx context.Context, arg ReadPrepaidBasisParams) (ReadPrepaidBasisRow, error) {
+	row := q.db.QueryRowContext(ctx, readPrepaidBasis, arg.ObservedSince, arg.TenantID)
+	var i ReadPrepaidBasisRow
+	err := row.Scan(
+		&i.BillingModel,
+		&i.BillingPeriodStart,
+		&i.BillingPeriodEnd,
+		&i.ObservedSince,
+		&i.Settlements,
+		&i.Prices,
+	)
+	return i, err
+}
+
 const startBillingPhase = `-- name: StartBillingPhase :execrows
 UPDATE purser.tenant_subscriptions
 SET billing_period_start = $1::timestamp,
@@ -938,12 +1035,16 @@ FROM purser.prepaid_usage_settlements
 WHERE tenant_id = $1::text::uuid
   AND billing_period_start >= $2::timestamptz
   AND billing_period_start < $3::timestamptz
+  AND ($4::timestamptz IS NULL OR created_at >= $4::timestamptz)
+  AND ($5::timestamptz IS NULL OR created_at < $5::timestamptz)
 `
 
 type SumPrepaidUsageSettlementsForStatementParams struct {
-	TenantID    string    `db:"tenant_id" json:"tenant_id"`
-	PeriodStart time.Time `db:"period_start" json:"period_start"`
-	PeriodEnd   time.Time `db:"period_end" json:"period_end"`
+	TenantID      string       `db:"tenant_id" json:"tenant_id"`
+	PeriodStart   time.Time    `db:"period_start" json:"period_start"`
+	PeriodEnd     time.Time    `db:"period_end" json:"period_end"`
+	SettledFrom   sql.NullTime `db:"settled_from" json:"settled_from"`
+	SettledBefore sql.NullTime `db:"settled_before" json:"settled_before"`
 }
 
 type SumPrepaidUsageSettlementsForStatementRow struct {
@@ -952,9 +1053,16 @@ type SumPrepaidUsageSettlementsForStatementRow struct {
 }
 
 // What prepaid usage settlements took from the balance for usage of billing
-// periods starting inside [period_start, period_end).
+// periods starting inside [period_start, period_end), of the settlements written
+// from settled_from on and before settled_before when set.
 func (q *Queries) SumPrepaidUsageSettlementsForStatement(ctx context.Context, arg SumPrepaidUsageSettlementsForStatementParams) (SumPrepaidUsageSettlementsForStatementRow, error) {
-	row := q.db.QueryRowContext(ctx, sumPrepaidUsageSettlementsForStatement, arg.TenantID, arg.PeriodStart, arg.PeriodEnd)
+	row := q.db.QueryRowContext(ctx, sumPrepaidUsageSettlementsForStatement,
+		arg.TenantID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.SettledFrom,
+		arg.SettledBefore,
+	)
 	var i SumPrepaidUsageSettlementsForStatementRow
 	err := row.Scan(&i.AmountMicro, &i.Settlements)
 	return i, err

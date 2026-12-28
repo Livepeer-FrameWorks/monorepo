@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
@@ -970,124 +969,190 @@ type prepaidUsageSettlementResult struct {
 	desiredCumulativeMicro int64
 }
 
+// prepaidSettlement is a report's settlement computed before the transaction
+// that charges it: what the usage of the billing period costs so far, and what
+// its settlements took already.
+type prepaidSettlement struct {
+	basis                  *prepaidBasis
+	periodStart, periodEnd time.Time
+	desiredMicro           int64
+	settledMicro           int64
+}
+
+// prepaidSettlementOutcome is what charging a computed settlement did.
+type prepaidSettlementOutcome int
+
+const (
+	prepaidUsageSettled prepaidSettlementOutcome = iota
+	prepaidUsageSettledByPeer
+	prepaidUsageLeftPrepaid
+)
+
+// prepaidSettlementAttempts bounds how often a settlement is computed again
+// because prices or another settlement changed under it; the report is
+// delivered again after that.
+const prepaidSettlementAttempts = 5
+
 // processPrepaidUsage rates the tenant's cumulative billing-period usage and
 // deducts only the marginal change from prepaid balance. Applying included
 // allowances to each five-minute report would renew the allowance every five
 // minutes and structurally undercharge. Base subscription fees are never part
 // of this path.
+//
+// The amount is computed without a lock (rateReportSettlement) and charged in a
+// short transaction that computes nothing (chargeReportSettlement), so top-ups
+// and plan changes of the tenant never wait for the usage read or for
+// Quartermaster.
 func (jm *JobManager) processPrepaidUsage(ctx context.Context, summary models.UsageSummary, acceptedUsage []canonicalUsageDelta) error {
-	periodStart, _, _, err := parseUsageSummaryPeriod(summary)
+	reportStart, _, _, err := parseUsageSummaryPeriod(summary)
 	if err != nil {
 		return err
+	}
+	for attempt := 1; ; attempt++ {
+		settlement, rateErr := jm.rateReportSettlement(ctx, summary, acceptedUsage, reportStart)
+		if rateErr != nil || settlement == nil {
+			return rateErr
+		}
+		result, outcome, chargeErr := jm.chargeReportSettlement(ctx, summary, settlement)
+		if errors.Is(chargeErr, errPrepaidBasisChanged) && attempt < prepaidSettlementAttempts {
+			continue
+		}
+		if chargeErr != nil {
+			return chargeErr
+		}
+		jm.afterReportSettlement(ctx, summary, settlement, result, outcome)
+		return nil
+	}
+}
+
+// rateReportSettlement computes the settlement of a report. It returns nil when
+// the report has nothing to settle.
+func (jm *JobManager) rateReportSettlement(ctx context.Context, summary models.UsageSummary, acceptedUsage []canonicalUsageDelta, reportStart time.Time) (*prepaidSettlement, error) {
+	queries := purserdb.New(jm.db)
+	// Read first: a price or settlement that changes from here on is noticed
+	// when the amount is charged.
+	basis, err := readPrepaidBasis(ctx, queries, summary.TenantID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
 	}
 	tier, err := billingpkg.LoadEffectiveTier(ctx, jm.db, summary.TenantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		jm.logger.WithField("tenant_id", summary.TenantID).Debug("No active subscription for prepaid usage")
-		return nil
+		return nil, nil
 	}
 	if err != nil {
-		return fmt.Errorf("failed to get effective tier: %w", err)
+		return nil, fmt.Errorf("failed to get effective tier: %w", err)
 	}
 	if !tier.MeteringEnabled {
-		return nil
+		return nil, nil
 	}
-
 	currency := tier.Currency
 	if currency == "" {
 		currency = billing.LedgerCurrency
 	}
 	if currency != billing.LedgerCurrency {
-		return fmt.Errorf("prepaid balance currency %s cannot settle usage priced in %s", billing.LedgerCurrency, currency)
+		return nil, fmt.Errorf("prepaid balance currency %s cannot settle usage priced in %s", billing.LedgerCurrency, currency)
 	}
 	if len(acceptedUsage) == 0 {
-		return nil
+		return nil, nil
 	}
-	alreadySettled, queryErr := purserdb.New(jm.db).PrepaidUsageSettlementExists(ctx, summary.ReportID)
-	if queryErr != nil {
-		return fmt.Errorf("check prepaid usage settlement: %w", queryErr)
+	alreadySettled, err := queries.PrepaidUsageSettlementExists(ctx, summary.ReportID)
+	if err != nil {
+		return nil, fmt.Errorf("check prepaid usage settlement: %w", err)
 	}
 	if alreadySettled {
-		return nil
+		return nil, nil
 	}
+	settlement := &prepaidSettlement{basis: basis}
+	settlement.periodStart, settlement.periodEnd = prepaidPhasePeriod(basis.row.BillingPeriodStart, basis.row.BillingPeriodEnd, reportStart)
+	phase, err := prepaidUsagePhase(ctx, jm.db, summary.TenantID, settlement.periodStart, settlement.periodEnd)
+	if err != nil {
+		return nil, err
+	}
+	perCluster, err := collectPhaseDimensionedUsage(ctx, queries, summary.TenantID, phase)
+	if err != nil {
+		return nil, fmt.Errorf("collect cumulative prepaid usage: %w", err)
+	}
+	settlement.settledMicro, err = queries.SumPrepaidUsageSettlements(ctx, purserdb.SumPrepaidUsageSettlementsParams{
+		TenantID: summary.TenantID, BillingPeriodStart: settlement.periodStart, BillingPeriodEnd: settlement.periodEnd,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sum prior prepaid usage settlements: %w", err)
+	}
+	if err = basis.readClusterVersions(ctx, queries, usageClusterIDs(perCluster), settlement.periodStart); err != nil {
+		return nil, err
+	}
+	desired, err := jm.rateCumulativePrepaidUsage(ctx, summary.TenantID, settlement.periodStart, settlement.periodEnd, tier, perCluster)
+	if err != nil {
+		return nil, err
+	}
+	settlement.desiredMicro = desired.Mul(decimal.NewFromInt(1_000_000)).Round(0).IntPart()
+	return settlement, nil
+}
+
+// chargeReportSettlement takes a computed settlement from the balance and
+// records it, unless the report was settled meanwhile, the tenant left prepaid,
+// or what it was computed from changed (errPrepaidBasisChanged).
+func (jm *JobManager) chargeReportSettlement(ctx context.Context, summary models.UsageSummary, settlement *prepaidSettlement) (prepaidUsageSettlementResult, prepaidSettlementOutcome, error) {
+	currency := billing.LedgerCurrency
 	referenceID := usageSummaryReferenceID(summary)
-	periodLabel := summary.PeriodStart.UTC().Format(time.RFC3339) + "/" + summary.PeriodEnd.UTC().Format(time.RFC3339)
 	result := prepaidUsageSettlementResult{}
-	settledByPeer, leftPrepaid := false, false
-	var billingPeriodStart time.Time
-	err = database.WithRetryablePostgresTx(ctx, jm.db, nil, func(tx *sql.Tx) error {
+	outcome := prepaidUsageSettled
+	txCtx, cancel := context.WithTimeout(ctx, usageWriteTimeout)
+	defer cancel()
+	err := database.WithRetryablePostgresTx(txCtx, jm.db, nil, func(tx *sql.Tx) error {
 		// WithRetryablePostgresTx can invoke this closure again after either a
 		// body or commit failure. Never carry an aborted attempt's outcome into
 		// the successful attempt's post-commit threshold handling.
-		result = prepaidUsageSettlementResult{}
-		settledByPeer, leftPrepaid = false, false
+		result, outcome = prepaidUsageSettlementResult{}, prepaidUsageSettled
 		queries := purserdb.New(tx)
 		// The subscription row lock comes first, as in the switches between
 		// prepaid and postpaid: a settlement never runs against a period a
 		// switch is closing. A tenant that left prepaid since the report was
 		// received has its prepaid phase closed by a statement, which settled
 		// the phase's usage.
-		subscription, lockErr := queries.LockSubscriptionForUsage(ctx, summary.TenantID)
-		if errors.Is(lockErr, sql.ErrNoRows) {
-			leftPrepaid = true
+		subscription, lockErr := queries.LockSubscriptionForUsage(txCtx, summary.TenantID)
+		if errors.Is(lockErr, sql.ErrNoRows) || (lockErr == nil && subscription.BillingModel != "prepaid") {
+			outcome = prepaidUsageLeftPrepaid
 			return nil
 		}
 		if lockErr != nil {
 			return fmt.Errorf("lock subscription: %w", lockErr)
 		}
-		if subscription.BillingModel != "prepaid" {
-			leftPrepaid = true
-			return nil
-		}
-		var billingPeriodEnd time.Time
-		billingPeriodStart, billingPeriodEnd = prepaidPhasePeriod(subscription.BillingPeriodStart, subscription.BillingPeriodEnd, periodStart)
-		if insertErr := queries.EnsurePrepaidBalance(ctx, purserdb.EnsurePrepaidBalanceParams{
+		if insertErr := queries.EnsurePrepaidBalance(txCtx, purserdb.EnsurePrepaidBalanceParams{
 			TenantID: summary.TenantID, Currency: currency,
 		}); insertErr != nil {
 			return fmt.Errorf("ensure prepaid balance: %w", insertErr)
 		}
-		lockedBalance, lockErr := queries.LockPrepaidBalance(ctx, purserdb.LockPrepaidBalanceParams{
+		lockedBalance, lockErr := queries.LockPrepaidBalance(txCtx, purserdb.LockPrepaidBalanceParams{
 			TenantID: summary.TenantID, Currency: currency,
 		})
 		if lockErr != nil {
 			return fmt.Errorf("lock prepaid balance: %w", lockErr)
 		}
-
-		alreadySettled, existsErr := queries.PrepaidUsageSettlementExists(ctx, summary.ReportID)
+		alreadySettled, existsErr := queries.PrepaidUsageSettlementExists(txCtx, summary.ReportID)
 		if existsErr != nil {
 			return fmt.Errorf("recheck prepaid usage settlement: %w", existsErr)
 		}
 		if alreadySettled {
-			settledByPeer = true
+			outcome = prepaidUsageSettledByPeer
 			return nil
 		}
+		if checkErr := settlement.basis.checkTx(txCtx, queries); checkErr != nil {
+			return checkErr
+		}
 
-		phase, phaseErr := prepaidUsagePhase(ctx, tx, summary.TenantID, billingPeriodStart, billingPeriodEnd)
-		if phaseErr != nil {
-			return phaseErr
-		}
-		perCluster, collectErr := collectPhaseDimensionedUsage(ctx, queries, summary.TenantID, phase)
-		if collectErr != nil {
-			return fmt.Errorf("collect cumulative prepaid usage: %w", collectErr)
-		}
-		desiredAmount, rateErr := jm.rateCumulativePrepaidUsage(ctx, summary.TenantID, billingPeriodStart, billingPeriodEnd, tier, perCluster)
-		if rateErr != nil {
-			return rateErr
-		}
-		result.desiredCumulativeMicro = desiredAmount.Mul(decimal.NewFromInt(1_000_000)).Round(0).IntPart()
-
-		previouslySettledMicro, sumErr := queries.SumPrepaidUsageSettlements(ctx, purserdb.SumPrepaidUsageSettlementsParams{
-			TenantID: summary.TenantID, BillingPeriodStart: billingPeriodStart, BillingPeriodEnd: billingPeriodEnd,
-		})
-		if sumErr != nil {
-			return fmt.Errorf("sum prior prepaid usage settlements: %w", sumErr)
-		}
-		result.marginalMicro = result.desiredCumulativeMicro - previouslySettledMicro
+		result.desiredCumulativeMicro = settlement.desiredMicro
+		result.marginalMicro = settlement.desiredMicro - settlement.settledMicro
 		result.previousBalanceCents = lockedBalance.BalanceCents
 		result.newBalanceCents = lockedBalance.BalanceCents
 		if result.marginalMicro != 0 {
 			var applyErr error
 			result.previousBalanceCents, result.newBalanceCents, result.applied, applyErr = applyPrepaidBalanceForUsageMicroLocked(
-				ctx, queries, summary.TenantID, result.marginalMicro, "Usage: "+periodLabel, referenceID,
+				txCtx, queries, summary.TenantID, result.marginalMicro, "Usage: "+usageReportPeriodLabel(summary), referenceID,
 				lockedBalance.BalanceCents, lockedBalance.BalanceRemainderMicro,
 			)
 			if applyErr != nil {
@@ -1098,9 +1163,9 @@ func (jm *JobManager) processPrepaidUsage(ctx context.Context, summary models.Us
 			}
 		}
 
-		rows, insertErr := queries.InsertPrepaidUsageSettlement(ctx, purserdb.InsertPrepaidUsageSettlementParams{
+		rows, insertErr := queries.InsertPrepaidUsageSettlement(txCtx, purserdb.InsertPrepaidUsageSettlementParams{
 			ReportID: summary.ReportID, TenantID: summary.TenantID,
-			BillingPeriodStart: billingPeriodStart, BillingPeriodEnd: billingPeriodEnd,
+			BillingPeriodStart: settlement.periodStart, BillingPeriodEnd: settlement.periodEnd,
 			AmountMicro: result.marginalMicro, CumulativeAmountMicro: result.desiredCumulativeMicro,
 			Currency: currency,
 		})
@@ -1112,35 +1177,37 @@ func (jm *JobManager) processPrepaidUsage(ctx context.Context, summary models.Us
 		}
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-	if settledByPeer {
-		return nil
-	}
-	if leftPrepaid {
+	return result, outcome, err
+}
+
+func usageReportPeriodLabel(summary models.UsageSummary) string {
+	return summary.PeriodStart.UTC().Format(time.RFC3339) + "/" + summary.PeriodEnd.UTC().Format(time.RFC3339)
+}
+
+func (jm *JobManager) afterReportSettlement(ctx context.Context, summary models.UsageSummary, settlement *prepaidSettlement, result prepaidUsageSettlementResult, outcome prepaidSettlementOutcome) {
+	switch outcome {
+	case prepaidUsageSettledByPeer:
+		return
+	case prepaidUsageLeftPrepaid:
 		jm.logger.WithFields(logging.Fields{
 			"tenant_id": summary.TenantID,
 			"report_id": summary.ReportID,
 		}).Info("Tenant left prepaid before its usage report was settled; the prepaid phase's statement settled it")
-		return nil
+		return
+	case prepaidUsageSettled:
 	}
-
 	jm.logger.WithFields(logging.Fields{
 		"tenant_id":               summary.TenantID,
-		"period":                  periodLabel,
-		"billing_period_start":    billingPeriodStart.Format(time.RFC3339),
+		"period":                  usageReportPeriodLabel(summary),
+		"billing_period_start":    settlement.periodStart.Format(time.RFC3339),
 		"marginal_micro":          result.marginalMicro,
 		"cumulative_amount_micro": result.desiredCumulativeMicro,
 	}).Info("Settled cumulative prepaid usage")
-
 	if result.applied && jm.thresholdEnforcer != nil {
 		if err := jm.thresholdEnforcer.EnforcePrepaidThresholds(ctx, summary.TenantID, result.previousBalanceCents, result.newBalanceCents); err != nil {
 			jm.logger.WithError(err).WithField("tenant_id", summary.TenantID).Warn("Failed to enforce prepaid thresholds")
 		}
 	}
-
-	return nil
 }
 
 func (jm *JobManager) prepaidBillingPeriod(ctx context.Context, tenantID string, at time.Time) (time.Time, time.Time, error) {
@@ -3011,330 +3078,6 @@ func parseUsageSummaryPeriod(summary models.UsageSummary) (time.Time, time.Time,
 func (jm *JobManager) processUsageSummary(ctx context.Context, summary models.UsageSummary, source string) ([]canonicalUsageDelta, error) {
 	accepted, _, err := jm.receiveUsageSummary(ctx, summary, source)
 	return accepted, err
-}
-
-// receiveUsageSummary stores a usage summary in one transaction that holds
-// the tenant's subscription row FOR SHARE (LockSubscriptionForUsage) and
-// returns the accepted usage with the billing model to process it under. A
-// switch between prepaid and postpaid holds that row FOR UPDATE, so the
-// report's records commit before the switch counts the usage of the phase it
-// closes, or after the switch committed and dated no earlier than it: every
-// record belongs to exactly one phase, and the model returned is that
-// phase's. A tenant without a subscription is postpaid.
-func (jm *JobManager) receiveUsageSummary(ctx context.Context, summary models.UsageSummary, source string) ([]canonicalUsageDelta, string, error) {
-	var accepted []canonicalUsageDelta
-	var billingModel string
-	err := database.WithRetryablePostgresTx(ctx, jm.db, nil, func(tx *sql.Tx) error {
-		var txErr error
-		accepted, billingModel, txErr = jm.receiveUsageSummaryTx(ctx, tx, summary, source)
-		return txErr
-	})
-	if err != nil {
-		return nil, "", err
-	}
-	return accepted, billingModel, nil
-}
-
-// receiveUsageSummaryTx is receiveUsageSummary inside the caller's
-// transaction; the subscription row stays locked until it ends.
-func (jm *JobManager) receiveUsageSummaryTx(ctx context.Context, tx *sql.Tx, summary models.UsageSummary, source string) ([]canonicalUsageDelta, string, error) {
-	billingModel := "postpaid"
-	queries := purserdb.New(tx)
-	subscription, err := queries.LockSubscriptionForUsage(ctx, summary.TenantID)
-	switch {
-	case err == nil:
-		billingModel = subscription.BillingModel
-	case errors.Is(err, sql.ErrNoRows):
-	default:
-		return nil, "", fmt.Errorf("lock subscription for usage: %w", err)
-	}
-	accepted, err := jm.persistUsageSummary(ctx, queries, summary, source)
-	if err != nil {
-		return nil, "", err
-	}
-	return accepted, billingModel, nil
-}
-
-// persistUsageSummary writes a usage summary's records, provider usage and
-// corrections with queries. Records failing validation go to quarantine
-// outside the transaction, so a failed quarantine write does not abort it.
-func (jm *JobManager) persistUsageSummary(ctx context.Context, queries *purserdb.Queries, summary models.UsageSummary, source string) ([]canonicalUsageDelta, error) {
-	periodStart, periodEnd, granularity, err := parseUsageSummaryPeriod(summary)
-	if err != nil {
-		return nil, err
-	}
-
-	acceptedUsage := []canonicalUsageDelta{}
-
-	for _, meter := range summary.Meters {
-		usageType := meter.Meter
-		usageValue := meter.Quantity
-		if usageValue <= 0 {
-			continue
-		}
-		dimensions := normalizedUsageDimensions(meter.Dimensions)
-		dimensionJSON, marshalErr := json.Marshal(dimensions)
-		if marshalErr != nil {
-			return nil, fmt.Errorf("marshal dimensions for %s: %w", usageType, marshalErr)
-		}
-		dimensionKey := usageDimensionKey(dimensionJSON)
-		usageDetails := models.JSONB{
-			"source":        source,
-			"source_id":     summary.SourceID,
-			"report_id":     summary.ReportID,
-			"unit":          meter.Unit,
-			"dimensions":    dimensions,
-			"source_region": summary.SourceRegion,
-		}
-		usageDetailsJSON, marshalErr := json.Marshal(usageDetails)
-		if marshalErr != nil {
-			return nil, fmt.Errorf("marshal usage details for %s: %w", usageType, marshalErr)
-		}
-
-		// Per-record validation: rated meters must come in as 5-minute
-		// delta rows on aligned period boundaries. Mismatches go to
-		// purser.usage_records_quarantine with the rejection reason so
-		// operators can inspect; the bad row is NOT written to
-		// usage_records and therefore never billed. See
-		// docs/architecture/meter-contracts.md.
-		valueKind := "delta"
-		rejection := validateUsageRecord(usageType, usageValue, periodStart, periodEnd, granularity, valueKind)
-		if rejection == "" && summary.ClusterID == "" {
-			rejection = "missing_cluster_id"
-		}
-		if rejection != "" {
-			if qErr := purserdb.New(jm.db).InsertUsageRecordQuarantine(ctx, purserdb.InsertUsageRecordQuarantineParams{
-				TenantID:       summary.TenantID,
-				ClusterID:      summary.ClusterID,
-				UsageType:      usageType,
-				UsageValue:     usageValue,
-				UsageDetails:   json.RawMessage(usageDetailsJSON),
-				PeriodStart:    sql.NullTime{Time: periodStart, Valid: true},
-				PeriodEnd:      sql.NullTime{Time: periodEnd, Valid: true},
-				Granularity:    granularity,
-				ValueKind:      sql.NullString{String: valueKind, Valid: true},
-				RejectedReason: rejection,
-				Source:         source,
-				RawPayload:     json.RawMessage(usageDetailsJSON),
-			}); qErr != nil {
-				jm.logger.WithError(qErr).WithFields(logging.Fields{
-					"tenant_id":  summary.TenantID,
-					"usage_type": usageType,
-				}).Warn("Failed to write usage_records_quarantine row")
-			}
-			if jm.billing.metrics != nil && jm.billing.metrics.UsageQuarantine != nil {
-				jm.billing.metrics.UsageQuarantine.WithLabelValues(usageType, rejection).Inc()
-			}
-			continue
-		}
-		if source == legacyKafkaSource {
-			adopted, legacyErr := queries.AdoptLegacyUsageRecord(ctx, purserdb.AdoptLegacyUsageRecordParams{
-				Unit: meter.Unit, ReportID: summary.ReportID, UsageDetails: json.RawMessage(usageDetailsJSON),
-				TenantID: summary.TenantID, ClusterID: summary.ClusterID, UsageType: usageType,
-				PeriodStart: sql.NullTime{Time: periodStart, Valid: true},
-				PeriodEnd:   sql.NullTime{Time: periodEnd, Valid: true},
-			})
-			if legacyErr != nil {
-				return nil, fmt.Errorf("adopt migrated legacy usage %s: %w", usageType, legacyErr)
-			}
-			if adopted > 0 {
-				acceptedUsage = append(acceptedUsage, canonicalUsageDelta{
-					clusterID: summary.ClusterID, usageType: usageType, unit: meter.Unit,
-					dimensions: dimensions, usageValue: usageValue, usageDetails: usageDetails,
-				})
-				continue
-			}
-		}
-
-		err = queries.UpsertCanonicalUsageRecord(ctx, purserdb.UpsertCanonicalUsageRecordParams{
-			TenantID:     summary.TenantID,
-			ClusterID:    summary.ClusterID,
-			UsageType:    usageType,
-			Unit:         meter.Unit,
-			Dimensions:   json.RawMessage(dimensionJSON),
-			DimensionKey: dimensionKey,
-			SourceID:     summary.SourceID,
-			ReportID:     summary.ReportID,
-			UsageValue:   usageValue,
-			UsageDetails: json.RawMessage(usageDetailsJSON),
-			PeriodStart:  sql.NullTime{Time: periodStart, Valid: true},
-			PeriodEnd:    sql.NullTime{Time: periodEnd, Valid: true},
-			Granularity:  granularity,
-			ValueKind:    valueKind,
-		})
-
-		if err != nil {
-			return nil, fmt.Errorf("failed to upsert %s: %w", usageType, err)
-		}
-		if jm.billing.metrics != nil && jm.billing.metrics.UsageRecords != nil {
-			jm.billing.metrics.UsageRecords.WithLabelValues(usageType).Inc()
-		}
-		acceptedUsage = append(acceptedUsage, canonicalUsageDelta{
-			clusterID:    summary.ClusterID,
-			usageType:    usageType,
-			unit:         meter.Unit,
-			dimensions:   dimensions,
-			usageValue:   usageValue,
-			usageDetails: usageDetails,
-		})
-	}
-
-	if persistErr := persistProviderUsage(ctx, queries, summary, periodStart, periodEnd, granularity, source); persistErr != nil {
-		return nil, persistErr
-	}
-	acceptedAdjustments, err := persistUsageAdjustments(ctx, queries, summary, source)
-	if err != nil {
-		return nil, err
-	}
-	acceptedUsage = append(acceptedUsage, acceptedAdjustments...)
-
-	return acceptedUsage, nil
-}
-
-func usageDimensionKey(dimensionJSON []byte) string {
-	dimensionHash := sha256.Sum256(dimensionJSON)
-	return fmt.Sprintf("%x", dimensionHash[:])
-}
-
-func persistProviderUsage(ctx context.Context, queries *purserdb.Queries, summary models.UsageSummary, periodStart, periodEnd time.Time, granularity, source string) error {
-	if rejection := validateCanonicalUsageWindow(periodStart, periodEnd, granularity, "delta"); rejection != "" {
-		return fmt.Errorf("reject storage provider usage for non-canonical period: %s", rejection)
-	}
-	for _, rec := range summary.ProviderUsage {
-		if rec.Meter.Quantity <= 0 {
-			continue
-		}
-		if !rating.ValidMeter(rating.Meter(rec.Meter.Meter)) {
-			return fmt.Errorf("invalid provider usage_type %q", rec.Meter.Meter)
-		}
-		dimensions := normalizedUsageDimensions(rec.Meter.Dimensions)
-		dimensionJSON, err := json.Marshal(dimensions)
-		if err != nil {
-			return fmt.Errorf("marshal provider dimensions: %w", err)
-		}
-		dimensionHash := sha256.Sum256(dimensionJSON)
-		dimensionKey := fmt.Sprintf("%x", dimensionHash[:])
-		details := models.JSONB{
-			"source":              source,
-			"source_id":           summary.SourceID,
-			"report_id":           summary.ReportID,
-			"provider_tenant_id":  rec.ProviderTenantID,
-			"provider_cluster_id": rec.ProviderClusterID,
-			"dimensions":          dimensions,
-		}
-		detailsJSON, marshalErr := json.Marshal(details)
-		if marshalErr != nil {
-			return fmt.Errorf("marshal provider usage details: %w", marshalErr)
-		}
-		if source == legacyKafkaSource {
-			err = queries.UpsertLegacyProviderUsageRecord(ctx, purserdb.UpsertLegacyProviderUsageRecordParams{
-				UsageTenantID: summary.TenantID, WorkClusterID: summary.ClusterID,
-				ProviderTenantID: rec.ProviderTenantID, ProviderClusterID: rec.ProviderClusterID,
-				UsageType: rec.Meter.Meter, Unit: rec.Meter.Unit, UsageValue: rec.Meter.Quantity,
-				Dimensions: json.RawMessage(dimensionJSON), ReportID: summary.ReportID,
-				PeriodStart: periodStart, PeriodEnd: periodEnd, Source: source,
-				UsageDetails: json.RawMessage(detailsJSON),
-			})
-			if err != nil {
-				return fmt.Errorf("upsert legacy provider usage %s/%s: %w", rec.ProviderTenantID, rec.Meter.Meter, err)
-			}
-			continue
-		}
-		err = queries.UpsertProviderUsageRecord(ctx, purserdb.UpsertProviderUsageRecordParams{
-			UsageTenantID:     summary.TenantID,
-			WorkClusterID:     summary.ClusterID,
-			ProviderTenantID:  rec.ProviderTenantID,
-			ProviderClusterID: rec.ProviderClusterID,
-			UsageType:         rec.Meter.Meter,
-			Unit:              rec.Meter.Unit,
-			UsageValue:        rec.Meter.Quantity,
-			Dimensions:        json.RawMessage(dimensionJSON),
-			DimensionKey:      dimensionKey,
-			SourceID:          summary.SourceID,
-			ReportID:          summary.ReportID,
-			PeriodStart:       periodStart,
-			PeriodEnd:         periodEnd,
-			Source:            source,
-			UsageDetails:      json.RawMessage(detailsJSON),
-		})
-		if err != nil {
-			return fmt.Errorf("upsert provider usage %s/%s: %w", rec.ProviderTenantID, rec.Meter.Meter, err)
-		}
-	}
-	return nil
-}
-
-func persistUsageAdjustments(ctx context.Context, queries *purserdb.Queries, summary models.UsageSummary, source string) ([]canonicalUsageDelta, error) {
-	accepted := []canonicalUsageDelta{}
-	for _, adj := range summary.UsageAdjustments {
-		if adj.DeltaValue == 0 {
-			continue
-		}
-		if !rating.ValidMeter(rating.Meter(adj.UsageType)) {
-			return nil, fmt.Errorf("invalid usage adjustment usage_type %q", adj.UsageType)
-		}
-		if adj.SourceSystem == "" || adj.SourceID == "" {
-			return nil, fmt.Errorf("usage adjustment missing source identity for %s", adj.UsageType)
-		}
-		if adj.ClusterID == "" {
-			adj.ClusterID = summary.ClusterID
-		}
-		if adj.ClusterID == "" {
-			return nil, fmt.Errorf("usage adjustment %s missing cluster_id", adj.SourceID)
-		}
-		if adj.PeriodStart.IsZero() || adj.PeriodEnd.IsZero() || !adj.PeriodEnd.After(adj.PeriodStart) {
-			return nil, fmt.Errorf("usage adjustment %s has invalid period", adj.SourceID)
-		}
-		if adj.Details == nil {
-			adj.Details = models.JSONB{}
-		}
-		if adj.Unit == "" {
-			unit, unitErr := queries.GetMeterUnitForAdjustment(ctx, adj.UsageType)
-			if unitErr != nil {
-				return nil, fmt.Errorf("resolve adjustment unit for %s: %w", adj.UsageType, unitErr)
-			}
-			adj.Unit = unit
-		}
-		adj.Dimensions = normalizedUsageDimensions(adj.Dimensions)
-		dimensionJSON, err := json.Marshal(adj.Dimensions)
-		if err != nil {
-			return nil, fmt.Errorf("marshal adjustment dimensions: %w", err)
-		}
-		dimensionHash := sha256.Sum256(dimensionJSON)
-		dimensionKey := fmt.Sprintf("%x", dimensionHash[:])
-		adj.Details["source"] = source
-		detailsJSON, marshalErr := json.Marshal(adj.Details)
-		if marshalErr != nil {
-			return nil, fmt.Errorf("marshal adjustment details: %w", marshalErr)
-		}
-		err = queries.UpsertUsageAdjustment(ctx, purserdb.UpsertUsageAdjustmentParams{
-			TenantID:     summary.TenantID,
-			ClusterID:    adj.ClusterID,
-			UsageType:    adj.UsageType,
-			Unit:         adj.Unit,
-			Dimensions:   json.RawMessage(dimensionJSON),
-			DimensionKey: dimensionKey,
-			DeltaValue:   adj.DeltaValue,
-			PeriodStart:  adj.PeriodStart,
-			PeriodEnd:    adj.PeriodEnd,
-			SourceSystem: adj.SourceSystem,
-			SourceID:     adj.SourceID,
-			Reason:       sql.NullString{String: adj.Reason, Valid: adj.Reason != ""},
-			Details:      json.RawMessage(detailsJSON),
-		})
-		if err != nil {
-			return nil, fmt.Errorf("upsert usage adjustment %s: %w", adj.SourceID, err)
-		}
-		accepted = append(accepted, canonicalUsageDelta{
-			clusterID:    adj.ClusterID,
-			usageType:    adj.UsageType,
-			unit:         adj.Unit,
-			dimensions:   adj.Dimensions,
-			usageValue:   adj.DeltaValue,
-			usageDetails: adj.Details,
-		})
-	}
-	return accepted, nil
 }
 
 // validateUsageRecord checks per-meter constraints. Returns "" on

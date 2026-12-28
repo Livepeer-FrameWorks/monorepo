@@ -212,10 +212,12 @@ type Querier interface {
 	CountOpenMeteringAnomalies(ctx context.Context, arg CountOpenMeteringAnomaliesParams) (int64, error)
 	CountPaymentReversalsNeedingReview(ctx context.Context) (int64, error)
 	// How many usage records and usage corrections of the split period back to
-	// chain_from reached Purser before received_before. A switch compares it,
-	// under the subscription row lock, with the count it rated to see whether
-	// usage arrived while its closing document was rated.
-	CountPhaseUsageReceivedBefore(ctx context.Context, arg CountPhaseUsageReceivedBeforeParams) (int64, error)
+	// chain_from reached Purser from received_since on, and before received_before
+	// when set. A document is rated before the transaction that writes it, which
+	// compares this count under the subscription row lock with the one it rated
+	// after. received_since keeps the read as small as recent usage; it lies far
+	// enough back (billingBasisMargin) to cover every row written meanwhile.
+	CountPhaseUsageReceivedSince(ctx context.Context, arg CountPhaseUsageReceivedSinceParams) (int64, error)
 	// Exact service-wide counts over indexed failure cohorts. Exclusion keys are
 	// fetched once per cohort instead of once for every aggregate input row.
 	CountRepeatedFreeFallbackFailures(ctx context.Context) (CountRepeatedFreeFallbackFailuresRow, error)
@@ -538,9 +540,11 @@ type Querier interface {
 	// draft keeps the draft's created_at. It states the parties recorded when it
 	// was finalized; a statement finalized without them states the current ones.
 	GetPrepaidStatementDocument(ctx context.Context, arg GetPrepaidStatementDocumentParams) (GetPrepaidStatementDocumentRow, error)
-	// Balance movements a statement states, read under the prepaid balance lock:
-	// everything posted since the period start and since its end, and the
-	// top-ups and usage deductions posted inside the period.
+	// Balance movements a statement states: everything posted since the period
+	// start and since its end, and the top-ups and usage deductions posted inside
+	// the period. posted_from and posted_before split the read: the movements
+	// before a time no open transaction can still post at are read ahead, and only
+	// the later ones under the prepaid balance lock.
 	GetPrepaidStatementLedger(ctx context.Context, arg GetPrepaidStatementLedgerParams) (GetPrepaidStatementLedgerRow, error)
 	GetPreparedX402SettlementAttempt(ctx context.Context, settlementID string) (GetPreparedX402SettlementAttemptRow, error)
 	// The original and EUR amounts already reversed from one payment or top-up by
@@ -691,6 +695,14 @@ type Querier interface {
 	InsertBootstrapClusterPricing(ctx context.Context, arg InsertBootstrapClusterPricingParams) error
 	InsertBootstrapEntitlementOverride(ctx context.Context, arg InsertBootstrapEntitlementOverrideParams) error
 	InsertBootstrapTenantSubscription(ctx context.Context, arg InsertBootstrapTenantSubscriptionParams) error
+	// One report's usage records in one statement: the writer holds the tenant's
+	// subscription row, so the rows cost one round trip however many there are.
+	// created_at is the receipt time that assigns a record to a billing phase.
+	// The writer holds the subscription row FOR SHARE (LockSubscriptionForUsage),
+	// so a switch that committed before has its closing document visible here;
+	// a record written after a switch is never dated before it, whenever its
+	// transaction began.
+	InsertCanonicalUsageRecords(ctx context.Context, arg InsertCanonicalUsageRecordsParams) error
 	InsertCheckoutRecoveryAudit(ctx context.Context, arg InsertCheckoutRecoveryAuditParams) (string, error)
 	// Adds a cluster's first pricing row. A row another edit added first is left
 	// alone and affects no row; the caller then locks and merges into it.
@@ -740,6 +752,8 @@ type Querier interface {
 	InsertPreparedX402SettlementAttempt(ctx context.Context, arg InsertPreparedX402SettlementAttemptParams) error
 	InsertProviderBillingPaymentAttempt(ctx context.Context, arg InsertProviderBillingPaymentAttemptParams) error
 	InsertProviderUsageOperatorCredit(ctx context.Context, arg InsertProviderUsageOperatorCreditParams) error
+	// One report's provider usage in one statement, as InsertCanonicalUsageRecords.
+	InsertProviderUsageRecords(ctx context.Context, arg InsertProviderUsageRecordsParams) error
 	InsertProviderWebhookRetryAudit(ctx context.Context, arg InsertProviderWebhookRetryAuditParams) (string, error)
 	InsertReferencedBalanceTransaction(ctx context.Context, arg InsertReferencedBalanceTransactionParams) (uuid.UUID, error)
 	InsertReorgedCryptoInvoiceCreditNote(ctx context.Context, arg InsertReorgedCryptoInvoiceCreditNoteParams) error
@@ -756,6 +770,9 @@ type Querier interface {
 	InsertTierUpgrade(ctx context.Context, arg InsertTierUpgradeParams) (string, error)
 	InsertUnusedBaseFeeCreditNote(ctx context.Context, arg InsertUnusedBaseFeeCreditNoteParams) error
 	InsertUsageAdjustmentOperatorCredit(ctx context.Context, arg InsertUsageAdjustmentOperatorCreditParams) error
+	// One report's corrections in one statement. created_at assigns a correction
+	// to a billing phase the way InsertCanonicalUsageRecords dates usage records.
+	InsertUsageAdjustments(ctx context.Context, arg InsertUsageAdjustmentsParams) error
 	InsertUsageBalanceTransaction(ctx context.Context, arg InsertUsageBalanceTransactionParams) (int64, error)
 	InsertUsageRecordQuarantine(ctx context.Context, arg InsertUsageRecordQuarantineParams) error
 	InsertUsageReportQuarantine(ctx context.Context, arg InsertUsageReportQuarantineParams) error
@@ -1121,9 +1138,19 @@ type Querier interface {
 	PurgeCompletedBillingEventOutbox(ctx context.Context, arg PurgeCompletedBillingEventOutboxParams) (int64, error)
 	ReactivateFundedSubscription(ctx context.Context, tenantID string) (int64, error)
 	ReactivateSuspendedTenant(ctx context.Context, tenantID string) (int64, error)
+	// The price versions of the clusters in force at as_of, as one comparable text.
+	ReadClusterPriceVersions(ctx context.Context, arg ReadClusterPriceVersionsParams) (string, error)
 	ReadPlacementSnapshotTime(ctx context.Context) (time.Time, error)
 	ReadPlacementSubscriptionContext(ctx context.Context, arg ReadPlacementSubscriptionContextParams) (ReadPlacementSubscriptionContextRow, error)
 	ReadPlacementUsageCoverage(ctx context.Context, arg ReadPlacementUsageCoverageParams) (ReadPlacementUsageCoverageRow, error)
+	// What a prepaid amount is computed from besides usage: the subscription's
+	// model and period, the tier prices, overrides and operator grant in force, and
+	// how many settlements were written from observed_since on (two hours before now
+	// when unset). An amount is computed outside the transaction that charges it;
+	// that transaction reads this again under its locks and charges only when
+	// nothing changed. Every settlement inserts a row, so an equal count means the
+	// settled total is still the one the amount was reduced by.
+	ReadPrepaidBasis(ctx context.Context, arg ReadPrepaidBasisParams) (ReadPrepaidBasisRow, error)
 	ReadTenantVerificationEvidence(ctx context.Context, tenantID uuid.UUID) (string, error)
 	// A confirmed receipt is evidence of capture even when the API response was lost.
 	// Match the recorded owner, invoice, provider, currency and original minor amount.
@@ -1332,7 +1359,8 @@ type Querier interface {
 	SumCryptoNativeSweepsFromAddress(ctx context.Context, arg SumCryptoNativeSweepsFromAddressParams) (string, error)
 	SumPrepaidUsageSettlements(ctx context.Context, arg SumPrepaidUsageSettlementsParams) (int64, error)
 	// What prepaid usage settlements took from the balance for usage of billing
-	// periods starting inside [period_start, period_end).
+	// periods starting inside [period_start, period_end), of the settlements written
+	// from settled_from on and before settled_before when set.
 	SumPrepaidUsageSettlementsForStatement(ctx context.Context, arg SumPrepaidUsageSettlementsForStatementParams) (SumPrepaidUsageSettlementsForStatementRow, error)
 	// Only finalized Free phases consume the remaining Free allowance. PAYG usage
 	// retains its paid rates and never consumes or replenishes this allowance.
@@ -1382,12 +1410,6 @@ type Querier interface {
 	UpsertActiveStripeClusterSubscription(ctx context.Context, arg UpsertActiveStripeClusterSubscriptionParams) error
 	UpsertBootstrapTierEntitlement(ctx context.Context, arg UpsertBootstrapTierEntitlementParams) error
 	UpsertBootstrapTierPricingRule(ctx context.Context, arg UpsertBootstrapTierPricingRuleParams) error
-	// created_at is the receipt time that assigns the record to a billing phase.
-	// The writer holds the subscription row FOR SHARE (LockSubscriptionForUsage),
-	// so a switch that committed before has its closing document visible here;
-	// a record written after a switch is never dated before it, whenever its
-	// transaction began.
-	UpsertCanonicalUsageRecord(ctx context.Context, arg UpsertCanonicalUsageRecordParams) error
 	UpsertCompletedMeteringWindow(ctx context.Context, arg UpsertCompletedMeteringWindowParams) error
 	UpsertCryptoNativeBalanceCheck(ctx context.Context, arg UpsertCryptoNativeBalanceCheckParams) error
 	UpsertFXRate(ctx context.Context, arg UpsertFXRateParams) error
@@ -1419,7 +1441,6 @@ type Querier interface {
 	UpsertPrepaidTopupProviderIntent(ctx context.Context, arg UpsertPrepaidTopupProviderIntentParams) (string, error)
 	UpsertProviderPaymentIntent(ctx context.Context, arg UpsertProviderPaymentIntentParams) (UpsertProviderPaymentIntentRow, error)
 	UpsertProviderPaymentObject(ctx context.Context, arg UpsertProviderPaymentObjectParams) error
-	UpsertProviderUsageRecord(ctx context.Context, arg UpsertProviderUsageRecordParams) error
 	UpsertStripeClusterCheckoutIntent(ctx context.Context, arg UpsertStripeClusterCheckoutIntentParams) (string, error)
 	// Reuse only an outstanding attempt. Settled receipts and their provider keys
 	// remain intact; a subsequent checkout gets its own durable idempotency key.
@@ -1429,9 +1450,6 @@ type Querier interface {
 	UpsertSubscriptionOperatorGrant(ctx context.Context, arg UpsertSubscriptionOperatorGrantParams) error
 	UpsertSubscriptionPricingOverride(ctx context.Context, arg UpsertSubscriptionPricingOverrideParams) error
 	UpsertSucceededPaymentReversal(ctx context.Context, arg UpsertSucceededPaymentReversalParams) (string, error)
-	// created_at assigns the correction to a billing phase the way
-	// UpsertCanonicalUsageRecord dates usage records.
-	UpsertUsageAdjustment(ctx context.Context, arg UpsertUsageAdjustmentParams) error
 	UpsertUsageReservation(ctx context.Context, arg UpsertUsageReservationParams) error
 	UpsertVATValidationEvidence(ctx context.Context, arg UpsertVATValidationEvidenceParams) (json.RawMessage, error)
 	UpsertX402CustodyAddress(ctx context.Context, arg UpsertX402CustodyAddressParams) error

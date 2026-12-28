@@ -115,6 +115,17 @@ func (p *phaseTenant) receive(t *testing.T, report models.UsageSummary) string {
 	return model
 }
 
+// receiveInTx stores a usage report inside tx, which keeps the subscription row
+// until it ends.
+func (p *phaseTenant) receiveInTx(ctx context.Context, tx *sql.Tx, report models.UsageSummary) ([]canonicalUsageDelta, string, error) {
+	receipt, err := p.jobs.prepareUsageReceipt(ctx, report, "kafka-test")
+	if err != nil {
+		return nil, "", err
+	}
+	model, err := receiveUsageSummaryTx(ctx, tx, receipt)
+	return receipt.accepted, model, err
+}
+
 func (p *phaseTenant) process(t *testing.T, report models.UsageSummary, accepted []canonicalUsageDelta, model string) {
 	t.Helper()
 	ctx := context.Background()
@@ -319,7 +330,7 @@ func TestUsageReportInFlightAtASwitchIsBilledByExactlyOnePhase_RealPG(t *testing
 	time.Sleep(50 * time.Millisecond)
 	stale := tenant.prepareToPrepaid(t)
 	report := egressReport(tenant.id, strings.Repeat("2", 64), periodStart.Add(3*time.Hour), 10)
-	accepted, model, err := tenant.jobs.receiveUsageSummaryTx(ctx, inFlight, report, "kafka-test")
+	accepted, model, err := tenant.receiveInTx(ctx, inFlight, report)
 	if err != nil || model != "postpaid" {
 		t.Fatalf("receive the in-flight report = model %q err %v, want postpaid", model, err)
 	}
@@ -366,7 +377,7 @@ func TestUsageReportInFlightAtASwitchIsBilledByExactlyOnePhase_RealPG(t *testing
 		Unit: "gibibyte", ClusterID: phaseCluster, DeltaValue: 5,
 		PeriodStart: toPostpaid.Add(-time.Hour), PeriodEnd: toPostpaid.Add(time.Hour), Reason: "projection_divergence",
 	}}
-	lateAccepted, lateModel, err := tenant.jobs.receiveUsageSummaryTx(ctx, late, lateReport, "kafka-test")
+	lateAccepted, lateModel, err := tenant.receiveInTx(ctx, late, lateReport)
 	if err != nil || lateModel != "postpaid" {
 		t.Fatalf("receive the late report = model %q err %v, want postpaid, the phase in force when it reached the row", lateModel, err)
 	}

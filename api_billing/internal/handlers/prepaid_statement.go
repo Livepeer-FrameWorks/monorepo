@@ -83,6 +83,21 @@ type prepaidStatementRun struct {
 	usageTotals map[string]float64
 	enrichment  map[string]interface{}
 	closesPhase bool
+	// basis, received and the amounts below are read before the transaction
+	// that writes the statement, which checks that they still hold
+	// (checkBasisTx): basis for prices, received for the usage
+	// that reached Purser since basis.row.ObservedSince.
+	basis    *prepaidBasis
+	received int64
+	// desiredMicro is the phase's usage rated the way processPrepaidUsage
+	// rates it.
+	desiredMicro int64
+	// earlierSettledMicro is what its settlements took from the balance, and
+	// earlierLedger the balance movements of the period, before
+	// basis.row.ObservedSince, which no open transaction can still add to. The
+	// writing transaction adds the later ones under its locks.
+	earlierSettledMicro int64
+	earlierLedger       purserdb.GetPrepaidStatementLedgerRow
 	// ratedUsage is the usage lines' total; periodFees the base and monthly
 	// cluster fee lines' total.
 	ratedUsage decimal.Decimal
@@ -106,9 +121,11 @@ type prepaidStatementResult struct {
 
 // ratePrepaidStatement rates a prepaid tenant's usage of the prepaid phase
 // [phase.start, phase.end), the records its prepaid settlements rated, at the
-// prices they used, with the period's monthly fees. Rating the statement
-// never touches the balance.
-func (jm *JobManager) ratePrepaidStatement(ctx context.Context, tier *billingpkg.EffectiveTier, tenantID, billingEmail string, phase usagePhase, baseProviderManaged, closesPhase bool) (*prepaidStatementRun, error) {
+// prices they used, with the period's monthly fees. It also computes what the
+// phase's usage still owes the balance, so the transaction that writes the
+// statement reads no usage and asks no other service. basis was read before
+// tier was loaded. Rating the statement never touches the balance.
+func (jm *JobManager) ratePrepaidStatement(ctx context.Context, basis *prepaidBasis, tier *billingpkg.EffectiveTier, tenantID, billingEmail string, phase usagePhase, baseProviderManaged, closesPhase bool) (*prepaidStatementRun, error) {
 	if tier == nil {
 		return nil, errors.New("rate prepaid statement: no tier")
 	}
@@ -116,9 +133,19 @@ func (jm *JobManager) ratePrepaidStatement(ctx context.Context, tier *billingpkg
 		return nil, fmt.Errorf("prepaid tier %s prices in %s, not the %s prepaid balance", tier.TierName, tier.Currency, billing.LedgerCurrency)
 	}
 	periodStart, periodEnd := phase.start, phase.end
+	queries := purserdb.New(jm.db)
+	// Counted before the usage is read: usage received from here on changes the
+	// count the writing transaction compares.
+	received, err := countPhaseReceived(ctx, queries, tenantID, phase, basis.row.ObservedSince)
+	if err != nil {
+		return nil, err
+	}
 	perClusterUsage, perClusterDimensioned, err := collectPhaseUsage(ctx, jm.db, tenantID, phase)
 	if err != nil {
 		return nil, fmt.Errorf("collect statement usage: %w", err)
+	}
+	if err = basis.readClusterVersions(ctx, queries, usageClusterIDs(perClusterUsage), periodStart); err != nil {
+		return nil, err
 	}
 	result, err := jm.rateInvoiceForTenant(ctx, tenantID, phase, tier, true, baseProviderManaged, perClusterUsage, perClusterDimensioned)
 	if err != nil {
@@ -133,6 +160,7 @@ func (jm *JobManager) ratePrepaidStatement(ctx context.Context, tier *billingpkg
 		periodStart: periodStart, periodEnd: periodEnd, phase: phase,
 		tier: tier, rating: result, usageTotals: flattenUsageAcrossClusters(perClusterUsage),
 		closesPhase: closesPhase, periodFees: result.BaseAmount,
+		basis: basis, received: received,
 	}
 	for _, line := range result.UsageLines {
 		if line.PricingSource == pricing.SourceClusterMonthly {
@@ -140,6 +168,30 @@ func (jm *JobManager) ratePrepaidStatement(ctx context.Context, tier *billingpkg
 			continue
 		}
 		run.ratedUsage = run.ratedUsage.Add(line.Amount)
+	}
+	settled, err := queries.SumPrepaidUsageSettlementsForStatement(ctx, purserdb.SumPrepaidUsageSettlementsForStatementParams{
+		TenantID: tenantID, PeriodStart: periodStart, PeriodEnd: periodEnd,
+		SettledBefore: sql.NullTime{Time: basis.row.ObservedSince, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sum prepaid usage settlements: %w", err)
+	}
+	run.earlierSettledMicro = settled.AmountMicro
+	if tier.MeteringEnabled {
+		// Prepaid settlements rate against the prepaid period the phase started,
+		// which runs to the end of the split period.
+		desired, rateErr := jm.rateCumulativePrepaidUsage(ctx, tenantID, periodStart, phase.splitEnd(), tier, perClusterDimensioned)
+		if rateErr != nil {
+			return nil, fmt.Errorf("rate the phase's usage: %w", rateErr)
+		}
+		run.desiredMicro = desired.Shift(6).Round(0).IntPart()
+	}
+	run.earlierLedger, err = queries.GetPrepaidStatementLedger(ctx, purserdb.GetPrepaidStatementLedgerParams{
+		TenantID: tenantID, PeriodStart: periodStart, PeriodEnd: periodEnd,
+		PostedBefore: sql.NullTime{Time: basis.row.ObservedSince, Valid: true},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("read statement ledger: %w", err)
 	}
 	if jm.periscopeClient != nil {
 		enrichCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -159,6 +211,22 @@ type prepaidPhaseSettlement struct {
 // cents is what the settlement took from the balance, in cents.
 func (s prepaidPhaseSettlement) cents() int64 { return s.balanceBefore - s.balanceAfter }
 
+// checkBasisTx returns ErrPrepaidPhaseChanged unless prices and received usage are the ones the statement was rated from. The caller holds
+// the subscription row lock, which keeps receipts and settlements out.
+func (run *prepaidStatementRun) checkBasisTx(ctx context.Context, queries *purserdb.Queries) error {
+	received, err := countPhaseReceived(ctx, queries, run.tenantID, run.phase, run.basis.row.ObservedSince)
+	if err != nil {
+		return err
+	}
+	if received != run.received {
+		return ErrPrepaidPhaseChanged
+	}
+	if _, err = run.basis.checkPricesTx(ctx, queries); errors.Is(err, errPrepaidBasisChanged) {
+		return ErrPrepaidPhaseChanged
+	}
+	return err
+}
+
 // settlePrepaidPhaseUsageTx settles from the prepaid balance what the usage
 // of a prepaid phase still owes when its statement is written: the phase's
 // cumulative usage rated the way processPrepaidUsage rates it, less what its
@@ -166,9 +234,10 @@ func (s prepaidPhaseSettlement) cents() int64 { return s.balanceBefore - s.balan
 // processed under the model the tenant was leaving, or after the last
 // settlement, is paid here and nowhere else; a settlement that took usage
 // the phase does not hold is returned. The caller holds the subscription row
-// lock, so no usage of the phase is written or settled meanwhile. The
-// settlement is recorded like a report's, under the statement's phase.
-func (run *prepaidStatementRun) settlePrepaidPhaseUsageTx(ctx context.Context, tx *sql.Tx) (prepaidPhaseSettlement, error) {
+// lock and checked the run's basis (checkBasisTx), so no usage of the phase was
+// written since it was rated and none is being settled. The settlement is recorded like a
+// report's, under the statement's phase.
+func (run *prepaidStatementRun) settlePrepaidPhaseUsageTx(ctx context.Context, tx *sql.Tx, settledMicro int64) (prepaidPhaseSettlement, error) {
 	var settlement prepaidPhaseSettlement
 	if run.jobs == nil || run.tier == nil || !run.tier.MeteringEnabled {
 		return settlement, nil
@@ -183,25 +252,7 @@ func (run *prepaidStatementRun) settlePrepaidPhaseUsageTx(ctx context.Context, t
 		return settlement, fmt.Errorf("lock prepaid balance: %w", err)
 	}
 	settlement.balanceBefore, settlement.balanceAfter = locked.BalanceCents, locked.BalanceCents
-	perCluster, err := collectPhaseDimensionedUsage(ctx, queries, tenantID, run.phase)
-	if err != nil {
-		return settlement, fmt.Errorf("collect the phase's usage: %w", err)
-	}
-	// Prepaid settlements rate against the prepaid period the phase started,
-	// which runs to the end of the split period.
-	ratedUntil := run.phase.splitEnd()
-	desired, err := run.jobs.rateCumulativePrepaidUsage(ctx, tenantID, run.periodStart, ratedUntil, run.tier, perCluster)
-	if err != nil {
-		return settlement, fmt.Errorf("rate the phase's usage: %w", err)
-	}
-	desiredMicro := desired.Shift(6).Round(0).IntPart()
-	settled, err := queries.SumPrepaidUsageSettlementsForStatement(ctx, purserdb.SumPrepaidUsageSettlementsForStatementParams{
-		TenantID: tenantID, PeriodStart: run.periodStart, PeriodEnd: run.periodEnd,
-	})
-	if err != nil {
-		return settlement, fmt.Errorf("sum prepaid usage settlements: %w", err)
-	}
-	settlement.micro = desiredMicro - settled.AmountMicro
+	settlement.micro = run.desiredMicro - settledMicro
 	if settlement.micro == 0 {
 		return settlement, nil
 	}
@@ -221,8 +272,8 @@ func (run *prepaidStatementRun) settlePrepaidPhaseUsageTx(ctx context.Context, t
 	}
 	rows, err := queries.InsertPrepaidUsageSettlement(ctx, purserdb.InsertPrepaidUsageSettlementParams{
 		ReportID: reportID, TenantID: tenantID,
-		BillingPeriodStart: run.periodStart, BillingPeriodEnd: ratedUntil,
-		AmountMicro: settlement.micro, CumulativeAmountMicro: desiredMicro, Currency: billing.LedgerCurrency,
+		BillingPeriodStart: run.periodStart, BillingPeriodEnd: run.phase.splitEnd(),
+		AmountMicro: settlement.micro, CumulativeAmountMicro: run.desiredMicro, Currency: billing.LedgerCurrency,
 	})
 	if err != nil {
 		return settlement, fmt.Errorf("record the phase's usage settlement: %w", err)
@@ -241,10 +292,14 @@ func (run *prepaidStatementRun) settlePrepaidPhaseUsageTx(ctx context.Context, t
 // the statement states it. An open draft left by postpaid billing becomes the
 // statement, and any invoice credit that draft held returns to the balance
 // first. draftPeriodStart is the draft's period start, zero without a draft.
+// It returns ErrPrepaidPhaseChanged when the run's basis no longer holds.
 func writePrepaidStatementTx(ctx context.Context, tx *sql.Tx, run *prepaidStatementRun, draftInvoiceID string, draftPeriodStart, finalizedAt time.Time) (prepaidStatementResult, error) {
 	var result prepaidStatementResult
 	queries := purserdb.New(tx)
 	tenantID := run.tenantID
+	if err := run.checkBasisTx(ctx, queries); err != nil {
+		return result, err
+	}
 
 	creditPeriodStart := run.periodStart
 	if draftInvoiceID != "" && !draftPeriodStart.IsZero() {
@@ -255,7 +310,15 @@ func writePrepaidStatementTx(ctx context.Context, tx *sql.Tx, run *prepaidStatem
 		return result, fmt.Errorf("return invoice credit of the period: %w", err)
 	}
 	result.returnedCredit = returned
-	if result.settled, err = run.settlePrepaidPhaseUsageTx(ctx, tx); err != nil {
+	recent, err := queries.SumPrepaidUsageSettlementsForStatement(ctx, purserdb.SumPrepaidUsageSettlementsForStatementParams{
+		TenantID: tenantID, PeriodStart: run.periodStart, PeriodEnd: run.periodEnd,
+		SettledFrom: sql.NullTime{Time: run.basis.row.ObservedSince, Valid: true},
+	})
+	if err != nil {
+		return result, fmt.Errorf("sum recent prepaid usage settlements: %w", err)
+	}
+	settledMicro := run.earlierSettledMicro + recent.AmountMicro
+	if result.settled, err = run.settlePrepaidPhaseUsageTx(ctx, tx, settledMicro); err != nil {
 		return result, err
 	}
 	if err = queries.EnsurePrepaidBalance(ctx, purserdb.EnsurePrepaidBalanceParams{TenantID: tenantID, Currency: billing.LedgerCurrency}); err != nil {
@@ -267,24 +330,25 @@ func writePrepaidStatementTx(ctx context.Context, tx *sql.Tx, run *prepaidStatem
 	}
 	ledger, err := queries.GetPrepaidStatementLedger(ctx, purserdb.GetPrepaidStatementLedgerParams{
 		TenantID: tenantID, PeriodStart: run.periodStart, PeriodEnd: run.periodEnd,
+		PostedFrom: sql.NullTime{Time: run.basis.row.ObservedSince, Valid: true},
 	})
 	if err != nil {
 		return result, fmt.Errorf("read statement ledger: %w", err)
 	}
-	settled, err := queries.SumPrepaidUsageSettlementsForStatement(ctx, purserdb.SumPrepaidUsageSettlementsForStatementParams{
-		TenantID: tenantID, PeriodStart: run.periodStart, PeriodEnd: run.periodEnd,
-	})
-	if err != nil {
-		return result, fmt.Errorf("sum prepaid usage settlements: %w", err)
-	}
+	ledger.SincePeriodStartCents += run.earlierLedger.SincePeriodStartCents
+	ledger.SincePeriodEndCents += run.earlierLedger.SincePeriodEndCents
+	ledger.TopupCents += run.earlierLedger.TopupCents
+	ledger.Topups += run.earlierLedger.Topups
+	ledger.UsageCents += run.earlierLedger.UsageCents
+	paidMicro := settledMicro + result.settled.micro
 
 	feesCents := run.periodFees.Shift(2).Round(0).IntPart()
 	ratedMicro := run.ratedUsage.Shift(6).Round(0).IntPart()
 	details := PrepaidStatementDetails{
 		ClosesPrepaidPhase:    run.closesPhase,
 		RatedUsageCents:       run.ratedUsage.Shift(2).Round(0).IntPart(),
-		PaidFromBalanceMicro:  settled.AmountMicro,
-		PaidFromBalanceCents:  decimal.New(settled.AmountMicro, -4).Round(0).IntPart(),
+		PaidFromBalanceMicro:  paidMicro,
+		PaidFromBalanceCents:  decimal.New(paidMicro, -4).Round(0).IntPart(),
 		PeriodFeesCents:       feesCents,
 		OpeningBalanceCents:   locked.BalanceCents - ledger.SincePeriodStartCents,
 		TopupCents:            ledger.TopupCents,
@@ -297,7 +361,7 @@ func writePrepaidStatementTx(ctx context.Context, tx *sql.Tx, run *prepaidStatem
 	details.OtherMovementsCents = details.PeriodEndBalanceCents - details.OpeningBalanceCents - ledger.TopupCents - ledger.UsageCents
 	details.ClosingBalanceCents = details.PeriodEndBalanceCents - feesCents - details.SettledWithStatementCents
 	result.details = details
-	result.usageDifference = ratedMicro - settled.AmountMicro
+	result.usageDifference = ratedMicro - paidMicro
 
 	usageDetails := map[string]interface{}{
 		"period_start": run.periodStart,
@@ -451,38 +515,70 @@ func logPrepaidStatement(logger logging.Logger, run *prepaidStatementRun, result
 	}
 }
 
+// prepaidStatementAttempts bounds how often a month-end statement is rated
+// again in one run because usage, a settlement or a price arrived while it was
+// rated.
+const prepaidStatementAttempts = 3
+
 // finalizePrepaidStatementPeriod closes a prepaid tenant's ended period with
 // its statement and moves the subscription to its next period, in one
 // transaction. It reports whether it wrote the statement.
 func (jm *JobManager) finalizePrepaidStatementPeriod(ctx context.Context, subscription purserdb.ListSubscriptionsDueForInvoiceRow, periodStart, periodEnd time.Time, draftInvoiceID string) bool {
 	tenantID := subscription.TenantID
+	var run *prepaidStatementRun
+	var result prepaidStatementResult
+	var err error
+	for range prepaidStatementAttempts {
+		run, result, err = jm.closePrepaidStatementPeriod(ctx, subscription, periodStart, periodEnd, draftInvoiceID)
+		if !errors.Is(err, ErrPrepaidPhaseChanged) {
+			break
+		}
+	}
+	if err != nil {
+		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to create prepaid statement; retrying next run")
+		return false
+	}
+	logPrepaidStatement(jm.logger, run, result)
+	if (result.feeCharged || result.settled.applied) && jm.thresholdEnforcer != nil {
+		if thresholdErr := jm.thresholdEnforcer.EnforcePrepaidThresholds(ctx, tenantID, result.balanceBefore, result.balanceAfter); thresholdErr != nil {
+			jm.logger.WithError(thresholdErr).WithField("tenant_id", tenantID).Warn("Failed to enforce prepaid thresholds after the statement's charges")
+		}
+	}
+	jm.applyPendingDowngrade(ctx, tenantID)
+	return true
+}
+
+// closePrepaidStatementPeriod rates the period and commits its statement. It
+// returns ErrPrepaidPhaseChanged when what it rated changed before the commit.
+func (jm *JobManager) closePrepaidStatementPeriod(ctx context.Context, subscription purserdb.ListSubscriptionsDueForInvoiceRow, periodStart, periodEnd time.Time, draftInvoiceID string) (*prepaidStatementRun, prepaidStatementResult, error) {
+	var result prepaidStatementResult
+	tenantID := subscription.TenantID
+	basis, err := readPrepaidBasis(ctx, purserdb.New(jm.db), tenantID)
+	if err != nil {
+		return nil, result, err
+	}
 	tier, err := billingpkg.LoadSubscriptionEffectiveTierAt(ctx, jm.db, tenantID, periodEnd)
 	if err != nil {
-		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to load tier for prepaid statement")
-		return false
+		return nil, result, fmt.Errorf("load tier: %w", err)
 	}
 	baseFeeInvoiced, err := purserdb.New(jm.db).BaseFeeInvoiceExistsForPeriod(ctx, purserdb.BaseFeeInvoiceExistsForPeriodParams{
 		TenantID: tenantID, PeriodStart: periodStart,
 	})
 	if err != nil {
-		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to check advance base-fee invoice for prepaid statement")
-		return false
+		return nil, result, fmt.Errorf("check advance base-fee invoice: %w", err)
 	}
 	baseProviderManaged := subscription.StripeSubscriptionID.Valid || subscription.MollieSubscriptionID.Valid || baseFeeInvoiced
 	// A tenant whose period switches split closes only the last phase of the
 	// split period here.
 	phase, err := prepaidUsagePhase(ctx, jm.db, tenantID, periodStart, periodEnd)
 	if err != nil {
-		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to look up the phases of the period for the prepaid statement")
-		return false
+		return nil, result, fmt.Errorf("look up the phases of the period: %w", err)
 	}
-	run, err := jm.ratePrepaidStatement(ctx, tier, tenantID, subscription.BillingEmail.String, phase, baseProviderManaged, false)
+	run, err := jm.ratePrepaidStatement(ctx, basis, tier, tenantID, subscription.BillingEmail.String, phase, baseProviderManaged, false)
 	if err != nil {
-		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to rate prepaid statement; retrying next run")
-		return false
+		return nil, result, err
 	}
 	nextPeriodEnd := nextBillingPeriodEnd(phase.chainFrom, periodEnd)
-	var result prepaidStatementResult
 	err = withTx(ctx, jm.db, func(tx *sql.Tx) error {
 		// The subscription row lock comes before the balance's, in the order
 		// usage receipt, settlement and switches take them.
@@ -514,24 +610,13 @@ func (jm *JobManager) finalizePrepaidStatementPeriod(ctx context.Context, subscr
 		}
 		return nil
 	})
-	if err != nil {
-		jm.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to create prepaid statement")
-		return false
-	}
-	logPrepaidStatement(jm.logger, run, result)
-	if (result.feeCharged || result.settled.applied) && jm.thresholdEnforcer != nil {
-		if thresholdErr := jm.thresholdEnforcer.EnforcePrepaidThresholds(ctx, tenantID, result.balanceBefore, result.balanceAfter); thresholdErr != nil {
-			jm.logger.WithError(thresholdErr).WithField("tenant_id", tenantID).Warn("Failed to enforce prepaid thresholds after the statement's charges")
-		}
-	}
-	jm.applyPendingDowngrade(ctx, tenantID)
-	return true
+	return run, result, err
 }
 
 // ErrPrepaidPhaseChanged means the subscription is no longer the prepaid one
-// its closing statement was rated for, or usage of the phase reached Purser
-// meanwhile; the switch is retried.
-var ErrPrepaidPhaseChanged = errors.New("the prepaid subscription or its usage changed while its closing statement was prepared")
+// its statement was rated for, or a price, settlement or usage of the phase
+// changed meanwhile; the statement is rated again.
+var ErrPrepaidPhaseChanged = errors.New("the prepaid subscription, its prices or its usage changed while its closing statement was prepared")
 
 // PrepaidPhaseClose closes a prepaid pricing/model phase with a statement.
 // Usage already paid from the balance is not charged again. Rating runs before
@@ -544,10 +629,6 @@ type PrepaidPhaseClose struct {
 	mollieNext    sql.NullTime
 	switchAt      time.Time
 	nextPeriodEnd time.Time
-	// received is the count of usage records and corrections the statement
-	// was rated from; CountPhaseUsageReceivedBefore at commit must still
-	// return it.
-	received int64
 	// run is nil when the boundary falls on the period start, which leaves no
 	// prepaid phase to state.
 	run    *prepaidStatementRun
@@ -568,11 +649,11 @@ func currentBillingPeriod(start, end, mollieNext sql.NullTime, at time.Time) (ti
 }
 
 // countPhaseReceived counts the usage records and corrections of phase that
-// reached Purser before it closes.
-func countPhaseReceived(ctx context.Context, queries *purserdb.Queries, tenantID string, phase usagePhase) (int64, error) {
-	received, err := queries.CountPhaseUsageReceivedBefore(ctx, purserdb.CountPhaseUsageReceivedBeforeParams{
+// reached Purser from since on, before the phase closes when a switch closes it.
+func countPhaseReceived(ctx context.Context, queries *purserdb.Queries, tenantID string, phase usagePhase, since time.Time) (int64, error) {
+	received, err := queries.CountPhaseUsageReceivedSince(ctx, purserdb.CountPhaseUsageReceivedSinceParams{
 		TenantID: tenantID, WindowStart: phase.start, WindowEnd: phase.end,
-		ChainFrom: phase.splitStart(), ReceivedBefore: phase.receivedBefore.Time,
+		ChainFrom: phase.splitStart(), ReceivedSince: since, ReceivedBefore: phase.receivedBefore,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("count usage of the phase: %w", err)
@@ -629,6 +710,10 @@ func preparePrepaidPhaseClose(ctx context.Context, db *sql.DB, logger logging.Lo
 	if !switchAt.Before(phaseEnd) {
 		closing.nextPeriodEnd = billing.NextMonthlyAnniversary(switchAt)
 	}
+	basis, err := readPrepaidBasis(ctx, purserdb.New(db), tenantID)
+	if err != nil {
+		return nil, err
+	}
 	var tier *billingpkg.EffectiveTier
 	if grantBoundary {
 		tier, err = billingpkg.LoadSubscriptionEffectiveTierAt(ctx, db, tenantID, switchAt)
@@ -655,10 +740,7 @@ func preparePrepaidPhaseClose(ctx context.Context, db *sql.DB, logger logging.Lo
 	}
 	phase.periodEnd = phaseEnd
 	phase.receivedBefore = sql.NullTime{Time: switchAt, Valid: true}
-	if closing.received, err = countPhaseReceived(ctx, purserdb.New(db), tenantID, phase); err != nil {
-		return nil, err
-	}
-	closing.run, err = jobs.ratePrepaidStatement(ctx, tier, tenantID, subscription.BillingEmail.String, phase, providerManaged, true)
+	closing.run, err = jobs.ratePrepaidStatement(ctx, basis, tier, tenantID, subscription.BillingEmail.String, phase, providerManaged, true)
 	if err != nil {
 		return nil, err
 	}
@@ -695,13 +777,6 @@ func (c *PrepaidPhaseClose) CommitTx(ctx context.Context, tx *sql.Tx) (bool, err
 	}
 	if c.run == nil {
 		return false, nil
-	}
-	received, err := countPhaseReceived(ctx, queries, c.tenantID, c.run.phase)
-	if err != nil {
-		return false, err
-	}
-	if received != c.received {
-		return false, ErrPrepaidPhaseChanged
 	}
 	draft, err := queries.GetOpenUsageDraftForPhase(ctx, purserdb.GetOpenUsageDraftForPhaseParams{
 		TenantID: c.tenantID, PhaseStart: c.run.periodStart, PhaseEnd: c.run.periodEnd,

@@ -789,8 +789,10 @@ INSERT INTO purser.usage_records_quarantine (
     sqlc.arg(raw_payload)::jsonb
 );
 
--- name: UpsertCanonicalUsageRecord :exec
--- created_at is the receipt time that assigns the record to a billing phase.
+-- name: InsertCanonicalUsageRecords :exec
+-- One report's usage records in one statement: the writer holds the tenant's
+-- subscription row, so the rows cost one round trip however many there are.
+-- created_at is the receipt time that assigns a record to a billing phase.
 -- The writer holds the subscription row FOR SHARE (LockSubscriptionForUsage),
 -- so a switch that committed before has its closing document visible here;
 -- a record written after a switch is never dated before it, whenever its
@@ -799,42 +801,59 @@ INSERT INTO purser.usage_records (
     tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key,
     source_id, report_id, usage_value, usage_details,
     period_start, period_end, granularity, value_kind, created_at
-) VALUES (
-    sqlc.arg(tenant_id)::text::uuid, sqlc.arg(cluster_id), sqlc.arg(usage_type),
-    sqlc.arg(unit), COALESCE(sqlc.arg(dimensions)::jsonb, '{}'::jsonb),
-    sqlc.arg(dimension_key), sqlc.arg(source_id), sqlc.arg(report_id),
-    sqlc.arg(usage_value)::double precision, sqlc.arg(usage_details)::jsonb,
-    sqlc.arg(period_start), sqlc.arg(period_end), sqlc.arg(granularity),
-    sqlc.arg(value_kind),
-    GREATEST(NOW(), (
-        SELECT phase_close.period_end
-        FROM purser.billing_invoices phase_close
-        WHERE phase_close.tenant_id = sqlc.arg(tenant_id)::text::uuid
-          AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
-            OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
-        ORDER BY phase_close.period_end DESC NULLS LAST LIMIT 1
-    ))
 )
+SELECT sqlc.arg(tenant_id)::text::uuid, sqlc.arg(cluster_id)::text, record.usage_type,
+       record.unit, record.dimensions::jsonb, record.dimension_key,
+       sqlc.arg(source_id)::text, sqlc.arg(report_id)::text,
+       record.usage_value, record.usage_details::jsonb,
+       sqlc.arg(period_start)::timestamptz, sqlc.arg(period_end)::timestamptz,
+       sqlc.arg(granularity)::text, sqlc.arg(value_kind)::text,
+       GREATEST(NOW(), (
+           SELECT phase_close.period_end
+           FROM purser.billing_invoices phase_close
+           WHERE phase_close.tenant_id = sqlc.arg(tenant_id)::text::uuid
+             AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
+               OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
+           ORDER BY phase_close.period_end DESC NULLS LAST LIMIT 1
+       ))
+FROM (
+    SELECT unnest(sqlc.arg(usage_types)::text[]) AS usage_type,
+           unnest(sqlc.arg(units)::text[]) AS unit,
+           unnest(sqlc.arg(dimensions)::text[]) AS dimensions,
+           unnest(sqlc.arg(dimension_keys)::text[]) AS dimension_key,
+           unnest(sqlc.arg(usage_values)::double precision[]) AS usage_value,
+           unnest(sqlc.arg(usage_details)::text[]) AS usage_details
+) record
 ON CONFLICT (
     tenant_id, cluster_id, source_id, usage_type, dimension_key, period_start, period_end
 ) DO NOTHING;
 
--- name: UpsertProviderUsageRecord :exec
+-- name: InsertProviderUsageRecords :exec
+-- One report's provider usage in one statement, as InsertCanonicalUsageRecords.
 INSERT INTO purser.provider_usage_records (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,
     usage_type, unit, usage_value, dimensions, dimension_key,
     source_id, report_id, period_start, period_end,
     granularity, value_kind, source, usage_details
-) VALUES (
-    sqlc.arg(usage_tenant_id)::text::uuid, sqlc.arg(work_cluster_id),
-    sqlc.arg(provider_tenant_id), sqlc.arg(provider_cluster_id),
-    sqlc.arg(usage_type), sqlc.arg(unit), sqlc.arg(usage_value)::double precision,
-    COALESCE(sqlc.arg(dimensions)::jsonb, '{}'::jsonb), sqlc.arg(dimension_key),
-    sqlc.arg(source_id), sqlc.arg(report_id), sqlc.arg(period_start),
-    sqlc.arg(period_end), 'minute_5', 'delta', sqlc.arg(source),
-    sqlc.arg(usage_details)::jsonb
 )
+SELECT sqlc.arg(usage_tenant_id)::text::uuid, sqlc.arg(work_cluster_id)::text,
+       record.provider_tenant_id, record.provider_cluster_id,
+       record.usage_type, record.unit, record.usage_value,
+       record.dimensions::jsonb, record.dimension_key,
+       sqlc.arg(source_id)::text, sqlc.arg(report_id)::text,
+       sqlc.arg(period_start)::timestamptz, sqlc.arg(period_end)::timestamptz,
+       'minute_5', 'delta', sqlc.arg(source)::text, record.usage_details::jsonb
+FROM (
+    SELECT unnest(sqlc.arg(provider_tenant_ids)::text[]) AS provider_tenant_id,
+           unnest(sqlc.arg(provider_cluster_ids)::text[]) AS provider_cluster_id,
+           unnest(sqlc.arg(usage_types)::text[]) AS usage_type,
+           unnest(sqlc.arg(units)::text[]) AS unit,
+           unnest(sqlc.arg(usage_values)::double precision[]) AS usage_value,
+           unnest(sqlc.arg(dimensions)::text[]) AS dimensions,
+           unnest(sqlc.arg(dimension_keys)::text[]) AS dimension_key,
+           unnest(sqlc.arg(usage_details)::text[]) AS usage_details
+) record
 ON CONFLICT (
     usage_tenant_id, work_cluster_id,
     provider_tenant_id, provider_cluster_id,
@@ -877,27 +896,40 @@ SELECT unit
 FROM purser.meter_definitions
 WHERE meter = sqlc.arg(meter);
 
--- name: UpsertUsageAdjustment :exec
--- created_at assigns the correction to a billing phase the way
--- UpsertCanonicalUsageRecord dates usage records.
+-- name: InsertUsageAdjustments :exec
+-- One report's corrections in one statement. created_at assigns a correction
+-- to a billing phase the way InsertCanonicalUsageRecords dates usage records.
 INSERT INTO purser.usage_adjustments (
     tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key, delta_value,
     period_start, period_end, value_kind, status,
     source_system, source_id, reason, details, created_at
-) VALUES (
-    sqlc.arg(tenant_id)::text::uuid, sqlc.arg(cluster_id), sqlc.arg(usage_type),
-    sqlc.arg(unit), COALESCE(sqlc.arg(dimensions)::jsonb, '{}'::jsonb),
-    sqlc.arg(dimension_key), sqlc.arg(delta_value)::double precision, sqlc.arg(period_start),
-    sqlc.arg(period_end), 'correction_delta', 'applied', sqlc.arg(source_system),
-    sqlc.arg(source_id), sqlc.arg(reason), sqlc.arg(details)::jsonb,
-    GREATEST(NOW(), (
-        SELECT MAX(phase_close.period_end)
-        FROM purser.billing_invoices phase_close
-        WHERE phase_close.tenant_id = sqlc.arg(tenant_id)::text::uuid
-          AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
-            OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
-    ))
 )
+SELECT sqlc.arg(tenant_id)::text::uuid, record.cluster_id, record.usage_type,
+       record.unit, record.dimensions::jsonb, record.dimension_key, record.delta_value,
+       record.period_start::timestamptz, record.period_end::timestamptz,
+       'correction_delta', 'applied', record.source_system,
+       record.source_id, NULLIF(record.reason, ''), record.details::jsonb,
+       GREATEST(NOW(), (
+           SELECT MAX(phase_close.period_end)
+           FROM purser.billing_invoices phase_close
+           WHERE phase_close.tenant_id = sqlc.arg(tenant_id)::text::uuid
+             AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
+               OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
+       ))
+FROM (
+    SELECT unnest(sqlc.arg(cluster_ids)::text[]) AS cluster_id,
+           unnest(sqlc.arg(usage_types)::text[]) AS usage_type,
+           unnest(sqlc.arg(units)::text[]) AS unit,
+           unnest(sqlc.arg(dimensions)::text[]) AS dimensions,
+           unnest(sqlc.arg(dimension_keys)::text[]) AS dimension_key,
+           unnest(sqlc.arg(delta_values)::double precision[]) AS delta_value,
+           unnest(sqlc.arg(period_starts)::text[]) AS period_start,
+           unnest(sqlc.arg(period_ends)::text[]) AS period_end,
+           unnest(sqlc.arg(source_systems)::text[]) AS source_system,
+           unnest(sqlc.arg(source_ids)::text[]) AS source_id,
+           unnest(sqlc.arg(reasons)::text[]) AS reason,
+           unnest(sqlc.arg(details)::text[]) AS details
+) record
 ON CONFLICT (source_system, source_id) DO NOTHING;
 
 -- name: GetSubscriptionProviderIDs :one

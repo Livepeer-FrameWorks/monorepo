@@ -1280,6 +1280,8 @@ CREATE TABLE IF NOT EXISTS purser.prepaid_usage_settlements (
 
 CREATE INDEX IF NOT EXISTS idx_prepaid_usage_settlements_tenant_period
     ON purser.prepaid_usage_settlements (tenant_id, billing_period_start, billing_period_end);
+CREATE INDEX IF NOT EXISTS idx_prepaid_usage_settlements_recent
+    ON purser.prepaid_usage_settlements (tenant_id, created_at ASC);
 
 CREATE TABLE IF NOT EXISTS purser.metering_sources (
     source_id VARCHAR(128) PRIMARY KEY,
@@ -1349,6 +1351,10 @@ CREATE TABLE IF NOT EXISTS purser.usage_adjustments (
 CREATE INDEX IF NOT EXISTS idx_purser_usage_records_lookup ON purser.usage_records(tenant_id, cluster_id, usage_type);
 CREATE INDEX IF NOT EXISTS idx_purser_usage_records_created_at_range ON purser.usage_records(created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_purser_usage_records_period ON purser.usage_records(tenant_id, period_start, period_end);
+-- A document or settlement is rated without a lock; its writing transaction reads
+-- only what reached Purser recently, through this index and its siblings on
+-- usage_adjustments and prepaid_usage_settlements.
+CREATE INDEX IF NOT EXISTS idx_purser_usage_records_received ON purser.usage_records(tenant_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_purser_usage_records_granularity_period ON purser.usage_records(tenant_id, granularity, period_start, period_end);
 CREATE INDEX IF NOT EXISTS idx_purser_usage_records_allowance
     ON purser.usage_records(tenant_id, usage_type, value_kind, granularity, period_start, period_end);
@@ -1367,6 +1373,8 @@ CREATE INDEX IF NOT EXISTS idx_metering_anomalies_open
     WHERE status = 'open';
 CREATE INDEX IF NOT EXISTS idx_usage_adjustments_invoice_lookup
     ON purser.usage_adjustments(tenant_id, period_start, period_end, status);
+CREATE INDEX IF NOT EXISTS idx_usage_adjustments_received
+    ON purser.usage_adjustments(tenant_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_usage_adjustments_allowance
     ON purser.usage_adjustments(tenant_id, usage_type, value_kind, status, period_start, period_end);
 CREATE INDEX IF NOT EXISTS idx_usage_adjustments_source

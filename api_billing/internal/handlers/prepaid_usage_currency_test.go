@@ -21,6 +21,7 @@ func TestProcessPrepaidUsage_CurrencyMismatchRejected(t *testing.T) {
 
 	// Tier header + rules both in the non-default currency (internally
 	// consistent so LoadEffectiveTier accepts them), metering enabled.
+	expectPrepaidBasis(mock, tenant)
 	mock.ExpectQuery(`FROM purser\.tenant_subscriptions ts\s+JOIN purser\.billing_tiers bt`).
 		WithArgs(tenant).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "tier_name", "base_price", "currency", "metering_enabled", "sub_id", "waive_usage", "granted_base_price"}).

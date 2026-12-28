@@ -73,7 +73,11 @@ func TestClusterMonthlyFeeKeepsSplitCycle_RealPG(t *testing.T) {
 					}
 					result = run.rating
 				} else {
-					run, rateErr := tenant.jobs.ratePrepaidStatement(t.Context(), tier, tenant.id, "billing@example.com", phase, false, i < len(tc.want)-1)
+					basis, basisErr := readPrepaidBasis(t.Context(), purserdb.New(db), tenant.id)
+					if basisErr != nil {
+						t.Fatal(basisErr)
+					}
+					run, rateErr := tenant.jobs.ratePrepaidStatement(t.Context(), basis, tier, tenant.id, "billing@example.com", phase, false, i < len(tc.want)-1)
 					if rateErr != nil {
 						t.Fatal(rateErr)
 					}

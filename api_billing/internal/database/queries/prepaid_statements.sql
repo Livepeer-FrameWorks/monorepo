@@ -80,27 +80,68 @@ FROM dimensioned_rows r
 JOIN purser.meter_definitions d ON d.meter = r.usage_type AND d.active = TRUE
 GROUP BY r.cluster_id, r.usage_type, r.unit, r.dimensions, d.aggregation;
 
--- name: CountPhaseUsageReceivedBefore :one
+-- name: CountPhaseUsageReceivedSince :one
 -- How many usage records and usage corrections of the split period back to
--- chain_from reached Purser before received_before. A switch compares it,
--- under the subscription row lock, with the count it rated to see whether
--- usage arrived while its closing document was rated.
+-- chain_from reached Purser from received_since on, and before received_before
+-- when set. A document is rated before the transaction that writes it, which
+-- compares this count under the subscription row lock with the one it rated
+-- after. received_since keeps the read as small as recent usage; it lies far
+-- enough back (billingBasisMargin) to cover every row written meanwhile.
 SELECT ((
     SELECT COUNT(*)
     FROM purser.usage_records ur
     WHERE ur.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND ur.created_at >= (sqlc.arg(received_since)::timestamptz)::timestamp
+      AND (sqlc.narg(received_before)::timestamptz IS NULL OR ur.created_at < sqlc.narg(received_before)::timestamptz)
       AND ur.period_start < sqlc.arg(window_end)::timestamptz
       AND ur.period_end > LEAST(sqlc.arg(chain_from)::timestamptz, sqlc.arg(window_start)::timestamptz)
-      AND ur.created_at < sqlc.arg(received_before)::timestamptz
 ) + (
     SELECT COUNT(*)
     FROM purser.usage_adjustments ua
     WHERE ua.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND ua.created_at >= sqlc.arg(received_since)::timestamptz
+      AND (sqlc.narg(received_before)::timestamptz IS NULL OR ua.created_at < sqlc.narg(received_before)::timestamptz)
       AND ua.period_start < sqlc.arg(window_end)::timestamptz
       AND ua.period_end > LEAST(sqlc.arg(chain_from)::timestamptz, sqlc.arg(window_start)::timestamptz)
-      AND ua.created_at < sqlc.arg(received_before)::timestamptz
       AND ua.status = 'applied'
 ))::bigint AS records;
+
+-- name: ReadPrepaidBasis :one
+-- What a prepaid amount is computed from besides usage: the subscription's
+-- model and period, the tier prices, overrides and operator grant in force, and
+-- how many settlements were written from observed_since on (two hours before now
+-- when unset). An amount is computed outside the transaction that charges it;
+-- that transaction reads this again under its locks and charges only when
+-- nothing changed. Every settlement inserts a row, so an equal count means the
+-- settled total is still the one the amount was reduced by.
+SELECT (CASE WHEN ts.status = 'active' THEN COALESCE(ts.billing_model, 'postpaid') ELSE 'postpaid' END)::text AS billing_model,
+       ts.billing_period_start, ts.billing_period_end,
+       basis.observed_since::timestamptz AS observed_since,
+       (SELECT COUNT(*) FROM purser.prepaid_usage_settlements settlement
+        WHERE settlement.tenant_id = ts.tenant_id AND settlement.created_at >= basis.observed_since)::bigint AS settlements,
+       md5(concat_ws('|', ts.id, ts.tier_id, tier.tier_name, tier.base_price, tier.currency, tier.metering_enabled,
+           (SELECT concat_ws(':', COALESCE(og.base_price::text, '-'), og.waive_usage) FROM purser.subscription_operator_grants og
+            WHERE og.subscription_id = ts.id AND (og.expires_at IS NULL OR og.expires_at > NOW())),
+           (SELECT string_agg(concat_ws(':', r.meter, r.model, r.currency, r.included_quantity, r.unit_price, r.config::text), ',' ORDER BY r.meter)
+            FROM purser.tier_pricing_rules r WHERE r.tier_id = ts.tier_id),
+           'overrides',
+           (SELECT string_agg(concat_ws(':', o.meter, COALESCE(o.model, '-'), COALESCE(o.currency, '-'),
+                   COALESCE(o.included_quantity::text, '-'), COALESCE(o.unit_price::text, '-'), o.config::text), ',' ORDER BY o.meter)
+            FROM purser.subscription_pricing_overrides o WHERE o.subscription_id = ts.id)))::text AS prices
+FROM purser.tenant_subscriptions ts
+JOIN purser.billing_tiers tier ON tier.id = ts.tier_id
+CROSS JOIN LATERAL (SELECT COALESCE(sqlc.narg(observed_since)::timestamptz, NOW() - INTERVAL '2 hours') AS observed_since) basis
+WHERE ts.tenant_id = sqlc.arg(tenant_id)::text::uuid
+ORDER BY ts.created_at DESC
+LIMIT 1;
+
+-- name: ReadClusterPriceVersions :one
+-- The price versions of the clusters in force at as_of, as one comparable text.
+SELECT COALESCE(string_agg(concat_ws(':', history.cluster_id, history.version_id), ',' ORDER BY history.cluster_id, history.version_id), '')::text AS versions
+FROM purser.cluster_pricing_history history
+WHERE history.cluster_id = ANY(sqlc.arg(cluster_ids)::text[])
+  AND history.effective_from <= sqlc.arg(as_of)::timestamptz
+  AND (history.effective_to IS NULL OR history.effective_to > sqlc.arg(as_of)::timestamptz);
 
 -- name: GetOpenUsageDraftForPhase :one
 -- The open usage invoice (draft or held for manual review) that a switch
@@ -207,18 +248,23 @@ RETURNING id::text AS id, invoice_number;
 
 -- name: SumPrepaidUsageSettlementsForStatement :one
 -- What prepaid usage settlements took from the balance for usage of billing
--- periods starting inside [period_start, period_end).
+-- periods starting inside [period_start, period_end), of the settlements written
+-- from settled_from on and before settled_before when set.
 SELECT COALESCE(SUM(amount_micro), 0)::bigint AS amount_micro,
        COUNT(*)::bigint AS settlements
 FROM purser.prepaid_usage_settlements
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
   AND billing_period_start >= sqlc.arg(period_start)::timestamptz
-  AND billing_period_start < sqlc.arg(period_end)::timestamptz;
+  AND billing_period_start < sqlc.arg(period_end)::timestamptz
+  AND (sqlc.narg(settled_from)::timestamptz IS NULL OR created_at >= sqlc.narg(settled_from)::timestamptz)
+  AND (sqlc.narg(settled_before)::timestamptz IS NULL OR created_at < sqlc.narg(settled_before)::timestamptz);
 
 -- name: GetPrepaidStatementLedger :one
--- Balance movements a statement states, read under the prepaid balance lock:
--- everything posted since the period start and since its end, and the
--- top-ups and usage deductions posted inside the period.
+-- Balance movements a statement states: everything posted since the period
+-- start and since its end, and the top-ups and usage deductions posted inside
+-- the period. posted_from and posted_before split the read: the movements
+-- before a time no open transaction can still post at are read ahead, and only
+-- the later ones under the prepaid balance lock.
 SELECT COALESCE(SUM(amount_cents), 0)::bigint AS since_period_start_cents,
        COALESCE(SUM(amount_cents) FILTER (WHERE created_at >= sqlc.arg(period_end)::timestamptz), 0)::bigint AS since_period_end_cents,
        COALESCE(SUM(amount_cents) FILTER (
@@ -232,7 +278,8 @@ SELECT COALESCE(SUM(amount_cents), 0)::bigint AS since_period_start_cents,
        ), 0)::bigint AS usage_cents
 FROM purser.balance_transactions
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
-  AND created_at >= sqlc.arg(period_start)::timestamptz;
+  AND created_at >= GREATEST(sqlc.arg(period_start)::timestamptz, sqlc.narg(posted_from)::timestamptz)
+  AND (sqlc.narg(posted_before)::timestamptz IS NULL OR created_at < sqlc.narg(posted_before)::timestamptz);
 
 -- name: InsertPrepaidStatementFeeTransaction :exec
 -- The period's monthly fees a prepaid statement charged to the balance; the

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 	"github.com/shopspring/decimal"
 
 	billingmollie "frameworks/api_billing/internal/mollie"
@@ -26,17 +27,6 @@ type sqlArgFunc func(driver.Value) bool
 
 func (f sqlArgFunc) Match(v driver.Value) bool {
 	return f(v)
-}
-
-func isEmptyJSONObject(v driver.Value) bool {
-	switch value := v.(type) {
-	case string:
-		return value == "{}"
-	case []byte:
-		return string(value) == "{}"
-	default:
-		return false
-	}
 }
 
 func TestValidateUsageRecordAllowsCustomCanonicalMeter(t *testing.T) {
@@ -201,10 +191,15 @@ func TestProcessUsageSummaryPersistsProviderUsageAndAdjustments(t *testing.T) {
 
 	expectUsageReceipt(mock, summary.TenantID)
 	mock.ExpectExec(`INSERT INTO purser\.provider_usage_records`).
-		WithArgs(summary.TenantID, "cluster-a", "provider-tenant", "provider-cluster", "storage_gb_seconds_hot", "gibibyte_second", 300.0, sqlmock.AnyArg(), sqlmock.AnyArg(), "periscope-eu", "report-1", start, end, "kafka-test", sqlmock.AnyArg()).
+		WithArgs(summary.TenantID, "cluster-a", "periscope-eu", "report-1", start, end, "kafka-test",
+			pq.Array([]string{"provider-tenant"}), pq.Array([]string{"provider-cluster"}), pq.Array([]string{"storage_gb_seconds_hot"}),
+			pq.Array([]string{"gibibyte_second"}), pq.Array([]float64{300}), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO purser\.usage_adjustments`).
-		WithArgs(summary.TenantID, "cluster-a", "storage_gb_seconds_hot", "gibibyte_second", sqlmock.AnyArg(), sqlmock.AnyArg(), -60.0, start, end, "periscope.projection_divergences", "storage-correction-1", "projection_divergence", sqlmock.AnyArg()).
+		WithArgs(summary.TenantID, pq.Array([]string{"cluster-a"}), pq.Array([]string{"storage_gb_seconds_hot"}), pq.Array([]string{"gibibyte_second"}),
+			sqlmock.AnyArg(), sqlmock.AnyArg(), pq.Array([]float64{-60}),
+			pq.Array([]string{start.Format(time.RFC3339Nano)}), pq.Array([]string{end.Format(time.RFC3339Nano)}),
+			pq.Array([]string{"periscope.projection_divergences"}), pq.Array([]string{"storage-correction-1"}), pq.Array([]string{"projection_divergence"}), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -243,16 +238,12 @@ func TestProcessUsageSummaryPersistsCanonicalDeltaMeters(t *testing.T) {
 	}
 
 	expectUsageReceipt(mock, summary.TenantID)
-	for usageType, usageValue := range map[string]float64{
-		"delivered_minutes":       1,
-		"egress_gb":               2.5,
-		"storage_gb_seconds_cold": 300,
-		"media_seconds":           60,
-	} {
-		mock.ExpectExec(`INSERT INTO purser\.usage_records`).
-			WithArgs(summary.TenantID, "cluster-a", usageType, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), "periscope-eu", "report-2", usageValue, sqlmock.AnyArg(), start, end, "minute_5", "delta").
-			WillReturnResult(sqlmock.NewResult(0, 1))
-	}
+	mock.ExpectExec(`INSERT INTO purser\.usage_records`).
+		WithArgs(summary.TenantID, "cluster-a", "periscope-eu", "report-2", start, end, "minute_5", "delta",
+			pq.Array([]string{"delivered_minutes", "egress_gb", "storage_gb_seconds_cold", "media_seconds"}),
+			pq.Array([]string{"minute", "gigabyte", "gibibyte_second", "second"}),
+			sqlmock.AnyArg(), sqlmock.AnyArg(), pq.Array([]float64{1, 2.5, 300, 60}), sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 4))
 	mock.ExpectCommit()
 
 	if _, err := jm.processUsageSummary(context.Background(), summary, "kafka-test"); err != nil {
@@ -284,9 +275,10 @@ func TestProcessUsageSummaryPersistsAbsentDimensionsAsEmptyObject(t *testing.T) 
 	dimensionHash := sha256.Sum256([]byte("{}"))
 	expectUsageReceipt(mock, summary.TenantID)
 	mock.ExpectExec(`INSERT INTO purser\.usage_records`).
-		WithArgs(summary.TenantID, summary.ClusterID, "peak_bandwidth_mbps", "megabit_per_second",
-			sqlArgFunc(isEmptyJSONObject), fmt.Sprintf("%x", dimensionHash[:]), summary.SourceID,
-			summary.ReportID, 0.058208, sqlmock.AnyArg(), start, end, "minute_5", "delta").
+		WithArgs(summary.TenantID, summary.ClusterID, summary.SourceID, summary.ReportID, start, end, "minute_5", "delta",
+			pq.Array([]string{"peak_bandwidth_mbps"}), pq.Array([]string{"megabit_per_second"}),
+			pq.Array([]string{"{}"}), pq.Array([]string{fmt.Sprintf("%x", dimensionHash[:])}),
+			pq.Array([]float64{0.058208}), sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -321,10 +313,10 @@ func TestProcessUsageSummaryQuarantinesMissingClusterID(t *testing.T) {
 		Meters:      []models.MeterQuantity{{Meter: "delivered_minutes", Unit: "minute", Quantity: 1}},
 	}
 
-	expectUsageReceipt(mock, summary.TenantID)
 	mock.ExpectExec(`INSERT INTO purser\.usage_records_quarantine`).
 		WithArgs(summary.TenantID, "", "delivered_minutes", 1.0, sqlmock.AnyArg(), start, end, "minute_5", "delta", "missing_cluster_id", "kafka-test", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
+	expectUsageReceipt(mock, summary.TenantID)
 	mock.ExpectCommit()
 
 	accepted, err := jm.processUsageSummary(context.Background(), summary, "kafka-test")

@@ -642,6 +642,83 @@ func (q *Queries) GetSubscriptionProviderIDs(ctx context.Context, tenantID strin
 	return i, err
 }
 
+const insertCanonicalUsageRecords = `-- name: InsertCanonicalUsageRecords :exec
+INSERT INTO purser.usage_records (
+    tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key,
+    source_id, report_id, usage_value, usage_details,
+    period_start, period_end, granularity, value_kind, created_at
+)
+SELECT $1::text::uuid, $2::text, record.usage_type,
+       record.unit, record.dimensions::jsonb, record.dimension_key,
+       $3::text, $4::text,
+       record.usage_value, record.usage_details::jsonb,
+       $5::timestamptz, $6::timestamptz,
+       $7::text, $8::text,
+       GREATEST(NOW(), (
+           SELECT phase_close.period_end
+           FROM purser.billing_invoices phase_close
+           WHERE phase_close.tenant_id = $1::text::uuid
+             AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
+               OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
+           ORDER BY phase_close.period_end DESC NULLS LAST LIMIT 1
+       ))
+FROM (
+    SELECT unnest($9::text[]) AS usage_type,
+           unnest($10::text[]) AS unit,
+           unnest($11::text[]) AS dimensions,
+           unnest($12::text[]) AS dimension_key,
+           unnest($13::double precision[]) AS usage_value,
+           unnest($14::text[]) AS usage_details
+) record
+ON CONFLICT (
+    tenant_id, cluster_id, source_id, usage_type, dimension_key, period_start, period_end
+) DO NOTHING
+`
+
+type InsertCanonicalUsageRecordsParams struct {
+	TenantID      string    `db:"tenant_id" json:"tenant_id"`
+	ClusterID     string    `db:"cluster_id" json:"cluster_id"`
+	SourceID      string    `db:"source_id" json:"source_id"`
+	ReportID      string    `db:"report_id" json:"report_id"`
+	PeriodStart   time.Time `db:"period_start" json:"period_start"`
+	PeriodEnd     time.Time `db:"period_end" json:"period_end"`
+	Granularity   string    `db:"granularity" json:"granularity"`
+	ValueKind     string    `db:"value_kind" json:"value_kind"`
+	UsageTypes    []string  `db:"usage_types" json:"usage_types"`
+	Units         []string  `db:"units" json:"units"`
+	Dimensions    []string  `db:"dimensions" json:"dimensions"`
+	DimensionKeys []string  `db:"dimension_keys" json:"dimension_keys"`
+	UsageValues   []float64 `db:"usage_values" json:"usage_values"`
+	UsageDetails  []string  `db:"usage_details" json:"usage_details"`
+}
+
+// One report's usage records in one statement: the writer holds the tenant's
+// subscription row, so the rows cost one round trip however many there are.
+// created_at is the receipt time that assigns a record to a billing phase.
+// The writer holds the subscription row FOR SHARE (LockSubscriptionForUsage),
+// so a switch that committed before has its closing document visible here;
+// a record written after a switch is never dated before it, whenever its
+// transaction began.
+func (q *Queries) InsertCanonicalUsageRecords(ctx context.Context, arg InsertCanonicalUsageRecordsParams) error {
+	_, err := q.db.ExecContext(ctx, insertCanonicalUsageRecords,
+		arg.TenantID,
+		arg.ClusterID,
+		arg.SourceID,
+		arg.ReportID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.Granularity,
+		arg.ValueKind,
+		pq.Array(arg.UsageTypes),
+		pq.Array(arg.Units),
+		pq.Array(arg.Dimensions),
+		pq.Array(arg.DimensionKeys),
+		pq.Array(arg.UsageValues),
+		pq.Array(arg.UsageDetails),
+	)
+	return err
+}
+
 const insertInvoiceCreditBalanceTransaction = `-- name: InsertInvoiceCreditBalanceTransaction :exec
 INSERT INTO purser.balance_transactions (
     tenant_id, amount_cents, balance_after_cents,
@@ -737,6 +814,151 @@ func (q *Queries) InsertProviderBillingPaymentAttempt(ctx context.Context, arg I
 		arg.AttemptNumber,
 		arg.IdempotencyKey,
 		arg.Provider,
+	)
+	return err
+}
+
+const insertProviderUsageRecords = `-- name: InsertProviderUsageRecords :exec
+INSERT INTO purser.provider_usage_records (
+    usage_tenant_id, work_cluster_id,
+    provider_tenant_id, provider_cluster_id,
+    usage_type, unit, usage_value, dimensions, dimension_key,
+    source_id, report_id, period_start, period_end,
+    granularity, value_kind, source, usage_details
+)
+SELECT $1::text::uuid, $2::text,
+       record.provider_tenant_id, record.provider_cluster_id,
+       record.usage_type, record.unit, record.usage_value,
+       record.dimensions::jsonb, record.dimension_key,
+       $3::text, $4::text,
+       $5::timestamptz, $6::timestamptz,
+       'minute_5', 'delta', $7::text, record.usage_details::jsonb
+FROM (
+    SELECT unnest($8::text[]) AS provider_tenant_id,
+           unnest($9::text[]) AS provider_cluster_id,
+           unnest($10::text[]) AS usage_type,
+           unnest($11::text[]) AS unit,
+           unnest($12::double precision[]) AS usage_value,
+           unnest($13::text[]) AS dimensions,
+           unnest($14::text[]) AS dimension_key,
+           unnest($15::text[]) AS usage_details
+) record
+ON CONFLICT (
+    usage_tenant_id, work_cluster_id,
+    provider_tenant_id, provider_cluster_id,
+    source_id, usage_type, dimension_key,
+    period_start, period_end
+) DO NOTHING
+`
+
+type InsertProviderUsageRecordsParams struct {
+	UsageTenantID      string    `db:"usage_tenant_id" json:"usage_tenant_id"`
+	WorkClusterID      string    `db:"work_cluster_id" json:"work_cluster_id"`
+	SourceID           string    `db:"source_id" json:"source_id"`
+	ReportID           string    `db:"report_id" json:"report_id"`
+	PeriodStart        time.Time `db:"period_start" json:"period_start"`
+	PeriodEnd          time.Time `db:"period_end" json:"period_end"`
+	Source             string    `db:"source" json:"source"`
+	ProviderTenantIds  []string  `db:"provider_tenant_ids" json:"provider_tenant_ids"`
+	ProviderClusterIds []string  `db:"provider_cluster_ids" json:"provider_cluster_ids"`
+	UsageTypes         []string  `db:"usage_types" json:"usage_types"`
+	Units              []string  `db:"units" json:"units"`
+	UsageValues        []float64 `db:"usage_values" json:"usage_values"`
+	Dimensions         []string  `db:"dimensions" json:"dimensions"`
+	DimensionKeys      []string  `db:"dimension_keys" json:"dimension_keys"`
+	UsageDetails       []string  `db:"usage_details" json:"usage_details"`
+}
+
+// One report's provider usage in one statement, as InsertCanonicalUsageRecords.
+func (q *Queries) InsertProviderUsageRecords(ctx context.Context, arg InsertProviderUsageRecordsParams) error {
+	_, err := q.db.ExecContext(ctx, insertProviderUsageRecords,
+		arg.UsageTenantID,
+		arg.WorkClusterID,
+		arg.SourceID,
+		arg.ReportID,
+		arg.PeriodStart,
+		arg.PeriodEnd,
+		arg.Source,
+		pq.Array(arg.ProviderTenantIds),
+		pq.Array(arg.ProviderClusterIds),
+		pq.Array(arg.UsageTypes),
+		pq.Array(arg.Units),
+		pq.Array(arg.UsageValues),
+		pq.Array(arg.Dimensions),
+		pq.Array(arg.DimensionKeys),
+		pq.Array(arg.UsageDetails),
+	)
+	return err
+}
+
+const insertUsageAdjustments = `-- name: InsertUsageAdjustments :exec
+INSERT INTO purser.usage_adjustments (
+    tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key, delta_value,
+    period_start, period_end, value_kind, status,
+    source_system, source_id, reason, details, created_at
+)
+SELECT $1::text::uuid, record.cluster_id, record.usage_type,
+       record.unit, record.dimensions::jsonb, record.dimension_key, record.delta_value,
+       record.period_start::timestamptz, record.period_end::timestamptz,
+       'correction_delta', 'applied', record.source_system,
+       record.source_id, NULLIF(record.reason, ''), record.details::jsonb,
+       GREATEST(NOW(), (
+           SELECT MAX(phase_close.period_end)
+           FROM purser.billing_invoices phase_close
+           WHERE phase_close.tenant_id = $1::text::uuid
+             AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
+               OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
+       ))
+FROM (
+    SELECT unnest($2::text[]) AS cluster_id,
+           unnest($3::text[]) AS usage_type,
+           unnest($4::text[]) AS unit,
+           unnest($5::text[]) AS dimensions,
+           unnest($6::text[]) AS dimension_key,
+           unnest($7::double precision[]) AS delta_value,
+           unnest($8::text[]) AS period_start,
+           unnest($9::text[]) AS period_end,
+           unnest($10::text[]) AS source_system,
+           unnest($11::text[]) AS source_id,
+           unnest($12::text[]) AS reason,
+           unnest($13::text[]) AS details
+) record
+ON CONFLICT (source_system, source_id) DO NOTHING
+`
+
+type InsertUsageAdjustmentsParams struct {
+	TenantID      string    `db:"tenant_id" json:"tenant_id"`
+	ClusterIds    []string  `db:"cluster_ids" json:"cluster_ids"`
+	UsageTypes    []string  `db:"usage_types" json:"usage_types"`
+	Units         []string  `db:"units" json:"units"`
+	Dimensions    []string  `db:"dimensions" json:"dimensions"`
+	DimensionKeys []string  `db:"dimension_keys" json:"dimension_keys"`
+	DeltaValues   []float64 `db:"delta_values" json:"delta_values"`
+	PeriodStarts  []string  `db:"period_starts" json:"period_starts"`
+	PeriodEnds    []string  `db:"period_ends" json:"period_ends"`
+	SourceSystems []string  `db:"source_systems" json:"source_systems"`
+	SourceIds     []string  `db:"source_ids" json:"source_ids"`
+	Reasons       []string  `db:"reasons" json:"reasons"`
+	Details       []string  `db:"details" json:"details"`
+}
+
+// One report's corrections in one statement. created_at assigns a correction
+// to a billing phase the way InsertCanonicalUsageRecords dates usage records.
+func (q *Queries) InsertUsageAdjustments(ctx context.Context, arg InsertUsageAdjustmentsParams) error {
+	_, err := q.db.ExecContext(ctx, insertUsageAdjustments,
+		arg.TenantID,
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.UsageTypes),
+		pq.Array(arg.Units),
+		pq.Array(arg.Dimensions),
+		pq.Array(arg.DimensionKeys),
+		pq.Array(arg.DeltaValues),
+		pq.Array(arg.PeriodStarts),
+		pq.Array(arg.PeriodEnds),
+		pq.Array(arg.SourceSystems),
+		pq.Array(arg.SourceIds),
+		pq.Array(arg.Reasons),
+		pq.Array(arg.Details),
 	)
 	return err
 }
@@ -1795,74 +2017,6 @@ func (q *Queries) UpdatePrepaidBalanceWithRemainder(ctx context.Context, arg Upd
 	return err
 }
 
-const upsertCanonicalUsageRecord = `-- name: UpsertCanonicalUsageRecord :exec
-INSERT INTO purser.usage_records (
-    tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key,
-    source_id, report_id, usage_value, usage_details,
-    period_start, period_end, granularity, value_kind, created_at
-) VALUES (
-    $1::text::uuid, $2, $3,
-    $4, COALESCE($5::jsonb, '{}'::jsonb),
-    $6, $7, $8,
-    $9::double precision, $10::jsonb,
-    $11, $12, $13,
-    $14,
-    GREATEST(NOW(), (
-        SELECT phase_close.period_end
-        FROM purser.billing_invoices phase_close
-        WHERE phase_close.tenant_id = $1::text::uuid
-          AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
-            OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
-        ORDER BY phase_close.period_end DESC NULLS LAST LIMIT 1
-    ))
-)
-ON CONFLICT (
-    tenant_id, cluster_id, source_id, usage_type, dimension_key, period_start, period_end
-) DO NOTHING
-`
-
-type UpsertCanonicalUsageRecordParams struct {
-	TenantID     string          `db:"tenant_id" json:"tenant_id"`
-	ClusterID    string          `db:"cluster_id" json:"cluster_id"`
-	UsageType    string          `db:"usage_type" json:"usage_type"`
-	Unit         string          `db:"unit" json:"unit"`
-	Dimensions   json.RawMessage `db:"dimensions" json:"dimensions"`
-	DimensionKey string          `db:"dimension_key" json:"dimension_key"`
-	SourceID     string          `db:"source_id" json:"source_id"`
-	ReportID     string          `db:"report_id" json:"report_id"`
-	UsageValue   float64         `db:"usage_value" json:"usage_value"`
-	UsageDetails json.RawMessage `db:"usage_details" json:"usage_details"`
-	PeriodStart  sql.NullTime    `db:"period_start" json:"period_start"`
-	PeriodEnd    sql.NullTime    `db:"period_end" json:"period_end"`
-	Granularity  string          `db:"granularity" json:"granularity"`
-	ValueKind    string          `db:"value_kind" json:"value_kind"`
-}
-
-// created_at is the receipt time that assigns the record to a billing phase.
-// The writer holds the subscription row FOR SHARE (LockSubscriptionForUsage),
-// so a switch that committed before has its closing document visible here;
-// a record written after a switch is never dated before it, whenever its
-// transaction began.
-func (q *Queries) UpsertCanonicalUsageRecord(ctx context.Context, arg UpsertCanonicalUsageRecordParams) error {
-	_, err := q.db.ExecContext(ctx, upsertCanonicalUsageRecord,
-		arg.TenantID,
-		arg.ClusterID,
-		arg.UsageType,
-		arg.Unit,
-		arg.Dimensions,
-		arg.DimensionKey,
-		arg.SourceID,
-		arg.ReportID,
-		arg.UsageValue,
-		arg.UsageDetails,
-		arg.PeriodStart,
-		arg.PeriodEnd,
-		arg.Granularity,
-		arg.ValueKind,
-	)
-	return err
-}
-
 const upsertCompletedMeteringWindow = `-- name: UpsertCompletedMeteringWindow :exec
 INSERT INTO purser.metering_windows (
     source_id, period_start, period_end, complete, report_count, observed_at
@@ -2209,128 +2363,6 @@ func (q *Queries) UpsertProviderPaymentIntent(ctx context.Context, arg UpsertPro
 	var i UpsertProviderPaymentIntentRow
 	err := row.Scan(&i.ID, &i.AttemptCount)
 	return i, err
-}
-
-const upsertProviderUsageRecord = `-- name: UpsertProviderUsageRecord :exec
-INSERT INTO purser.provider_usage_records (
-    usage_tenant_id, work_cluster_id,
-    provider_tenant_id, provider_cluster_id,
-    usage_type, unit, usage_value, dimensions, dimension_key,
-    source_id, report_id, period_start, period_end,
-    granularity, value_kind, source, usage_details
-) VALUES (
-    $1::text::uuid, $2,
-    $3, $4,
-    $5, $6, $7::double precision,
-    COALESCE($8::jsonb, '{}'::jsonb), $9,
-    $10, $11, $12,
-    $13, 'minute_5', 'delta', $14,
-    $15::jsonb
-)
-ON CONFLICT (
-    usage_tenant_id, work_cluster_id,
-    provider_tenant_id, provider_cluster_id,
-    source_id, usage_type, dimension_key,
-    period_start, period_end
-) DO NOTHING
-`
-
-type UpsertProviderUsageRecordParams struct {
-	UsageTenantID     string          `db:"usage_tenant_id" json:"usage_tenant_id"`
-	WorkClusterID     string          `db:"work_cluster_id" json:"work_cluster_id"`
-	ProviderTenantID  string          `db:"provider_tenant_id" json:"provider_tenant_id"`
-	ProviderClusterID string          `db:"provider_cluster_id" json:"provider_cluster_id"`
-	UsageType         string          `db:"usage_type" json:"usage_type"`
-	Unit              string          `db:"unit" json:"unit"`
-	UsageValue        float64         `db:"usage_value" json:"usage_value"`
-	Dimensions        json.RawMessage `db:"dimensions" json:"dimensions"`
-	DimensionKey      string          `db:"dimension_key" json:"dimension_key"`
-	SourceID          string          `db:"source_id" json:"source_id"`
-	ReportID          string          `db:"report_id" json:"report_id"`
-	PeriodStart       time.Time       `db:"period_start" json:"period_start"`
-	PeriodEnd         time.Time       `db:"period_end" json:"period_end"`
-	Source            string          `db:"source" json:"source"`
-	UsageDetails      json.RawMessage `db:"usage_details" json:"usage_details"`
-}
-
-func (q *Queries) UpsertProviderUsageRecord(ctx context.Context, arg UpsertProviderUsageRecordParams) error {
-	_, err := q.db.ExecContext(ctx, upsertProviderUsageRecord,
-		arg.UsageTenantID,
-		arg.WorkClusterID,
-		arg.ProviderTenantID,
-		arg.ProviderClusterID,
-		arg.UsageType,
-		arg.Unit,
-		arg.UsageValue,
-		arg.Dimensions,
-		arg.DimensionKey,
-		arg.SourceID,
-		arg.ReportID,
-		arg.PeriodStart,
-		arg.PeriodEnd,
-		arg.Source,
-		arg.UsageDetails,
-	)
-	return err
-}
-
-const upsertUsageAdjustment = `-- name: UpsertUsageAdjustment :exec
-INSERT INTO purser.usage_adjustments (
-    tenant_id, cluster_id, usage_type, unit, dimensions, dimension_key, delta_value,
-    period_start, period_end, value_kind, status,
-    source_system, source_id, reason, details, created_at
-) VALUES (
-    $1::text::uuid, $2, $3,
-    $4, COALESCE($5::jsonb, '{}'::jsonb),
-    $6, $7::double precision, $8,
-    $9, 'correction_delta', 'applied', $10,
-    $11, $12, $13::jsonb,
-    GREATEST(NOW(), (
-        SELECT MAX(phase_close.period_end)
-        FROM purser.billing_invoices phase_close
-        WHERE phase_close.tenant_id = $1::text::uuid
-          AND ((phase_close.document_kind = 'prepaid_statement' AND phase_close.usage_details->'statement'->>'closes_prepaid_phase' = 'true')
-            OR (phase_close.document_kind = 'invoice' AND phase_close.usage_details->>'closes_postpaid_phase' = 'true'))
-    ))
-)
-ON CONFLICT (source_system, source_id) DO NOTHING
-`
-
-type UpsertUsageAdjustmentParams struct {
-	TenantID     string          `db:"tenant_id" json:"tenant_id"`
-	ClusterID    string          `db:"cluster_id" json:"cluster_id"`
-	UsageType    string          `db:"usage_type" json:"usage_type"`
-	Unit         string          `db:"unit" json:"unit"`
-	Dimensions   json.RawMessage `db:"dimensions" json:"dimensions"`
-	DimensionKey string          `db:"dimension_key" json:"dimension_key"`
-	DeltaValue   float64         `db:"delta_value" json:"delta_value"`
-	PeriodStart  time.Time       `db:"period_start" json:"period_start"`
-	PeriodEnd    time.Time       `db:"period_end" json:"period_end"`
-	SourceSystem string          `db:"source_system" json:"source_system"`
-	SourceID     string          `db:"source_id" json:"source_id"`
-	Reason       sql.NullString  `db:"reason" json:"reason"`
-	Details      json.RawMessage `db:"details" json:"details"`
-}
-
-// created_at assigns the correction to a billing phase the way
-// UpsertCanonicalUsageRecord dates usage records.
-func (q *Queries) UpsertUsageAdjustment(ctx context.Context, arg UpsertUsageAdjustmentParams) error {
-	_, err := q.db.ExecContext(ctx, upsertUsageAdjustment,
-		arg.TenantID,
-		arg.ClusterID,
-		arg.UsageType,
-		arg.Unit,
-		arg.Dimensions,
-		arg.DimensionKey,
-		arg.DeltaValue,
-		arg.PeriodStart,
-		arg.PeriodEnd,
-		arg.SourceSystem,
-		arg.SourceID,
-		arg.Reason,
-		arg.Details,
-	)
-	return err
 }
 
 const upsertUsageReservation = `-- name: UpsertUsageReservation :exec

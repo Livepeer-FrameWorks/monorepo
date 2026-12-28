@@ -438,9 +438,10 @@ type PostpaidPhaseClose struct {
 	tier         *billingpkg.EffectiveTier
 	switchAt     time.Time
 	phase        usagePhase
-	// received is the count of usage records the invoice was rated from;
-	// CountPhaseUsageReceivedBefore at commit must still return it.
+	// received is the count of usage records that reached Purser from
+	// receivedSince on; the count at commit must still equal it.
 	received      int64
+	receivedSince time.Time
 	nextPeriodEnd time.Time
 	// run is nil when the boundary falls on the period start, which leaves no
 	// postpaid phase to invoice.
@@ -657,7 +658,8 @@ func preparePostpaidPhaseClose(ctx context.Context, db *sql.DB, logger logging.L
 		// Only a historic midmonth grant split needs the grant deadline cutoff.
 		closing.phase.receivedBefore = sql.NullTime{Time: clock.DatabaseNow, Valid: true}
 	}
-	if closing.received, err = countPhaseReceived(ctx, queries, tenantID, closing.phase); err != nil {
+	closing.receivedSince = clock.DatabaseNow.Add(-billingBasisMargin)
+	if closing.received, err = countPhaseReceived(ctx, queries, tenantID, closing.phase, closing.receivedSince); err != nil {
 		return nil, err
 	}
 	if grantBoundary {
@@ -739,7 +741,7 @@ func (c *PostpaidPhaseClose) CommitTx(ctx context.Context, tx *sql.Tx) (bool, er
 	if !c.unchangedSince(current, tier) {
 		return false, ErrPostpaidPhaseChanged
 	}
-	received, err := countPhaseReceived(ctx, queries, c.tenantID, c.phase)
+	received, err := countPhaseReceived(ctx, queries, c.tenantID, c.phase, c.receivedSince)
 	if err != nil {
 		return false, err
 	}

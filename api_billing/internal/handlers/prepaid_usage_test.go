@@ -35,6 +35,14 @@ func newPrepaidJM(t *testing.T) (*JobManager, sqlmock.Sqlmock, func()) {
 	return jm, mock, func() { _ = db.Close() }
 }
 
+// expectPrepaidBasis mocks the read that starts a settlement's computation.
+func expectPrepaidBasis(mock sqlmock.Sqlmock, tenant string) {
+	mock.ExpectQuery(`-- name: ReadPrepaidBasis`).
+		WithArgs(nil, tenant).
+		WillReturnRows(sqlmock.NewRows([]string{"billing_model", "billing_period_start", "billing_period_end", "observed_since", "settlements", "prices"}).
+			AddRow("prepaid", nil, nil, usagePeriodStart, int64(0), "prices"))
+}
+
 // expectEffectiveTier mocks the generated effective-tier query pack. A real
 // subscription always has a non-NULL id, so both override tables are queried.
 func expectEffectiveTier(mock sqlmock.Sqlmock, tenant, tierID string, metering bool, withRule bool) {
@@ -70,6 +78,7 @@ func TestProcessPrepaidUsage_NoActiveSubscription(t *testing.T) {
 
 	// LoadEffectiveTier's header query returns no row → treated as "no active
 	// subscription" → skip silently (no deduction).
+	expectPrepaidBasis(mock, tenant)
 	mock.ExpectQuery(`FROM purser\.tenant_subscriptions ts\s+JOIN purser\.billing_tiers bt`).
 		WithArgs(tenant).
 		WillReturnError(sql.ErrNoRows)
@@ -90,6 +99,7 @@ func TestProcessPrepaidUsage_MeteringDisabled(t *testing.T) {
 	const tenant, tier = "tenant-1", "61000000-0000-4000-8000-000000000001"
 
 	// Tier loads with metering disabled → returns before rating/deduction.
+	expectPrepaidBasis(mock, tenant)
 	expectEffectiveTier(mock, tenant, tier, false, false)
 
 	err := jm.processPrepaidUsage(context.Background(),
@@ -109,6 +119,7 @@ func TestProcessPrepaidUsage_ZeroRatedUsageSkipsDeduction(t *testing.T) {
 
 	// Metering on with a valid rule, but no accepted usage → rated UsageAmount
 	// is zero → no deduction (no balance transaction queries expected).
+	expectPrepaidBasis(mock, tenant)
 	expectEffectiveTier(mock, tenant, tier, true, true)
 
 	err := jm.processPrepaidUsage(context.Background(),
