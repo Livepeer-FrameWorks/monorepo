@@ -127,9 +127,10 @@ See `docs/standards/testing.md` for testing philosophy and best practices.
 (`TEST_AFFECTED_BASE=<ref>` for another base) and tests each changed package plus every
 package whose test binary depends on one, in all Go modules. A changed non-Go file selects
 the tests that name it. Unit tests use Go's test cache: an unchanged package reports
-`(cached)`. Packages whose tests start a subprocess (their test files import `os/exec`, or
-they are listed in `scripts/go-test-uncached-packages.txt`) and runs with a real-engine
-build tag always rerun, because the cache cannot see what a subprocess or engine reads.
+`(cached)`. A change to any tracked or untracked file outside a module reruns that module's
+tests, because tests read files there that Go does not check. Packages that import `os/exec`
+in their code or tests and runs with a real-engine build tag always rerun, because the cache
+cannot see what a subprocess or engine reads.
 `GO_TEST_CACHE=0` reruns everything; `GO_TEST_COUNT=N` repeats every test N times. CI
 always runs uncached.
 

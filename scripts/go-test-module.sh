@@ -1,17 +1,21 @@
 #!/usr/bin/env bash
-# Runs one Go module's unit tests with the Go test cache, except for packages
-# whose tests start subprocesses.
+# Runs one Go module's unit tests with the Go test cache, so a test reruns when
+# something it reads has changed.
 #
 # usage: go-test-module.sh <module-dir> [package patterns...]   (default ./...)
 #
-# Go's test cache keys a result on the files and env vars the test process itself
-# opens and reads. A subprocess (ansible-playbook on role trees, sh/bash on repo
-# scripts, git, docker) reads inputs the cache never sees, so a cached pass could
-# survive an edit to them. Those packages always run with -count=1:
-#   - every package whose test files, under the build tags and GOOS of this run,
-#     import os/exec;
-#   - every package listed in scripts/go-test-uncached-packages.txt, for tests
-#     that reach a subprocess only through the package's own code.
+# Go keys a cached result on the test binary, the env vars the test reads and the
+# files it opens inside its own module. This script covers the inputs Go leaves
+# out:
+#   - Files outside the module (the Makefile, ansible/, another module's
+#     sources). Every result is also keyed on the tracked and untracked files of
+#     the checkout outside the module. Files git ignores, repositories nested in
+#     the checkout, and files outside it are not part of the key.
+#   - Files a subprocess reads (ansible-playbook on role trees, sh on repo
+#     scripts, git, docker). A package that imports os/exec, in its code or its
+#     tests under the build tags and GOOS of this run, always runs with -count=1.
+#     A subprocess started only through another package is not recognised.
+#   - Real engines. A run with a build tag beyond nomsgpack is never cached.
 #
 # Environment:
 #   GO_TAG_FLAGS   build tag flags (-tags=...), as the Makefile passes them
@@ -35,12 +39,6 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GOFLAGS=$("$repo/scripts/go-flags.sh")
 export GOFLAGS
 
-# Worktrees build identical test binaries, and Go does not recheck files a test reads outside its module (the
-# Makefile, ansible/, website_docs/), so one worktree's cached pass would answer for another whose files differ.
-# Go keys every test result on GODEBUG, and the runtime ignores settings it does not know.
-checkout=$(printf '%s' "$repo" | cksum | cut -d' ' -f1)
-export GODEBUG="${GODEBUG:+$GODEBUG,}frameworkscheckout=$checkout"
-
 module_dir=$(cd "$1" && pwd)
 shift
 if (( $# == 0 )); then
@@ -54,23 +52,16 @@ if [[ "${GO_TEST_RACE:-1}" != 0 ]]; then
   flags+=(-race)
 fi
 
-listed=" "
-while IFS= read -r line || [[ -n "$line" ]]; do
-  line=${line%%#*}
-  line=${line//[[:space:]]/}
-  [[ -n "$line" ]] && listed+="$line "
-done <"${GO_TEST_UNCACHED_PACKAGES_FILE:-$repo/scripts/go-test-uncached-packages.txt}"
-
 cd "$module_dir"
 # shellcheck disable=SC2206
 tag_flags=(${GO_TAG_FLAGS:-})
-listing=$(go list ${tag_flags[@]+"${tag_flags[@]}"} -f '{{.Dir}}|{{join .TestImports " "}} {{join .XTestImports " "}}' "$@")
+listing=$(go list ${tag_flags[@]+"${tag_flags[@]}"} -f '{{.Dir}}|{{join .Imports " "}} {{join .TestImports " "}} {{join .XTestImports " "}}' "$@")
 cached=()
 uncached=()
 while IFS='|' read -r dir imports; do
   [[ -z "$dir" ]] && continue
   pkg=".${dir#"$module_dir"}"
-  if [[ "$listed" == *" ${dir#"$repo"/} "* || " $imports " == *" os/exec "* ]]; then
+  if [[ " $imports " == *" os/exec "* ]]; then
     uncached+=("$pkg")
   else
     cached+=("$pkg")
@@ -86,10 +77,50 @@ for flag in ${tag_flags[@]+"${tag_flags[@]}"}; do
   done
 done
 
+# Prints a hash of the path, mode and content of every tracked and untracked file outside the module. A commit or a
+# staged change of the same content does not alter it. Fails when the checkout is not a git repository.
+outside_module_state() (
+  set -o pipefail
+  # A git hook exports its own index and git directory.
+  unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+  export GIT_OPTIONAL_LOCKS=0
+  cd "$repo"
+  [[ "$(git rev-parse --show-prefix)" == "" ]] || return 1
+  outside=(.)
+  [[ "$module_dir" == "$repo"/* ]] && outside+=(":(exclude,literal)${module_dir#"$repo"/}")
+  {
+    git -c core.quotePath=false ls-files -s -- "${outside[@]}" || return 1
+    # Files that differ from the index, one "mode blob stage<TAB>path" line each like the listing above, which they
+    # replace. A deleted file has the mode 0.
+    changed=$(git -c core.quotePath=false diff --no-ext-diff --name-only -- "${outside[@]}" &&
+      git -c core.quotePath=false ls-files --others --exclude-standard -- "${outside[@]}") || return 1
+    while IFS= read -r file; do
+      [[ -n "$file" ]] || continue
+      # Git quotes a name with a control character or a quote, which then names no file here.
+      [[ "$file" != \"* ]] || return 1
+      if [[ -L "$file" ]]; then
+        printf '120000 %s 0\t%s\n' "$(readlink "$file" | tr -d '\n' | git hash-object --stdin)" "$file"
+      elif [[ -f "$file" ]]; then
+        mode=100644
+        [[ -x "$file" ]] && mode=100755
+        printf '%s %s 0\t%s\n' "$mode" "$(git hash-object -- "$file")" "$file"
+      else
+        printf '0 0 0\t%s\n' "$file"
+      fi
+    done <<<"$changed"
+  } | LC_ALL=C awk -F '\t' '{ state[$2] = $1 } END { for (path in state) if (state[path] !~ /^0 /) print state[path] "\t" path }' |
+    LC_ALL=C sort | git hash-object --stdin
+)
+
 cached_count=()
 if [[ -n "${GO_TEST_COUNT:-}" ]]; then
   cached_count=("-count=$GO_TEST_COUNT")
 elif [[ "${GO_TEST_CACHE:-1}" == 0 || "$real_engine_tags" == 1 ]]; then
+  cached_count=(-count=1)
+elif state=$(outside_module_state); then
+  # Go keys every test result on GODEBUG, and the runtime ignores settings it does not know.
+  export GODEBUG="${GODEBUG:+$GODEBUG,}frameworksoutsidemodule=$state"
+else
   cached_count=(-count=1)
 fi
 
