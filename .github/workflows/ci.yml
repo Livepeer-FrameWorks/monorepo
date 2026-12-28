@@ -349,6 +349,7 @@ jobs:
               - 'pkg/database/sql/prechecks/**'
               - 'pkg/datamigrate/**'
               - 'pkg/email/**'
+              - 'pkg/erasure/**'
               - 'pkg/geoip/**'
               - 'pkg/go.mod'
               - 'pkg/go.sum'
