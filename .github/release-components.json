@@ -196,7 +196,8 @@
         "docs/skills",
         "scripts/copy-agent-files.sh",
         "scripts/render-public-runtime-config.mjs",
-        "scripts/check-deployment-hosts.mjs"
+        "scripts/check-deployment-hosts.mjs",
+        "scripts/rollup-one-shot-typescript.mjs"
       ]
     },
     {
@@ -215,7 +216,8 @@
         "docs/skills",
         "scripts/copy-agent-files.sh",
         "scripts/render-public-runtime-config.mjs",
-        "scripts/check-deployment-hosts.mjs"
+        "scripts/check-deployment-hosts.mjs",
+        "scripts/rollup-one-shot-typescript.mjs"
       ]
     },
     {
