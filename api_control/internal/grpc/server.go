@@ -10515,7 +10515,7 @@ func registerCommodoreServices(server *grpc.Server, commodoreServer *CommodoreSe
 	commodorepb.RegisterNodeManagementServiceServer(server, commodoreServer)
 	commodorepb.RegisterPushTargetServiceServer(server, commodoreServer)
 	commodorepb.RegisterPlaybackAccessControlServiceServer(server, commodoreServer)
-	erasurepb.RegisterTenantErasureServiceServer(server, commodoreServer.tenantErasure())
+	erasurepb.RegisterTenantErasureServiceServer(server, commodoreServer.tenantErasure(commodoreServer.db))
 	erasurepb.RegisterTenantErasureAuthorityServiceServer(server, erasureAuthority{server: commodoreServer})
 }
 
@@ -10561,7 +10561,7 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	workers.Go(func(context.Context) { s.runTenantAccountClosures(fwdb.WithBackgroundPool(ctx)) })
 
 	// Continue the erasure of closed accounts, service by service.
-	workers.Go(func(context.Context) { s.runTenantErasures(ctx) })
+	workers.Go(func(context.Context) { s.runTenantErasures(fwdb.WithBackgroundPool(ctx)) })
 
 	// Deliver suspension changes Quartermaster has not confirmed.
 	workers.Go(func(context.Context) { s.runTenantSuspensionDeliveries(fwdb.WithBackgroundPool(ctx)) })

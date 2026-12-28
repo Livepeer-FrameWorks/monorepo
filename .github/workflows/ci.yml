@@ -525,6 +525,7 @@ jobs:
               - 'pkg/capacity/**'
               - 'pkg/clients/*.go'
               - 'pkg/clients/decklog/**'
+              - 'pkg/clients/erasure/**'
               - 'pkg/clients/periscope/**'
               - 'pkg/clients/purser/**'
               - 'pkg/clients/quartermaster/**'

@@ -15,7 +15,7 @@ import (
 // confirmErasure confirms that this very request to erase the account is open,
 // and returns what stands against it, for example that the account is open.
 func (s *CommodoreServer) confirmErasure(ctx context.Context, requestID, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
-	open, err := commodoredb.New(s.db).IsAccountErasureOpen(ctx, commodoredb.IsAccountErasureOpenParams{TenantID: tenantID, ID: requestID})
+	open, err := commodoredb.New(s.dbFor(ctx)).IsAccountErasureOpen(ctx, commodoredb.IsAccountErasureOpenParams{TenantID: tenantID, ID: requestID})
 	if err != nil {
 		return nil, err
 	}
@@ -55,7 +55,7 @@ func (a erasureAuthority) ListErasedTenants(ctx context.Context, _ *erasurepb.Li
 	if !middleware.IsServiceCall(ctx) {
 		return nil, status.Error(codes.PermissionDenied, "service token required")
 	}
-	tenants, err := commodoredb.New(a.server.db).ListErasedTenants(ctx)
+	tenants, err := commodoredb.New(a.server.dbFor(ctx)).ListErasedTenants(ctx)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list the erased accounts: %v", err)
 	}

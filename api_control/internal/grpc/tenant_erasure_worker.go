@@ -170,7 +170,7 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 			return nil, status.Errorf(codes.InvalidArgument, "%s is kept after the erasure and must not contain an e-mail address", field)
 		}
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	existing, err := accountErasure(ctx, queries, tenantID)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read the erasure request: %v", err)
@@ -288,7 +288,7 @@ type tenantErasureClaim = commodoredb.ClaimAccountErasureServiceRow
 // claimTenantErasure claims a step of an open request, or else a completed one
 // that kept rows until a date which has passed.
 func (s *CommodoreServer) claimTenantErasure(ctx context.Context) ([]tenantErasureClaim, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	claims, err := queries.ClaimAccountErasureService(ctx, commodoredb.ClaimAccountErasureServiceParams{RecountStage: erasureStageRecount, FenceSeconds: tenantErasureFence.Seconds()})
 	if err != nil || len(claims) > 0 {
 		return claims, err
@@ -336,7 +336,7 @@ func (s *CommodoreServer) eraseTenantStep(ctx context.Context, claim tenantErasu
 	}
 	switch claim.Service {
 	case erasureStepCommodore:
-		return s.tenantErasure().Erase(ctx, erasure.Request{ID: claim.RequestID, TenantID: claim.TenantID, ResumeAt: claim.ResumeAt})
+		return s.tenantErasure(s.dbFor(ctx)).Erase(ctx, erasure.Request{ID: claim.RequestID, TenantID: claim.TenantID, ResumeAt: claim.ResumeAt})
 	case erasureStepRecount:
 		return s.recountTenantErasure(ctx, claim)
 	case erasureStepMedia:
@@ -355,7 +355,7 @@ func (s *CommodoreServer) eraseTenantStep(ctx context.Context, claim tenantErasu
 // or a refresh can bring rows back after a service finished. A service that
 // still found something starts again, and so does the recount after it.
 func (s *CommodoreServer) recountTenantErasure(ctx context.Context, claim tenantErasureClaim) (*erasurepb.EraseTenantDataResponse, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	services, err := queries.ListAccountErasureServices(ctx, claim.TenantID)
 	if err != nil {
 		return nil, err
@@ -399,7 +399,7 @@ func (s *CommodoreServer) recountTenantErasure(ctx context.Context, claim tenant
 // left, changed none and got no further cannot finish by itself, so that counts
 // as a failure.
 func (s *CommodoreServer) recordTenantErasure(ctx context.Context, claim tenantErasureClaim, result *erasurepb.EraseTenantDataResponse, callErr error) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	remaining := sql.NullInt64{}
 	if result != nil && result.RowsRemaining != nil {
 		remaining = sql.NullInt64{Int64: result.GetRowsRemaining(), Valid: true}
@@ -468,7 +468,7 @@ func (s *CommodoreServer) reportTenantErasures(ctx context.Context) {
 	if s.metrics == nil || s.metrics.TenantErasuresOpen == nil {
 		return
 	}
-	counts, err := commodoredb.New(s.db).CountOpenAccountErasures(ctx)
+	counts, err := commodoredb.New(s.dbFor(ctx)).CountOpenAccountErasures(ctx)
 	if err != nil {
 		s.metrics.TenantErasureReadFailures.WithLabelValues().Inc()
 		s.logger.WithError(err).Warn("Could not count open tenant erasures; retaining last successful count")

@@ -69,7 +69,7 @@ func (s *CommodoreServer) EraseTenantMedia(ctx context.Context, tenantID, operat
 	}
 	ctx, cancel := context.WithTimeout(ctx, mediaErasureTime)
 	defer cancel()
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	// The request holds the cells. Without one the erasure would start by
 	// deleting the rows that name them.
 	request, err := queries.GetAccountErasure(ctx, tenantID)
@@ -84,7 +84,7 @@ func (s *CommodoreServer) EraseTenantMedia(ctx context.Context, tenantID, operat
 		return MediaErasure{}, err
 	}
 	for _, streamID := range streams {
-		if err = fwdb.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if err = fwdb.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 			return s.startStreamDeletionTx(ctx, tx, streamID, tenantID)
 		}); err != nil {
 			return MediaErasure{}, err
@@ -159,7 +159,7 @@ func (r MediaRemaining) String() string {
 // tenantMediaCells lists every cell that can hold media, rows or keys of the
 // account. An error means the list is not complete.
 func (s *CommodoreServer) tenantMediaCells(ctx context.Context, tenantID string) ([]string, error) {
-	clusters, err := commodoredb.New(s.db).ListTenantMediaClusters(ctx, tenantID)
+	clusters, err := commodoredb.New(s.dbFor(ctx)).ListTenantMediaClusters(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}

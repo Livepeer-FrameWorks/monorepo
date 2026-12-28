@@ -11,9 +11,10 @@ import (
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 )
 
-func (s *CommodoreServer) tenantErasure() *erasureserver.Server {
+// tenantErasure erases Commodore's rows through the given pool.
+func (s *CommodoreServer) tenantErasure(db *sql.DB) *erasureserver.Server {
 	return &erasureserver.Server{
-		Stores:   []erasureserver.Store{{Database: "commodore", Conn: s.db}},
+		Stores:   []erasureserver.Store{{Database: "commodore", Conn: db}},
 		Blockers: s.erasureBlockers,
 		Confirm:  s.confirmErasure,
 	}
@@ -24,7 +25,7 @@ func (s *CommodoreServer) tenantErasure() *erasureserver.Server {
 // abuse. The last keeps an erasure from ending that decision, unless an operator
 // settled that very decision in the erasure request.
 func (s *CommodoreServer) erasureBlockers(ctx context.Context, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
-	q := commodoredb.New(s.db)
+	q := commodoredb.New(s.dbFor(ctx))
 	var blockers []*erasurepb.ErasureBlocker
 	protection, err := s.containmentProtection(ctx, q, tenantID)
 	if err != nil {

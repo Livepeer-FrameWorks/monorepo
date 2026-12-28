@@ -222,7 +222,7 @@ func (s *CommodoreServer) eraseWithoutService(ctx context.Context, claim tenantE
 	if store := stores.Outside[claim.Service]; store != nil && !slices.Contains(erasuresByIdentity, claim.Service) {
 		return erasureserver.OutsideResult{NeedsConfirmation: true, Unconfirmed: []string{"no service can look there"}}.Response(claim.TenantID), nil
 	}
-	request, err := commodoredb.New(s.db).GetAccountErasure(ctx, claim.TenantID)
+	request, err := commodoredb.New(s.dbFor(ctx)).GetAccountErasure(ctx, claim.TenantID)
 	if err != nil {
 		return nil, err
 	}

@@ -90,7 +90,7 @@ VALUES ($1,$2,'active','postpaid','stripe','customer','sub','Customer','billing@
 '{"street":"Street 1","city":"Leiden","postal_code":"2332ED","country":"NL"}','EUR',$3,$4,$4)`, h.tenant, oldTier, start, end)
 	logger := logging.NewLogger()
 	h.service = handlers.NewService(h.db, logger, nil, nil, nil, billingstripe.NewClient(billingstripe.Config{SecretKey: "sk_test_fixture", Logger: logger}), nil)
-	handlers.NewJobManager(h.db, logger, nil, nil, nil, nil, h.service, nil)
+	handlers.NewJobManager(h.db, logger, nil, nil, nil, nil, h.service, nil, nil)
 	h.server = &PurserServer{db: h.db, logger: logger, billing: h.service}
 	return h
 }

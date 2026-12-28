@@ -22,7 +22,7 @@ func TestEraseTenantDataRefusesEveryCustomer(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	server := (&CommodoreServer{db: db, logger: logging.NewLogger()}).tenantErasure()
+	server := (&CommodoreServer{db: db, logger: logging.NewLogger()}).tenantErasure(db)
 	customer := context.WithValue(context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "user-b"), ctxkeys.KeyTenantID, tenantB)
 	for _, tenant := range []string{tenantA, tenantB} {
 		if _, err := server.EraseTenantData(customer, &erasurepb.EraseTenantDataRequest{TenantId: tenant, RequestId: tenantA}); status.Code(err) != codes.PermissionDenied {

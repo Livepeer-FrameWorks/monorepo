@@ -671,6 +671,7 @@ tables:
         requested_at provider collection_provider customer_id provider_subscription_id
         stripe_price_id old_base_cents base_cents state recovery_requested_at
         recovery_actor_id metering_waived_at metering_waiver_actor_id updated_at
+        provider_call_id provider_call_until
   purser.tenant_balance_rollups:
     rule: keep
     tenant: tenant_id
@@ -757,6 +758,10 @@ tables:
     tenant: tenant_id
     columns: id tenant_id cluster_id usage_type usage_value usage_details period_start period_end
       granularity value_kind rejected_reason rejected_at source raw_payload
+  purser.usage_running_totals:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id window_start window_end chain_from counted_before totals updated_at
   purser.usage_report_quarantine:
     rule: delete
     tenant: tenant_id

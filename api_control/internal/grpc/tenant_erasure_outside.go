@@ -62,7 +62,7 @@ func (s *CommodoreServer) eraseTenantOutside(ctx context.Context, claim tenantEr
 // counts the others, which stay. It first collects what every service holds for
 // the account, and then asks each about all of them.
 func (s *CommodoreServer) tenantAddresses(ctx context.Context, claim tenantErasureClaim) (own []string, shared int, err error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	addresses, err := queries.ListTenantUserAddresses(ctx, claim.TenantID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list the account's addresses: %w", err)
