@@ -51,6 +51,9 @@ type IngestNodeLostDeps struct {
 	Evidence IngestLifeEvidenceFunc
 }
 
+// lostSessionRetireTimeout bounds ending one lost session, and with it how long a returning node waits.
+const lostSessionRetireTimeout = 10 * time.Second
+
 type lostNodeSession struct {
 	pull                              bool
 	sessionID, tenantID, internalName string
@@ -64,8 +67,10 @@ type lostNodeSession struct {
 //   - evidence of life (a connected edge serving a live pulled copy of one of its streams) restarts
 //     the node's absence clock;
 //   - otherwise the clock starts at the first such pass; once IngestNodeLostAfter has elapsed, the
-//     node retirement guard is taken (it confirms conn_owner is still absent and keeps the node from
-//     registering until release) and each session ends as node_lost through RetireIngestSession.
+//     sessions end as node_lost through RetireIngestSession, each under its own node retirement guard
+//     (it confirms conn_owner is still absent and keeps the node from registering until release). A
+//     node that comes back waits for the one session in progress; the guard is then refused and the
+//     node's other sessions are kept.
 //
 // absence is updated in place and pruned of nodes that no longer have open sessions. Returns the
 // number of sessions ended.
@@ -138,41 +143,64 @@ func ReapLostNodeIngestSessionsOnce(ctx context.Context, deps IngestNodeLostDeps
 		if absentFor < IngestNodeLostAfter {
 			continue
 		}
-		release, guardErr := deps.Guard(ctx, nodeID)
-		if guardErr != nil {
-			logger.WithError(guardErr).WithField("node_id", nodeID).Warn("Lost-node ingest pass: node retirement guard unavailable; keeping the node's sessions")
-			continue
-		}
-		if release == nil {
-			logger.WithField("node_id", nodeID).Info("Lost-node ingest pass: node registered again, or another retirement holds its guard; keeping its sessions")
-			delete(absence, nodeID)
-			continue
-		}
-		for _, s := range sessions {
-			fields := logging.Fields{
-				"node_id": nodeID, "internal_name": s.internalName, "ingest_generation": s.sessionID,
-				"absent_for": absentFor.String(),
-			}
-			var retired bool
-			var retireErr error
-			if s.pull {
-				retired, retireErr = RetirePullIngestSession(ctx, s.tenantID, s.internalName, s.sessionID, IngestEndedNodeLost, false, logger)
-			} else {
-				retired, retireErr = RetireIngestSession(ctx, s.sessionID, s.tenantID, s.internalName, IngestEndedNodeLost, logger)
-			}
-			if retireErr != nil {
-				logger.WithError(retireErr).WithFields(fields).Warn("Lost-node ingest pass: failed to end session of a lost node; the next pass retries")
-				continue
-			}
+		keepRest := false
+		for _, session := range sessions {
+			retired, outcome := retireLostSession(ctx, deps.Guard, nodeID, session, absentFor, logger)
 			if retired {
 				ended++
-				logger.WithFields(fields).Warn("Ended ingest session: its node has had no control connection and no evidence of life past the lost-node window")
+			}
+			if outcome != lostNodeGuarded {
+				keepRest = outcome == lostNodeGuardUnavailable
+				break
 			}
 		}
-		release()
-		delete(absence, nodeID)
+		if !keepRest {
+			delete(absence, nodeID)
+		}
 	}
 	return ended, nil
+}
+
+type lostNodeGuardOutcome int
+
+const (
+	lostNodeGuarded lostNodeGuardOutcome = iota
+	// lostNodeReturned: the node registered or is registering, or another retirement holds its guard.
+	lostNodeReturned
+	lostNodeGuardUnavailable
+)
+
+// retireLostSession ends one session of a lost node while holding the node's retirement guard.
+func retireLostSession(ctx context.Context, guard NodeRetireGuardFunc, nodeID string, session lostNodeSession, absentFor time.Duration, logger logging.Logger) (retired bool, outcome lostNodeGuardOutcome) {
+	ctx, cancel := context.WithTimeout(ctx, lostSessionRetireTimeout)
+	defer cancel()
+	release, err := guard(ctx, nodeID)
+	if err != nil {
+		logger.WithError(err).WithField("node_id", nodeID).Warn("Lost-node ingest pass: node retirement guard unavailable; keeping the node's sessions")
+		return false, lostNodeGuardUnavailable
+	}
+	if release == nil {
+		logger.WithField("node_id", nodeID).Info("Lost-node ingest pass: node registered again, or another retirement holds its guard; keeping its sessions")
+		return false, lostNodeReturned
+	}
+	defer release()
+	fields := logging.Fields{
+		"node_id": nodeID, "internal_name": session.internalName, "ingest_generation": session.sessionID,
+		"absent_for": absentFor.String(),
+	}
+	if session.pull {
+		retired, err = RetirePullIngestSession(ctx, session.tenantID, session.internalName, session.sessionID, IngestEndedNodeLost, false, logger)
+	} else {
+		retired, err = RetireIngestSession(ctx, session.sessionID, session.tenantID, session.internalName, IngestEndedNodeLost, logger)
+	}
+	if err != nil {
+		logger.WithError(err).WithFields(fields).Warn("Lost-node ingest pass: failed to end session of a lost node; the next pass retries")
+		return false, lostNodeGuarded
+	}
+	if retired {
+		logger.WithFields(fields).Warn("Ended ingest session: its node has had no control connection and no evidence of life past the lost-node window")
+	}
+	return retired, lostNodeGuarded
 }
 
 // NodePresenceLookup is the production NodePresenceFunc over the conn_owner store.

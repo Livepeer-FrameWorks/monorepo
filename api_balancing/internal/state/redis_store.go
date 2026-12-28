@@ -30,8 +30,10 @@ else
 end
 `)
 
+// acquireNodeReapGuard also refuses while a registration that met an earlier guard is waiting to retry, so
+// a caller that takes the guard again and again cannot keep a returning node out.
 var acquireNodeReapGuard = goredis.NewScript(`
-if redis.call('exists', KEYS[1]) == 1 then return 0 end
+if redis.call('exists', KEYS[1], KEYS[3]) > 0 then return 0 end
 if redis.call('set', KEYS[2], ARGV[1], 'NX', 'PX', tonumber(ARGV[2])) then return 1 end
 return 0
 `)
@@ -508,6 +510,10 @@ func (r *RedisStateStore) keyConnOwner(nodeID string) string {
 	return fmt.Sprintf("{%s}:conn_owner:%s", r.clusterID, nodeID)
 }
 
+func (r *RedisStateStore) keyNodeReturning(nodeID string) string {
+	return fmt.Sprintf("{%s}:conn_returning:%s", r.clusterID, nodeID)
+}
+
 func (r *RedisStateStore) keyNodeReapGuard(nodeID string) string {
 	return fmt.Sprintf("{%s}:conn_reap_guard:%s", r.clusterID, nodeID)
 }
@@ -547,9 +553,14 @@ func decodeConnOwner(val string) ConnOwner {
 // acquireConnOwnerFenced sets the conn_owner key to the caller iff there is no current owner OR the
 // caller's fence is strictly higher than the stored owner's fence. Returns 1 on acquire, 0 when a
 // higher-or-equal fence already owns the node (the caller LOST and must close its stream). Refreshes
-// the TTL on a same-owner re-acquire. ARGV: [value, fence, ttlMillis].
+// the TTL on a same-owner re-acquire. Returns -1 while a retirement guard is held and marks the node as
+// returning, which refuses further guards until the node owns its connection or stops retrying.
+// ARGV: [value, fence, ttlMillis, protocol, returningMillis].
 var acquireConnOwnerFenced = goredis.NewScript(`
-if redis.call('exists', KEYS[2]) == 1 then return -1 end
+if redis.call('exists', KEYS[2]) == 1 then
+  redis.call('set', KEYS[4], '1', 'PX', tonumber(ARGV[5]))
+  return -1
+end
 local incoming = tonumber(ARGV[2])
 local cur = redis.call('get', KEYS[1])
 if cur then
@@ -562,6 +573,7 @@ if cur then
   end
 end
 redis.call('set', KEYS[1], ARGV[1], 'PX', tonumber(ARGV[3]))
+redis.call('del', KEYS[4])
 if ARGV[4] ~= '' then redis.call('set', KEYS[3], ARGV[4], 'PX', tonumber(ARGV[3])) else redis.call('del', KEYS[3]) end
 return 1
 `)
@@ -600,8 +612,8 @@ func (r *RedisStateStore) AcquireConnOwnerFenced(ctx context.Context, nodeID, in
 		return false, err
 	}
 	res, err := acquireConnOwnerFenced.Run(ctx, r.client,
-		[]string{r.keyConnOwner(nodeID), r.keyNodeReapGuard(nodeID), r.keyConnOwner(nodeID) + ":protocol"},
-		encodeConnOwner(instanceID, grpcAddr, fence), fence, connOwnerTTL.Milliseconds(), metadata,
+		[]string{r.keyConnOwner(nodeID), r.keyNodeReapGuard(nodeID), r.keyConnOwner(nodeID) + ":protocol", r.keyNodeReturning(nodeID)},
+		encodeConnOwner(instanceID, grpcAddr, fence), fence, connOwnerTTL.Milliseconds(), metadata, nodeReturningTTL.Milliseconds(),
 	).Int64()
 	if err != nil {
 		return false, err
@@ -612,12 +624,17 @@ func (r *RedisStateStore) AcquireConnOwnerFenced(ctx context.Context, nodeID, in
 	return res == 1, nil
 }
 
-// ErrNodeReaping means an ingest takeover holds the short guard that serializes the node's confirmed
-// absence with superseding its session. A registering node retries after the guard expires/releases.
+// nodeReturningTTL keeps new retirement guards off a node whose registration met one, long enough for
+// the registration's next attempt.
+const nodeReturningTTL = 20 * time.Second
+
+// ErrNodeReaping means an ingest takeover, a session retirement or a node eviction holds the short guard
+// that serializes the node's confirmed absence with its database work. No new guard is granted while the
+// registering node retries, so it waits for this one at most.
 var ErrNodeReaping = errors.New("node disconnect retirement in progress")
 
-// AcquireNodeReapGuard atomically proves conn_owner is absent and blocks a new owner acquisition for
-// the duration of the guarded database supersession.
+// AcquireNodeReapGuard atomically proves conn_owner is absent and that no registration is waiting for
+// the node, and blocks a new owner acquisition for the duration of the guarded database work.
 func (r *RedisStateStore) AcquireNodeReapGuard(ctx context.Context, nodeID, token string, ttl time.Duration) (bool, error) {
 	if nodeID == "" || token == "" {
 		return false, errors.New("node reap guard requires node and token")
@@ -626,7 +643,7 @@ func (r *RedisStateStore) AcquireNodeReapGuard(ctx context.Context, nodeID, toke
 		ttl = 15 * time.Second
 	}
 	res, err := acquireNodeReapGuard.Run(ctx, r.client,
-		[]string{r.keyConnOwner(nodeID), r.keyNodeReapGuard(nodeID)}, token, ttl.Milliseconds()).Int64()
+		[]string{r.keyConnOwner(nodeID), r.keyNodeReapGuard(nodeID), r.keyNodeReturning(nodeID)}, token, ttl.Milliseconds()).Int64()
 	if err != nil {
 		return false, err
 	}

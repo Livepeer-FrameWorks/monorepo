@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/domainevents"
+	"frameworks/api_balancing/internal/state"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/google/uuid"
@@ -266,15 +267,48 @@ func PurgeExpiredCloseTombstones(ctx context.Context, olderThan time.Duration) (
 
 var errConnOwnerUnavailable = errors.New("conn_owner store unavailable")
 
+const (
+	nodeRetireGuardMax    = 90 * time.Second
+	nodeRetireGuardMargin = 5 * time.Second
+	// connOwnerRetryInterval paces a registration that waits for a retirement guard.
+	connOwnerRetryInterval = 50 * time.Millisecond
+	// connOwnerWaitMax outlasts the guard of one lost session (lostSessionRetireTimeout plus
+	// nodeRetireGuardMargin), so an abandoned one also ends inside the wait.
+	connOwnerWaitMax = lostSessionRetireTimeout + 2*nodeRetireGuardMargin
+)
+
+// acquireRegistrationOwner takes the node's conn_owner for a registering edge. While a retirement guard
+// is held it waits for that guard instead of refusing the edge; the first refused attempt keeps any
+// further guard from being granted.
+func acquireRegistrationOwner(ctx context.Context, rs *state.RedisStateStore, nodeID string, fence int64, protocol state.ConnProtocol) (bool, error) {
+	giveUp := time.Now().Add(connOwnerWaitMax)
+	for {
+		acquired, err := rs.AcquireConnOwnerFenced(context.WithoutCancel(ctx), nodeID, GetInstanceID(), GetAdvertiseAddr(), fence, protocol)
+		if !errors.Is(err, state.ErrNodeReaping) || time.Now().After(giveUp) {
+			return acquired, err
+		}
+		select {
+		case <-ctx.Done():
+			return false, err
+		case <-time.After(connOwnerRetryInterval):
+		}
+	}
+}
+
 // NodeRetireGuardLookup is the production guard. Its Redis script checks conn_owner absence and sets
-// the registration barrier atomically; AcquireConnOwnerFenced observes the same barrier.
+// the registration barrier atomically; AcquireConnOwnerFenced observes the same barrier. A barrier whose
+// holder died expires nodeRetireGuardMargin after ctx's deadline, past which no guarded work can run.
 func NodeRetireGuardLookup(ctx context.Context, nodeID string) (func(), error) {
 	rs := GetRedisStore()
 	if rs == nil {
 		return nil, errConnOwnerUnavailable
 	}
+	ttl := nodeRetireGuardMax
+	if deadline, bounded := ctx.Deadline(); bounded {
+		ttl = min(ttl, max(time.Until(deadline), 0)+nodeRetireGuardMargin)
+	}
 	token := uuid.NewString()
-	acquired, err := rs.AcquireNodeReapGuard(ctx, nodeID, token, 90*time.Second)
+	acquired, err := rs.AcquireNodeReapGuard(ctx, nodeID, token, ttl)
 	if err != nil || !acquired {
 		return nil, err
 	}

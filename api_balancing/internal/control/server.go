@@ -2265,7 +2265,7 @@ receiveLoop:
 						return status.Error(codes.Unavailable, "node refusal state is unavailable")
 					}
 				}
-				acquired, err := rs.AcquireConnOwnerFenced(context.Background(), canonicalNodeID, GetInstanceID(), GetAdvertiseAddr(), connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: clusterID})
+				acquired, err := acquireRegistrationOwner(stream.Context(), rs, canonicalNodeID, connFence, state.ConnProtocol{ProtocolVersion: connProtocolVersion, ClusterID: clusterID})
 				if err != nil {
 					registry.log.WithError(err).WithField("node_id", canonicalNodeID).Error("Failed to acquire canonical conn owner in Redis; rejecting registration (fail closed)")
 					cleanup()

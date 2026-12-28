@@ -4,6 +4,9 @@ package control
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"net/url"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	_ "github.com/lib/pq"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -422,4 +426,83 @@ func TestLateTriggersFromEndedGenerationAreNoOps_RealPG(t *testing.T) {
 			})
 		}
 	}
+}
+
+// An edge that comes back while its lost sessions are being ended registers after at most the session in progress.
+// The clean-up then leaves its remaining sessions alone, so no session is ended once the edge owns its connection.
+func TestReturningNodeRegistersWhileItsLostSessionsEnd_RealPG(t *testing.T) {
+	ensureRegistry(t)
+	const node, sessions = "node-returning", 12
+	stubFingerprintResolves(t, node, domainTenant)
+	direct, dsn := startRealPGWithDSN(t)
+	previous := db
+	SetDB(direct)
+	t.Cleanup(func() { SetDB(previous) })
+	store, _ := connOwnerStore(t)
+	for i := range sessions {
+		mintProjected(t, node, fmt.Sprintf("live+returning-%d", i), fmt.Sprintf("7a1e0000-0000-4000-8000-%012d", i), int64(100+i), fmt.Sprintf("u-returning-%d", i), 1000)
+	}
+	address, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	distant, err := sql.Open("postgres", startLatencyProxy(t, address.Host, 60*time.Millisecond).dsn(t, dsn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	SetDB(distant)
+	t.Cleanup(func() { SetDB(previous); _ = distant.Close() })
+
+	countEnded := func() (n int) {
+		if err := direct.QueryRow(`SELECT count(*) FROM foghorn.ingest_sessions WHERE node_id = $1 AND ended_at IS NOT NULL`, node).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	t0 := time.Date(2026, 9, 27, 12, 0, 0, 0, time.UTC)
+	absence := IngestNodeAbsence{node: t0}
+	passDone := make(chan error, 1)
+	go func() {
+		_, passErr := ReapLostNodeIngestSessionsOnce(context.Background(), productionLostDeps(), absence, t0.Add(IngestNodeLostAfter), logging.NewLogger())
+		passDone <- passErr
+	}()
+	for countEnded() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	endedAtOwnership := make(chan int, 1)
+	go func() {
+		for {
+			if owner, ownerErr := store.GetConnOwner(context.Background(), node); ownerErr == nil && owner.InstanceID != "" {
+				endedAtOwnership <- countEnded()
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	hold := make(chan struct{})
+	stream := &registerOnceStream{msgs: []*ipcpb.ControlMessage{
+		{Payload: &ipcpb.ControlMessage_Register{Register: &ipcpb.Register{NodeId: node, ControlProtocolVersion: MinControlProtocolVersion}}},
+	}, afterMessages: hold}
+	started := time.Now()
+	connectDone := make(chan error, 1)
+	go func() { connectDone <- (&Server{}).Connect(stream) }()
+
+	var ended int
+	select {
+	case ended = <-endedAtOwnership:
+		t.Logf("registered after %s with %d of %d sessions ended", time.Since(started).Round(time.Millisecond), ended, sessions)
+	case err := <-connectDone:
+		t.Fatalf("the returning edge was refused while its lost sessions ended: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the returning edge did not get its connection")
+	}
+	if err := <-passDone; err != nil {
+		t.Fatal(err)
+	}
+	if after := countEnded(); after != ended || after >= sessions {
+		t.Fatalf("%d sessions had ended when the edge registered and %d after the pass, want the rest kept", ended, after)
+	}
+	close(hold)
+	<-connectDone
 }
