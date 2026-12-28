@@ -30,6 +30,8 @@ const (
 	erasureWaiting      = "waiting"
 	erasureErased       = "erased"
 	erasureExpires      = "expires"
+	// erasureNotApplicable is an outside system that the installation does not use.
+	erasureNotApplicable = "not_applicable"
 )
 
 // erasureMediaStep is the part of an erasure that covers recordings, clips,
@@ -41,6 +43,8 @@ var emailAddress = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
 type tenantEraseOptions struct {
 	Reference, VerifiedBy, TenantName string
 	Yes                               bool
+	// Settle holds one <blocker>=<reason> for each decision about abuse.
+	Settle []string
 }
 
 type tenantEraseClient interface {
@@ -60,14 +64,23 @@ type erasureStatusReport struct {
 	RequestedAt  string                 `json:"requested_at,omitempty"`
 	ProgressedAt string                 `json:"progressed_at,omitempty"`
 	CompletedAt  string                 `json:"completed_at,omitempty"`
+	Settled      []erasureSettled       `json:"settled_blockers"`
 	Services     []erasureServiceStatus `json:"services"`
+}
+
+// erasureSettled is a decision about abuse that an operator settled.
+type erasureSettled struct {
+	Blocker   string `json:"blocker"`
+	Reason    string `json:"reason"`
+	SettledBy string `json:"settled_by"`
+	SettledAt string `json:"settled_at"`
 }
 
 type erasureServiceStatus struct {
 	Service    string `json:"service"`
 	CellID     string `json:"cell_id,omitempty"`
 	Stage      int32  `json:"stage"`
-	Erasure    string `json:"erasure"` // erased, waiting or not_erased.
+	Erasure    string `json:"erasure"` // erased, not_applicable, waiting or not_erased.
 	Deleted    int64  `json:"rows_deleted"`
 	Anonymised int64  `json:"rows_anonymised"`
 	Remaining  *int64 `json:"rows_remaining,omitempty"`
@@ -76,6 +89,8 @@ type erasureServiceStatus struct {
 	WaitingFor string `json:"waiting_for,omitempty"`
 	// Unconfirmed is what was written off: nobody can confirm that it is deleted.
 	Unconfirmed string `json:"unconfirmed,omitempty"`
+	// KeptOutside is what an outside system must keep or cannot delete.
+	KeptOutside string `json:"kept_outside,omitempty"`
 	Failures    int32  `json:"failures"`
 	LastError   string `json:"last_error,omitempty"`
 }
@@ -94,6 +109,10 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 			return fmt.Errorf("%s is kept after the erasure and must not contain an e-mail address", flag.name)
 		}
 	}
+	settlements, err := parseErasureSettlements(opts.Settle)
+	if err != nil {
+		return err
+	}
 	if !opts.Yes && opts.TenantName != "" {
 		return fmt.Errorf("--tenant-name requires --yes; omit both flags to confirm interactively")
 	}
@@ -106,6 +125,16 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 	if existing != nil {
 		if existing.GetReference() != strings.TrimSpace(opts.Reference) {
 			return fmt.Errorf("the account already has an erasure request with reference %s", existing.GetReference())
+		}
+		if len(settlements) > 0 {
+			// Quartermaster may have erased the name already.
+			callCtx, cancel = adminRPCContextTimeout(cmd.Context(), jwt, tenantEraseTimeout)
+			defer cancel()
+			if existing, err = client.Erase(callCtx, &commodorepb.AdminEraseTenantRequest{
+				TenantId: tenantID, Reference: strings.TrimSpace(opts.Reference), VerificationMethod: strings.TrimSpace(opts.VerifiedBy), Settlements: settlements,
+			}); err != nil {
+				return err
+			}
 		}
 		return renderErasureStatus(cmd.OutOrStdout(), tenantID, existing, asJSON)
 	}
@@ -130,11 +159,30 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 	defer cancel()
 	request, err := client.Erase(callCtx, &commodorepb.AdminEraseTenantRequest{
 		TenantId: tenantID, TenantName: confirmed, Reference: strings.TrimSpace(opts.Reference), VerificationMethod: strings.TrimSpace(opts.VerifiedBy),
+		Settlements: settlements,
 	})
 	if err != nil {
 		return err
 	}
 	return renderErasureStatus(cmd.OutOrStdout(), tenantID, request, asJSON)
+}
+
+// parseErasureSettlements reads --settle <blocker>=<reason>. Commodore checks
+// that each names a decision about abuse that blocks this erasure.
+func parseErasureSettlements(values []string) ([]*commodorepb.ErasureSettlement, error) {
+	var settlements []*commodorepb.ErasureSettlement
+	for _, value := range values {
+		blocker, reason, _ := strings.Cut(value, "=")
+		blocker, reason = strings.TrimSpace(blocker), strings.TrimSpace(reason)
+		if blocker == "" || reason == "" {
+			return nil, fmt.Errorf("--settle needs <blocker>=<reason>, got %q", value)
+		}
+		if strings.Contains(reason, "@") {
+			return nil, fmt.Errorf("the reason of --settle %s is kept after the erasure and must not contain an e-mail address", blocker)
+		}
+		settlements = append(settlements, &commodorepb.ErasureSettlement{Blocker: blocker, Reason: reason})
+	}
+	return settlements, nil
 }
 
 func newAdminTenantsEraseStatusCmd() *cobra.Command {
@@ -169,14 +217,19 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 		TenantID: tenantID, RequestID: request.GetId(), Complete: request.GetState() == "completed", State: request.GetState(),
 		Reference: request.GetReference(), VerifiedBy: request.GetVerificationMethod(), RequestedBy: request.GetRequestedBy(),
 		RequestedAt: erasureTime(request.GetRequestedAt()), ProgressedAt: erasureTime(request.GetProgressedAt()), CompletedAt: erasureTime(request.GetCompletedAt()),
-		Services: []erasureServiceStatus{},
+		Settled: []erasureSettled{}, Services: []erasureServiceStatus{},
+	}
+	for _, settlement := range request.GetSettlements() {
+		report.Settled = append(report.Settled, erasureSettled{
+			Blocker: settlement.GetBlocker(), Reason: settlement.GetReason(), SettledBy: settlement.GetSettledBy(), SettledAt: erasureTime(settlement.GetSettledAt()),
+		})
 	}
 	for _, service := range request.GetServices() {
 		report.Services = append(report.Services, erasureServiceStatus{
 			Service: service.GetService(), CellID: service.GetCellId(), Stage: service.GetStage(), Erasure: erasureOf(service),
 			Deleted: service.GetRowsDeleted(), Anonymised: service.GetRowsAnonymised(), Remaining: service.RowsRemaining,
 			Kept: service.GetRowsKept(), KeptUntil: erasureTime(service.GetKeptUntil()),
-			WaitingFor: service.GetWaitingFor(), Unconfirmed: service.GetUnconfirmed(), Failures: service.GetFailures(), LastError: service.GetLastError(),
+			WaitingFor: service.GetWaitingFor(), Unconfirmed: service.GetUnconfirmed(), KeptOutside: service.GetKeptOutside(), Failures: service.GetFailures(), LastError: service.GetLastError(),
 		})
 	}
 	if asJSON {
@@ -191,6 +244,12 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 	}
 	fmt.Fprintln(w, outcome)
 	fmt.Fprintf(w, "Reference %s, verified by %s, requested at %s, last progress at %s.\n\n", ux.Text(report.Reference), ux.Text(report.VerifiedBy), report.RequestedAt, report.ProgressedAt)
+	for _, settled := range report.Settled {
+		fmt.Fprintf(w, "Settled %s at %s: %s\n", ux.Text(settled.Blocker), settled.SettledAt, ux.Text(settled.Reason))
+	}
+	if len(report.Settled) > 0 {
+		fmt.Fprintln(w)
+	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(tw, "STAGE\tSERVICE\tERASURE\tDELETED\tANONYMISED\tREMAINING\tKEPT\tDETAIL")
 	for _, service := range report.Services {
@@ -208,6 +267,9 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 		if service.Unconfirmed != "" {
 			detail = append(detail, "deletion not confirmed: "+ux.Text(service.Unconfirmed))
 		}
+		if service.KeptOutside != "" {
+			detail = append(detail, "still there: "+ux.Text(service.KeptOutside))
+		}
 		if service.LastError != "" {
 			detail = append(detail, fmt.Sprintf("failed %d times: %s", service.Failures, ux.Text(service.LastError)))
 		}
@@ -222,6 +284,9 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 func erasureOf(service *commodorepb.AccountErasureService) string {
 	switch service.GetState() {
 	case "completed":
+		if service.GetNotApplicable() {
+			return erasureNotApplicable
+		}
 		return erasureErased
 	case "waiting":
 		return erasureWaiting

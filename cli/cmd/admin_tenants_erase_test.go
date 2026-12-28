@@ -65,7 +65,7 @@ func erasePreviewFixture() *erasePreviewFake {
 		{Service: "foghorn", Entry: "foghorn-eu", Count: f.counter("foghorn-eu", &erasurepb.CountTenantDataResponse{}, nil)},
 		{Service: "periscope-query", Count: f.counter("periscope", &erasurepb.CountTenantDataResponse{Tables: []*erasurepb.TenantDataCount{
 			{Database: "clickhouse", Table: "periscope.viewer_events", Rule: "expires", Rows: 9, HeldRows: 9, HeldUntil: until},
-			{Database: "clickhouse", Table: "periscope.routing_decisions", Rule: "delete", Rows: 7, DeletedRows: 4, HeldRows: 3, HeldUntil: until},
+			{Database: "clickhouse", Table: "periscope.routing_decisions", Rule: "delete", Rows: 7, DeletedRows: 4, HeldRows: 3, AnonymisedRows: 3, AnonymisedColumns: []string{"tenant_id"}},
 		}}, nil)},
 		{Service: "skipper", NotDeployed: true},
 	}
@@ -84,7 +84,7 @@ func TestTenantErasePreviewShowsWhatWouldHappenAndErasesNothing(t *testing.T) {
 	text := out.String()
 	for _, want := range []string{
 		"This is a preview", "No erasure was requested",
-		"would keep 1 until 2034-05-06 and 2 without an end (abuse)", "3 also name another account and expire by 2034-05-06",
+		"would keep 1 until 2034-05-06 and 2 without an end (abuse)", "would delete 4; would anonymise tenant_id in 3",
 		"account_open", "the account is not closed",
 		"commodore.streams", "purser.billing_invoices", "2034-05-06", "tax records", "notes", "purser.grants", "periscope.viewer_events",
 		"foghorn-eu", "skipper", "not deployed", "network-observer", "not counted",
@@ -288,6 +288,48 @@ func TestTenantEraseShowsAnExistingRequest(t *testing.T) {
 	}
 	if _, _, err = runEraseApply(t, f, "", tenantEraseOptions{Reference: "case-18", VerifiedBy: "letter"}); err == nil || !strings.Contains(err.Error(), "case-17") {
 		t.Fatalf("another reference: err = %v", err)
+	}
+}
+
+func TestTenantEraseSettlesNamedBlockers(t *testing.T) {
+	settle := []string{"suspended=case closed", "blocklisted:11111111-1111-1111-1111-111111111111=reason, with = and comma"}
+	opts := tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter", Settle: settle}
+	for name, f := range map[string]*tenantEraseFake{"new request": {}, "recorded request": {request: erasureRequestFixture()}} {
+		if _, _, err := runEraseApply(t, f, "Acme Live\n", opts); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		got := f.sent.GetSettlements()
+		if len(got) != 2 || got[0].GetBlocker() != "suspended" || got[0].GetReason() != "case closed" ||
+			got[1].GetBlocker() != "blocklisted:11111111-1111-1111-1111-111111111111" || got[1].GetReason() != "reason, with = and comma" {
+			t.Errorf("%s: settlements = %v", name, got)
+		}
+		if f.sent.GetReference() != "case-17" {
+			t.Errorf("%s: sent %v", name, f.sent)
+		}
+	}
+	for _, bad := range []string{"suspended", "suspended= ", "=reason", "suspended=ask a@b.test"} {
+		f := &tenantEraseFake{}
+		opts.Settle = []string{bad}
+		if _, _, err := runEraseApply(t, f, "Acme Live\n", opts); err == nil || len(f.calls) != 0 {
+			t.Errorf("%q: err = %v, calls = %v", bad, err, f.calls)
+		}
+	}
+}
+
+func TestTenantEraseStatusShowsSettledBlockersAndOutsideSystems(t *testing.T) {
+	request := erasureRequestFixture()
+	request.Settlements = []*commodorepb.ErasureSettlement{{Blocker: "suspended", Reason: "case closed", SettledBy: "op"}}
+	request.Services = append(request.Services,
+		&commodorepb.AccountErasureService{Service: "mollie", State: "completed", NotApplicable: true},
+		&commodorepb.AccountErasureService{Service: "stripe", State: "completed", KeptOutside: "payments and invoices"})
+	var out bytes.Buffer
+	if err := renderErasureStatus(&out, toolTenant, request, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Settled suspended", "case closed", "not applicable", "still there: payments and invoices"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, out.String())
+		}
 	}
 }
 

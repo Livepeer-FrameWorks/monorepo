@@ -92,6 +92,8 @@ type erasureBlockerReport struct {
 	Service string `json:"service"`
 	Code    string `json:"code"`
 	Detail  string `json:"detail"`
+	// Name is what --settle calls it; empty for a blocker that must be removed.
+	Name string `json:"name,omitempty"`
 }
 
 type erasureServiceReport struct {
@@ -153,7 +155,15 @@ erasure rules say about them: deleted, anonymised, kept until a date, or gone by
 themselves at a date. It lists what blocks an erasure: an account that is still
 open, the system tenant, an active platform operator, unsettled billing, a
 prepaid balance, clusters or nodes that are still in use, and decisions about
-abuse: a suspension, a containment, a watch, or blocklist entries of the account.
+abuse: a suspension, a blocked stream, a watch, or a blocklist entry. The block that
+closing the account placed on its wallets does not count, and neither does access
+that was refused for unpaid bills.
+
+Settle a decision about abuse with --settle <blocker>=<reason>, once for each,
+with the name the preview shows, for example suspended or blocklisted:<entry ID>.
+The reason is kept with the request. Repeat the command with the same reference to
+settle a decision that was made after the request. Other blockers must be removed.
+
 Message topics, stored media, caches and outside systems are listed without a
 count.
 
@@ -167,7 +177,7 @@ counted is reported, and the command then exits with an error.`,
 				return fmt.Errorf("expected a tenant UUID, got %q", args[0])
 			}
 			if !apply {
-				for _, name := range []string{"reference", "verified-by", "tenant-name", "yes"} {
+				for _, name := range []string{"reference", "verified-by", "tenant-name", "yes", "settle"} {
 					if cmd.Flags().Changed(name) {
 						return fmt.Errorf("--%s needs --apply", name)
 					}
@@ -189,6 +199,7 @@ counted is reported, and the command then exits with an error.`,
 	cmd.Flags().StringVar(&opts.VerifiedBy, "verified-by", "", "how the requester was verified (required with --apply)")
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "confirm the erasure with --tenant-name")
 	cmd.Flags().StringVar(&opts.TenantName, "tenant-name", "", "exact tenant name required with --yes")
+	cmd.Flags().StringArrayVar(&opts.Settle, "settle", nil, "settle one decision about abuse as <blocker>=<reason>; repeat it for each")
 	cmd.AddCommand(newAdminTenantsEraseStatusCmd())
 	return cmd
 }
@@ -245,7 +256,7 @@ func runTenantErasePreview(ctx context.Context, w io.Writer, source erasePreview
 			service.Tables = append(service.Tables, erasureTable(table))
 		}
 		for _, blocker := range counted.GetBlockers() {
-			report.Blockers = append(report.Blockers, erasureBlockerReport{Service: service.Service, Code: blocker.GetCode(), Detail: blocker.GetDetail()})
+			report.Blockers = append(report.Blockers, erasureBlockerReport{Service: service.Service, Code: blocker.GetCode(), Detail: blocker.GetDetail(), Name: blocker.GetName()})
 		}
 		report.Services = append(report.Services, service)
 	}
@@ -289,8 +300,6 @@ func erasureTable(count *erasurepb.TenantDataCount) erasureTableReport {
 		table.Kept, table.KeptUntil, table.KeptUndated = count.GetHeldRows(), until, count.GetUndatedRows()
 	case erasure.RuleExpires:
 		table.Expires, table.ExpiresBy = count.GetRows(), until
-	case erasure.RuleDelete:
-		table.Expires, table.ExpiresBy = count.GetHeldRows(), until
 	}
 	table.WouldAnonymise = count.GetAnonymisedRows()
 	return table
@@ -375,7 +384,11 @@ func renderErasurePreview(w io.Writer, report erasurePreview) error {
 	}
 	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 	for _, blocker := range report.Blockers {
-		fmt.Fprintf(tw, "%s\t%s\t%s\n", blocker.Service, blocker.Code, ux.Text(blocker.Detail))
+		name := blocker.Name
+		if name == "" {
+			name = blocker.Code
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\n", blocker.Service, name, ux.Text(blocker.Detail))
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -458,9 +471,7 @@ func erasureActions(table erasureTableReport) []string {
 		actions = append(actions, fmt.Sprintf("would keep %s (%s)", strings.Join(ends, " and "), table.Basis))
 	}
 	if table.Expires > 0 {
-		if table.Rule == string(erasure.RuleDelete) {
-			actions = append(actions, fmt.Sprintf("%d also name another account and expire by %s", table.Expires, dateOnly(table.ExpiresBy)))
-		} else if table.ExpiresBy == "" {
+		if table.ExpiresBy == "" {
 			actions = append(actions, fmt.Sprintf("%d already past their expiry", table.Expires))
 		} else {
 			actions = append(actions, fmt.Sprintf("%d expire by %s", table.Expires, dateOnly(table.ExpiresBy)))
