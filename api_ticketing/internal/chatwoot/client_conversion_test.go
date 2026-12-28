@@ -96,30 +96,6 @@ func TestCreateContact_InlineNestedPayloadMapping(t *testing.T) {
 	}
 }
 
-func TestListConversations_InlinePayloadMapping(t *testing.T) {
-	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
-		if req.Method != http.MethodGet {
-			t.Fatalf("method: got %s, want GET", req.Method)
-		}
-		return newJSONResponse(http.StatusOK, `{
-			"payload":[
-				{"id":101,"account_id":99,"inbox_id":7,"status":"open","created_at":1700000000,"unread_count":3}
-			]
-		}`), nil
-	}))
-
-	conversations, total, err := client.ListConversations(context.Background(), 123, 1, 20)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if total != 1 || len(conversations) != 1 {
-		t.Fatalf("unexpected conversations count: total=%d len=%d", total, len(conversations))
-	}
-	if conversations[0].ID != 101 || conversations[0].Status != "open" || conversations[0].UnreadCount != 3 {
-		t.Fatalf("unexpected conversation mapping: %+v", conversations[0])
-	}
-}
-
 func TestSearchConversations_InlineDataPayloadMapping(t *testing.T) {
 	client := newClientWithTransport(testRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		q := req.URL.Query()

@@ -47,12 +47,12 @@ Bridge stays a pure GraphQL gateway. Deckhand owns all Chatwoot integration.
 
 **gRPC Server** - Called by Bridge:
 
-- `ListConversations` - Paginated conversation list for tenant
+- `ListConversations` - Pages of all conversations of the tenant, most recently active first
 - `SearchConversations` - Search the message text of the tenant's own conversations
 - `GetConversation` - Single conversation by ID
 - `CreateConversation` - Start new support thread
 - `CreateConversation` enriches Chatwoot contact with tenant name (Quartermaster) and billing email (Purser)
-- `ListMessages` - Messages within a conversation
+- `ListMessages` - The newest messages of a conversation, or the newest before a message
 - `SendMessage` - User sends message
 
 ### Tenant isolation
@@ -72,6 +72,9 @@ the tenant's contact through `source_id`, then lists the tenant's conversations
 under any other contact through the `tenant_id` attribute and matches their messages
 itself. Without the `tenant_id` attribute definition from the setup steps, that
 second part is left out and logged as an error.
+
+The conversation list reads the same two sources without a text query. Chatwoot's own
+list of a contact's conversations ends after 20 and has no pages, so it is not used.
 
 ### What customers see of a conversation
 

@@ -84,74 +84,50 @@ func (s *Server) ListConversations(ctx context.Context, req *deckhandpb.ListConv
 	}
 	if s.logger != nil {
 		s.logger.WithField("tenant_id", tenantID).
-			WithField("page", req.GetPage()).
+			WithField("after", req.GetAfter()).
 			WithField("per_page", req.GetPerPage()).
 			Info("Deckhand conversation list started")
 	}
 
-	// Find contact by tenant_id (source_id in Chatwoot)
-	contact, err := s.chatwoot.GetContactBySourceID(ctx, tenantID)
+	convs, err := s.tenantConversations(ctx, tenantID)
 	if err != nil {
-		s.logger.WithError(err).Error("Failed to find contact")
-		s.metrics.GRPCRequests.WithLabelValues("ListConversations", "error").Inc()
-		return nil, status.Error(codes.Internal, "failed to find contact")
-	}
-	if contact == nil {
-		// No contact means no conversations
-		s.logger.WithField("tenant_id", tenantID).Warn("Deckhand conversation list found no Chatwoot contact")
-		s.metrics.GRPCRequests.WithLabelValues("ListConversations", "ok").Inc()
-		return &deckhandpb.ListConversationsResponse{
-			Conversations: []*deckhandpb.DeckhandConversation{},
-			TotalCount:    0,
-		}, nil
-	}
-
-	// Get conversations for contact
-	page := int(req.GetPage())
-	if page < 1 {
-		page = 1
-	}
-	perPage := int(req.GetPerPage())
-	if perPage < 1 {
-		perPage = 20
-	}
-
-	convs, _, err := s.chatwoot.ListConversations(ctx, contact.ID, page, perPage)
-	if err != nil {
-		s.logger.WithError(err).Error("Failed to list conversations")
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Error("Failed to list conversations")
 		s.metrics.GRPCRequests.WithLabelValues("ListConversations", "error").Inc()
 		return nil, status.Error(codes.Internal, "failed to list conversations")
 	}
-
-	// A conversation recorded for another customer can sit under this contact.
-	result := make([]*deckhandpb.DeckhandConversation, 0, len(convs))
-	for _, conv := range convs {
-		if conversationBelongsTo(&conv, tenantID, contact) {
-			result = append(result, s.customerConversation(ctx, &conv))
+	resp := &deckhandpb.ListConversationsResponse{TotalCount: int32(len(convs))}
+	if after := req.GetAfter(); after != "" {
+		last := slices.IndexFunc(convs, func(conv chatwoot.Conversation) bool { return strconv.FormatInt(conv.ID, 10) == after })
+		if last < 0 {
+			s.metrics.GRPCRequests.WithLabelValues("ListConversations", "error").Inc()
+			return nil, status.Error(codes.InvalidArgument, "after is not a conversation of this account")
 		}
+		convs = convs[last+1:]
 	}
-	// Chatwoot orders by last activity, which notes and activity
-	// messages also move.
-	slices.SortStableFunc(result, func(a, b *deckhandpb.DeckhandConversation) int {
+	if perPage := pageSize(req.GetPerPage(), maxConversationPage); len(convs) > perPage {
+		convs, resp.HasMore = convs[:perPage], true
+	}
+	if len(convs) > 0 {
+		resp.EndCursor = strconv.FormatInt(convs[len(convs)-1].ID, 10)
+	}
+	resp.Conversations = make([]*deckhandpb.DeckhandConversation, 0, len(convs))
+	for _, conv := range convs {
+		resp.Conversations = append(resp.Conversations, s.customerConversation(ctx, &conv))
+	}
+	// Chatwoot orders by last activity, which notes and activity messages also
+	// move. Only a page's own conversations are put in the order the customer
+	// sees, because that reads the messages of each of them.
+	slices.SortStableFunc(resp.Conversations, func(a, b *deckhandpb.DeckhandConversation) int {
 		return b.GetUpdatedAt().AsTime().Compare(a.GetUpdatedAt().AsTime())
 	})
-	total := len(result)
 
-	logEntry := s.logger.WithField("tenant_id", tenantID).
-		WithField("contact_id", contact.ID).
-		WithField("result_count", len(result)).
-		WithField("total_count", total).
-		WithField("duration_ms", time.Since(start).Milliseconds())
-	if len(result) == 0 {
-		logEntry.Warn("Deckhand conversation list returned no results")
-	} else {
-		logEntry.Info("Deckhand conversation list completed")
-	}
+	s.logger.WithField("tenant_id", tenantID).
+		WithField("result_count", len(resp.GetConversations())).
+		WithField("total_count", resp.GetTotalCount()).
+		WithField("duration_ms", time.Since(start).Milliseconds()).
+		Info("Deckhand conversation list completed")
 	s.metrics.GRPCRequests.WithLabelValues("ListConversations", "ok").Inc()
-	return &deckhandpb.ListConversationsResponse{
-		Conversations: result,
-		TotalCount:    int32(total),
-	}, nil
+	return resp, nil
 }
 
 // SearchConversations searches conversations for the authenticated tenant.
@@ -298,7 +274,22 @@ func (s *Server) CreateConversation(ctx context.Context, req *deckhandpb.CreateC
 	return s.customerConversation(ctx, conv), nil
 }
 
-// ListMessages returns messages for a conversation
+const (
+	defaultPageSize = 20
+	// A conversation can take one more upstream request, so its pages are smaller.
+	maxConversationPage = 100
+	maxMessagePage      = 500
+)
+
+func pageSize(requested int32, limit int) int {
+	if requested < 1 {
+		return defaultPageSize
+	}
+	return min(int(requested), limit)
+}
+
+// ListMessages returns the newest messages of a conversation, or the newest
+// before a message, oldest first.
 func (s *Server) ListMessages(ctx context.Context, req *deckhandpb.ListMessagesRequest) (*deckhandpb.ListMessagesResponse, error) {
 	start := time.Now()
 	defer func() {
@@ -316,17 +307,33 @@ func (s *Server) ListMessages(ctx context.Context, req *deckhandpb.ListMessagesR
 		return nil, err
 	}
 
-	msgs, err := s.newestCustomerMessages(ctx, convID, chatwoot.MessagePageSize)
+	before := int64(0)
+	if req.GetBefore() != "" {
+		if before, err = strconv.ParseInt(req.GetBefore(), 10, 64); err != nil || before <= 0 {
+			s.metrics.GRPCRequests.WithLabelValues("ListMessages", "error").Inc()
+			return nil, status.Error(codes.InvalidArgument, "invalid before")
+		}
+	}
+
+	// One message more than asked tells whether older ones exist.
+	perPage := pageSize(req.GetPerPage(), maxMessagePage)
+	msgs, err := s.newestCustomerMessages(ctx, convID, before, perPage+1)
 	if err != nil {
 		s.logger.WithError(err).Error("Failed to list messages")
 		s.metrics.GRPCRequests.WithLabelValues("ListMessages", "error").Inc()
 		return nil, status.Error(codes.Internal, "failed to list messages")
 	}
 
+	hasMore := len(msgs) > perPage
+	if hasMore {
+		msgs = msgs[len(msgs)-perPage:]
+	}
+
 	s.metrics.GRPCRequests.WithLabelValues("ListMessages", "ok").Inc()
 	return &deckhandpb.ListMessagesResponse{
 		Messages:   msgs,
 		TotalCount: int32(len(msgs)),
+		HasMore:    hasMore,
 	}, nil
 }
 

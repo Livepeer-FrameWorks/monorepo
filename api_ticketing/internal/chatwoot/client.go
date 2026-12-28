@@ -227,37 +227,18 @@ func (c *Client) CreateContact(ctx context.Context, sourceID, name, email string
 	return &result.Payload.Contact, nil
 }
 
-// ListConversations returns conversations for a contact
-func (c *Client) ListConversations(ctx context.Context, contactID int64, page, perPage int) ([]Conversation, int, error) {
-	url := fmt.Sprintf("%s/api/v1/accounts/%d/contacts/%d/conversations", c.baseURL, c.accountID, contactID)
-
-	resp, err := c.doRequest(ctx, "GET", url, nil)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list conversations: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, 0, fmt.Errorf("list conversations: status %d", resp.StatusCode)
-	}
-
-	var result conversationListEnvelope
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, 0, fmt.Errorf("decode response: %w", err)
-	}
-
-	return result.Payload, len(result.Payload), nil
-}
-
-// SearchConversations returns one page of a contact's conversations that have a
-// message containing query. sourceID is one of the contact's ContactInboxes;
+// SearchConversations returns one page of a contact's conversations, the most
+// recently active first. A query keeps only those that have a message containing
+// it. sourceID is one of the contact's ContactInboxes;
 // Chatwoot searches the whole account without it, so an empty one is refused.
 func (c *Client) SearchConversations(ctx context.Context, sourceID, query string, page int) ([]Conversation, error) {
 	if sourceID == "" {
 		return nil, errors.New("search conversations: source ID required")
 	}
 	params := url.Values{}
-	params.Set("q", query)
+	if query != "" {
+		params.Set("q", query)
+	}
 	params.Set("status", "all")
 	params.Set("source_id", sourceID)
 	params.Set("page", strconv.Itoa(max(page, 1)))

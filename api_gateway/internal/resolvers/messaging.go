@@ -36,12 +36,12 @@ func (r *Resolver) ConversationsConnection(ctx context.Context, page *model.Conn
 		}, nil
 	}
 
-	first := 50
-	if page != nil && page.First != nil {
-		first = *page.First
+	first, after := connectionPageSize(page), ""
+	if page != nil && page.After != nil {
+		after = *page.After
 	}
 
-	resp, err := r.Clients.Deckhand.ListConversations(ctx, tenantID, 1, int32(first))
+	resp, err := r.Clients.Deckhand.ListConversations(ctx, tenantID, after, first)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list conversations: %w", err)
 	}
@@ -53,13 +53,16 @@ func (r *Resolver) ConversationsConnection(ctx context.Context, page *model.Conn
 			Cursor: conv.Id,
 		}
 	}
+	// Deckhand reads on from the conversation it names, which need not be the
+	// last one of the page.
+	pageInfo := &model.PageInfo{HasNextPage: resp.HasMore, HasPreviousPage: after != ""}
+	if len(edges) > 0 {
+		pageInfo.StartCursor, pageInfo.EndCursor = &edges[0].Cursor, &resp.EndCursor
+	}
 
 	return &model.ConversationsConnection{
-		Edges: edges,
-		PageInfo: &model.PageInfo{
-			HasNextPage:     len(resp.Conversations) >= first,
-			HasPreviousPage: false,
-		},
+		Edges:      edges,
+		PageInfo:   pageInfo,
 		TotalCount: int(resp.TotalCount),
 	}, nil
 }
@@ -90,7 +93,22 @@ func (r *Resolver) Conversation(ctx context.Context, id string) (*model.Conversa
 	return protoConversationToModel(conv), nil
 }
 
-// MessagesConnection returns paginated messages for a conversation
+// connectionPageSize is the number of items a connection request asks for, 50
+// without a number and at most 500.
+func connectionPageSize(page *model.ConnectionInput) int32 {
+	size := 50
+	if page != nil {
+		if page.Last != nil {
+			size = *page.Last
+		} else if page.First != nil {
+			size = *page.First
+		}
+	}
+	return int32(min(max(size, 1), 500))
+}
+
+// MessagesConnection returns the newest messages of a conversation, oldest
+// first, or the newest before a cursor.
 func (r *Resolver) MessagesConnection(ctx context.Context, conversationID string, page *model.ConnectionInput) (*model.MessagesConnection, error) {
 	if err := gatewaymiddleware.RequirePermission(ctx, "support:read"); err != nil {
 		return nil, err
@@ -105,12 +123,12 @@ func (r *Resolver) MessagesConnection(ctx context.Context, conversationID string
 		convID = rawID
 	}
 
-	first := 50
-	if page != nil && page.First != nil {
-		first = *page.First
+	before := ""
+	if page != nil && page.Before != nil {
+		before = *page.Before
 	}
 
-	resp, err := r.Clients.Deckhand.ListMessages(ctx, convID, 1, int32(first))
+	resp, err := r.Clients.Deckhand.ListMessages(ctx, convID, before, connectionPageSize(page))
 	if err != nil {
 		return nil, fmt.Errorf("failed to list messages: %w", err)
 	}
@@ -122,13 +140,14 @@ func (r *Resolver) MessagesConnection(ctx context.Context, conversationID string
 			Cursor: msg.Id,
 		}
 	}
+	pageInfo := &model.PageInfo{HasNextPage: before != "", HasPreviousPage: resp.HasMore}
+	if len(edges) > 0 {
+		pageInfo.StartCursor, pageInfo.EndCursor = &edges[0].Cursor, &edges[len(edges)-1].Cursor
+	}
 
 	return &model.MessagesConnection{
-		Edges: edges,
-		PageInfo: &model.PageInfo{
-			HasNextPage:     len(resp.Messages) >= first,
-			HasPreviousPage: false,
-		},
+		Edges:      edges,
+		PageInfo:   pageInfo,
 		TotalCount: int(resp.TotalCount),
 	}, nil
 }
@@ -144,36 +163,22 @@ func (r *Resolver) MessageByID(ctx context.Context, conversationID string, messa
 		convID = rawID
 	}
 
-	const perPage int32 = 100
-	page := int32(1)
-	totalCount := int32(-1)
-
+	before := ""
 	for {
-		resp, err := r.Clients.Deckhand.ListMessages(ctx, convID, page, perPage)
+		resp, err := r.Clients.Deckhand.ListMessages(ctx, convID, before, 500)
 		if err != nil {
 			return nil, fmt.Errorf("failed to list messages: %w", err)
 		}
-
-		if totalCount == -1 {
-			totalCount = resp.TotalCount
-		}
-
 		for _, msg := range resp.Messages {
 			if msg.Id == messageID {
 				return protoMessageToModel(msg), nil
 			}
 		}
-
-		if int32(len(resp.Messages)) < perPage {
-			break
+		if !resp.HasMore || len(resp.Messages) == 0 {
+			return nil, nil
 		}
-		if totalCount > 0 && page*perPage >= totalCount {
-			break
-		}
-		page++
+		before = resp.Messages[0].Id
 	}
-
-	return nil, nil
 }
 
 // CreateConversation creates a new support conversation

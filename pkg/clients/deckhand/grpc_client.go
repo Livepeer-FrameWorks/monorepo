@@ -118,14 +118,16 @@ func (c *GRPCClient) Close() error {
 	return nil
 }
 
-// ListConversations returns all conversations for a tenant
-func (c *GRPCClient) ListConversations(ctx context.Context, tenantID string, page, perPage int32) (*deckhandpb.ListConversationsResponse, error) {
+// ListConversations returns up to perPage conversations of a tenant, the most
+// recently active first. after is the end cursor of the previous page, empty for
+// the first.
+func (c *GRPCClient) ListConversations(ctx context.Context, tenantID, after string, perPage int32) (*deckhandpb.ListConversationsResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	return c.client.ListConversations(ctx, &deckhandpb.ListConversationsRequest{
 		TenantId: tenantID,
-		Page:     page,
+		After:    after,
 		PerPage:  perPage,
 	})
 }
@@ -165,14 +167,15 @@ func (c *GRPCClient) CreateConversation(ctx context.Context, subject, initialMes
 	})
 }
 
-// ListMessages returns messages for a conversation
-func (c *GRPCClient) ListMessages(ctx context.Context, conversationID string, page, perPage int32) (*deckhandpb.ListMessagesResponse, error) {
+// ListMessages returns the newest perPage messages of a conversation, oldest
+// first. With before, a message ID, they are the newest older than that message.
+func (c *GRPCClient) ListMessages(ctx context.Context, conversationID, before string, perPage int32) (*deckhandpb.ListMessagesResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 
 	return c.client.ListMessages(ctx, &deckhandpb.ListMessagesRequest{
 		ConversationId: conversationID,
-		Page:           page,
+		Before:         before,
 		PerPage:        perPage,
 	})
 }

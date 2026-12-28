@@ -10,11 +10,11 @@ import (
 // client satisfies it (asserted below).
 type Interface interface {
 	Close() error
-	ListConversations(ctx context.Context, tenantID string, page, perPage int32) (*deckhandpb.ListConversationsResponse, error)
+	ListConversations(ctx context.Context, tenantID, after string, perPage int32) (*deckhandpb.ListConversationsResponse, error)
 	SearchConversations(ctx context.Context, tenantID, query string, page, perPage int32) (*deckhandpb.SearchConversationsResponse, error)
 	GetConversation(ctx context.Context, conversationID string) (*deckhandpb.DeckhandConversation, error)
 	CreateConversation(ctx context.Context, subject, initialMessage string, customAttrs map[string]string) (*deckhandpb.DeckhandConversation, error)
-	ListMessages(ctx context.Context, conversationID string, page, perPage int32) (*deckhandpb.ListMessagesResponse, error)
+	ListMessages(ctx context.Context, conversationID, before string, perPage int32) (*deckhandpb.ListMessagesResponse, error)
 	SendMessage(ctx context.Context, conversationID, content string) (*deckhandpb.DeckhandMessage, error)
 }
 

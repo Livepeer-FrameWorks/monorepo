@@ -129,8 +129,8 @@ func (MessageSender) EnumDescriptor() ([]byte, []int) {
 type ListConversationsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Extracted from auth context
-	Page          int32                  `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
-	PerPage       int32                  `protobuf:"varint,3,opt,name=per_page,json=perPage,proto3" json:"per_page,omitempty"`
+	PerPage       int32                  `protobuf:"varint,3,opt,name=per_page,json=perPage,proto3" json:"per_page,omitempty"`   // Default 20, at most 100
+	After         string                 `protobuf:"bytes,4,opt,name=after,proto3" json:"after,omitempty"`                       // end_cursor of the previous page; empty for the newest conversations
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -172,13 +172,6 @@ func (x *ListConversationsRequest) GetTenantId() string {
 	return ""
 }
 
-func (x *ListConversationsRequest) GetPage() int32 {
-	if x != nil {
-		return x.Page
-	}
-	return 0
-}
-
 func (x *ListConversationsRequest) GetPerPage() int32 {
 	if x != nil {
 		return x.PerPage
@@ -186,10 +179,19 @@ func (x *ListConversationsRequest) GetPerPage() int32 {
 	return 0
 }
 
+func (x *ListConversationsRequest) GetAfter() string {
+	if x != nil {
+		return x.After
+	}
+	return ""
+}
+
 type ListConversationsResponse struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
 	Conversations []*DeckhandConversation `protobuf:"bytes,1,rep,name=conversations,proto3" json:"conversations,omitempty"`
-	TotalCount    int32                   `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`
+	TotalCount    int32                   `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"` // All conversations of the tenant
+	HasMore       bool                    `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	EndCursor     string                  `protobuf:"bytes,4,opt,name=end_cursor,json=endCursor,proto3" json:"end_cursor,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -236,6 +238,20 @@ func (x *ListConversationsResponse) GetTotalCount() int32 {
 		return x.TotalCount
 	}
 	return 0
+}
+
+func (x *ListConversationsResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+func (x *ListConversationsResponse) GetEndCursor() string {
+	if x != nil {
+		return x.EndCursor
+	}
+	return ""
 }
 
 type SearchConversationsRequest struct {
@@ -465,8 +481,8 @@ func (x *CreateConversationRequest) GetCustomAttributes() map[string]string {
 type ListMessagesRequest struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	ConversationId string                 `protobuf:"bytes,1,opt,name=conversation_id,json=conversationId,proto3" json:"conversation_id,omitempty"`
-	Page           int32                  `protobuf:"varint,2,opt,name=page,proto3" json:"page,omitempty"`
-	PerPage        int32                  `protobuf:"varint,3,opt,name=per_page,json=perPage,proto3" json:"per_page,omitempty"`
+	PerPage        int32                  `protobuf:"varint,3,opt,name=per_page,json=perPage,proto3" json:"per_page,omitempty"` // Default 20, at most 500
+	Before         string                 `protobuf:"bytes,4,opt,name=before,proto3" json:"before,omitempty"`                   // Message ID; the newest messages older than it. Empty for the newest messages
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -508,13 +524,6 @@ func (x *ListMessagesRequest) GetConversationId() string {
 	return ""
 }
 
-func (x *ListMessagesRequest) GetPage() int32 {
-	if x != nil {
-		return x.Page
-	}
-	return 0
-}
-
 func (x *ListMessagesRequest) GetPerPage() int32 {
 	if x != nil {
 		return x.PerPage
@@ -522,10 +531,18 @@ func (x *ListMessagesRequest) GetPerPage() int32 {
 	return 0
 }
 
+func (x *ListMessagesRequest) GetBefore() string {
+	if x != nil {
+		return x.Before
+	}
+	return ""
+}
+
 type ListMessagesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Messages      []*DeckhandMessage     `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`
-	TotalCount    int32                  `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"`
+	Messages      []*DeckhandMessage     `protobuf:"bytes,1,rep,name=messages,proto3" json:"messages,omitempty"`                        // Oldest first
+	TotalCount    int32                  `protobuf:"varint,2,opt,name=total_count,json=totalCount,proto3" json:"total_count,omitempty"` // Messages in this response
+	HasMore       bool                   `protobuf:"varint,3,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`          // Older messages exist
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -572,6 +589,13 @@ func (x *ListMessagesResponse) GetTotalCount() int32 {
 		return x.TotalCount
 	}
 	return 0
+}
+
+func (x *ListMessagesResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
 }
 
 type SendMessageRequest struct {
@@ -798,15 +822,18 @@ var File_deckhand_proto protoreflect.FileDescriptor
 
 const file_deckhand_proto_rawDesc = "" +
 	"\n" +
-	"\x0edeckhand.proto\x12\bdeckhand\x1a\x1fgoogle/protobuf/timestamp.proto\"f\n" +
+	"\x0edeckhand.proto\x12\bdeckhand\x1a\x1fgoogle/protobuf/timestamp.proto\"t\n" +
 	"\x18ListConversationsRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
-	"\x04page\x18\x02 \x01(\x05R\x04page\x12\x19\n" +
-	"\bper_page\x18\x03 \x01(\x05R\aperPage\"\x82\x01\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x19\n" +
+	"\bper_page\x18\x03 \x01(\x05R\aperPage\x12\x14\n" +
+	"\x05after\x18\x04 \x01(\tR\x05afterJ\x04\b\x02\x10\x03R\x04page\"\xbc\x01\n" +
 	"\x19ListConversationsResponse\x12D\n" +
 	"\rconversations\x18\x01 \x03(\v2\x1e.deckhand.DeckhandConversationR\rconversations\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x05R\n" +
-	"totalCount\"~\n" +
+	"totalCount\x12\x19\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\x12\x1d\n" +
+	"\n" +
+	"end_cursor\x18\x04 \x01(\tR\tendCursor\"~\n" +
 	"\x1aSearchConversationsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x14\n" +
 	"\x05query\x18\x02 \x01(\tR\x05query\x12\x12\n" +
@@ -824,15 +851,16 @@ const file_deckhand_proto_rawDesc = "" +
 	"\x11custom_attributes\x18\x03 \x03(\v29.deckhand.CreateConversationRequest.CustomAttributesEntryR\x10customAttributes\x1aC\n" +
 	"\x15CustomAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"m\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"}\n" +
 	"\x13ListMessagesRequest\x12'\n" +
-	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x12\n" +
-	"\x04page\x18\x02 \x01(\x05R\x04page\x12\x19\n" +
-	"\bper_page\x18\x03 \x01(\x05R\aperPage\"n\n" +
+	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x19\n" +
+	"\bper_page\x18\x03 \x01(\x05R\aperPage\x12\x16\n" +
+	"\x06before\x18\x04 \x01(\tR\x06beforeJ\x04\b\x02\x10\x03R\x04page\"\x89\x01\n" +
 	"\x14ListMessagesResponse\x125\n" +
 	"\bmessages\x18\x01 \x03(\v2\x19.deckhand.DeckhandMessageR\bmessages\x12\x1f\n" +
 	"\vtotal_count\x18\x02 \x01(\x05R\n" +
-	"totalCount\"W\n" +
+	"totalCount\x12\x19\n" +
+	"\bhas_more\x18\x03 \x01(\bR\ahasMore\"W\n" +
 	"\x12SendMessageRequest\x12'\n" +
 	"\x0fconversation_id\x18\x01 \x01(\tR\x0econversationId\x12\x18\n" +
 	"\acontent\x18\x02 \x01(\tR\acontent\"\xcd\x02\n" +

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { onMount, onDestroy } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -7,6 +8,7 @@
     GetConversationsConnectionStore,
     CreateConversationStore,
     LiveConversationUpdatesStore,
+    type GetConversationsConnection$result,
   } from "$houdini";
   import { toast } from "$lib/stores/toast.js";
   import { GridSeam } from "$lib/components/layout";
@@ -33,10 +35,15 @@
 
   let isAuthenticated = false;
 
-  // State from Houdini
-  let conversations = $derived($conversationsStore.data?.conversationsConnection?.edges ?? []);
-  let loading = $derived($conversationsStore.fetching);
-  let totalCount = $derived($conversationsStore.data?.conversationsConnection?.totalCount ?? 0);
+  type ConversationEdge =
+    GetConversationsConnection$result["conversationsConnection"]["edges"][number];
+
+  const PAGE_SIZE = 100;
+
+  let conversations = $state.raw<ConversationEdge[]>([]);
+  let loading = $state(true);
+  let totalCount = $derived(conversations.length);
+  let request = 0;
 
   // Computed stats
   let openCount = $derived(conversations.filter((c) => c.node?.status === "OPEN").length);
@@ -75,14 +82,32 @@
     }
   });
 
+  // The status counts cover the whole list, so every page is read. A
+  // conversation that moves up between two pages is on both.
   async function loadConversations() {
+    const current = ++request;
+    const byId = new SvelteMap<string, ConversationEdge>();
+    let after: string | null = null;
     try {
-      await conversationsStore.fetch({
-        variables: { first: 25 },
-        policy: "NetworkOnly",
-      });
+      do {
+        const result: { data: GetConversationsConnection$result | null } =
+          await conversationsStore.fetch({
+            variables: { first: PAGE_SIZE, after },
+            policy: "NetworkOnly",
+          });
+        if (current !== request) return;
+        const page = result.data?.conversationsConnection;
+        if (!page) return;
+        for (const edge of page.edges) {
+          if (!byId.has(edge.node.id)) byId.set(edge.node.id, edge);
+        }
+        after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+      } while (after);
+      conversations = [...byId.values()];
     } catch (error) {
       console.error("Failed to load conversations:", error);
+    } finally {
+      if (current === request) loading = false;
     }
   }
 

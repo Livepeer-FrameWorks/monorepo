@@ -46,14 +46,18 @@ service DeckhandService {
 // ============================================================================
 
 message ListConversationsRequest {
+  reserved 2;
+  reserved "page";
   string tenant_id = 1;  // Extracted from auth context
-  int32 page = 2;
-  int32 per_page = 3;
+  int32 per_page = 3;    // Default 20, at most 100
+  string after = 4;      // end_cursor of the previous page; empty for the newest conversations
 }
 
 message ListConversationsResponse {
   repeated DeckhandConversation conversations = 1;
-  int32 total_count = 2;
+  int32 total_count = 2;  // All conversations of the tenant
+  bool has_more = 3;
+  string end_cursor = 4;
 }
 
 message SearchConversationsRequest {
@@ -79,14 +83,17 @@ message CreateConversationRequest {
 }
 
 message ListMessagesRequest {
+  reserved 2;
+  reserved "page";
   string conversation_id = 1;
-  int32 page = 2;
-  int32 per_page = 3;
+  int32 per_page = 3;  // Default 20, at most 500
+  string before = 4;   // Message ID; the newest messages older than it. Empty for the newest messages
 }
 
 message ListMessagesResponse {
-  repeated DeckhandMessage messages = 1;
-  int32 total_count = 2;
+  repeated DeckhandMessage messages = 1;  // Oldest first
+  int32 total_count = 2;                  // Messages in this response
+  bool has_more = 3;                      // Older messages exist
 }
 
 message SendMessageRequest {

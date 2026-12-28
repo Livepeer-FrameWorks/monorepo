@@ -20,11 +20,11 @@ func (s *Server) customerMessages(msgs []chatwoot.Message) []*deckhandpb.Deckhan
 }
 
 // newestCustomerMessages returns the newest messages of a conversation a
-// customer may read, oldest first and at most limit. It reads older pages while
+// customer may read, oldest first and at most limit. With a message ID in before
+// they are the newest older than that message. It reads older pages while
 // other messages leave fewer than that.
-func (s *Server) newestCustomerMessages(ctx context.Context, convID int64, limit int) ([]*deckhandpb.DeckhandMessage, error) {
+func (s *Server) newestCustomerMessages(ctx context.Context, convID, before int64, limit int) ([]*deckhandpb.DeckhandMessage, error) {
 	var result []*deckhandpb.DeckhandMessage
-	before := int64(0)
 	for {
 		msgs, err := s.chatwoot.ListMessagesBefore(ctx, convID, before)
 		if err != nil {
@@ -52,7 +52,7 @@ func (s *Server) customerConversation(ctx context.Context, conv *chatwoot.Conver
 	if n := len(conv.Messages); n == 0 || conv.Messages[n-1].ForCustomer() || result.GetLastMessage() != nil {
 		return result
 	}
-	newest, err := s.newestCustomerMessages(ctx, conv.ID, 1)
+	newest, err := s.newestCustomerMessages(ctx, conv.ID, 0, 1)
 	if err != nil {
 		s.logger.WithError(err).WithField("conversation_id", conv.ID).Warn("Conversation is returned without its last message")
 		return result

@@ -1,9 +1,11 @@
 package grpc
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"frameworks/api_ticketing/internal/chatwoot"
@@ -93,6 +95,52 @@ func conversationBelongsTo(conv *chatwoot.Conversation, tenantID string, contact
 
 func underContact(conv *chatwoot.Conversation, contact *chatwoot.Contact) bool {
 	return contact != nil && conv.Meta != nil && conv.Meta.Sender != nil && conv.Meta.Sender.ID == contact.ID
+}
+
+// tenantConversations returns every conversation of tenantID, the most recently
+// active first: those of the customer's contact, then the ones recorded for the
+// customer under another contact. Chatwoot's list of a contact's conversations
+// ends after 20 and has no pages, so they are queried by source ID.
+func (s *Server) tenantConversations(ctx context.Context, tenantID string) ([]chatwoot.Conversation, error) {
+	contact, err := s.chatwoot.GetContactBySourceID(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("find contact: %w", err)
+	}
+	var convs []chatwoot.Conversation
+	seen := make(map[int64]bool)
+	collect := func(conv chatwoot.Conversation) (bool, error) {
+		if conversationBelongsTo(&conv, tenantID, contact) {
+			convs = append(convs, conv)
+		}
+		return true, nil
+	}
+	if contact != nil {
+		for _, inbox := range contact.ContactInboxes {
+			if inbox.SourceID == "" {
+				continue
+			}
+			if err = eachConversation(seen, func(page int) ([]chatwoot.Conversation, error) {
+				return s.chatwoot.SearchConversations(ctx, inbox.SourceID, "", page)
+			}, collect); err != nil {
+				return nil, err
+			}
+		}
+	}
+	err = eachConversation(seen, func(page int) ([]chatwoot.Conversation, error) {
+		return s.chatwoot.ListTenantConversations(ctx, tenantID, page)
+	}, collect)
+	if errors.Is(err, chatwoot.ErrTenantAttributeUndefined) {
+		s.logger.WithField("tenant_id", tenantID).
+			Error("Define the tenant_id conversation attribute in Chatwoot; conversations under another contact are left out of the support list")
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(convs, func(a, b chatwoot.Conversation) int {
+		return cmp.Or(cmp.Compare(b.LastActivityAt, a.LastActivityAt), cmp.Compare(b.ID, a.ID))
+	})
+	return convs, nil
 }
 
 // searchTenantConversations returns the first limit conversations of tenantID

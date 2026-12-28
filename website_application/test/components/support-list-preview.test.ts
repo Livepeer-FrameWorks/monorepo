@@ -21,13 +21,17 @@ vi.mock("$houdini", async () => {
       lastMessage: { id: sender, content: `from ${sender}`, sender, createdAt: at },
     },
   }));
+  const data = {
+    conversationsConnection: {
+      edges,
+      pageInfo: { hasNextPage: false, endCursor: null },
+      totalCount: edges.length,
+    },
+  };
   return {
     GetConversationsConnectionStore: class {
-      subscribe = readable({
-        fetching: false,
-        data: { conversationsConnection: { edges, totalCount: edges.length } },
-      }).subscribe;
-      fetch = async () => {};
+      subscribe = readable({ fetching: false, data }).subscribe;
+      fetch = async () => ({ data });
     },
     CreateConversationStore: class {},
     LiveConversationUpdatesStore: class {

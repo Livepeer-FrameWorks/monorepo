@@ -85,7 +85,7 @@ func handleListSupportConversations(ctx context.Context, args ListSupportConvers
 			Info("MCP support conversation list started")
 	}
 
-	resp, err := serviceClients.Deckhand.ListConversations(ctx, tenantID, 1, int32(limit))
+	resp, err := serviceClients.Deckhand.ListConversations(ctx, tenantID, "", int32(limit))
 	if err != nil {
 		if logger != nil {
 			logger.WithError(err).

@@ -86,7 +86,7 @@ func handleListConversations(ctx context.Context, serviceClients *clients.Servic
 		return nil, mcperrors.AuthRequired()
 	}
 
-	resp, err := serviceClients.Deckhand.ListConversations(ctx, tenantID, 1, 50)
+	resp, err := serviceClients.Deckhand.ListConversations(ctx, tenantID, "", 50)
 	if err != nil {
 		logger.WithError(err).Warn("Failed to list conversations from Deckhand")
 		return nil, fmt.Errorf("failed to fetch conversations: %w", err)
@@ -118,7 +118,7 @@ func handleGetConversation(ctx context.Context, conversationID string, serviceCl
 		return nil, fmt.Errorf("failed to fetch conversation: %w", err)
 	}
 
-	msgs, err := serviceClients.Deckhand.ListMessages(ctx, conversationID, 1, 100)
+	msgs, err := serviceClients.Deckhand.ListMessages(ctx, conversationID, "", 500)
 	if err != nil {
 		logger.WithError(err).WithField("conversation_id", conversationID).Warn("Failed to list messages")
 		return nil, fmt.Errorf("failed to fetch messages: %w", err)

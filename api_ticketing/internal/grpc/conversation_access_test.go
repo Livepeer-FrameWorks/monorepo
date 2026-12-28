@@ -171,7 +171,7 @@ func (f *fakeChatwoot) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if source := query.Get("source_id"); source != "" && source != fmt.Sprintf("source-%d", conv.contact) {
 				continue
 			}
-			if slices.ContainsFunc(conv.messages, func(m fakeMessage) bool {
+			if query.Get("q") == "" || slices.ContainsFunc(conv.messages, func(m fakeMessage) bool {
 				return strings.Contains(strings.ToLower(m.content), strings.ToLower(query.Get("q")))
 			}) {
 				found = append(found, conv)
@@ -387,6 +387,44 @@ func TestListConversationsLeavesOutOtherCustomers(t *testing.T) {
 	}
 	if got := conversationIDs(resp.GetConversations()); !slices.Equal(got, []string{"7"}) || resp.GetTotalCount() != 1 {
 		t.Fatalf("list returned %v (total %d), want only conversation 7", got, resp.GetTotalCount())
+	}
+}
+
+// Chatwoot lists only a contact's 20 most recent conversations.
+func TestListReturnsEveryConversationOfTheCaller(t *testing.T) {
+	fake := &fakeChatwoot{contacts: []fakeContact{{id: 1, identifier: tenantA}, {id: 2, identifier: tenantB}}}
+	want := map[string]bool{}
+	for id := int64(100); id < 160; id++ {
+		contact := int64(1)
+		if id%10 == 0 {
+			contact = 2
+		}
+		conv := conversationFor(id, contact, tenantA, "mine")
+		conv.messages[0].at = 1000 + id
+		if id%10 == 1 {
+			conv.attrs = nil
+		}
+		fake.conversations = append(fake.conversations, conv)
+		want[strconv.FormatInt(id, 10)] = true
+	}
+	fake.conversations = append(fake.conversations, conversationFor(900, 1, tenantB, "not mine"), conversationFor(901, 2, tenantB, "not mine"))
+	s := newAccessServer(t, fake)
+	resp, err := s.ListConversations(callerContext("jwt", tenantA), &deckhandpb.ListConversationsRequest{PerPage: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := conversationIDs(resp.GetConversations())
+	for _, id := range got {
+		if !want[id] {
+			t.Errorf("the list holds conversation %s twice or of another customer", id)
+		}
+		delete(want, id)
+	}
+	if len(want) != 0 || resp.GetTotalCount() != 60 {
+		t.Fatalf("the list holds %d conversations with total %d and lacks %d of 60", len(got), resp.GetTotalCount(), len(want))
+	}
+	if got[0] != "159" || got[len(got)-1] != "100" {
+		t.Errorf("the list runs from %s to %s, want 159 to 100", got[0], got[len(got)-1])
 	}
 }
 

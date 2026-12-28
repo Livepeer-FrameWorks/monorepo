@@ -111,7 +111,7 @@
   async function loadMessages() {
     try {
       await messagesStore.fetch({
-        variables: { conversationId, first: 100 },
+        variables: { conversationId, first: 500 },
         policy: "NetworkOnly",
       });
     } catch (error) {
