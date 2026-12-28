@@ -48,7 +48,7 @@ func (s *CommodoreServer) FetchMediaAuthority(ctx context.Context, req *commodor
 	if err != nil {
 		return nil, err
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	params := commodoredb.ListCurrentMediaAuthorityEnvelopesForCellParams{CellID: cellID, TenantID: identity.tenantID, ObjectAuthorityID: identity.authorityID}
 	rows, err := queries.ListCurrentMediaAuthorityEnvelopesForCell(ctx, params)
 	if err != nil {
@@ -159,7 +159,7 @@ type fetchedMediaAuthority struct {
 func (f fetchedMediaAuthority) flightKey() string { return f.tenantID + "\x00" + f.authorityID }
 
 func (s *CommodoreServer) resolveFetchedMediaAuthority(ctx context.Context, req *commodorepb.FetchMediaAuthorityRequest) (fetchedMediaAuthority, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	notFound := status.Error(codes.NotFound, "media object not found")
 	switch lookup := req.GetLookup().(type) {
 	case *commodorepb.FetchMediaAuthorityRequest_TenantId:
@@ -266,7 +266,7 @@ func mediaObjectDeleted(ctx context.Context, queries *commodoredb.Queries, ident
 // run as in use, under the same fences as the obligation workers. Losing a
 // fence means a newer compile of the same authority is already publishing.
 func (s *CommodoreServer) compileFetchedMediaAuthority(ctx context.Context, identity fetchedMediaAuthority) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	kind, id := "tenant", identity.tenantID
 	if identity.authorityID != "" {
 		kind, id = "media_object", identity.authorityID

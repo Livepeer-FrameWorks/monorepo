@@ -8,7 +8,7 @@ import (
 )
 
 func (s *CommodoreServer) sweepSessionSecurityRetention(ctx context.Context) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var deleted int64
 	devices, err := queries.ListExpiredSessionDeviceKeys(ctx, authCodeRetentionBatch)
 	if err != nil {

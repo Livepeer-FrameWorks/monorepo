@@ -197,7 +197,7 @@ func (s *CommodoreServer) withEventTx(ctx context.Context, fn func(tx *sql.Tx) e
 		return errors.New("database not configured")
 	}
 	for {
-		err := database.WithRetryablePostgresTx(ctx, s.db, nil, fn)
+		err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, fn)
 		recovered, recoveryErr := s.recoverSessionCap(ctx, err)
 		if recoveryErr != nil {
 			return recoveryErr
@@ -330,7 +330,7 @@ func (s *CommodoreServer) runServiceEventOutboxWorker(ctx context.Context) {
 // PruneCompleted deletes delivered service_event_outbox rows past outbox.CompletedRetention; the claim reads only undelivered
 // rows, so a deleted delivered row changes no dispatch decision.
 func (st *commodoreServiceOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
-	q := commodoredb.New(st.server.db)
+	q := commodoredb.New(st.server.dbFor(ctx))
 	return outbox.PruneCompletedBatches(ctx, func(ctx context.Context, retentionSeconds int64, batchLimit int32) (int64, error) {
 		return q.PurgeCompletedServiceEventOutbox(ctx, commodoredb.PurgeCompletedServiceEventOutboxParams{RetentionSeconds: retentionSeconds, BatchLimit: batchLimit})
 	})
@@ -338,7 +338,7 @@ func (st *commodoreServiceOutboxStore) PruneCompleted(ctx context.Context) (int6
 
 func (s *CommodoreServer) claimCommodoreServiceOutboxBatch(ctx context.Context) ([]commodoreServiceOutboxRow, error) {
 	var out []commodoreServiceOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		rows, qerr := queries.ClaimServiceEventOutboxBatch(ctx, commodoredb.ClaimServiceEventOutboxBatchParams{
 			LeaseInterval: fmt.Sprintf("%d seconds", int(commodoreServiceOutboxLease.Seconds())),
@@ -374,7 +374,7 @@ func (s *CommodoreServer) claimCommodoreServiceOutboxBatch(ctx context.Context) 
 }
 
 func (s *CommodoreServer) markCommodoreServiceOutboxCompleted(ctx context.Context, id, leaseToken string) {
-	if err := commodoredb.New(s.db).CompleteServiceEventOutbox(ctx, commodoredb.CompleteServiceEventOutboxParams{
+	if err := commodoredb.New(s.dbFor(ctx)).CompleteServiceEventOutbox(ctx, commodoredb.CompleteServiceEventOutboxParams{
 		ID: id, LeaseToken: leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).
@@ -387,7 +387,7 @@ func (s *CommodoreServer) recordCommodoreServiceOutboxFailure(ctx context.Contex
 	if cause != nil {
 		msg = cause.Error()
 	}
-	if err := commodoredb.New(s.db).FailServiceEventOutbox(ctx, commodoredb.FailServiceEventOutboxParams{
+	if err := commodoredb.New(s.dbFor(ctx)).FailServiceEventOutbox(ctx, commodoredb.FailServiceEventOutboxParams{
 		Attempts: int32(attempts), LastError: sql.NullString{String: msg, Valid: true}, ID: id, LeaseToken: leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).

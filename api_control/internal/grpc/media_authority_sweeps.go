@@ -106,7 +106,7 @@ func (s *CommodoreServer) leadsMediaAuthoritySweeps(ctx context.Context) (leadin
 	election := &s.mediaAuthoritySweeps
 	election.mu.Lock()
 	if election.lock == nil {
-		election.lock = database.NewSessionLeader(s.db, mediaAuthoritySweepLock)
+		election.lock = database.NewSessionLeader(s.dbFor(ctx), mediaAuthoritySweepLock)
 	}
 	lock := election.lock
 	election.mu.Unlock()
@@ -175,7 +175,7 @@ func (s *CommodoreServer) reconcileMediaAuthoritiesOnLeader(ctx context.Context)
 // bound is reached. A backlog larger than one batch is cleared in one sweep
 // rather than one batch a minute.
 func (s *CommodoreServer) sweepMediaAuthorityDeliveryQueue(ctx context.Context, batch int32) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	for _, sweep := range []struct {
 		settle  func(context.Context, int32) (int64, error)
 		failure string
@@ -202,7 +202,7 @@ func (s *CommodoreServer) sweepMediaAuthorityDeliveryQueue(ctx context.Context, 
 // queue, a batch per statement. A target that exhausted its transient attempts
 // comes back with mediaAuthorityRearmAttempts left.
 func (s *CommodoreServer) rearmParkedMediaAuthorityObligations(ctx context.Context) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var total int64
 	for pass := 0; pass < mediaAuthorityRearmPasses && ctx.Err() == nil; pass++ {
 		rearmed, err := queries.RearmParkedMediaAuthorityObligations(ctx, commodoredb.RearmParkedMediaAuthorityObligationsParams{
@@ -228,7 +228,7 @@ func (s *CommodoreServer) enqueueTenantMediaObjectRefreshesInChunks(ctx context.
 	if chunk <= 0 {
 		chunk = mediaAuthorityFanoutChunk
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	targets, err := queries.ListTenantMediaObjectRefreshTargets(ctx, tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("list tenant media-object refresh targets: %w", err)
@@ -253,7 +253,7 @@ func (s *CommodoreServer) enqueueTenantMediaObjectRefreshesInChunks(ctx context.
 // answered, so a backoff that grew while the cell could not be reached does not
 // hold back its first deliveries after it can.
 func (s *CommodoreServer) makeCellMediaAuthorityDeliveriesDue(ctx context.Context, cellID string) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var total int64
 	for pass := 0; pass < mediaAuthorityCellDuePasses && ctx.Err() == nil; pass++ {
 		due, err := queries.MakeCellMediaAuthorityDeliveriesDue(ctx, commodoredb.MakeCellMediaAuthorityDeliveriesDueParams{

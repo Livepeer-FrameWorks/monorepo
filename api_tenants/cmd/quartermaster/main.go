@@ -142,18 +142,24 @@ func main() {
 		logger.WithError(err).Fatal("Invalid capacity consent review configuration")
 	}
 
-	// Connect to database
-	dbConfig := database.DefaultConfig()
-	dbConfig.ServiceName = "quartermaster"
-	dbConfig.URL = cfg.DatabaseURL
+	// Connect to database. db serves requests; bgDB serves the workers, so work
+	// that holds every one of its connections cannot make a request wait.
+	dbConfig, bgDBConfig := database.TwoPoolConfigs()
+	dbConfig.ServiceName, bgDBConfig.ServiceName = "quartermaster", "quartermaster"
+	dbConfig.URL, bgDBConfig.URL = cfg.DatabaseURL, cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
-	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
+	bgDB := database.MustConnect(bgDBConfig, logger)
+	// Every background worker that uses the pools runs in workers, which stop before the pools close.
 	workers := server.NewWorkers()
-	defer server.StopWorkersThenClose(workers, logger, db.Close)
+	defer server.StopWorkersThenClose(workers, logger, func() error { return errors.Join(bgDB.Close(), db.Close()) })
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("quartermaster", version.Version)
 	metricsCollector := monitoring.NewMetricsCollector("quartermaster", version.Version, version.GitCommit)
+	metricsCollector.RegisterDBStats(
+		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
+		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+	)
 
 	// Add health checks
 	healthChecker.AddCheck("database", monitoring.DatabaseHealthCheck(db))
@@ -276,6 +282,7 @@ func main() {
 
 	// Initialize handlers used by the health poller.
 	handlers.Init(db, logger)
+	handlers.SetBackgroundDB(bgDB)
 
 	// Expose health, readiness, and metrics over HTTP; tenant and cluster APIs are served over gRPC.
 	router := server.NewServiceRouter(server.RouterSpec{
@@ -351,7 +358,7 @@ func main() {
 			workers.Go(func(workerCtx context.Context) {
 				ctx, cancel := context.WithTimeout(workerCtx, 15*time.Second)
 				defer cancel()
-				clusters := servedClustersForInstanceName(ctx, db, logger, instanceID, serviceType)
+				clusters := servedClustersForInstanceName(ctx, bgDB, logger, instanceID, serviceType)
 				if len(clusters) == 0 {
 					if !dns.IsPhysicalEndpointServiceType(serviceType) {
 						return // non-physical pool with no served clusters: nothing to wake
@@ -381,7 +388,7 @@ func main() {
 
 	// Every replica exports the elected poller's holder and progress from the
 	// store, so the poller stays observable when its replica cannot be scraped.
-	electedJobs, err := electedjob.NewPostgresStore(db, "quartermaster")
+	electedJobs, err := electedjob.NewPostgresStore(bgDB, "quartermaster")
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to open the elected job store")
 	}
@@ -433,6 +440,7 @@ func main() {
 			ConsentReviewKeyID:          cfg.ConsentReviewKeyID,
 			ConsentReviewPrivateKey:     consentReviewPrivateKey,
 			DB:                          db,
+			BackgroundDB:                bgDB,
 			Logger:                      logger,
 			ServiceToken:                cfg.ServiceToken,
 			ServiceTokenAccepted:        cfg.ServiceTokenAccepted,
@@ -470,7 +478,7 @@ func main() {
 	// which stop after the listeners, so a row committed by the last in-flight
 	// RPC is still picked up.
 	if decklogClient != nil {
-		relay, relayErr := eventoutbox.NewRelay(db, "quartermaster", decklogClient, logger)
+		relay, relayErr := eventoutbox.NewRelay(bgDB, "quartermaster", decklogClient, logger)
 		if relayErr != nil {
 			logger.WithError(relayErr).Fatal("Failed to create the domain event relay")
 		}

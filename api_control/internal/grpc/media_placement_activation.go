@@ -235,14 +235,14 @@ func tenantPlacementDependentsConverged(ctx context.Context, queries *commodored
 // acknowledgement committed, in its own transaction, so the derivation sees it.
 // Without a waiting tenant-scope change it reads one row and does nothing.
 func (s *CommodoreServer) reconcileDependentTenantRollout(ctx context.Context, authorityID string) error {
-	tenantID, err := commodoredb.New(s.db).GetTenantAwaitingPlacementDependent(ctx, authorityID)
+	tenantID, err := commodoredb.New(s.dbFor(ctx)).GetTenantAwaitingPlacementDependent(ctx, authorityID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("read tenant awaiting placement dependent: %w", err)
 	}
-	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	return database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		return s.reconcilePlacementActivation(ctx, commodoredb.New(tx), "tenant", tenantID)
 	})
 }
@@ -259,7 +259,7 @@ func (s *CommodoreServer) attachPlacementRollout(ctx context.Context, scope plac
 	if !ok {
 		return
 	}
-	view, err := placementRolloutFor(ctx, commodoredb.New(s.db), kind, authorityID)
+	view, err := placementRolloutFor(ctx, commodoredb.New(s.dbFor(ctx)), kind, authorityID)
 	if err != nil {
 		if s.logger != nil {
 			s.logger.WithError(err).WithField("scope", scope.Kind).Warn("Placement rollout evidence unavailable")
@@ -329,7 +329,7 @@ func (s *CommodoreServer) processPlacementActivationBacklog(ctx context.Context)
 	}
 
 	listCtx, cancel := context.WithTimeout(ctx, mediaAuthorityClaimTimeout)
-	rows, err := commodoredb.New(s.db).ListAuthoritiesAwaitingActivation(listCtx, commodoredb.ListAuthoritiesAwaitingActivationParams{
+	rows, err := commodoredb.New(s.dbFor(ctx)).ListAuthoritiesAwaitingActivation(listCtx, commodoredb.ListAuthoritiesAwaitingActivationParams{
 		MinAgeMs:       placementActivationBacklogMinAge.Milliseconds(),
 		AfterTenantID:  cursor.tenantID,
 		AfterCreatedAt: cursor.createdAt,
@@ -366,7 +366,7 @@ func (s *CommodoreServer) processPlacementActivationBacklog(ctx context.Context)
 		seen[kind+":"+authorityID] = true
 
 		scopeCtx, cancel := context.WithTimeout(ctx, placementActivationBacklogTimeout)
-		err := database.WithRetryablePostgresTx(scopeCtx, s.db, nil, func(tx *sql.Tx) error {
+		err := database.WithRetryablePostgresTx(scopeCtx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 			return s.reconcilePlacementActivation(scopeCtx, commodoredb.New(tx), kind, authorityID)
 		})
 		cancel()

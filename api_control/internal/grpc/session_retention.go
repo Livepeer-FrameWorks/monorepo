@@ -36,7 +36,7 @@ type sessionRetentionProgress struct {
 // Each replica walks keys rather than repeatedly selecting protected oldest
 // owners. Cursors wrap at the end; locked rows and large families are revisited.
 func (s *CommodoreServer) sweepSessionRetention(ctx context.Context, progress *sessionRetentionProgress) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var deleted int64
 	remaining := sessionRetentionBatch
 	for _, branch := range []struct {
@@ -123,7 +123,7 @@ var errRetentionDeferred = errors.New("retention deferred for an active or locke
 func (s *CommodoreServer) retentionTx(ctx context.Context, fn func(*commodoredb.Queries) (int64, int32, error)) (int64, int32, error) {
 	var deleted int64
 	var tokens int32
-	err := database.WithRetryablePostgresTx(ctx, s.db, &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), &sql.TxOptions{Isolation: sql.LevelReadCommitted}, func(tx *sql.Tx) error {
 		// Only the final committed attempt contributes to the sweep's write budget.
 		var attemptErr error
 		deleted, tokens, attemptErr = fn(commodoredb.New(tx))

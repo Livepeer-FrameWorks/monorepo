@@ -56,7 +56,7 @@ func (s *CommodoreServer) storeBlocklistHits(ctx context.Context, batch []blockl
 		}
 		params.EntryIds[i], params.HitCounts[i], params.LastHitsMs[i] = hit.EntryID, hit.Count, hit.Last.UnixMilli()
 	}
-	return commodoredb.New(s.db).AddBlocklistHits(ctx, params)
+	return commodoredb.New(s.dbFor(ctx)).AddBlocklistHits(ctx, params)
 }
 
 // countBlocklistHit counts a refusal by an entry of the platform blocklist. A

@@ -154,7 +154,7 @@ func (st *accountEmailOutboxStore) MarkCompletedToken(ctx context.Context, id, l
 	if tenantID == "" {
 		return fmt.Errorf("complete account email %q: malformed claim identity", id)
 	}
-	return commodoredb.New(st.server.db).CompleteAccountEmail(ctx, commodoredb.CompleteAccountEmailParams{
+	return commodoredb.New(st.server.dbFor(ctx)).CompleteAccountEmail(ctx, commodoredb.CompleteAccountEmailParams{
 		UserID: userID, Purpose: purpose, TenantID: tenantID, LeaseToken: leaseToken,
 	})
 }
@@ -170,7 +170,7 @@ func (st *accountEmailOutboxStore) RecordFailureToken(ctx context.Context, id st
 		last = cause.Error()
 	}
 	if emailpkg.IsRecipientRejected(cause) {
-		if err := commodoredb.New(st.server.db).AbandonRejectedAccountEmail(ctx, commodoredb.AbandonRejectedAccountEmailParams{
+		if err := commodoredb.New(st.server.dbFor(ctx)).AbandonRejectedAccountEmail(ctx, commodoredb.AbandonRejectedAccountEmailParams{
 			Attempts: int32(nextAttempts), LastError: last,
 			UserID: userID, Purpose: purpose, TenantID: tenantID, LeaseToken: leaseToken,
 		}); err != nil {
@@ -182,7 +182,7 @@ func (st *accountEmailOutboxStore) RecordFailureToken(ctx context.Context, id st
 		return nil
 	}
 	backoff := outbox.ComputeBackoff(accountEmailOutboxConfig(), currentAttempts)
-	if err := commodoredb.New(st.server.db).FailAccountEmail(ctx, commodoredb.FailAccountEmailParams{
+	if err := commodoredb.New(st.server.dbFor(ctx)).FailAccountEmail(ctx, commodoredb.FailAccountEmailParams{
 		Attempts: int32(nextAttempts), BackoffMs: backoff.Milliseconds(), LastError: last,
 		UserID: userID, Purpose: purpose, TenantID: tenantID, LeaseToken: leaseToken,
 	}); err != nil {
@@ -221,7 +221,7 @@ func (s *CommodoreServer) deliverAccountEmail(ctx context.Context, row accountEm
 	if row.purpose != accountEmailPurposeVerification {
 		return s.deliverRequestedAccountMail(ctx, row)
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	recipient, err := queries.GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -267,7 +267,7 @@ func (s *CommodoreServer) deliverAccountEmail(ctx context.Context, row accountEm
 // one transaction.
 func (s *CommodoreServer) claimAccountEmailOutboxBatch(ctx context.Context) ([]accountEmailOutboxRow, error) {
 	var out []accountEmailOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		abandoned, err := queries.AbandonExpiredAccountEmails(ctx, accountEmailOutboxWindow.Milliseconds())
 		if err != nil {
@@ -289,7 +289,7 @@ func (s *CommodoreServer) claimAccountEmailOutboxBatch(ctx context.Context) ([]a
 // claimRequestedAccountEmail claims and leases one named mail when it is due.
 func (s *CommodoreServer) claimRequestedAccountEmail(ctx context.Context, mail accountEmailOutboxRow) ([]accountEmailOutboxRow, error) {
 	var out []accountEmailOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		rows, err := queries.ClaimAccountEmail(ctx, commodoredb.ClaimAccountEmailParams{
 			UserID: mail.userID, TenantID: mail.tenantID, Purpose: mail.purpose,

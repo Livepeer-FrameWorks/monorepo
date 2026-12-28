@@ -142,7 +142,7 @@ func StartHealthPoller(workers *fwserver.Workers, cfg HealthPollerConfig) {
 	// Every Quartermaster replica starts the poller; only the elected one
 	// probes and watches. Two probers that see the network differently would
 	// overwrite each other's verdicts, and each flip wakes a Navigator DNS sync.
-	leader := &pollerLeadership{lock: database.NewSessionLeader(db, "quartermaster-health-poller")}
+	leader := &pollerLeadership{lock: database.NewSessionLeader(dbFor(backgroundContext()), "quartermaster-health-poller")}
 
 	if cfg.GRPCWatch {
 		watchRefresh := time.Duration(cfg.WatchRefreshSeconds) * time.Second
@@ -356,11 +356,11 @@ func (p *probeSchedule) due(candidates []serviceInstance, minAge time.Duration, 
 }
 
 func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time.Duration, schedule *probeSchedule, tls func(serviceID string) HealthWatchTLS) (pollRound, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(backgroundContext(), 10*time.Second)
 	defer cancel()
 	var list []serviceInstance
 	if err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
-		rows, err := quartermasterdb.New(db).ListHealthPollCandidates(ctx)
+		rows, err := quartermasterdb.New(dbFor(ctx)).ListHealthPollCandidates(ctx)
 		if err != nil {
 			return err
 		}
@@ -437,7 +437,7 @@ func pollOnce(client *http.Client, sem chan struct{}, batchSize int, minAge time
 			if r.held {
 				persistHeldVerdict(r)
 			} else {
-				probe.persist(r.inst, r.proto, status, r.err)
+				probe.persist(backgroundContext(), r.inst, r.proto, status, r.err)
 			}
 			if r.err == nil {
 				atomic.AddInt32(&healthy, 1)
@@ -584,7 +584,7 @@ func reachableHosts(results []probeResult) []string {
 // refreshes its last check once the DNS freshness gate needs it, so DNS keeps
 // serving the instance while the poller cannot judge it.
 func persistHeldVerdict(r probeResult) {
-	if _, err := persistHealthTransition(context.Background(), r.inst.id, r.inst.storedStatus); err != nil {
+	if _, err := persistHealthTransition(backgroundContext(), r.inst.id, r.inst.storedStatus); err != nil {
 		logger.WithError(err).WithField("service", r.inst.serviceID).WithField("instance_id", r.inst.id).Warn("Failed to persist held health status")
 	}
 	logger.WithError(r.err).WithField("service", r.inst.serviceID).WithField("instance_id", r.inst.id).
@@ -698,16 +698,16 @@ func (p healthProbe) checkAndPersist(inst serviceInstance, proto string) string 
 	if checkErr != nil {
 		status = "unhealthy"
 	}
-	p.persist(inst, proto, status, checkErr)
+	p.persist(context.Background(), inst, proto, status, checkErr)
 	return status
 }
 
 // persist records the verdict of a check and logs the transition it makes.
-func (p healthProbe) persist(inst serviceInstance, proto, status string, checkErr error) {
+func (p healthProbe) persist(ctx context.Context, inst serviceInstance, proto, status string, checkErr error) {
 	if checkErr != nil {
 		logger.WithError(checkErr).WithField("service", inst.serviceID).WithField("instance_id", inst.id).Debug("Health check failed")
 	}
-	previous, err := persistHealthTransition(context.Background(), inst.id, status)
+	previous, err := persistHealthTransition(ctx, inst.id, status)
 	if err != nil {
 		logger.WithError(err).WithField("service", inst.serviceID).WithField("instance_id", inst.id).Warn("Failed to persist health status")
 		return
@@ -869,7 +869,7 @@ func persistHealthTransition(ctx context.Context, instanceID, status string) (st
 		// (the freshness gate ListServiceInstancesByType depends on) once it
 		// nears the stale bound, AND return the prior status, so a health
 		// transition can wake DNS without an extra read.
-		row, queryErr := quartermasterdb.New(db).PersistServiceHealthStatus(ctx, quartermasterdb.PersistServiceHealthStatusParams{
+		row, queryErr := quartermasterdb.New(dbFor(ctx)).PersistServiceHealthStatus(ctx, quartermasterdb.PersistServiceHealthStatusParams{
 			Status: status, InstanceID: instanceID, RefreshAfterSeconds: healthRefreshAfterSeconds.Load(),
 		})
 		scanErr = queryErr
@@ -909,7 +909,7 @@ func recordSkippedHealthCheck(instanceID string) {
 	if instanceID == "" {
 		return
 	}
-	if err := persistHealthStatus(context.Background(), instanceID, "skipped"); err != nil {
+	if err := persistHealthStatus(backgroundContext(), instanceID, "skipped"); err != nil {
 		logger.WithError(err).WithField("instance_id", instanceID).Warn("Failed to persist skipped health status")
 	}
 }
@@ -1051,10 +1051,10 @@ func (p *pollerLeadership) lead() bool {
 }
 
 func (m *grpcWatchManager) refreshGrpcWatches(dialTimeout, backoff time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(backgroundContext(), 10*time.Second)
 	defer cancel()
 
-	rows, err := quartermasterdb.New(db).ListGRPCHealthWatchCandidates(ctx)
+	rows, err := quartermasterdb.New(dbFor(ctx)).ListGRPCHealthWatchCandidates(ctx)
 	if err != nil {
 		return err
 	}
@@ -1221,7 +1221,7 @@ func (m *grpcWatchManager) watchGrpcInstance(ctx context.Context, inst serviceIn
 		statusStr := mapGrpcHealthStatus(resp.GetStatus())
 		// Route through persistHealthTransition so a gRPC-watch health transition
 		// also wakes physical-endpoint DNS and logs, same as the HTTP poll path.
-		previous, dbErr := persistHealthTransition(context.Background(), inst.id, statusStr)
+		previous, dbErr := persistHealthTransition(backgroundContext(), inst.id, statusStr)
 		if dbErr != nil {
 			logger.WithError(dbErr).WithField("instance_id", inst.id).Warn("Failed to persist health status")
 			continue

@@ -635,7 +635,7 @@ Do not remove a metric simply because production has not exercised the code path
 
 For Go `database/sql` connection-pool stats, register `prometheus.NewGaugeFunc` / `NewCounterFunc` that read `db.Stats()` at scrape time. Do not start a background goroutine + ticker — that introduces sampling drift, a context lifecycle, and a goroutine to leak.
 
-Register every pool of a service in one `RegisterDBStats` call. Each series carries a `pool` label: `primary` for a service with one pool; Foghorn splits its budget into `foreground` (request paths), `background` (periodic jobs, outbox drains, recovery loops), `live` (thumbnails of live streams) and `inventory` (node inventory persistence). Dashboards and alerts select by metric name and sum or split by `pool`.
+Register every pool of a service in one `RegisterDBStats` call. Each series carries a `pool` label: `primary` for a service with one pool; Commodore, Quartermaster and Bosun split theirs into `foreground` and `background`; Foghorn splits its budget into `foreground` (request paths), `background` (periodic jobs, outbox drains, recovery loops), `live` (thumbnails of live streams) and `inventory` (node inventory persistence). Dashboards and alerts select by metric name and sum or split by `pool`.
 
 Standard names:
 

@@ -54,7 +54,7 @@ func (s *QuartermasterServer) runMediaAuthorityRefreshOutboxWorker(ctx context.C
 }
 
 func (s *QuartermasterServer) deliverMediaAuthorityRefreshBatch(ctx context.Context) error {
-	queries := quartermasterdb.New(s.db)
+	queries := quartermasterdb.New(s.dbFor(ctx))
 	s.observeMediaAuthorityRefreshQueue(ctx, queries)
 	rows, err := queries.ClaimMediaAuthorityRefreshBatch(ctx, quartermasterdb.ClaimMediaAuthorityRefreshBatchParams{
 		LeaseMs:   mediaAuthorityRefreshLease.Milliseconds(),
@@ -85,7 +85,7 @@ func (s *QuartermasterServer) deliverMediaAuthorityRefreshBatch(ctx context.Cont
 }
 
 func (s *QuartermasterServer) deliverMediaAuthorityRefreshRow(ctx context.Context, row quartermasterdb.ClaimMediaAuthorityRefreshBatchRow) error {
-	queries := quartermasterdb.New(s.db)
+	queries := quartermasterdb.New(s.dbFor(ctx))
 	callCtx, cancel := context.WithTimeout(ctx, mediaAuthorityRefreshRPCTimeout)
 	_, callErr := s.mediaAuthorityRefreshClient.RequestMediaAuthorityRefresh(callCtx, "quartermaster", row.SourceEventID, row.TenantID, row.Reason)
 	cancel()

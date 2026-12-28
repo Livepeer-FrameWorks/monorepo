@@ -52,6 +52,14 @@ func (p *recordingPublisher) take() [][]*eventspb.DomainEvent {
 
 func startQuartermasterDomainEventsRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	db, _ := startQuartermasterDomainEventsRealPGWithDSN(t)
+	return db
+}
+
+// startQuartermasterDomainEventsRealPGWithDSN is startQuartermasterDomainEventsRealPG
+// for a test that also opens its own pools on the same database.
+func startQuartermasterDomainEventsRealPGWithDSN(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	name := fmt.Sprintf("fw-qm-domain-events-%d", time.Now().UnixNano())
 	t.Cleanup(func() { _, _ = dockerpg.CLI("rm", "-fv", name) })
 	image, err := dockerpg.PostgresImage()
@@ -65,7 +73,8 @@ func startQuartermasterDomainEventsRealPG(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +89,7 @@ func startQuartermasterDomainEventsRealPG(t *testing.T) *sql.DB {
 	if _, err := db.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	return db
+	return db, dsn
 }
 
 // Quartermaster's domain events commit with their state change, keep one ID

@@ -194,7 +194,7 @@ func (s *CommodoreServer) terminalizeCreationIntent(ctx context.Context, r creat
 	// expired, but this terminal transition must still commit durably.
 	ctx, cancel := settleDBContext(ctx)
 	defer cancel()
-	return fwdb.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	return fwdb.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		var (
 			n   int64
@@ -275,7 +275,7 @@ func (s *CommodoreServer) noteCreationIntentAttempt(ctx context.Context, r creat
 	// follows a timed-out status RPC (whose context is already cancelled).
 	ctx, cancel := settleDBContext(ctx)
 	defer cancel()
-	if err := commodoredb.New(s.db).NoteArtifactCreationIntentAttempt(ctx, commodoredb.NoteArtifactCreationIntentAttemptParams{
+	if err := commodoredb.New(s.dbFor(ctx)).NoteArtifactCreationIntentAttempt(ctx, commodoredb.NoteArtifactCreationIntentAttemptParams{
 		Reason: reason, TenantID: r.tenantID, Kind: r.kind, ArtifactHash: r.artifactHash, LeaseToken: r.leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).Warn("Failed to record creation-intent sweep attempt")
@@ -390,7 +390,7 @@ func (s *CommodoreServer) drainCreationCommandAckBatch(ctx context.Context) (cla
 	// settlement CAS-matches it, so a row reclaimed by another replica (new token) is
 	// off-limits to this pass's stale settlements.
 	leaseToken := uuid.New().String()
-	rows, err := commodoredb.New(s.db).ClaimArtifactCreationCommandAcks(scanCtx, commodoredb.ClaimArtifactCreationCommandAcksParams{
+	rows, err := commodoredb.New(s.dbFor(ctx)).ClaimArtifactCreationCommandAcks(scanCtx, commodoredb.ClaimArtifactCreationCommandAcksParams{
 		LeaseInterval: intervalSeconds(creationIntentAckLease),
 		LeaseToken:    leaseToken,
 		BatchSize:     int32(creationIntentSweepBatch),
@@ -531,7 +531,7 @@ func (s *CommodoreServer) clearAckObligation(ctx context.Context, r ackPendingRo
 	// but the discharge must persist so the obligation is not redriven forever.
 	ctx, cancel := settleDBContext(ctx)
 	defer cancel()
-	if err := commodoredb.New(s.db).ClearArtifactCreationCommandAck(ctx, commodoredb.ClearArtifactCreationCommandAckParams{
+	if err := commodoredb.New(s.dbFor(ctx)).ClearArtifactCreationCommandAck(ctx, commodoredb.ClearArtifactCreationCommandAckParams{
 		TenantID: r.tenantID, Kind: r.kind, ArtifactHash: r.artifactHash, LeaseToken: r.leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithFields(logging.Fields{
@@ -559,7 +559,7 @@ func (s *CommodoreServer) backoffAckObligation(ctx context.Context, r ackPending
 	// merely waits out its lease and reclaims its NULLS-FIRST slot, starving healthy rows.
 	ctx, cancel := settleDBContext(ctx)
 	defer cancel()
-	if err := commodoredb.New(s.db).BackoffArtifactCreationCommandAck(ctx, commodoredb.BackoffArtifactCreationCommandAckParams{
+	if err := commodoredb.New(s.dbFor(ctx)).BackoffArtifactCreationCommandAck(ctx, commodoredb.BackoffArtifactCreationCommandAckParams{
 		TenantID: r.tenantID, Kind: r.kind, ArtifactHash: r.artifactHash, LeaseToken: r.leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithFields(logging.Fields{
@@ -580,7 +580,7 @@ func (s *CommodoreServer) sweepCreationIntentsOnce(ctx context.Context) {
 	// stamped lease_token is CAS-checked on every terminal transition. updated_at is
 	// left unchanged so the grace window is not reset by claiming.
 	leaseToken := uuid.New().String()
-	rows, err := commodoredb.New(s.db).ClaimArtifactCreationIntents(scanCtx, commodoredb.ClaimArtifactCreationIntentsParams{
+	rows, err := commodoredb.New(s.dbFor(ctx)).ClaimArtifactCreationIntents(scanCtx, commodoredb.ClaimArtifactCreationIntentsParams{
 		LeaseToken: leaseToken, LeaseInterval: intervalSeconds(creationIntentLeaseTTL),
 		GraceInterval: intervalSeconds(creationIntentSweepGrace), BatchSize: int32(creationIntentSweepBatch),
 		MissingInterval: intervalSeconds(creationIntentMissingDeadline),

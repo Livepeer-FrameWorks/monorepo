@@ -152,18 +152,24 @@ func main() {
 		logger.WithField("recipient_cells", len(mediaAuthoritySealRecipients)).Info("Media authority sealed-secret delivery enabled")
 	}
 
-	// Connect to database
-	dbConfig := database.DefaultConfig()
-	dbConfig.ServiceName = "commodore"
-	dbConfig.URL = cfg.DatabaseURL
+	// Connect to database. db serves requests; bgDB serves the workers, so work
+	// that holds every one of its connections cannot make a request wait.
+	dbConfig, bgDBConfig := database.TwoPoolConfigs()
+	dbConfig.ServiceName, bgDBConfig.ServiceName = "commodore", "commodore"
+	dbConfig.URL, bgDBConfig.URL = cfg.DatabaseURL, cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
-	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
+	bgDB := database.MustConnect(bgDBConfig, logger)
+	// Every background worker that uses the pools runs in workers, which stop before the pools close.
 	workers := server.NewWorkers()
-	defer server.StopWorkersThenClose(workers, logger, db.Close)
+	defer server.StopWorkersThenClose(workers, logger, func() error { return errors.Join(bgDB.Close(), db.Close()) })
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("commodore", version.Version)
 	metricsCollector := monitoring.NewMetricsCollector("commodore", version.Version, version.GitCommit)
+	metricsCollector.RegisterDBStats(
+		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
+		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+	)
 
 	// Add health checks
 	healthChecker.AddCheck("database", monitoring.DatabaseHealthCheck(db))
@@ -430,7 +436,7 @@ func main() {
 	var domainEventsCommitted func()
 	if decklogClient != nil {
 		var relayErr error
-		relay, relayErr = eventoutbox.NewRelay(db, commodoregrpc.DomainEventSchema, decklogClient, logger)
+		relay, relayErr = eventoutbox.NewRelay(bgDB, commodoregrpc.DomainEventSchema, decklogClient, logger)
 		if relayErr != nil {
 			logger.WithError(relayErr).Fatal("Failed to create the domain event relay")
 		}
@@ -440,7 +446,7 @@ func main() {
 	// Every replica exports the media authority sweep leader and its progress
 	// from the store, so the sweeps stay observable when their leader cannot be
 	// scraped.
-	electedJobs, err := electedjob.NewPostgresStore(db, "commodore")
+	electedJobs, err := electedjob.NewPostgresStore(bgDB, "commodore")
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to open the elected job store")
 	}
@@ -459,6 +465,7 @@ func main() {
 	buildGRPCServer := func(ctx context.Context) (*grpc.Server, error) {
 		return commodoregrpc.NewGRPCServer(ctx, commodoregrpc.CommodoreServerConfig{
 			DB:                              db,
+			BackgroundDB:                    bgDB,
 			SessionGeoIP:                    sessionGeoIP,
 			Logger:                          logger,
 			FoghornPool:                     foghornPool,

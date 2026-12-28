@@ -11,7 +11,7 @@ import (
 const authCodeRetentionBatch int32 = 100
 
 func (s *CommodoreServer) sweepAuthCodeRetention(ctx context.Context) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var deleted int64
 	expired, err := queries.ListExpiredAuthorizationCodeKeys(ctx, authCodeRetentionBatch)
 	if err != nil {

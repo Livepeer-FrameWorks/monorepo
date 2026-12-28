@@ -75,7 +75,7 @@ func (s *QuartermasterServer) reconcileTenantAliasesOnce(ctx context.Context) {
 // one active cluster subscription. This is the same condition the primary
 // ensure/remove paths converge to, so the backstop never fights them.
 func (s *QuartermasterServer) listDesiredTenantAliases(ctx context.Context) ([]tenantAliasDesired, error) {
-	rows, err := quartermasterdb.New(s.db).ListDesiredTenantAliases(ctx)
+	rows, err := quartermasterdb.New(s.dbFor(ctx)).ListDesiredTenantAliases(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (s *QuartermasterServer) reconcileOneTenantAlias(ctx context.Context, d ten
 	}
 
 	var enqueueErr error
-	txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	txErr := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		enqueueErr = nil
 		for _, a := range acts {
 			if _, enqErr := s.EnqueueNavigatorTenantAliasTx(ctx, tx, d.tenantID, a.subdomain, a.action, a.clusterID, a.reason); enqErr != nil {
@@ -187,7 +187,7 @@ func tenantAliasBackstopActions(d tenantAliasDesired, statusResp *dnspb.GetTenan
 }
 
 func (s *QuartermasterServer) tenantAliasOutboxHasPending(ctx context.Context, tenantID string) (bool, error) {
-	return quartermasterdb.New(s.db).TenantAliasOutboxHasPending(ctx, tenantID)
+	return quartermasterdb.New(s.dbFor(ctx)).TenantAliasOutboxHasPending(ctx, tenantID)
 }
 
 type tenantCustomDomainDesired struct {
@@ -197,7 +197,7 @@ type tenantCustomDomainDesired struct {
 }
 
 func (s *QuartermasterServer) reconcileTenantCustomDomainsOnce(ctx context.Context) {
-	rows, err := quartermasterdb.New(s.db).ListDesiredTenantCustomDomains(ctx)
+	rows, err := quartermasterdb.New(s.dbFor(ctx)).ListDesiredTenantCustomDomains(ctx)
 	if err != nil {
 		s.logger.WithError(err).Warn("custom-domain backstop: list tenants failed")
 		return
@@ -205,7 +205,7 @@ func (s *QuartermasterServer) reconcileTenantCustomDomainsOnce(ctx context.Conte
 	repaired := 0
 	for _, row := range rows {
 		desired := tenantCustomDomainDesired{tenantID: row.TenantID, domain: row.CustomDomain, want: row.Want}
-		pending, pendingErr := quartermasterdb.New(s.db).TenantCustomDomainOutboxHasPending(ctx, desired.tenantID)
+		pending, pendingErr := quartermasterdb.New(s.dbFor(ctx)).TenantCustomDomainOutboxHasPending(ctx, desired.tenantID)
 		if pendingErr != nil || pending {
 			continue
 		}
@@ -222,7 +222,7 @@ func (s *QuartermasterServer) reconcileTenantCustomDomainsOnce(ctx context.Conte
 		if action == "" {
 			continue
 		}
-		if txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		if txErr := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 			_, enqueueErr := s.EnqueueNavigatorCustomDomainTx(ctx, tx, desired.tenantID, domain, action)
 			return enqueueErr
 		}); txErr != nil {

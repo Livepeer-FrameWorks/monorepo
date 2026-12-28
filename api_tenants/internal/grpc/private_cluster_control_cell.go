@@ -38,7 +38,7 @@ func (s *QuartermasterServer) reconcilePrivateClusterControlCellsOnce(ctx contex
 	}
 	runCtx, cancel := context.WithTimeout(ctx, privateClusterControlCellReconcileTimeout)
 	defer cancel()
-	changed, err := quartermasterdb.New(s.db).ReconcilePrivateClusterControlCellFoghorns(runCtx, "")
+	changed, err := quartermasterdb.New(s.dbFor(ctx)).ReconcilePrivateClusterControlCellFoghorns(runCtx, "")
 	if err != nil {
 		s.logger.WithError(err).Warn("Private cluster control-cell reconcile failed")
 	} else if len(changed) > 0 {

@@ -103,7 +103,7 @@ func (s *CommodoreServer) recordStreamCleanupOutboxFailure(ctx context.Context, 
 	backoff := outbox.ComputeBackoff(streamCleanupOutboxConfig(), currentAttempts)
 	// Token-fenced ($5='' is the un-leased path): a stale worker whose lease was re-claimed cannot reschedule a row
 	// a peer owns. Tenant-fenced UNCONDITIONALLY ($6) per the repository-wide tenancy rule — no empty-tenant fallback.
-	if err := commodoredb.New(s.db).FailStreamCleanup(ctx, commodoredb.FailStreamCleanupParams{
+	if err := commodoredb.New(s.dbFor(ctx)).FailStreamCleanup(ctx, commodoredb.FailStreamCleanupParams{
 		Attempts:   int32(nextAttempts),
 		BackoffMs:  backoff.Milliseconds(),
 		LastError:  last,
@@ -207,7 +207,7 @@ func (s *CommodoreServer) dispatchStreamCleanupOutboxRow(ctx context.Context, ro
 		// already exhausted. The marker is a single fast UPDATE, so this adds negligible real time; without it a
 		// 9.9s fan-out would leave the marker on an expired context, drop it, and re-run the slow phase every retry,
 		// starving child cleanup — the bug the marker exists to prevent.
-		mctx, mcancel := context.WithTimeout(context.Background(), streamCleanupOutboxSettleTimeout)
+		mctx, mcancel := context.WithTimeout(database.WithBackgroundPool(context.Background()), streamCleanupOutboxSettleTimeout)
 		mErr := s.markStreamThumbnailCleanupAcked(mctx, row.streamID, row.tenantID)
 		mcancel()
 		if mErr != nil {
@@ -285,7 +285,7 @@ func logStreamFinalizeFailure(log *logrus.Entry, err error) {
 // countStreamChildMedia counts the stream's cascade-owned clips and DVR recordings still in the catalog, using the
 // same tenant-scoped enumeration as deleteStreamChildMedia.
 func (s *CommodoreServer) countStreamChildMedia(ctx context.Context, streamID, tenantID string) (int, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	clips, err := queries.ListStreamCleanupClips(ctx, commodoredb.ListStreamCleanupClipsParams{StreamID: streamID, TenantID: tenantID})
 	if err != nil {
 		return 0, fmt.Errorf("list stream clips: %w", err)
@@ -333,7 +333,7 @@ func (s *CommodoreServer) markStreamThumbnailCleanupAcked(ctx context.Context, s
 	if tenantID == "" {
 		return fmt.Errorf("mark thumbnail cleanup acked for %s: missing tenant in claim identity", streamID)
 	}
-	return commodoredb.New(s.db).MarkStreamThumbnailCleanupAcked(ctx, commodoredb.MarkStreamThumbnailCleanupAckedParams{
+	return commodoredb.New(s.dbFor(ctx)).MarkStreamThumbnailCleanupAcked(ctx, commodoredb.MarkStreamThumbnailCleanupAckedParams{
 		StreamID: streamID,
 		TenantID: tenantID,
 	})
@@ -346,7 +346,7 @@ func (s *CommodoreServer) markStreamThumbnailCleanupAcked(ctx context.Context, s
 // no-op because each Foghorn delete is idempotent and already-projected children no longer enumerate.
 func (s *CommodoreServer) deleteStreamChildMedia(ctx context.Context, streamID, tenantID string) error {
 	type child struct{ hash, cluster string }
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	clipRows, err := queries.ListStreamCleanupClips(ctx, commodoredb.ListStreamCleanupClipsParams{
 		StreamID: streamID,
 		TenantID: tenantID,
@@ -431,7 +431,7 @@ func (s *CommodoreServer) deleteStreamThumbnails(ctx context.Context, streamID, 
 // after cleanup), so this reads it directly. Filtered by tenant_id per the repo tenant-isolation rule. An unknown
 // stream returns an empty set, which the caller treats as "no registered owner" (nothing to clean).
 func (s *CommodoreServer) streamThumbnailServingCells(ctx context.Context, streamID, tenantID string) ([]string, error) {
-	recorded, err := commodoredb.New(s.db).GetStreamThumbnailServingCells(ctx, commodoredb.GetStreamThumbnailServingCellsParams{
+	recorded, err := commodoredb.New(s.dbFor(ctx)).GetStreamThumbnailServingCells(ctx, commodoredb.GetStreamThumbnailServingCellsParams{
 		StreamID: streamID,
 		TenantID: tenantID,
 	})
@@ -553,7 +553,7 @@ func (s *CommodoreServer) runStreamCleanupOutboxWorker(ctx context.Context) {
 // guards post-commit races between replicas.
 func (s *CommodoreServer) claimStreamCleanupOutboxBatch(ctx context.Context) ([]streamCleanupOutboxRow, error) {
 	var out []streamCleanupOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		claimed, qerr := queries.ClaimStreamCleanupBatch(ctx, int32(streamCleanupOutboxBatchSize))
 		if qerr != nil {

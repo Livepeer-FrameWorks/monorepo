@@ -128,7 +128,7 @@ func (s *QuartermasterServer) runNavigatorCustomDomainOutboxWorker(ctx context.C
 // PruneCompleted deletes delivered navigator_custom_domain_outbox rows past outbox.CompletedRetention; the claim reads only undelivered
 // rows, so a deleted delivered row changes no dispatch decision.
 func (st *navOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
-	q := quartermasterdb.New(st.server.db)
+	q := quartermasterdb.New(st.server.dbFor(ctx))
 	return outbox.PruneCompletedBatches(ctx, func(ctx context.Context, retentionSeconds int64, batchLimit int32) (int64, error) {
 		return q.PurgeCompletedNavigatorCustomDomainOutbox(ctx, quartermasterdb.PurgeCompletedNavigatorCustomDomainOutboxParams{RetentionSeconds: retentionSeconds, BatchLimit: batchLimit})
 	})
@@ -136,7 +136,7 @@ func (st *navOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
 
 func (s *QuartermasterServer) claimNavOutboxBatch(ctx context.Context) ([]navOutboxRow, error) {
 	var out []navOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := quartermasterdb.New(tx)
 		rows, qerr := queries.ClaimNavigatorCustomDomainOutboxBatch(ctx, quartermasterdb.ClaimNavigatorCustomDomainOutboxBatchParams{
 			LeaseInterval: fmt.Sprintf("%d seconds", int(navOutboxLease.Seconds())), BatchSize: navOutboxBatchSize,
@@ -165,7 +165,7 @@ func (s *QuartermasterServer) claimNavOutboxBatch(ctx context.Context) ([]navOut
 		return nil
 	})
 	if err == nil && s.metrics != nil && s.metrics.NavigatorOutboxPending != nil {
-		if pending, countErr := quartermasterdb.New(s.db).CountPendingNavigatorCustomDomainOutbox(ctx); countErr == nil {
+		if pending, countErr := quartermasterdb.New(s.dbFor(ctx)).CountPendingNavigatorCustomDomainOutbox(ctx); countErr == nil {
 			s.metrics.NavigatorOutboxPending.WithLabelValues("custom_domain").Set(float64(pending))
 		}
 	}
@@ -173,7 +173,7 @@ func (s *QuartermasterServer) claimNavOutboxBatch(ctx context.Context) ([]navOut
 }
 
 func (s *QuartermasterServer) markNavOutboxCompleted(ctx context.Context, id string) {
-	if err := quartermasterdb.New(s.db).CompleteNavigatorCustomDomainOutbox(ctx, id); err != nil {
+	if err := quartermasterdb.New(s.dbFor(ctx)).CompleteNavigatorCustomDomainOutbox(ctx, id); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).
 			Warn("Failed to mark navigator custom-domain outbox row completed")
 	}
@@ -187,7 +187,7 @@ func (s *QuartermasterServer) recordNavOutboxFailure(ctx context.Context, id str
 	if cause != nil {
 		msg = cause.Error()
 	}
-	if err := quartermasterdb.New(s.db).FailNavigatorCustomDomainOutbox(ctx, quartermasterdb.FailNavigatorCustomDomainOutboxParams{
+	if err := quartermasterdb.New(s.dbFor(ctx)).FailNavigatorCustomDomainOutbox(ctx, quartermasterdb.FailNavigatorCustomDomainOutboxParams{
 		ID: id, Attempts: int32(attempts), LastError: msg,
 	}); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).

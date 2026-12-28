@@ -288,7 +288,7 @@ func (s *CommodoreServer) AdminListSharedAccountFacts(ctx context.Context, req *
 		return nil, err
 	}
 	read := &sharedAccountFactsRead{
-		q: commodoredb.New(s.db), tenantID: tenant.String(), value: value, after: after,
+		q: commodoredb.New(s.dbFor(ctx)), tenantID: tenant.String(), value: value, after: after,
 		limit: pageLimit(req.GetLimit(), sharedFactDefaultTenants, sharedFactMaxTenants),
 		out:   &commonpb.ListSharedTenantFactsResponse{},
 	}
@@ -334,7 +334,7 @@ func (s *CommodoreServer) AdminPreviewAccountBlock(ctx context.Context, req *com
 		return nil, err
 	}
 	limit := pageLimit(req.GetLimit(), previewDefaultTenants, previewMaxTenants)
-	q := commodoredb.New(s.db)
+	q := commodoredb.New(s.dbFor(ctx))
 	var row commodoredb.PreviewEmailBlockRow
 	switch entryType {
 	case blocklist.Email:

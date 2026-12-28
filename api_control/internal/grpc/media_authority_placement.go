@@ -43,7 +43,7 @@ func (s *CommodoreServer) compileObjectPlacement(ctx context.Context, tenant *me
 	default:
 		return parkAuthorityCompile("invalid_placement_object", errors.New("unsupported placement object kind"))
 	}
-	store := placementpolicy.NewStore(s.db)
+	store := placementpolicy.NewStore(s.dbFor(ctx))
 	var snapshot placementpolicy.Snapshot
 	var err error
 	if object.GetObjectKind() == mediapb.MediaObjectKind_MEDIA_OBJECT_KIND_ARTIFACT && scope.Kind == "stream" {

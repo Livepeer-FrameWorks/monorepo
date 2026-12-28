@@ -96,7 +96,7 @@ func (s *CommodoreServer) recordCellPlacementCapability(ctx context.Context, cel
 		return nil
 	}
 	maxSchema, ready, replicas := attestedCellPlacementCapability(capability)
-	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	return database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		row, err := queries.UpsertMediaCellPlacementCapability(ctx, commodoredb.UpsertMediaCellPlacementCapabilityParams{
 			CellID: cellID, MaxSchemaVersion: maxSchema, EnforcementReady: ready, LiveReplicas: replicas,

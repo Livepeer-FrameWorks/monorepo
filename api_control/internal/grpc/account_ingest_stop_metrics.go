@@ -66,7 +66,7 @@ func (s *CommodoreServer) observeAccountIngestStops(ctx context.Context) {
 		return
 	}
 	stops, err := authorityMetricQuery(ctx, func(queryCtx context.Context) ([]commodoredb.PendingIngestStopRow, error) {
-		return commodoredb.New(s.db).ListPendingIngestStops(queryCtx, "", ingestStopMetricWindow)
+		return commodoredb.New(s.dbFor(ctx)).ListPendingIngestStops(queryCtx, "", ingestStopMetricWindow)
 	})
 	if err != nil {
 		s.logger.WithError(err).Warn("Failed to observe pending session stops per cell")

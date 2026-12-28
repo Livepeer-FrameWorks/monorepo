@@ -20,7 +20,7 @@ import (
 // stopRevokedStreamIngest runs before authority compilation, so an unavailable
 // billing source cannot prevent delivery of an account's ingest revocation.
 func (s *CommodoreServer) stopRevokedStreamIngest(ctx context.Context, tenantID, streamID string) error {
-	name, err := commodoredb.New(s.db).GetRevokedStreamIngest(ctx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
+	name, err := commodoredb.New(s.dbFor(ctx)).GetRevokedStreamIngest(ctx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -39,7 +39,7 @@ func (s *CommodoreServer) stopAccountIngest(ctx context.Context, tenantID, strea
 	var stillRevoked func(context.Context) (bool, error)
 	if streamID != "" {
 		stillRevoked = func(callCtx context.Context) (bool, error) {
-			_, readErr := commodoredb.New(s.db).GetRevokedStreamIngest(callCtx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
+			_, readErr := commodoredb.New(s.dbFor(ctx)).GetRevokedStreamIngest(callCtx, commodoredb.GetRevokedStreamIngestParams{TenantID: tenantID, StreamID: streamID})
 			if errors.Is(readErr, sql.ErrNoRows) {
 				return false, nil
 			}
@@ -67,7 +67,7 @@ func (s *CommodoreServer) stopStreamOnCells(ctx context.Context, tenantID, strea
 // when streamID is empty. still, when set, is asked again on each cell, so a
 // stop that is no longer wanted reaches no further cell.
 func (s *CommodoreServer) stopOnCells(ctx context.Context, tenantID, streamID string, still func(context.Context) (bool, error), stop func(context.Context, *foghornclient.GRPCClient) error) error {
-	cells, err := commodoredb.New(s.db).ListAccountIngestCells(ctx, commodoredb.ListAccountIngestCellsParams{TenantID: tenantID, StreamID: streamID})
+	cells, err := commodoredb.New(s.dbFor(ctx)).ListAccountIngestCells(ctx, commodoredb.ListAccountIngestCellsParams{TenantID: tenantID, StreamID: streamID})
 	if err != nil {
 		return err
 	}
@@ -119,7 +119,7 @@ func (s *CommodoreServer) settleRetiredIngestCells(ctx context.Context, tenantID
 	if len(candidates) == 0 {
 		return errors.Join(failures...)
 	}
-	retiredCells, err := commodoredb.New(s.db).ListRetiredIngestCells(ctx, candidates)
+	retiredCells, err := commodoredb.New(s.dbFor(ctx)).ListRetiredIngestCells(ctx, candidates)
 	if err != nil {
 		return errors.Join(append(failures, fmt.Errorf("read retired ingest cells: %w", err))...)
 	}

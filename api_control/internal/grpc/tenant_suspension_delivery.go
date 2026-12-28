@@ -44,7 +44,7 @@ func (s *CommodoreServer) deliverTenantSuspension(ctx context.Context, tenantID 
 	callCtx, cancel := context.WithTimeout(ctx, tenantSuspensionDeliveryTimeout)
 	defer cancel()
 	stored, err := receiver.SetTenantOperatorSuspension(callCtx, &quartermasterpb.SetTenantOperatorSuspensionRequest{TenantId: tenantID, Suspended: suspended, Revision: revision})
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	switch {
 	case status.Code(err) == codes.NotFound:
 		// A tenant Quartermaster does not know has nothing to refuse there.
@@ -72,7 +72,7 @@ func (s *CommodoreServer) deliverTenantSuspensionNow(ctx context.Context, tenant
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*tenantSuspensionDeliveryTimeout)
 	defer cancel()
 	log := s.logger.WithField("tenant_id", tenantID)
-	delivery, err := commodoredb.New(s.db).GetTenantSuspensionDelivery(ctx, tenantID)
+	delivery, err := commodoredb.New(s.dbFor(ctx)).GetTenantSuspensionDelivery(ctx, tenantID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return true
 	}
@@ -93,7 +93,7 @@ func (s *CommodoreServer) deliverTenantSuspensionNow(ctx context.Context, tenant
 func (s *CommodoreServer) recordTenantSuspensionFailure(ctx context.Context, tenantID string, revision int64, cause error) {
 	log := s.logger.WithField("tenant_id", tenantID)
 	log.WithError(cause).Warn("Deliver tenant suspension")
-	if err := commodoredb.New(s.db).RecordTenantSuspensionFailure(ctx, commodoredb.RecordTenantSuspensionFailureParams{TenantID: tenantID, Revision: revision, Failure: cause.Error()}); err != nil {
+	if err := commodoredb.New(s.dbFor(ctx)).RecordTenantSuspensionFailure(ctx, commodoredb.RecordTenantSuspensionFailureParams{TenantID: tenantID, Revision: revision, Failure: cause.Error()}); err != nil {
 		log.WithError(err).Warn("Record tenant suspension retry")
 	}
 }
@@ -116,7 +116,7 @@ func (s *CommodoreServer) runTenantSuspensionDeliveries(ctx context.Context) {
 // retryTenantSuspensionsOnce claims each due delivery on its own, so one that
 // fails cannot hold up another tenant's.
 func (s *CommodoreServer) retryTenantSuspensionsOnce(ctx context.Context) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	for attempted := 0; attempted < 100 && ctx.Err() == nil; attempted++ {
 		rows, err := queries.ClaimPendingTenantSuspensions(ctx)
 		if err != nil {

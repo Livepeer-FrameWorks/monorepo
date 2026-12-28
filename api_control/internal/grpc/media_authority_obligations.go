@@ -190,7 +190,7 @@ func (s *CommodoreServer) processMediaAuthorityObligationLane(ctx context.Contex
 		}
 		memo := s.compileMemoForClaim()
 		claimCtx, cancel := context.WithTimeout(ctx, mediaAuthorityClaimTimeout)
-		rows, err := claimMediaAuthorityWork(claimCtx, s.db, func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityObligationsRow, error) {
+		rows, err := claimMediaAuthorityWork(claimCtx, s.dbFor(ctx), func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityObligationsRow, error) {
 			return queries.ClaimMediaAuthorityObligations(claimCtx, commodoredb.ClaimMediaAuthorityObligationsParams{
 				LeaseMs: lease.Milliseconds(), Lane: lane, BatchSize: int32(available),
 			})
@@ -253,7 +253,7 @@ func (s *CommodoreServer) renewMediaAuthorityObligationLease(ctx context.Context
 			case <-ticker.C:
 			}
 			queryCtx, cancelQuery := context.WithTimeout(renewCtx, lease/3)
-			renewed, err := commodoredb.New(s.db).RenewMediaAuthorityObligationLease(queryCtx, commodoredb.RenewMediaAuthorityObligationLeaseParams{
+			renewed, err := commodoredb.New(s.dbFor(ctx)).RenewMediaAuthorityObligationLease(queryCtx, commodoredb.RenewMediaAuthorityObligationLeaseParams{
 				LeaseMs: lease.Milliseconds(), TargetKey: row.TargetKey, Lane: row.Lane, ClaimToken: row.ClaimToken,
 			})
 			cancelQuery()
@@ -293,7 +293,7 @@ func (s *CommodoreServer) compileMediaAuthorityObligation(ctx context.Context, r
 		if row.TargetKind == commodoredb.MediaAuthorityTargetTenant {
 			// The end of a suspension withdraws its stop. This also settles one
 			// that a replica claimed after its lease had lapsed.
-			refusal, refusalErr := commodoredb.New(s.db).GetTenantAccountRefusal(ctx, row.TenantID)
+			refusal, refusalErr := commodoredb.New(s.dbFor(ctx)).GetTenantAccountRefusal(ctx, row.TenantID)
 			if refusalErr != nil {
 				return &authorityCompileError{class: authorityCompileRevocationPending, code: "ingest_revocation_pending", err: fmt.Errorf("load tenant account lifecycle: %w", refusalErr)}
 			}
@@ -330,7 +330,7 @@ func (s *CommodoreServer) compileMediaAuthorityObligation(ctx context.Context, r
 			return s.compileLiveStreamAuthority(compileCtx, target.ObjectID())
 		})
 		if stopErr != nil {
-			queueErr := commodoredb.New(s.db).EnqueueMediaAuthorityObligation(ctx, commodoredb.EnqueueMediaAuthorityObligationParams{
+			queueErr := commodoredb.New(s.dbFor(ctx)).EnqueueMediaAuthorityObligation(ctx, commodoredb.EnqueueMediaAuthorityObligationParams{
 				Lane: commodoredb.MediaAuthorityLaneIngestRevocation, TargetKey: row.TargetKey, TargetKind: row.TargetKind,
 				TenantID: row.TenantID, Reason: sharedauthority.ReasonAccountInactive, SourceService: "commodore", SourceEventID: "ingest-stop:" + row.TargetKey,
 			})
@@ -361,9 +361,9 @@ func (s *CommodoreServer) enqueueTenantMediaObjectRefreshes(ctx context.Context,
 // settleMediaAuthorityObligation runs on a detached context: the row's own
 // context may already have expired, and an unsettled row waits out its lease.
 func (s *CommodoreServer) settleMediaAuthorityObligation(row commodoredb.ClaimMediaAuthorityObligationsRow, outcome *mediaAuthorityCompileOutcome, compileErr error) {
-	ctx, cancel := context.WithTimeout(context.Background(), mediaAuthoritySettleTimeout)
+	ctx, cancel := context.WithTimeout(database.WithBackgroundPool(context.Background()), mediaAuthoritySettleTimeout)
 	defer cancel()
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var stopped *authorityCompileError
 	if errors.As(compileErr, &stopped) && stopped.stopQueued {
 		compileErr = stopped.compileErr
@@ -422,7 +422,7 @@ func (s *CommodoreServer) settleMediaAuthorityObligation(row commodoredb.ClaimMe
 		if useErr := s.recordMediaAuthorityUse(ctx, "tenant", row.TenantID, row.TenantID); useErr != nil {
 			s.logger.WithError(useErr).WithFields(fields).Warn("Failed to record use of the tenant authority a media object is waiting for")
 		}
-		err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		err = database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 			txQueries := commodoredb.New(tx)
 			parked, parkErr := s.parkMediaAuthorityObligation(ctx, txQueries, row, code, compileErr)
 			if parkErr != nil || parked == 0 {
@@ -506,7 +506,7 @@ func (s *CommodoreServer) adoptLegacyMediaAuthorityRefreshInbox(ctx context.Cont
 	// stalled connection cannot hold it open.
 	txCtx, cancel := context.WithTimeout(ctx, mediaAuthorityLegacyAdoptTimeout)
 	defer cancel()
-	err := database.WithRetryablePostgresTx(txCtx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(txCtx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		rows, err := queries.AdoptLegacyMediaAuthorityRefreshInbox(txCtx, mediaAuthorityLegacyAdoptBatch)
 		if err != nil {
@@ -578,7 +578,7 @@ func (s *CommodoreServer) observeMediaAuthorityObligationStats(ctx context.Conte
 	if s.metrics == nil || s.metrics.MediaAuthorityRefreshPending == nil || s.metrics.MediaAuthorityRefreshOldestPendingSeconds == nil || s.metrics.MediaAuthorityRefreshParked == nil {
 		return
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	if s.metrics.MediaAuthorityObservationTimestamp != nil {
 		s.metrics.MediaAuthorityObservationTimestamp.WithLabelValues().Add(0)
 	}

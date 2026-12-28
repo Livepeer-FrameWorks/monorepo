@@ -101,14 +101,23 @@ func main() {
 		logger.WithError(err).Fatal("Invalid BOSUN_FIELD_ENCRYPTION_KEY settings")
 	}
 
-	dbConfig := database.DefaultConfig()
-	dbConfig.ServiceName = "bosun"
-	dbConfig.URL = cfg.DatabaseURL
+	// db serves requests; bgDB serves the consumer, the deliveries and the other
+	// workers, so work that holds every one of its connections cannot make a
+	// request wait.
+	dbConfig, bgDBConfig := database.TwoPoolConfigs()
+	dbConfig.ServiceName, bgDBConfig.ServiceName = "bosun", "bosun"
+	dbConfig.URL, bgDBConfig.URL = cfg.DatabaseURL, cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
 	defer func() { _ = db.Close() }()
+	bgDB := database.MustConnect(bgDBConfig, logger)
+	defer func() { _ = bgDB.Close() }()
 
 	healthChecker := monitoring.NewHealthChecker("bosun", version.Version)
 	metricsCollector := metrics.NewCollector(version.Version, version.GitCommit)
+	metricsCollector.RegisterDBStats(
+		monitoring.DBPool{Name: monitoring.DBPoolForeground, DB: db},
+		monitoring.DBPool{Name: monitoring.DBPoolBackground, DB: bgDB},
+	)
 	sessionFeed.Observe(metricsCollector)
 	domainMetrics := metrics.New(metricsCollector)
 	healthChecker.AddCheck("database", monitoring.DatabaseHealthCheck(db))
@@ -119,6 +128,7 @@ func main() {
 	readiness.AddCheck("database", monitoring.DatabaseHealthCheck(db))
 
 	store := &ledger.Store{DB: db, Cipher: keyring}
+	workerStore := &ledger.Store{DB: bgDB, Cipher: keyring}
 
 	qmClient, err := quartermaster.NewGRPCClient(quartermaster.GRPCConfig{
 		GRPCAddr:      cfg.QuartermasterGRPCAddr,
@@ -166,7 +176,7 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Decklog client")
 	}
 	defer func() { _ = decklogClient.Close() }()
-	relay, err := eventoutbox.NewRelay(db, ledger.DomainEventSchema, decklogClient, logger)
+	relay, err := eventoutbox.NewRelay(bgDB, ledger.DomainEventSchema, decklogClient, logger)
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create the domain event relay")
 	}
@@ -187,7 +197,7 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Kafka consumer")
 	}
 	defer func() { _ = eventConsumer.Close() }()
-	eventHandler := &consumer.Handler{Recorder: store, Metrics: domainMetrics, Logger: logger}
+	eventHandler := &consumer.Handler{Recorder: workerStore, Metrics: domainMetrics, Logger: logger}
 	topics := consumer.Register(eventConsumer, cfg.MirrorRegionPrefixes, eventHandler.Handle, consumer.DeadLetter(dlqProducer, cfg.DLQTopic, logger))
 	logger.WithField("topics", topics).Info("Consuming public domain events")
 	healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(eventConsumer))
@@ -205,12 +215,15 @@ func main() {
 	httpClient := delivery.NewHTTPClient(delivery.ClientOptions{Policy: destinationPolicy})
 	tenants := tenantstate.New(qmClient)
 	worker := &delivery.Worker{
-		Store:   store,
+		Store:   workerStore,
 		Tenants: tenants,
 		Sender:  &delivery.Sender{HTTP: httpClient},
 		Metrics: domainMetrics,
 		Logger:  logger,
 	}
+
+	// A tenant waits for the result of a test delivery, so it uses the request pool.
+	tester := &delivery.Worker{Store: store, Tenants: tenants, Sender: worker.Sender, Metrics: domainMetrics, Logger: logger}
 
 	var mailer notify.Mailer
 	if cfg.SMTPHost != "" {
@@ -226,7 +239,7 @@ func main() {
 	}
 	notificationWorker := &outbox.Worker[ledger.Notification]{
 		Config: notificationOutboxConfig,
-		Store:  &ledger.NotificationStore{Store: store},
+		Store:  &ledger.NotificationStore{Store: workerStore},
 		Dispatcher: &notify.Dispatcher{
 			Contacts: purserClient,
 			Mailer:   mailer,
@@ -254,7 +267,7 @@ func main() {
 	background.Go(func() { platformBlocklist.RunHitReports(workCtx) })
 	background.Go(func() { worker.Run(workCtx) })
 	background.Go(func() { notificationWorker.Run(workCtx) })
-	background.Go(func() { (&maintenance.Runner{Store: store, Metrics: domainMetrics, Logger: logger}).Run(workCtx) })
+	background.Go(func() { (&maintenance.Runner{Store: workerStore, Metrics: domainMetrics, Logger: logger}).Run(workCtx) })
 	relayCtx, stopRelay := context.WithCancel(context.Background())
 	defer stopRelay()
 	relayDone := make(chan struct{})
@@ -280,7 +293,7 @@ func main() {
 
 	api := &grpcserver.Server{
 		Store:   store,
-		Tester:  worker,
+		Tester:  tester,
 		Tenants: tenants,
 		Policy:  destinationPolicy,
 		Metrics: domainMetrics,

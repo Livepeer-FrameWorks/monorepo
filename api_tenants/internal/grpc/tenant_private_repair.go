@@ -36,7 +36,7 @@ func (s *QuartermasterServer) repairTenantPrivateBaseURLBatch(ctx context.Contex
 	var rows int64
 	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		var retryErr error
-		rows, retryErr = quartermasterdb.New(s.db).RepairTenantPrivateBaseURLBatch(ctx, tenantPrivateBaseURLRepairBatchSize)
+		rows, retryErr = quartermasterdb.New(s.dbFor(ctx)).RepairTenantPrivateBaseURLBatch(ctx, tenantPrivateBaseURLRepairBatchSize)
 		return retryErr
 	})
 	if err != nil {

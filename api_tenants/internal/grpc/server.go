@@ -83,8 +83,11 @@ type QuartermasterServer struct {
 	quartermasterpb.UnimplementedMeshServiceServer
 	quartermasterpb.UnimplementedServiceRegistryServiceServer
 	quartermasterpb.UnimplementedIngressServiceServer
-	db     *sql.DB
-	logger logging.Logger
+	db *sql.DB
+	// backgroundDB serves the workers' queries, so work that holds every one of
+	// its connections cannot make a request wait. Nil uses db for both.
+	backgroundDB *sql.DB
+	logger       logging.Logger
 	// lookupHost resolves a service's advertised hostname to associate it with a node; nil uses the system resolver.
 	lookupHost                  func(ctx context.Context, host string) ([]string, error)
 	peerWatch                   *peerWatchHub
@@ -11708,10 +11711,12 @@ type GRPCServerConfig struct {
 	// PeerWatchContext ends permanent peer and placement-membership
 	// subscriptions at drain, without cancelling ordinary RPCs that are still
 	// completing.
-	PeerWatchContext            context.Context
-	ConsentReviewKeyID          string
-	ConsentReviewPrivateKey     ed25519.PrivateKey
-	DB                          *sql.DB
+	PeerWatchContext        context.Context
+	ConsentReviewKeyID      string
+	ConsentReviewPrivateKey ed25519.PrivateKey
+	DB                      *sql.DB
+	// BackgroundDB is the pool of the workers; nil uses DB.
+	BackgroundDB                *sql.DB
 	Logger                      logging.Logger
 	ServiceToken                string
 	ServiceTokenAccepted        string
@@ -11861,6 +11866,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 		qmServer.membershipWatch.ctx = cfg.PeerWatchContext
 	}
 	qmServer.serviceTokens = auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted}
+	qmServer.backgroundDB = cfg.BackgroundDB
 	qmServer.SetQuartermasterGRPCAddr(cfg.AdvertiseGRPCAddr)
 	qmServer.SetPlatformRootDomain(cfg.PlatformRootDomain)
 	qmServer.SetPhysicalEndpointStaleSeconds(cfg.PhysicalEndpointStaleSeconds)

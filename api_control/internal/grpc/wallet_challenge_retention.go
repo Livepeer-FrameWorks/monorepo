@@ -16,7 +16,7 @@ const walletChallengeRetentionBatch int32 = 100
 // together reach every row once it leaves the window. It also deletes one batch
 // of wallet sign-up budgets that are full again.
 func (s *CommodoreServer) sweepWalletChallengeRetention(ctx context.Context) (int64, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var deleted int64
 	expired, err := queries.ListExpiredWalletChallengeKeys(ctx, walletChallengeRetentionBatch)
 	if err != nil {

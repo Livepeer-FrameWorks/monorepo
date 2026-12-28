@@ -95,7 +95,7 @@ func (s *CommodoreServer) revokeChangedAccessOnCompileFailure(ctx context.Contex
 	// Discard long-validity offers so a safety correction cannot extend access.
 	ctx, cancel := context.WithTimeout(withMediaAuthorityLongValidity(context.WithoutCancel(ctx), time.Time{}), 5*time.Second)
 	defer cancel()
-	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityRevocationSnapshot(ctx, commodoredb.GetCurrentMediaAuthorityRevocationSnapshotParams{AuthorityKind: "media_object", AuthorityID: authorityID})
+	current, err := commodoredb.New(s.dbFor(ctx)).GetCurrentMediaAuthorityRevocationSnapshot(ctx, commodoredb.GetCurrentMediaAuthorityRevocationSnapshotParams{AuthorityKind: "media_object", AuthorityID: authorityID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return compileErr
 	}
@@ -154,7 +154,7 @@ func (s *CommodoreServer) revokeChangedAccessOnCompileFailure(ctx context.Contex
 			scope.ID = previous.GetArtifact().GetParentStreamId()
 		}
 		if scope.ID != "" {
-			store := placementpolicy.NewStore(s.db)
+			store := placementpolicy.NewStore(s.dbFor(ctx))
 			var snapshot placementpolicy.Snapshot
 			if previous.GetArtifact() != nil {
 				snapshot, err = store.ReadArtifactParent(ctx, scope)

@@ -130,7 +130,7 @@ func (s *CommodoreServer) RequestMediaAuthorityRefresh(ctx context.Context, req 
 	// Accepted means the obligation is durable. A redelivered owner event folds
 	// into the target's existing obligation and costs at most one compile, which
 	// publishes nothing when the content is unchanged.
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	if err := queries.EnqueueMediaAuthorityEvent(ctx, commodoredb.MediaAuthorityTargetForReason(tenantID, reason),
 		tenantID, reason, source, strings.TrimSpace(req.GetSourceEventId())); err != nil {
 		return nil, status.Errorf(codes.Internal, "persist media authority refresh: %v", err)
@@ -174,7 +174,7 @@ func (s *CommodoreServer) RequestMediaAuthorityReplay(ctx context.Context, req *
 	if req == nil || strings.TrimSpace(req.GetControlCellId()) == "" {
 		return nil, status.Error(codes.InvalidArgument, "control_cell_id is required")
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	cellID := strings.TrimSpace(req.GetControlCellId())
 	if req.GetAsOf() == nil || !req.GetAsOf().IsValid() {
 		return nil, status.Error(codes.InvalidArgument, "a valid authority summary timestamp is required")
@@ -227,7 +227,7 @@ func (s *CommodoreServer) compileTenantAuthority(ctx context.Context, tenantID s
 	if tenantID == "" {
 		return errors.New("tenant ID is required")
 	}
-	refusal, lifecycleErr := commodoredb.New(s.db).GetTenantAccountRefusal(ctx, tenantID)
+	refusal, lifecycleErr := commodoredb.New(s.dbFor(ctx)).GetTenantAccountRefusal(ctx, tenantID)
 	if lifecycleErr != nil {
 		return fmt.Errorf("load tenant account lifecycle: %w", lifecycleErr)
 	}
@@ -238,7 +238,7 @@ func (s *CommodoreServer) compileTenantAuthority(ctx context.Context, tenantID s
 		return s.compileInactiveTenantAuthority(ctx, tenantID, accountSuspendedRevision)
 	}
 
-	ctx, skip, useErr := s.decideTenantInUse(ctx, commodoredb.New(s.db), tenantID)
+	ctx, skip, useErr := s.decideTenantInUse(ctx, commodoredb.New(s.dbFor(ctx)), tenantID)
 	if useErr != nil || skip {
 		return useErr
 	}
@@ -359,7 +359,7 @@ func (s *CommodoreServer) compileInactiveTenantAuthority(ctx context.Context, te
 // keeps the published secret in use. An object that was never published stays
 // unpublished.
 func (s *CommodoreServer) refuseSuspendedMediaObject(ctx context.Context, tenantID, authorityID string, kind mediaauthoritypb.MediaObjectKind) (bool, error) {
-	suspended, err := commodoredb.New(s.db).IsTenantSuspended(ctx, tenantID)
+	suspended, err := commodoredb.New(s.dbFor(ctx)).IsTenantSuspended(ctx, tenantID)
 	if err != nil {
 		return false, fmt.Errorf("load tenant suspension for media object: %w", err)
 	}
@@ -375,7 +375,7 @@ func (s *CommodoreServer) compileDeletedTenantAuthority(ctx context.Context, ten
 
 // compileTenantAccessState distributes a terminal access decision to every prior tenant holder.
 func (s *CommodoreServer) compileTenantAccessState(ctx context.Context, tenantID string, payload *mediaauthoritypb.TenantAuthority, source, revision string) error {
-	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
+	current, err := commodoredb.New(s.dbFor(ctx)).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
 		AuthorityKind: "tenant", AuthorityID: tenantID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -419,7 +419,7 @@ func (s *CommodoreServer) compileLiveStreamAuthority(ctx context.Context, stream
 		return errors.New("stream ID is required")
 	}
 	authorityID := sharedauthority.LiveStreamAuthorityID(streamID)
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	source, err := queries.GetLiveStreamMediaAuthoritySource(ctx, streamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.compileDeletedMediaObjectAuthority(ctx, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_LIVE_STREAM)
@@ -593,7 +593,7 @@ func (s *CommodoreServer) compileLiveStreamSecret(ctx context.Context, authority
 		return nil, nil
 	}
 	secret := &mediaauthoritypb.LiveStreamSecret{AuthorityId: authorityID, TenantId: tenantID}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	switch strings.TrimSpace(ingestMode) {
 	case "pull":
 		if s.pullSourceEncryptor == nil {
@@ -710,7 +710,7 @@ func (s *CommodoreServer) compileArtifactAuthority(ctx context.Context, artifact
 		return errors.New("artifact ID is required")
 	}
 	authorityID := sharedauthority.ArtifactAuthorityID(artifactID)
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	source, err := queries.GetArtifactMediaAuthoritySource(ctx, artifactID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return s.compileDeletedMediaObjectAuthority(ctx, authorityID, mediaauthoritypb.MediaObjectKind_MEDIA_OBJECT_KIND_ARTIFACT)
@@ -879,7 +879,7 @@ func (s *CommodoreServer) compileDeletedMediaObjectAuthority(ctx context.Context
 // A deletion or proven access revocation must reach prior holders without
 // consulting billing or processing. A compiler failure alone is not revocation.
 func (s *CommodoreServer) compileDeniedMediaObjectAuthority(ctx context.Context, authorityID string, expectedKind mediaauthoritypb.MediaObjectKind, lifecycle mediaauthoritypb.AuthorityLifecycle, reason string) error {
-	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
+	current, err := commodoredb.New(s.dbFor(ctx)).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
 		AuthorityKind: "media_object", AuthorityID: authorityID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -959,7 +959,7 @@ func mediaAuthorityLapsedParent(ctx context.Context) bool {
 }
 
 func (s *CommodoreServer) tenantAuthorityContext(ctx context.Context, tenantID string, allowLapsed bool) (*mediaauthoritypb.TenantAuthority, []string, []string, time.Time, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	current, err := queries.GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
 		AuthorityKind: "tenant", AuthorityID: tenantID,
 	})
@@ -1001,7 +1001,7 @@ func (s *CommodoreServer) currentTenantServePolicy(ctx context.Context, tenantID
 	if !s.mediaAuthorityEnabled() {
 		return "", false, nil, false
 	}
-	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
+	current, err := commodoredb.New(s.dbFor(ctx)).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
 		AuthorityKind: "tenant", AuthorityID: tenantID,
 	})
 	if err != nil || !current.ValidUntil.After(time.Now().UTC()) {
@@ -1031,7 +1031,7 @@ func (s *CommodoreServer) lastKnownTenantSuspension(ctx context.Context, tenantI
 	if s.db == nil {
 		return false, false, nil
 	}
-	current, err := commodoredb.New(s.db).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
+	current, err := commodoredb.New(s.dbFor(ctx)).GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{
 		AuthorityKind: "tenant", AuthorityID: tenantID,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1465,7 +1465,7 @@ func (s *CommodoreServer) persistTenantAuthority(ctx context.Context, payload *m
 	// The transaction body may run more than once; only a committed publication
 	// is observed.
 	publishedCause, publishedEarly, enqueuedShortLease := "", false, false
-	txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	txErr := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		publishedCause, publishedEarly, enqueuedShortLease = "", false, false
 		queries := commodoredb.New(tx)
 		if err := lockMediaAuthorityCompileFence(ctx, queries, "tenant:"+payload.GetTenantId()); err != nil {
@@ -1697,7 +1697,7 @@ func (s *CommodoreServer) publishMediaObjectAuthority(ctx context.Context, autho
 	// The transaction body may run more than once; only a committed publication
 	// is observed.
 	publishedCause, publishedEarly, enqueuedShortLease := "", false, false
-	txErr := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	txErr := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		publishedCause, publishedEarly, enqueuedShortLease = "", false, false
 		queries := commodoredb.New(tx)
 		if err := lockMediaAuthorityCompileFence(ctx, queries, "media_object:"+authorityID); err != nil {
@@ -1993,7 +1993,7 @@ func (s *CommodoreServer) runMediaAuthorityReconciler(ctx context.Context) {
 func (s *CommodoreServer) reconcileMediaAuthorities(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	// The renewal rows are how the tenants in use are found, so an authority that
 	// lost its row is repaired first.
 	s.repairMediaAuthorityRenewals(ctx, queries)
@@ -2186,7 +2186,7 @@ func (s *CommodoreServer) runMediaAuthorityRetention(ctx context.Context) {
 }
 
 func (s *CommodoreServer) sweepMediaAuthorityRetention(ctx context.Context, now time.Time) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	for ctx.Err() == nil {
 		targetRows, err := queries.DeleteRetiredMediaAuthorityTargets(ctx, commodoredb.DeleteRetiredMediaAuthorityTargetsParams{
 			ExpiredBefore: sql.NullTime{Time: now, Valid: true}, BatchSize: mediaAuthorityRetentionBatch,
@@ -2233,7 +2233,7 @@ func (s *CommodoreServer) withMediaAuthorityCompileFence(ctx context.Context, sc
 	if scopeKey == "" {
 		return errors.New("media-authority compile requires scope key")
 	}
-	generation, err := commodoredb.New(s.db).BeginMediaAuthorityCompile(ctx, scopeKey)
+	generation, err := commodoredb.New(s.dbFor(ctx)).BeginMediaAuthorityCompile(ctx, scopeKey)
 	if err != nil {
 		return fmt.Errorf("begin media-authority compile: %w", err)
 	}
@@ -2264,7 +2264,7 @@ func (s *CommodoreServer) processMediaAuthorityDeliveryBatch(ctx context.Context
 		return
 	}
 	listCtx, cancel := context.WithTimeout(ctx, mediaAuthorityClaimTimeout)
-	cells, err := commodoredb.New(s.db).ListMediaAuthorityDeliveryCells(listCtx)
+	cells, err := commodoredb.New(s.dbFor(ctx)).ListMediaAuthorityDeliveryCells(listCtx)
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil {
@@ -2331,7 +2331,7 @@ func (s *CommodoreServer) drainMediaAuthorityDeliveryCell(ctx context.Context, c
 			continue
 		}
 		claimCtx, cancel := context.WithTimeout(ctx, mediaAuthorityClaimTimeout)
-		rows, err := claimMediaAuthorityWork(claimCtx, s.db, func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityDeliveriesRow, error) {
+		rows, err := claimMediaAuthorityWork(claimCtx, s.dbFor(ctx), func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityDeliveriesRow, error) {
 			return queries.ClaimMediaAuthorityDeliveries(claimCtx, commodoredb.ClaimMediaAuthorityDeliveriesParams{
 				CellID: cellID, LeaseMs: mediaAuthorityDeliveryLease.Milliseconds(), BatchSize: int32(available),
 			})
@@ -2415,13 +2415,13 @@ func (s *CommodoreServer) processMediaAuthorityDeliveryRow(ctx context.Context, 
 		return s.deliverMediaAuthority(deliveryCtx, row)
 	})
 	if deliveryErr == nil {
-		ackCtx, ackCancel := context.WithTimeout(context.Background(), mediaAuthoritySettleTimeout)
+		ackCtx, ackCancel := context.WithTimeout(database.WithBackgroundPool(context.Background()), mediaAuthoritySettleTimeout)
 		deliveryErr = s.acknowledgeMediaAuthorityDelivery(ackCtx, row)
 		ackCancel()
 	}
 	if deliveryErr != nil {
 		s.observeMediaAuthorityDeliveryAttempt(row.AuthorityKind, "failed")
-		settleCtx, settleCancel := context.WithTimeout(context.Background(), mediaAuthoritySettleTimeout)
+		settleCtx, settleCancel := context.WithTimeout(database.WithBackgroundPool(context.Background()), mediaAuthoritySettleTimeout)
 		retryAt := s.failMediaAuthorityDelivery(settleCtx, row, deliveryErr)
 		settleCancel()
 		return retryAt
@@ -2446,7 +2446,7 @@ func (s *CommodoreServer) observeMediaAuthorityDeliveryStats(ctx context.Context
 	if s.metrics == nil || s.metrics.MediaAuthorityPending == nil || s.metrics.MediaAuthorityMaxVersionLag == nil || s.metrics.MediaAuthorityOldestPendingSeconds == nil {
 		return
 	}
-	rows, err := commodoredb.New(s.db).ListMediaAuthorityDeliveryStats(ctx)
+	rows, err := commodoredb.New(s.dbFor(ctx)).ListMediaAuthorityDeliveryStats(ctx)
 	if err != nil {
 		s.logger.WithError(err).Warn("Failed to observe media authority delivery backlog")
 		return
@@ -2551,7 +2551,7 @@ func (s *CommodoreServer) acknowledgeMediaAuthorityDelivery(ctx context.Context,
 	// delivery rows, which only observes the previous holder's committed
 	// acknowledgement because a new snapshot is taken per statement. Raising the
 	// isolation here would restore the lost-update bug the lock exists to close.
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		affected, err := queries.MarkMediaAuthorityDeliveryAcknowledged(ctx, commodoredb.MarkMediaAuthorityDeliveryAcknowledgedParams{
 			AuthorityKind: row.AuthorityKind, AuthorityID: row.AuthorityID, AuthorityVersion: row.AuthorityVersion, CellID: row.CellID,
@@ -2588,7 +2588,7 @@ func (s *CommodoreServer) acknowledgeMediaAuthorityDelivery(ctx context.Context,
 func (s *CommodoreServer) failMediaAuthorityDelivery(ctx context.Context, row commodoredb.ClaimMediaAuthorityDeliveriesRow, cause error) time.Time {
 	rejected := mediaAuthorityDeliveryRejected(cause)
 	nextAttemptAt := time.Now().Add(authorityBackoff(row.Attempts, row.AuthorityKind, row.AuthorityID, row.CellID))
-	affected, err := commodoredb.New(s.db).RecordMediaAuthorityDeliveryFailure(ctx, commodoredb.RecordMediaAuthorityDeliveryFailureParams{
+	affected, err := commodoredb.New(s.dbFor(ctx)).RecordMediaAuthorityDeliveryFailure(ctx, commodoredb.RecordMediaAuthorityDeliveryFailureParams{
 		NextAttemptAt: nextAttemptAt, LastError: sql.NullString{String: cause.Error(), Valid: true},
 		AuthorityKind: row.AuthorityKind, AuthorityID: row.AuthorityID, AuthorityVersion: row.AuthorityVersion, CellID: row.CellID,
 		Rejected: rejected,

@@ -94,7 +94,7 @@ func (s *CommodoreServer) DisconnectIngest(ctx context.Context, request *pb.Disc
 	if _, err = uuid.Parse(request.GetStreamId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
-	mode, err := commodoredb.New(s.db).GetStreamIngestModeForUser(ctx, commodoredb.GetStreamIngestModeForUserParams{ID: request.GetStreamId(), UserID: user, TenantID: tenant})
+	mode, err := commodoredb.New(s.dbFor(ctx)).GetStreamIngestModeForUser(ctx, commodoredb.GetStreamIngestModeForUserParams{ID: request.GetStreamId(), UserID: user, TenantID: tenant})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "stream not found")
 	}
@@ -133,13 +133,13 @@ func (s *CommodoreServer) processIngestStopObligations(ctx context.Context) {
 }
 
 func (s *CommodoreServer) purgeCompletedIngestStops(ctx context.Context) {
-	if _, err := commodoredb.New(s.db).PurgeCompletedIngestStops(ctx); err != nil {
+	if _, err := commodoredb.New(s.dbFor(ctx)).PurgeCompletedIngestStops(ctx); err != nil {
 		s.logger.WithError(err).Warn("Failed to purge completed ingest stops")
 	}
 }
 
 func (s *CommodoreServer) applyIngestStopObligation(ctx context.Context, row commodoredb.ClaimMediaAuthorityObligationsRow) error {
-	raw, err := commodoredb.New(s.db).GetIngestStopObligationPayload(ctx, commodoredb.GetIngestStopObligationPayloadParams{TenantID: row.TenantID, TargetKey: row.TargetKey})
+	raw, err := commodoredb.New(s.dbFor(ctx)).GetIngestStopObligationPayload(ctx, commodoredb.GetIngestStopObligationPayloadParams{TenantID: row.TenantID, TargetKey: row.TargetKey})
 	if err != nil {
 		return err
 	}
@@ -194,7 +194,7 @@ func (s *CommodoreServer) applyPullInputStop(ctx context.Context, row commodored
 	if payload.InternalName == "" {
 		return parkAuthorityCompile("incomplete_ingest_stop_payload", errors.New("pull input stop has no stream name"))
 	}
-	stream, err := commodoredb.New(s.db).GetOperatorStreamByID(ctx, payload.StreamID)
+	stream, err := commodoredb.New(s.dbFor(ctx)).GetOperatorStreamByID(ctx, payload.StreamID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

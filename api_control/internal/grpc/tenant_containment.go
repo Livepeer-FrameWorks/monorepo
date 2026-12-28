@@ -77,7 +77,7 @@ func (s *CommodoreServer) AdminGetTenantContainment(ctx context.Context, req *co
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	tenantID, q := tenant.String(), commodoredb.New(s.db)
+	tenantID, q := tenant.String(), commodoredb.New(s.dbFor(ctx))
 	fail := func(what string, err error) (*commodorepb.AdminGetTenantContainmentResponse, error) {
 		return nil, status.Errorf(codes.Internal, "read tenant %s: %v", what, err)
 	}
@@ -138,7 +138,7 @@ func (s *CommodoreServer) AdminListTenantEnabledPushTargets(ctx context.Context,
 		}
 		after = afterID.String()
 	}
-	rows, err := commodoredb.New(s.db).ListTenantEnabledPushTargetPage(ctx, commodoredb.ListTenantEnabledPushTargetPageParams{TenantID: tenant.String(), AfterID: after, RowLimit: limit + 1})
+	rows, err := commodoredb.New(s.dbFor(ctx)).ListTenantEnabledPushTargetPage(ctx, commodoredb.ListTenantEnabledPushTargetPageParams{TenantID: tenant.String(), AfterID: after, RowLimit: limit + 1})
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list push targets: %v", err)
 	}
@@ -232,7 +232,7 @@ func (s *CommodoreServer) AdminRevokeTenantSigningKey(ctx context.Context, req *
 	if err != nil {
 		return nil, err
 	}
-	q := commodoredb.New(s.db)
+	q := commodoredb.New(s.dbFor(ctx))
 	if err = s.requireContainableTenant(ctx, q, tenantID); err != nil {
 		return nil, tenantSuspensionError("revoke signing key", err)
 	}

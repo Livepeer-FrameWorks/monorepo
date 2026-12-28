@@ -78,7 +78,7 @@ func (s *CommodoreServer) deliverSessionSecurityEmail(ctx context.Context, row a
 	if !strings.HasPrefix(row.purpose, "security_"+alert.Kind+":") || alert.At.IsZero() {
 		return fmt.Errorf("invalid security email payload")
 	}
-	recipient, err := commodoredb.New(s.db).GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})
+	recipient, err := commodoredb.New(s.dbFor(ctx)).GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

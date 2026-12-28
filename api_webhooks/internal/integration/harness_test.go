@@ -40,6 +40,14 @@ import (
 // of the test.
 func startPostgres(t *testing.T) *sql.DB {
 	t.Helper()
+	db, _ := startPostgresWithDSN(t)
+	return db
+}
+
+// startPostgresWithDSN is startPostgres for a test that also opens its own pools
+// on the same database.
+func startPostgresWithDSN(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -56,7 +64,8 @@ func startPostgres(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return connectWithBaseline(t, fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port), name, 90*time.Second)
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	return connectWithBaseline(t, dsn, name, 90*time.Second), dsn
 }
 
 // startYugabyte opens a fresh database on the suite-owned Yugabyte fixture

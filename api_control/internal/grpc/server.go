@@ -192,7 +192,10 @@ type CommodoreServer struct {
 	commodorepb.UnimplementedNodeManagementServiceServer
 	commodorepb.UnimplementedPushTargetServiceServer
 	commodorepb.UnimplementedPlaybackAccessControlServiceServer
-	db                        *sql.DB
+	db *sql.DB
+	// backgroundDB serves the workers' queries, so work that holds every one of
+	// its connections cannot make a request wait. Nil uses db for both.
+	backgroundDB              *sql.DB
 	logger                    logging.Logger
 	foghornPool               *foghornclient.FoghornPool
 	quartermasterClient       *qmclient.GRPCClient
@@ -903,8 +906,10 @@ func (u commodoreUserRecord) toProtoUser(userID, tenantID string) *commodorepb.U
 
 // CommodoreServerConfig contains all dependencies for CommodoreServer
 type CommodoreServerConfig struct {
-	SessionGeoIP        *geoip.Reader
-	DB                  *sql.DB
+	SessionGeoIP *geoip.Reader
+	DB           *sql.DB
+	// BackgroundDB is the pool of the workers; nil uses DB.
+	BackgroundDB        *sql.DB
 	Logger              logging.Logger
 	FoghornPool         *foghornclient.FoghornPool
 	QuartermasterClient *qmclient.GRPCClient
@@ -1026,6 +1031,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 
 	srv := &CommodoreServer{
 		db:                       cfg.DB,
+		backgroundDB:             cfg.BackgroundDB,
 		sessionGeoIP:             cfg.SessionGeoIP,
 		logger:                   cfg.Logger,
 		foghornPool:              cfg.FoghornPool,
@@ -10485,44 +10491,44 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	// Background worker that replays per-cluster invalidation rows whose
 	// synchronous Foghorn dispatch failed or returned a partial-success
 	// response (NodesFailed > 0). Runs until the process stops its workers.
-	workers.Go(s.runInvalidationOutboxWorker)
+	goBackground(workers, s.runInvalidationOutboxWorker)
 
 	// Drain commodore.stream_cleanup_outbox: durably deliver a deleted stream's thumbnail-cleanup obligation to
 	// Foghorn, retried until acked, so a live stream's thumbnails never leak on a best-effort delivery failure.
-	workers.Go(s.runStreamCleanupOutboxWorker)
+	goBackground(workers, s.runStreamCleanupOutboxWorker)
 
 	// Drain commodore.account_email_outbox: verification emails retry through SMTP outages instead of being
 	// attempted once and lost.
-	workers.Go(s.runAccountEmailOutboxWorker)
-	workers.Go(s.runDisposableDomainRefresh)
-	workers.Go(s.runBlocklistHitFlush)
-	workers.Go(s.runSignupRefusalFlush)
-	workers.Go(s.runAuthCodeRetention)
-	workers.Go(s.runWalletChallengeRetention)
-	workers.Go(s.runSessionSecurityRetention)
-	workers.Go(s.runSessionRetention)
+	goBackground(workers, s.runAccountEmailOutboxWorker)
+	goBackground(workers, s.runDisposableDomainRefresh)
+	goBackground(workers, s.runBlocklistHitFlush)
+	goBackground(workers, s.runSignupRefusalFlush)
+	goBackground(workers, s.runAuthCodeRetention)
+	goBackground(workers, s.runWalletChallengeRetention)
+	goBackground(workers, s.runSessionSecurityRetention)
+	goBackground(workers, s.runSessionRetention)
 
 	// Drain commodore.service_event_outbox to Decklog: a Decklog outage degrades to
 	// outbox-backlog growth rather than dropped events.
-	workers.Go(s.runServiceEventOutboxWorker)
+	goBackground(workers, s.runServiceEventOutboxWorker)
 
 	// Drain pending artifact creation intents. Converges every create whose
 	// cross-service Foghorn response was lost or ambiguous to a durable terminal
 	// outcome — a live catalog row (Foghorn committed) or a clean row absence
 	// (Foghorn rejected; no tombstone, since an aborted create never had a Foghorn
 	// revision) — so no Clip/VOD/DVR creation strands one plane.
-	workers.Go(s.runCreationIntentSweep)
+	goBackground(workers, s.runCreationIntentSweep)
 
 	// Retry tenant closures whose Quartermaster teardown has not completed.
-	workers.Go(func(context.Context) { s.runTenantAccountClosures(ctx) })
+	workers.Go(func(context.Context) { s.runTenantAccountClosures(fwdb.WithBackgroundPool(ctx)) })
 
 	// Deliver suspension changes Quartermaster has not confirmed.
-	workers.Go(func(context.Context) { s.runTenantSuspensionDeliveries(ctx) })
+	workers.Go(func(context.Context) { s.runTenantSuspensionDeliveries(fwdb.WithBackgroundPool(ctx)) })
 
 	// Compile and deliver signed authorities to each target Foghorn control cell.
-	workers.Go(s.runMediaAuthorityWorkers)
-	workers.Go(s.runMediaAuthorityReconciler)
-	workers.Go(s.runMediaAuthorityRetention)
+	goBackground(workers, s.runMediaAuthorityWorkers)
+	goBackground(workers, s.runMediaAuthorityReconciler)
+	goBackground(workers, s.runMediaAuthorityRetention)
 }
 
 // unaryInterceptor logs gRPC requests

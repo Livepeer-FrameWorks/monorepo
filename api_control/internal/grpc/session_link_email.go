@@ -110,7 +110,7 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 // deliverEmailLink mails the confirmation of a pending link request, or tells
 // the owner of the address that someone else tried to use it.
 func (s *CommodoreServer) deliverEmailLink(ctx context.Context, row accountEmailOutboxRow) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	email, err := queries.GetEmailLinkRequestAddress(ctx, commodoredb.GetEmailLinkRequestAddressParams{UserID: row.userID, TenantID: row.tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -120,7 +120,7 @@ func (s *CommodoreServer) deliverEmailLink(ctx context.Context, row accountEmail
 	}
 	owner, err := queries.FindOtherUserIDByEmail(ctx, commodoredb.FindOtherUserIDByEmailParams{Spellings: hostname.AddressVariants(email), ID: row.userID})
 	if err == nil {
-		if err = requestAccountMail(ctx, s.db, owner.ID, owner.TenantID, accountEmailPurposeAddressInUse,
+		if err = requestAccountMail(ctx, s.dbFor(ctx), owner.ID, owner.TenantID, accountEmailPurposeAddressInUse,
 			accountMailRequest{Source: addressUsedToLink}, addressInUseCooldown); err != nil {
 			return err
 		}

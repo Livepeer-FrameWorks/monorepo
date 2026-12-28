@@ -223,7 +223,7 @@ func (s *CommodoreServer) claimMediaAuthorityDeadlineDeliveries(ctx context.Cont
 	claimCtx, cancel := context.WithTimeout(ctx, mediaAuthorityDeadlineClaimBudget)
 	defer cancel()
 	from := s.mediaAuthoritySchedule.deadlineCursor.load()
-	rows, err := claimMediaAuthorityWork(claimCtx, s.db, func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityDeadlineDeliveryRow, error) {
+	rows, err := claimMediaAuthorityWork(claimCtx, s.dbFor(ctx), func(queries *commodoredb.Queries) ([]commodoredb.ClaimMediaAuthorityDeadlineDeliveryRow, error) {
 		return queries.ClaimMediaAuthorityDeadlineDelivery(claimCtx, commodoredb.ClaimMediaAuthorityDeadlineDeliveryParams{
 			LeaseMs: mediaAuthorityDeadlineDeliveryLease.Milliseconds(), AfterCell: from, BatchSize: int32(available),
 		})

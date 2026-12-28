@@ -95,7 +95,7 @@ func joinPlacementProbeFailures(failures map[string]error) error {
 // with its first ready attestation. The issued schema is the highest one every
 // target cell attests, so schema 3 (node selectors) follows the same gate.
 func (s *CommodoreServer) compileTenantPlacement(ctx context.Context, payload *mediapb.TenantAuthority, entitlement *quartermasterpb.GetTenantEntitlementResponse, targets []string) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	var previous *mediapb.TenantAuthority
 	current, err := queries.GetCurrentMediaAuthorityPayload(ctx, commodoredb.GetCurrentMediaAuthorityPayloadParams{AuthorityKind: "tenant", AuthorityID: payload.GetTenantId()})
 	switch {
@@ -200,7 +200,7 @@ func (s *CommodoreServer) issueTenantPlacement(ctx context.Context, payload *med
 	if !sharedauthority.IsPlacementSchema(schema) {
 		return errors.New("unsupported tenant placement schema")
 	}
-	snapshot, err := placementpolicy.NewStore(s.db).Read(ctx, placementpolicy.Scope{TenantID: payload.GetTenantId(), Kind: "tenant", ID: payload.GetTenantId()})
+	snapshot, err := placementpolicy.NewStore(s.dbFor(ctx)).Read(ctx, placementpolicy.Scope{TenantID: payload.GetTenantId(), Kind: "tenant", ID: payload.GetTenantId()})
 	if err != nil {
 		return err
 	}

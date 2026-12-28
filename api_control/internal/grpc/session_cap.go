@@ -21,7 +21,7 @@ func (s *CommodoreServer) recoverSessionCap(ctx context.Context, cause error) (b
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return true, ctxErr
 		}
-		trimmed, err := sessionstore.TrimCapBatch(ctx, s.db, overflow.TenantID, overflow.UserID, maxLiveAuthSessions-1, overflow.ProtectedSessionID,
+		trimmed, err := sessionstore.TrimCapBatch(ctx, s.dbFor(ctx), overflow.TenantID, overflow.UserID, maxLiveAuthSessions-1, overflow.ProtectedSessionID,
 			func(batchCtx context.Context, tx *sql.Tx, row commodoredb.CommodoreAuthSession) error {
 				return s.finishAuthSessionRevocationTx(batchCtx, tx, row, internalv1.SessionRevocationReason_SESSION_REVOCATION_REASON_LOGOUT)
 			})

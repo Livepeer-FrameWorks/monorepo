@@ -153,6 +153,17 @@ func LivePoolConfig() Config {
 	return live
 }
 
+// TwoPoolConfigs splits DefaultConfig's connection budget into a foreground pool
+// for request paths and a background pool for workers, for a service without the
+// live and inventory work BulkheadConfigs and LivePoolConfig separate: the
+// background pool gets those shares too.
+func TwoPoolConfigs() (foreground, background Config) {
+	foreground, background, inventory := BulkheadConfigs()
+	background.MaxOpenConns += LivePoolConfig().MaxOpenConns + inventory.MaxOpenConns
+	background.MaxIdleConns = background.MaxOpenConns
+	return foreground, background
+}
+
 // openPool opens a pool over connector. The returned function is called once the
 // database is known to answer and starts what the pool keeps in the background.
 func openPool(connector driver.Connector, cfg Config, holds *connectionHolds, logger logging.Logger) (*sql.DB, func()) {

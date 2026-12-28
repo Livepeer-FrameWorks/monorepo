@@ -117,7 +117,7 @@ func (st *aliasOutboxStore) RecordFailure(ctx context.Context, id string, attemp
 // PruneCompleted deletes alias hand-offs delivered past outbox.CompletedRetention. The per-tenant claim order reads
 // only undelivered rows, so a deleted delivered row changes no dispatch decision.
 func (st *aliasOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
-	return pruneCompletedAliasOutbox(ctx, quartermasterdb.New(st.server.db))
+	return pruneCompletedAliasOutbox(ctx, quartermasterdb.New(st.server.dbFor(ctx)))
 }
 
 func pruneCompletedAliasOutbox(ctx context.Context, q *quartermasterdb.Queries) (int64, error) {
@@ -171,7 +171,7 @@ func (s *QuartermasterServer) runNavigatorTenantAliasOutboxWorker(ctx context.Co
 // replicas (seq order, not created_at) while staying parallel across tenants.
 func (s *QuartermasterServer) claimAliasOutboxBatch(ctx context.Context) ([]aliasOutboxRow, error) {
 	var out []aliasOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := quartermasterdb.New(tx)
 		rows, qerr := queries.ClaimNavigatorTenantAliasOutboxBatch(ctx, quartermasterdb.ClaimNavigatorTenantAliasOutboxBatchParams{
 			LeaseInterval: fmt.Sprintf("%d seconds", int(aliasOutboxLease.Seconds())), BatchSize: aliasOutboxBatchSize,
@@ -200,7 +200,7 @@ func (s *QuartermasterServer) claimAliasOutboxBatch(ctx context.Context) ([]alia
 		return nil
 	})
 	if err == nil && s.metrics != nil && s.metrics.NavigatorOutboxPending != nil {
-		if pending, countErr := quartermasterdb.New(s.db).CountPendingNavigatorTenantAliasOutbox(ctx); countErr == nil {
+		if pending, countErr := quartermasterdb.New(s.dbFor(ctx)).CountPendingNavigatorTenantAliasOutbox(ctx); countErr == nil {
 			s.metrics.NavigatorOutboxPending.WithLabelValues("tenant_alias").Set(float64(pending))
 		}
 	}
@@ -208,7 +208,7 @@ func (s *QuartermasterServer) claimAliasOutboxBatch(ctx context.Context) ([]alia
 }
 
 func (s *QuartermasterServer) markAliasOutboxCompleted(ctx context.Context, id string) error {
-	if err := quartermasterdb.New(s.db).CompleteNavigatorTenantAliasOutbox(ctx, id); err != nil {
+	if err := quartermasterdb.New(s.dbFor(ctx)).CompleteNavigatorTenantAliasOutbox(ctx, id); err != nil {
 		return fmt.Errorf("mark navigator tenant-alias outbox row completed: %w", err)
 	}
 	return nil
@@ -231,7 +231,7 @@ func (s *QuartermasterServer) recordAliasOutboxFailure(ctx context.Context, id s
 	if backoff <= 0 {
 		backoff = aliasOutboxBaseBackoff
 	}
-	if err := quartermasterdb.New(s.db).FailNavigatorTenantAliasOutbox(ctx, quartermasterdb.FailNavigatorTenantAliasOutboxParams{
+	if err := quartermasterdb.New(s.dbFor(ctx)).FailNavigatorTenantAliasOutbox(ctx, quartermasterdb.FailNavigatorTenantAliasOutboxParams{
 		ID: id, LastError: msg, RetryInterval: fmt.Sprintf("%d milliseconds", backoff.Milliseconds()),
 	}); err != nil {
 		return fmt.Errorf("record navigator tenant-alias outbox failure: %w", err)

@@ -250,7 +250,7 @@ func mediaAuthorityUsedRecently(ctx context.Context, queries *commodoredb.Querie
 // own lane: its own settlement would then always lose, and it would run again
 // forever.
 func (s *CommodoreServer) recordMediaAuthorityUse(ctx context.Context, authorityKind, authorityID, tenantID string) error {
-	return database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	return database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		record := func(kind, id string) error {
 			if _, err := queries.RecordMediaAuthorityUse(ctx, commodoredb.RecordMediaAuthorityUseParams{

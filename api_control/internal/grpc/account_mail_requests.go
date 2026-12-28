@@ -57,7 +57,7 @@ func (s *CommodoreServer) requestAddressMail(ctx context.Context, purpose, email
 		key = strings.ToLower(email)
 	}
 	requestID := uuid.NewSHA1(addressRequestNamespace, []byte(key)).String()
-	err = requestAccountMail(ctx, s.db, requestID, addressRequestOwner,
+	err = requestAccountMail(ctx, s.dbFor(ctx), requestID, addressRequestOwner,
 		purpose, accountMailRequest{Email: email}, recoveryMailCooldown)
 	if err != nil {
 		s.logger.WithError(err).WithField("purpose", purpose).Error("Could not queue account mail")
@@ -114,7 +114,7 @@ func (s *CommodoreServer) deliverRequestedAccountMail(ctx context.Context, row a
 // deliverPasswordReset mails a fresh link on every attempt, so only the most
 // recent mail works and its hour starts when it is sent.
 func (s *CommodoreServer) deliverPasswordReset(ctx context.Context, address string) error {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	user, err := findByStoredEmail(address, func(stored sql.NullString) (commodoredb.GetVerificationResendUserRow, error) {
 		return queries.GetVerificationResendUser(ctx, stored)
 	})
@@ -155,7 +155,7 @@ func (s *CommodoreServer) deliverPasswordReset(ctx context.Context, address stri
 // requeueVerification queues a new verification mail for an unverified account
 // whose last link is older than the cooldown, and reports whether it did.
 func (s *CommodoreServer) requeueVerification(ctx context.Context, address string) (bool, error) {
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	user, err := findByStoredEmail(address, func(stored sql.NullString) (commodoredb.GetVerificationResendUserRow, error) {
 		return queries.GetVerificationResendUser(ctx, stored)
 	})
@@ -199,7 +199,7 @@ func (s *CommodoreServer) requeueVerification(ctx context.Context, address strin
 // it again. An owner who never verified also gets a new verification link, and
 // only that link's mail when the last one is recent.
 func (s *CommodoreServer) deliverAddressInUse(ctx context.Context, row accountEmailOutboxRow, source string) error {
-	recipient, err := commodoredb.New(s.db).GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})
+	recipient, err := commodoredb.New(s.dbFor(ctx)).GetAccountEmailRecipient(ctx, commodoredb.GetAccountEmailRecipientParams{UserID: row.userID, TenantID: row.tenantID})
 	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(recipient.Email) == "" {
 		return nil
 	}

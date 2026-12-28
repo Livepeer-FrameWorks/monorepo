@@ -26,7 +26,7 @@ func (s *CommodoreServer) reconcileMediaAuthorityPage(ctx context.Context, req *
 		len(req.GetAfterId()) > 255 || strings.ContainsRune(req.GetAfterId(), '\x00') {
 		return nil, status.Error(codes.InvalidArgument, "invalid authority recovery cursor")
 	}
-	queries := commodoredb.New(s.db)
+	queries := commodoredb.New(s.dbFor(ctx))
 	observedAt, err := queries.MediaAuthorityRecoveryTime(ctx)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "read recovery clock: %v", err)
@@ -93,7 +93,7 @@ func (s *CommodoreServer) reconcileMediaAuthorityPage(ctx context.Context, req *
 
 func (s *CommodoreServer) replayRegressedMediaAuthorityCell(ctx context.Context, cellID string) (int64, error) {
 	var total int64
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		if err := queries.MarkMediaAuthorityCellAcknowledgementsUntrusted(ctx, cellID); err != nil {
 			return err

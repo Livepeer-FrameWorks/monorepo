@@ -84,7 +84,7 @@ func (s *CommodoreServer) markInvalidationOutboxCompleted(ctx context.Context, i
 	if id == "" {
 		return
 	}
-	if err := commodoredb.New(s.db).CompleteInvalidation(ctx, id); err != nil {
+	if err := commodoredb.New(s.dbFor(ctx)).CompleteInvalidation(ctx, id); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).Warn("mark invalidation outbox completed failed")
 	}
 }
@@ -120,7 +120,7 @@ func (s *CommodoreServer) recordInvalidationOutboxFailure(
 	}
 
 	backoff := outbox.ComputeBackoff(invalidationOutboxConfig(), currentAttempts)
-	if err := commodoredb.New(s.db).FailInvalidation(ctx, commodoredb.FailInvalidationParams{
+	if err := commodoredb.New(s.dbFor(ctx)).FailInvalidation(ctx, commodoredb.FailInvalidationParams{
 		Attempts: int32(nextAttempts), BackoffMs: backoff.Milliseconds(), LastError: last,
 		LastFailedClusters: string(failedJSON), ID: id,
 	}); err != nil {
@@ -219,7 +219,7 @@ func (s *CommodoreServer) runInvalidationOutboxWorker(ctx context.Context) {
 // post-commit races between replicas.
 func (s *CommodoreServer) claimInvalidationOutboxBatch(ctx context.Context) ([]invalidationOutboxRow, error) {
 	var out []invalidationOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := commodoredb.New(tx)
 		rows, qerr := queries.ClaimInvalidationBatch(ctx, invalidationOutboxBatchSize)
 		if qerr != nil {

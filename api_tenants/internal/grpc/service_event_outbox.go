@@ -198,7 +198,7 @@ func (s *QuartermasterServer) runServiceEventOutboxWorker(ctx context.Context) {
 // PruneCompleted deletes delivered service_event_outbox rows past outbox.CompletedRetention; the claim reads only undelivered
 // rows, so a deleted delivered row changes no dispatch decision.
 func (st *qmOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
-	q := quartermasterdb.New(st.server.db)
+	q := quartermasterdb.New(st.server.dbFor(ctx))
 	return outbox.PruneCompletedBatches(ctx, func(ctx context.Context, retentionSeconds int64, batchLimit int32) (int64, error) {
 		return q.PurgeCompletedServiceEventOutbox(ctx, quartermasterdb.PurgeCompletedServiceEventOutboxParams{RetentionSeconds: retentionSeconds, BatchLimit: batchLimit})
 	})
@@ -206,7 +206,7 @@ func (st *qmOutboxStore) PruneCompleted(ctx context.Context) (int64, error) {
 
 func (s *QuartermasterServer) claimQMOutboxBatch(ctx context.Context) ([]qmOutboxRow, error) {
 	var out []qmOutboxRow
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	err := database.WithRetryablePostgresTx(ctx, s.dbFor(ctx), nil, func(tx *sql.Tx) error {
 		queries := quartermasterdb.New(tx)
 		rows, qerr := queries.ClaimServiceEventOutboxBatch(ctx, quartermasterdb.ClaimServiceEventOutboxBatchParams{
 			LeaseInterval: fmt.Sprintf("%d seconds", int(qmOutboxLease.Seconds())), BatchSize: qmOutboxBatchSize,
@@ -240,7 +240,7 @@ func (s *QuartermasterServer) claimQMOutboxBatch(ctx context.Context) ([]qmOutbo
 }
 
 func (s *QuartermasterServer) markQMOutboxCompleted(ctx context.Context, id, leaseToken string) {
-	if err := quartermasterdb.New(s.db).CompleteServiceEventOutbox(ctx, quartermasterdb.CompleteServiceEventOutboxParams{
+	if err := quartermasterdb.New(s.dbFor(ctx)).CompleteServiceEventOutbox(ctx, quartermasterdb.CompleteServiceEventOutboxParams{
 		ID: id, LeaseToken: leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).
@@ -253,7 +253,7 @@ func (s *QuartermasterServer) recordQMOutboxFailure(ctx context.Context, id stri
 	if cause != nil {
 		msg = cause.Error()
 	}
-	if err := quartermasterdb.New(s.db).FailServiceEventOutbox(ctx, quartermasterdb.FailServiceEventOutboxParams{
+	if err := quartermasterdb.New(s.dbFor(ctx)).FailServiceEventOutbox(ctx, quartermasterdb.FailServiceEventOutboxParams{
 		ID: id, Attempts: int32(attempts), LastError: msg, LeaseToken: leaseToken,
 	}); err != nil {
 		s.logger.WithError(err).WithField("outbox_id", id).

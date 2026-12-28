@@ -231,6 +231,12 @@ query errors and must be retried by the caller (`database.RetryPostgres` /
   opens before a caller gets it, and keeps one warmed connection ready beside the pool
   (inside `MaxOpenConns`), so a new connection costs the caller nothing. Purser warms
   the tenant admission read, which has 350 ms.
+- Separate pools for requests and background work — Commodore, Quartermaster and Bosun
+  run enough background work at once to hold a whole pool, so `TwoPoolConfigs` splits
+  the 25 connections of a replica into 15 for requests and 10 for workers; Foghorn has
+  its own split. A method reached from both sides picks its pool from the context
+  (`database.WithBackgroundPool`). A service whose background work holds only a few
+  connections at once stays on one pool.
 - Caller context deadlines on queries.
 
 ## Client round trips and regional latency

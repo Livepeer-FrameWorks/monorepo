@@ -141,6 +141,16 @@ func TestBulkheadConfigsSplitDefaultBudget(t *testing.T) {
 	}
 }
 
+func TestTwoPoolConfigsSplitTheWholeBudget(t *testing.T) {
+	foreground, background := TwoPoolConfigs()
+	if got, want := foreground.MaxOpenConns+background.MaxOpenConns, DefaultConfig().MaxOpenConns; got != want {
+		t.Fatalf("foreground+background MaxOpenConns = %d, want DefaultConfig's %d", got, want)
+	}
+	if foreground.Pool != PoolForeground || background.Pool != PoolBackground || background.MaxIdleConns != background.MaxOpenConns {
+		t.Fatalf("pools = %+v and %+v", foreground, background)
+	}
+}
+
 // Background work that holds every background connection must not make a
 // foreground caller wait for one.
 func TestBulkheadBackgroundSaturationLeavesForegroundAvailable(t *testing.T) {
