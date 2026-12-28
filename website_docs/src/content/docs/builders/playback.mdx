@@ -204,13 +204,14 @@ camelCase, and each output URL points directly at the edge node's MistServer, no
 Each format is one URL shape on the edge's MistServer. Request a format through Foghorn as
 `/play/{id}/{name}` or `/play/{id}.{name}`, using any of its request names; Foghorn answers with a
 307 redirect to the format's edge URL. The JSON response lists the edge URL of every format the
-selected edge serves for that content.
+selected edge serves.
 
-A format is offered for content only when its MistServer output can play the content's tracks:
-audio-only formats need a matching audio track, subtitle formats need a subtitle track, and WebM
-needs codecs that WebM carries. Formats that MistServer serves for stored content only are not
-offered for live streams or the live DVR window. A request for a format that is not offered answers
-`404`.
+Whether a format can carry the content's tracks is MistServer's answer at the edge: audio-only
+formats need a matching audio track, subtitle formats need a subtitle track, and WebM needs codecs
+that WebM carries. `https://{edge}/json_{stream}.js` lists the sources that can play the content now,
+and the FrameWorks player chooses from that list. Formats that MistServer serves for stored content
+only are not listed for live streams or the live DVR window. A request for a format that no edge
+serves answers `404`.
 
 In the table, `{edge}` is the edge's HTTP base URL, including any path prefix, and `{stream}` is
 the stream name in the URLs that Foghorn returns. Direct formats (`rtmp`, `rtsp`, `srt_pull`,

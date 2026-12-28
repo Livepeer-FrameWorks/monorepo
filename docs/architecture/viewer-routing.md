@@ -520,7 +520,7 @@ keeps the public formats table in `builders/playback.mdx` equal to the export.
 **Node catalog.** Helmsman builds a typed format catalog from Mist's
 `{"capabilities": true}` answer (`mist.BuildPlaybackFormatCatalog`): one entry
 per registry format the node serves, with the owning connector, the URL
-template, the method's `nolive` flag and the connector's codec combinations.
+template and the method's `nolive` flag.
 The inputs are every enabled connector's methods, including connectors that
 report their own listener, and every `url_match`/`url_prefix` path the
 registry recognises. The HTTP connector's player assets, `PUSHONLY` and
@@ -533,17 +533,31 @@ map.
 
 **Resolver.** Placement, advertising, the prepared-endpoint binding and the
 `/play` redirect resolve formats through one resolver, so a prepared URL is
-always one of the advertised URLs. A format is advertised for a stream only
-when Mist would play it: the port of Mist's `wouldSelect` matches the
-connector's codec combinations against the stream's tracks, which Foghorn holds
-from stream state and artifact metadata. `nolive` formats are left out for live
-and DVR. When the tracks are unknown, every format the node serves is
-advertised. A requested format resolves by exact registry lookup of its id or
-alias. An unknown name, or a format the node does not offer for the stream,
-answers 404 and never falls back to another format's URL. Stored artifacts
+always one of the advertised URLs. Mist reports which protocols a node and a
+stream offer; Foghorn, the gateway and the players never decide, filter or
+refuse them from their own state. So the advertised formats are the node's
+catalog, whatever tracks Foghorn holds for the stream or the artifact. Mist's
+own `nolive` formats are not listed for live and DVR. A requested format
+resolves by exact registry lookup of its id or alias, and when the node's
+catalog holds it the viewer goes to the edge, where Mist answers for the
+stream. A player that chooses by itself reads Mist's per-stream source list,
+`json_<stream>.js` on the edge, which names the sources that can play and their
+tracks. An unknown name, or a format that none of the nodes able to serve the
+viewer has in its catalog, answers 404 and never falls back to another format's
+URL. For the second case the router repeats a refused census without the
+format: every node that can serve in it must be unavailable for the format.
+`TestOwnStreamStateNeverRemovesAFormatMistReports` asks for every format of a
+real Mist catalog against missing, partial and wrong tracks. Stored artifacts
 carry the requested format through placement; without one, the primary follows
 the stored artifact's format through the registry, and the player page comes
 last.
+
+**Stream tracks.** `StreamState.Tracks` is derived from the per-node instances:
+the list of the original in this cell, else that of a relay that still has its
+upstream. Each instance holds its own list as long as its copy. A copy whose
+upstream ended loses its media tracks one by one and keeps its metadata tracks,
+so its last lists never describe the stream. The viewer bandwidth estimate, the
+transcode job's source frame rates and the status page read it.
 
 **Admission.** A viewer session is admitted when the connector that reported
 it owns the requested format and the node offers that format. Viewer detection
@@ -556,15 +570,18 @@ rules, so those nodes behave as before and fail closed for formats they never
 reported. Receipts carry both fields; a coordinator uses the catalog when
 present.
 
-**Stack proof.** `scripts/stack/scenarios/73-progressive-playback.sh` requests
-every format the node advertises for live, DVR, a stored clip and an uploaded
-VoD, through both cells, and plays each one. Media formats are probed and a
+**Stack proof.** `scripts/stack/scenarios/73-progressive-playback.sh` checks
+live, DVR, a stored clip and an uploaded VoD through both cells. Every source in
+Mist's `json_<stream>.js`, plus the `url_match` aliases of the listed
+connectors, must be advertised and play; any other HTTP format the
+node advertises must still be handed to the edge. Media formats are probed and a
 frame decoded, subtitle and metadata formats are checked for content,
 WebSocket formats are upgraded to their first frame, and direct formats are
-probed over RTMP, RTSP and SRT. It also asserts that the advertisement equals
-the source list of Mist's `json_<stream>.js` plus the `url_match` aliases of
-the listed connectors, and that VoD DASH keeps a sane timeline when the audio
-starts after the video.
+probed over RTMP, RTSP and SRT. VoD DASH must keep a sane timeline when the
+audio starts after the video.
+`scripts/stack/scenarios/135-ended-copy-explicit-formats.sh` asks the cell
+without the publisher for explicit formats from the first live moment, after its
+copy ended, and through a publisher reconnect.
 
 ## npm_player Integration
 
