@@ -3137,7 +3137,10 @@ func (jm *JobManager) updateInvoiceDraft(ctx context.Context, tenantID string) e
 	meteringEnabled := tier.MeteringEnabled
 
 	// Get current billing period
-	now := time.Now()
+	now, err := purserdb.New(jm.db).ReadDatabaseClock(ctx)
+	if err != nil {
+		return fmt.Errorf("read the database clock: %w", err)
+	}
 	periodStart, periodEnd, periodErr := loadSubscriptionPeriod(ctx, jm.db, tenantID, now)
 	if periodErr != nil {
 		return periodErr
@@ -3170,7 +3173,7 @@ func (jm *JobManager) updateInvoiceDraft(ctx context.Context, tenantID string) e
 		return err
 	}
 	phase := usagePhase{start: periodStart, end: periodEnd, chainFrom: phaseStart}
-	perClusterUsage, perClusterDimensioned, err := collectPhaseUsage(ctx, jm.db, tenantID, phase)
+	perClusterUsage, perClusterDimensioned, err := collectRunningPhaseUsage(ctx, jm.db, tenantID, phase, now)
 	if err != nil {
 		return fmt.Errorf("collect invoice usage: %w", err)
 	}
@@ -3253,7 +3256,7 @@ func (jm *JobManager) updateInvoiceDraft(ctx context.Context, tenantID string) e
 	err = withTx(ctx, jm.db, func(tx *sql.Tx) error {
 		queries := purserdb.New(tx)
 		var txErr error
-		creditChange, txErr = reconcileInvoicePrepaidCreditTx(ctx, tx, tenantID, periodStart, 0)
+		creditChange, txErr = returnDraftInvoiceCreditTx(ctx, tx, tenantID, periodStart)
 		if txErr != nil {
 			return txErr
 		}

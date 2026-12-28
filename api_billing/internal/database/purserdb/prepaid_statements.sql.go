@@ -311,6 +311,15 @@ func (q *Queries) CountPhaseUsageReceivedSince(ctx context.Context, arg CountPha
 	return records, err
 }
 
+const deleteUsageRunningTotals = `-- name: DeleteUsageRunningTotals :exec
+DELETE FROM purser.usage_running_totals WHERE tenant_id = $1::text::uuid
+`
+
+func (q *Queries) DeleteUsageRunningTotals(ctx context.Context, tenantID string) error {
+	_, err := q.db.ExecContext(ctx, deleteUsageRunningTotals, tenantID)
+	return err
+}
+
 const enqueuePrepaidStatementEmail = `-- name: EnqueuePrepaidStatementEmail :exec
 INSERT INTO purser.invoice_email_outbox
     (invoice_id, tenant_id, recipient, notification_type, reminder_stage)
@@ -697,6 +706,41 @@ func (q *Queries) GetSubscriptionPrepaidPhase(ctx context.Context, tenantID stri
 	return i, err
 }
 
+const getUsageRunningTotals = `-- name: GetUsageRunningTotals :one
+SELECT counted_before, totals
+FROM purser.usage_running_totals
+WHERE tenant_id = $1::text::uuid
+  AND window_start = $2::timestamptz
+  AND window_end = $3::timestamptz
+  AND chain_from = $4::timestamptz
+`
+
+type GetUsageRunningTotalsParams struct {
+	TenantID    string    `db:"tenant_id" json:"tenant_id"`
+	WindowStart time.Time `db:"window_start" json:"window_start"`
+	WindowEnd   time.Time `db:"window_end" json:"window_end"`
+	ChainFrom   time.Time `db:"chain_from" json:"chain_from"`
+}
+
+type GetUsageRunningTotalsRow struct {
+	CountedBefore time.Time       `db:"counted_before" json:"counted_before"`
+	Totals        json.RawMessage `db:"totals" json:"totals"`
+}
+
+// The totals counted so far of a tenant's open phase. Totals of another window
+// are of an earlier phase and do not count.
+func (q *Queries) GetUsageRunningTotals(ctx context.Context, arg GetUsageRunningTotalsParams) (GetUsageRunningTotalsRow, error) {
+	row := q.db.QueryRowContext(ctx, getUsageRunningTotals,
+		arg.TenantID,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.ChainFrom,
+	)
+	var i GetUsageRunningTotalsRow
+	err := row.Scan(&i.CountedBefore, &i.Totals)
+	return i, err
+}
+
 const insertCollectionCarryBalanceTransaction = `-- name: InsertCollectionCarryBalanceTransaction :exec
 INSERT INTO purser.balance_transactions (
     tenant_id, amount_cents, balance_after_cents, transaction_type, description,
@@ -822,6 +866,38 @@ func (q *Queries) InsertPrepaidStatementFeeTransaction(ctx context.Context, arg 
 	return err
 }
 
+const listActiveMeterAggregations = `-- name: ListActiveMeterAggregations :many
+SELECT meter, aggregation FROM purser.meter_definitions WHERE active = TRUE
+`
+
+type ListActiveMeterAggregationsRow struct {
+	Meter       string `db:"meter" json:"meter"`
+	Aggregation string `db:"aggregation" json:"aggregation"`
+}
+
+func (q *Queries) ListActiveMeterAggregations(ctx context.Context) ([]ListActiveMeterAggregationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveMeterAggregations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveMeterAggregationsRow{}
+	for rows.Next() {
+		var i ListActiveMeterAggregationsRow
+		if err := rows.Scan(&i.Meter, &i.Aggregation); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrepaidDoubleCharges = `-- name: ListPrepaidDoubleCharges :many
 SELECT invoice.id::text AS invoice_id,
        invoice.tenant_id::text AS tenant_id,
@@ -945,6 +1021,17 @@ func (q *Queries) ReadClusterPriceVersions(ctx context.Context, arg ReadClusterP
 	return versions, err
 }
 
+const readDatabaseClock = `-- name: ReadDatabaseClock :one
+SELECT NOW()::timestamptz AS now
+`
+
+func (q *Queries) ReadDatabaseClock(ctx context.Context) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, readDatabaseClock)
+	var now time.Time
+	err := row.Scan(&now)
+	return now, err
+}
+
 const readPrepaidBasis = `-- name: ReadPrepaidBasis :one
 SELECT (CASE WHEN ts.status = 'active' THEN COALESCE(ts.billing_model, 'postpaid') ELSE 'postpaid' END)::text AS billing_model,
        ts.billing_period_start, ts.billing_period_end,
@@ -1003,6 +1090,36 @@ func (q *Queries) ReadPrepaidBasis(ctx context.Context, arg ReadPrepaidBasisPara
 	return i, err
 }
 
+const saveUsageRunningTotals = `-- name: SaveUsageRunningTotals :exec
+INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
+VALUES ($1::text::uuid, $2::timestamptz, $3::timestamptz,
+        $4::timestamptz, $5::timestamptz, $6::jsonb, NOW())
+ON CONFLICT (tenant_id) DO UPDATE SET
+    window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = NOW()
+`
+
+type SaveUsageRunningTotalsParams struct {
+	TenantID      string          `db:"tenant_id" json:"tenant_id"`
+	WindowStart   time.Time       `db:"window_start" json:"window_start"`
+	WindowEnd     time.Time       `db:"window_end" json:"window_end"`
+	ChainFrom     time.Time       `db:"chain_from" json:"chain_from"`
+	CountedBefore time.Time       `db:"counted_before" json:"counted_before"`
+	Totals        json.RawMessage `db:"totals" json:"totals"`
+}
+
+func (q *Queries) SaveUsageRunningTotals(ctx context.Context, arg SaveUsageRunningTotalsParams) error {
+	_, err := q.db.ExecContext(ctx, saveUsageRunningTotals,
+		arg.TenantID,
+		arg.WindowStart,
+		arg.WindowEnd,
+		arg.ChainFrom,
+		arg.CountedBefore,
+		arg.Totals,
+	)
+	return err
+}
+
 const startBillingPhase = `-- name: StartBillingPhase :execrows
 UPDATE purser.tenant_subscriptions
 SET billing_period_start = $1::timestamp,
@@ -1026,6 +1143,92 @@ func (q *Queries) StartBillingPhase(ctx context.Context, arg StartBillingPhasePa
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const sumPhaseUsageReceivedBetween = `-- name: SumPhaseUsageReceivedBetween :many
+SELECT r.cluster_id::text AS cluster_id, r.usage_type::text AS usage_type, r.unit::text AS unit,
+       r.dimensions::text AS dimensions,
+       SUM(r.usage_value)::text AS total, MAX(r.usage_value)::text AS peak
+FROM (
+    SELECT ur.cluster_id, ur.usage_type, ur.unit, ur.dimensions, ur.usage_value
+    FROM purser.usage_records ur
+    WHERE ur.tenant_id = $1::text::uuid
+      AND ur.created_at >= ($2::timestamptz)::timestamp
+      AND ur.created_at < COALESCE($3::timestamptz, 'infinity'::timestamptz)::timestamp
+      AND ur.period_start < $4::timestamptz
+      AND ur.period_end > LEAST($5::timestamptz, $6::timestamptz)
+      AND (ur.period_start >= $6::timestamptz OR ur.created_at >= $6::timestamptz)
+      AND ur.value_kind = 'delta' AND ur.granularity = 'minute_5'
+    UNION ALL
+    SELECT COALESCE(ua.cluster_id, ''), ua.usage_type, ua.unit, ua.dimensions, ua.delta_value
+    FROM purser.usage_adjustments ua
+    WHERE ua.tenant_id = $1::text::uuid
+      AND ua.created_at >= $2::timestamptz
+      AND ua.created_at < COALESCE($3::timestamptz, 'infinity'::timestamptz)
+      AND ua.period_start < $4::timestamptz
+      AND ua.period_end > LEAST($5::timestamptz, $6::timestamptz)
+      AND (ua.period_start >= $6::timestamptz OR ua.created_at >= $6::timestamptz)
+      AND ua.status = 'applied' AND ua.value_kind = 'correction_delta'
+) r
+GROUP BY r.cluster_id, r.usage_type, r.unit, r.dimensions
+`
+
+type SumPhaseUsageReceivedBetweenParams struct {
+	TenantID       string       `db:"tenant_id" json:"tenant_id"`
+	ReceivedFrom   time.Time    `db:"received_from" json:"received_from"`
+	ReceivedBefore sql.NullTime `db:"received_before" json:"received_before"`
+	WindowEnd      time.Time    `db:"window_end" json:"window_end"`
+	ChainFrom      time.Time    `db:"chain_from" json:"chain_from"`
+	WindowStart    time.Time    `db:"window_start" json:"window_start"`
+}
+
+type SumPhaseUsageReceivedBetweenRow struct {
+	ClusterID  string `db:"cluster_id" json:"cluster_id"`
+	UsageType  string `db:"usage_type" json:"usage_type"`
+	Unit       string `db:"unit" json:"unit"`
+	Dimensions string `db:"dimensions" json:"dimensions"`
+	Total      string `db:"total" json:"total"`
+	Peak       string `db:"peak" json:"peak"`
+}
+
+// The usage of CollectPhaseUsage that reached Purser in [received_from,
+// received_before), by every column its two forms group on. Sum and maximum
+// come as text, so totals of consecutive ranges combine without rounding.
+func (q *Queries) SumPhaseUsageReceivedBetween(ctx context.Context, arg SumPhaseUsageReceivedBetweenParams) ([]SumPhaseUsageReceivedBetweenRow, error) {
+	rows, err := q.db.QueryContext(ctx, sumPhaseUsageReceivedBetween,
+		arg.TenantID,
+		arg.ReceivedFrom,
+		arg.ReceivedBefore,
+		arg.WindowEnd,
+		arg.ChainFrom,
+		arg.WindowStart,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SumPhaseUsageReceivedBetweenRow{}
+	for rows.Next() {
+		var i SumPhaseUsageReceivedBetweenRow
+		if err := rows.Scan(
+			&i.ClusterID,
+			&i.UsageType,
+			&i.Unit,
+			&i.Dimensions,
+			&i.Total,
+			&i.Peak,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const sumPrepaidUsageSettlementsForStatement = `-- name: SumPrepaidUsageSettlementsForStatement :one

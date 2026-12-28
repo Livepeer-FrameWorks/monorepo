@@ -106,6 +106,60 @@ SELECT ((
       AND ua.status = 'applied'
 ))::bigint AS records;
 
+-- name: GetUsageRunningTotals :one
+-- The totals counted so far of a tenant's open phase. Totals of another window
+-- are of an earlier phase and do not count.
+SELECT counted_before, totals
+FROM purser.usage_running_totals
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
+  AND window_start = sqlc.arg(window_start)::timestamptz
+  AND window_end = sqlc.arg(window_end)::timestamptz
+  AND chain_from = sqlc.arg(chain_from)::timestamptz;
+
+-- name: SaveUsageRunningTotals :exec
+INSERT INTO purser.usage_running_totals (tenant_id, window_start, window_end, chain_from, counted_before, totals, updated_at)
+VALUES (sqlc.arg(tenant_id)::text::uuid, sqlc.arg(window_start)::timestamptz, sqlc.arg(window_end)::timestamptz,
+        sqlc.arg(chain_from)::timestamptz, sqlc.arg(counted_before)::timestamptz, sqlc.arg(totals)::jsonb, NOW())
+ON CONFLICT (tenant_id) DO UPDATE SET
+    window_start = EXCLUDED.window_start, window_end = EXCLUDED.window_end, chain_from = EXCLUDED.chain_from,
+    counted_before = EXCLUDED.counted_before, totals = EXCLUDED.totals, updated_at = NOW();
+
+-- name: DeleteUsageRunningTotals :exec
+DELETE FROM purser.usage_running_totals WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
+
+-- name: SumPhaseUsageReceivedBetween :many
+-- The usage of CollectPhaseUsage that reached Purser in [received_from,
+-- received_before), by every column its two forms group on. Sum and maximum
+-- come as text, so totals of consecutive ranges combine without rounding.
+SELECT r.cluster_id::text AS cluster_id, r.usage_type::text AS usage_type, r.unit::text AS unit,
+       r.dimensions::text AS dimensions,
+       SUM(r.usage_value)::text AS total, MAX(r.usage_value)::text AS peak
+FROM (
+    SELECT ur.cluster_id, ur.usage_type, ur.unit, ur.dimensions, ur.usage_value
+    FROM purser.usage_records ur
+    WHERE ur.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND ur.created_at >= (sqlc.arg(received_from)::timestamptz)::timestamp
+      AND ur.created_at < COALESCE(sqlc.narg(received_before)::timestamptz, 'infinity'::timestamptz)::timestamp
+      AND ur.period_start < sqlc.arg(window_end)::timestamptz
+      AND ur.period_end > LEAST(sqlc.arg(chain_from)::timestamptz, sqlc.arg(window_start)::timestamptz)
+      AND (ur.period_start >= sqlc.arg(window_start)::timestamptz OR ur.created_at >= sqlc.arg(window_start)::timestamptz)
+      AND ur.value_kind = 'delta' AND ur.granularity = 'minute_5'
+    UNION ALL
+    SELECT COALESCE(ua.cluster_id, ''), ua.usage_type, ua.unit, ua.dimensions, ua.delta_value
+    FROM purser.usage_adjustments ua
+    WHERE ua.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND ua.created_at >= sqlc.arg(received_from)::timestamptz
+      AND ua.created_at < COALESCE(sqlc.narg(received_before)::timestamptz, 'infinity'::timestamptz)
+      AND ua.period_start < sqlc.arg(window_end)::timestamptz
+      AND ua.period_end > LEAST(sqlc.arg(chain_from)::timestamptz, sqlc.arg(window_start)::timestamptz)
+      AND (ua.period_start >= sqlc.arg(window_start)::timestamptz OR ua.created_at >= sqlc.arg(window_start)::timestamptz)
+      AND ua.status = 'applied' AND ua.value_kind = 'correction_delta'
+) r
+GROUP BY r.cluster_id, r.usage_type, r.unit, r.dimensions;
+
+-- name: ListActiveMeterAggregations :many
+SELECT meter, aggregation FROM purser.meter_definitions WHERE active = TRUE;
+
 -- name: ReadPrepaidBasis :one
 -- What a prepaid amount is computed from besides usage: the subscription's
 -- model and period, the tier prices, overrides and operator grant in force, and
@@ -440,3 +494,6 @@ WHERE invoice.document_kind = 'invoice'
   AND (NOT sqlc.arg(filter_tenant)::boolean OR invoice.tenant_id = sqlc.arg(tenant_id)::text::uuid)
 ORDER BY invoice.period_start, invoice.tenant_id, invoice.id
 LIMIT sqlc.arg(result_limit)::integer;
+
+-- name: ReadDatabaseClock :one
+SELECT NOW()::timestamptz AS now;

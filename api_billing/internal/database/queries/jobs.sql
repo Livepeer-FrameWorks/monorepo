@@ -938,34 +938,49 @@ FROM purser.tenant_subscriptions
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid;
 
 -- name: UpsertInvoiceDraft :one
-INSERT INTO purser.billing_invoices (
-    id, tenant_id, amount, currency, status, due_date,
-    base_amount, metered_amount, prepaid_credit_applied, usage_details,
-    period_start, period_end, gross_metered_amount,
-    created_at, updated_at
-) VALUES (
-    gen_random_uuid(), sqlc.arg(tenant_id)::text::uuid,
-    sqlc.arg(amount)::text::numeric, sqlc.arg(currency), 'draft', sqlc.arg(due_date),
-    sqlc.arg(base_amount)::text::numeric, sqlc.arg(metered_amount)::text::numeric,
-    sqlc.arg(prepaid_credit_applied)::text::numeric, sqlc.arg(usage_details)::jsonb,
-    sqlc.arg(period_start), sqlc.arg(period_end),
-    sqlc.arg(gross_metered_amount)::text::numeric, NOW(), NOW()
+-- This runs for every usage report of a postpaid tenant. An existing draft is
+-- updated without proposing an insert, whose invoice number default would take
+-- a number each time.
+WITH updated AS (
+    UPDATE purser.billing_invoices open_draft SET
+        amount = sqlc.arg(amount)::text::numeric, currency = sqlc.arg(currency), status = 'draft', due_date = sqlc.arg(due_date),
+        base_amount = sqlc.arg(base_amount)::text::numeric, metered_amount = sqlc.arg(metered_amount)::text::numeric,
+        prepaid_credit_applied = sqlc.arg(prepaid_credit_applied)::text::numeric, usage_details = sqlc.arg(usage_details)::jsonb,
+        period_end = sqlc.arg(period_end), gross_metered_amount = sqlc.arg(gross_metered_amount)::text::numeric, updated_at = NOW()
+    WHERE open_draft.tenant_id = sqlc.arg(tenant_id)::text::uuid
+      AND open_draft.period_start = sqlc.arg(period_start)
+      AND open_draft.status IN ('draft', 'manual_review')
+    RETURNING open_draft.id
+), inserted AS (
+    INSERT INTO purser.billing_invoices (
+        id, tenant_id, amount, currency, status, due_date,
+        base_amount, metered_amount, prepaid_credit_applied, usage_details,
+        period_start, period_end, gross_metered_amount, created_at, updated_at
+    )
+    SELECT gen_random_uuid(), sqlc.arg(tenant_id)::text::uuid,
+           sqlc.arg(amount)::text::numeric, sqlc.arg(currency), 'draft', sqlc.arg(due_date),
+           sqlc.arg(base_amount)::text::numeric, sqlc.arg(metered_amount)::text::numeric,
+           sqlc.arg(prepaid_credit_applied)::text::numeric, sqlc.arg(usage_details)::jsonb,
+           sqlc.arg(period_start), sqlc.arg(period_end),
+           sqlc.arg(gross_metered_amount)::text::numeric, NOW(), NOW()
+    WHERE NOT EXISTS (SELECT 1 FROM updated)
+    ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
+    DO UPDATE SET
+        amount = EXCLUDED.amount,
+        currency = EXCLUDED.currency,
+        status = 'draft',
+        due_date = EXCLUDED.due_date,
+        base_amount = EXCLUDED.base_amount,
+        metered_amount = EXCLUDED.metered_amount,
+        prepaid_credit_applied = EXCLUDED.prepaid_credit_applied,
+        usage_details = EXCLUDED.usage_details,
+        period_end = EXCLUDED.period_end,
+        gross_metered_amount = EXCLUDED.gross_metered_amount,
+        updated_at = NOW()
+    WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
+    RETURNING purser.billing_invoices.id
 )
-ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
-DO UPDATE SET
-    amount = EXCLUDED.amount,
-    currency = EXCLUDED.currency,
-    status = 'draft',
-    due_date = EXCLUDED.due_date,
-    base_amount = EXCLUDED.base_amount,
-    metered_amount = EXCLUDED.metered_amount,
-    prepaid_credit_applied = EXCLUDED.prepaid_credit_applied,
-    usage_details = EXCLUDED.usage_details,
-    period_end = EXCLUDED.period_end,
-    gross_metered_amount = EXCLUDED.gross_metered_amount,
-    updated_at = NOW()
-WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
-RETURNING id::text AS id;
+SELECT id::text AS id FROM updated UNION ALL SELECT id::text AS id FROM inserted;
 
 -- name: BackfillSubscriptionPeriodFromDraft :exec
 -- This runs for every usage summary. The IS NULL filter keeps a subscription

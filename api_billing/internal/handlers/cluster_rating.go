@@ -892,7 +892,7 @@ func (jm *JobManager) persistManualReviewDraft(
 	var creditChange invoiceCreditChange
 	err := withTx(ctx, jm.db, func(tx *sql.Tx) error {
 		var txErr error
-		creditChange, txErr = reconcileInvoicePrepaidCreditTx(ctx, tx, tenantID, periodStart, 0)
+		creditChange, txErr = returnDraftInvoiceCreditTx(ctx, tx, tenantID, periodStart)
 		if txErr != nil {
 			return txErr
 		}

@@ -133,6 +133,10 @@ func (r *usageReceipt) writeLegacyTx(ctx context.Context, queries *purserdb.Quer
 			return fmt.Errorf("adopt migrated legacy usage %s: %w", usageType, err)
 		}
 		if adopted > 0 {
+			// Adoption rewrites a stored record, which running totals may have counted.
+			if err = queries.DeleteUsageRunningTotals(ctx, r.tenantID); err != nil {
+				return fmt.Errorf("discard running usage totals: %w", err)
+			}
 			continue
 		}
 		fresh.UsageTypes = append(fresh.UsageTypes, usageType)

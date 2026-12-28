@@ -26,6 +26,7 @@ colocated_tables:
   - purser.platform_fee_policy
   - purser.prepaid_balances
   - purser.usage_reservations
+  - purser.usage_running_totals
   - purser.metering_sources
   - purser.cluster_pricing
   - purser.fx_rates

@@ -244,6 +244,7 @@ type Querier interface {
 	DeleteSubscriptionEntitlementOverrides(ctx context.Context, subscriptionID uuid.UUID) error
 	DeleteSubscriptionOperatorGrant(ctx context.Context, subscriptionID string) (int64, error)
 	DeleteSubscriptionPricingOverrides(ctx context.Context, subscriptionID uuid.UUID) error
+	DeleteUsageRunningTotals(ctx context.Context, tenantID string) error
 	DisableAutomaticTopup(ctx context.Context, arg DisableAutomaticTopupParams) error
 	// Platform-wide: an unsent ending notice whose grant no longer ends at that
 	// time (extended, shortened or already ended) has nothing left to announce.
@@ -649,6 +650,9 @@ type Querier interface {
 	GetTierUpgrade(ctx context.Context, arg GetTierUpgradeParams) (GetTierUpgradeRow, error)
 	GetTierUpgradeInvoice(ctx context.Context, arg GetTierUpgradeInvoiceParams) (GetTierUpgradeInvoiceRow, error)
 	GetUpdatedSubscriptionEventState(ctx context.Context, tenantID string) (GetUpdatedSubscriptionEventStateRow, error)
+	// The totals counted so far of a tenant's open phase. Totals of another window
+	// are of an earlier phase and do not count.
+	GetUsageRunningTotals(ctx context.Context, arg GetUsageRunningTotalsParams) (GetUsageRunningTotalsRow, error)
 	GetVATValidationAtQuote(ctx context.Context, arg GetVATValidationAtQuoteParams) (GetVATValidationAtQuoteRow, error)
 	GetX402CurrentBalance(ctx context.Context, arg GetX402CurrentBalanceParams) (int64, error)
 	GetX402MutationClaim(ctx context.Context, arg GetX402MutationClaimParams) (GetX402MutationClaimRow, error)
@@ -802,6 +806,7 @@ type Querier interface {
 	LinkPendingTopupTaxDocument(ctx context.Context, arg LinkPendingTopupTaxDocumentParams) (int64, error)
 	LinkProviderIntentCustomer(ctx context.Context, arg LinkProviderIntentCustomerParams) error
 	LinkStripeIntentSubscription(ctx context.Context, arg LinkStripeIntentSubscriptionParams) error
+	ListActiveMeterAggregations(ctx context.Context) ([]ListActiveMeterAggregationsRow, error)
 	ListActiveMeterDefinitions(ctx context.Context) ([]ListActiveMeterDefinitionsRow, error)
 	ListActivePaidBillingTiersForStripe(ctx context.Context) ([]ListActivePaidBillingTiersForStripeRow, error)
 	// Tenants whose base fee Purser charges in advance: active postpaid tenants
@@ -1139,6 +1144,7 @@ type Querier interface {
 	ReactivateSuspendedTenant(ctx context.Context, tenantID string) (int64, error)
 	// The price versions of the clusters in force at as_of, as one comparable text.
 	ReadClusterPriceVersions(ctx context.Context, arg ReadClusterPriceVersionsParams) (string, error)
+	ReadDatabaseClock(ctx context.Context) (time.Time, error)
 	ReadPlacementSnapshotTime(ctx context.Context) (time.Time, error)
 	ReadPlacementSubscriptionContext(ctx context.Context, arg ReadPlacementSubscriptionContextParams) (ReadPlacementSubscriptionContextRow, error)
 	ReadPlacementUsageCoverage(ctx context.Context, arg ReadPlacementUsageCoverageParams) (ReadPlacementUsageCoverageRow, error)
@@ -1292,6 +1298,7 @@ type Querier interface {
 	// Persist the original request before provider I/O; retries retain identical parameters.
 	// An unjournalled request with unknown submission provenance may only be located.
 	SaveCheckoutProviderRequest(ctx context.Context, arg SaveCheckoutProviderRequestParams) (SaveCheckoutProviderRequestRow, error)
+	SaveUsageRunningTotals(ctx context.Context, arg SaveUsageRunningTotalsParams) error
 	ScheduleTenantTierDowngrade(ctx context.Context, arg ScheduleTenantTierDowngradeParams) error
 	// Paid advance changes need the durable upgrade boundary instead of another setup.
 	SelfServiceAdvanceTierChange(ctx context.Context, arg SelfServiceAdvanceTierChangeParams) (bool, error)
@@ -1356,6 +1363,10 @@ type Querier interface {
 	// Native value an address sent in its own sweep transactions with nonces in
 	// [from_nonce, to_nonce).
 	SumCryptoNativeSweepsFromAddress(ctx context.Context, arg SumCryptoNativeSweepsFromAddressParams) (string, error)
+	// The usage of CollectPhaseUsage that reached Purser in [received_from,
+	// received_before), by every column its two forms group on. Sum and maximum
+	// come as text, so totals of consecutive ranges combine without rounding.
+	SumPhaseUsageReceivedBetween(ctx context.Context, arg SumPhaseUsageReceivedBetweenParams) ([]SumPhaseUsageReceivedBetweenRow, error)
 	SumPrepaidUsageSettlements(ctx context.Context, arg SumPrepaidUsageSettlementsParams) (int64, error)
 	// What prepaid usage settlements took from the balance for usage of billing
 	// periods starting inside [period_start, period_end), of the settlements written
@@ -1413,6 +1424,9 @@ type Querier interface {
 	UpsertCryptoNativeBalanceCheck(ctx context.Context, arg UpsertCryptoNativeBalanceCheckParams) error
 	UpsertFXRate(ctx context.Context, arg UpsertFXRateParams) error
 	UpsertHDWalletState(ctx context.Context, arg UpsertHDWalletStateParams) error
+	// This runs for every usage report of a postpaid tenant. An existing draft is
+	// updated without proposing an insert, whose invoice number default would take
+	// a number each time.
 	UpsertInvoiceDraft(ctx context.Context, arg UpsertInvoiceDraftParams) (string, error)
 	UpsertInvoiceForPeriod(ctx context.Context, arg UpsertInvoiceForPeriodParams) (string, error)
 	// Every line of a document in one statement: its writer may hold the tenant's
@@ -1420,6 +1434,7 @@ type Querier interface {
 	// nullable column's array stands for NULL.
 	UpsertInvoiceLineItems(ctx context.Context, arg UpsertInvoiceLineItemsParams) error
 	UpsertLegacyProviderUsageRecord(ctx context.Context, arg UpsertLegacyProviderUsageRecordParams) error
+	// An existing draft is updated without proposing an insert (UpsertInvoiceDraft).
 	UpsertManualReviewInvoice(ctx context.Context, arg UpsertManualReviewInvoiceParams) (uuid.UUID, error)
 	UpsertMeteringSource(ctx context.Context, arg UpsertMeteringSourceParams) (string, error)
 	UpsertMollieBalanceCursor(ctx context.Context, arg UpsertMollieBalanceCursorParams) error

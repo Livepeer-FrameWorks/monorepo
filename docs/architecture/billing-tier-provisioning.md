@@ -236,6 +236,17 @@ This applies to closing invoices and statements, to the month-end document of
 the rest of the period, to drafts, and to the advance base-fee invoice of a
 period a switch from prepaid started.
 
+**Drafts add up only new usage.** A postpaid draft is written on every usage
+report. It reads the usage it already counted from `purser.usage_running_totals`
+and adds the rows received since (`collectRunningPhaseUsage`), with the same
+result as reading the whole phase. Closing documents and statements read the
+phase itself.
+
+**No network call under the subscription lock.** An invoice's transaction holds
+the subscription row, so the VAT service is asked before it starts
+(`gatherInvoiceVATEvidence`) and the transaction reads only stored evidence. If
+the billing details changed in between, the document is rated again.
+
 **When invoice credit is taken.** A postpaid tenant's prepaid balance stays
 on the balance while its period runs: the draft (`updateInvoiceDraft`) states
 the gross amount, holds no credit, and returns any credit its key still holds.

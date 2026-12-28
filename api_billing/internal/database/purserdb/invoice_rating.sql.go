@@ -167,57 +167,70 @@ func (q *Queries) UpsertInvoiceLineItems(ctx context.Context, arg UpsertInvoiceL
 }
 
 const upsertManualReviewInvoice = `-- name: UpsertManualReviewInvoice :one
-INSERT INTO purser.billing_invoices (
-    id, tenant_id, amount, currency, status, due_date,
-    base_amount, metered_amount, prepaid_credit_applied, usage_details,
-    period_start, period_end, gross_metered_amount, created_at, updated_at
-) VALUES (
-    gen_random_uuid(), $1::text::uuid,
-    $2::text::numeric, $3, 'manual_review', $4,
-    $5::text::numeric, $6::text::numeric,
-    $7::text::numeric, '{}'::jsonb,
-    $8, $9,
-    $10::text::numeric, NOW(), NOW()
+WITH updated AS (
+    UPDATE purser.billing_invoices open_draft SET
+        amount = $1::text::numeric, status = 'manual_review', due_date = $2,
+        base_amount = $3::text::numeric, metered_amount = $4::text::numeric,
+        period_end = $5, gross_metered_amount = $6::text::numeric, updated_at = NOW()
+    WHERE open_draft.tenant_id = $7::text::uuid
+      AND open_draft.period_start = $8
+      AND open_draft.status IN ('draft', 'manual_review')
+    RETURNING open_draft.id
+), inserted AS (
+    INSERT INTO purser.billing_invoices (
+        id, tenant_id, amount, currency, status, due_date,
+        base_amount, metered_amount, prepaid_credit_applied, usage_details,
+        period_start, period_end, gross_metered_amount, created_at, updated_at
+    )
+    SELECT gen_random_uuid(), $7::text::uuid,
+           $1::text::numeric, $9, 'manual_review', $2,
+           $3::text::numeric, $4::text::numeric,
+           $10::text::numeric, '{}'::jsonb,
+           $8, $5,
+           $6::text::numeric, NOW(), NOW()
+    WHERE NOT EXISTS (SELECT 1 FROM updated)
+    ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
+    DO UPDATE SET
+        amount = EXCLUDED.amount,
+        status = 'manual_review',
+        due_date = EXCLUDED.due_date,
+        base_amount = EXCLUDED.base_amount,
+        metered_amount = EXCLUDED.metered_amount,
+        period_end = EXCLUDED.period_end,
+        gross_metered_amount = EXCLUDED.gross_metered_amount,
+        updated_at = NOW()
+    WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
+    RETURNING purser.billing_invoices.id
 )
-ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
-DO UPDATE SET
-    amount = EXCLUDED.amount,
-    status = 'manual_review',
-    due_date = EXCLUDED.due_date,
-    base_amount = EXCLUDED.base_amount,
-    metered_amount = EXCLUDED.metered_amount,
-    period_end = EXCLUDED.period_end,
-    gross_metered_amount = EXCLUDED.gross_metered_amount,
-    updated_at = NOW()
-WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
-RETURNING id
+SELECT id FROM updated UNION ALL SELECT id FROM inserted
 `
 
 type UpsertManualReviewInvoiceParams struct {
-	TenantID             string       `db:"tenant_id" json:"tenant_id"`
 	Amount               string       `db:"amount" json:"amount"`
-	Currency             string       `db:"currency" json:"currency"`
 	DueDate              time.Time    `db:"due_date" json:"due_date"`
 	BaseAmount           string       `db:"base_amount" json:"base_amount"`
 	MeteredAmount        string       `db:"metered_amount" json:"metered_amount"`
-	PrepaidCreditApplied string       `db:"prepaid_credit_applied" json:"prepaid_credit_applied"`
-	PeriodStart          sql.NullTime `db:"period_start" json:"period_start"`
 	PeriodEnd            sql.NullTime `db:"period_end" json:"period_end"`
 	GrossMeteredAmount   string       `db:"gross_metered_amount" json:"gross_metered_amount"`
+	TenantID             string       `db:"tenant_id" json:"tenant_id"`
+	PeriodStart          sql.NullTime `db:"period_start" json:"period_start"`
+	Currency             string       `db:"currency" json:"currency"`
+	PrepaidCreditApplied string       `db:"prepaid_credit_applied" json:"prepaid_credit_applied"`
 }
 
+// An existing draft is updated without proposing an insert (UpsertInvoiceDraft).
 func (q *Queries) UpsertManualReviewInvoice(ctx context.Context, arg UpsertManualReviewInvoiceParams) (uuid.UUID, error) {
 	row := q.db.QueryRowContext(ctx, upsertManualReviewInvoice,
-		arg.TenantID,
 		arg.Amount,
-		arg.Currency,
 		arg.DueDate,
 		arg.BaseAmount,
 		arg.MeteredAmount,
-		arg.PrepaidCreditApplied,
-		arg.PeriodStart,
 		arg.PeriodEnd,
 		arg.GrossMeteredAmount,
+		arg.TenantID,
+		arg.PeriodStart,
+		arg.Currency,
+		arg.PrepaidCreditApplied,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)

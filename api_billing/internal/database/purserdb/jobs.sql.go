@@ -2041,38 +2041,49 @@ func (q *Queries) UpsertCompletedMeteringWindow(ctx context.Context, arg UpsertC
 }
 
 const upsertInvoiceDraft = `-- name: UpsertInvoiceDraft :one
-INSERT INTO purser.billing_invoices (
-    id, tenant_id, amount, currency, status, due_date,
-    base_amount, metered_amount, prepaid_credit_applied, usage_details,
-    period_start, period_end, gross_metered_amount,
-    created_at, updated_at
-) VALUES (
-    gen_random_uuid(), $1::text::uuid,
-    $2::text::numeric, $3, 'draft', $4,
-    $5::text::numeric, $6::text::numeric,
-    $7::text::numeric, $8::jsonb,
-    $9, $10,
-    $11::text::numeric, NOW(), NOW()
+WITH updated AS (
+    UPDATE purser.billing_invoices open_draft SET
+        amount = $1::text::numeric, currency = $2, status = 'draft', due_date = $3,
+        base_amount = $4::text::numeric, metered_amount = $5::text::numeric,
+        prepaid_credit_applied = $6::text::numeric, usage_details = $7::jsonb,
+        period_end = $8, gross_metered_amount = $9::text::numeric, updated_at = NOW()
+    WHERE open_draft.tenant_id = $10::text::uuid
+      AND open_draft.period_start = $11
+      AND open_draft.status IN ('draft', 'manual_review')
+    RETURNING open_draft.id
+), inserted AS (
+    INSERT INTO purser.billing_invoices (
+        id, tenant_id, amount, currency, status, due_date,
+        base_amount, metered_amount, prepaid_credit_applied, usage_details,
+        period_start, period_end, gross_metered_amount, created_at, updated_at
+    )
+    SELECT gen_random_uuid(), $10::text::uuid,
+           $1::text::numeric, $2, 'draft', $3,
+           $4::text::numeric, $5::text::numeric,
+           $6::text::numeric, $7::jsonb,
+           $11, $8,
+           $9::text::numeric, NOW(), NOW()
+    WHERE NOT EXISTS (SELECT 1 FROM updated)
+    ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
+    DO UPDATE SET
+        amount = EXCLUDED.amount,
+        currency = EXCLUDED.currency,
+        status = 'draft',
+        due_date = EXCLUDED.due_date,
+        base_amount = EXCLUDED.base_amount,
+        metered_amount = EXCLUDED.metered_amount,
+        prepaid_credit_applied = EXCLUDED.prepaid_credit_applied,
+        usage_details = EXCLUDED.usage_details,
+        period_end = EXCLUDED.period_end,
+        gross_metered_amount = EXCLUDED.gross_metered_amount,
+        updated_at = NOW()
+    WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
+    RETURNING purser.billing_invoices.id
 )
-ON CONFLICT (tenant_id, period_start) WHERE period_start IS NOT NULL
-DO UPDATE SET
-    amount = EXCLUDED.amount,
-    currency = EXCLUDED.currency,
-    status = 'draft',
-    due_date = EXCLUDED.due_date,
-    base_amount = EXCLUDED.base_amount,
-    metered_amount = EXCLUDED.metered_amount,
-    prepaid_credit_applied = EXCLUDED.prepaid_credit_applied,
-    usage_details = EXCLUDED.usage_details,
-    period_end = EXCLUDED.period_end,
-    gross_metered_amount = EXCLUDED.gross_metered_amount,
-    updated_at = NOW()
-WHERE purser.billing_invoices.status IN ('draft', 'manual_review')
-RETURNING id::text AS id
+SELECT id::text AS id FROM updated UNION ALL SELECT id::text AS id FROM inserted
 `
 
 type UpsertInvoiceDraftParams struct {
-	TenantID             string          `db:"tenant_id" json:"tenant_id"`
 	Amount               string          `db:"amount" json:"amount"`
 	Currency             string          `db:"currency" json:"currency"`
 	DueDate              time.Time       `db:"due_date" json:"due_date"`
@@ -2080,14 +2091,17 @@ type UpsertInvoiceDraftParams struct {
 	MeteredAmount        string          `db:"metered_amount" json:"metered_amount"`
 	PrepaidCreditApplied string          `db:"prepaid_credit_applied" json:"prepaid_credit_applied"`
 	UsageDetails         json.RawMessage `db:"usage_details" json:"usage_details"`
-	PeriodStart          sql.NullTime    `db:"period_start" json:"period_start"`
 	PeriodEnd            sql.NullTime    `db:"period_end" json:"period_end"`
 	GrossMeteredAmount   string          `db:"gross_metered_amount" json:"gross_metered_amount"`
+	TenantID             string          `db:"tenant_id" json:"tenant_id"`
+	PeriodStart          sql.NullTime    `db:"period_start" json:"period_start"`
 }
 
+// This runs for every usage report of a postpaid tenant. An existing draft is
+// updated without proposing an insert, whose invoice number default would take
+// a number each time.
 func (q *Queries) UpsertInvoiceDraft(ctx context.Context, arg UpsertInvoiceDraftParams) (string, error) {
 	row := q.db.QueryRowContext(ctx, upsertInvoiceDraft,
-		arg.TenantID,
 		arg.Amount,
 		arg.Currency,
 		arg.DueDate,
@@ -2095,9 +2109,10 @@ func (q *Queries) UpsertInvoiceDraft(ctx context.Context, arg UpsertInvoiceDraft
 		arg.MeteredAmount,
 		arg.PrepaidCreditApplied,
 		arg.UsageDetails,
-		arg.PeriodStart,
 		arg.PeriodEnd,
 		arg.GrossMeteredAmount,
+		arg.TenantID,
+		arg.PeriodStart,
 	)
 	var id string
 	err := row.Scan(&id)

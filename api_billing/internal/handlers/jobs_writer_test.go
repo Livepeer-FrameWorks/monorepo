@@ -436,6 +436,7 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 	subscriptionID := "52000000-0000-4000-8000-000000000001"
 	periodStart := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	periodEnd := periodStart.AddDate(0, 1, 0)
+	clock := periodStart.AddDate(0, 0, 14)
 	currency := billing.LedgerCurrency
 
 	mock.ExpectQuery(`SELECT bt\.id AS tier_id, bt\.tier_name, bt\.base_price::text AS base_price`).
@@ -456,6 +457,8 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 		WithArgs(subscriptionID).
 		WillReturnRows(sqlmock.NewRows([]string{"key", "value"}))
 
+	mock.ExpectQuery(`-- name: ReadDatabaseClock`).
+		WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(clock))
 	mock.ExpectQuery(`SELECT billing_period_start, billing_period_end`).
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"billing_period_start", "billing_period_end", "mollie_next_payment_date"}).
@@ -471,13 +474,16 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 	// 5,256,000 GiB-seconds = 2 GiB-months under the GiB-seconds→GiB-month
 	// rating conversion. The tier prices hot at $1/GiB-month, so the
 	// resulting metered line is $2.00.
-	mock.ExpectQuery(`FROM purser\.usage_records`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "aggregated_value"}).
-			AddRow("", "storage_gb_seconds_hot", 5256000.0))
-	mock.ExpectQuery(`dimensioned_rows AS`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "quantity"}))
+	mock.ExpectQuery(`-- name: GetUsageRunningTotals`).
+		WithArgs(tenantID, periodStart, periodEnd, periodStart).
+		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals"}).
+			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`)))
+	mock.ExpectQuery(`-- name: SumPhaseUsageReceivedBetween`).
+		WithArgs(tenantID, clock.Add(-billingBasisMargin), nil, periodEnd, periodStart, periodStart).
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "total", "peak"}).
+			AddRow("", "storage_gb_seconds_hot", "gibibyte_second", "{}", "256000.000000", "256000.000000"))
+	mock.ExpectQuery(`-- name: ListActiveMeterAggregations`).
+		WillReturnRows(sqlmock.NewRows([]string{"meter", "aggregation"}))
 	mock.ExpectQuery(`SELECT stripe_subscription_id, mollie_subscription_id\s+FROM purser\.tenant_subscriptions`).
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"stripe_subscription_id", "mollie_subscription_id"}).
@@ -489,18 +495,16 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 		WithArgs(tenantID, periodEnd, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}))
 	mock.ExpectBegin()
-	mock.ExpectQuery(`SELECT balance_cents FROM purser\.prepaid_balances`).
-		WithArgs(tenantID, currency).
-		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(0)))
+	// A draft without credit leaves the balance row alone.
 	mock.ExpectQuery(`-- name: UsageDocumentStartsEarlierInMonth`).
 		WithArgs(tenantID, periodStart, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"earlier"}).AddRow(false))
 	mock.ExpectQuery(`SELECT COALESCE\(SUM\(-amount_cents\), 0\)`).
 		WithArgs(tenantID, "Invoice credit: 2026-04", "Invoice credit returned: 2026-04").
 		WillReturnRows(sqlmock.NewRows([]string{"applied_cents", "entries"}).AddRow(int64(0), int64(0)))
-	// gross_metered_amount ($11) equals metered_amount ("2") with the waiver off.
+	// gross_metered_amount ($9) equals metered_amount ("2") with the waiver off.
 	mock.ExpectQuery(`INSERT INTO purser\.billing_invoices`).
-		WithArgs(tenantID, "102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodStart, periodEnd, "2").
+		WithArgs("102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodEnd, "2", tenantID, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("invoice-1"))
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
 		WillReturnResult(sqlmock.NewResult(0, 2))
@@ -533,6 +537,7 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 	subscriptionID := "52000000-0000-4000-8000-000000000001"
 	periodStart := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
 	periodEnd := periodStart.AddDate(0, 1, 0)
+	clock := periodStart.AddDate(0, 0, 14)
 	currency := billing.LedgerCurrency
 
 	mock.ExpectQuery(`SELECT bt\.id AS tier_id, bt\.tier_name, bt\.base_price::text AS base_price`).
@@ -553,6 +558,8 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 		WithArgs(subscriptionID).
 		WillReturnRows(sqlmock.NewRows([]string{"key", "value"}))
 
+	mock.ExpectQuery(`-- name: ReadDatabaseClock`).
+		WillReturnRows(sqlmock.NewRows([]string{"now"}).AddRow(clock))
 	mock.ExpectQuery(`SELECT billing_period_start, billing_period_end`).
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"billing_period_start", "billing_period_end", "mollie_next_payment_date"}).
@@ -565,13 +572,16 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 		WillReturnError(sql.ErrNoRows)
 	// 5,256,000 GiB-seconds = 2 GiB-months under the GiB-seconds→GiB-month
 	// rating conversion. Tier prices hot at $1/GiB-month → $2 metered.
-	mock.ExpectQuery(`FROM purser\.usage_records`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "aggregated_value"}).
-			AddRow("", "storage_gb_seconds_hot", 5256000.0))
-	mock.ExpectQuery(`dimensioned_rows AS`).
-		WithArgs(tenantID, periodStart, periodEnd, periodStart, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "quantity"}))
+	mock.ExpectQuery(`-- name: GetUsageRunningTotals`).
+		WithArgs(tenantID, periodStart, periodEnd, periodStart).
+		WillReturnRows(sqlmock.NewRows([]string{"counted_before", "totals"}).
+			AddRow(clock.Add(-billingBasisMargin), []byte(`[{"cluster_id":"","usage_type":"storage_gb_seconds_hot","unit":"gibibyte_second","dimensions":"{}","sum":"5000000","peak":"5000000"}]`)))
+	mock.ExpectQuery(`-- name: SumPhaseUsageReceivedBetween`).
+		WithArgs(tenantID, clock.Add(-billingBasisMargin), nil, periodEnd, periodStart, periodStart).
+		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "usage_type", "unit", "dimensions", "total", "peak"}).
+			AddRow("", "storage_gb_seconds_hot", "gibibyte_second", "{}", "256000.000000", "256000.000000"))
+	mock.ExpectQuery(`-- name: ListActiveMeterAggregations`).
+		WillReturnRows(sqlmock.NewRows([]string{"meter", "aggregation"}))
 	mock.ExpectQuery(`SELECT stripe_subscription_id, mollie_subscription_id\s+FROM purser\.tenant_subscriptions`).
 		WithArgs(tenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"stripe_subscription_id", "mollie_subscription_id"}).
@@ -583,6 +593,12 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 		WithArgs(tenantID, periodEnd, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id"}))
 	mock.ExpectBegin()
+	mock.ExpectQuery(`-- name: UsageDocumentStartsEarlierInMonth`).
+		WithArgs(tenantID, periodStart, periodStart).
+		WillReturnRows(sqlmock.NewRows([]string{"earlier"}).AddRow(false))
+	mock.ExpectQuery(`SELECT COALESCE\(SUM\(-amount_cents\), 0\)`).
+		WithArgs(tenantID, "Invoice credit: 2026-04", "Invoice credit returned: 2026-04").
+		WillReturnRows(sqlmock.NewRows([]string{"applied_cents", "entries"}).AddRow(int64(20_000), int64(1)))
 	mock.ExpectQuery(`SELECT balance_cents FROM purser\.prepaid_balances`).
 		WithArgs(tenantID, currency).
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(0)))
@@ -600,10 +616,10 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 	mock.ExpectExec(`UPDATE purser\.prepaid_balances SET balance_cents`).
 		WithArgs(int64(20_000), tenantID, currency).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	// gross_metered_amount ($11) equals metered_amount ("2") with the waiver off;
+	// gross_metered_amount ($9) equals metered_amount ("2") with the waiver off;
 	// the draft states the 102.00 gross without credit.
 	mock.ExpectQuery(`INSERT INTO purser\.billing_invoices`).
-		WithArgs(tenantID, "102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodStart, periodEnd, "2").
+		WithArgs("102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodEnd, "2", tenantID, periodStart).
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("invoice-1"))
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
 		WillReturnResult(sqlmock.NewResult(0, 2))
