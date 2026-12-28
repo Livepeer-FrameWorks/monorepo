@@ -4,10 +4,12 @@
 # tenant: qa
 # concurrency: parallel
 # services: bridge chandler commodore edge foghorn livepeer quartermaster signalman
-# Every playback format a node advertises must play, for the live stream, its
-# DVR, a stored clip and an uploaded VoD. The advertisement must equal what
-# Mist itself lists for the stream: the sources of json_<stream>.js plus the
-# url_match aliases of the connectors it lists. Progressive MP4 is also
+# Every playback format Mist lists for the live stream, its DVR, a stored clip
+# and an uploaded VoD must be advertised and play: the sources of
+# json_<stream>.js plus the url_match aliases of the connectors it lists. The
+# advertisement is everything the node offers, so it can hold a format whose
+# connector carries none of these tracks; a request for one still reaches the
+# edge, where Mist answers it. Progressive MP4 is also
 # decoded through every Foghorn replica after the final PLAY_REWRITE, and HLS
 # is checked independently so an unavailable source cannot masquerade as a
 # format loss. The VoD has audio starting after video, which Mist's DASH
@@ -468,11 +470,11 @@ mist_sources_ready() {
 }
 
 # format_matrix <label> <foghorn> <playback id> <live 0|1>: the advertisement of
-# the node Foghorn places the viewer on equals Mist's own source list for the
-# stream, and every advertised format plays.
+# the node Foghorn places the viewer on leaves out nothing Mist lists for the
+# stream, every format Mist lists plays, and any other is handed to the edge.
 format_matrix() {
   local label=$1 base=$2 playback=$3 live=$4 resolved json_url json_file rows row id url prefix name query
-  local advertised=() unknown=() listed=() expected got missing extra rc
+  local advertised=() unknown=() listed=() expected='' got missing rc
   resolved=$(mktemp "$STACK_STATE_DIR/format-resolve.XXXXXX") || return
   if ! curl -sS -f -m 20 -o "$resolved" "$base/play/$playback" ||
     ! jq -e '.primary.outputs | length > 0' "$resolved" >/dev/null 2>&1; then
@@ -509,9 +511,8 @@ format_matrix() {
         case "$(fmt_field "$id" transport):$(fmt_field "$id" kind)" in direct:* | *:page) ;; *) echo "$id" ;; esac
       done | sort -u)
       missing=$(comm -23 <(printf '%s\n' "$expected") <(printf '%s\n' "$got") | tr '\n' ' ')
-      extra=$(comm -13 <(printf '%s\n' "$expected") <(printf '%s\n' "$got") | tr '\n' ' ')
-      check "$label: the advertisement through $base equals Mist's json_ sources plus url_match aliases (missing: ${missing:-none}; extra: ${extra:-none})" \
-        test -z "$missing$extra"
+      check "$label: the advertisement through $base leaves out none of Mist's json_ sources and url_match aliases (missing: ${missing:-none})" \
+        test -z "$missing"
     else
       fail "$label: Mist's $(printf '%s' "${json_url%%\?*}") lists sources ($(head -c 300 "$json_file" 2>/dev/null))"
     fi
@@ -523,6 +524,17 @@ format_matrix() {
 
   for row in "${advertised[@]}"; do
     IFS=$'\t' read -r id url <<<"$row"
+    case "$(fmt_field "$id" transport):$(fmt_field "$id" kind)" in
+      direct:* | *:page) ;;
+      *)
+        if ! grep -qx "$id" <<<"$expected"; then
+          [ "$(fmt_field "$id" handler)" != http ] ||
+            check "$label: $id, which Mist lists no tracks for, is handed to the edge through $base" \
+              test "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$base/play/$playback/$id")" = 307
+          continue
+        fi
+        ;;
+    esac
     format_plays "$id" "$url" "$live"
     rc=$?
     case "$rc" in
