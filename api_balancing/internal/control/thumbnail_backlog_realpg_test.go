@@ -99,11 +99,11 @@ func countRows(t *testing.T, conn *sql.DB, query string, args ...any) int {
 func TestThumbnailCleanupCostIsIndependentOfHistory_RealPG(t *testing.T) {
 	const (
 		stream    = "thumb-history"
-		assetKey  = stream + "-id"
 		published = 200_000
 		failed    = 5_000
 		batch     = 100
 	)
+	assetKey := liveTestStreamID(stream)
 	conn, dsn := startRealPGWithDSN(t)
 	setupLiveThumbnailNode(t, stream)
 	seedThumbnailHistory(t, conn, assetKey, published, failed)
@@ -136,12 +136,15 @@ func TestThumbnailCleanupCostIsIndependentOfHistory_RealPG(t *testing.T) {
 	foregroundCfg, backgroundCfg, _ := database.BulkheadConfigs()
 	foreground, _ := openDistantPool(t, dsn, 75*time.Millisecond)
 	background, _ := openDistantPool(t, dsn, 75*time.Millisecond)
+	live, _ := openDistantPool(t, dsn, 75*time.Millisecond)
 	foreground.SetMaxOpenConns(foregroundCfg.MaxOpenConns)
 	background.SetMaxOpenConns(backgroundCfg.MaxOpenConns)
-	previousDB, previousBG := db, bgDB
+	live.SetMaxOpenConns(database.LivePoolConfig().MaxOpenConns)
+	previousDB, previousBG, previousLive := db, bgDB, livePool
 	SetDB(foreground)
 	SetBackgroundDB(background)
-	t.Cleanup(func() { SetDB(previousDB); SetBackgroundDB(previousBG) })
+	SetLiveDB(live)
+	t.Cleanup(func() { SetDB(previousDB); SetBackgroundDB(previousBG); SetLiveDB(previousLive) })
 	stop := make(chan struct{})
 	var cleaning sync.WaitGroup
 	cleaning.Go(func() {
