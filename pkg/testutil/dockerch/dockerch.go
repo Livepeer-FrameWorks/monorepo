@@ -24,8 +24,19 @@ type Harness struct {
 	SQL    database.ClickHouseConn
 }
 
+// ClickHouseAddrEnv names a running server that already holds the baseline.
+// Tests then use it, with the password from ClickHousePasswordEnv, instead of
+// starting a container, and share its rows.
+const (
+	ClickHouseAddrEnv     = "FRAMEWORKS_CLICKHOUSE_TEST_ADDR"
+	ClickHousePasswordEnv = "FRAMEWORKS_CLICKHOUSE_TEST_PASSWORD"
+)
+
 func StartCurrent(t testing.TB, repositoryRoot, namePrefix string) Harness {
 	t.Helper()
+	if addr := os.Getenv(ClickHouseAddrEnv); addr != "" {
+		return connect(t, addr, os.Getenv(ClickHousePasswordEnv))
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -56,9 +67,12 @@ func StartCurrent(t testing.TB, repositoryRoot, namePrefix string) Harness {
 	if err != nil {
 		t.Fatalf("resolve ClickHouse native port: %v", err)
 	}
-	cfg := database.ClickHouseConfig{
-		Addr: []string{strings.TrimSpace(port)}, Database: "periscope", Username: "default",
-	}
+	return connect(t, strings.TrimSpace(port), "")
+}
+
+func connect(t testing.TB, addr, password string) Harness {
+	t.Helper()
+	cfg := database.ClickHouseConfig{Addr: []string{addr}, Database: "periscope", Username: "default", Password: password}
 	logger := logging.NewLogger()
 	conn, err := database.ConnectClickHouseNative(cfg, logger)
 	if err != nil {

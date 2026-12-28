@@ -58,7 +58,10 @@ type Database struct {
 	Log string `yaml:"log"`
 	// Settings are session settings for the statements that erase.
 	Settings map[string]string `yaml:"settings"`
-	Tables   map[string]*Table `yaml:"tables"`
+	// Before lists updates of the account's rows, found by tenant_id = $1, that
+	// run before anything is deleted or cleared. They must be safe to repeat.
+	Before []string          `yaml:"before"`
+	Tables map[string]*Table `yaml:"tables"`
 }
 
 // Table is the rule of one table.
@@ -83,8 +86,11 @@ type Table struct {
 	// becomes NULL, or empty where NULL is refused.
 	Replace map[string]string `yaml:"replace"`
 	Keep    *Keep             `yaml:"keep"`
-	Expires *Expiry           `yaml:"expires"`
-	Columns Columns           `yaml:"columns"`
+	// Expires is when the rows of an expiring table are gone. In a table whose
+	// rows are deleted and can name two accounts, it is the end of the rows that
+	// also name another account, which stay until then.
+	Expires *Expiry `yaml:"expires"`
+	Columns Columns `yaml:"columns"`
 }
 
 // Keep is the end date and the reason of a keep rule. Until is a column of the
@@ -295,6 +301,11 @@ func (db *Database) validate() error {
 	if db.Log != "" && db.Tables[db.Log] == nil {
 		problems = append(problems, fmt.Errorf("log %s is not registered", db.Log))
 	}
+	for _, statement := range db.Before {
+		if fields := strings.Fields(statement); len(fields) < 2 || fields[0] != "UPDATE" || db.Tables[fields[1]] == nil || !strings.Contains(statement, "WHERE tenant_id = $1") {
+			problems = append(problems, fmt.Errorf("before: %q does not update a registered table by tenant_id = $1", statement))
+		}
+	}
 	for _, name := range db.TableNames() {
 		for _, problem := range db.tableProblems(name) {
 			problems = append(problems, fmt.Errorf("%s: %s", name, problem))
@@ -376,8 +387,10 @@ func (db *Database) tableProblems(name string) []string {
 			fail("keep until %s is neither a column nor a named date", keep.Until)
 		}
 	}
-	if (table.Rule == RuleExpires) != (table.Expires != nil) {
-		fail("rule expires and the expires entry belong together")
+	if table.Rule == RuleExpires && table.Expires == nil || table.Expires != nil && table.Rule != RuleExpires && (table.Rule != RuleDelete || len(table.Tenant) < 2 || db.Database != ClickHouseDatabase) {
+		fail("rule expires and the expires entry belong together, except in analytics that can name two accounts")
+	} else if db.Database == ClickHouseDatabase && table.Rule == RuleDelete && len(table.Tenant) > 1 && table.Expires == nil {
+		fail("needs the expires entry, the end of the rows that also name another account")
 	} else if table.Expires != nil && !table.has(table.Expires.From) {
 		fail("expiry starts from %q, which is not a column", table.Expires.From)
 	}
@@ -389,6 +402,9 @@ func (db *Database) tableProblems(name string) []string {
 		fail("cannot be traced to a tenant")
 	}
 	for i := range table.Tenant {
+		if db.Database == ClickHouseDatabase && (table.Tenant[i].Column == "" || len(table.Tenant[i].Where) > 0) {
+			fail("a row of analytics is traced to a tenant by a column of its own")
+		}
 		if err := db.checkPath(name, &table.Tenant[i], nil); err != nil {
 			fail("%v", err)
 		}

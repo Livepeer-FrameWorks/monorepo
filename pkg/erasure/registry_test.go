@@ -71,6 +71,7 @@ func TestParseDatabaseRefusesIncompleteRules(t *testing.T) {
 		"untraced parent":        {"table: shop.invoices, match: { invoice_id: id }", "table: shop.jobs, match: { invoice_id: name }", "joins shop.jobs, which cannot be traced"},
 		"loop":                   {"table: shop.invoices, match: { invoice_id: id }", "table: shop.lines, match: { invoice_id: id }", "loops"},
 		"prefix without tenant":  {"notes/{tenant}/", "notes/", "does not contain the tenant"},
+		"unbounded preparation":  {"tables:\n", "before: [UPDATE shop.invoices SET note = '']\ntables:\n", "does not update a registered table by tenant_id"},
 		"undeclared other party": {"    counterparty: [seller_tenant_id]\n", "", "seller_tenant_id is neither a tenant path nor a counterparty"},
 		"two rules for a column": {"anonymise: note", "anonymise: note id", "column id has two rules"},
 		"kept column in delete":  {"columns: tenant_id subject kind object_key seller_tenant_id", "columns: { keep: tenant_id subject kind object_key seller_tenant_id }", `cannot be "keep" in a table with rule delete`},
@@ -108,7 +109,7 @@ func TestParseStoresRefusesIncompleteRules(t *testing.T) {
 }
 
 func TestDeletedRowsFollowTheRule(t *testing.T) {
-	for rule, want := range map[Rule]int64{RuleDelete: 5, RuleKeep: 3, RuleAnonymise: 0, RuleExpires: 0} {
+	for rule, want := range map[Rule]int64{RuleDelete: 3, RuleKeep: 3, RuleAnonymise: 0, RuleExpires: 0} {
 		if got := (TableCount{Rule: rule, Rows: 5, Held: 2}).Deleted(); got != want {
 			t.Errorf("%s deletes %d of 5 rows with 2 held, want %d", rule, got, want)
 		}

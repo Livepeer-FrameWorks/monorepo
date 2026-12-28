@@ -2,6 +2,13 @@
 # The rules and the ways to reach a tenant are described in pkg/erasure.
 database: purser
 log: purser.tenant_erasures
+# A document issued before recipients were recorded shows the subscription's
+# details, so it takes them over before they are cleared.
+before:
+  - UPDATE purser.billing_invoices SET customer_snapshot = purser.billing_customer_snapshot(tenant_id) WHERE tenant_id = $1 AND customer_snapshot IS NULL
+  - UPDATE purser.billing_payments SET customer_snapshot = purser.billing_customer_snapshot(tenant_id) WHERE tenant_id = $1 AND customer_snapshot IS NULL
+  - UPDATE purser.credit_notes SET customer_snapshot = purser.billing_customer_snapshot(tenant_id) WHERE tenant_id = $1 AND customer_snapshot IS NULL
+  - UPDATE purser.simplified_invoices SET customer_snapshot = purser.billing_customer_snapshot(tenant_id) WHERE tenant_id = $1 AND customer_snapshot IS NULL
 dates:
   billing_documents:
     - purser.billing_invoices.retention_until

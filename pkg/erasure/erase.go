@@ -52,8 +52,8 @@ const (
 	erasingSetting = "frameworks.erasing_tenant"
 )
 
-// Erase deletes and anonymises rows of one account, in batches that commit on
-// their own, and recounts the account when it finds no more. Repeating a call
+// Erase deletes and anonymises rows of one account, in PostgreSQL in batches
+// that commit on their own, and recounts the account when it finds no more. Repeating a call
 // is safe.
 //
 // A row stays, and is reported as remaining, while it also leads to another
@@ -64,12 +64,17 @@ func Erase(ctx context.Context, conn *sql.DB, db *Database, request Request) (Re
 	if err != nil {
 		return result, err
 	}
-	if b.catalog == nil {
-		return result, fmt.Errorf("%s is not a PostgreSQL database", db.Database)
+	if b.clickhouse {
+		return b.eraseAnalytics(ctx, conn)
 	}
 	if db.Log != "" {
 		if _, err = conn.ExecContext(ctx, fmt.Sprintf("INSERT INTO %s (tenant_id, request_id) VALUES ($1, $2) ON CONFLICT (tenant_id) DO NOTHING", db.Log), b.tenant, request.ID); err != nil {
 			return result, fmt.Errorf("record the erasure in %s: %w", db.Log, err)
+		}
+	}
+	for _, statement := range db.Before {
+		if _, err = b.run(ctx, conn, statement, []any{b.tenant}); err != nil {
+			return result, fmt.Errorf("prepare the erasure: %w", err)
 		}
 	}
 	order := db.eraseOrder(b.catalog)

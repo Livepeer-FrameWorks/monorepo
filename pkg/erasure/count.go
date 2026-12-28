@@ -19,7 +19,8 @@ type TableCount struct {
 	Rule  Rule
 	Rows  int64
 	// Held is the number of rows that stay for now: rows a keep rule still
-	// keeps, or rows that have not expired yet.
+	// keeps, rows that have not expired yet, or analytics that also name another
+	// account.
 	Held int64
 	// Undated is the number of held rows that are kept without an end.
 	Undated int64
@@ -35,9 +36,7 @@ type TableCount struct {
 // Deleted is the number of rows that erasing the account removes.
 func (c TableCount) Deleted() int64 {
 	switch c.Rule {
-	case RuleDelete:
-		return c.Rows
-	case RuleKeep:
+	case RuleDelete, RuleKeep:
 		return c.Rows - c.Held
 	default:
 		return 0
@@ -135,6 +134,9 @@ func (b *sqlBuilder) countQuery(name string) (string, []any, error) {
 	until := b.until(name, table)
 	held := b.held(table, "until")
 	if b.clickhouse {
+		if table.Rule == RuleDelete && table.Expires != nil {
+			until = fmt.Sprintf("if(%s, %s, NULL)", b.foreign(name, "t"), until)
+		}
 		from := fmt.Sprintf("FROM (SELECT %s AS until FROM %s AS t WHERE %s) AS r", until, name, b.owned(name, "t"))
 		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), toInt64(0) %s", held, from), b.args, nil
 	}

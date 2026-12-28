@@ -108,3 +108,34 @@ BEGIN
  RETURN NEW;
 END;
 $$;
+
+CREATE OR REPLACE FUNCTION purser.retain_issued_invoice_tax()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+ -- An erasure records the recipient that the document shows until then.
+ IF OLD.customer_snapshot IS NULL AND NEW.customer_snapshot IS NOT NULL AND purser.erasing_tenant(OLD.tenant_id)
+     AND to_jsonb(NEW) - 'customer_snapshot' = to_jsonb(OLD) - 'customer_snapshot' THEN
+     RETURN NEW;
+ END IF;
+ IF OLD.tax_status IN ('ready','no_supply') AND
+ ROW(NEW.net_eur_cents,NEW.vat_eur_cents,NEW.gross_eur_cents,NEW.document_net_minor,NEW.document_vat_minor,NEW.document_gross_minor,NEW.tax_status,NEW.tax_policy_version,NEW.tax_decision,NEW.tax_summary,NEW.tax_point_at,NEW.customer_snapshot,NEW.supplier_snapshot)
+ IS DISTINCT FROM ROW(OLD.net_eur_cents,OLD.vat_eur_cents,OLD.gross_eur_cents,OLD.document_net_minor,OLD.document_vat_minor,OLD.document_gross_minor,OLD.tax_status,OLD.tax_policy_version,OLD.tax_decision,OLD.tax_summary,OLD.tax_point_at,OLD.customer_snapshot,OLD.supplier_snapshot)
+ THEN RAISE EXCEPTION 'issued invoice tax facts are immutable; issue a credit note'; END IF;
+ RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION purser.retain_issued_credit_note()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+ -- An erasure records the recipient that the document shows until then.
+ IF OLD.customer_snapshot IS NULL AND NEW.customer_snapshot IS NOT NULL AND purser.erasing_tenant(OLD.tenant_id)
+     AND to_jsonb(NEW) - 'customer_snapshot' = to_jsonb(OLD) - 'customer_snapshot' THEN
+     RETURN NEW;
+ END IF;
+ IF ROW(NEW.tenant_id,NEW.credit_note_number,NEW.source_document_type,NEW.source_document_id,NEW.reversal_reference_type,NEW.reversal_reference_id,NEW.amount_cents,NEW.currency,NEW.reason,NEW.issued_at,NEW.customer_snapshot,NEW.supplier_snapshot,NEW.net_eur_cents,NEW.vat_eur_cents,NEW.gross_eur_cents,NEW.document_net_minor,NEW.document_vat_minor,NEW.document_gross_minor,NEW.tax_policy_version,NEW.tax_summary)
+ IS DISTINCT FROM ROW(OLD.tenant_id,OLD.credit_note_number,OLD.source_document_type,OLD.source_document_id,OLD.reversal_reference_type,OLD.reversal_reference_id,OLD.amount_cents,OLD.currency,OLD.reason,OLD.issued_at,OLD.customer_snapshot,OLD.supplier_snapshot,OLD.net_eur_cents,OLD.vat_eur_cents,OLD.gross_eur_cents,OLD.document_net_minor,OLD.document_vat_minor,OLD.document_gross_minor,OLD.tax_policy_version,OLD.tax_summary)
+ THEN RAISE EXCEPTION 'issued credit note facts are immutable'; END IF;
+ RETURN NEW;
+END;
+$$;

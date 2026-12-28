@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 
 	dbsql "github.com/Livepeer-FrameWorks/monorepo/pkg/database/sql"
@@ -203,10 +204,11 @@ WHERE database = 'periscope' AND (database, table) IN (
 	if t.Failed() {
 		return
 	}
-	if _, err := conn.ExecContext(ctx, "INSERT INTO periscope.api_events (tenant_id) VALUES (?), (?)", tenantA, tenantB); err != nil {
+	tenant := uuid.NewString()
+	if _, err := conn.ExecContext(ctx, "INSERT INTO periscope.api_events (tenant_id, timestamp) SELECT arrayJoin([toUUID(?), toUUID(?)]), now()", tenant, uuid.NewString()); err != nil {
 		t.Fatal(err)
 	}
-	counts, err := Count(ctx, conn, db, tenantA)
+	counts, err := Count(ctx, conn, db, tenant)
 	if err != nil {
 		t.Fatal(err)
 	}

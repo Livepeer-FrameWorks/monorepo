@@ -42,6 +42,8 @@
             <access_management>0</access_management>
             <allow_databases>
                 <database>periscope</database>
+                <!-- Erasing an account reads each server's progress there. -->
+                <database>system</database>
             </allow_databases>
         </frameworks>
 

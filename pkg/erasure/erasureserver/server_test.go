@@ -77,7 +77,7 @@ func TestCountTenantDataReturnsTablesWithRowsAndBlockers(t *testing.T) {
 	}
 	table := got.GetTables()[0]
 	if table.GetDatabase() != "bosun" || table.GetTable() != "bosun.webhook_endpoints" || table.GetRule() != "delete" ||
-		table.GetRows() != 5 || table.GetDeletedRows() != 5 || table.GetHeldRows() != 3 ||
+		table.GetRows() != 5 || table.GetDeletedRows() != 2 || table.GetHeldRows() != 3 ||
 		table.GetUndatedRows() != 1 || table.GetAnonymisedRows() != 2 || !table.GetHeldUntil().AsTime().Equal(until) {
 		t.Fatalf("table = %v", table)
 	}

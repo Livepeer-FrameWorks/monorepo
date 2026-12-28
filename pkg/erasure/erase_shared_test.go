@@ -252,3 +252,40 @@ func TestEraseFindsTheAuthorityOfADeletedRecording_RealPG(t *testing.T) {
 		}
 	}
 }
+
+// A document from before recipients were recorded shows the subscription's
+// billing details. It is kept by law, so erasing them must not empty it.
+func TestEraseLeavesKeptDocumentsTheirRecipient_RealPG(t *testing.T) {
+	conn, db := openRegistered(t, "purser")
+	documents := []string{"billing_invoices", "billing_payments", "credit_notes", "simplified_invoices"}
+	shared := &world{rows: map[string]map[string]string{}}
+	quietly(t, conn, func() {
+		newSeeder(t, conn, db, tenantA, "now() + interval '10 days'", shared).seedAll()
+		statements := []string{
+			"UPDATE purser.tenant_subscriptions SET billing_name = 'Ada Recipient' WHERE tenant_id = '" + tenantA + "'",
+			"UPDATE purser.billing_invoices SET status = 'paid', tax_status = 'ready', net_eur_cents = 0, vat_eur_cents = 0, gross_eur_cents = 0, document_net_minor = 0, document_vat_minor = 0, document_gross_minor = 0, tax_point_at = now(), tax_policy_version = '1', tax_decision = '{}', tax_summary = '[]'",
+		}
+		for _, table := range documents {
+			statements = append(statements, "UPDATE purser."+table+" SET customer_snapshot = NULL")
+		}
+		for _, statement := range statements {
+			if _, err := conn.ExecContext(t.Context(), statement); err != nil {
+				t.Fatalf("%v\n%s", err, statement)
+			}
+		}
+	})
+	if _, err := conn.ExecContext(t.Context(), "UPDATE purser.billing_invoices SET customer_snapshot = '{}'"); err == nil {
+		t.Fatal("an issued invoice took a recipient outside an erasure")
+	}
+	eraseUntilDone(t, conn, db, tenantA)
+	for _, table := range documents {
+		var name sql.NullString
+		if err := conn.QueryRowContext(t.Context(), "SELECT customer_snapshot->>'name' FROM purser."+table+" WHERE tenant_id = $1", tenantA).Scan(&name); err != nil || name.String != "Ada Recipient" {
+			t.Errorf("%s names the recipient %q (%v)", table, name.String, err)
+		}
+	}
+	var left int
+	if err := conn.QueryRowContext(t.Context(), "SELECT count(*) FROM purser.tenant_subscriptions WHERE billing_name = 'Ada Recipient'").Scan(&left); err != nil || left != 0 {
+		t.Errorf("the subscription still names the customer (%v)", err)
+	}
+}
