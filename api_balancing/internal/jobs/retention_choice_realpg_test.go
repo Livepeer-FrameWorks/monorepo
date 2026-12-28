@@ -104,15 +104,11 @@ func TestPurgeKeepsMediaExpiredAgainstTheChoice_RealPG(t *testing.T) {
 	expired := "-40 days -1 hours"
 	for _, name := range []string{"right", "keep", "later", "unknown"} {
 		insert(retentionTenant, name, "dvr", "", name, "40 days", expired)
-		insert(retentionTenant, "c-"+name, "vod", "dvr_chapter", name, "40 days", expired)
 	}
 	insert(unreachableTenant, "keep-unread", "clip", "", "s", "40 days", expired)
-	insert(retentionTenant, "keep-lone-chapter", "vod", "dvr_chapter", "gone", "40 days", expired)
 	// Requested deletions: by the horizon they never reached, or by the event.
 	insert(retentionTenant, "keep-before-horizon", "clip", "", "s", "40 days", "5 days")
-	insert(retentionTenant, "keep-no-horizon", "clip", "", "s", "40 days", nil)
 	insert(retentionTenant, "keep-requested", "dvr", "", "requested", "40 days", expired)
-	insert(retentionTenant, "c-requested", "vod", "dvr_chapter", "requested", "40 days", expired)
 	retentionExec(t, db, `INSERT INTO foghorn.artifact_event_outbox (event_kind, tenant_id, artifact_id) VALUES ('artifact_deleted', $1::uuid, 'keep-requested')`, retentionTenant)
 	retentionExec(t, db, `UPDATE foghorn.artifacts SET catalog_synced_rev = catalog_revision`)
 
@@ -124,7 +120,7 @@ func TestPurgeKeepsMediaExpiredAgainstTheChoice_RealPG(t *testing.T) {
 	})
 	job.purgeArtifactBytesAndRows(t.Context())
 	stays := map[string]string{
-		"keep": "keep", "c-keep": "keep", "later": "keep", "c-later": "keep", "unknown": "", "c-unknown": "", "keep-unread": "", "keep-lone-chapter": "",
+		"keep": "keep", "later": "keep", "unknown": "", "keep-unread": "",
 	}
 	rows, err := db.QueryContext(t.Context(), `SELECT artifact_hash, COALESCE(purge_verdict, '') FROM foghorn.artifacts`)
 	if err != nil {

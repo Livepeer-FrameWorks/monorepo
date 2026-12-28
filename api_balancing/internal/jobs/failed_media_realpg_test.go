@@ -46,14 +46,15 @@ func TestFailedMediaFollowsTheCustomersChoice_RealPG(t *testing.T) {
 		}
 	}
 
-	// One that was deleted by age before, without a request for it, is kept for a
-	// restore; one the customer deleted is not.
-	retentionExec(t, db, `UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = NULL, updated_at = NOW() - INTERVAL '31 days' WHERE artifact_hash IN ('object', 'completing')`)
+	// One that its age deleted before, without a request for it, is kept for a
+	// restore. One the customer deleted is not. Where neither shows, it stays.
+	retentionExec(t, db, `UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = NULL, updated_at = NOW() - INTERVAL '31 days' WHERE artifact_hash IN ('object', 'completing', 'node-copy')`)
+	retentionExec(t, db, `UPDATE foghorn.artifacts SET created_at = NOW() - INTERVAL '70 days' WHERE artifact_hash = 'object'`)
 	retentionExec(t, db, `INSERT INTO foghorn.artifact_event_outbox (event_kind, tenant_id, artifact_id) VALUES ('artifact_deleted', $1, 'completing')`, retentionTenant)
 	purge.purgeArtifactBytesAndRows(t.Context())
-	for hash, want := range map[string]string{"object": "retention keep", "completing": "other"} {
+	for hash, want := range map[string]string{"object": "retention keep", "completing": "other", "node-copy": "unknown"} {
 		var got string
-		if err := db.QueryRowContext(t.Context(), `SELECT TRIM(deletion_cause || ' ' || COALESCE(purge_verdict, '')) FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&got); err != nil || got != want {
+		if err := db.QueryRowContext(t.Context(), `SELECT TRIM(COALESCE(deletion_cause, 'unknown') || ' ' || COALESCE(purge_verdict, '')) FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&got); err != nil || got != want {
 			t.Errorf("deleted %s is %q (%v), want %q", hash, got, err, want)
 		}
 	}

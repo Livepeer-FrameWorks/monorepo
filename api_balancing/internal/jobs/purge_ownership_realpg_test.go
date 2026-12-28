@@ -83,10 +83,10 @@ func TestPurgeOwnershipFilter_RealPG(t *testing.T) {
 			INSERT INTO foghorn.artifacts
 			  (artifact_hash, artifact_type, tenant_id, status, sync_status, storage_location,
 			   storage_cluster_id, origin_cluster_id, durable_backend_local, backend_id,
-			   catalog_revision, catalog_synced_rev, updated_at)
+			   catalog_revision, catalog_synced_rev, updated_at, deletion_cause)
 			VALUES ($1, 'clip', $2::uuid, 'deleted', 'synced', 'local',
 			   $3, NULL, $4, $5,
-			   1, 1, NOW() - INTERVAL '40 days')`, hash, tid, nullable(storageCluster), durableLocal, nullable(backendID)); err != nil {
+			   1, 1, NOW() - INTERVAL '40 days', 'other')`, hash, tid, nullable(storageCluster), durableLocal, nullable(backendID)); err != nil {
 			t.Fatalf("seed %s: %v", hash, err)
 		}
 		// The catalog-revision trigger bumps catalog_revision on insert (monotonic). Ack the deletion so the

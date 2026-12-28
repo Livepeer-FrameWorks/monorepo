@@ -28,7 +28,7 @@ ORDER BY a.artifact_hash
 LIMIT 20000;
 
 -- name: ListRecordingsOfStream :many
-SELECT artifact_hash FROM foghorn.artifacts
+SELECT artifact_hash, COALESCE(status, '')::text AS status, ended_at, retention_until, COALESCE(deletion_cause, '')::text AS deletion_cause FROM foghorn.artifacts
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND stream_internal_name = sqlc.arg(stream_internal_name)::text
   AND artifact_type = 'dvr' AND federated_pointer = false
 ORDER BY artifact_hash

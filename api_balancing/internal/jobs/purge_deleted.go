@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -204,8 +205,17 @@ func (j *PurgeDeletedJob) markFailedArtifactsDeleted(ctx context.Context) {
 // when the job starts: the evidence of a requested deletion is pruned after 30
 // days.
 func (j *PurgeDeletedJob) classifyDeletions(ctx context.Context) {
-	if _, err := foghorndb.New(j.db).ClassifyDeletedArtifacts(ctx); err != nil {
+	unattributed, err := control.ClassifyDeletedArtifacts(ctx, j.db, "")
+	if err != nil {
 		j.logger.WithError(err).Warn("Purge: classifying deleted artifacts failed; unclassified ones stay")
+	}
+	for page := range slices.Chunk(unattributed, 100) {
+		names := make([]string, 0, len(page))
+		for _, row := range page {
+			names = append(names, row.TenantID+"/"+row.ArtifactHash)
+		}
+		j.logger.WithFields(logging.Fields{"count": len(unattributed), "artifacts": names}).
+			Warn("Purge: nothing shows why these artifacts were deleted; their media stays")
 	}
 }
 
@@ -214,6 +224,7 @@ func (j *PurgeDeletedJob) classifyDeletions(ctx context.Context) {
 // the choice is kept for a restore; an unanswered question is asked again.
 func (j *PurgeDeletedJob) confirmRetentionPurges(ctx context.Context) {
 	queries := foghorndb.New(j.db)
+	recordings := control.NewChapterRecordings(j.db)
 	kept := 0
 	for after := ""; ctx.Err() == nil; {
 		rows, err := queries.ListUnconfirmedRetentionPurges(ctx, foghorndb.ListUnconfirmedRetentionPurgesParams{RetentionInterval: j.retentionAge.String(), AfterHash: after, PageLimit: retentionChoicePage})
@@ -227,16 +238,25 @@ func (j *PurgeDeletedJob) confirmRetentionPurges(ctx context.Context) {
 		after = rows[len(rows)-1].ArtifactHash
 		questions := make([]retentionQuestion, 0, len(rows))
 		for _, row := range rows {
-			artifactType, anchor := row.ArtifactType, row.CreatedAt
+			artifactType, anchor, until, recordingHash := row.ArtifactType, row.CreatedAt, row.RetentionUntil, row.RecordingHash
 			switch {
 			case row.OriginType == "dvr_chapter":
-				artifactType, anchor = "chapter", row.RecordingEndedAt
+				// The recording's horizon decides: a chapter can lack one.
+				artifactType, anchor, until = "chapter", row.RecordingEndedAt, row.RecordingRetentionUntil
+				if recordingHash == "" {
+					recording, _, err := recordings.Of(ctx, row.TenantID, row.StreamInternalName, row.ChapterID)
+					if err != nil {
+						j.logger.WithError(err).Warn("Purge: finding a chapter's recording failed; the media stays")
+						return
+					}
+					recordingHash, anchor, until = recording.ArtifactHash, recording.EndedAt, recording.RetentionUntil
+				}
 			case artifactType == "dvr" && row.EndedAt.Valid:
 				anchor = row.EndedAt
 			}
 			questions = append(questions, retentionQuestion{
-				hash: row.ArtifactHash, tenantID: row.TenantID, artifactType: artifactType, recordingHash: row.RecordingHash,
-				stream: row.StreamInternalName, anchorAt: anchor, until: row.RetentionUntil,
+				hash: row.ArtifactHash, tenantID: row.TenantID, artifactType: artifactType, recordingHash: recordingHash,
+				stream: row.StreamInternalName, anchorAt: anchor, until: until,
 			})
 		}
 		confirmed := askRetentionChoices(ctx, j.choices, j.logger, questions)

@@ -173,9 +173,10 @@ func TestSoftDeleteDVRAndChapters(t *testing.T) {
 	mock.ExpectExec(`UPDATE foghorn.artifacts SET status = 'deleted'.*WHERE artifact_hash = \$1 AND tenant_id = \$2::uuid AND artifact_type = 'dvr' AND federated_pointer = false AND status <> 'deleted'`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*FROM foghorn.dvr_chapters c\s+WHERE c.artifact_hash = \$1.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
+	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*FROM foghorn.dvr_chapters c\s+JOIN foghorn.artifacts parent.*WHERE c.artifact_hash = \$1.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("chap-art-1").AddRow("chap-art-2"))
+	mock.ExpectExec("ReleaseExpiredChaptersOfDeletedDVR").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM foghorn.dvr_chapters c\s+USING foghorn.artifacts parent.*parent.tenant_id = \$2::uuid`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
@@ -222,9 +223,10 @@ func TestSoftDeleteDVRAndChapters_AlreadyDeletedNoReemit(t *testing.T) {
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	// Cascade still runs but finds no live children.
-	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*FROM foghorn.dvr_chapters c\s+WHERE c.artifact_hash = \$1.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
+	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*FROM foghorn.dvr_chapters c\s+JOIN foghorn.artifacts parent.*WHERE c.artifact_hash = \$1.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectExec("ReleaseExpiredChaptersOfDeletedDVR").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM foghorn.dvr_chapters c\s+USING foghorn.artifacts parent.*parent.tenant_id = \$2::uuid`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 0))
@@ -259,6 +261,7 @@ func TestSoftDeleteDVRAndChapters_RepairsLegacyChildren(t *testing.T) {
 	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("chap-art-9"))
+	mock.ExpectExec("ReleaseExpiredChaptersOfDeletedDVR").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM foghorn.dvr_chapters c\s+USING foghorn.artifacts parent.*parent.tenant_id = \$2::uuid`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -303,6 +306,7 @@ func TestRepairDeletedDVRChildrenBatch(t *testing.T) {
 	mock.ExpectQuery(`UPDATE foghorn.artifacts a\s+SET status = 'deleted'.*a.tenant_id = \$2::uuid.*a.federated_pointer = false.*RETURNING a.artifact_hash`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}).AddRow("chap-art-1"))
+	mock.ExpectExec("ReleaseExpiredChaptersOfDeletedDVR").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM foghorn.dvr_chapters c\s+USING foghorn.artifacts parent.*parent.tenant_id = \$2::uuid`).
 		WithArgs("dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))

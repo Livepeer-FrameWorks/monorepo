@@ -305,7 +305,7 @@ func (q *Queries) SettleFederatedArtifactCatalogRevision(ctx context.Context, ar
 
 const tombstoneFederatedArtifact = `-- name: TombstoneFederatedArtifact :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', federated_purge_eligible_at = NOW(), updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', federated_purge_eligible_at = NOW(), updated_at = NOW()
 WHERE artifact_hash = $1
   AND tenant_id = $2::uuid
   AND federated_pointer = true

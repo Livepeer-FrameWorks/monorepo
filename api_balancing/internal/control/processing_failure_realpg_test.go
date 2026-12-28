@@ -126,6 +126,34 @@ func TestProcessingFailureReachesFailed_RealPG(t *testing.T) {
 	})
 }
 
+// An uploaded file stays recorded where it was received when its processing fails.
+func TestFailedUploadKeepsItsStoredFile_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	t.Cleanup(func() { SetDB(prev) })
+	if _, err := conn.Exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, sync_status, size_bytes, s3_url) VALUES ($1, 'vod', $2::uuid, 'completing', 'in_progress', 7, 's3://b/vod/original')`, processingFailureHash, processingFailureTenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(`INSERT INTO foghorn.vod_metadata (artifact_hash, s3_key, s3_upload_id) VALUES ($1, 'vod/original', 'upload')`, processingFailureHash); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := foghorndb.New(conn).AdvanceVodToProcessing(t.Context(), foghorndb.AdvanceVodToProcessingParams{ArtifactHash: processingFailureHash, TenantID: processingFailureTenant, S3UploadID: sql.NullString{String: "upload", Valid: true}}); err != nil || n != 1 {
+		t.Fatalf("advanced %d (%v)", n, err)
+	}
+	if _, err := conn.Exec(`INSERT INTO foghorn.processing_jobs (job_id, tenant_id, artifact_hash, job_type, status, processing_node_id) VALUES ($1::uuid, $2::uuid, $3, 'transcode', 'processing', 'edge-1')`, processingFailureJob, processingFailureTenant, processingFailureHash); err != nil {
+		t.Fatal(err)
+	}
+	if err := processProcessingJobResult(&ipcpb.ProcessingJobResult{JobId: processingFailureJob, Status: "failed", Error: "output renditions incomplete", Outputs: map[string]string{mist.ProcessingResultTenantID: processingFailureTenant}}, "edge-1", logging.NewLogger()); err != nil {
+		t.Fatal(err)
+	}
+	var kept, queued int
+	if err := conn.QueryRow(`SELECT (SELECT COUNT(*) FROM foghorn.artifacts a JOIN foghorn.vod_metadata v USING (artifact_hash) WHERE a.status = 'failed' AND a.sync_status = 'synced' AND a.size_bytes = 7
+			AND a.active_object_key = 'vod/original' AND a.s3_url = 's3://b/vod/original' AND v.s3_key = 'vod/original'), (SELECT COUNT(*) FROM foghorn.staging_cleanup_queue)`).Scan(&kept, &queued); err != nil || kept != 1 || queued != 0 {
+		t.Fatalf("kept %d, queued for removal %d (%v); want the file kept", kept, queued, err)
+	}
+}
+
 // A job retried after a failed attempt and then completed reports no error: the
 // requeue's reason described the attempt the completion superseded.
 func TestCompletedProcessingJobClearsRetryReason_RealPG(t *testing.T) {

@@ -132,7 +132,7 @@ func (s *FoghornGRPCServer) UndeleteAsset(ctx context.Context, req *foghornpb.Un
 func (s *FoghornGRPCServer) planUndelete(ctx context.Context, tenant, hash string) (undeletePlan, error) {
 	q := foghorndb.New(s.db)
 	// Classification records which deletions somebody asked for.
-	if _, err := q.ClassifyDeletedArtifacts(ctx); err != nil {
+	if _, err := control.ClassifyDeletedArtifacts(ctx, s.db, tenant); err != nil {
 		return undeletePlan{}, err
 	}
 	root, err := q.GetUndeleteCandidate(ctx, foghorndb.GetUndeleteCandidateParams{TenantID: tenant, ArtifactHash: hash})
@@ -147,7 +147,10 @@ func (s *FoghornGRPCServer) planUndelete(ctx context.Context, tenant, hash strin
 			return undeletePlan{}, err
 		}
 	}
-	if root.Status == "deleted" && root.DeletionCause != "retention" {
+	if root.Status == "deleted" && root.DeletionCause == "" {
+		return undeletePlan{}, status.Error(codes.FailedPrecondition, "nothing shows whether retention or a request deleted the asset; its media stays, but it cannot be brought back")
+	}
+	if root.Status == "deleted" && root.DeletionCause != control.DeletionCauseRetention {
 		return undeletePlan{}, status.Error(codes.FailedPrecondition, "the asset was deleted on request, not by retention")
 	}
 	plan := undeletePlan{root: root, question: &commodorepb.MediaRetentionQuestion{
@@ -172,12 +175,12 @@ func (s *FoghornGRPCServer) planUndelete(ctx context.Context, tenant, hash strin
 	if root.EndedAt.Valid {
 		plan.question.AnchorAt = timestamppb.New(root.EndedAt.Time)
 	}
-	chapters, unproven, err := s.deletedChaptersOfRecording(ctx, q, tenant, root.ArtifactHash, root.StreamInternalName, root.UpdatedAt.Time)
+	chapters, unproven, err := s.deletedChaptersOfRecording(ctx, q, tenant, root.ArtifactHash, root.StreamInternalName)
 	if err != nil {
 		return undeletePlan{}, err
 	}
 	for _, unknown := range unproven {
-		plan.refused = append(plan.refused, &foghornpb.UndeleteRefusal{ArtifactHash: unknown, Reason: "a chapter deleted with this recording, but its ID does not follow from the recording"})
+		plan.refused = append(plan.refused, &foghornpb.UndeleteRefusal{ArtifactHash: unknown, Reason: "a deleted chapter of this stream, but its ID does not follow from any of its recordings"})
 	}
 	for _, chapter := range chapters {
 		row := chapter.row
@@ -291,9 +294,9 @@ type deletedChapter struct {
 }
 
 // deletedChaptersOfRecording returns the deleted chapters whose ID follows from
-// the recording, in playing order, and the hashes of chapters deleted in the
-// same transaction that no recording of the stream accounts for.
-func (s *FoghornGRPCServer) deletedChaptersOfRecording(ctx context.Context, q *foghorndb.Queries, tenant, recording, stream string, deletedAt time.Time) ([]deletedChapter, []string, error) {
+// the recording, in playing order, and the hashes of the ones that no recording
+// of the stream accounts for.
+func (s *FoghornGRPCServer) deletedChaptersOfRecording(ctx context.Context, q *foghorndb.Queries, tenant, recording, stream string) ([]deletedChapter, []string, error) {
 	rows, err := q.ListDeletedChaptersOfStream(ctx, foghorndb.ListDeletedChaptersOfStreamParams{TenantID: tenant, StreamInternalName: stream})
 	if err != nil || len(rows) == 0 {
 		return nil, nil, err
@@ -302,12 +305,19 @@ func (s *FoghornGRPCServer) deletedChaptersOfRecording(ctx context.Context, q *f
 	if err != nil {
 		return nil, nil, err
 	}
+	recordings := control.NewChapterRecordings(s.db)
 	var chapters []deletedChapter
 	var unproven []string
 	for _, row := range rows {
 		if proof, ok := proofs[row.ChapterID]; ok {
 			chapters = append(chapters, deletedChapter{row: row, proof: proof})
-		} else if row.UpdatedAt.Time.Equal(deletedAt) {
+			continue
+		}
+		_, elsewhere, err := recordings.Of(ctx, tenant, stream, row.ChapterID)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !elsewhere {
 			unproven = append(unproven, row.ArtifactHash)
 		}
 	}
@@ -317,18 +327,12 @@ func (s *FoghornGRPCServer) deletedChaptersOfRecording(ctx context.Context, q *f
 
 // recordingOfChapter finds the recording a deleted chapter's ID follows from.
 func (s *FoghornGRPCServer) recordingOfChapter(ctx context.Context, q *foghorndb.Queries, tenant string, chapter foghorndb.GetUndeleteCandidateRow) (foghorndb.GetUndeleteCandidateRow, error) {
-	recordings, err := q.ListRecordingsOfStream(ctx, foghorndb.ListRecordingsOfStreamParams{TenantID: tenant, StreamInternalName: chapter.StreamInternalName})
+	recording, ok, err := control.NewChapterRecordings(s.db).Of(ctx, tenant, chapter.StreamInternalName, chapter.OriginID)
 	if err != nil {
 		return foghorndb.GetUndeleteCandidateRow{}, err
 	}
-	for _, recording := range recordings {
-		proofs, err := control.RecordingChapterIDs(ctx, s.db, recording)
-		if err != nil {
-			return foghorndb.GetUndeleteCandidateRow{}, err
-		}
-		if _, ok := proofs[chapter.OriginID]; ok {
-			return q.GetUndeleteCandidate(ctx, foghorndb.GetUndeleteCandidateParams{TenantID: tenant, ArtifactHash: recording})
-		}
+	if ok {
+		return q.GetUndeleteCandidate(ctx, foghorndb.GetUndeleteCandidateParams{TenantID: tenant, ArtifactHash: recording.ArtifactHash})
 	}
 	return foghorndb.GetUndeleteCandidateRow{}, status.Errorf(codes.FailedPrecondition, "chapter %s does not follow from any recording of its stream on this cell, so it cannot be linked", chapter.OriginID)
 }

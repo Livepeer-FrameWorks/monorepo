@@ -270,21 +270,8 @@ func (j *RetentionJob) expireArtifactWithGuard(ctx context.Context, hash, artifa
 		// now-deleted parent isn't re-dispatched forever.
 		if artifactType == "dvr" {
 			stage = "cascade"
-			tenant := ""
-			tenant = deletedTenantID
-			children, cErr := control.CascadeDVRChildrenTx(ctx, tx, hash, tenant)
-			if cErr != nil {
+			if _, cErr := control.CascadeDVRChildrenTx(ctx, tx, hash, deletedTenantID); cErr != nil {
 				return cErr
-			}
-			// The chapters went for the reason their recording did.
-			cause := "other"
-			if guard == nil && retentionUntil.Valid {
-				cause = "retention"
-			}
-			if len(children) > 0 {
-				if cErr = foghorndb.New(tx).SetChapterDeletionCause(ctx, foghorndb.SetChapterDeletionCauseParams{DeletionCause: cause, TenantID: tenant, ArtifactHashes: children}); cErr != nil {
-					return cErr
-				}
 			}
 		}
 

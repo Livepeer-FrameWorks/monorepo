@@ -403,7 +403,7 @@ message InspectAssetResponse {
   // media is not a restored file.
   InspectedRestore operator_restore = 31;
   // Set for a deleted asset. deletion_cause is retention, other (somebody asked
-  // for it) or empty when not yet classified; purge_verdict says for one deleted
+  // for it) or empty when nothing shows which it was; purge_verdict says for one deleted
   // by retention whether its bytes may be freed (purge) or stay (keep), and is
   // empty until that was decided.
   google.protobuf.Timestamp deleted_at = 32;

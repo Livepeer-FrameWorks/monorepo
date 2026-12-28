@@ -192,7 +192,7 @@ func (q *Queries) ListDeletedChaptersOfStream(ctx context.Context, arg ListDelet
 }
 
 const listRecordingsOfStream = `-- name: ListRecordingsOfStream :many
-SELECT artifact_hash FROM foghorn.artifacts
+SELECT artifact_hash, COALESCE(status, '')::text AS status, ended_at, retention_until, COALESCE(deletion_cause, '')::text AS deletion_cause FROM foghorn.artifacts
 WHERE tenant_id = $1::uuid AND stream_internal_name = $2::text
   AND artifact_type = 'dvr' AND federated_pointer = false
 ORDER BY artifact_hash
@@ -204,19 +204,33 @@ type ListRecordingsOfStreamParams struct {
 	StreamInternalName string `db:"stream_internal_name" json:"stream_internal_name"`
 }
 
-func (q *Queries) ListRecordingsOfStream(ctx context.Context, arg ListRecordingsOfStreamParams) ([]string, error) {
+type ListRecordingsOfStreamRow struct {
+	ArtifactHash   string       `db:"artifact_hash" json:"artifact_hash"`
+	Status         string       `db:"status" json:"status"`
+	EndedAt        sql.NullTime `db:"ended_at" json:"ended_at"`
+	RetentionUntil sql.NullTime `db:"retention_until" json:"retention_until"`
+	DeletionCause  string       `db:"deletion_cause" json:"deletion_cause"`
+}
+
+func (q *Queries) ListRecordingsOfStream(ctx context.Context, arg ListRecordingsOfStreamParams) ([]ListRecordingsOfStreamRow, error) {
 	rows, err := q.db.QueryContext(ctx, listRecordingsOfStream, arg.TenantID, arg.StreamInternalName)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListRecordingsOfStreamRow{}
 	for rows.Next() {
-		var artifact_hash string
-		if err := rows.Scan(&artifact_hash); err != nil {
+		var i ListRecordingsOfStreamRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.Status,
+			&i.EndedAt,
+			&i.RetentionUntil,
+			&i.DeletionCause,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, artifact_hash)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

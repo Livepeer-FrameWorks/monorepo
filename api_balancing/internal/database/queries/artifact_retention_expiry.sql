@@ -32,11 +32,6 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id = sqlc.arg(tenant_id
   AND status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND retention_until = sqlc.arg(expired_at)::timestamp;
 
--- name: SetChapterDeletionCause :exec
-UPDATE foghorn.artifacts SET deletion_cause = sqlc.arg(deletion_cause)::text
-WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
-  AND status = 'deleted';
-
 -- name: ExpireArtifactIfStillEligible :one
 UPDATE foghorn.artifacts
 SET status = 'deleted', updated_at = NOW(), purge_verdict = NULL,

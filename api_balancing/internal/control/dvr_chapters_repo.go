@@ -1009,6 +1009,11 @@ func CascadeDVRChildrenTx(ctx context.Context, tx *sql.Tx, dvrHash, tenant strin
 	if err != nil {
 		return nil, fmt.Errorf("delete dvr: cascade child chapters: %w", err)
 	}
+	if err := q.ReleaseExpiredChaptersOfDeletedDVR(ctx, foghorndb.ReleaseExpiredChaptersOfDeletedDVRParams{
+		ArtifactHash: dvrHash, TenantID: tenant,
+	}); err != nil {
+		return nil, fmt.Errorf("delete dvr: release expired chapters: %w", err)
+	}
 	// Tenant-scoped via the parent artifact (dvr_chapters has no tenant column): join foghorn.artifacts
 	// so the ledger delete can't reach a same-hash parent owned by another tenant.
 	if err := q.DeleteDVRChapterRowsForTenant(ctx, foghorndb.DeleteDVRChapterRowsForTenantParams{

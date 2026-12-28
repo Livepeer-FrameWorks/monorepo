@@ -55,7 +55,7 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 
 -- name: TombstoneFederatedArtifact :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', federated_purge_eligible_at = NOW(), updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', federated_purge_eligible_at = NOW(), updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND federated_pointer = true

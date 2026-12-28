@@ -639,15 +639,19 @@ retry. Tenant identity comes from Foghorn's denormalized `artifacts.tenant_id`.
 
 **Media deleted by retention needs a confirmed choice.** `deletion_cause` says why
 an artifact was deleted: `retention`, or `other` for a delete somebody asked for.
-Rows without a cause are classified from their horizon and their
-`artifact_deleted` event. Before the bytes of a `retention` row are freed, the job
+Every deletion writes it in its own transaction. Rows without one are classified from
+evidence. A request left its `artifact_deleted` event, a deletion before the
+horizon, or an aborted upload's missing metadata; a deletion after the horizon was
+one by retention. A chapter takes the cause of its recording, which its chapter ID
+proves. A row that nothing accounts for keeps no cause: its media stays, and the job
+and `frameworks asset inspect` name it. `updated_at` of a deleted row stays the time
+of the deletion. Before the bytes of a `retention` row are freed, the job
 asks Commodore whether the horizon was the customer's choice and records
 `purge_verdict`: `purge` frees them, `keep` holds them for a restore, and an
 unanswered question is asked again on the next run. Once the catalog entry is gone,
 only a horizon of thirty days after the recording ended is doubted, because that is
 the substitute for a choice that could not be read. A chapter whose recording
-cannot be identified stays. A failed item that was deleted by its age while its
-original was still held counts as deleted by retention, so it is kept too.
+cannot be identified stays.
 
 **An operator can undo a deletion by retention** (`UndeleteAsset`,
 `frameworks asset undelete`). The chapter rows are gone by then, but a chapter ID is

@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	"github.com/lib/pq"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -205,6 +206,34 @@ func TestUndeleteRecordingWithChapters_RealPG(t *testing.T) {
 	}
 }
 
+// Chapters that never had a horizon come back with their recording, also after a
+// late node report moved the recording's time, and next to another recording of
+// the stream that has the chapters' time and was deleted on request.
+func TestUndeleteChaptersWithoutAHorizon_RealPG(t *testing.T) {
+	const neighbour = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	f := newUndeleteFixture(t)
+	hashes := f.expire(recordingHash, 3)
+	others := f.expire(neighbour, 2)
+	f.exec(`UPDATE foghorn.artifacts SET retention_until = NULL, ended_at = NULL WHERE origin_type = 'dvr_chapter' AND artifact_hash <> $1`, hashes[0])
+	f.exec(`UPDATE foghorn.artifacts c SET updated_at = n.updated_at FROM foghorn.artifacts n WHERE n.artifact_hash = $1 AND c.artifact_hash = ANY($2)`, neighbour, pq.Array(hashes))
+	f.exec(`UPDATE foghorn.artifacts SET updated_at = updated_at - INTERVAL '1829 seconds' WHERE artifact_hash = ANY($1)`, pq.Array(append(others, hashes...)))
+	f.exec(`UPDATE foghorn.artifacts SET updated_at = updated_at - INTERVAL '1829 seconds', retention_until = NOW() + INTERVAL '20 days' WHERE artifact_hash = $1`, neighbour)
+
+	if report, err := f.undelete(neighbour, false); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("a recording deleted on request = %v, %v", report, err)
+	}
+	report, err := f.undelete(recordingHash, true)
+	if err != nil || len(report.GetMedia()) != 4 || len(report.GetRefused()) != 0 {
+		t.Fatalf("undelete = %v, %v", report, err)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM foghorn.artifacts WHERE status = 'ready' AND artifact_hash = ANY($1)`, pq.Array(hashes)); n != 3 {
+		t.Fatalf("%d of 3 chapters are back", n)
+	}
+	if n := f.count(`SELECT COUNT(*) FROM foghorn.artifacts WHERE deletion_cause = 'other' AND artifact_hash = ANY($1)`, pq.Array(append(others, neighbour))); n != 3 {
+		t.Fatalf("%d of 3 rows of the other recording count as deleted on request", n)
+	}
+}
+
 // An upload that failed and was deleted by its age comes back as failed, with its
 // original, not as playable media.
 func TestUndeleteFailedUpload_RealPG(t *testing.T) {
@@ -243,7 +272,7 @@ func TestUndeleteRefusals_RealPG(t *testing.T) {
 	}
 	f.store.err = nil
 	f.exec(`UPDATE foghorn.artifacts SET size_bytes = NULL WHERE artifact_hash = $1`, hashes[0])
-	if report, err := f.undelete(recordingHash, true); err != nil || len(report.GetMedia()) != 0 || len(report.GetRefused()) != 1 {
+	if report, err := f.undelete(recordingHash, true); err != nil || len(report.GetMedia()) != 0 || len(report.GetRefused()) != 2 {
 		t.Errorf("media without a recorded size = %v, %v", report, err)
 	}
 	if _, err := f.s.UndeleteAsset(t.Context(), &foghornpb.UndeleteAssetRequest{TenantId: undeleteTenant, ArtifactHash: recordingHash}); status.Code(err) != codes.PermissionDenied && status.Code(err) != codes.Unauthenticated {

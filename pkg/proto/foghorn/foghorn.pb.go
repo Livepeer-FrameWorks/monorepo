@@ -1949,7 +1949,7 @@ type InspectAssetResponse struct {
 	// media is not a restored file.
 	OperatorRestore *InspectedRestore `protobuf:"bytes,31,opt,name=operator_restore,json=operatorRestore,proto3" json:"operator_restore,omitempty"`
 	// Set for a deleted asset. deletion_cause is retention, other (somebody asked
-	// for it) or empty when not yet classified; purge_verdict says for one deleted
+	// for it) or empty when nothing shows which it was; purge_verdict says for one deleted
 	// by retention whether its bytes may be freed (purge) or stay (keep), and is
 	// empty until that was decided.
 	DeletedAt     *timestamppb.Timestamp `protobuf:"bytes,32,opt,name=deleted_at,json=deletedAt,proto3" json:"deleted_at,omitempty"`

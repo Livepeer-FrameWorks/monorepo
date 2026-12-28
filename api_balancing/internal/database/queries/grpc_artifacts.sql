@@ -37,7 +37,7 @@ LIMIT 1;
 
 -- name: DeleteClipCatalog :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND artifact_type = 'clip'
   AND tenant_id = sqlc.arg(tenant_id)::uuid
@@ -412,7 +412,7 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 
 -- name: FinalizeVodAbort :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND status = 'aborting';
@@ -436,7 +436,7 @@ WHERE a.artifact_hash = sqlc.arg(artifact_hash)
 
 -- name: SoftDeleteVodArtifact :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND artifact_type = 'vod'
   AND tenant_id = sqlc.arg(tenant_id)::uuid

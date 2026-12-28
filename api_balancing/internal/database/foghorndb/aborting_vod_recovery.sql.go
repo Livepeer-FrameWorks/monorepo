@@ -80,7 +80,7 @@ func (q *Queries) ListStaleAbortingVODs(ctx context.Context, arg ListStaleAborti
 
 const markAbortingVODDeleted = `-- name: MarkAbortingVODDeleted :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = $1
   AND tenant_id = $2::uuid
   AND status = 'aborting'

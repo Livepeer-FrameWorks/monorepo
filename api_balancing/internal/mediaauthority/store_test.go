@@ -641,7 +641,7 @@ func TestApplyProjectionTombstonesFederatedPointerAndSettlesCatalogRevision(t *t
 		WithArgs(tenantID, artifactHash, "artifact-id").WillReturnRows(sqlmock.NewRows([]string{"superseded"}).AddRow(false))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO foghorn.media_object_authority_projection")).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(regexp.QuoteMeta("UPDATE foghorn.artifacts\nSET status = 'deleted', federated_purge_eligible_at = NOW(), updated_at = NOW()")).
+	mock.ExpectExec(regexp.QuoteMeta("UPDATE foghorn.artifacts\nSET status = 'deleted', deletion_cause = 'other', federated_purge_eligible_at = NOW(), updated_at = NOW()")).
 		WithArgs(artifactHash, tenantID).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE foghorn.artifacts\nSET catalog_synced_rev = catalog_revision")).
 		WithArgs(artifactHash, tenantID).WillReturnResult(sqlmock.NewResult(0, 1))

@@ -784,6 +784,7 @@ func TestPurgeJobStopCancelsIndependentSchedules(t *testing.T) {
 	}
 	defer db.Close()
 	mock.ExpectExec("ClassifyDeletedArtifacts").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("ListUnattributedDeletions").WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
 	j := NewPurgeDeletedJob(PurgeDeletedConfig{DB: db, Logger: logging.NewLogger()})
 	j.Start()
 	done := make(chan struct{})

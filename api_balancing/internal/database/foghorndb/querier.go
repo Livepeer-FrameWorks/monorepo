@@ -140,11 +140,14 @@ type Querier interface {
 	ClaimUnstartedDVRIntents(ctx context.Context, arg ClaimUnstartedDVRIntentsParams) ([]ClaimUnstartedDVRIntentsRow, error)
 	ClaimVodAbort(ctx context.Context, arg ClaimVodAbortParams) (int64, error)
 	ClaimVodCompletion(ctx context.Context, arg ClaimVodCompletionParams) (int64, error)
-	// A deletion by retention leaves a horizon that had passed. One a customer or
-	// operator asked for also recorded an artifact_deleted event, for the asset or
-	// for the recording that was deleted with it. A failed artifact that went without
-	// such a request while its media is still held was deleted by its age alone.
-	ClassifyDeletedArtifacts(ctx context.Context) (int64, error)
+	// For one tenant, or all when tenant_id is empty. 'other' needs evidence that
+	// somebody asked: the artifact_deleted event of the request, a deletion before
+	// the horizon, or an upload without its metadata, which only an abort removes.
+	// A failed artifact can also go by its age, which leaves the horizon ahead. Its
+	// age rule counts 30 days from creation. A deletion after the horizon is one by
+	// retention. Anything else keeps no cause. Chapters follow their recording and
+	// are left to the caller.
+	ClassifyDeletedArtifacts(ctx context.Context, tenantID string) (int64, error)
 	ClearCurrentChaptersForInactiveDVRs(ctx context.Context) (int64, error)
 	ClearDVRStopObligation(ctx context.Context, arg ClearDVRStopObligationParams) error
 	ClearDtshAttempt(ctx context.Context, arg ClearDtshAttemptParams) (string, error)
@@ -885,7 +888,7 @@ type Querier interface {
 	// One page of a recording's reclaimed segments in sequence order. A recording
 	// can hold hundreds of thousands, so the repair pass never lists it whole.
 	ListReclaimedDVRSegmentsFrom(ctx context.Context, arg ListReclaimedDVRSegmentsFromParams) ([]ListReclaimedDVRSegmentsFromRow, error)
-	ListRecordingsOfStream(ctx context.Context, arg ListRecordingsOfStreamParams) ([]string, error)
+	ListRecordingsOfStream(ctx context.Context, arg ListRecordingsOfStreamParams) ([]ListRecordingsOfStreamRow, error)
 	// Recover every expired federated-pointer saga on the short cadence. The
 	// current signed-authority state selects the same guarded fence that ordinary
 	// discovery would use: tombstone wins, active authority restores only after
@@ -952,9 +955,10 @@ type Querier interface {
 	// A signed tombstone is the resurrection/version fence, but the pointer row is
 	// retained until its cell-local derivatives have been fenced and swept.
 	ListTombstonedFederatedArtifactPointersForPurge(ctx context.Context, retentionInterval string) ([]ListTombstonedFederatedArtifactPointersForPurgeRow, error)
+	// A chapter comes with its recording while its chapter row still names it.
+	ListUnattributedDeletions(ctx context.Context, arg ListUnattributedDeletionsParams) ([]ListUnattributedDeletionsRow, error)
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
-	// A chapter is placed with its recording: by its chapter row, or, when that went
-	// with the recording, by the recording deleted in the same transaction.
+	// A chapter comes with its recording while its chapter row still names it.
 	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
@@ -1286,6 +1290,9 @@ type Querier interface {
 	ReleaseAdmissionEffectNotOwner(ctx context.Context, arg ReleaseAdmissionEffectNotOwnerParams) error
 	ReleaseAdmissionEffects(ctx context.Context, arg ReleaseAdmissionEffectsParams) error
 	ReleaseConfigSeedApplyAckLease(ctx context.Context, arg ReleaseConfigSeedApplyAckLeaseParams) (int64, error)
+	// A chapter that retention deleted earlier no longer waits for a restore once
+	// somebody asked for its recording to go.
+	ReleaseExpiredChaptersOfDeletedDVR(ctx context.Context, arg ReleaseExpiredChaptersOfDeletedDVRParams) error
 	// Keep the token as evidence that the pointer is inside the ordered cleanup
 	// saga, but make the lease immediately reclaimable. Active authority must not
 	// restore the pointer around a cleanup whose byte effects are unknown.
@@ -1435,7 +1442,6 @@ type Querier interface {
 	SetArtifactNodeLastEmittedVersions(ctx context.Context, arg SetArtifactNodeLastEmittedVersionsParams) error
 	SetArtifactSyncStatus(ctx context.Context, arg SetArtifactSyncStatusParams) error
 	SetBillingAttributionCursor(ctx context.Context, arg SetBillingAttributionCursorParams) error
-	SetChapterDeletionCause(ctx context.Context, arg SetChapterDeletionCauseParams) error
 	// A recording has no media file of its own; its catalog tracks are those of
 	// its most recently finalized chapter.
 	SetChapterParentRecordingTracks(ctx context.Context, arg SetChapterParentRecordingTracksParams) error
@@ -1453,6 +1459,7 @@ type Querier interface {
 	SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorRestoreUploadParams) (int64, error)
 	SetOperatorRestoreVODDuration(ctx context.Context, arg SetOperatorRestoreVODDurationParams) error
 	SetPurgeVerdict(ctx context.Context, arg SetPurgeVerdictParams) (int64, error)
+	SetUnattributedDeletionCause(ctx context.Context, arg SetUnattributedDeletionCauseParams) error
 	// SettleAdmissionLegs merges what the callback completed into the flags the locked row holds now, so an
 	// acknowledgement that arrived during the dispatch is kept, and ends the row once every leg is done.
 	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (bool, error)
@@ -1466,6 +1473,7 @@ type Querier interface {
 	SettlePublishingThumbnailFailed(ctx context.Context, attemptID string) error
 	SettleThumbnailRecoveryDone(ctx context.Context, arg SettleThumbnailRecoveryDoneParams) error
 	SkipReconnectPushTargetActivationByID(ctx context.Context, arg SkipReconnectPushTargetActivationByIDParams) (int64, error)
+	// The chapters go for the reason their recording did.
 	SoftDeleteDVRChapterArtifacts(ctx context.Context, arg SoftDeleteDVRChapterArtifactsParams) ([]string, error)
 	SoftDeleteDVRParent(ctx context.Context, arg SoftDeleteDVRParentParams) (int64, error)
 	SoftDeleteVodArtifact(ctx context.Context, arg SoftDeleteVodArtifactParams) (int64, error)

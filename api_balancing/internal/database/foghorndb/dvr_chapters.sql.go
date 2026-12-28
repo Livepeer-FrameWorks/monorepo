@@ -1093,6 +1093,28 @@ func (q *Queries) RefuseDVRChapterFinalizeForCapacity(ctx context.Context, arg R
 	return result.RowsAffected()
 }
 
+const releaseExpiredChaptersOfDeletedDVR = `-- name: ReleaseExpiredChaptersOfDeletedDVR :exec
+UPDATE foghorn.artifacts a SET deletion_cause = 'other', purge_verdict = NULL
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.artifact_type = 'dvr' AND parent.federated_pointer = false
+WHERE c.artifact_hash = $1 AND a.artifact_hash = c.playback_artifact_hash
+  AND a.origin_type = 'dvr_chapter' AND a.tenant_id = $2::uuid AND parent.tenant_id = $2::uuid
+  AND a.federated_pointer = false AND a.status = 'deleted' AND a.deletion_cause IS DISTINCT FROM 'other'
+  AND parent.status = 'deleted' AND parent.deletion_cause = 'other'
+`
+
+type ReleaseExpiredChaptersOfDeletedDVRParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// A chapter that retention deleted earlier no longer waits for a restore once
+// somebody asked for its recording to go.
+func (q *Queries) ReleaseExpiredChaptersOfDeletedDVR(ctx context.Context, arg ReleaseExpiredChaptersOfDeletedDVRParams) error {
+	_, err := q.db.ExecContext(ctx, releaseExpiredChaptersOfDeletedDVR, arg.ArtifactHash, arg.TenantID)
+	return err
+}
+
 const retryDVRChapterFinalize = `-- name: RetryDVRChapterFinalize :execrows
 UPDATE foghorn.dvr_chapters
 SET state = 'closed', last_failure_reason = $1, finalize_node_id = NULL,
@@ -1138,18 +1160,13 @@ func (q *Queries) SetDVRChapterPlaybackID(ctx context.Context, arg SetDVRChapter
 }
 
 const softDeleteDVRChapterArtifacts = `-- name: SoftDeleteDVRChapterArtifacts :many
-UPDATE foghorn.artifacts a SET status = 'deleted', updated_at = NOW()
+UPDATE foghorn.artifacts a SET status = 'deleted', deletion_cause = parent.deletion_cause, updated_at = NOW()
 FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.artifact_type = 'dvr' AND parent.federated_pointer = false
 WHERE c.artifact_hash = $1 AND a.artifact_hash = c.playback_artifact_hash
   AND a.origin_type = 'dvr_chapter' AND a.tenant_id = $2::uuid
   AND a.federated_pointer = false AND a.status <> 'deleted'
-  AND EXISTS (
-      SELECT 1 FROM foghorn.artifacts parent
-      WHERE parent.artifact_hash = c.artifact_hash
-        AND parent.tenant_id = $2::uuid
-        AND parent.artifact_type = 'dvr'
-        AND parent.federated_pointer = false
-  )
+  AND parent.tenant_id = $2::uuid
 RETURNING a.artifact_hash
 `
 
@@ -1158,6 +1175,7 @@ type SoftDeleteDVRChapterArtifactsParams struct {
 	TenantID     string `db:"tenant_id" json:"tenant_id"`
 }
 
+// The chapters go for the reason their recording did.
 func (q *Queries) SoftDeleteDVRChapterArtifacts(ctx context.Context, arg SoftDeleteDVRChapterArtifactsParams) ([]string, error) {
 	rows, err := q.db.QueryContext(ctx, softDeleteDVRChapterArtifacts, arg.ArtifactHash, arg.TenantID)
 	if err != nil {
@@ -1182,7 +1200,7 @@ func (q *Queries) SoftDeleteDVRChapterArtifacts(ctx context.Context, arg SoftDel
 }
 
 const softDeleteDVRParent = `-- name: SoftDeleteDVRParent :execrows
-UPDATE foghorn.artifacts SET status = 'deleted', updated_at = NOW()
+UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = $1 AND tenant_id = $2::uuid
   AND artifact_type = 'dvr' AND federated_pointer = false AND status <> 'deleted'
 `

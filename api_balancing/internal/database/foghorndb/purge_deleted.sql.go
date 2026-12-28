@@ -66,25 +66,28 @@ func (q *Queries) ClaimStaleUploadingVOD(ctx context.Context, arg ClaimStaleUplo
 const classifyDeletedArtifacts = `-- name: ClassifyDeletedArtifacts :execrows
 UPDATE foghorn.artifacts a
 SET deletion_cause = CASE
-    WHEN (a.retention_until IS NULL OR a.retention_until > a.updated_at)
-        AND NOT (COALESCE(a.error_message, '') <> '' AND foghorn.artifact_has_media(a.artifact_hash)) THEN 'other'
     WHEN EXISTS (SELECT 1 FROM foghorn.artifact_event_outbox e
                  WHERE e.event_kind = 'artifact_deleted' AND e.tenant_id = a.tenant_id AND e.artifact_id = a.artifact_hash) THEN 'other'
-    WHEN a.origin_type = 'dvr_chapter' AND EXISTS (
-        SELECT 1 FROM foghorn.artifacts p
-        JOIN foghorn.artifact_event_outbox e ON e.event_kind = 'artifact_deleted' AND e.tenant_id = p.tenant_id AND e.artifact_id = p.artifact_hash
-        WHERE p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr' AND p.status = 'deleted'
-          AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at) THEN 'other'
-    ELSE 'retention' END
+    WHEN a.retention_until <= a.updated_at THEN 'retention'
+    WHEN a.retention_until > a.updated_at AND COALESCE(a.error_message, '') = '' THEN 'other'
+    WHEN a.retention_until IS NULL AND COALESCE(a.error_message, '') <> '' AND a.updated_at >= a.created_at + INTERVAL '30 days' THEN 'retention'
+    WHEN a.artifact_type = 'vod' AND COALESCE(a.s3_url, '') <> '' AND COALESCE(a.active_object_key, '') = '' AND a.sync_status <> 'synced'
+        AND NOT EXISTS (SELECT 1 FROM foghorn.vod_metadata v WHERE v.artifact_hash = a.artifact_hash) THEN 'other'
+    END
 WHERE a.status = 'deleted' AND a.federated_pointer = false AND a.deletion_cause IS NULL
+  AND COALESCE(a.origin_type, '') <> 'dvr_chapter'
+  AND ($1::text = '' OR a.tenant_id = NULLIF($1::text, '')::uuid)
 `
 
-// A deletion by retention leaves a horizon that had passed. One a customer or
-// operator asked for also recorded an artifact_deleted event, for the asset or
-// for the recording that was deleted with it. A failed artifact that went without
-// such a request while its media is still held was deleted by its age alone.
-func (q *Queries) ClassifyDeletedArtifacts(ctx context.Context) (int64, error) {
-	result, err := q.db.ExecContext(ctx, classifyDeletedArtifacts)
+// For one tenant, or all when tenant_id is empty. 'other' needs evidence that
+// somebody asked: the artifact_deleted event of the request, a deletion before
+// the horizon, or an upload without its metadata, which only an abort removes.
+// A failed artifact can also go by its age, which leaves the horizon ahead. Its
+// age rule counts 30 days from creation. A deletion after the horizon is one by
+// retention. Anything else keeps no cause. Chapters follow their recording and
+// are left to the caller.
+func (q *Queries) ClassifyDeletedArtifacts(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, classifyDeletedArtifacts, tenantID)
 	if err != nil {
 		return 0, err
 	}
@@ -234,7 +237,7 @@ func (q *Queries) FenceInterruptedActiveFederatedArtifactPointerPurge(ctx contex
 
 const fenceStaleFederatedArtifactPointerForPurge = `-- name: FenceStaleFederatedArtifactPointerForPurge :execrows
 UPDATE foghorn.artifacts AS artifact
-SET status = 'deleted',
+SET status = 'deleted', deletion_cause = 'other',
     federated_purge_token = $1::uuid,
     federated_purge_lease_until = NOW() + CAST($2 AS text)::interval
 WHERE artifact.artifact_hash = $3
@@ -288,7 +291,7 @@ func (q *Queries) FenceStaleFederatedArtifactPointerForPurge(ctx context.Context
 
 const fenceTombstonedFederatedArtifactPointerForPurge = `-- name: FenceTombstonedFederatedArtifactPointerForPurge :execrows
 UPDATE foghorn.artifacts AS artifact
-SET status = 'deleted',
+SET status = 'deleted', deletion_cause = 'other',
     federated_purge_token = $1::uuid,
     federated_purge_lease_until = NOW() + CAST($2 AS text)::interval
 WHERE artifact.artifact_hash = $3
@@ -843,19 +846,84 @@ func (q *Queries) ListTombstonedFederatedArtifactPointersForPurge(ctx context.Co
 	return items, nil
 }
 
+const listUnattributedDeletions = `-- name: ListUnattributedDeletions :many
+SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type, COALESCE(a.origin_type, '')::text AS origin_type,
+       COALESCE(a.origin_id, '')::text AS chapter_id, COALESCE(a.stream_internal_name, '')::text AS stream_internal_name,
+       COALESCE(a.retention_until <= a.updated_at, false)::boolean AS horizon_passed,
+       COALESCE(p.artifact_hash, '')::text AS recording_hash, COALESCE(p.deletion_cause, '')::text AS recording_cause,
+       COALESCE(p.status, '')::text AS recording_status
+FROM foghorn.artifacts a
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = a.tenant_id
+WHERE a.status = 'deleted' AND a.federated_pointer = false AND a.deletion_cause IS NULL AND a.tenant_id IS NOT NULL
+  AND ($1::text = '' OR a.tenant_id = NULLIF($1::text, '')::uuid)
+  AND a.artifact_hash > $2::text
+ORDER BY a.artifact_hash
+LIMIT $3
+`
+
+type ListUnattributedDeletionsParams struct {
+	TenantID  string `db:"tenant_id" json:"tenant_id"`
+	AfterHash string `db:"after_hash" json:"after_hash"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListUnattributedDeletionsRow struct {
+	ArtifactHash       string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string `db:"tenant_id" json:"tenant_id"`
+	ArtifactType       string `db:"artifact_type" json:"artifact_type"`
+	OriginType         string `db:"origin_type" json:"origin_type"`
+	ChapterID          string `db:"chapter_id" json:"chapter_id"`
+	StreamInternalName string `db:"stream_internal_name" json:"stream_internal_name"`
+	HorizonPassed      bool   `db:"horizon_passed" json:"horizon_passed"`
+	RecordingHash      string `db:"recording_hash" json:"recording_hash"`
+	RecordingCause     string `db:"recording_cause" json:"recording_cause"`
+	RecordingStatus    string `db:"recording_status" json:"recording_status"`
+}
+
+// A chapter comes with its recording while its chapter row still names it.
+func (q *Queries) ListUnattributedDeletions(ctx context.Context, arg ListUnattributedDeletionsParams) ([]ListUnattributedDeletionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnattributedDeletions, arg.TenantID, arg.AfterHash, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnattributedDeletionsRow{}
+	for rows.Next() {
+		var i ListUnattributedDeletionsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.ArtifactType,
+			&i.OriginType,
+			&i.ChapterID,
+			&i.StreamInternalName,
+			&i.HorizonPassed,
+			&i.RecordingHash,
+			&i.RecordingCause,
+			&i.RecordingStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnconfirmedRetentionPurges = `-- name: ListUnconfirmedRetentionPurges :many
 SELECT a.artifact_hash, a.tenant_id::text AS tenant_id, a.artifact_type, COALESCE(a.origin_type, '')::text AS origin_type,
        COALESCE(a.stream_internal_name, '')::text AS stream_internal_name, a.retention_until,
        COALESCE(parent.artifact_hash, '')::text AS recording_hash,
-       parent.ended_at AS recording_ended_at, a.ended_at, a.created_at
+       parent.ended_at AS recording_ended_at, parent.retention_until AS recording_retention_until, a.ended_at, a.created_at, COALESCE(a.origin_id, '')::text AS chapter_id
 FROM foghorn.artifacts a
-LEFT JOIN LATERAL (
-    SELECT p.artifact_hash, p.ended_at FROM foghorn.artifacts p
-    WHERE a.origin_type = 'dvr_chapter' AND p.tenant_id = a.tenant_id AND p.artifact_type = 'dvr'
-      AND (EXISTS (SELECT 1 FROM foghorn.dvr_chapters c WHERE c.playback_artifact_hash = a.artifact_hash AND c.artifact_hash = p.artifact_hash)
-        OR (p.status = 'deleted' AND p.stream_internal_name = a.stream_internal_name AND p.updated_at = a.updated_at))
-    ORDER BY (p.status <> 'deleted') DESC, p.ended_at DESC LIMIT 1
-) parent ON TRUE
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.tenant_id = a.tenant_id
 WHERE a.status = 'deleted' AND a.federated_pointer = false
   AND a.deletion_cause = 'retention' AND a.purge_verdict IS NULL
   AND a.updated_at < NOW() - CAST($1 AS text)::interval
@@ -871,20 +939,21 @@ type ListUnconfirmedRetentionPurgesParams struct {
 }
 
 type ListUnconfirmedRetentionPurgesRow struct {
-	ArtifactHash       string       `db:"artifact_hash" json:"artifact_hash"`
-	TenantID           string       `db:"tenant_id" json:"tenant_id"`
-	ArtifactType       string       `db:"artifact_type" json:"artifact_type"`
-	OriginType         string       `db:"origin_type" json:"origin_type"`
-	StreamInternalName string       `db:"stream_internal_name" json:"stream_internal_name"`
-	RetentionUntil     sql.NullTime `db:"retention_until" json:"retention_until"`
-	RecordingHash      string       `db:"recording_hash" json:"recording_hash"`
-	RecordingEndedAt   sql.NullTime `db:"recording_ended_at" json:"recording_ended_at"`
-	EndedAt            sql.NullTime `db:"ended_at" json:"ended_at"`
-	CreatedAt          sql.NullTime `db:"created_at" json:"created_at"`
+	ArtifactHash            string       `db:"artifact_hash" json:"artifact_hash"`
+	TenantID                string       `db:"tenant_id" json:"tenant_id"`
+	ArtifactType            string       `db:"artifact_type" json:"artifact_type"`
+	OriginType              string       `db:"origin_type" json:"origin_type"`
+	StreamInternalName      string       `db:"stream_internal_name" json:"stream_internal_name"`
+	RetentionUntil          sql.NullTime `db:"retention_until" json:"retention_until"`
+	RecordingHash           string       `db:"recording_hash" json:"recording_hash"`
+	RecordingEndedAt        sql.NullTime `db:"recording_ended_at" json:"recording_ended_at"`
+	RecordingRetentionUntil sql.NullTime `db:"recording_retention_until" json:"recording_retention_until"`
+	EndedAt                 sql.NullTime `db:"ended_at" json:"ended_at"`
+	CreatedAt               sql.NullTime `db:"created_at" json:"created_at"`
+	ChapterID               string       `db:"chapter_id" json:"chapter_id"`
 }
 
-// A chapter is placed with its recording: by its chapter row, or, when that went
-// with the recording, by the recording deleted in the same transaction.
+// A chapter comes with its recording while its chapter row still names it.
 func (q *Queries) ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUnconfirmedRetentionPurges, arg.RetentionInterval, arg.AfterHash, arg.PageLimit)
 	if err != nil {
@@ -903,8 +972,10 @@ func (q *Queries) ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUn
 			&i.RetentionUntil,
 			&i.RecordingHash,
 			&i.RecordingEndedAt,
+			&i.RecordingRetentionUntil,
 			&i.EndedAt,
 			&i.CreatedAt,
+			&i.ChapterID,
 		); err != nil {
 			return nil, err
 		}
@@ -1047,4 +1118,21 @@ func (q *Queries) SetPurgeVerdict(ctx context.Context, arg SetPurgeVerdictParams
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+const setUnattributedDeletionCause = `-- name: SetUnattributedDeletionCause :exec
+UPDATE foghorn.artifacts SET deletion_cause = $1::text
+WHERE tenant_id = $2::text::uuid AND artifact_hash = $3
+  AND status = 'deleted' AND deletion_cause IS NULL
+`
+
+type SetUnattributedDeletionCauseParams struct {
+	DeletionCause string `db:"deletion_cause" json:"deletion_cause"`
+	TenantID      string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash  string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+func (q *Queries) SetUnattributedDeletionCause(ctx context.Context, arg SetUnattributedDeletionCauseParams) error {
+	_, err := q.db.ExecContext(ctx, setUnattributedDeletionCause, arg.DeletionCause, arg.TenantID, arg.ArtifactHash)
+	return err
 }

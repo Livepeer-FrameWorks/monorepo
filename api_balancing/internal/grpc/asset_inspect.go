@@ -118,7 +118,7 @@ func (s *FoghornGRPCServer) inspectDeletion(ctx context.Context, q *foghorndb.Qu
 	add(a.ArtifactHash, a.BackendID, "index", report.GetActiveDtshKey())
 	add(a.ArtifactHash, a.BackendID, "original", a.OriginalKey)
 	if a.ArtifactType == "dvr" {
-		chapters, _, err := s.deletedChaptersOfRecording(ctx, q, report.GetTenantId(), a.ArtifactHash, a.StreamInternalName, a.UpdatedAt.Time)
+		chapters, _, err := s.deletedChaptersOfRecording(ctx, q, report.GetTenantId(), a.ArtifactHash, a.StreamInternalName)
 		if err != nil {
 			return err
 		}

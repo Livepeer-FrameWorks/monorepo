@@ -22,9 +22,9 @@ func TestPurgePagesPastRowsItCannotPurge_RealPG(t *testing.T) {
 	if _, err := conn.Exec(`
 		INSERT INTO foghorn.artifacts
 		  (artifact_hash, artifact_type, tenant_id, stream_internal_name, status, sync_status, storage_location,
-		   storage_cluster_id, durable_backend_local, backend_id, catalog_revision, catalog_synced_rev, updated_at)
+		   storage_cluster_id, durable_backend_local, backend_id, catalog_revision, catalog_synced_rev, updated_at, deletion_cause)
 		SELECT 'stuck-' || lpad(n::text, 5, '0'), 'dvr', $1::uuid, 'live', 'deleted', 'synced', 's3',
-		       'platform-eu', false, 'backend-us', 1, 1, NOW() - INTERVAL '45 days'
+		       'platform-eu', false, 'backend-us', 1, 1, NOW() - INTERVAL '45 days', 'other'
 		FROM generate_series(1, 1001) AS n`, tid); err != nil {
 		t.Fatal(err)
 	}

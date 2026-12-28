@@ -37,7 +37,7 @@ func TestPurgeIncludesRetainedVodOriginal_RealPG(t *testing.T) {
 		t.Fatalf("purge touched a live video: %v", store.deleteCalls)
 	}
 	if _, err := conn.ExecContext(ctx, `UPDATE foghorn.artifacts
-		SET status = 'deleted', updated_at = NOW() - INTERVAL '40 days'
+		SET status = 'deleted', deletion_cause = 'other', updated_at = NOW() - INTERVAL '40 days'
 		WHERE tenant_id = $1::uuid AND artifact_hash = $2`, tenant, hash); err != nil {
 		t.Fatal(err)
 	}

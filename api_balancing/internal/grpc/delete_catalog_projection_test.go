@@ -49,6 +49,7 @@ func TestDeleteDVR_CommittedDeleteKicksCatalogProjection(t *testing.T) {
 	mock.ExpectQuery(`UPDATE foghorn.artifacts a SET status = 'deleted'`).
 		WithArgs("dvr-h", "tenant-a").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectExec("ReleaseExpiredChaptersOfDeletedDVR").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`DELETE FROM foghorn.dvr_chapters`).
 		WithArgs("dvr-h", "tenant-a").
 		WillReturnResult(sqlmock.NewResult(0, 0))

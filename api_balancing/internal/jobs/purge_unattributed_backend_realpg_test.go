@@ -82,10 +82,10 @@ func seedPurgeableDVR(t *testing.T, conn *sql.DB, hash, tenantID, storageCluster
 		INSERT INTO foghorn.artifacts
 		  (artifact_hash, artifact_type, tenant_id, stream_internal_name, status, sync_status, storage_location,
 		   storage_cluster_id, origin_cluster_id, durable_backend_local, backend_id,
-		   catalog_revision, catalog_synced_rev, updated_at)
+		   catalog_revision, catalog_synced_rev, updated_at, deletion_cause)
 		VALUES ($1::text, 'dvr', $2::uuid, 'live-' || $1::text, 'deleted', 'synced', 's3',
 		   $3, NULL, $4, $5,
-		   1, 1, NOW() - INTERVAL '40 days')`, hash, tenantID, nullable(storageCluster), durableLocal, nullable(backendID)); err != nil {
+		   1, 1, NOW() - INTERVAL '40 days', 'other')`, hash, tenantID, nullable(storageCluster), durableLocal, nullable(backendID)); err != nil {
 		t.Fatalf("seed %s: %v", hash, err)
 	}
 	if _, err := conn.Exec(`UPDATE foghorn.artifacts SET catalog_synced_rev = catalog_revision WHERE artifact_hash = $1`, hash); err != nil {

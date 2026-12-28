@@ -207,7 +207,8 @@ CREATE TABLE IF NOT EXISTS foghorn.artifacts (
     origin_type     VARCHAR(32),
     origin_id       VARCHAR(64),
     -- Why a deleted artifact was deleted: 'retention' = its horizon passed,
-    -- 'other' = somebody or another rule asked for it, NULL = not yet classified.
+    -- 'other' = somebody or another rule asked for it, NULL = nothing shows which,
+    -- and the media stays.
     -- Media deleted by retention is freed only once Commodore confirmed that the
     -- horizon was the customer's choice (purge_verdict 'purge'); 'keep' means it
     -- was not, and the media waits for a restore.
@@ -2890,3 +2891,19 @@ CREATE OR REPLACE FUNCTION foghorn.artifact_has_media(p_artifact_hash text) RETU
         )
     );
 $$ LANGUAGE sql STABLE;
+
+-- updated_at of a deleted artifact is the time it was deleted: the purge and the
+-- re-drive of node deletes count from it. A late report about its copies changes
+-- the row and must not move that time.
+CREATE OR REPLACE FUNCTION foghorn.keep_artifact_deletion_time() RETURNS trigger AS $$
+BEGIN
+    NEW.updated_at := OLD.updated_at;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS artifact_keep_deletion_time ON foghorn.artifacts;
+CREATE TRIGGER artifact_keep_deletion_time
+    BEFORE UPDATE ON foghorn.artifacts
+    FOR EACH ROW
+    WHEN (OLD.status = 'deleted' AND NEW.status = 'deleted' AND NEW.updated_at > OLD.updated_at)
+    EXECUTE FUNCTION foghorn.keep_artifact_deletion_time();

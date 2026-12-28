@@ -9,8 +9,6 @@ import (
 	"context"
 	"database/sql"
 	"time"
-
-	"github.com/lib/pq"
 )
 
 const expireArtifactIfStillEligible = `-- name: ExpireArtifactIfStillEligible :one
@@ -260,21 +258,4 @@ func (q *Queries) ListMediaRecoveryTenants(ctx context.Context, afterTenantID st
 		return nil, err
 	}
 	return items, nil
-}
-
-const setChapterDeletionCause = `-- name: SetChapterDeletionCause :exec
-UPDATE foghorn.artifacts SET deletion_cause = $1::text
-WHERE tenant_id = $2::text::uuid AND artifact_hash = ANY($3::text[])
-  AND status = 'deleted'
-`
-
-type SetChapterDeletionCauseParams struct {
-	DeletionCause  string   `db:"deletion_cause" json:"deletion_cause"`
-	TenantID       string   `db:"tenant_id" json:"tenant_id"`
-	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
-}
-
-func (q *Queries) SetChapterDeletionCause(ctx context.Context, arg SetChapterDeletionCauseParams) error {
-	_, err := q.db.ExecContext(ctx, setChapterDeletionCause, arg.DeletionCause, arg.TenantID, pq.Array(arg.ArtifactHashes))
-	return err
 }

@@ -185,7 +185,7 @@ func (q *Queries) ClaimVodCompletion(ctx context.Context, arg ClaimVodCompletion
 
 const deleteClipCatalog = `-- name: DeleteClipCatalog :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = $1
   AND artifact_type = 'clip'
   AND tenant_id = $2::uuid
@@ -271,7 +271,7 @@ func (q *Queries) FailVodCompletionSizeMismatch(ctx context.Context, arg FailVod
 
 const finalizeVodAbort = `-- name: FinalizeVodAbort :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = $1
   AND tenant_id = $2::uuid
   AND status = 'aborting'
@@ -1518,7 +1518,7 @@ func (q *Queries) PrepareDVRSourceHandoff(ctx context.Context, arg PrepareDVRSou
 
 const softDeleteVodArtifact = `-- name: SoftDeleteVodArtifact :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
 WHERE artifact_hash = $1
   AND artifact_type = 'vod'
   AND tenant_id = $2::uuid

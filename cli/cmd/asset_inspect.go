@@ -178,7 +178,7 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 	if at := report.GetDeletedAt(); at != nil {
 		cause := map[string]string{"retention": "by retention", "other": "on request"}[report.GetDeletionCause()]
 		if cause == "" {
-			cause = "for a reason not yet classified"
+			cause = "for an unknown reason, bytes stay (nothing shows whether retention or a request deleted it)"
 		}
 		fmt.Fprintf(&body, "  DELETED %s %s", at.AsTime().Format("2006-01-02T15:04:05Z07:00"), cause)
 		if report.GetDeletionCause() == "retention" {

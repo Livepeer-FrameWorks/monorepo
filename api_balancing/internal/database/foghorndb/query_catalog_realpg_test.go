@@ -717,10 +717,11 @@ func TestPurgeableArtifactsIncludeOwnedChaptersAndExcludeFederatedPointers_RealP
 	if _, err := db.ExecContext(ctx, `
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, status, federated_pointer,
-    catalog_revision, catalog_synced_rev, updated_at
+    catalog_revision, catalog_synced_rev, updated_at, deletion_cause
 ) VALUES
-    ('ownedchapter0000000000000000001', 'chapter', $1::uuid, 'deleted', false, 2, 2, NOW() - INTERVAL '2 hours'),
-    ('federatedchapter00000000000001', 'chapter', $1::uuid, 'deleted', true, 2, 2, NOW() - INTERVAL '2 hours')`, tenantID); err != nil {
+    ('ownedchapter0000000000000000001', 'chapter', $1::uuid, 'deleted', false, 2, 2, NOW() - INTERVAL '2 hours', 'other'),
+    ('unattributed0000000000000000001', 'chapter', $1::uuid, 'deleted', false, 2, 2, NOW() - INTERVAL '2 hours', NULL),
+    ('federatedchapter00000000000001', 'chapter', $1::uuid, 'deleted', true, 2, 2, NOW() - INTERVAL '2 hours', 'other')`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 	// The catalog trigger raises inserted revisions into the v0.3 namespace. Model
@@ -1904,6 +1905,13 @@ func foghornGeneratedQueries(t *testing.T) []foghornGeneratedQuery {
 
 func startFoghornCatalogPostgres(t *testing.T) *sql.DB {
 	t.Helper()
+	baseline, err := dbsql.Content.ReadFile("schema/foghorn.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conn, _, ok := dockerpg.OpenNativePostgresBaseline(t, "foghorndb", baseline); ok {
+		return conn
+	}
 	name := fmt.Sprintf("fw-foghorn-catalog-pg-%d", time.Now().UnixNano())
 	image, err := dockerpg.PostgresImage()
 	if err != nil {

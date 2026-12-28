@@ -35,7 +35,8 @@ func TestUndeleteAssetKeepsCustomersApart(t *testing.T) {
 		t.Fatalf("customer B's session undeleted customer A's asset: %v", err)
 	}
 	operator := context.WithValue(context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "op"), ctxkeys.KeyPlatformOperator, true)
-	mock.ExpectExec("ClassifyDeletedArtifacts").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("ClassifyDeletedArtifacts").WithArgs(tenantB).WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("ListUnattributedDeletions").WithArgs(tenantB, "", sqlmock.AnyArg()).WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
 	mock.ExpectQuery("GetUndeleteCandidate").WithArgs(tenantB, "hasha").WillReturnError(sql.ErrNoRows)
 	if _, err := server.UndeleteAsset(operator, &foghornpb.UndeleteAssetRequest{TenantId: tenantB, ArtifactHash: "hasha", Apply: true}); status.Code(err) != codes.NotFound {
 		t.Fatalf("customer A's asset named under customer B: %v, want NotFound", err)

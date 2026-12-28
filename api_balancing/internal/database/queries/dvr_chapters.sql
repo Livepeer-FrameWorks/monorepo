@@ -213,7 +213,7 @@ WHERE c.artifact_hash = sqlc.arg(artifact_hash)
   AND a.status <> 'deleted';
 
 -- name: SoftDeleteDVRParent :execrows
-UPDATE foghorn.artifacts SET status = 'deleted', updated_at = NOW()
+UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND artifact_type = 'dvr' AND federated_pointer = false AND status <> 'deleted';
 
@@ -225,19 +225,26 @@ WHERE p.artifact_type = 'dvr' AND p.federated_pointer = false AND p.status = 'de
 LIMIT $1;
 
 -- name: SoftDeleteDVRChapterArtifacts :many
-UPDATE foghorn.artifacts a SET status = 'deleted', updated_at = NOW()
+-- The chapters go for the reason their recording did.
+UPDATE foghorn.artifacts a SET status = 'deleted', deletion_cause = parent.deletion_cause, updated_at = NOW()
 FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.artifact_type = 'dvr' AND parent.federated_pointer = false
 WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND a.artifact_hash = c.playback_artifact_hash
   AND a.origin_type = 'dvr_chapter' AND a.tenant_id = sqlc.arg(tenant_id)::uuid
   AND a.federated_pointer = false AND a.status <> 'deleted'
-  AND EXISTS (
-      SELECT 1 FROM foghorn.artifacts parent
-      WHERE parent.artifact_hash = c.artifact_hash
-        AND parent.tenant_id = sqlc.arg(tenant_id)::uuid
-        AND parent.artifact_type = 'dvr'
-        AND parent.federated_pointer = false
-  )
+  AND parent.tenant_id = sqlc.arg(tenant_id)::uuid
 RETURNING a.artifact_hash;
+
+-- name: ReleaseExpiredChaptersOfDeletedDVR :exec
+-- A chapter that retention deleted earlier no longer waits for a restore once
+-- somebody asked for its recording to go.
+UPDATE foghorn.artifacts a SET deletion_cause = 'other', purge_verdict = NULL
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.artifact_type = 'dvr' AND parent.federated_pointer = false
+WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND a.artifact_hash = c.playback_artifact_hash
+  AND a.origin_type = 'dvr_chapter' AND a.tenant_id = sqlc.arg(tenant_id)::uuid AND parent.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND a.federated_pointer = false AND a.status = 'deleted' AND a.deletion_cause IS DISTINCT FROM 'other'
+  AND parent.status = 'deleted' AND parent.deletion_cause = 'other';
 
 -- name: DeleteDVRChapterRowsForTenant :exec
 DELETE FROM foghorn.dvr_chapters c USING foghorn.artifacts parent

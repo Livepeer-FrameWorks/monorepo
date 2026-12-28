@@ -15,7 +15,7 @@ LIMIT sqlc.arg(batch_limit);
 
 -- name: MarkAbortingVODDeleted :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND status = 'aborting';
