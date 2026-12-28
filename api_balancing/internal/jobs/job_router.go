@@ -182,6 +182,13 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 			slotsBlocked = true
 			continue
 		}
+		// A chapter's finalize runs only on its recording origin and waits there for a slot, which
+		// a thumbnail backfill job, free to run on any node, would hold for the asset's length: the
+		// backfill leaves the slot to the finalize.
+		if job.JobType == mist.ProcessingJobTypeThumbnail && tick.awaitsChapterFinalize(ctx, id) {
+			slotsBlocked = true
+			continue
+		}
 		load, _ := n.ClassLoad(class)
 		load += tick.routed[id]
 		if bestID == "" || load < bestLoad {

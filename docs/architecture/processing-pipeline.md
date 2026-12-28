@@ -439,7 +439,11 @@ records a failed job instead. An asset gets at most three thumbnail jobs inside 
 retention window, six hours apart, and at most two run cluster-wide at a time.
 
 The dispatcher claims a thumbnail job although its asset is `ready` (and fails a queued one
-whose asset is no longer ready). Helmsman stages the stored media, runs it through
+whose asset is no longer ready). It does not route a thumbnail job to a node that is the
+recording origin of a chapter awaiting its finalize (`closed`): the finalize runs only there
+and waits for a free processing slot, which a thumbnail job holds for about as long as the
+asset plays. The job waits for a slot (`slots`) or goes to another node of the cluster; when
+the chapter state cannot be read, it waits for the next tick. Helmsman stages the stored media, runs it through
 `processing+<hash>` with only the Thumbs processes into a scratch recording, and waits until
 the thumbnails Mist last announced were uploaded, because Foghorn mints a processing
 stream's thumbnail upload only while its job is active. The result carries no output path;

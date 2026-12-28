@@ -795,6 +795,10 @@ type Querier interface {
 	ListNodeProjectedIngestSessionsBefore(ctx context.Context, arg ListNodeProjectedIngestSessionsBeforeParams) ([]ListNodeProjectedIngestSessionsBeforeRow, error)
 	ListNodeUpdateResults(ctx context.Context, arg ListNodeUpdateResultsParams) ([]ListNodeUpdateResultsRow, error)
 	ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) ([]ListNodeUpdateStatusesRow, error)
+	// The recording origins, as GetChapterParentDVR names them, of the chapters
+	// that wait for their finalize ('closed'). A chapter's finalize runs on its
+	// recording origin.
+	ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error)
 	// Legacy edge replies carry the authenticated node and generation, not a tenant.
 	// Resolve only that immutable identity; every following mutation remains tenant-scoped.
 	ListOfflineAcknowledgementTenants(ctx context.Context, arg ListOfflineAcknowledgementTenantsParams) ([]string, error)

@@ -15,6 +15,20 @@ SELECT a.tenant_id::text AS tenant_id,
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = $1 AND a.artifact_type = 'dvr';
 
+-- name: ListNodesAwaitingChapterFinalize :many
+-- The recording origins, as GetChapterParentDVR names them, of the chapters
+-- that wait for their finalize ('closed'). A chapter's finalize runs on its
+-- recording origin.
+SELECT DISTINCT n.node_id::text AS node_id
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
+  AND p.federated_pointer = false AND p.status <> 'deleted'
+CROSS JOIN LATERAL (
+  SELECT an.node_id FROM foghorn.artifact_nodes an
+  WHERE an.artifact_hash = p.artifact_hash AND an.is_orphaned = false
+  ORDER BY an.last_seen_at DESC NULLS LAST LIMIT 1) n
+WHERE c.state = 'closed';
+
 -- name: EnsureChapterPlaybackArtifact :exec
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, user_id, internal_name, stream_internal_name,

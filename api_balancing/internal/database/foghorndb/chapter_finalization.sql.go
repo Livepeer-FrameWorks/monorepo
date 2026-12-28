@@ -97,3 +97,41 @@ func (q *Queries) GetChapterParentDVR(ctx context.Context, artifactHash string) 
 	)
 	return i, err
 }
+
+const listNodesAwaitingChapterFinalize = `-- name: ListNodesAwaitingChapterFinalize :many
+SELECT DISTINCT n.node_id::text AS node_id
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
+  AND p.federated_pointer = false AND p.status <> 'deleted'
+CROSS JOIN LATERAL (
+  SELECT an.node_id FROM foghorn.artifact_nodes an
+  WHERE an.artifact_hash = p.artifact_hash AND an.is_orphaned = false
+  ORDER BY an.last_seen_at DESC NULLS LAST LIMIT 1) n
+WHERE c.state = 'closed'
+`
+
+// The recording origins, as GetChapterParentDVR names them, of the chapters
+// that wait for their finalize ('closed'). A chapter's finalize runs on its
+// recording origin.
+func (q *Queries) ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listNodesAwaitingChapterFinalize)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

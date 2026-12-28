@@ -607,6 +607,20 @@ func RefuseChapterFinalizeForCapacity(ctx context.Context, chapterID, expectedNo
 	return rows == 1, nil
 }
 
+// ListNodesAwaitingChapterFinalize returns the recording origins of the
+// chapters that wait for their finalize. Backed by
+// idx_foghorn_dvr_chapters_pending.
+func ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error) {
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	nodes, err := foghorndb.New(db).ListNodesAwaitingChapterFinalize(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list nodes awaiting chapter finalize: %w", err)
+	}
+	return nodes, nil
+}
+
 // ChapterFinalizationListing bounds ListChaptersNeedingFinalization.
 // MinTimeout and MaxTimeout clamp the per-chapter dispatch deadline after
 // which a 'finalizing' chapter is recovered. RetryBackoff is how long a closed

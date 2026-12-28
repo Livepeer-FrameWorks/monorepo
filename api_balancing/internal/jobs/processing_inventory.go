@@ -19,6 +19,8 @@ var processingNodeProtocolOK = control.NodeProcessingProtocolOK
 
 var nodeControlFeatures = control.NodeControlFeatures
 
+var nodesAwaitingChapterFinalize = control.ListNodesAwaitingChapterFinalize
+
 type processingClusterInventory struct {
 	ids     []string
 	budgets map[string]uint64
@@ -46,6 +48,10 @@ type processingTickInventory struct {
 	protocols map[string]bool
 	// indexJobs caches which nodes declared support for index jobs.
 	indexJobs map[string]bool
+	// finalizeNodes are the recording origins with a chapter awaiting its finalize, read once per
+	// tick; finalizeErr is the error reading them.
+	finalizeNodes map[string]bool
+	finalizeErr   error
 }
 
 func newProcessingTickInventory(warm bool) *processingTickInventory {
@@ -79,6 +85,20 @@ func (t *processingTickInventory) protocolCompatible(ctx context.Context, nodeID
 	compatible := !known || supported
 	t.protocols[nodeID] = compatible
 	return compatible
+}
+
+// awaitsChapterFinalize reports whether a chapter whose recording origin is the node waits for its
+// finalize, or whether that is unknown this tick.
+func (t *processingTickInventory) awaitsChapterFinalize(ctx context.Context, nodeID string) bool {
+	if t.finalizeNodes == nil && t.finalizeErr == nil {
+		nodes, err := nodesAwaitingChapterFinalize(ctx)
+		t.finalizeErr = err
+		t.finalizeNodes = make(map[string]bool, len(nodes))
+		for _, id := range nodes {
+			t.finalizeNodes[id] = true
+		}
+	}
+	return t.finalizeErr != nil || t.finalizeNodes[nodeID]
 }
 
 // runsIndexJobs reports whether the node declared support for index jobs. Unlike protocolCompatible it
