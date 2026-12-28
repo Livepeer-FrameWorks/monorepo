@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,7 +13,6 @@ import (
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
-	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -1158,63 +1155,6 @@ func TestWaitForMistTriggerResponseDisconnect(t *testing.T) {
 		t.Fatalf("unexpected result: %#v", result)
 	}
 	<-done
-}
-
-func TestDownloadToFileDiskFull(t *testing.T) {
-	originalHasSpaceFor := hasSpaceFor
-	hasSpaceFor = func(path string, requiredBytes uint64) error {
-		return fmt.Errorf("disk full: %w", storage.ErrInsufficientSpace)
-	}
-	t.Cleanup(func() {
-		hasSpaceFor = originalHasSpaceFor
-	})
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Length", "4")
-		_, _ = w.Write([]byte("data"))
-	}))
-	t.Cleanup(server.Close)
-
-	dst := filepath.Join(t.TempDir(), "clip.mp4")
-	err := downloadToFile(server.URL, dst)
-	if err == nil {
-		t.Fatal("expected disk full error")
-	}
-	if !storage.IsInsufficientSpace(err) {
-		t.Fatalf("expected insufficient space error, got %v", err)
-	}
-	message := sanitizeStorageError(err)
-	if message != "Download failed: storage node out of space" {
-		t.Fatalf("unexpected error message: %s", message)
-	}
-}
-
-func TestDownloadToFileRejectsTinyMistResponse(t *testing.T) {
-	originalHasSpaceFor := hasSpaceFor
-	hasSpaceFor = func(string, uint64) error { return nil }
-	t.Cleanup(func() {
-		hasSpaceFor = originalHasSpaceFor
-	})
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		body := strings.Repeat("x", 44)
-		w.Header().Set("Content-Length", fmt.Sprintf("%d", len(body)))
-		w.Header().Set("Content-Type", "video/webm")
-		_, _ = w.Write([]byte(body))
-	}))
-	t.Cleanup(server.Close)
-
-	dst := filepath.Join(t.TempDir(), "clip.mkv")
-	err := downloadToFile(server.URL, dst)
-	if err == nil {
-		t.Fatal("expected tiny media response error")
-	}
-	if !strings.Contains(err.Error(), "too little media") {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if _, statErr := os.Stat(dst); !os.IsNotExist(statErr) {
-		t.Fatalf("expected destination to be absent, stat error: %v", statErr)
-	}
 }
 
 type controlState struct {

@@ -10,7 +10,6 @@ import (
 	"io"
 	"math/rand"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -2749,71 +2748,6 @@ func foghornControlServerName(addr, override string) string {
 		return host
 	}
 	return foghornInternalServerName
-}
-
-var hasSpaceFor = storage.HasSpaceFor
-
-const minClipDownloadedBytes = 1024
-
-func downloadToFile(url, dst string) error {
-	ctx := context.Background()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("mist returned %d", resp.StatusCode)
-	}
-
-	parentDir := filepath.Dir(dst)
-	if err = os.MkdirAll(parentDir, 0755); err != nil {
-		return err
-	}
-	requiredBytes := uint64(0)
-	if resp.ContentLength > 0 {
-		requiredBytes = uint64(resp.ContentLength)
-	}
-	if err = hasSpaceFor(parentDir, requiredBytes); err != nil {
-		return err
-	}
-
-	tmpPath := dst + ".downloading"
-	_ = os.Remove(tmpPath)
-	f, err := os.Create(tmpPath)
-	if err != nil {
-		return err
-	}
-	written, err := io.Copy(f, resp.Body)
-	if err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if written < minClipDownloadedBytes {
-		_ = os.Remove(tmpPath)
-		return fmt.Errorf("mist returned too little media: %d bytes", written)
-	}
-	if err := os.Rename(tmpPath, dst); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
-}
-
-func sanitizeStorageError(err error) string {
-	if storage.IsInsufficientSpace(err) {
-		return "Download failed: storage node out of space"
-	}
-	return "Download failed: please retry or contact support"
 }
 
 func deriveRolesFromConfig(cfg *sidecarcfg.HelmsmanConfig) []string {

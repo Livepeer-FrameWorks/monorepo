@@ -8,7 +8,6 @@ package purserdb
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 )
 
@@ -227,111 +226,6 @@ func (q *Queries) ListCompletedCryptoTopupsMissingInvoice(ctx context.Context) (
 	return items, nil
 }
 
-const listPendingCryptoWallets = `-- name: ListPendingCryptoWallets :many
-SELECT wallet.id::text AS id, wallet.tenant_id::text AS tenant_id, wallet.purpose,
-       COALESCE(wallet.invoice_id::text, '')::text AS invoice_id,
-       wallet.expected_amount_cents, wallet.asset, wallet.network, wallet.wallet_address,
-       wallet.tax_profile_snapshot, wallet.tax_document_kind, wallet.status, COALESCE(wallet.tx_hash, '')::text AS tx_hash,
-       COALESCE(wallet.expected_amount_base_units::text, '')::text AS expected_amount_base_units,
-       COALESCE(wallet.quoted_price_usd::text, '')::text AS quoted_price_usd,
-       COALESCE(wallet.original_amount_cents, 0)::bigint AS original_amount_cents,
-       COALESCE(wallet.original_currency, '')::text AS original_currency,
-       COALESCE(wallet.eur_amount_cents, 0)::bigint AS eur_amount_cents,
-       COALESCE(wallet.fx_units_per_eur::text, '')::text AS fx_units_per_eur,
-       COALESCE(wallet.fx_source, '')::text AS fx_source,
-       COALESCE(wallet.fx_reference_date, DATE '1970-01-01')::date AS fx_reference_date,
-       COALESCE(wallet.quote_source, '')::text AS quote_source,
-       COALESCE(wallet.credited_amount_currency, '')::text AS credited_amount_currency,
-       COALESCE(wallet.client_ip, '')::text AS client_ip, wallet.expires_at,
-       COALESCE(invoice.amount::float8, 0)::float8 AS invoice_amount,
-       COALESCE(invoice.currency, '')::text AS invoice_currency
-FROM purser.crypto_wallets wallet
-LEFT JOIN purser.billing_invoices invoice
-  ON wallet.invoice_id = invoice.id AND invoice.tenant_id = wallet.tenant_id
-WHERE wallet.status IN ('pending', 'confirming')
-  AND ((wallet.purpose = 'invoice' AND invoice.status IN ('pending', 'overdue'))
-       OR wallet.purpose = 'prepaid')
-`
-
-type ListPendingCryptoWalletsRow struct {
-	ID                      string          `db:"id" json:"id"`
-	TenantID                string          `db:"tenant_id" json:"tenant_id"`
-	Purpose                 string          `db:"purpose" json:"purpose"`
-	InvoiceID               string          `db:"invoice_id" json:"invoice_id"`
-	ExpectedAmountCents     sql.NullInt64   `db:"expected_amount_cents" json:"expected_amount_cents"`
-	Asset                   string          `db:"asset" json:"asset"`
-	Network                 string          `db:"network" json:"network"`
-	WalletAddress           string          `db:"wallet_address" json:"wallet_address"`
-	TaxProfileSnapshot      json.RawMessage `db:"tax_profile_snapshot" json:"tax_profile_snapshot"`
-	TaxDocumentKind         string          `db:"tax_document_kind" json:"tax_document_kind"`
-	Status                  string          `db:"status" json:"status"`
-	TxHash                  string          `db:"tx_hash" json:"tx_hash"`
-	ExpectedAmountBaseUnits string          `db:"expected_amount_base_units" json:"expected_amount_base_units"`
-	QuotedPriceUsd          string          `db:"quoted_price_usd" json:"quoted_price_usd"`
-	OriginalAmountCents     int64           `db:"original_amount_cents" json:"original_amount_cents"`
-	OriginalCurrency        string          `db:"original_currency" json:"original_currency"`
-	EurAmountCents          int64           `db:"eur_amount_cents" json:"eur_amount_cents"`
-	FxUnitsPerEur           string          `db:"fx_units_per_eur" json:"fx_units_per_eur"`
-	FxSource                string          `db:"fx_source" json:"fx_source"`
-	FxReferenceDate         time.Time       `db:"fx_reference_date" json:"fx_reference_date"`
-	QuoteSource             string          `db:"quote_source" json:"quote_source"`
-	CreditedAmountCurrency  string          `db:"credited_amount_currency" json:"credited_amount_currency"`
-	ClientIp                string          `db:"client_ip" json:"client_ip"`
-	ExpiresAt               time.Time       `db:"expires_at" json:"expires_at"`
-	InvoiceAmount           float64         `db:"invoice_amount" json:"invoice_amount"`
-	InvoiceCurrency         string          `db:"invoice_currency" json:"invoice_currency"`
-}
-
-func (q *Queries) ListPendingCryptoWallets(ctx context.Context) ([]ListPendingCryptoWalletsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPendingCryptoWallets)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListPendingCryptoWalletsRow{}
-	for rows.Next() {
-		var i ListPendingCryptoWalletsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.Purpose,
-			&i.InvoiceID,
-			&i.ExpectedAmountCents,
-			&i.Asset,
-			&i.Network,
-			&i.WalletAddress,
-			&i.TaxProfileSnapshot,
-			&i.TaxDocumentKind,
-			&i.Status,
-			&i.TxHash,
-			&i.ExpectedAmountBaseUnits,
-			&i.QuotedPriceUsd,
-			&i.OriginalAmountCents,
-			&i.OriginalCurrency,
-			&i.EurAmountCents,
-			&i.FxUnitsPerEur,
-			&i.FxSource,
-			&i.FxReferenceDate,
-			&i.QuoteSource,
-			&i.CreditedAmountCurrency,
-			&i.ClientIp,
-			&i.ExpiresAt,
-			&i.InvoiceAmount,
-			&i.InvoiceCurrency,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const markCryptoInvoicePaid = `-- name: MarkCryptoInvoicePaid :execrows
 UPDATE purser.billing_invoices
 SET status = 'paid', paid_at = $1, updated_at = NOW()
@@ -348,37 +242,6 @@ type MarkCryptoInvoicePaidParams struct {
 
 func (q *Queries) MarkCryptoInvoicePaid(ctx context.Context, arg MarkCryptoInvoicePaidParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markCryptoInvoicePaid, arg.PaidAt, arg.InvoiceID, arg.TenantID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
-const markCryptoWalletConfirming = `-- name: MarkCryptoWalletConfirming :execrows
-UPDATE purser.crypto_wallets
-SET status = 'confirming', tx_hash = $1, confirmations = $2,
-    detected_at = COALESCE(detected_at, $3), updated_at = NOW()
-WHERE id = $4::text::uuid
-  AND tenant_id = $5::text::uuid
-  AND status IN ('pending', 'confirming')
-`
-
-type MarkCryptoWalletConfirmingParams struct {
-	TxHash        sql.NullString `db:"tx_hash" json:"tx_hash"`
-	Confirmations int32          `db:"confirmations" json:"confirmations"`
-	DetectedAt    sql.NullTime   `db:"detected_at" json:"detected_at"`
-	WalletID      string         `db:"wallet_id" json:"wallet_id"`
-	TenantID      string         `db:"tenant_id" json:"tenant_id"`
-}
-
-func (q *Queries) MarkCryptoWalletConfirming(ctx context.Context, arg MarkCryptoWalletConfirmingParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markCryptoWalletConfirming,
-		arg.TxHash,
-		arg.Confirmations,
-		arg.DetectedAt,
-		arg.WalletID,
-		arg.TenantID,
-	)
 	if err != nil {
 		return 0, err
 	}

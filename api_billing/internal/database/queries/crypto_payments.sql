@@ -1,28 +1,3 @@
--- name: ListPendingCryptoWallets :many
-SELECT wallet.id::text AS id, wallet.tenant_id::text AS tenant_id, wallet.purpose,
-       COALESCE(wallet.invoice_id::text, '')::text AS invoice_id,
-       wallet.expected_amount_cents, wallet.asset, wallet.network, wallet.wallet_address,
-       wallet.tax_profile_snapshot, wallet.tax_document_kind, wallet.status, COALESCE(wallet.tx_hash, '')::text AS tx_hash,
-       COALESCE(wallet.expected_amount_base_units::text, '')::text AS expected_amount_base_units,
-       COALESCE(wallet.quoted_price_usd::text, '')::text AS quoted_price_usd,
-       COALESCE(wallet.original_amount_cents, 0)::bigint AS original_amount_cents,
-       COALESCE(wallet.original_currency, '')::text AS original_currency,
-       COALESCE(wallet.eur_amount_cents, 0)::bigint AS eur_amount_cents,
-       COALESCE(wallet.fx_units_per_eur::text, '')::text AS fx_units_per_eur,
-       COALESCE(wallet.fx_source, '')::text AS fx_source,
-       COALESCE(wallet.fx_reference_date, DATE '1970-01-01')::date AS fx_reference_date,
-       COALESCE(wallet.quote_source, '')::text AS quote_source,
-       COALESCE(wallet.credited_amount_currency, '')::text AS credited_amount_currency,
-       COALESCE(wallet.client_ip, '')::text AS client_ip, wallet.expires_at,
-       COALESCE(invoice.amount::float8, 0)::float8 AS invoice_amount,
-       COALESCE(invoice.currency, '')::text AS invoice_currency
-FROM purser.crypto_wallets wallet
-LEFT JOIN purser.billing_invoices invoice
-  ON wallet.invoice_id = invoice.id AND invoice.tenant_id = wallet.tenant_id
-WHERE wallet.status IN ('pending', 'confirming')
-  AND ((wallet.purpose = 'invoice' AND invoice.status IN ('pending', 'overdue'))
-       OR wallet.purpose = 'prepaid');
-
 -- name: MarkCryptoWalletForReview :execrows
 UPDATE purser.crypto_wallets
 SET status = 'review_required', tx_hash = sqlc.arg(tx_hash),
@@ -39,14 +14,6 @@ SELECT EXISTS(
     WHERE network = sqlc.arg(network) AND tx_hash = sqlc.arg(tx_hash)
       AND id != sqlc.arg(wallet_id)::text::uuid
 );
-
--- name: MarkCryptoWalletConfirming :execrows
-UPDATE purser.crypto_wallets
-SET status = 'confirming', tx_hash = sqlc.arg(tx_hash), confirmations = sqlc.arg(confirmations),
-    detected_at = COALESCE(detected_at, sqlc.arg(detected_at)), updated_at = NOW()
-WHERE id = sqlc.arg(wallet_id)::text::uuid
-  AND tenant_id = sqlc.arg(tenant_id)::text::uuid
-  AND status IN ('pending', 'confirming');
 
 -- name: CompleteCryptoWallet :execrows
 UPDATE purser.crypto_wallets

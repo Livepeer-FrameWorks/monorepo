@@ -11,7 +11,6 @@ import (
 
 	"frameworks/api_sidecar/internal/appconfig/appconfigtest"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
-	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -115,22 +114,6 @@ func TestHandleDesiredStateUpdateRejectsDrainRequiredExpiredCordonToken(t *testi
 	}
 	if component.GetDetail() != "drain-required update cordon token expired" {
 		t.Fatalf("detail = %q, want expired cordon token", component.GetDetail())
-	}
-}
-
-func TestSanitizeStorageError_InsufficientSpace(t *testing.T) {
-	err := fmt.Errorf("disk full: %w", storage.ErrInsufficientSpace)
-	msg := sanitizeStorageError(err)
-	if msg != "Download failed: storage node out of space" {
-		t.Fatalf("unexpected message: %s", msg)
-	}
-}
-
-func TestSanitizeStorageError_Other(t *testing.T) {
-	err := fmt.Errorf("connection refused")
-	msg := sanitizeStorageError(err)
-	if msg != "Download failed: please retry or contact support" {
-		t.Fatalf("unexpected message: %s", msg)
 	}
 }
 

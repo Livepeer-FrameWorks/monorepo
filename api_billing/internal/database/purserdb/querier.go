@@ -882,7 +882,6 @@ type Querier interface {
 	ListPayableInvoices(ctx context.Context, tenantID string) ([]ListPayableInvoicesRow, error)
 	// Platform listing across tenants, or one tenant's rows when tenant_id is set.
 	ListPaymentReversalsNeedingReview(ctx context.Context, arg ListPaymentReversalsNeedingReviewParams) ([]ListPaymentReversalsNeedingReviewRow, error)
-	ListPendingCryptoWallets(ctx context.Context) ([]ListPendingCryptoWalletsRow, error)
 	ListPendingProviderSettlements(ctx context.Context, arg ListPendingProviderSettlementsParams) ([]ListPendingProviderSettlementsRow, error)
 	ListPendingStripeMeterEvents(ctx context.Context, arg ListPendingStripeMeterEventsParams) ([]ListPendingStripeMeterEventsRow, error)
 	ListPendingTopups(ctx context.Context, arg ListPendingTopupsParams) ([]ListPendingTopupsRow, error)
@@ -1049,7 +1048,6 @@ type Querier interface {
 	MarkCryptoInvoicePaid(ctx context.Context, arg MarkCryptoInvoicePaidParams) (int64, error)
 	MarkCryptoSweepItemConfirmed(ctx context.Context, itemID string) error
 	MarkCryptoSweepItemFailed(ctx context.Context, itemID string) error
-	MarkCryptoWalletConfirming(ctx context.Context, arg MarkCryptoWalletConfirmingParams) (int64, error)
 	MarkCryptoWalletForReview(ctx context.Context, arg MarkCryptoWalletForReviewParams) (int64, error)
 	MarkETHCryptoSweepItemBroadcast(ctx context.Context, arg MarkETHCryptoSweepItemBroadcastParams) error
 	// Coverage is measured in the currency the invoice was presented in: the
