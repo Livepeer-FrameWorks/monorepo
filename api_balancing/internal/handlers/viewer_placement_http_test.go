@@ -174,6 +174,7 @@ func TestPreparedViewerHTTPReportsLiveSourceState(t *testing.T) {
 		{"offline", control.ErrLiveSourceOffline, http.StatusNotFound, "STREAM_OFFLINE", "2", "max-age=2"},
 		{"ended source", federation.ErrSourceNotServing, http.StatusNotFound, "STREAM_OFFLINE", "2", "max-age=2"},
 		{"capacity", balancer.ErrPlacementUnavailable, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "1", ""},
+		{"no node offers the format", fmt.Errorf("%w: %w", balancer.ErrPlacementUnavailable, balancer.ErrPlacementProtocolNotOffered), http.StatusNotFound, "PROTOCOL_NOT_AVAILABLE", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			setupPreparedViewerHTTP(t, false)

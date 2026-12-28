@@ -36,8 +36,8 @@ func currentOutputs() map[string]any {
 // Old and new Mist outputs map values must advertise the same URLs for every
 // format a legacy node offered, so a mixed fleet behaves the same.
 func TestLegacyNodesAdvertiseSameURLsAcrossMistOutputsMapVersions(t *testing.T) {
-	old := Advertise(mist.NodePlaybackFormats(nil, legacyOutputs), testBase, "live+x", nil, true)
-	current := Advertise(mist.NodePlaybackFormats(nil, currentOutputs()), testBase, "live+x", nil, true)
+	old := Advertise(mist.NodePlaybackFormats(nil, legacyOutputs), testBase, "live+x", true, "")
+	current := Advertise(mist.NodePlaybackFormats(nil, currentOutputs()), testBase, "live+x", true, "")
 	want := map[string]string{
 		"MIST_HTML":   "https://edge.example/view/live+x.html",
 		"HLS":         "https://edge.example/view/hls/live+x/index.m3u8",
@@ -110,7 +110,7 @@ func TestTypedCatalogResolvesRegistryIDsByLookup(t *testing.T) {
 // unadvertised, so its prepared endpoint never bound).
 func TestEveryPlaceableFormatIsAdvertisedUnderTheSameURL(t *testing.T) {
 	catalog := mist.NodePlaybackFormats(nil, currentOutputs())
-	outputs := Advertise(catalog, testBase, "live+x", nil, true)
+	outputs := Advertise(catalog, testBase, "live+x", true, "")
 	for _, f := range mist.Formats() {
 		placed := ResolveFormat(catalog, testBase, f.ID, "live+x")
 		if placed == "" {
@@ -129,7 +129,7 @@ func TestEveryPlaceableFormatIsAdvertisedUnderTheSameURL(t *testing.T) {
 func TestAdvertiseDoesNotInventProgressiveSupport(t *testing.T) {
 	outputs := Advertise(mist.NodePlaybackFormats(nil, map[string]any{
 		"HTTP": "https://edge/view/$.html", "HLS": "https://edge/view/hls/$/index.m3u8",
-	}), "https://edge/view", "live+source", nil, true)
+	}), "https://edge/view", "live+source", true, "")
 	for _, key := range []string{"MP4", "MEWS", "WEBM", "DASH", "MKV"} {
 		if outputs[key] != nil {
 			t.Errorf("HTTP listener invented %s", key)
@@ -140,44 +140,33 @@ func TestAdvertiseDoesNotInventProgressiveSupport(t *testing.T) {
 	}
 }
 
-func typedEntry(id mist.FormatID, codecs mist.CodecSets, noLive bool) *commonpb.PlaybackFormat {
+func typedEntry(id mist.FormatID, noLive bool) *commonpb.PlaybackFormat {
 	f, _ := mist.LookupFormat(id)
-	entry := mist.PlaybackFormatCatalog{{Format: id, Connector: f.Connector, URL: "http://HOST:8080" + f.Path, Codecs: codecs, NoLive: noLive}}
+	entry := mist.PlaybackFormatCatalog{{Format: id, Connector: f.Connector, URL: "http://HOST:8080" + f.Path, NoLive: noLive}}
 	return entry.Proto().Formats[0]
 }
 
-// Only formats Mist would play for the stream's tracks are advertised;
-// VoD-only formats are left out live; unknown tracks keep everything.
-func TestAdvertiseFiltersByPlayability(t *testing.T) {
+// Every format the node's Mist reports is listed. Only the ones Mist itself
+// reports as VoD-only are left out live, unless the viewer asked for one.
+func TestAdvertiseListsWhatMistReports(t *testing.T) {
 	typed := &commonpb.PlaybackFormatCatalog{Formats: []*commonpb.PlaybackFormat{
-		typedEntry(mist.FormatHLS, mist.CodecSets{{{"H264", "HEVC"}, {"AAC", "MP3"}}}, false),
-		typedEntry(mist.FormatMP3, mist.CodecSets{{{"MP3"}}}, false),
-		typedEntry(mist.FormatJPG, mist.CodecSets{{{"JPEG", "H264"}}}, false),
-		typedEntry(mist.FormatOGG, mist.CodecSets{{{"theora"}, {"vorbis", "opus"}}}, true),
+		typedEntry(mist.FormatHLS, false), typedEntry(mist.FormatMP3, false), typedEntry(mist.FormatJPG, false), typedEntry(mist.FormatOGG, true),
 	}}
 	catalog := mist.NodePlaybackFormats(typed, nil)
-	audioOnly := []mist.PlaybackTrack{{Type: "audio", Codec: "AAC"}}
-	got := Advertise(catalog, testBase, "live+x", audioOnly, true)
-	if got["HLS"] == nil {
-		t.Error("HLS plays AAC and must be advertised")
-	}
-	for _, key := range []string{"MP3", "JPG", "OGG"} {
-		if got[key] != nil {
-			t.Errorf("%s advertised for an AAC-only live stream", key)
+	for _, tc := range []struct {
+		live      bool
+		requested mist.FormatID
+		ogg       bool
+	}{{true, "", false}, {true, mist.FormatHLS, false}, {true, mist.FormatOGG, true}, {false, "", true}} {
+		got := Advertise(catalog, testBase, "x", tc.live, tc.requested)
+		for _, key := range []string{"HLS", "MP3", "JPG"} {
+			if got[key] == nil {
+				t.Errorf("%+v: %s is left out though Mist reports it", tc, key)
+			}
 		}
-	}
-	vod := Advertise(catalog, testBase, "vod+x", []mist.PlaybackTrack{{Type: "audio", Codec: "opus"}}, false)
-	if vod["OGG"] == nil {
-		t.Error("OGG plays opus VoD and must be advertised")
-	}
-	unknown := Advertise(catalog, testBase, "live+x", nil, true)
-	for _, key := range []string{"HLS", "MP3", "JPG"} {
-		if unknown[key] == nil {
-			t.Errorf("%s dropped though the tracks are unknown", key)
+		if (got["OGG"] != nil) != tc.ogg {
+			t.Errorf("%+v: OGG listed = %v", tc, got["OGG"] != nil)
 		}
-	}
-	if unknown["OGG"] != nil {
-		t.Error("VoD-only OGG advertised live")
 	}
 }
 

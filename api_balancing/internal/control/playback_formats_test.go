@@ -23,7 +23,7 @@ func TestAdvertisedCatalogListsServedFormatsOnly(t *testing.T) {
 		{Format: mist.FormatWebVTT, Connector: "SubRip", URL: "http://HOST:8080/$.webvtt"},
 		{Format: mist.FormatWebM, Connector: "EBML", URL: "http://HOST:8080/$.webm"},
 	}
-	got := playbackformat.Advertise(mist.NodePlaybackFormats(typed.Proto(), formatsTestOutputs), "https://edge.example/view/", "live+x", nil, true)
+	got := playbackformat.Advertise(mist.NodePlaybackFormats(typed.Proto(), formatsTestOutputs), "https://edge.example/view/", "live+x", true, "")
 	for _, key := range []string{"MP3", "WEBVTT", "SRT_SUBTITLE"} {
 		if got[key] == nil {
 			t.Errorf("%s not advertised", key)
@@ -45,7 +45,7 @@ func TestMKVPlacementEndpointIsNativeMatroska(t *testing.T) {
 // An artifact's primary is the requested format when pinned, else its stored
 // format, else the auto order, else the player page.
 func TestArtifactPrimaryFollowsRequestThenStoredFormat(t *testing.T) {
-	outputs := playbackformat.Advertise(mist.NodePlaybackFormats(nil, formatsTestOutputs), "https://edge.example/view/", "vod+x", nil, false)
+	outputs := playbackformat.Advertise(mist.NodePlaybackFormats(nil, formatsTestOutputs), "https://edge.example/view/", "vod+x", false, "")
 	cases := []struct {
 		requested mist.FormatID
 		stored    string
@@ -66,7 +66,7 @@ func TestArtifactPrimaryFollowsRequestThenStoredFormat(t *testing.T) {
 			t.Errorf("requested %q stored %q: (%q, %v), want (%q, %v)", tc.requested, tc.stored, got, ok, tc.want, tc.ok)
 		}
 	}
-	page := playbackformat.Advertise(mist.NodePlaybackFormats(nil, map[string]any{"HTTP": "http://HOST:8080/$.html"}), "https://edge.example/view/", "vod+x", nil, false)
+	page := playbackformat.Advertise(mist.NodePlaybackFormats(nil, map[string]any{"HTTP": "http://HOST:8080/$.html"}), "https://edge.example/view/", "vod+x", false, "")
 	if got, ok := selectPrimaryArtifactFormat(page, "", "mp4"); !ok || got != mist.FormatMistHTML {
 		t.Errorf("page-only node primary = (%q, %v)", got, ok)
 	}

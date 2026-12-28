@@ -379,7 +379,9 @@ func (sm *StreamStateManager) EstimateStreamBandwidth(nodeID, stream string) uin
 func (sm *StreamStateManager) estimateStreamBandwidthLocked(nodeID, stream string) uint64 {
 	var top uint64
 	if s := sm.streams[stream]; s != nil {
-		for _, track := range s.Tracks {
+		described := StreamState{Tracks: s.Tracks}
+		sm.deriveTracksLocked(stream, &described)
+		for _, track := range described.Tracks {
 			if track.Bitrate > 0 {
 				top = max(top, uint64(track.Bitrate))
 			}

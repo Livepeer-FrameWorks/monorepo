@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"slices"
@@ -13,7 +14,6 @@ import (
 
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/playbackformat"
-	"frameworks/api_balancing/internal/state"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
@@ -115,8 +115,7 @@ func ResolvePreparedLiveViewerEndpoint(ctx context.Context, preparer ViewerPlace
 	if err != nil || request.ArtifactID != "" || strings.HasPrefix(request.InternalName, "dvr+") {
 		return nil, errors.New("live viewer requires its own signed stream identity")
 	}
-	response, attemptID, err := resolvePreparedViewerEndpoint(ctx, preparer, request, objectID, activeIngestClusterID,
-		streamPlaybackTracks(mist.ExtractInternalName(request.InternalName)), true)
+	response, attemptID, err := resolvePreparedViewerEndpoint(ctx, preparer, request, objectID, activeIngestClusterID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -134,8 +133,7 @@ func ResolvePreparedDVRViewerEndpoint(ctx context.Context, preparer ViewerPlacem
 	}
 	request := ViewerPlacementRequest{TenantID: resolution.TenantId, ArtifactID: resolution.ArtifactID, ArtifactHash: resolution.ArtifactHash,
 		InternalName: resolution.InternalName, PlaybackID: resolution.ContentId, Protocol: protocol, Location: location}
-	resp, attemptID, err := resolvePreparedViewerEndpoint(ctx, preparer, request, sharedauthority.ArtifactAuthorityID(resolution.ArtifactID), resolution.OriginClusterID,
-		streamPlaybackTracks(mist.ExtractInternalName(request.InternalName)), true)
+	resp, attemptID, err := resolvePreparedViewerEndpoint(ctx, preparer, request, sharedauthority.ArtifactAuthorityID(resolution.ArtifactID), resolution.OriginClusterID, true)
 	if err != nil {
 		return nil, err
 	}
@@ -147,10 +145,10 @@ func ResolvePreparedDVRViewerEndpoint(ctx context.Context, preparer ViewerPlacem
 }
 
 // resolvePreparedViewerEndpoint also returns the preparation's attempt ID, which is the
-// playback session the caller stamps on the response. tracks and live decide
-// which of the destination's formats are advertised (Playable); nil tracks
-// are unknown.
-func resolvePreparedViewerEndpoint(ctx context.Context, preparer ViewerPlacementPreparer, request ViewerPlacementRequest, objectID, activeIngestClusterID string, tracks []mist.PlaybackTrack, live bool) (*sharedpb.ViewerEndpointResponse, string, error) {
+// playback session the caller stamps on the response. The formats come from the
+// destination's own Mist report alone; a requested format that report lists is
+// always handed to Mist, which answers for the stream.
+func resolvePreparedViewerEndpoint(ctx context.Context, preparer ViewerPlacementPreparer, request ViewerPlacementRequest, objectID, activeIngestClusterID string, live bool) (*sharedpb.ViewerEndpointResponse, string, error) {
 	if preparer == nil {
 		return nil, "", errors.New("viewer placement is required but unavailable")
 	}
@@ -180,6 +178,9 @@ func resolvePreparedViewerEndpoint(ctx context.Context, preparer ViewerPlacement
 		if errors.Is(err, balancer.ErrPlacementUnavailable) && len(protocols) > 1 {
 			continue
 		}
+		if requested != "" && errors.Is(err, balancer.ErrPlacementProtocolNotOffered) {
+			return nil, "", fmt.Errorf("%w: %w", ErrPlaybackFormatNotOffered, err)
+		}
 		if err != nil {
 			return nil, "", err
 		}
@@ -204,7 +205,10 @@ func resolvePreparedViewerEndpoint(ctx context.Context, preparer ViewerPlacement
 			return nil, "", errors.New("viewer preparation has no valid Mist output advertisement")
 		}
 		catalog := mist.NodePlaybackFormats(prepared.PlaybackFormats, rawOutputs)
-		outputs := playbackformat.Advertise(catalog, prepared.PublicBaseURL, request.PlaybackID, tracks, live)
+		if _, reported := catalog.Lookup(requested); requested != "" && !reported {
+			return nil, "", ErrPlaybackFormatNotOffered
+		}
+		outputs := playbackformat.Advertise(catalog, prepared.PublicBaseURL, request.PlaybackID, live, requested)
 		format, bound := bindPreparedEndpoint(prepared.Endpoint, requested, outputs)
 		if !bound {
 			return nil, "", errors.New("viewer preparation endpoint is outside its Mist output advertisement")
@@ -237,8 +241,8 @@ func validPreparedViewerScheme(requested mist.FormatID, scheme string) bool {
 
 // bindPreparedEndpoint finds the advertised output the prepared URL is, and
 // returns its format. A pinned format must be that output. An unpinned
-// request whose prepared format is not advertised for the stream's tracks
-// takes the first advertised auto format on the same node instead.
+// request whose prepared URL is not listed takes the first listed auto format
+// on the same node instead.
 func bindPreparedEndpoint(endpoint string, requested mist.FormatID, outputs map[string]*sharedpb.OutputEndpoint) (mist.FormatID, bool) {
 	preparedURL, err := url.Parse(endpoint)
 	if err != nil {
@@ -264,22 +268,6 @@ func bindPreparedEndpoint(endpoint string, requested mist.FormatID, outputs map[
 		return playbackformat.AutoPrimary(outputs)
 	}
 	return "", false
-}
-
-// streamPlaybackTracks is what this cell knows of a live stream's tracks for
-// playability; nil when it knows none.
-func streamPlaybackTracks(internalName string) []mist.PlaybackTrack {
-	manager := state.DefaultManager()
-	if manager == nil || internalName == "" {
-		return nil
-	}
-	stream := manager.GetStreamState(internalName)
-	if stream == nil {
-		return nil
-	}
-	return playbackformat.Tracks(stream.Tracks, func(track state.StreamTrack) mist.PlaybackTrack {
-		return mist.PlaybackTrack{Codec: track.Codec, Type: track.Type, BFrames: track.BFrames}
-	})
 }
 
 func ViewerPlacementLocation(lat, lon float64) *placement.Coordinates {

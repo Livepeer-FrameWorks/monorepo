@@ -73,9 +73,7 @@ func WireProtocol(id mist.FormatID) string {
 	return string(id)
 }
 
-// AutoPrimary is the first auto format among advertised outputs: the primary
-// of an unpinned request whose prepared format is not advertised for the
-// stream's tracks.
+// AutoPrimary is the first auto format among advertised outputs.
 func AutoPrimary(outputs map[string]*sharedpb.OutputEndpoint) (mist.FormatID, bool) {
 	for _, candidate := range autoFormats {
 		if outputs[OutputKey(candidate)] != nil {
@@ -114,15 +112,17 @@ func ResolveFormat(catalog mist.PlaybackFormatCatalog, publicBase string, id mis
 	return entry.ResolveURL(publicBase, streamName)
 }
 
-// Advertise lists the formats a node serves that Mist would play for these
-// tracks, each resolved for the stream. nil tracks are unknown and keep every
-// format; live leaves out VoD-only formats. The node's player script is listed
-// next to its HTML page.
-func Advertise(catalog mist.PlaybackFormatCatalog, publicBase, streamName string, tracks []mist.PlaybackTrack, live bool) map[string]*sharedpb.OutputEndpoint {
+// Advertise lists every format the node's Mist reports, each resolved for the
+// stream. Mist reports which protocols a node and a stream offer; Foghorn's own
+// knowledge of a stream, such as its tracks, never removes one. For live
+// content the formats Mist reports as VoD-only are not listed, except
+// requested, the format a viewer asked for by name ("" for none). The node's
+// player script is listed next to its HTML page.
+func Advertise(catalog mist.PlaybackFormatCatalog, publicBase, streamName string, live bool, requested mist.FormatID) map[string]*sharedpb.OutputEndpoint {
 	outputs := make(map[string]*sharedpb.OutputEndpoint, len(catalog)+1)
 	for _, entry := range catalog {
 		key := OutputKey(entry.Format)
-		if key == "" || !entry.Playable(tracks, live) {
+		if key == "" || (live && entry.NoLive && entry.Format != requested) {
 			continue
 		}
 		endpoint := entry.ResolveURL(publicBase, streamName)
@@ -228,24 +228,4 @@ func prefixSegment(prefix string) string {
 		return ""
 	}
 	return segment
-}
-
-// Tracks converts a stream's known tracks for playability. It returns nil,
-// which means unknown, when no track has a codec.
-func Tracks[T any](in []T, convert func(T) mist.PlaybackTrack) []mist.PlaybackTrack {
-	var out []mist.PlaybackTrack
-	for _, track := range in {
-		entry := convert(track)
-		if entry.Codec == "" {
-			continue
-		}
-		switch strings.ToLower(entry.Type) {
-		case "video", "audio", "meta":
-			entry.Type = strings.ToLower(entry.Type)
-		default:
-			entry.Type = "meta"
-		}
-		out = append(out, entry)
-	}
-	return out
 }

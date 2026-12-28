@@ -495,3 +495,42 @@ func TestPlacementRouterStopsWhenTheSourceIsOffline(t *testing.T) {
 		t.Fatalf("offline source: err=%v after %d preparations, want the offline refusal after one", err, prepares)
 	}
 }
+
+// A pinned protocol that none of the nodes able to serve offers is refused as
+// not offered. Any node that is only full, or could serve it, keeps the refusal
+// retryable. Peer cells report just "unavailable", so no detail is set here.
+func TestPlacementRouterNamesAProtocolNoServingNodeOffers(t *testing.T) {
+	const down = placement.CapacityUnavailable
+	for name, tc := range map[string]struct {
+		pinned, unpinned map[string]placement.Capacity
+		want             bool
+	}{
+		"no node offers it":        {map[string]placement.Capacity{"eu-cell": down, "us-cell": down}, nil, true},
+		"one down, one without it": {map[string]placement.Capacity{"eu-cell": down, "us-cell": down}, map[string]placement.Capacity{"eu-cell": down}, true},
+		"offered by a full node":   {map[string]placement.Capacity{"eu-cell": down, "us-cell": placement.CapacityExhausted}, nil, false},
+		"every node is down":       {map[string]placement.Capacity{"eu-cell": down, "us-cell": down}, map[string]placement.Capacity{"eu-cell": down, "us-cell": down}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			req, router, observations := placementRouteFixture()
+			router.Observe = func(_ context.Context, cell PlacementCell, asked PlacementRouteRequest) (PlacementCellObservation, error) {
+				capacities := tc.pinned
+				if asked.Protocol != req.Protocol {
+					capacities = tc.unpinned
+				}
+				observation := observations[cell.ID]
+				observation.Candidates = slices.Clone(observation.Candidates)
+				if capacity, set := capacities[cell.ID]; set {
+					observation.Candidates[0].Capacity = capacity
+				}
+				return observation, nil
+			}
+			_, routeErr := router.Route(t.Context(), req)
+			_, evaluateErr := router.Evaluate(t.Context(), req)
+			for _, err := range []error{routeErr, evaluateErr} {
+				if !errors.Is(err, ErrPlacementUnavailable) || errors.Is(err, ErrPlacementProtocolNotOffered) != tc.want {
+					t.Errorf("refusal %v, want not offered = %v", err, tc.want)
+				}
+			}
+		})
+	}
+}

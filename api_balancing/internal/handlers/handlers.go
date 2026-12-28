@@ -2388,6 +2388,11 @@ func resolveArtifactViewerEndpoint(req *sharedpb.ViewerEndpointRequest, lat, lon
 func respondViewerResolveFailure(c *gin.Context, fields logging.Fields, contentType string, err error) {
 	placementClass := control.ClassifyViewerPlacementError(err)
 	entry := logger.WithError(err).WithFields(fields)
+	if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
+		entry.Info("Requested playback format is not offered by any serving node")
+		respondPlaybackError(c, http.StatusNotFound, "PROTOCOL_NOT_AVAILABLE", "The requested format is not available for this content", nil)
+		return
+	}
 	// A destination that is not ready answers a retryable refusal; under a
 	// viewer herd that is one line per viewer, which is not an error.
 	if placementClass == control.ViewerPlacementNotReady {
@@ -2406,10 +2411,6 @@ func respondViewerResolveFailure(c *gin.Context, fields logging.Fields, contentT
 	case control.ViewerPlacementNotReady:
 		c.Header("Retry-After", strconv.Itoa(control.ViewerPlacementRetryAfterSeconds))
 		respondPlaybackError(c, http.StatusServiceUnavailable, "PLAYBACK_PLACEMENT_UNAVAILABLE", "No permitted playback destination is available; retry safely", nil)
-		return
-	}
-	if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
-		respondPlaybackError(c, http.StatusNotFound, "PROTOCOL_NOT_AVAILABLE", "The requested format is not available for this content", nil)
 		return
 	}
 	if contentType == "live" || errors.Is(err, control.ErrStoredMediaPlacementUnavailable) || errors.Is(err, balancer.ErrPlacementUnavailable) {

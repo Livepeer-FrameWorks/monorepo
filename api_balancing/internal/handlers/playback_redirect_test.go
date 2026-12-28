@@ -151,7 +151,7 @@ func matroskaPlaybackOutputs(t *testing.T, base string, native bool) map[string]
 func TestMatroskaRedirectUsesDistinctAdvertisedOutput(t *testing.T) {
 	const base = "https://edge.example/view"
 	advertise := func(native bool) map[string]*sharedpb.OutputEndpoint {
-		return playbackformat.Advertise(mist.NodePlaybackFormats(nil, matroskaPlaybackOutputs(t, base, native)), base, "chapter", nil, false)
+		return playbackformat.Advertise(mist.NodePlaybackFormats(nil, matroskaPlaybackOutputs(t, base, native)), base, "chapter", false, "")
 	}
 	for _, primary := range []struct{ protocol, url string }{
 		{"hls", base + "/hls/chapter/index.m3u8"},

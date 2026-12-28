@@ -43,7 +43,7 @@ var legacyFormatProtocols = map[FormatID]string{
 // ResolvePlaybackURL applies to that map, so such a node offers exactly what
 // it offered before the typed catalog existed: mkv only from the native
 // Matroska key, never from the EBML WebM listener, and no format the map
-// cannot name. Codecs are unknown, so every entry is playable for any tracks.
+// cannot name.
 func LegacyPlaybackFormatCatalog(outputs map[string]any) PlaybackFormatCatalog {
 	catalog := PlaybackFormatCatalog{}
 	for _, f := range formatRegistry {

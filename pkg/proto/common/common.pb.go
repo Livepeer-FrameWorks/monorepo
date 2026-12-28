@@ -596,10 +596,11 @@ type PlaybackFormat struct {
 	Url string `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`
 	// Mist serves the format for VoD only.
 	NoLive bool `protobuf:"varint,4,opt,name=no_live,json=noLive,proto3" json:"no_live,omitempty"`
-	// The connector's codec combinations, as Mist's capabilities declare them.
-	Codecs []*PlaybackCodecSet `protobuf:"bytes,5,rep,name=codecs,proto3" json:"codecs,omitempty"`
-	// The connector drops video tracks that carry B-frames.
-	NoBframes     bool `protobuf:"varint,6,opt,name=no_bframes,json=noBframes,proto3" json:"no_bframes,omitempty"`
+	// Neither sent nor read: which streams a connector can carry is Mist's to
+	// answer. A receiver that rejects unknown fields still has to know both,
+	// because cells and nodes on an earlier version send them.
+	Codecs        []*PlaybackCodecSet `protobuf:"bytes,5,rep,name=codecs,proto3" json:"codecs,omitempty"`
+	NoBframes     bool                `protobuf:"varint,6,opt,name=no_bframes,json=noBframes,proto3" json:"no_bframes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }

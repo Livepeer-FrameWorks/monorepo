@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"frameworks/api_balancing/internal/balancer"
+	"frameworks/api_balancing/internal/control"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -24,6 +25,7 @@ func TestViewerPlacementStatusRetriesExhaustedPreparation(t *testing.T) {
 		{"remote deadline", status.Error(codes.DeadlineExceeded, "slow"), codes.Unavailable},
 		{"aborted attempt", status.Error(codes.Aborted, "placement attempt is expired"), codes.Unavailable},
 		{"no destination", balancer.ErrPlacementUnavailable, codes.Unavailable},
+		{"format not offered", fmt.Errorf("%w: %w", control.ErrPlaybackFormatNotOffered, balancer.ErrPlacementUnavailable), codes.NotFound},
 		{"denied", balancer.ErrPlacementAuthorityDenied, codes.PermissionDenied},
 		{"invalid argument", status.Error(codes.InvalidArgument, "protocol"), codes.InvalidArgument},
 		{"plain", errors.New("viewer preparation does not match the requested destination"), codes.Internal},

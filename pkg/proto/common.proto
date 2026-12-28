@@ -125,9 +125,10 @@ message PlaybackFormat {
   string url = 3;
   // Mist serves the format for VoD only.
   bool no_live = 4;
-  // The connector's codec combinations, as Mist's capabilities declare them.
+  // Neither sent nor read: which streams a connector can carry is Mist's to
+  // answer. A receiver that rejects unknown fields still has to know both,
+  // because cells and nodes on an earlier version send them.
   repeated PlaybackCodecSet codecs = 5;
-  // The connector drops video tracks that carry B-frames.
   bool no_bframes = 6;
 }
 

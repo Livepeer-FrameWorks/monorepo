@@ -69,8 +69,10 @@ func TestIdleNodeAdmitsViewersAfterAnUploadPeak(t *testing.T) {
 func TestIdleNodeAdmitsViewersOfAStreamWithAnImplausibleBitrate(t *testing.T) {
 	sm := viewerEstimateNode(t)
 	sm.mu.Lock()
-	sm.streams["stream"] = &StreamState{InternalName: "stream", Tracks: []StreamTrack{{Bitrate: 900_000}}}
-	sm.streams["uhd"] = &StreamState{InternalName: "uhd", Tracks: []StreamTrack{{Bitrate: 80_000}}}
+	sm.streams["stream"] = &StreamState{InternalName: "stream"}
+	sm.streams["uhd"] = &StreamState{InternalName: "uhd"}
+	sm.streamInstances["stream"] = map[string]*StreamInstanceState{"node": {NodeID: "node", Status: "live", Inputs: 1, Tracks: []StreamTrack{{Type: "video", Bitrate: 900_000}}}}
+	sm.streamInstances["uhd"] = map[string]*StreamInstanceState{"node": {NodeID: "node", Status: "live", Inputs: 1, Tracks: []StreamTrack{{Type: "video", Bitrate: 80_000}}}}
 	sm.mu.Unlock()
 	requireIdleNodeAdmitsViewer(t, sm, "stream")
 	if got, want := sm.EstimateStreamBandwidth("node", "uhd"), capacity.EstimateFromTopBitrateKbps(80_000); got != want {

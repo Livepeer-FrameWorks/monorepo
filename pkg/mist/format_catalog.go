@@ -18,14 +18,12 @@ type PlaybackFormatEntry struct {
 	URL string
 	// NoLive marks a format Mist serves for VoD only.
 	NoLive bool
-	// Codecs are the connector's codec combinations; nil means unknown.
-	Codecs CodecSets
-	// NoBFrames marks a connector that drops video tracks with B-frames.
-	NoBFrames bool
 }
 
 // PlaybackFormatCatalog lists the formats one node serves, at most one entry
-// per format, in registry order.
+// per format, in registry order. Which of them can carry a given stream is
+// Mist's to answer: the edge does so for each request and in the source list
+// of json_<stream>.js.
 type PlaybackFormatCatalog []PlaybackFormatEntry
 
 // PlaybackInventory is what one Mist {capabilities, config_backup} call yields.
@@ -88,12 +86,7 @@ func BuildPlaybackFormatCatalog(reported, inventory map[string]any) (PlaybackFor
 			continue
 		}
 		methods := connectorMethods(capa)
-		entry := PlaybackFormatEntry{Format: f.ID, Connector: name, Codecs: parseCodecSets(capa["codecs"])}
-		for _, m := range methods {
-			if truthy(m.raw["nobframes"]) {
-				entry.NoBFrames = true
-			}
-		}
+		entry := PlaybackFormatEntry{Format: f.ID, Connector: name}
 		deps := stringField(capa, "deps")
 		if f.Transport == TransportDirect {
 			if isHTTPDependency(deps) || stringField(capa, "url_rel") != f.Path || findMethod(methods, func(m connectorMethod) bool { return m.handler == f.Handler }) == nil {
@@ -148,19 +141,6 @@ func (c PlaybackFormatCatalog) Lookup(id FormatID) (PlaybackFormatEntry, bool) {
 	return PlaybackFormatEntry{}, false
 }
 
-// Playable reports whether Mist would play this format for a stream with
-// these tracks: a VoD-only format never plays live, unknown tracks (nil) and
-// unknown codecs play, and otherwise SelectPlaybackTracks must select a track.
-func (e PlaybackFormatEntry) Playable(tracks []PlaybackTrack, live bool) bool {
-	if live && e.NoLive {
-		return false
-	}
-	if tracks == nil || e.Codecs == nil {
-		return true
-	}
-	return len(SelectPlaybackTracks(e.Codecs, e.NoBFrames, tracks)) > 0
-}
-
 // ResolveURL resolves the entry's template for a public base URL and stream
 // name, under the same rules as ResolvePlaybackURL. It returns "" when the
 // template cannot be resolved.
@@ -176,21 +156,12 @@ func (e PlaybackFormatEntry) ResolveURL(publicBase, streamName string) string {
 func (c PlaybackFormatCatalog) Proto() *commonpb.PlaybackFormatCatalog {
 	out := &commonpb.PlaybackFormatCatalog{Formats: make([]*commonpb.PlaybackFormat, 0, len(c))}
 	for _, entry := range c {
-		format := &commonpb.PlaybackFormat{
+		out.Formats = append(out.Formats, &commonpb.PlaybackFormat{
 			Format:    string(entry.Format),
 			Connector: entry.Connector,
 			Url:       entry.URL,
 			NoLive:    entry.NoLive,
-			NoBframes: entry.NoBFrames,
-		}
-		for _, combination := range entry.Codecs {
-			set := &commonpb.PlaybackCodecSet{}
-			for _, slot := range combination {
-				set.Slots = append(set.Slots, &commonpb.PlaybackCodecSlot{Codecs: append([]string(nil), slot...)})
-			}
-			format.Codecs = append(format.Codecs, set)
-		}
-		out.Formats = append(out.Formats, format)
+		})
 	}
 	return out
 }
@@ -198,7 +169,7 @@ func (c PlaybackFormatCatalog) Proto() *commonpb.PlaybackFormatCatalog {
 // PlaybackFormatCatalogFromProto converts a received catalog. It reports
 // false when the message is absent, which means the sender predates the
 // catalog. Entries whose format this registry does not know, and repeats of
-// a format, are dropped. An entry without codecs has unknown codecs.
+// a format, are dropped.
 func PlaybackFormatCatalogFromProto(msg *commonpb.PlaybackFormatCatalog) (PlaybackFormatCatalog, bool) {
 	if msg == nil {
 		return nil, false
@@ -211,21 +182,12 @@ func PlaybackFormatCatalogFromProto(msg *commonpb.PlaybackFormatCatalog) (Playba
 			continue
 		}
 		seen[id] = true
-		entry := PlaybackFormatEntry{
+		catalog = append(catalog, PlaybackFormatEntry{
 			Format:    id,
 			Connector: format.GetConnector(),
 			URL:       format.GetUrl(),
 			NoLive:    format.GetNoLive(),
-			NoBFrames: format.GetNoBframes(),
-		}
-		for _, set := range format.GetCodecs() {
-			combination := make([][]string, 0, len(set.GetSlots()))
-			for _, slot := range set.GetSlots() {
-				combination = append(combination, append([]string(nil), slot.GetCodecs()...))
-			}
-			entry.Codecs = append(entry.Codecs, combination)
-		}
-		catalog = append(catalog, entry)
+		})
 	}
 	slices.SortStableFunc(catalog, func(a, b PlaybackFormatEntry) int {
 		return formatsByID[a.Format] - formatsByID[b.Format]
@@ -318,26 +280,6 @@ func stringField(m map[string]any, key string) string {
 		return value
 	}
 	return ""
-}
-
-func parseCodecSets(raw any) CodecSets {
-	combinations, ok := raw.([]any)
-	if !ok {
-		return nil
-	}
-	sets := CodecSets{}
-	for _, rawCombination := range combinations {
-		slots, ok := rawCombination.([]any)
-		if !ok {
-			continue
-		}
-		combination := make([][]string, 0, len(slots))
-		for _, rawSlot := range slots {
-			combination = append(combination, stringList(rawSlot))
-		}
-		sets = append(sets, combination)
-	}
-	return sets
 }
 
 func stringList(raw any) []string {

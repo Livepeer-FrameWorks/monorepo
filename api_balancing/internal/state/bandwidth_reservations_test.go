@@ -36,7 +36,8 @@ func TestBandwidthReservationUsesStreamTopBitrate(t *testing.T) {
 	defer sm.Shutdown()
 	sm.SetNodeInfo("node", "https://edge.test", true, nil, nil, "", "", nil)
 	sm.mu.Lock()
-	sm.streams["stream"] = &StreamState{InternalName: "stream", Tracks: []StreamTrack{{Bitrate: 20000}}}
+	sm.streams["stream"] = &StreamState{InternalName: "stream"}
+	sm.streamInstances["stream"] = map[string]*StreamInstanceState{"node": {NodeID: "node", Status: "live", Inputs: 1, Tracks: []StreamTrack{{Type: "video", Bitrate: 20000}}}}
 	sm.mu.Unlock()
 	sm.ReservePendingViewer("attempt", "node", "stream")
 	if got := sm.GetNodeState("node").AddBandwidth; got < 2750000 {

@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -181,21 +182,23 @@ type StreamTrack struct {
 
 // StreamState represents the current state of a stream
 type StreamState struct {
-	StreamName   string         `json:"stream_name"`
-	InternalName string         `json:"internal_name"`
-	PlaybackID   string         `json:"playback_id,omitempty"`
-	StreamID     string         `json:"stream_id,omitempty"`
-	NodeID       string         `json:"node_id"`
-	TenantID     string         `json:"tenant_id"`
-	Status       string         `json:"status"`       // "live", "offline", etc.
-	BufferState  string         `json:"buffer_state"` // "FULL", "EMPTY", "DRY", "RECOVER"
-	Playable     bool           `json:"playable"`
-	Tracks       []StreamTrack  `json:"tracks"`
-	Issues       string         `json:"issues,omitempty"`
-	HasIssues    bool           `json:"has_issues"`
-	StartedAt    *time.Time     `json:"started_at,omitempty"` // Current live interval start
-	LastUpdate   time.Time      `json:"last_update"`
-	RawDetails   map[string]any `json:"raw_details,omitempty"` // Raw MistServer data
+	StreamName   string `json:"stream_name"`
+	InternalName string `json:"internal_name"`
+	PlaybackID   string `json:"playback_id,omitempty"`
+	StreamID     string `json:"stream_id,omitempty"`
+	NodeID       string `json:"node_id"`
+	TenantID     string `json:"tenant_id"`
+	Status       string `json:"status"`       // "live", "offline", etc.
+	BufferState  string `json:"buffer_state"` // "FULL", "EMPTY", "DRY", "RECOVER"
+	Playable     bool   `json:"playable"`
+	// Tracks is the list of the copy that describes the stream, derived from
+	// the instances like the aggregates below (deriveTracksLocked).
+	Tracks     []StreamTrack  `json:"tracks"`
+	Issues     string         `json:"issues,omitempty"`
+	HasIssues  bool           `json:"has_issues"`
+	StartedAt  *time.Time     `json:"started_at,omitempty"` // Current live interval start
+	LastUpdate time.Time      `json:"last_update"`
+	RawDetails map[string]any `json:"raw_details,omitempty"` // Raw MistServer data
 	// Token-free canonical Livepeer contract for pull/managed streams that do
 	// not own a durable ingest_sessions row. The generation is tied to the
 	// current StreamState.StartedAt and changes on restart.
@@ -253,13 +256,15 @@ func (sm *StreamStateManager) BindStreamLivepeerAuth(internalName, processesJSON
 
 // StreamInstanceState represents per-node state for a specific stream
 type StreamInstanceState struct {
-	RuntimeName        string                              `json:"runtime_name,omitempty"`
-	NodeID             string                              `json:"node_id"`
-	TenantID           string                              `json:"tenant_id"`
-	Status             string                              `json:"status"`
-	BufferState        string                              `json:"buffer_state"`
-	Playable           bool                                `json:"playable"`
-	LastTrackList      string                              `json:"last_track_list,omitempty"`
+	RuntimeName   string `json:"runtime_name,omitempty"`
+	NodeID        string `json:"node_id"`
+	TenantID      string `json:"tenant_id"`
+	Status        string `json:"status"`
+	BufferState   string `json:"buffer_state"`
+	Playable      bool   `json:"playable"`
+	LastTrackList string `json:"last_track_list,omitempty"`
+	// Tracks is this node's own last list and lasts as long as its copy.
+	Tracks             []StreamTrack                       `json:"tracks,omitempty"`
 	Viewers            int                                 `json:"-"`
 	BytesUp            int64                               `json:"bytes_up,omitempty"`
 	BytesDown          int64                               `json:"bytes_down,omitempty"`
@@ -851,8 +856,7 @@ func applyIdentity(dst *string, incoming string) {
 	}
 }
 
-// A buffer level can omit track details. Only a codec-bearing inventory
-// replaces the last known list for this stream.
+// playbackTrackInventory keeps the tracks a report names a codec for.
 func playbackTrackInventory(tracks []*ipcpb.StreamTrack) []StreamTrack {
 	var out []StreamTrack
 	for _, track := range tracks {
@@ -935,9 +939,8 @@ func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, n
 		}
 
 		state.RawDetails = details
-		state.Tracks = extractTracksFromDetails(details)
-
 		inst.RawDetails = details
+		inst.Tracks = extractTracksFromDetails(details)
 
 		// Extract issues
 		if issues, ok := detailString(details, "issues", "stream"); ok {
@@ -947,9 +950,11 @@ func (sm *StreamStateManager) UpdateStreamFromBuffer(streamName, internalName, n
 			state.HasIssues = false
 		}
 	}
+	// A buffer level can omit track details; only a list replaces a list.
 	if inventory := playbackTrackInventory(tracks); len(inventory) > 0 {
-		state.Tracks = inventory
+		inst.Tracks = inventory
 	}
+	sm.deriveTracksLocked(internalName, state)
 	streamPayload, streamMarshalErr := json.Marshal(state)
 	instPayload, instMarshalErr := json.Marshal(inst)
 	sm.mu.Unlock()
@@ -986,7 +991,54 @@ func (sm *StreamStateManager) deriveUnionStatsLocked(internalName string, s *Str
 	s.Inputs = inputs
 	s.BytesUp = bytesUp
 	s.BytesDown = bytesDown
+	sm.deriveTracksLocked(internalName, s)
 }
+
+// deriveTracksLocked sets the stream's tracks to the list of the copy that
+// describes it: the original in this cell, else a relay that still has its
+// upstream. A copy whose upstream ended loses its media tracks one by one and
+// keeps its metadata tracks, so a relay without an input, and any list without
+// audio or video, describes only that copy's end. An original that has not
+// listed its tracks to this version leaves the stored list in place; without
+// an original the stored list describes nothing here. (must hold lock)
+func (sm *StreamStateManager) deriveTracksLocked(internalName string, s *StreamState) {
+	var chosen *StreamInstanceState
+	original := false
+	for _, inst := range sm.streamInstances[internalName] {
+		if inst == nil || inst.Status == "offline" {
+			continue
+		}
+		original = original || (!inst.Replicated && inst.Inputs > 0)
+		if (inst.Replicated && inst.Inputs == 0) || !slices.ContainsFunc(inst.Tracks, StreamTrack.isMedia) {
+			continue
+		}
+		if chosen == nil || describesStreamBetter(inst, chosen) {
+			chosen = inst
+		}
+	}
+	switch {
+	case chosen != nil && (!chosen.Replicated || !original):
+		s.Tracks = slices.Clone(chosen.Tracks)
+	case original && slices.ContainsFunc(s.Tracks, StreamTrack.isMedia):
+	default:
+		s.Tracks = nil
+	}
+}
+
+func describesStreamBetter(a, b *StreamInstanceState) bool {
+	if a.Replicated != b.Replicated {
+		return !a.Replicated
+	}
+	if (a.Inputs > 0) != (b.Inputs > 0) {
+		return a.Inputs > 0
+	}
+	if !a.LastUpdate.Equal(b.LastUpdate) {
+		return a.LastUpdate.After(b.LastUpdate)
+	}
+	return a.NodeID < b.NodeID
+}
+
+func (track StreamTrack) isMedia() bool { return track.Type == "video" || track.Type == "audio" }
 
 // NativeBufferStatePlayable reports whether a Mist STREAM_BUFFER state means
 // the stream can be played.
@@ -1503,9 +1555,6 @@ func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, tr
 	}
 	applyIdentity(&union.TenantID, tenantID)
 	union.LastTrackList = trackListJSON
-	if inventory := playbackTrackInventory(tracks); len(inventory) > 0 {
-		union.Tracks = inventory
-	}
 	union.LastUpdate = time.Now()
 	if sm.streamInstances[internalName] == nil {
 		sm.streamInstances[internalName] = make(map[string]*StreamInstanceState)
@@ -1517,7 +1566,10 @@ func (sm *StreamStateManager) UpdateTrackList(internalName, nodeID, tenantID, tr
 	}
 	applyIdentity(&inst.TenantID, tenantID)
 	inst.LastTrackList = trackListJSON
+	// Mist sends the complete list on every change, so an empty one is a list.
+	inst.Tracks = playbackTrackInventory(tracks)
 	inst.LastUpdate = time.Now()
+	sm.deriveTracksLocked(internalName, union)
 
 	streamPayload, streamMarshalErr := json.Marshal(union)
 	instPayload, instMarshalErr := json.Marshal(inst)
@@ -1593,6 +1645,7 @@ func (sm *StreamStateManager) setOfflineRuntimeContext(ctx context.Context, inte
 	inst.Status = "offline"
 	inst.BufferState = "EMPTY"
 	inst.Playable = false
+	inst.Tracks = nil
 	inst.ProcessObservation = nil
 	inst.BufferObservation = nil
 	// Zero presence counters: the balancer and union derivation read
@@ -1813,6 +1866,7 @@ func (sm *StreamStateManager) ReconcileNodeStreamPresence(nodeID string, observe
 		inst.Status = "offline"
 		inst.BufferState = "EMPTY"
 		inst.Playable = false
+		inst.Tracks = nil
 		inst.ProcessObservation = nil
 		inst.BufferObservation = nil
 		inst.Replicated = false
@@ -2556,6 +2610,7 @@ func (sm *StreamStateManager) GetStreamInstances(internalName string) map[string
 			maps.Copy(copied, inst.RawDetails)
 			c.RawDetails = copied
 		}
+		c.Tracks = slices.Clone(inst.Tracks)
 		out[nodeID] = c
 	}
 	return out
@@ -2581,6 +2636,7 @@ func (sm *StreamStateManager) GetAllStreamInstances() map[string]map[string]Stre
 				maps.Copy(copied, inst.RawDetails)
 				c.RawDetails = copied
 			}
+			c.Tracks = slices.Clone(inst.Tracks)
 			nodeMap[nodeID] = c
 		}
 		if len(nodeMap) > 0 {

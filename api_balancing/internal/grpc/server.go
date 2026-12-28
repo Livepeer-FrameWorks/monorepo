@@ -3229,6 +3229,9 @@ func (s *FoghornGRPCServer) resolveLiveViewerEndpoint(ctx context.Context, req *
 		if errors.Is(prepareErr, control.ErrInvalidViewerProtocol) {
 			return nil, status.Error(codes.InvalidArgument, prepareErr.Error())
 		}
+		if errors.Is(prepareErr, control.ErrPlaybackFormatNotOffered) {
+			return nil, status.Error(codes.NotFound, control.ErrPlaybackFormatNotOffered.Error())
+		}
 		if errors.Is(prepareErr, control.ErrLiveSourceStarting) || errors.Is(prepareErr, control.ErrLiveSourceOffline) {
 			control.LogLiveViewerNoPublisher(s.logger, "grpc", tenantID, internalName, logging.Fields{
 				"internal_name": internalName, "tenant_id": tenantID,
@@ -3250,11 +3253,13 @@ func (s *FoghornGRPCServer) resolveLiveViewerEndpoint(ctx context.Context, req *
 }
 
 // viewerPlacementStatus reports a failed viewer preparation as a status the
-// viewer acts on: a signed or policy refusal is PermissionDenied, a
+// viewer acts on: a format no node offers is NotFound, a signed or policy refusal is PermissionDenied, a
 // preparation that can succeed on retry is Unavailable, and anything else
 // keeps its own status or becomes Internal.
 func viewerPlacementStatus(err error) error {
 	switch {
+	case errors.Is(err, control.ErrPlaybackFormatNotOffered):
+		return status.Error(codes.NotFound, control.ErrPlaybackFormatNotOffered.Error())
 	case control.ClassifyViewerPlacementError(err) == control.ViewerPlacementDenied:
 		return status.Errorf(codes.PermissionDenied, "viewer placement denied: %v", err)
 	case control.ClassifyViewerPlacementError(err) == control.ViewerPlacementNotReady || errors.Is(err, balancer.ErrPlacementUnavailable):
@@ -3418,6 +3423,9 @@ func (s *FoghornGRPCServer) resolveArtifactViewerEndpoint(ctx context.Context, r
 		if control.ClassifyViewerPlacementError(err) == control.ViewerPlacementDenied {
 			return nil, status.Errorf(codes.PermissionDenied, "viewer placement denied: %v", err)
 		}
+		if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
+			return nil, status.Error(codes.NotFound, control.ErrPlaybackFormatNotOffered.Error())
+		}
 		if errors.Is(err, control.ErrStoredMediaPlacementUnavailable) || errors.Is(err, balancer.ErrPlacementUnavailable) ||
 			control.ClassifyViewerPlacementError(err) == control.ViewerPlacementNotReady {
 			return nil, status.Error(codes.Unavailable, err.Error())
@@ -3427,9 +3435,6 @@ func (s *FoghornGRPCServer) resolveArtifactViewerEndpoint(ctx context.Context, r
 		}
 		if errors.Is(err, control.ErrInvalidViewerProtocol) {
 			return nil, status.Error(codes.InvalidArgument, err.Error())
-		}
-		if errors.Is(err, control.ErrPlaybackFormatNotOffered) {
-			return nil, status.Error(codes.NotFound, err.Error())
 		}
 		if errors.Is(err, control.ErrPlaybackContentNotFound) || strings.Contains(err.Error(), "not found") {
 			return nil, status.Error(codes.NotFound, err.Error())

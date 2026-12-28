@@ -12,16 +12,10 @@ import (
 const capabilitiesFixture = "testdata/mist-capabilities-b6dfe876e.json"
 
 type capturedStream struct {
-	Live   bool `json:"live"`
-	Tracks []struct {
-		Type    string `json:"type"`
-		Codec   string `json:"codec"`
-		BFrames bool   `json:"bframes"`
-	} `json:"tracks"`
+	Live    bool `json:"live"`
 	Sources []struct {
-		Type        string `json:"type"`
-		RelURL      string `json:"relurl"`
-		SimulTracks int    `json:"simul_tracks"`
+		Type   string `json:"type"`
+		RelURL string `json:"relurl"`
 	} `json:"sources"`
 }
 
@@ -33,7 +27,7 @@ type capturedMist struct {
 
 // loadCapturedMist reads the capture of a MistServer b6dfe876e controller with
 // every buildable output enabled: its /json outputs, its capabilities and, for
-// five streams, the json_<stream>.js?inclzero=1 source lists and tracks.
+// five streams, the json_<stream>.js?inclzero=1 source lists.
 func loadCapturedMist(t *testing.T) capturedMist {
 	t.Helper()
 	data, err := os.ReadFile(capabilitiesFixture)
@@ -107,12 +101,6 @@ func TestPlaybackFormatCatalogFromMistCapabilities(t *testing.T) {
 		}
 		if entry.NoLive != (entry.Format == FormatOGG) {
 			t.Errorf("%s: NoLive = %v", entry.Format, entry.NoLive)
-		}
-		if entry.NoBFrames != (entry.Connector == "WebRTC") {
-			t.Errorf("%s: NoBFrames = %v", entry.Format, entry.NoBFrames)
-		}
-		if entry.Format != FormatMistHTML && len(entry.Codecs) == 0 {
-			t.Errorf("%s: codecs missing", entry.Format)
 		}
 		if i > 0 && formatsByID[catalog[i-1].Format] >= formatsByID[entry.Format] {
 			t.Errorf("catalog is not in registry order at %s", entry.Format)
@@ -235,21 +223,15 @@ func TestPlaybackFormatCatalogExclusions(t *testing.T) {
 	}
 }
 
-// Mist's json_<stream>.js?inclzero=1 lists, per method, how many tracks
-// wouldSelect picks (simul_tracks), and omits a connector that can play none
-// of the stream's tracks. The port must agree for every captured stream.
-func TestSelectPlaybackTracksMatchesMistSourceLists(t *testing.T) {
+// Every source Mist's json_<stream>.js lists for a captured stream is a format
+// of the node's catalog, and a VoD-only format is never listed live.
+func TestPlaybackFormatCatalogCoversMistSourceLists(t *testing.T) {
 	captured := loadCapturedMist(t)
 	catalog, err := BuildPlaybackFormatCatalog(captured.Reported, captured.Inventory)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for name, stream := range captured.JSONInclZero {
-		tracks := make([]PlaybackTrack, 0, len(stream.Tracks))
-		for _, track := range stream.Tracks {
-			tracks = append(tracks, PlaybackTrack{Type: track.Type, Codec: track.Codec, BFrames: track.BFrames})
-		}
-		listed := map[FormatID]int{}
 		for _, source := range stream.Sources {
 			path := "/" + strings.Replace(source.RelURL, name, "$", 1)
 			matched := false
@@ -259,32 +241,13 @@ func TestSelectPlaybackTracksMatchesMistSourceLists(t *testing.T) {
 					continue
 				}
 				matched = true
-				listed[entry.Format] = source.SimulTracks
+				if stream.Live && entry.NoLive {
+					t.Errorf("%s: VoD-only %s listed live", name, entry.Format)
+				}
 			}
 			// ThumbVTT is a preview asset the registry deliberately leaves out.
 			if !matched && path != "/$.thumbvtt" {
 				t.Errorf("%s: source %s %s matches no catalog format", name, source.Type, path)
-			}
-		}
-		for _, entry := range catalog {
-			f, _ := LookupFormat(entry.Format)
-			if f.MistType == "" || f.Transport == TransportDirect {
-				continue
-			}
-			selected := len(SelectPlaybackTracks(entry.Codecs, entry.NoBFrames, tracks))
-			simul, isListed := listed[entry.Format]
-			switch {
-			case stream.Live && entry.NoLive:
-				if isListed {
-					t.Errorf("%s: VoD-only %s listed live", name, entry.Format)
-				}
-			case isListed && selected != simul:
-				t.Errorf("%s: %s selects %d tracks, Mist lists simul_tracks %d", name, entry.Format, selected, simul)
-			case !isListed && selected != 0:
-				t.Errorf("%s: %s selects %d tracks, Mist does not list it", name, entry.Format, selected)
-			}
-			if playable := entry.Playable(tracks, stream.Live); playable != (isListed && simul > 0) {
-				t.Errorf("%s: %s Playable = %v, Mist listed %v with simul_tracks %d", name, entry.Format, playable, isListed, simul)
 			}
 		}
 	}

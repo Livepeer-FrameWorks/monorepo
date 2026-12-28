@@ -64,8 +64,8 @@ func TestLegacyPlaybackFormatCatalogMatchesResolvePlaybackURL(t *testing.T) {
 				}
 			}
 			for _, entry := range catalog {
-				if entry.Codecs != nil || entry.NoLive {
-					t.Errorf("%s: a legacy map carries no codecs or VoD-only flag", entry.Format)
+				if entry.NoLive {
+					t.Errorf("%s: a legacy map carries no VoD-only flag", entry.Format)
 				}
 			}
 		})

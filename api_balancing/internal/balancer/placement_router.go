@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 )
@@ -29,6 +30,10 @@ var (
 	ErrPlacementObservationIncomplete = errors.New("placement observation is incomplete")
 	ErrPlacementObservation           = errors.New("invalid placement observation")
 	ErrPlacementPreparation           = errors.New("invalid placement preparation acknowledgement")
+	// ErrPlacementProtocolNotOffered accompanies ErrPlacementUnavailable when the
+	// nodes that can serve the viewer do not offer the requested protocol, as
+	// their Mist reports it. Asking again does not change that.
+	ErrPlacementProtocolNotOffered = errors.New("no serving node offers the requested protocol")
 	// ErrPlacementSourceOffline is a preparation refusal because the source no
 	// longer serves the stream. No other destination can be prepared from it.
 	ErrPlacementSourceOffline = errors.New("placement source is not serving the stream")
@@ -133,11 +138,47 @@ type PlacementRouter struct {
 
 // placementRefusal distinguishes an incomplete census from a complete one that
 // found no permitted destination; both remain ErrPlacementUnavailable.
-func placementRefusal(decision placement.Decision) error {
+func (router PlacementRouter) placementRefusal(ctx context.Context, req PlacementRouteRequest, decision placement.Decision, candidates []placement.Candidate) error {
 	if decision.Reason == placement.ObservationIncomplete {
 		return fmt.Errorf("%w: %w", ErrPlacementUnavailable, ErrPlacementObservationIncomplete)
 	}
+	if router.protocolNotOffered(ctx, req, candidates) {
+		return fmt.Errorf("%w: %w", ErrPlacementUnavailable, ErrPlacementProtocolNotOffered)
+	}
 	return ErrPlacementUnavailable
+}
+
+// protocolNotOffered reports whether a pinned playback protocol is what refused
+// a viewer: the same census without the pin has nodes that can serve, and every
+// one of them is unavailable for the pinned protocol. Peer cells report only
+// that a node is unavailable, not why, so the two censuses are compared.
+func (router PlacementRouter) protocolNotOffered(ctx context.Context, req PlacementRouteRequest, pinned []placement.Candidate) bool {
+	if req.Verb != placement.Serve || req.Protocol == mist.AutoPlaybackProtocol || len(pinned) == 0 {
+		return false
+	}
+	unavailable := make(map[string]bool, len(pinned))
+	for _, candidate := range pinned {
+		if candidate.Capacity != placement.CapacityUnavailable {
+			return false
+		}
+		unavailable[placementDestinationKey(candidate.ClusterID, candidate.NodeID)] = true
+	}
+	req.Protocol = mist.AutoPlaybackProtocol
+	census, err := router.observePlacement(ctx, req)
+	if err != nil {
+		return false
+	}
+	serving := false
+	for _, candidate := range census.candidates {
+		if candidate.Capacity == placement.CapacityUnavailable {
+			continue
+		}
+		if !unavailable[placementDestinationKey(candidate.ClusterID, candidate.NodeID)] {
+			return false
+		}
+		serving = true
+	}
+	return serving
 }
 
 // placementCachedObservationAge is how old an observation may legitimately be
@@ -400,7 +441,7 @@ func (router PlacementRouter) Evaluate(ctx context.Context, req PlacementRouteRe
 	}
 	if len(decision.Choices) == 0 {
 		router.logRefusal(req, decision, census.candidates, router.now())
-		return result, placementRefusal(decision)
+		return result, router.placementRefusal(ctx, req, decision, census.candidates)
 	}
 	choices := make(map[string]bool, len(decision.Choices))
 	for _, choice := range decision.Choices {
@@ -566,7 +607,7 @@ func (router PlacementRouter) Route(ctx context.Context, req PlacementRouteReque
 			if lastPrepareErr != nil {
 				return result, lastPrepareErr
 			}
-			return result, placementRefusal(decision)
+			return result, router.placementRefusal(ctx, req, decision, candidates)
 		}
 		choice := decision.Choices[0]
 		for _, candidate := range candidates {

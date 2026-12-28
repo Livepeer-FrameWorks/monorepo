@@ -19,7 +19,6 @@ import (
 	"frameworks/api_balancing/internal/playbackformat"
 	"frameworks/api_balancing/internal/state"
 
-	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -611,7 +610,6 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 	hasThumbnails = row.HasThumbnails
 	authoritativeCluster = row.AuthoritativeCluster
 	thumbnailServingCluster = sql.NullString{String: row.ThumbnailServingCluster, Valid: row.ThumbnailServingCluster != ""}
-	trackSummary := row.TracksJson
 
 	// Front-door reauthorization: an adopted cross-cluster pointer row persists
 	// in foghorn.artifacts after the tenant's peer set changes, and the serve
@@ -748,8 +746,7 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 	if deps.Protocol != "" && (!requestedOK || requested == "") {
 		return nil, ErrInvalidViewerProtocol
 	}
-	tracks := artifactPlaybackTracks(trackSummary)
-	artifactNodes, preparedEndpoint, placementErr := placeStoredMedia(ctx, deps, tenantID, internalName, resolvedPlaybackID, artifactResp.ArtifactHash, artifactNodes, requested, tracks)
+	artifactNodes, preparedEndpoint, placementErr := placeStoredMedia(ctx, deps, tenantID, internalName, resolvedPlaybackID, artifactResp.ArtifactHash, artifactNodes, requested)
 	if placementErr != nil {
 		return nil, placementErr
 	}
@@ -774,7 +771,7 @@ func resolveArtifactPlaybackWithResp(ctx context.Context, deps *PlaybackDependen
 		}
 
 		// Build URLs using playback ID (MistServer resolves via PLAY_REWRITE trigger)
-		outputs := playbackformat.Advertise(nodeOutputs.PlaybackFormats, nodeOutputs.BaseURL, resolvedPlaybackID, tracks, false)
+		outputs := playbackformat.Advertise(nodeOutputs.PlaybackFormats, nodeOutputs.BaseURL, resolvedPlaybackID, false, requested)
 		primary, ok := selectPrimaryArtifactFormat(outputs, requested, storedFormat)
 		if !ok {
 			formatNotOffered = formatNotOffered || requested != ""
@@ -903,8 +900,7 @@ var ErrStoredMediaPlacementUnavailable = errors.New("no permitted playback desti
 //
 // requested is the format the viewer asked for, "" for any; placement then
 // requires a node that serves it, and a prepared destination binds to it.
-// tracks are the artifact's known tracks for playability.
-func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo, requested mist.FormatID, tracks []mist.PlaybackTrack) ([]state.ArtifactNodeInfo, *sharedpb.ViewerEndpoint, error) {
+func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo, requested mist.FormatID) ([]state.ArtifactNodeInfo, *sharedpb.ViewerEndpoint, error) {
 	if deps == nil {
 		return nodes, nil, nil
 	}
@@ -923,6 +919,9 @@ func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID,
 		PlaybackID: playbackID, Protocol: protocol, Location: ViewerPlacementLocation(deps.GeoLat, deps.GeoLon),
 	}
 	permission, err := deps.StoredMediaPlacement.PermitViewer(ctx, request)
+	if requested != "" && errors.Is(err, balancer.ErrPlacementProtocolNotOffered) {
+		return nil, nil, fmt.Errorf("%w: %w", ErrPlaybackFormatNotOffered, err)
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", ErrStoredMediaPlacementUnavailable, err)
 	}
@@ -943,7 +942,10 @@ func placeStoredMedia(ctx context.Context, deps *PlaybackDependencies, tenantID,
 			return nil, nil, fmt.Errorf("%w: storage candidates and policy destinations do not intersect", ErrStoredMediaPlacementUnavailable)
 		}
 		request.Protocol = string(requested)
-		prepared, attemptID, err := resolvePreparedViewerEndpoint(ctx, deps.StoredMediaPreparer, request, permission.ObjectID, "", tracks, false)
+		prepared, attemptID, err := resolvePreparedViewerEndpoint(ctx, deps.StoredMediaPreparer, request, permission.ObjectID, "", false)
+		if errors.Is(err, ErrPlaybackFormatNotOffered) {
+			return nil, nil, err
+		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: %w", ErrStoredMediaPlacementUnavailable, err)
 		}
@@ -1029,21 +1031,6 @@ func selectPrimaryArtifactFormat(outputs map[string]*sharedpb.OutputEndpoint, re
 		return auto, true
 	}
 	return mist.FormatMistHTML, outputs[playbackformat.OutputKey(mist.FormatMistHTML)] != nil
-}
-
-// artifactPlaybackTracks reads an artifact's stored track summary for
-// playability; nil (unknown) when it is absent, unreadable or empty.
-func artifactPlaybackTracks(summary string) []mist.PlaybackTrack {
-	if summary == "" {
-		return nil
-	}
-	tracks, err := commodoreclient.UnmarshalMediaTracks([]byte(summary))
-	if err != nil {
-		return nil
-	}
-	return playbackformat.Tracks(tracks, func(track *commodorepb.MediaTrack) mist.PlaybackTrack {
-		return mist.PlaybackTrack{Codec: track.GetCodec(), Type: track.GetType()}
-	})
 }
 
 // resolveThumbnailChandlerBase picks the Chandler base URL that serves a thumbnail whose serving cell is servingClusterID.

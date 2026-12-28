@@ -15,28 +15,8 @@ import (
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
-	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
-
-func TestLivePlaybackCatalogUsesObservedTrackCompatibility(t *testing.T) {
-	sm := freshStateManager(t)
-	catalog := mist.PlaybackFormatCatalog{
-		{Format: mist.FormatWHEP, URL: "http://HOST/whep/$", NoBFrames: true, Codecs: mist.CodecSets{{{"H264"}, {"opus"}}}},
-		{Format: mist.FormatWAV, URL: "http://HOST/$.wav", Codecs: mist.CodecSets{{{"PCM"}}}},
-		{Format: mist.FormatMP3, URL: "http://HOST/$.mp3", Codecs: mist.CodecSets{{{"MP3"}}}},
-		{Format: mist.FormatHLS, URL: "http://HOST/hls/$/index.m3u8", Codecs: mist.CodecSets{{{"H264"}, {"AAC"}}}},
-	}
-	for _, bframes := range []bool{true, false} {
-		sm.UpdateTrackList("internal", "edge", "tenant", "",
-			&ipcpb.StreamTrack{TrackType: "video", Codec: "H264", HasBframes: &bframes},
-			&ipcpb.StreamTrack{TrackType: "audio", Codec: "AAC"})
-		outputs := playbackformat.Advertise(catalog, "https://edge.example", "public", streamPlaybackTracks("internal"), true)
-		if outputs["HLS"] == nil || (outputs["WHEP"] != nil) == bframes || outputs["MP3"] != nil || outputs["WAV"] != nil {
-			t.Fatalf("bframes=%t: incompatible playback advertisement %v", bframes, outputs)
-		}
-	}
-}
 
 type viewerPreparerFunc func(context.Context, ViewerPlacementRequest) (balancer.PlacementPreparationResult, error)
 
@@ -269,7 +249,7 @@ func TestStoredMediaPlacementKeepsStorageOrderAndDropsRefusedDestinations(t *tes
 }
 
 func enforceStoredMediaPlacement(ctx context.Context, deps *PlaybackDependencies, tenantID, internalName, playbackID, artifactHash string, nodes []state.ArtifactNodeInfo) ([]state.ArtifactNodeInfo, error) {
-	permitted, _, err := placeStoredMedia(ctx, deps, tenantID, internalName, playbackID, artifactHash, nodes, "", nil)
+	permitted, _, err := placeStoredMedia(ctx, deps, tenantID, internalName, playbackID, artifactHash, nodes, "")
 	return permitted, err
 }
 
@@ -319,7 +299,7 @@ func TestStoredMediaPlacementPreparesPreferredCellWithoutLocalCopy(t *testing.T)
 			if scenario == "no local nodes" {
 				nodes = nil
 			}
-			local, endpoint, err := placeStoredMedia(t.Context(), deps, "tenant", "vod+internal", "public", "hash", nodes, requested, nil)
+			local, endpoint, err := placeStoredMedia(t.Context(), deps, "tenant", "vod+internal", "public", "hash", nodes, requested)
 			if scenario == "cold remote" || scenario == "no local nodes" || scenario == "explicit mp4" {
 				if err != nil || len(local) != 0 || endpoint.GetNodeId() != "us-edge" || endpoint.GetClusterId() != "us" || calls != 1 {
 					t.Fatalf("preferred remote serving failed: %+v %+v %v calls=%d", local, endpoint, err, calls)

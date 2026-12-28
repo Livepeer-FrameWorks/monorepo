@@ -214,7 +214,7 @@ func (resolver *ViewerPlacementResolver) PermitViewer(ctx context.Context, reque
 	}
 	router := resolver.Router
 	evaluated, err := router.Evaluate(ctx, resolver.routeRequest(subject, request))
-	if err != nil && !errors.Is(err, balancer.ErrPlacementUnavailable) {
+	if err != nil && (!errors.Is(err, balancer.ErrPlacementUnavailable) || errors.Is(err, balancer.ErrPlacementProtocolNotOffered)) {
 		return control.ViewerPlacementPermission{}, err
 	}
 	if err = ctx.Err(); err != nil {
