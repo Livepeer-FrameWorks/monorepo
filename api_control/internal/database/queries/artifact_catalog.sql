@@ -56,6 +56,10 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid
   AND artifact_hash = sqlc.arg(asset_key);
 
 -- name: ApplyClipCatalogSnapshot :one
+-- A snapshot whose retention falls short of the recorded choice, or of a
+-- retention the customer set on this asset, clears retention_settled_at: the
+-- retention sweep then corrects the media cell. Same for DVRs and VODs; a DVR
+-- ends no earlier than its registration plus its media duration.
 UPDATE commodore.clips
 SET size_bytes = sqlc.narg(size_bytes),
     duration = COALESCE(sqlc.narg(duration_ms), duration),
@@ -69,6 +73,16 @@ SET size_bytes = sqlc.narg(size_bytes),
     lifecycle_status = COALESCE(sqlc.narg(lifecycle_status), lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, sqlc.arg(origin_cluster_id)),
     retention_until = to_timestamp(sqlc.narg(retention_until_unix)::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = sqlc.narg(error_message),
     processing_wait_reason = sqlc.narg(processing_wait_reason)::text,
     thumbnail_serving_cluster_id = COALESCE(sqlc.narg(thumbnail_serving_cluster_id)::varchar, thumbnail_serving_cluster_id),
@@ -92,6 +106,16 @@ SET size_bytes = sqlc.narg(size_bytes), duration = sqlc.narg(duration_ms),
     lifecycle_status = COALESCE(sqlc.narg(lifecycle_status), lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, sqlc.arg(origin_cluster_id)),
     retention_until = to_timestamp(sqlc.narg(retention_until_unix)::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + COALESCE(sqlc.narg(duration_ms)::bigint, 0) / 1000 + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = sqlc.narg(error_message),
     processing_wait_reason = sqlc.narg(processing_wait_reason)::text,
     thumbnail_serving_cluster_id = COALESCE(sqlc.narg(thumbnail_serving_cluster_id)::varchar, thumbnail_serving_cluster_id),
@@ -114,6 +138,16 @@ SET size_bytes = sqlc.narg(size_bytes), duration = sqlc.narg(duration_ms),
     lifecycle_status = COALESCE(sqlc.narg(lifecycle_status), lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, sqlc.arg(origin_cluster_id)),
     retention_until = to_timestamp(sqlc.narg(retention_until_unix)::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND sqlc.narg(retention_until_unix)::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR sqlc.narg(retention_until_unix)::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = sqlc.narg(error_message),
     processing_wait_reason = sqlc.narg(processing_wait_reason)::text,
     thumbnail_serving_cluster_id = COALESCE(sqlc.narg(thumbnail_serving_cluster_id)::varchar, thumbnail_serving_cluster_id),

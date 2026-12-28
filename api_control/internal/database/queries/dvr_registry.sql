@@ -23,13 +23,16 @@ INSERT INTO commodore.dvr_recordings (
     id, tenant_id, user_id, stream_id, dvr_hash, internal_name, playback_id, stream_internal_name,
     origin_cluster_id, storage_cluster_id, retention_until, requires_auth, playback_policy,
     playback_webhook_secret_enc, playback_authority_ready,
+    retention_choice_days, retention_unresolved, retention_settled_at,
     created_at, updated_at
 )
 SELECT
     sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(user_id), sqlc.arg(stream_id)::uuid,
     sqlc.arg(dvr_hash), sqlc.arg(internal_name), sqlc.arg(playback_id), sqlc.arg(stream_internal_name),
     sqlc.arg(origin_cluster_id), sqlc.arg(storage_cluster_id), sqlc.arg(retention_until),
-    stream.requires_auth, stream.playback_policy, stream.playback_webhook_secret_enc, TRUE, NOW(), NOW()
+    stream.requires_auth, stream.playback_policy, stream.playback_webhook_secret_enc, TRUE,
+    sqlc.narg(retention_choice_days)::integer, sqlc.arg(retention_unresolved)::boolean,
+    CASE WHEN sqlc.arg(retention_unresolved)::boolean THEN NULL ELSE NOW() END, NOW(), NOW()
 FROM commodore.streams AS stream
 WHERE stream.id = sqlc.arg(stream_id)::uuid
   AND stream.tenant_id = sqlc.arg(tenant_id)::uuid;

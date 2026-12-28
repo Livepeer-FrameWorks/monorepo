@@ -1380,7 +1380,7 @@ resolve:
 	}).Info("Selected clip source dispatch")
 
 	storagePath := clips.BuildClipStoragePath(req.StreamInternalName, clipHash, format)
-	clipRetentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, req.TenantId, req.RetentionDays, s.logger)
+	clipRetentionUntil := s.clipRetentionUntil(ctx, req)
 
 	// Resolve the source stream name and base URL BEFORE creating any artifact row. The LIVE case
 	// can fail (unroutable source); resolving it here means a rejected request never leaves an

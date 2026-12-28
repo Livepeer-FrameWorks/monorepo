@@ -37,7 +37,14 @@ func startCommodoreRealPG(t *testing.T) *sql.DB {
 // its own connections to the same database.
 func startCommodoreRealPGWithDSN(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
+	baseline, err := dbsql.Content.ReadFile("schema/commodore.sql")
+	if err != nil {
+		t.Fatalf("read commodore.sql: %v", err)
+	}
+	if conn, dsn, ok := dockerpg.OpenNativePostgresBaseline(t, "commodore_grpc", baseline); ok {
+		return conn, dsn
+	}
+	if _, lookErr := exec.LookPath("docker"); lookErr != nil {
 		t.Skip("docker not available")
 	}
 	name := fmt.Sprintf("fw-commodore-realpg-%d", time.Now().UnixNano())
@@ -71,11 +78,7 @@ func startCommodoreRealPGWithDSN(t *testing.T) (*sql.DB, string) {
 		t.Fatalf("%v", err)
 	}
 
-	schema, rerr := dbsql.Content.ReadFile("schema/commodore.sql")
-	if rerr != nil {
-		t.Fatalf("read commodore.sql: %v", rerr)
-	}
-	if _, err := conn.Exec(string(schema)); err != nil {
+	if _, err := conn.Exec(string(baseline)); err != nil {
 		t.Fatalf("apply commodore.sql: %v", err)
 	}
 	return conn, dsn

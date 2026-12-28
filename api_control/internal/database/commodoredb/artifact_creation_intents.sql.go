@@ -292,7 +292,8 @@ INSERT INTO commodore.clips (
     id, tenant_id, user_id, stream_id, clip_hash, internal_name, playback_id,
     title, description, start_time, duration, clip_mode, requested_params,
     origin_cluster_id, retention_until, requires_auth, playback_policy,
-    playback_webhook_secret_enc, created_at, updated_at
+    playback_webhook_secret_enc, retention_choice_days, retention_unresolved,
+    retention_source, retention_override_until, retention_settled_at, created_at, updated_at
 ) SELECT
     $1::uuid, stream.tenant_id, $2::uuid,
     stream.id, $3,
@@ -301,28 +302,35 @@ INSERT INTO commodore.clips (
     $10, $11::text::jsonb,
     $12, $13,
     stream.requires_auth, stream.playback_policy,
-    stream.playback_webhook_secret_enc, NOW(), NOW()
+    stream.playback_webhook_secret_enc,
+    $14::integer, $15::boolean,
+    CASE WHEN $16::boolean THEN 'per_asset_override' END,
+    CASE WHEN $16::boolean THEN $13::timestamp END,
+    CASE WHEN $15::boolean THEN NULL ELSE NOW() END, NOW(), NOW()
 FROM commodore.streams AS stream
-WHERE stream.id = $14::uuid AND stream.tenant_id = $15::uuid
+WHERE stream.id = $17::uuid AND stream.tenant_id = $18::uuid
 ON CONFLICT (clip_hash) DO NOTHING
 `
 
 type InsertConvergedClipParams struct {
-	ClipID          string         `db:"clip_id" json:"clip_id"`
-	UserID          string         `db:"user_id" json:"user_id"`
-	ClipHash        string         `db:"clip_hash" json:"clip_hash"`
-	InternalName    string         `db:"internal_name" json:"internal_name"`
-	PlaybackID      string         `db:"playback_id" json:"playback_id"`
-	Title           sql.NullString `db:"title" json:"title"`
-	Description     sql.NullString `db:"description" json:"description"`
-	StartTime       int64          `db:"start_time" json:"start_time"`
-	Duration        int64          `db:"duration" json:"duration"`
-	ClipMode        sql.NullString `db:"clip_mode" json:"clip_mode"`
-	RequestedParams string         `db:"requested_params" json:"requested_params"`
-	OriginClusterID sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
-	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
-	StreamID        string         `db:"stream_id" json:"stream_id"`
-	TenantID        string         `db:"tenant_id" json:"tenant_id"`
+	ClipID              string         `db:"clip_id" json:"clip_id"`
+	UserID              string         `db:"user_id" json:"user_id"`
+	ClipHash            string         `db:"clip_hash" json:"clip_hash"`
+	InternalName        string         `db:"internal_name" json:"internal_name"`
+	PlaybackID          string         `db:"playback_id" json:"playback_id"`
+	Title               sql.NullString `db:"title" json:"title"`
+	Description         sql.NullString `db:"description" json:"description"`
+	StartTime           int64          `db:"start_time" json:"start_time"`
+	Duration            int64          `db:"duration" json:"duration"`
+	ClipMode            sql.NullString `db:"clip_mode" json:"clip_mode"`
+	RequestedParams     string         `db:"requested_params" json:"requested_params"`
+	OriginClusterID     sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
+	RetentionUntil      sql.NullTime   `db:"retention_until" json:"retention_until"`
+	RetentionChoiceDays sql.NullInt32  `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved bool           `db:"retention_unresolved" json:"retention_unresolved"`
+	RetentionDateChosen bool           `db:"retention_date_chosen" json:"retention_date_chosen"`
+	StreamID            string         `db:"stream_id" json:"stream_id"`
+	TenantID            string         `db:"tenant_id" json:"tenant_id"`
 }
 
 func (q *Queries) InsertConvergedClip(ctx context.Context, arg InsertConvergedClipParams) error {
@@ -340,6 +348,9 @@ func (q *Queries) InsertConvergedClip(ctx context.Context, arg InsertConvergedCl
 		arg.RequestedParams,
 		arg.OriginClusterID,
 		arg.RetentionUntil,
+		arg.RetentionChoiceDays,
+		arg.RetentionUnresolved,
+		arg.RetentionDateChosen,
 		arg.StreamID,
 		arg.TenantID,
 	)

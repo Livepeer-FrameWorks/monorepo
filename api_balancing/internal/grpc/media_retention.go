@@ -11,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -111,6 +112,15 @@ func (s *FoghornGRPCServer) OverrideArtifactRetention(ctx context.Context, req *
 		resp.RetentionUntil = timestamppb.New(untilTime)
 	}
 	return resp, nil
+}
+
+// clipRetentionUntil is the horizon of a new clip: the date Commodore sends when
+// the customer named one, otherwise the days it resolved.
+func (s *FoghornGRPCServer) clipRetentionUntil(ctx context.Context, req *sharedpb.CreateClipRequest) sql.NullTime {
+	if req.ExpiresAt != nil {
+		return sql.NullTime{Time: time.Unix(req.GetExpiresAt(), 0).UTC(), Valid: true}
+	}
+	return resolveArtifactInitialRetention(ctx, s.purserClient, req.GetTenantId(), req.RetentionDays, s.logger)
 }
 
 func (s *FoghornGRPCServer) resolveRetentionUntil(ctx context.Context, tenantID, artifactHash, artifactType string, req *foghornpb.OverrideArtifactRetentionRequest) (time.Time, error) {

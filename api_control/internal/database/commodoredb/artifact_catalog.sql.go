@@ -24,6 +24,16 @@ SET size_bytes = $1,
     lifecycle_status = COALESCE($11, lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, $12),
     retention_until = to_timestamp($13::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND $13::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND $13::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = $14,
     processing_wait_reason = $15::text,
     thumbnail_serving_cluster_id = COALESCE($16::varchar, thumbnail_serving_cluster_id),
@@ -65,6 +75,10 @@ type ApplyClipCatalogSnapshotRow struct {
 	ThumbnailServingClusterID sql.NullString `db:"thumbnail_serving_cluster_id" json:"thumbnail_serving_cluster_id"`
 }
 
+// A snapshot whose retention falls short of the recorded choice, or of a
+// retention the customer set on this asset, clears retention_settled_at: the
+// retention sweep then corrects the media cell. Same for DVRs and VODs; a DVR
+// ends no earlier than its registration plus its media duration.
 func (q *Queries) ApplyClipCatalogSnapshot(ctx context.Context, arg ApplyClipCatalogSnapshotParams) (ApplyClipCatalogSnapshotRow, error) {
 	row := q.db.QueryRowContext(ctx, applyClipCatalogSnapshot,
 		arg.SizeBytes,
@@ -102,6 +116,16 @@ SET size_bytes = $1, duration = $2,
     lifecycle_status = COALESCE($11, lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, $12),
     retention_until = to_timestamp($13::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND $13::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND $13::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + COALESCE($2::bigint, 0) / 1000 + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = $14,
     processing_wait_reason = $15::text,
     thumbnail_serving_cluster_id = COALESCE($16::varchar, thumbnail_serving_cluster_id),
@@ -179,6 +203,16 @@ SET size_bytes = $1, duration = $2,
     lifecycle_status = COALESCE($11, lifecycle_status),
     origin_cluster_id = COALESCE(origin_cluster_id, $12),
     retention_until = to_timestamp($13::bigint),
+    retention_settled_at = CASE
+        WHEN retention_source = 'per_asset_override'
+            AND $13::bigint IS NOT NULL
+            AND (retention_override_until IS NULL
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM retention_override_until)) THEN NULL
+        WHEN retention_source IS DISTINCT FROM 'per_asset_override' AND $13::bigint IS NOT NULL
+            AND (retention_choice_days = 0
+                OR $13::bigint + 3600 < EXTRACT(EPOCH FROM created_at) + retention_choice_days * 86400) THEN NULL
+        ELSE retention_settled_at
+    END,
     error_message = $14,
     processing_wait_reason = $15::text,
     thumbnail_serving_cluster_id = COALESCE($16::varchar, thumbnail_serving_cluster_id),

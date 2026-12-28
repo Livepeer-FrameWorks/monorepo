@@ -8,11 +8,8 @@ import (
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
-	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
-	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
-	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -121,30 +118,5 @@ func TestInitialRetentionIsUnknownWithoutThePlanCap(t *testing.T) {
 				t.Fatalf("resolved %d days without knowing the plan cap", days)
 			}
 		})
-	}
-}
-
-// An upload whose retention choice cannot be read is refused before anything
-// is registered.
-func TestUploadIsRefusedWhenItsRetentionChoiceCannotBeRead(t *testing.T) {
-	s, mock, done := newMockServer(t)
-	defer done()
-	s.purserClient = startPurserEntitlementFake(t, &purserEntitlementFake{})
-	pool := foghornclient.NewPool(foghornclient.PoolConfig{AllowInsecure: true, Timeout: time.Second, Logger: logrus.New()})
-	t.Cleanup(func() { _ = pool.Close() })
-	s.foghornPool, s.routeCacheTTL = pool, time.Minute
-	s.routeCache = map[string]*clusterRoute{"tenant": {
-		clusterID: "cell", foghornAddr: "127.0.0.1:1", resolvedAt: time.Now(), admissionResolvedAt: time.Now(),
-	}}
-	expectUniqueArtifactIdentifiers(mock)
-	mock.ExpectQuery("GetTenantMediaRetentionPolicy").WithArgs("tenant").WillReturnError(errors.New("policy read failed"))
-	_, err := s.CreateVodUpload(ctxAs("user", "tenant", "owner"), &sharedpb.CreateVodUploadRequest{
-		Filename: "talk.mp4", SizeBytes: 100, KeepOriginal: proto.Bool(true),
-	})
-	if status.Code(err) != codes.Unavailable {
-		t.Fatalf("CreateVodUpload = %v, want Unavailable", err)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Fatal(err)
 	}
 }

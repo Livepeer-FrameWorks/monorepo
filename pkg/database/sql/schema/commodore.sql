@@ -767,6 +767,14 @@ CREATE TABLE IF NOT EXISTS commodore.clips (
     retention_override_days INTEGER,
     retention_override_until TIMESTAMP,
     retention_source VARCHAR(32),       -- 'tenant_default' | 'per_asset_override' | NULL
+    -- The retention the customer chose, as resolved when the asset was created:
+    -- days after the recording ended (dvr) or the asset was created, 0 = keep
+    -- forever, NULL = not recorded. retention_unresolved marks an asset created
+    -- while the choice or the plan cap could not be read. The retention sweep
+    -- settles an asset whose retention_settled_at is NULL with its media cell.
+    retention_choice_days INTEGER,
+    retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
+    retention_settled_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -854,6 +862,14 @@ CREATE TABLE IF NOT EXISTS commodore.dvr_recordings (
     retention_override_days INTEGER,
     retention_override_until TIMESTAMP,
     retention_source VARCHAR(32),       -- 'tenant_default' | 'per_asset_override' | NULL
+    -- The retention the customer chose, as resolved when the asset was created:
+    -- days after the recording ended (dvr) or the asset was created, 0 = keep
+    -- forever, NULL = not recorded. retention_unresolved marks an asset created
+    -- while the choice or the plan cap could not be read. The retention sweep
+    -- settles an asset whose retention_settled_at is NULL with its media cell.
+    retention_choice_days INTEGER,
+    retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
+    retention_settled_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -982,6 +998,14 @@ CREATE TABLE IF NOT EXISTS commodore.vod_assets (
     retention_override_days INTEGER,
     retention_override_until TIMESTAMP,
     retention_source VARCHAR(32),
+    -- The retention the customer chose, as resolved when the asset was created:
+    -- days after the recording ended (dvr) or the asset was created, 0 = keep
+    -- forever, NULL = not recorded. retention_unresolved marks an asset created
+    -- while the choice or the plan cap could not be read. The retention sweep
+    -- settles an asset whose retention_settled_at is NULL with its media cell.
+    retention_choice_days INTEGER,
+    retention_unresolved BOOLEAN NOT NULL DEFAULT FALSE,
+    retention_settled_at TIMESTAMPTZ,
     created_at TIMESTAMP DEFAULT NOW(),
     updated_at TIMESTAMP DEFAULT NOW()
 );
@@ -1217,6 +1241,14 @@ CREATE TABLE IF NOT EXISTS commodore.stream_processing_config (
 --     default → tier cap.
 -- The resolved value is snapshotted onto the artifact (foghorn) at start;
 -- the enforcement loop in Foghorn is unchanged.
+
+-- Assets the retention sweep still has to settle, paged by id.
+CREATE INDEX IF NOT EXISTS idx_commodore_clips_retention_unsettled
+    ON commodore.clips(id ASC) WHERE retention_settled_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_commodore_dvr_retention_unsettled
+    ON commodore.dvr_recordings(id ASC) WHERE retention_settled_at IS NULL;
+CREATE INDEX IF NOT EXISTS idx_commodore_vods_retention_unsettled
+    ON commodore.vod_assets(id ASC) WHERE retention_settled_at IS NULL AND COALESCE(origin_type, '') <> 'dvr_chapter';
 
 CREATE TABLE IF NOT EXISTS commodore.tenant_media_retention_policies (
     tenant_id UUID PRIMARY KEY,

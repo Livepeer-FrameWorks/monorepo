@@ -74,10 +74,10 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate VOD identifiers: %v", err)
 	}
-	resolvedDays, retentionErr := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
-	if retentionErr != nil {
-		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("Import could not resolve retention policy")
-		return nil, status.Error(codes.Unavailable, "import retention policy unavailable")
+	choiceDays := s.retentionAtCreation(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
+	var resolvedDays int32 // 0 = no expiry
+	if choiceDays != nil {
+		resolvedDays = *choiceDays
 	}
 	var retentionUntil sql.NullTime
 	if resolvedDays > 0 {
@@ -102,6 +102,8 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 			TranscodeLadder: ladderChoice,
 			OriginClusterID: sql.NullString{String: vodRoute.clusterID, Valid: true},
 			RetentionUntil:  retentionUntil,
+
+			RetentionChoiceDays: nullableDays(choiceDays), RetentionUnresolved: choiceDays == nil,
 		}); execErr != nil {
 			return execErr
 		}

@@ -92,30 +92,35 @@ INSERT INTO commodore.dvr_recordings (
     id, tenant_id, user_id, stream_id, dvr_hash, internal_name, playback_id, stream_internal_name,
     origin_cluster_id, storage_cluster_id, retention_until, requires_auth, playback_policy,
     playback_webhook_secret_enc, playback_authority_ready,
+    retention_choice_days, retention_unresolved, retention_settled_at,
     created_at, updated_at
 )
 SELECT
     $1, $2, $3, $4::uuid,
     $5, $6, $7, $8,
     $9, $10, $11,
-    stream.requires_auth, stream.playback_policy, stream.playback_webhook_secret_enc, TRUE, NOW(), NOW()
+    stream.requires_auth, stream.playback_policy, stream.playback_webhook_secret_enc, TRUE,
+    $12::integer, $13::boolean,
+    CASE WHEN $13::boolean THEN NULL ELSE NOW() END, NOW(), NOW()
 FROM commodore.streams AS stream
 WHERE stream.id = $4::uuid
   AND stream.tenant_id = $2::uuid
 `
 
 type InsertDVRRegistrationParams struct {
-	ID                 string         `db:"id" json:"id"`
-	TenantID           string         `db:"tenant_id" json:"tenant_id"`
-	UserID             string         `db:"user_id" json:"user_id"`
-	StreamID           string         `db:"stream_id" json:"stream_id"`
-	DvrHash            string         `db:"dvr_hash" json:"dvr_hash"`
-	InternalName       string         `db:"internal_name" json:"internal_name"`
-	PlaybackID         string         `db:"playback_id" json:"playback_id"`
-	StreamInternalName string         `db:"stream_internal_name" json:"stream_internal_name"`
-	OriginClusterID    sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
-	StorageClusterID   sql.NullString `db:"storage_cluster_id" json:"storage_cluster_id"`
-	RetentionUntil     sql.NullTime   `db:"retention_until" json:"retention_until"`
+	ID                  string         `db:"id" json:"id"`
+	TenantID            string         `db:"tenant_id" json:"tenant_id"`
+	UserID              string         `db:"user_id" json:"user_id"`
+	StreamID            string         `db:"stream_id" json:"stream_id"`
+	DvrHash             string         `db:"dvr_hash" json:"dvr_hash"`
+	InternalName        string         `db:"internal_name" json:"internal_name"`
+	PlaybackID          string         `db:"playback_id" json:"playback_id"`
+	StreamInternalName  string         `db:"stream_internal_name" json:"stream_internal_name"`
+	OriginClusterID     sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
+	StorageClusterID    sql.NullString `db:"storage_cluster_id" json:"storage_cluster_id"`
+	RetentionUntil      sql.NullTime   `db:"retention_until" json:"retention_until"`
+	RetentionChoiceDays sql.NullInt32  `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved bool           `db:"retention_unresolved" json:"retention_unresolved"`
 }
 
 func (q *Queries) InsertDVRRegistration(ctx context.Context, arg InsertDVRRegistrationParams) error {
@@ -131,6 +136,8 @@ func (q *Queries) InsertDVRRegistration(ctx context.Context, arg InsertDVRRegist
 		arg.OriginClusterID,
 		arg.StorageClusterID,
 		arg.RetentionUntil,
+		arg.RetentionChoiceDays,
+		arg.RetentionUnresolved,
 	)
 	return err
 }

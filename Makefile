@@ -1702,7 +1702,7 @@ PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestPublicBillingBoundariesRetainTaxReview_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := $(PURSER_PRESENTMENT_GRPC_REALPG_TESTS)|TestBillingTaxReviewBannerScopesCurrentProvider_RealPG
 PURSER_DOMAIN_EVENTS_REALPG_TESTS := TestPurserDomainEventOutbox_RealPG|TestMollieBillingEventsCommitWithTheirState_RealPG
-FOGHORN_GRPC_REALPG_TESTS := TestRequestedUploadEventsCarryTheCaller_RealPG|TestVodImportRecordsSourceAndQueuesProcessing_RealPG|TestTerminalArtifactSettlesSyncStatus_RealPG|TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG|TestChapterDownloadSpanIsTheOwnersChapterLedger_RealPG
+FOGHORN_GRPC_REALPG_TESTS := TestRequestedUploadEventsCarryTheCaller_RealPG|TestRetentionCorrectionUnderAnOperatorHold_RealPG|TestVodImportRecordsSourceAndQueuesProcessing_RealPG|TestTerminalArtifactSettlesSyncStatus_RealPG|TestListDVRChapterOverlaps_ServedVersionsAndTheirHoles_RealPG|TestChapterDownloadSpanIsTheOwnersChapterLedger_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := TestStorageEvictionOfDeletedArtifactReachesDecklogWithOwnerTenant_RealPG|TestVanishOnlyEndForwardsSessionEndFact_RealPG|TestStreamEndedAcrossHelmsmanRestartForwardsSessionEnd_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := $(FOGHORN_TRIGGERS_REALPG_TESTS)|TestStreamBufferPullMintsSessionEvents_RealPG
 FOGHORN_TRIGGERS_REALPG_TESTS := $(FOGHORN_TRIGGERS_REALPG_TESTS)|TestPublisherAdmissionWAN_RealPG|TestEveryRestreamReasonIsStored_RealPG|TestUnconfirmedAbsenceKeepsPublisherSession_RealPG
@@ -1914,7 +1914,7 @@ MC_postgres/commodore-playback-authority-backfills = api_control -tags schema_ve
 MC_postgres/commodore-data-migration-dry-runs = api_control -tags schema_verify -run '^TestEveryCommodoreDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 MC_postgres/commodore-artifact-intents = api_control -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 MC_postgres/commodore-artifact-catalog = api_control -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
-MC_postgres/commodore-media-retention = api_control -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/commodore-media-retention = api_control -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG|TestAssetsCreatedWithoutBillingAreSettledLater_RealPG|TestClipExpiresOnTheRequestedDate_RealPG|TestRetentionSweepAppliesTheCustomersChoice_RealPG|TestSnapshotShortOfTheChoiceReopensTheSweep_RealPG|TestRetentionSweepPassesAnUnreachableCell_RealPG' -count=1 -timeout 600s ./internal/grpc/
 MC_postgres/commodore-pull-source-events = api_control -tags schema_verify -run 'TestPullSourceEventRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 MC_postgres/commodore-api-tokens = api_control -tags schema_verify -run 'TestAPITokenRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 MC_postgres/commodore-native-auth = api_control -tags schema_verify -run 'TestNativeAuthorizationRepository_RealPG|TestDeviceAuthorizationKeepsRequestMetadata_RealPG|TestAuthorizationCodeKeepsApprovedMetadata_RealPG' -count=1 -timeout 600s ./internal/grpc/
@@ -2047,7 +2047,7 @@ verify-commodore-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-data-migration-dry-runs -tags schema_verify -run '^TestEveryCommodoreDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-intents -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-artifact-catalog -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_ServingClusterEqualRevisionRepair_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-retention -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@$(CONTRACT_GO_TEST) api_control postgres/commodore-media-retention -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG|TestAssetsCreatedWithoutBillingAreSettledLater_RealPG|TestClipExpiresOnTheRequestedDate_RealPG|TestRetentionSweepAppliesTheCustomersChoice_RealPG|TestSnapshotShortOfTheChoiceReopensTheSweep_RealPG|TestRetentionSweepPassesAnUnreachableCell_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-pull-source-events -tags schema_verify -run 'TestPullSourceEventRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-api-tokens -tags schema_verify -run 'TestAPITokenRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_control postgres/commodore-native-auth -tags schema_verify -run 'TestNativeAuthorizationRepository_RealPG|TestDeviceAuthorizationKeepsRequestMetadata_RealPG|TestAuthorizationCodeKeepsApprovedMetadata_RealPG' -count=1 -timeout 600s ./internal/grpc/
@@ -2224,7 +2224,7 @@ verify-schema-postgres: verify-foghorn-test-selection test-purser-free-fallback 
 	@cd api_control && go test -tags schema_verify -run 'TestPlaybackPolicyRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_control && go test -tags schema_verify -run 'TestArtifactCreationIntentRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_control && go test -tags schema_verify -run 'TestUpdateArtifactCatalogSnapshot_.*_RealPG' -count=1 -timeout 600s ./internal/grpc/
-	@cd api_control && go test -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@cd api_control && go test -tags schema_verify -run 'TestMediaRetentionRepository_RealPG|TestGetClipCatalogLifecycle_RealPG|TestAssetsCreatedWithoutBillingAreSettledLater_RealPG|TestClipExpiresOnTheRequestedDate_RealPG|TestRetentionSweepAppliesTheCustomersChoice_RealPG|TestSnapshotShortOfTheChoiceReopensTheSweep_RealPG|TestRetentionSweepPassesAnUnreachableCell_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_control && go test -tags schema_verify -run 'TestPullSourceEventRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_control && go test -tags schema_verify -run 'TestAPITokenRepository_RealPG' -count=1 -timeout 600s ./internal/grpc/
 	@cd api_control && go test -tags schema_verify -run 'TestNativeAuthorizationRepository_RealPG|TestDeviceAuthorizationKeepsRequestMetadata_RealPG|TestAuthorizationCodeKeepsApprovedMetadata_RealPG' -count=1 -timeout 600s ./internal/grpc/

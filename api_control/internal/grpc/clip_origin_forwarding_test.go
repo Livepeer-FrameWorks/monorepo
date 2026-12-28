@@ -138,7 +138,7 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 			chapters: map[string]clipOriginChapter{"archive-a": covering("dvr-a")}, lookups: []string{"archive-a"},
 		},
 		{
-			name: "an unread retention choice creates no clip", wantErr: codes.Unavailable, unreadRetention: true,
+			name: "an unread retention choice still creates the clip", wantCluster: "platform-cell", unreadRetention: true,
 			activeAt: new(time.Now().Add(-time.Hour)), relative: true,
 		},
 		{
@@ -230,7 +230,7 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 					WithArgs(tenant, stream, chapter.dvrHash, cluster, chapter.chapterHash).
 					WillReturnRows(sqlmock.NewRows([]string{"registered"}).AddRow(chapter.registered))
 			}
-			if tc.wantErr == codes.OK || tc.unreadRetention {
+			if tc.wantErr == codes.OK {
 				for range 2 {
 					mock.ExpectQuery("ArtifactIdentifierExists").WithArgs(sqlmock.AnyArg()).
 						WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
@@ -240,8 +240,10 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 				mock.ExpectQuery("GetStreamRetentionOverrides").WithArgs(stream, tenant).WillReturnError(errors.New("override read failed"))
 			}
 			if tc.wantErr == codes.OK {
-				mock.ExpectQuery("GetStreamRetentionOverrides").WithArgs(stream, tenant).
-					WillReturnRows(sqlmock.NewRows([]string{"stream_id", "dvr_retention_days_override", "clip_retention_days_override"}).AddRow(stream, nil, 30))
+				if !tc.unreadRetention {
+					mock.ExpectQuery("GetStreamRetentionOverrides").WithArgs(stream, tenant).
+						WillReturnRows(sqlmock.NewRows([]string{"stream_id", "dvr_retention_days_override", "clip_retention_days_override"}).AddRow(stream, nil, 30))
+				}
 				mock.ExpectQuery("UpsertArtifactCreationIntent").
 					WithArgs(tenant, "clip", sqlmock.AnyArg(), sqlmock.AnyArg(), tc.wantCluster, sqlmock.AnyArg()).
 					WillReturnRows(sqlmock.NewRows([]string{"request_id"}).AddRow("request-1"))

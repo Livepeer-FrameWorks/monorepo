@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/balancer"
 	"frameworks/api_balancing/internal/control"
@@ -92,5 +93,19 @@ func TestStartDVRStoresTheRegisteredRetentionChoice(t *testing.T) {
 func TestArtifactRetentionWithoutAChoiceSetsNoExpiry(t *testing.T) {
 	if got := resolveArtifactInitialRetention(t.Context(), nil, "tenant", nil, logging.NewLogger()); got.Valid {
 		t.Fatalf("unknown retention expires at %v", got.Time)
+	}
+}
+
+// The customer's own date decides over the days sent beside it, which only
+// round the same horizon.
+func TestClipRetentionIsTheRequestedDate(t *testing.T) {
+	s := &FoghornGRPCServer{logger: logging.NewLogger()}
+	at := time.Now().Add(36 * time.Hour).Truncate(time.Second)
+	got := s.clipRetentionUntil(t.Context(), &sharedpb.CreateClipRequest{TenantId: "tenant", ExpiresAt: proto.Int64(at.Unix()), RetentionDays: proto.Int32(2)})
+	if !got.Valid || !got.Time.Equal(at) {
+		t.Fatalf("clip expires at %v, want %v", got, at)
+	}
+	if got = s.clipRetentionUntil(t.Context(), &sharedpb.CreateClipRequest{TenantId: "tenant", RetentionDays: proto.Int32(0)}); got.Valid {
+		t.Fatalf("a clip to keep expires at %v", got.Time)
 	}
 }

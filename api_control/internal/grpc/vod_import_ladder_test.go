@@ -45,7 +45,7 @@ func TestImportLadderReachesOwnerAndCatalog(t *testing.T) {
 			}
 			mock.ExpectQuery("SELECT default_vod_retention_days").WillReturnError(sql.ErrNoRows)
 			mock.ExpectBegin()
-			args := make([]driver.Value, 14)
+			args := make([]driver.Value, 16)
 			for i := range args {
 				args[i] = sqlmock.AnyArg()
 			}

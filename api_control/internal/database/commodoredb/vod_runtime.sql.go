@@ -67,30 +67,35 @@ const insertVODUploadRegistration = `-- name: InsertVODUploadRegistration :exec
 INSERT INTO commodore.vod_assets (
     id, tenant_id, user_id, vod_hash, internal_name, playback_id,
     title, description, filename, content_type, size_bytes,
-    origin_cluster_id, retention_until, requires_auth, transcode_ladder, created_at, updated_at
+    origin_cluster_id, retention_until, requires_auth, transcode_ladder,
+    retention_choice_days, retention_unresolved, retention_settled_at, created_at, updated_at
 ) VALUES (
     $1, $2, $3, $4,
     $5, $6, $7, $8,
     $9, $10, $11,
-    $12, $13, false, $14, NOW(), NOW()
+    $12, $13, false, $14,
+    $15::integer, $16::boolean,
+    CASE WHEN $16::boolean THEN NULL ELSE NOW() END, NOW(), NOW()
 )
 `
 
 type InsertVODUploadRegistrationParams struct {
-	ID              string         `db:"id" json:"id"`
-	TenantID        string         `db:"tenant_id" json:"tenant_id"`
-	UserID          string         `db:"user_id" json:"user_id"`
-	VodHash         string         `db:"vod_hash" json:"vod_hash"`
-	InternalName    string         `db:"internal_name" json:"internal_name"`
-	PlaybackID      string         `db:"playback_id" json:"playback_id"`
-	Title           sql.NullString `db:"title" json:"title"`
-	Description     sql.NullString `db:"description" json:"description"`
-	Filename        string         `db:"filename" json:"filename"`
-	ContentType     sql.NullString `db:"content_type" json:"content_type"`
-	SizeBytes       sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
-	OriginClusterID sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
-	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
-	TranscodeLadder string         `db:"transcode_ladder" json:"transcode_ladder"`
+	ID                  string         `db:"id" json:"id"`
+	TenantID            string         `db:"tenant_id" json:"tenant_id"`
+	UserID              string         `db:"user_id" json:"user_id"`
+	VodHash             string         `db:"vod_hash" json:"vod_hash"`
+	InternalName        string         `db:"internal_name" json:"internal_name"`
+	PlaybackID          string         `db:"playback_id" json:"playback_id"`
+	Title               sql.NullString `db:"title" json:"title"`
+	Description         sql.NullString `db:"description" json:"description"`
+	Filename            string         `db:"filename" json:"filename"`
+	ContentType         sql.NullString `db:"content_type" json:"content_type"`
+	SizeBytes           sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
+	OriginClusterID     sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
+	RetentionUntil      sql.NullTime   `db:"retention_until" json:"retention_until"`
+	TranscodeLadder     string         `db:"transcode_ladder" json:"transcode_ladder"`
+	RetentionChoiceDays sql.NullInt32  `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved bool           `db:"retention_unresolved" json:"retention_unresolved"`
 }
 
 func (q *Queries) InsertVODUploadRegistration(ctx context.Context, arg InsertVODUploadRegistrationParams) error {
@@ -109,6 +114,8 @@ func (q *Queries) InsertVODUploadRegistration(ctx context.Context, arg InsertVOD
 		arg.OriginClusterID,
 		arg.RetentionUntil,
 		arg.TranscodeLadder,
+		arg.RetentionChoiceDays,
+		arg.RetentionUnresolved,
 	)
 	return err
 }

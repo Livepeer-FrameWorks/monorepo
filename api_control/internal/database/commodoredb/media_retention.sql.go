@@ -8,6 +8,7 @@ package commodoredb
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const applyClipRetentionState = `-- name: ApplyClipRetentionState :exec
@@ -16,9 +17,12 @@ SET retention_override_days = $1::integer,
     retention_override_until = $2::timestamptz,
     retention_source = $3,
     retention_until = $4::timestamptz,
+    retention_choice_days = $5::integer,
+    retention_unresolved = FALSE,
+    retention_settled_at = NOW(),
     updated_at = NOW()
-WHERE clip_hash = $5
-  AND tenant_id = $6::uuid
+WHERE clip_hash = $6
+  AND tenant_id = $7::uuid
 `
 
 type ApplyClipRetentionStateParams struct {
@@ -26,6 +30,7 @@ type ApplyClipRetentionStateParams struct {
 	OverrideUntil   sql.NullTime   `db:"override_until" json:"override_until"`
 	RetentionSource sql.NullString `db:"retention_source" json:"retention_source"`
 	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
+	ChoiceDays      sql.NullInt32  `db:"choice_days" json:"choice_days"`
 	ArtifactHash    string         `db:"artifact_hash" json:"artifact_hash"`
 	TenantID        string         `db:"tenant_id" json:"tenant_id"`
 }
@@ -36,6 +41,7 @@ func (q *Queries) ApplyClipRetentionState(ctx context.Context, arg ApplyClipRete
 		arg.OverrideUntil,
 		arg.RetentionSource,
 		arg.RetentionUntil,
+		arg.ChoiceDays,
 		arg.ArtifactHash,
 		arg.TenantID,
 	)
@@ -48,9 +54,12 @@ SET retention_override_days = $1::integer,
     retention_override_until = $2::timestamptz,
     retention_source = $3,
     retention_until = $4::timestamptz,
+    retention_choice_days = $5::integer,
+    retention_unresolved = FALSE,
+    retention_settled_at = NOW(),
     updated_at = NOW()
-WHERE dvr_hash = $5
-  AND tenant_id = $6::uuid
+WHERE dvr_hash = $6
+  AND tenant_id = $7::uuid
 `
 
 type ApplyDVRRetentionStateParams struct {
@@ -58,6 +67,7 @@ type ApplyDVRRetentionStateParams struct {
 	OverrideUntil   sql.NullTime   `db:"override_until" json:"override_until"`
 	RetentionSource sql.NullString `db:"retention_source" json:"retention_source"`
 	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
+	ChoiceDays      sql.NullInt32  `db:"choice_days" json:"choice_days"`
 	ArtifactHash    string         `db:"artifact_hash" json:"artifact_hash"`
 	TenantID        string         `db:"tenant_id" json:"tenant_id"`
 }
@@ -68,6 +78,7 @@ func (q *Queries) ApplyDVRRetentionState(ctx context.Context, arg ApplyDVRRetent
 		arg.OverrideUntil,
 		arg.RetentionSource,
 		arg.RetentionUntil,
+		arg.ChoiceDays,
 		arg.ArtifactHash,
 		arg.TenantID,
 	)
@@ -80,9 +91,12 @@ SET retention_override_days = $1::integer,
     retention_override_until = $2::timestamptz,
     retention_source = $3,
     retention_until = $4::timestamptz,
+    retention_choice_days = $5::integer,
+    retention_unresolved = FALSE,
+    retention_settled_at = NOW(),
     updated_at = NOW()
-WHERE vod_hash = $5
-  AND tenant_id = $6::uuid
+WHERE vod_hash = $6
+  AND tenant_id = $7::uuid
 `
 
 type ApplyVODRetentionStateParams struct {
@@ -90,6 +104,7 @@ type ApplyVODRetentionStateParams struct {
 	OverrideUntil   sql.NullTime   `db:"override_until" json:"override_until"`
 	RetentionSource sql.NullString `db:"retention_source" json:"retention_source"`
 	RetentionUntil  sql.NullTime   `db:"retention_until" json:"retention_until"`
+	ChoiceDays      sql.NullInt32  `db:"choice_days" json:"choice_days"`
 	ArtifactHash    string         `db:"artifact_hash" json:"artifact_hash"`
 	TenantID        string         `db:"tenant_id" json:"tenant_id"`
 }
@@ -100,6 +115,7 @@ func (q *Queries) ApplyVODRetentionState(ctx context.Context, arg ApplyVODRetent
 		arg.OverrideUntil,
 		arg.RetentionSource,
 		arg.RetentionUntil,
+		arg.ChoiceDays,
 		arg.ArtifactHash,
 		arg.TenantID,
 	)
@@ -273,6 +289,255 @@ func (q *Queries) GetVodOriginalPolicy(ctx context.Context, tenantID string) (sq
 	return keep_vod_originals, err
 }
 
+const listUnsettledRetentionClips = `-- name: ListUnsettledRetentionClips :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, clip_hash AS artifact_hash, stream_id::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.clips
+WHERE retention_settled_at IS NULL
+  AND id > $1::uuid
+  AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')
+ORDER BY id LIMIT $2
+`
+
+type ListUnsettledRetentionClipsParams struct {
+	AfterID   string `db:"after_id" json:"after_id"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListUnsettledRetentionClipsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+func (q *Queries) ListUnsettledRetentionClips(ctx context.Context, arg ListUnsettledRetentionClipsParams) ([]ListUnsettledRetentionClipsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledRetentionClips, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnsettledRetentionClipsRow{}
+	for rows.Next() {
+		var i ListUnsettledRetentionClipsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnsettledRetentionDVRs = `-- name: ListUnsettledRetentionDVRs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, dvr_hash AS artifact_hash, COALESCE(stream_id::text, '')::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, 
+       (created_at + COALESCE(duration, 0) * INTERVAL '1 millisecond')::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.dvr_recordings
+WHERE retention_settled_at IS NULL
+  AND id > $1::uuid
+  AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')
+ORDER BY id LIMIT $2
+`
+
+type ListUnsettledRetentionDVRsParams struct {
+	AfterID   string `db:"after_id" json:"after_id"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListUnsettledRetentionDVRsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+// anchor_at is the earliest the recording can have ended; its cell knows the exact end.
+func (q *Queries) ListUnsettledRetentionDVRs(ctx context.Context, arg ListUnsettledRetentionDVRsParams) ([]ListUnsettledRetentionDVRsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledRetentionDVRs, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnsettledRetentionDVRsRow{}
+	for rows.Next() {
+		var i ListUnsettledRetentionDVRsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnsettledRetentionVODs = `-- name: ListUnsettledRetentionVODs :many
+SELECT id::text AS id, tenant_id::text AS tenant_id, vod_hash AS artifact_hash, ''::text AS stream_id,
+       COALESCE(origin_cluster_id, '')::text AS origin_cluster_id, created_at::timestamptz AS anchor_at,
+       retention_until, COALESCE(retention_source, '')::text AS retention_source, retention_override_until,
+       retention_choice_days, retention_unresolved
+FROM commodore.vod_assets
+WHERE retention_settled_at IS NULL
+  AND COALESCE(origin_type, '') <> 'dvr_chapter'
+  AND id > $1::uuid
+  AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')
+ORDER BY id LIMIT $2
+`
+
+type ListUnsettledRetentionVODsParams struct {
+	AfterID   string `db:"after_id" json:"after_id"`
+	PageLimit int32  `db:"page_limit" json:"page_limit"`
+}
+
+type ListUnsettledRetentionVODsRow struct {
+	ID                     string        `db:"id" json:"id"`
+	TenantID               string        `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash           string        `db:"artifact_hash" json:"artifact_hash"`
+	StreamID               string        `db:"stream_id" json:"stream_id"`
+	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
+	AnchorAt               time.Time     `db:"anchor_at" json:"anchor_at"`
+	RetentionUntil         sql.NullTime  `db:"retention_until" json:"retention_until"`
+	RetentionSource        string        `db:"retention_source" json:"retention_source"`
+	RetentionOverrideUntil sql.NullTime  `db:"retention_override_until" json:"retention_override_until"`
+	RetentionChoiceDays    sql.NullInt32 `db:"retention_choice_days" json:"retention_choice_days"`
+	RetentionUnresolved    bool          `db:"retention_unresolved" json:"retention_unresolved"`
+}
+
+func (q *Queries) ListUnsettledRetentionVODs(ctx context.Context, arg ListUnsettledRetentionVODsParams) ([]ListUnsettledRetentionVODsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnsettledRetentionVODs, arg.AfterID, arg.PageLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnsettledRetentionVODsRow{}
+	for rows.Next() {
+		var i ListUnsettledRetentionVODsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.ArtifactHash,
+			&i.StreamID,
+			&i.OriginClusterID,
+			&i.AnchorAt,
+			&i.RetentionUntil,
+			&i.RetentionSource,
+			&i.RetentionOverrideUntil,
+			&i.RetentionChoiceDays,
+			&i.RetentionUnresolved,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const reopenRetentionClips = `-- name: ReopenRetentionClips :exec
+UPDATE commodore.clips SET retention_settled_at = NULL
+WHERE id = $1::uuid AND tenant_id = $2::uuid
+`
+
+type ReopenRetentionClipsParams struct {
+	ID       string `db:"id" json:"id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+// The customer changed the retention while the sweep wrote its own to the cell.
+func (q *Queries) ReopenRetentionClips(ctx context.Context, arg ReopenRetentionClipsParams) error {
+	_, err := q.db.ExecContext(ctx, reopenRetentionClips, arg.ID, arg.TenantID)
+	return err
+}
+
+const reopenRetentionDVRs = `-- name: ReopenRetentionDVRs :exec
+UPDATE commodore.dvr_recordings SET retention_settled_at = NULL
+WHERE id = $1::uuid AND tenant_id = $2::uuid
+`
+
+type ReopenRetentionDVRsParams struct {
+	ID       string `db:"id" json:"id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+// The customer changed the retention while the sweep wrote its own to the cell.
+func (q *Queries) ReopenRetentionDVRs(ctx context.Context, arg ReopenRetentionDVRsParams) error {
+	_, err := q.db.ExecContext(ctx, reopenRetentionDVRs, arg.ID, arg.TenantID)
+	return err
+}
+
+const reopenRetentionVODs = `-- name: ReopenRetentionVODs :exec
+UPDATE commodore.vod_assets SET retention_settled_at = NULL
+WHERE id = $1::uuid AND tenant_id = $2::uuid
+`
+
+type ReopenRetentionVODsParams struct {
+	ID       string `db:"id" json:"id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+// The customer changed the retention while the sweep wrote its own to the cell.
+func (q *Queries) ReopenRetentionVODs(ctx context.Context, arg ReopenRetentionVODsParams) error {
+	_, err := q.db.ExecContext(ctx, reopenRetentionVODs, arg.ID, arg.TenantID)
+	return err
+}
+
 const resolveClipTenantArtifact = `-- name: ResolveClipTenantArtifact :one
 SELECT COALESCE(origin_cluster_id, '') AS origin_cluster_id, clip_hash
 FROM commodore.clips
@@ -348,6 +613,126 @@ func (q *Queries) ResolveVODTenantArtifact(ctx context.Context, arg ResolveVODTe
 	var i ResolveVODTenantArtifactRow
 	err := row.Scan(&i.OriginClusterID, &i.VodHash, &i.OriginType)
 	return i, err
+}
+
+const settleRetentionClips = `-- name: SettleRetentionClips :execrows
+UPDATE commodore.clips
+SET retention_choice_days = $1::integer, retention_unresolved = FALSE,
+    retention_until = CASE WHEN $2::boolean THEN $3::timestamptz ELSE retention_until END,
+    retention_override_until = CASE WHEN $2::boolean AND retention_source = 'per_asset_override'
+        THEN $3::timestamptz ELSE retention_override_until END,
+    retention_settled_at = NOW(), updated_at = NOW()
+WHERE id = $4::uuid AND tenant_id = $5::uuid AND retention_settled_at IS NULL
+  AND COALESCE(retention_source, '') = $6::text
+  AND retention_override_until IS NOT DISTINCT FROM $7::timestamp
+  AND ($2::boolean OR retention_until IS NOT DISTINCT FROM $3::timestamp)
+`
+
+type SettleRetentionClipsParams struct {
+	ChoiceDays      sql.NullInt32 `db:"choice_days" json:"choice_days"`
+	Pushed          bool          `db:"pushed" json:"pushed"`
+	RetentionUntil  sql.NullTime  `db:"retention_until" json:"retention_until"`
+	ID              string        `db:"id" json:"id"`
+	TenantID        string        `db:"tenant_id" json:"tenant_id"`
+	RetentionSource string        `db:"retention_source" json:"retention_source"`
+	OverrideUntil   sql.NullTime  `db:"override_until" json:"override_until"`
+}
+
+// Applies only while the row still says what the sweep decided from.
+func (q *Queries) SettleRetentionClips(ctx context.Context, arg SettleRetentionClipsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleRetentionClips,
+		arg.ChoiceDays,
+		arg.Pushed,
+		arg.RetentionUntil,
+		arg.ID,
+		arg.TenantID,
+		arg.RetentionSource,
+		arg.OverrideUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleRetentionDVRs = `-- name: SettleRetentionDVRs :execrows
+UPDATE commodore.dvr_recordings
+SET retention_choice_days = $1::integer, retention_unresolved = FALSE,
+    retention_until = CASE WHEN $2::boolean THEN $3::timestamptz ELSE retention_until END,
+    retention_override_until = CASE WHEN $2::boolean AND retention_source = 'per_asset_override'
+        THEN $3::timestamptz ELSE retention_override_until END,
+    retention_settled_at = NOW(), updated_at = NOW()
+WHERE id = $4::uuid AND tenant_id = $5::uuid AND retention_settled_at IS NULL
+  AND COALESCE(retention_source, '') = $6::text
+  AND retention_override_until IS NOT DISTINCT FROM $7::timestamp
+  AND ($2::boolean OR retention_until IS NOT DISTINCT FROM $3::timestamp)
+`
+
+type SettleRetentionDVRsParams struct {
+	ChoiceDays      sql.NullInt32 `db:"choice_days" json:"choice_days"`
+	Pushed          bool          `db:"pushed" json:"pushed"`
+	RetentionUntil  sql.NullTime  `db:"retention_until" json:"retention_until"`
+	ID              string        `db:"id" json:"id"`
+	TenantID        string        `db:"tenant_id" json:"tenant_id"`
+	RetentionSource string        `db:"retention_source" json:"retention_source"`
+	OverrideUntil   sql.NullTime  `db:"override_until" json:"override_until"`
+}
+
+// Applies only while the row still says what the sweep decided from.
+func (q *Queries) SettleRetentionDVRs(ctx context.Context, arg SettleRetentionDVRsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleRetentionDVRs,
+		arg.ChoiceDays,
+		arg.Pushed,
+		arg.RetentionUntil,
+		arg.ID,
+		arg.TenantID,
+		arg.RetentionSource,
+		arg.OverrideUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const settleRetentionVODs = `-- name: SettleRetentionVODs :execrows
+UPDATE commodore.vod_assets
+SET retention_choice_days = $1::integer, retention_unresolved = FALSE,
+    retention_until = CASE WHEN $2::boolean THEN $3::timestamptz ELSE retention_until END,
+    retention_override_until = CASE WHEN $2::boolean AND retention_source = 'per_asset_override'
+        THEN $3::timestamptz ELSE retention_override_until END,
+    retention_settled_at = NOW(), updated_at = NOW()
+WHERE id = $4::uuid AND tenant_id = $5::uuid AND retention_settled_at IS NULL
+  AND COALESCE(retention_source, '') = $6::text
+  AND retention_override_until IS NOT DISTINCT FROM $7::timestamp
+  AND ($2::boolean OR retention_until IS NOT DISTINCT FROM $3::timestamp)
+`
+
+type SettleRetentionVODsParams struct {
+	ChoiceDays      sql.NullInt32 `db:"choice_days" json:"choice_days"`
+	Pushed          bool          `db:"pushed" json:"pushed"`
+	RetentionUntil  sql.NullTime  `db:"retention_until" json:"retention_until"`
+	ID              string        `db:"id" json:"id"`
+	TenantID        string        `db:"tenant_id" json:"tenant_id"`
+	RetentionSource string        `db:"retention_source" json:"retention_source"`
+	OverrideUntil   sql.NullTime  `db:"override_until" json:"override_until"`
+}
+
+// Applies only while the row still says what the sweep decided from.
+func (q *Queries) SettleRetentionVODs(ctx context.Context, arg SettleRetentionVODsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, settleRetentionVODs,
+		arg.ChoiceDays,
+		arg.Pushed,
+		arg.RetentionUntil,
+		arg.ID,
+		arg.TenantID,
+		arg.RetentionSource,
+		arg.OverrideUntil,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const updateStreamRetentionOverrides = `-- name: UpdateStreamRetentionOverrides :one

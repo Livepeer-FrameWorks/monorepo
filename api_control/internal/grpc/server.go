@@ -3919,7 +3919,7 @@ func (s *CommodoreServer) RegisterDVR(ctx context.Context, req *commodorepb.Regi
 		return nil, status.Errorf(codes.Internal, "database error looking up stream: %v", err)
 	}
 
-	retentionDays := s.registeredRecordingRetention(ctx, tenantID, streamID)
+	retentionDays := s.retentionAtCreation(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_DVR, tenantID, streamID)
 
 	// Insert into business registry. DVR callers normally leave
 	// retention_until NULL at start; Foghorn back-fills it at FinalizeDVR
@@ -3959,6 +3959,8 @@ func (s *CommodoreServer) RegisterDVR(ctx context.Context, req *commodorepb.Regi
 			OriginClusterID:    sql.NullString{String: req.GetOriginClusterId(), Valid: req.GetOriginClusterId() != ""},
 			StorageClusterID:   storageClusterID,
 			RetentionUntil:     retentionUntilArg,
+
+			RetentionChoiceDays: nullableDays(retentionDays), RetentionUnresolved: retentionDays == nil,
 		}); execErr != nil {
 			return execErr
 		}
@@ -9628,34 +9630,32 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 		return nil, status.Errorf(codes.Internal, "failed to generate clip identifiers: %v", err)
 	}
 
-	// Resolve retention via the per-class cascade (per-stream override →
-	// tenant per-class default → system default), clamped by the tier cap.
-	// User-supplied expires_at is treated as a per-asset override and
-	// clamped to the same cap.
-	resolvedDays, retentionErr := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_CLIP, tenantID, streamID)
-	if retentionErr != nil {
-		s.logger.WithError(retentionErr).WithFields(logging.Fields{
-			"tenant_id": tenantID,
-			"stream_id": streamID,
-		}).Warn("Clip creation could not resolve retention policy")
-		return nil, status.Error(codes.Unavailable, "clip retention policy unavailable")
-	}
-	var retentionUntil *time.Time
+	// A date the customer sets is the clip's own retention and only the plan's
+	// cap limits it. Otherwise the per-class cascade decides (per-stream override
+	// → tenant per-class default → system default, clamped by the tier cap).
+	var (
+		choiceDays     *int32
+		retentionUntil *time.Time
+		retentionKnown bool
+		foghornDays    int32 // 0 = no expiry
+	)
 	if req.ExpiresAt != nil {
-		t := time.Unix(*req.ExpiresAt, 0)
-		// Clamp user-supplied expiry to the same cap the cascade applies.
-		if resolvedDays > 0 {
-			ceiling := time.Now().Add(time.Duration(resolvedDays) * 24 * time.Hour)
-			if t.After(ceiling) {
-				t = ceiling
-			}
+		requested := time.Unix(*req.ExpiresAt, 0)
+		if !requested.After(now) {
+			return nil, status.Error(codes.InvalidArgument, "expires_at must be in the future")
 		}
-		retentionUntil = &t
-	} else if resolvedDays > 0 {
-		t := time.Now().Add(time.Duration(resolvedDays) * 24 * time.Hour)
-		retentionUntil = &t
+		var until time.Time
+		until, retentionKnown = s.clipExpiryDate(ctx, tenantID, requested, now)
+		retentionUntil = &until
+		foghornDays = daysUntil(until)
+	} else if choiceDays = s.retentionAtCreation(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_CLIP, tenantID, streamID); choiceDays != nil {
+		retentionKnown = true
+		foghornDays = *choiceDays
+		if foghornDays > 0 {
+			until := now.Add(time.Duration(foghornDays) * 24 * time.Hour)
+			retentionUntil = &until
+		}
 	}
-	// resolvedDays == 0 + no expires_at → infinite (retentionUntil stays nil).
 
 	// Store the original request as JSON for audit. Includes the media-time
 	// fields (start_ms/stop_ms) so relative-mode requests are fully captured.
@@ -9710,12 +9710,9 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 		t := retentionUntil.Unix()
 		foghornReq.ExpiresAt = &t
 	}
-	// Carry the resolved per-class horizon so Foghorn writes retention_until
-	// from the same value Commodore registered. 0 = no auto-expire (infinite).
-	{
-		days := resolvedDays
-		foghornReq.RetentionDays = &days
-	}
+	// Foghorn writes the date above; the days carry the same horizon for a cell
+	// that reads only them. 0 = no expiry.
+	foghornReq.RetentionDays = &foghornDays
 
 	// Durable creation intent BEFORE the cross-service call. Keyed by the same
 	// (tenant, kind, clip_hash) identity Foghorn dedups on, it captures everything
@@ -9751,6 +9748,9 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 		RequestedParams:  string(paramsJSON),
 		OriginClusterID:  clipClusterID,
 		RetentionUnixSec: retentionUnix,
+
+		RetentionChoiceDays: choiceDays, RetentionUnresolved: !retentionKnown, RetentionDateChosen: req.ExpiresAt != nil,
+
 		RequiresAuth:     source.RequiresAuth,
 		PlaybackPolicy:   policyPtr,
 		WebhookSecretEnc: secretPtr,
@@ -10519,6 +10519,10 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 	// revision) — so no Clip/VOD/DVR creation strands one plane.
 	goBackground(workers, s.runCreationIntentSweep)
 
+	// Settle assets whose retention at the media cell is unknown or falls short of
+	// the customer's choice.
+	workers.Go(s.runRetentionSweep)
+
 	// Retry tenant closures whose Quartermaster teardown has not completed.
 	workers.Go(func(context.Context) { s.runTenantAccountClosures(fwdb.WithBackgroundPool(ctx)) })
 
@@ -10661,10 +10665,10 @@ func (s *CommodoreServer) CreateVodUpload(ctx context.Context, req *sharedpb.Cre
 	if originalErr != nil {
 		return nil, status.Error(codes.Internal, "original policy lookup failed")
 	}
-	resolvedDays, retentionErr := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
-	if retentionErr != nil {
-		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("Upload could not resolve retention policy")
-		return nil, status.Error(codes.Unavailable, "upload retention policy unavailable")
+	choiceDays := s.retentionAtCreation(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
+	var resolvedDays int32 // 0 = no expiry
+	if choiceDays != nil {
+		resolvedDays = *choiceDays
 	}
 	var retentionUntil sql.NullTime
 	if resolvedDays > 0 {
@@ -10695,6 +10699,8 @@ func (s *CommodoreServer) CreateVodUpload(ctx context.Context, req *sharedpb.Cre
 			SizeBytes:       sql.NullInt64{Int64: req.SizeBytes, Valid: true},
 			OriginClusterID: sql.NullString{String: vodRoute.clusterID, Valid: true},
 			RetentionUntil:  retentionUntil,
+
+			RetentionChoiceDays: nullableDays(choiceDays), RetentionUnresolved: choiceDays == nil,
 		}); execErr != nil {
 			return execErr
 		}

@@ -204,6 +204,44 @@ func (s *CommodoreServer) readStreamRetentionOverride(ctx context.Context, tenan
 // substitute would delete media the customer chose to keep. Returns int32
 // days; 0 means "keep forever" (artifact retention_until written as NULL).
 func (s *CommodoreServer) resolveInitialRetention(ctx context.Context, target commodorepb.MediaRetentionTarget, tenantID, streamID string) (int32, error) {
+	limit, err := s.planRetentionCap(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return s.resolveInitialRetentionWithBound(ctx, target, tenantID, streamID, limit)
+}
+
+// creationRetentionTimeout bounds the plan lookup while an asset waits to be
+// created.
+const creationRetentionTimeout = 2 * time.Second
+
+// retentionAtCreation resolves the retention of an asset being created. nil
+// means it is unknown: the asset is created all the same, without an expiry its
+// creator could not prove, and the retention sweep settles it once the choice
+// and the plan can be read.
+func (s *CommodoreServer) retentionAtCreation(ctx context.Context, target commodorepb.MediaRetentionTarget, tenantID, streamID string) *int32 {
+	ctx, cancel := context.WithTimeout(clients.WithSingleAttempt(ctx), creationRetentionTimeout)
+	defer cancel()
+	days, err := s.resolveInitialRetention(ctx, target, tenantID, streamID)
+	if err != nil {
+		s.logger.WithError(err).WithFields(logging.Fields{
+			"tenant_id": tenantID, "stream_id": streamID, "target": target.String(),
+		}).Warn("Retention could not be resolved; creating the asset with an unknown retention")
+		return nil
+	}
+	return &days
+}
+
+func nullableDays(days *int32) sql.NullInt32 {
+	if days == nil {
+		return sql.NullInt32{}
+	}
+	return sql.NullInt32{Int32: *days, Valid: true}
+}
+
+// planRetentionCap returns the longest retention the tenant's plan allows in
+// days; 0 is no limit. It fails when billing does not answer.
+func (s *CommodoreServer) planRetentionCap(ctx context.Context, tenantID string) (int32, error) {
 	if s.purserClient == nil {
 		return 0, errors.New("plan retention cap unavailable: billing is not configured")
 	}
@@ -211,27 +249,28 @@ func (s *CommodoreServer) resolveInitialRetention(ctx context.Context, target co
 	if err != nil {
 		return 0, fmt.Errorf("plan retention cap: %w", err)
 	}
-	return s.resolveInitialRetentionWithBound(ctx, target, tenantID, streamID, billing.GetRecordingRetentionDays())
+	return max(billing.GetRecordingRetentionDays(), 0), nil
 }
 
-// registeredRecordingRetentionTimeout bounds the plan lookup while a recording
-// waits to start.
-const registeredRecordingRetentionTimeout = 2 * time.Second
-
-// registeredRecordingRetention resolves the retention of a recording being
-// registered. nil means it is unknown: the recording starts all the same, and
-// Foghorn gives it no expiry its start request does not prove.
-func (s *CommodoreServer) registeredRecordingRetention(ctx context.Context, tenantID, streamID string) *int32 {
-	ctx, cancel := context.WithTimeout(clients.WithSingleAttempt(ctx), registeredRecordingRetentionTimeout)
+// clipExpiryDate is the date the customer asked a clip to expire on, held to
+// the plan's cap. known is false when the cap could not be read; the date then
+// stands and the retention sweep holds it to the cap.
+func (s *CommodoreServer) clipExpiryDate(ctx context.Context, tenantID string, requested, now time.Time) (until time.Time, known bool) {
+	ctx, cancel := context.WithTimeout(clients.WithSingleAttempt(ctx), creationRetentionTimeout)
 	defer cancel()
-	days, err := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_DVR, tenantID, streamID)
+	limit, err := s.planRetentionCap(ctx, tenantID)
 	if err != nil {
-		s.logger.WithError(err).WithFields(logging.Fields{
-			"tenant_id": tenantID, "stream_id": streamID,
-		}).Warn("Recording retention could not be resolved; registering the recording without it")
-		return nil
+		s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Plan retention cap unknown; keeping the clip's requested expiry date")
+		return requested, false
 	}
-	return &days
+	return capRetentionDate(requested, now, limit), true
+}
+
+func capRetentionDate(until, anchor time.Time, limitDays int32) time.Time {
+	if limit := anchor.Add(time.Duration(limitDays) * 24 * time.Hour); limitDays > 0 && until.After(limit) {
+		return limit
+	}
+	return until
 }
 
 func (s *CommodoreServer) initialRetentionChoice(ctx context.Context, target commodorepb.MediaRetentionTarget, tenantID, streamID string) (int32, error) {
@@ -721,9 +760,10 @@ func (t *assetRetentionTarget) readRetentionUntil(ctx context.Context, db *sql.D
 	}
 }
 
-func (t *assetRetentionTarget) applyRetentionState(ctx context.Context, db commodoredb.DBTX, tenantID, source string, overrideDays sql.NullInt32, overrideUntil, retentionUntil sql.NullTime) error {
+func (t *assetRetentionTarget) applyRetentionState(ctx context.Context, db commodoredb.DBTX, tenantID, source string, choiceDays, overrideDays sql.NullInt32, overrideUntil, retentionUntil sql.NullTime) error {
 	queries := commodoredb.New(db)
 	params := commodoredb.ApplyDVRRetentionStateParams{
+		ChoiceDays:      choiceDays,
 		OverrideDays:    overrideDays,
 		OverrideUntil:   overrideUntil,
 		RetentionSource: sql.NullString{String: source, Valid: true},
@@ -848,7 +888,7 @@ func (s *CommodoreServer) UpdateAssetRetention(ctx context.Context, req *commodo
 
 	retentionState := sql.NullTime{Time: retentionUntil, Valid: !keepForever}
 	execErr := s.withEventTx(ctx, func(tx *sql.Tx) error {
-		if applyErr := target.applyRetentionState(ctx, tx, tenantID, retentionSourceAsset,
+		if applyErr := target.applyRetentionState(ctx, tx, tenantID, retentionSourceAsset, sql.NullInt32{},
 			sql.NullInt32{Int32: retentionDays, Valid: !keepForever}, retentionState, retentionState); applyErr != nil {
 			return applyErr
 		}
@@ -969,7 +1009,7 @@ func (s *CommodoreServer) ResetAssetRetention(ctx context.Context, req *commodor
 	}
 
 	execErr := s.withEventTx(ctx, func(tx *sql.Tx) error {
-		if applyErr := target.applyRetentionState(ctx, tx, tenantID, source, sql.NullInt32{}, sql.NullTime{},
+		if applyErr := target.applyRetentionState(ctx, tx, tenantID, source, nullableDays(&resolvedDays), sql.NullInt32{}, sql.NullTime{},
 			sql.NullTime{Time: newUntil, Valid: !keepForever}); applyErr != nil {
 			return applyErr
 		}

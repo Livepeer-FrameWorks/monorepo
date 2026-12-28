@@ -349,7 +349,8 @@ type CreateClipRequest struct {
 	// Retention horizon resolved by Commodore from the per-class cascade
 	// (per-stream override → tenant default → system default) and clamped by
 	// the Free-tier cap. 0 = no auto-expire. Unset = unknown: Foghorn applies
-	// the tier cap if there is one and otherwise no expiry.
+	// the tier cap if there is one and otherwise no expiry. expires_at, when
+	// set, is the exact horizon and takes precedence.
 	RetentionDays *int32 `protobuf:"varint,19,opt,name=retention_days,json=retentionDays,proto3,oneof" json:"retention_days,omitempty"`
 	ProcessesJson string `protobuf:"bytes,20,opt,name=processes_json,json=processesJson,proto3" json:"processes_json,omitempty"` // Pre-computed MistServer process config for artifact processing
 	// Commodore creation-intent request_id. Foghorn keys its durable command ledger

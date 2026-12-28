@@ -30,6 +30,10 @@ type Querier interface {
 	AdoptLegacyMediaAuthorityRefreshInbox(ctx context.Context, batchSize int32) ([]AdoptLegacyMediaAuthorityRefreshInboxRow, error)
 	AdvanceTenantSuspensionRevision(ctx context.Context, arg AdvanceTenantSuspensionRevisionParams) error
 	AllocateMediaAuthorityVersion(ctx context.Context, arg AllocateMediaAuthorityVersionParams) (int64, error)
+	// A snapshot whose retention falls short of the recorded choice, or of a
+	// retention the customer set on this asset, clears retention_settled_at: the
+	// retention sweep then corrects the media cell. Same for DVRs and VODs; a DVR
+	// ends no earlier than its registration plus its media duration.
 	ApplyClipCatalogSnapshot(ctx context.Context, arg ApplyClipCatalogSnapshotParams) (ApplyClipCatalogSnapshotRow, error)
 	ApplyClipRetentionState(ctx context.Context, arg ApplyClipRetentionStateParams) error
 	ApplyDVRCatalogSnapshot(ctx context.Context, arg ApplyDVRCatalogSnapshotParams) (ApplyDVRCatalogSnapshotRow, error)
@@ -679,6 +683,10 @@ type Querier interface {
 	// The stream's chapters that no recording row decides: a chapter with no link
 	// follows the stream, and one whose recording row is gone fails closed.
 	ListUnownedStreamChapters(ctx context.Context, arg ListUnownedStreamChaptersParams) ([]ListUnownedStreamChaptersRow, error)
+	ListUnsettledRetentionClips(ctx context.Context, arg ListUnsettledRetentionClipsParams) ([]ListUnsettledRetentionClipsRow, error)
+	// anchor_at is the earliest the recording can have ended; its cell knows the exact end.
+	ListUnsettledRetentionDVRs(ctx context.Context, arg ListUnsettledRetentionDVRsParams) ([]ListUnsettledRetentionDVRsRow, error)
+	ListUnsettledRetentionVODs(ctx context.Context, arg ListUnsettledRetentionVODsParams) ([]ListUnsettledRetentionVODsRow, error)
 	ListUserLiveStreamAuthorityTargets(ctx context.Context, arg ListUserLiveStreamAuthorityTargetsParams) ([]string, error)
 	ListUserWallets(ctx context.Context, arg ListUserWalletsParams) ([]ListUserWalletsRow, error)
 	ListVerifiedAdminEmails(ctx context.Context, tenantID string) ([]string, error)
@@ -845,6 +853,12 @@ type Querier interface {
 	// compiles may renew; a lapsed lease is never revived. A fold that re-armed the
 	// row mid-compile keeps the lease and the token, so it is renewed as well.
 	RenewMediaAuthorityObligationLease(ctx context.Context, arg RenewMediaAuthorityObligationLeaseParams) (int64, error)
+	// The customer changed the retention while the sweep wrote its own to the cell.
+	ReopenRetentionClips(ctx context.Context, arg ReopenRetentionClipsParams) error
+	// The customer changed the retention while the sweep wrote its own to the cell.
+	ReopenRetentionDVRs(ctx context.Context, arg ReopenRetentionDVRsParams) error
+	// The customer changed the retention while the sweep wrote its own to the cell.
+	ReopenRetentionVODs(ctx context.Context, arg ReopenRetentionVODsParams) error
 	// One row per user_id and purpose: a request inside the cooldown of the last
 	// one changes nothing, a later one starts delivery again.
 	RequestAccountEmail(ctx context.Context, arg RequestAccountEmailParams) (int64, error)
@@ -952,6 +966,12 @@ type Querier interface {
 	// A delivery whose version ran out before it could be made has nothing left to
 	// say and would only be refused. It leaves the queue.
 	SettleExpiredMediaAuthorityDeliveries(ctx context.Context, batchSize int32) (int64, error)
+	// Applies only while the row still says what the sweep decided from.
+	SettleRetentionClips(ctx context.Context, arg SettleRetentionClipsParams) (int64, error)
+	// Applies only while the row still says what the sweep decided from.
+	SettleRetentionDVRs(ctx context.Context, arg SettleRetentionDVRsParams) (int64, error)
+	// Applies only while the row still says what the sweep decided from.
+	SettleRetentionVODs(ctx context.Context, arg SettleRetentionVODsParams) (int64, error)
 	SettleStreamCleanupForFinalization(ctx context.Context, arg SettleStreamCleanupForFinalizationParams) (string, error)
 	SignupsPaused(ctx context.Context, method string) (bool, error)
 	SoftDeleteStream(ctx context.Context, arg SoftDeleteStreamParams) error

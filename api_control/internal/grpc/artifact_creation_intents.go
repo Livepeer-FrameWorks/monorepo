@@ -131,6 +131,11 @@ type clipCreationPayload struct {
 	RequiresAuth     bool    `json:"requires_auth"`
 	PlaybackPolicy   *string `json:"playback_policy,omitempty"`
 	WebhookSecretEnc *string `json:"webhook_secret_enc,omitempty"`
+	// RetentionChoiceDays is the resolved retention; RetentionUnresolved says it
+	// was unknown, RetentionDateChosen that the customer set the expiry date.
+	RetentionChoiceDays *int32 `json:"retention_choice_days,omitempty"`
+	RetentionUnresolved bool   `json:"retention_unresolved,omitempty"`
+	RetentionDateChosen bool   `json:"retention_date_chosen,omitempty"`
 }
 
 // upsertCreationIntent durably records a pending creation intent and returns the
@@ -862,7 +867,8 @@ func clipCatalogRowMutator(r creationIntentRow, p clipCreationPayload, startMs, 
 			Title: sql.NullString{String: p.Title, Valid: true}, Description: sql.NullString{String: p.Description, Valid: true},
 			StartTime: startMs, Duration: durationMs, ClipMode: sql.NullString{String: p.ClipMode, Valid: true},
 			RequestedParams: p.RequestedParams, OriginClusterID: sql.NullString{String: r.originClusterID, Valid: true},
-			RetentionUntil: retentionArg,
+			RetentionUntil: retentionArg, RetentionChoiceDays: nullableDays(p.RetentionChoiceDays),
+			RetentionUnresolved: p.RetentionUnresolved, RetentionDateChosen: p.RetentionDateChosen,
 		})
 	}
 }

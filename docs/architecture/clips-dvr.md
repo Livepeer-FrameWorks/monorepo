@@ -574,8 +574,11 @@ For DVR, `retention_until` is written by `FinalizeDVR` as
 retention and are not expired based on `started_at`. The full continuous
 archive model is documented in
 [`docs/architecture/dvr-continuous-archive.md`](./dvr-continuous-archive.md).
-For clips and VOD, Commodore resolves the retention at creation; creation fails
-when it cannot be resolved. A `NULL` `retention_until` keeps the artifact, except
+For clips and VOD, Commodore resolves the retention at creation; a clip's
+`expiresAt` is its own retention, limited only by the plan's cap. An unreadable
+choice or plan never refuses the asset: it is created without expiry, marked
+`retention_unresolved`, and settled by the retention sweep described in the
+continuous-archive document. A `NULL` `retention_until` keeps the artifact, except
 a failed clip or VOD, which expires by age.
 
 ```sql
