@@ -11,7 +11,7 @@ WITH claimed AS (
           AND (a.status IS NULL OR a.status NOT IN ('ready', 'failed', 'deleted', 'expired', 'aborted')
                OR (pj.job_type IN ('thumbnail', 'index') AND a.status = 'ready'))
         ORDER BY pj.created_at, pj.job_id
-        LIMIT 20
+        LIMIT sqlc.arg(row_limit)
         FOR UPDATE OF pj SKIP LOCKED
     )
     RETURNING job_id, tenant_id, artifact_hash, job_type, input_codec,
@@ -40,7 +40,7 @@ SET status = 'queued', processing_node_id = NULL, updated_at = NOW(),
     memory_wait_ms = memory_wait_ms + CASE WHEN wait_reason='memory' THEN GREATEST(0, EXTRACT(EPOCH FROM ((NOW() AT TIME ZONE 'UTC')-COALESCE(memory_wait_started_at,wait_started_at,NOW() AT TIME ZONE 'UTC')))*1000)::bigint ELSE 0 END,
         memory_wait_started_at = NULL,
         wait_started_at = CASE WHEN wait_reason='dispatch_retry' THEN COALESCE(wait_started_at,NOW() AT TIME ZONE 'UTC') ELSE NOW() AT TIME ZONE 'UTC' END
-WHERE job_id = $1;
+WHERE job_id = $1 AND status = 'dispatched';
 
 -- Returns a claimed job no node can run to the queue and keeps it out of
 -- ClaimQueuedProcessingJobs until next_attempt_at.

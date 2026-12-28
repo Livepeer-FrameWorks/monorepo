@@ -279,7 +279,7 @@ func TestSourceStallRetriesOutsideRetryBudget_RealPG(t *testing.T) {
 	if !s.nextAttemptInSeconds.Valid || s.nextAttemptInSeconds.Float64 < 40 || s.nextAttemptInSeconds.Float64 > 60 {
 		t.Fatalf("next attempt in %v s, want the 45 s the stall has lasted", s.nextAttemptInSeconds)
 	}
-	claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context())
+	claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context(), 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestSourceStallRetriesOutsideRetryBudget_RealPG(t *testing.T) {
 	if _, err := conn.Exec(`UPDATE foghorn.processing_jobs SET next_attempt_at = NOW() - INTERVAL '1 second' WHERE job_id = $1::uuid`, processingFailureJob); err != nil {
 		t.Fatal(err)
 	}
-	claimed, err = foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context())
+	claimed, err = foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context(), 20)
 	if err != nil {
 		t.Fatal(err)
 	}

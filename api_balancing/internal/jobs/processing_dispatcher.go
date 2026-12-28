@@ -140,6 +140,8 @@ type processingJob struct {
 	StreamID            sql.NullString
 	StreamInternal      sql.NullString
 	DurableLocal        bool
+	// slotsLost counts the nodes whose last slot went to another job during this dispatch.
+	slotsLost int
 	// OriginCluster is the job artifact's origin_cluster_id. Processing runs, and its output is stored, only on
 	// nodes of this cluster.
 	OriginCluster string
@@ -296,6 +298,25 @@ func NotifyProcessingJobQueued() {
 	}
 }
 
+const (
+	// processingDispatchWorkers is how many jobs one pass dispatches at a time. A claim takes no more than that,
+	// so every claimed job is worked on at once.
+	processingDispatchWorkers = 4
+	// processingDispatchPerPass is how many jobs a pass takes before stale jobs are looked at again.
+	processingDispatchPerPass = 20
+	// processingJobDispatchTimeout bounds the dispatch of one job up to its delivery.
+	processingJobDispatchTimeout = 20 * time.Second
+	// processingManifestTimeout bounds reading the HLS manifest of one job's source.
+	processingManifestTimeout = 5 * time.Second
+	// processingSettleTimeout bounds recording what became of a job. It starts when the outcome is known, so a job
+	// that ran out of its dispatch time still goes back to the queue.
+	processingSettleTimeout = 10 * time.Second
+)
+
+func processingSettleContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), processingSettleTimeout)
+}
+
 func (d *ProcessingDispatcher) dispatch() {
 	ctx, cancel := stoppable(d.stopCh, 30*time.Second)
 	defer cancel()
@@ -303,18 +324,34 @@ func (d *ProcessingDispatcher) dispatch() {
 
 	tick := newProcessingTickInventory(d.startedAt.IsZero() || time.Since(d.startedAt) >= processingInventoryGrace)
 	if d.fairnessEnabled {
-		if err := d.refreshProcessingReservations(ctx, tick); err != nil {
+		refreshCtx, cancelRefresh := context.WithTimeout(ctx, 10*time.Second)
+		if err := d.refreshProcessingReservations(refreshCtx, tick); err != nil {
 			d.logger.WithError(err).Warn("Processing fairness refresh failed; continuing dispatch with existing reservations")
 		}
+		cancelRefresh()
 	}
+	for taken := 0; taken < processingDispatchPerPass && ctx.Err() == nil; {
+		claimed := d.dispatchNext(ctx, tick)
+		if claimed < processingDispatchWorkers {
+			return
+		}
+		taken += claimed
+	}
+}
+
+// dispatchNext claims up to processingDispatchWorkers jobs, dispatches them side by side and returns how many it
+// claimed. A job that has not reached a node when its time is up, or when the dispatcher stops, is back in the queue
+// when dispatchNext returns, without a retry counted.
+func (d *ProcessingDispatcher) dispatchNext(ctx context.Context, tick *processingTickInventory) int {
 	// Atomically claim queued jobs via CTE — prevents double-dispatch when
 	// multiple Foghorn instances poll concurrently. FOR UPDATE SKIP LOCKED
 	// ensures each instance claims a non-overlapping set.
-	rows, err := foghorndb.New(d.db).ClaimQueuedProcessingJobs(ctx)
+	rows, err := foghorndb.New(d.db).ClaimQueuedProcessingJobs(ctx, processingDispatchWorkers)
 	if err != nil {
 		d.logger.WithError(err).Error("Failed to claim queued processing jobs")
-		return
+		return 0
 	}
+	var dispatching sync.WaitGroup
 	for _, row := range rows {
 		job := processingJob{
 			JobID: row.JobID, TenantID: row.TenantID, ArtifactHash: row.ArtifactHash, RequiredMemoryBytes: row.RequiredMemoryBytes, MemoryFloorBytes: row.MemoryFloorBytes, WaitReason: row.WaitReason, WaitStartedAt: row.WaitStartedAt, SourceProbe: row.SourceProbe, CreatedAt: row.CreatedAt, UploadedAt: row.UploadCreatedAt,
@@ -326,12 +363,20 @@ func (d *ProcessingDispatcher) dispatch() {
 			StreamID: sql.NullString{String: row.StreamID, Valid: row.StreamID != ""}, StreamInternal: row.StreamInternalName,
 			DurableLocal: row.DurableBackendLocal, OriginCluster: row.OriginClusterID,
 		}
-		d.dispatchJobWithInventory(ctx, &job, tick)
+		dispatching.Go(func() {
+			jobCtx, cancel := context.WithTimeout(ctx, processingJobDispatchTimeout)
+			defer cancel()
+			d.dispatchJobWithInventory(jobCtx, &job, tick)
+		})
 	}
+	dispatching.Wait()
+	return len(rows)
 }
 
 // revertToQueued defers a claimed job so transient dispatch failures cannot monopolize the FIFO head.
 func (d *ProcessingDispatcher) revertToQueued(ctx context.Context, jobID string) {
+	ctx, cancel := processingSettleContext(ctx)
+	defer cancel()
 	if err := foghorndb.New(d.db).RevertProcessingJobToQueued(ctx, jobID); err != nil {
 		d.logger.WithError(err).WithField("job_id", jobID).Warn("Failed to revert job to queued")
 	}
@@ -349,6 +394,8 @@ const (
 // deferUnroutable puts a claimed job no node can run back in the queue until
 // its deferral passes.
 func (d *ProcessingDispatcher) deferUnroutable(ctx context.Context, jobID, tenantID, reason string) {
+	ctx, cancel := processingSettleContext(ctx)
+	defer cancel()
 	deferral := float64(unroutableJobDeferral) * (1 - unroutableJobJitter + 2*unroutableJobJitter*d.jitter())
 	if err := foghorndb.New(d.db).DeferUnroutableProcessingJob(ctx, foghorndb.DeferUnroutableProcessingJobParams{
 		DeferSeconds: time.Duration(deferral).Seconds(),
@@ -413,6 +460,7 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 	if !deadline.IsZero() && !deadline.After(time.Now()) {
 		if err := control.FailUnplaceableProcessingJob(ctx, d.db, job.JobID, job.TenantID, "processing timed out after 24 hours", d.logger); err != nil {
 			d.logger.WithError(err).Warn("Failed to settle expired upload")
+			d.revertToQueued(ctx, job.JobID)
 		}
 		return
 	}
@@ -422,16 +470,19 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 			if !processingSourceNodePresent(state.DefaultManager().GetNodeState(job.PreferredNode.String), time.Now()) {
 				if err := control.FailUnplaceableProcessingJob(ctx, d.db, job.JobID, job.TenantID, "source unavailable: pinned source node is gone", d.logger); err != nil {
 					d.logger.WithError(err).WithField("job_id", job.JobID).Warn("Failed to settle missing processing source")
+					d.revertToQueued(ctx, job.JobID)
 				}
 				return
 			}
 		}
 	}
-	nodeID, reason, waitReason := routeProcessingJobWithInventory(ctx, job, tick)
+	nodeID, reason, waitReason := tick.route(ctx, job)
+	defer tick.settled(nodeID)
 	if nodeID == "" {
 		if reason == mist.ProcessingMemoryNoNodeReason {
 			if err := control.FailUnplaceableProcessingJob(ctx, d.db, job.JobID, job.TenantID, reason, d.logger); err != nil {
 				d.logger.WithError(err).Warn("Failed to settle unplaceable processing job")
+				d.revertToQueued(ctx, job.JobID)
 			}
 			return
 		}
@@ -456,6 +507,7 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 	if !mayStart {
 		if err := control.FailUnplaceableProcessingJob(ctx, d.db, job.JobID, job.TenantID, importNotAllowedReason, d.logger); err != nil {
 			d.logger.WithError(err).WithField("job_id", job.JobID).Warn("Failed to settle a refused import")
+			d.revertToQueued(ctx, job.JobID)
 		}
 		return
 	}
@@ -510,7 +562,17 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 
 	// For HLS sources, generate presigned URLs for each segment
 	if job.S3URL.Valid && strings.HasSuffix(strings.ToLower(job.S3URL.String), ".m3u8") && sourceURL != "" {
-		if segURLs, err := d.resolveHLSSegmentURLs(ctx, job.S3URL.String, sourceURL); err != nil {
+		manifestCtx, cancelManifest := context.WithTimeout(ctx, processingManifestTimeout)
+		segURLs, err := d.resolveHLSSegmentURLs(manifestCtx, job.S3URL.String, sourceURL)
+		timedOut := manifestCtx.Err() != nil
+		cancelManifest()
+		if err != nil && timedOut {
+			d.logger.WithError(err).WithField("job_id", job.JobID).Warn("HLS manifest did not arrive in time; the job goes back to the queue")
+			d.revertToQueued(ctx, job.JobID)
+			d.markArtifactQueued(ctx, job, "manifest unavailable")
+			return
+		}
+		if err != nil {
 			d.logger.WithError(err).WithField("job_id", job.JobID).Warn("Failed to resolve HLS segment URLs")
 		} else if segURLs != "" {
 			params["segment_urls"] = segURLs
@@ -654,8 +716,13 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 			"node_id": nodeID,
 		}).Warn("Failed to dispatch processing job")
 		if errors.Is(err, control.ErrProcessingSlotsFull) {
-			// Another dispatcher took the node's last slot since this job was
-			// routed; it waits for a slot like a job no node could take.
+			// Another job took the node's last slot since this one was routed.
+			// It goes to another node, or waits for a slot when none has one.
+			if job.slotsLost < processingDispatchWorkers {
+				job.slotsLost++
+				d.dispatchJobWithInventory(ctx, job, tick)
+				return
+			}
 			d.deferUnroutable(ctx, job.JobID, job.TenantID, mist.ProcessingWaitSlots)
 			d.markArtifactQueued(ctx, job, "no processing node available")
 		} else if status.Code(err) == codes.FailedPrecondition {
@@ -700,6 +767,8 @@ func (d *ProcessingDispatcher) resolveStoredProcesses(stored string) string {
 }
 
 func (d *ProcessingDispatcher) markArtifactQueued(ctx context.Context, job *processingJob, reason string) {
+	ctx, cancel := processingSettleContext(ctx)
+	defer cancel()
 	d.markArtifactStatus(ctx, job, "queued", reason)
 }
 
@@ -737,6 +806,9 @@ func (d *ProcessingDispatcher) markArtifactStatus(ctx context.Context, job *proc
 // so a concurrently-terminal artifact never produces a false processing-started event
 // and exactly one event is published per successful dispatch.
 func (d *ProcessingDispatcher) commitDispatched(ctx context.Context, job *processingJob, nodeID, reason string) error {
+	// The node has the job, so its assignment is recorded even when the dispatch time is over.
+	ctx, cancel := processingSettleContext(ctx)
+	defer cancel()
 	stage := "begin"
 	raced := false
 	err := database.WithRetryablePostgresTxWithHook(ctx, d.db, nil, func(error, int) { stage = "begin" }, func(tx *sql.Tx) error {

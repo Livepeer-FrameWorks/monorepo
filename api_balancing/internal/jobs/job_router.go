@@ -133,6 +133,7 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 			continue
 		}
 		load, _ := n.ClassLoad(class)
+		load += tick.routed[id]
 		if bestID == "" || load < bestLoad {
 			bestID, bestLoad = id, load
 		}

@@ -118,7 +118,7 @@ type Querier interface {
 	ClaimDueSigningKeyUses(ctx context.Context, arg ClaimDueSigningKeyUsesParams) ([]ClaimDueSigningKeyUsesRow, error)
 	ClaimFreezeAttempt(ctx context.Context, arg ClaimFreezeAttemptParams) (int64, error)
 	ClaimOfflineEffects(ctx context.Context, arg ClaimOfflineEffectsParams) ([]ClaimOfflineEffectsRow, error)
-	ClaimQueuedProcessingJobs(ctx context.Context) ([]ClaimQueuedProcessingJobsRow, error)
+	ClaimQueuedProcessingJobs(ctx context.Context, rowLimit int32) ([]ClaimQueuedProcessingJobsRow, error)
 	// Leases up to batch_limit due, unleased rows under one caller-minted lease token. A non-negative claim_bucket limits
 	// the claim to the rows whose key hashes into that bucket of claim_buckets, so concurrent workers that pick different
 	// buckets lock disjoint rows; -1 claims from any bucket. There is no ORDER BY: every due row is eligible, and an

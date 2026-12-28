@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_balancing/internal/control"
@@ -36,6 +37,10 @@ func (i processingClusterInventory) budget(id string, sm *state.StreamStateManag
 }
 
 type processingTickInventory struct {
+	// mu serializes routing: the jobs of a pass are dispatched side by side and share these caches.
+	mu sync.Mutex
+	// routed counts the jobs per node that were routed to it and are not delivered yet, so its load does not show them.
+	routed    map[string]int
 	warm      bool
 	clusters  map[string]processingClusterInventory
 	protocols map[string]bool
@@ -44,7 +49,26 @@ type processingTickInventory struct {
 }
 
 func newProcessingTickInventory(warm bool) *processingTickInventory {
-	return &processingTickInventory{warm: warm, clusters: make(map[string]processingClusterInventory), protocols: make(map[string]bool), indexJobs: make(map[string]bool)}
+	return &processingTickInventory{warm: warm, routed: make(map[string]int), clusters: make(map[string]processingClusterInventory), protocols: make(map[string]bool), indexJobs: make(map[string]bool)}
+}
+
+// route picks the job's node; settled must be called with it once the job was delivered or given up.
+func (t *processingTickInventory) route(ctx context.Context, job *processingJob) (nodeID, reason, waitReason string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	nodeID, reason, waitReason = routeProcessingJobWithInventory(ctx, job, t)
+	if nodeID != "" {
+		t.routed[nodeID]++
+	}
+	return nodeID, reason, waitReason
+}
+
+func (t *processingTickInventory) settled(nodeID string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if nodeID != "" {
+		t.routed[nodeID]--
+	}
 }
 
 func (t *processingTickInventory) protocolCompatible(ctx context.Context, nodeID string) bool {

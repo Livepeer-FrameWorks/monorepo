@@ -138,7 +138,7 @@ func verifyVodImportSource(t *testing.T, source, filename string) {
 	}
 
 	// The dispatcher's claim carries the origin cluster, which scopes node selection to that cluster.
-	claimed, err := queries.ClaimQueuedProcessingJobs(ctx)
+	claimed, err := queries.ClaimQueuedProcessingJobs(ctx, 20)
 	if err != nil || len(claimed) != 1 || claimed[0].OriginClusterID != "central-primary" {
 		t.Fatalf("claimed jobs = %+v, %v; want one job for origin central-primary", claimed, err)
 	}

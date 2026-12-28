@@ -397,6 +397,10 @@ DVR has a _live_ phase and a _finalization_ phase; only the second enters the pr
 Jobs live in `foghorn.processing_jobs`. The dispatcher is
 `api_balancing/internal/jobs/processing_dispatcher.go`.
 
+A pass claims four jobs at a time and dispatches them side by side, up to 20 jobs, so a claimed job is worked on at
+once. Each has 20 s to reach a node, of which reading an HLS manifest gets at most 5 s; a job that does not make it
+goes back to `queued` without a retry counted.
+
 - **Lifecycle:** `queued` (insert) → `dispatched` (atomic claim, `FOR UPDATE SKIP LOCKED`) →
   `processing` (after the request is sent) → `completed`/`failed` (written by
   the result callback in `api_balancing/internal/control/server.go`, not the dispatcher). Stale

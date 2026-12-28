@@ -140,7 +140,7 @@ func TestThumbnailBackfillQueuesPublishedAssetsWithoutThumbnails_RealPG(t *testi
 		t.Fatalf("second pass queued %d (err %v), want 0 while both slots are active", queued, err)
 	}
 
-	claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(ctx)
+	claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(ctx, 20)
 	if err != nil {
 		t.Fatalf("claim: %v", err)
 	}

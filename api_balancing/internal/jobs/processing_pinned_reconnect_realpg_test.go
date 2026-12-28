@@ -58,7 +58,7 @@ func TestPinnedSourceDisconnectDoesNotFailQueuedClips_RealPG(t *testing.T) {
 				if _, err := conn.Exec(`UPDATE foghorn.processing_jobs SET next_attempt_at=NULL WHERE job_id=$1::uuid AND tenant_id=$2::uuid`, job, r9Tenant); err != nil {
 					t.Fatal(err)
 				}
-				claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context())
+				claimed, err := foghorndb.New(conn).ClaimQueuedProcessingJobs(t.Context(), 20)
 				if err != nil {
 					t.Fatal(err)
 				}

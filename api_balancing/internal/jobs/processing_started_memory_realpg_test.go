@@ -65,7 +65,7 @@ func TestProcessingStartReleasesWaitersWithoutAdmission_RealPG(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			claimed, err := q.ClaimQueuedProcessingJobs(t.Context())
+			claimed, err := q.ClaimQueuedProcessingJobs(t.Context(), 20)
 			if err != nil || len(claimed) != 2 {
 				t.Fatalf("claim OOM retries: jobs=%d error=%v", len(claimed), err)
 			}

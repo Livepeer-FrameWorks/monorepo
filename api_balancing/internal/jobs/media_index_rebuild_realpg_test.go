@@ -89,7 +89,7 @@ func TestMediaIndexRebuild_RealPG(t *testing.T) {
 	if n, queueErr := QueueMediaIndexRebuilds(ctx, conn, required, logger); queueErr != nil || n != 0 {
 		t.Fatalf("queued %d more while the limit was reached, %v", n, queueErr)
 	}
-	claimed, err := q.ClaimQueuedProcessingJobs(ctx)
+	claimed, err := q.ClaimQueuedProcessingJobs(ctx, 20)
 	if err != nil || len(claimed) != mediaIndexMaxActive {
 		t.Fatalf("claimed %d index jobs of published assets, %v", len(claimed), err)
 	}

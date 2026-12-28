@@ -42,6 +42,7 @@ func TestR9DispatchLoadsInventoryOncePerCluster(t *testing.T) {
 		id := []string{"job-a1", "job-a2", "job-b1"}[i]
 		rows.AddRow(id, "tenant", nil, "", "process", nil, nil, "dispatched", 0, nil, nil, nil, nil, nil, nil, "", nil, false, cluster, 0, 0, nil, nil, nil, nil, nil)
 	}
+	mock.MatchExpectationsInOrder(false)
 	mock.ExpectQuery("WITH claimed AS").WillReturnRows(rows)
 	for _, id := range []string{"job-a1", "job-a2", "job-b1"} {
 		mock.ExpectExec(deferUnroutablePattern).WithArgs(unroutableDeferralSeconds{}, "cluster_unavailable", id, "tenant").WillReturnResult(sqlmock.NewResult(0, 1))

@@ -41,7 +41,7 @@ func assertRevertedJobsDoNotStarveYoungerJob(t *testing.T, capacityChurn bool) {
 	q := foghorndb.New(conn)
 	ctx := context.Background()
 	for tick := 0; tick < 3; tick++ {
-		rows, err := q.ClaimQueuedProcessingJobs(ctx)
+		rows, err := q.ClaimQueuedProcessingJobs(ctx, 20)
 		if err != nil {
 			t.Fatal(err)
 		}

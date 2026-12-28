@@ -108,7 +108,7 @@ func TestProcessingClaimKeepsFIFOAcrossArtifactTypes_RealPG(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	jobs, err := q.ClaimQueuedProcessingJobs(t.Context())
+	jobs, err := q.ClaimQueuedProcessingJobs(t.Context(), 20)
 	if err != nil {
 		t.Fatal(err)
 	}
