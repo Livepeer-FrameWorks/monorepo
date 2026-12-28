@@ -556,6 +556,29 @@ PY
 }
 expect "the reclaim sweep excludes explicitly deleted parent DVRs" reclaim_scope
 
+# ---- uncollected thumbnail attempts ---------------------------------------------------
+thumbnail_leftovers() { # <rows as python> <failures> <blocked>
+  python3 - "$here" "$@" >"$work/out" 2>&1 <<'PY'
+import sys
+sys.path.insert(0, sys.argv[1])
+import sweep
+
+class Src:
+    def pg(self, db, sql):
+        assert "status = 'published' AND superseded_at IS NOT NULL" in sql and "status = 'failed'" in sql
+        return eval(sys.argv[2])
+
+report = sweep.Report([], [])
+sweep.thumbnail_leftover_checks(report, Src(), ["foghorn", "foghorn_b"])
+sys.exit((report.fail, report.blocked) != (int(sys.argv[3]), int(sys.argv[4])))
+PY
+}
+expect "displaced versions and failed attempts past their window fail in the cell that keeps them" \
+  thumbnail_leftovers '[["displaced version", "4000", "86400"], ["failed attempt", "12", "900"]] if db == "foghorn_b" else []' 2 0
+expect "  ...with their number and lateness" said 'foghorn_b.*4000 displaced version\(s\) not collected, the oldest due 86400s ago'
+expect "cells without leftovers pass" thumbnail_leftovers '[]' 0 0
+expect "an unreadable cell blocks" thumbnail_leftovers 'None' 0 2
+
 # ---- trigger tenant conflicts ---------------------------------------------------------
 # Helmsman named its node tenant on transcode billing events, so Foghorn dropped
 # every non-seed tenant's Livepeer and AV segment usage (slot 7, 714 drops).

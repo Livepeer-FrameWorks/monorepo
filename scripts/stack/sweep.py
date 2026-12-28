@@ -1502,6 +1502,7 @@ def run(args):
     deleted_artifact_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 120), owned)
     dvr_reclaim_checks(report, src, foghorn_dbs, since, owned)
     media_index_checks(report, src, foghorn_dbs, since, owned)
+    thumbnail_leftover_checks(report, src, foghorn_dbs)
     dvr_status_checks(report, src, foghorn_dbs, since, deadline, owned=owned)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
     dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300), owned=owned)
@@ -1654,6 +1655,34 @@ def media_index_checks(report, src, foghorn_dbs, since, owned=None):
         entity = f"{a['kind']} {a['hash']}"
         report.check("media-index", entity, bad.get(entity, []), at=a["changedAt"], ids=(a["hash"],))
     report.note("media-index", f"{len(artifacts) - len(bad)}/{len(artifacts)} ready clips and VODs have a stored index matching their edge copies")
+
+
+# Foghorn collects a displaced thumbnail version 5 minutes after it was
+# displaced and a failed attempt 7 minutes after it expired, once a minute.
+# The margin covers a few of those runs.
+THUMBNAIL_SUPERSEDED_S = 5 * 60
+THUMBNAIL_FAILED_SETTLE_S = 7 * 60
+THUMBNAIL_COLLECT_MARGIN_S = 5 * 60
+
+
+def thumbnail_leftover_checks(report, src, foghorn_dbs):
+    """No cell keeps a displaced thumbnail version or a failed thumbnail
+    attempt past its window. The check covers the whole cell, whoever owns the
+    asset: collection is oldest first, so one asset's backlog delays them all."""
+    for db in foghorn_dbs:
+        rows = src.pg(db, f"""SELECT kind, count(*), max(late)::bigint FROM (
+            SELECT 'displaced version' AS kind, extract(epoch FROM NOW() - superseded_at) - {THUMBNAIL_SUPERSEDED_S} AS late
+            FROM foghorn.thumbnail_task_assignment WHERE status = 'published' AND superseded_at IS NOT NULL
+            UNION ALL
+            SELECT 'failed attempt', extract(epoch FROM NOW() - expiry) - {THUMBNAIL_FAILED_SETTLE_S}
+            FROM foghorn.thumbnail_task_assignment WHERE status = 'failed') leftover
+            WHERE late > {THUMBNAIL_COLLECT_MARGIN_S} GROUP BY kind ORDER BY kind""")
+        if rows is None:
+            report.block("thumbnails", f"{db}: thumbnail attempts unreadable")
+            continue
+        problems = [f"{count} {kind}(s) not collected, the oldest due {late}s ago" for kind, count, late in rows]
+        if report.check("thumbnails", db, problems):
+            report.note("thumbnails", f"{db}: no displaced version or failed attempt is past its window")
 
 
 def dvr_reclaim_checks(report, src, foghorn_dbs, since, owned=None):
