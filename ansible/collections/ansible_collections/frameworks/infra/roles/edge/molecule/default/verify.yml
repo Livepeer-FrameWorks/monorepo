@@ -14,6 +14,7 @@
       vars:
         edge_image: frameworks-edge:device-test
         edge_telemetry_url: ""
+        edge_host_pins: []
         edge_mistserver_onnx_profile: openvino
         edge_mistserver_onnx_dri_device: "{{ item.dri }}"
         edge_mistserver_onnx_accel_device: "{{ item.accel }}"
@@ -23,6 +24,26 @@
         - { dri: true, accel: false }
         - { dri: false, accel: true }
         - { dri: true, accel: true }
+
+    - name: Assert container templates resolve the host pins in the edge and vmagent services
+      ansible.builtin.assert:
+        that:
+          - (edge_pins_compose | from_yaml).services.edge.extra_hosts == edge_pins_expected
+          - (edge_pins_compose | from_yaml).services.vmagent.extra_hosts == edge_pins_expected
+        fail_msg: "Host pins missing from extra_hosts: {{ edge_pins_compose }}"
+      vars:
+        edge_image: frameworks-edge:pins-test
+        edge_telemetry_url: https://telemetry.cell.example.test/api/v1/write
+        edge_mistserver_onnx_profile: openvino
+        edge_mistserver_onnx_dri_device: false
+        edge_mistserver_onnx_accel_device: false
+        edge_host_pins:
+          - { hostname: foghorn.cell.example.test, address: 192.0.2.10 }
+          - { hostname: telemetry.cell.example.test, address: 192.0.2.11 }
+        edge_pins_expected:
+          - foghorn.cell.example.test:192.0.2.10
+          - telemetry.cell.example.test:192.0.2.11
+        edge_pins_compose: "{{ lookup('ansible.builtin.template', lookup('env', 'MOLECULE_PROJECT_DIRECTORY') ~ '/templates/compose.yml.j2') }}"
 
     - name: Assert converge applied the host baseline
       ansible.builtin.include_tasks: tasks/assert-host-baseline.yml
