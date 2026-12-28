@@ -492,6 +492,34 @@ func (t *Tracker) DeletePathIfUnleased(absPath string) error {
 	return os.Remove(absPath)
 }
 
+// DeleteBlockCacheIfUnleased is the TOCTOU-safe removal of a relay block cache
+// (<asset>.blocks). The lease check and one rename run under the tracker mutex,
+// so a reader finds the whole cache or none; the recursive remove runs after it.
+// What an interrupted remove leaves is a retired cache, which cache eviction
+// reclaims.
+func (t *Tracker) DeleteBlockCacheIfUnleased(cacheDir string) error {
+	if t == nil {
+		return os.RemoveAll(cacheDir)
+	}
+	retired, err := t.retireUnleasedBlockCache(cacheDir)
+	if err != nil || retired == "" {
+		return err
+	}
+	return os.RemoveAll(retired)
+}
+
+func (t *Tracker) retireUnleasedBlockCache(cacheDir string) (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, ok := t.pathSource[cacheDir]; ok {
+		return "", ErrLeaseHeld
+	}
+	if _, ok := t.pathViewer[cacheDir]; ok {
+		return "", ErrLeaseHeld
+	}
+	return retireBlockCache(cacheDir)
+}
+
 // DeleteDVRDirIfUnleased is the TOCTOU-safe DVR directory removal. The lease
 // check and one rename out of the dvr tree run under the tracker mutex; the
 // recursive remove, which can take long on big trees, runs after it, so

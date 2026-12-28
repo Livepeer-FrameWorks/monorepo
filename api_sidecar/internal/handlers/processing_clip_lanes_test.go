@@ -174,6 +174,9 @@ func awaitClipEnd(t *testing.T, done chan struct{}) {
 }
 
 func TestWaitingClipEndsWhenItIsDeleted(t *testing.T) {
+	oldDeletions := nodeArtifactDeletions
+	nodeArtifactDeletions = newArtifactDeletions()
+	t.Cleanup(func() { nodeArtifactDeletions = oldDeletions })
 	h, messages, done := startWaitingClip(t, "deletedwaiting")
 	nodeArtifactDeletions.noteDeleted("deletedwaiting")
 	awaitClipEnd(t, done)

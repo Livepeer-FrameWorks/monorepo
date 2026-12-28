@@ -561,14 +561,13 @@ func (cm *CleanupMonitor) cleanupClip(artifact ClipCleanupInfo) error {
 			return fmt.Errorf("failed to remove dvr directory: %w", err)
 		}
 	default:
-		// Block-cache dir candidates are evicted recursively; sidecar
-		// dirs share the same lease gate as files but need RemoveAll.
+		// Block-cache dir candidates share the lease gate of files.
 		if strings.HasSuffix(artifact.FilePath, ".blocks") {
-			if tracker := leases.GlobalTracker(); tracker != nil && tracker.IsPathLeased(artifact.FilePath) {
-				cm.logger.WithField("file", artifact.FilePath).Info("Cleanup skipped: block dir lease held")
-				return errCleanupSkip
-			}
-			if err := os.RemoveAll(artifact.FilePath); err != nil {
+			if err := leases.DeleteBlockCacheIfUnleased(artifact.FilePath); err != nil {
+				if errors.Is(err, leases.ErrLeaseHeld) {
+					cm.logger.WithField("file", artifact.FilePath).Info("Cleanup skipped: block dir lease held")
+					return errCleanupSkip
+				}
 				errStr := err.Error()
 				_ = control.SendStorageLifecycle(&ipcpb.StorageLifecycleData{ //nolint:errcheck // best-effort report
 					Action:    ipcpb.StorageLifecycleData_ACTION_EVICT_FAILED,
@@ -604,7 +603,9 @@ func (cm *CleanupMonitor) cleanupClip(artifact ClipCleanupInfo) error {
 		// when the canonical file is gone, the cache is meaningless.
 		_ = os.Remove(artifact.FilePath + ".dtsh")
 		_ = os.Remove(artifact.FilePath + ".gop")
-		_ = os.RemoveAll(artifact.FilePath + ".blocks")
+		if err := leases.DeleteBlockCacheIfUnleased(artifact.FilePath + ".blocks"); err != nil {
+			cm.logger.WithError(err).WithField("file", artifact.FilePath).Debug("Block cache of an evicted artifact stays for cache eviction")
+		}
 	}
 
 	forgetArtifact(artifact.ClipHash)

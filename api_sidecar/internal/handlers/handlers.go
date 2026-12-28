@@ -451,33 +451,19 @@ func (h *Handlers) deleteDVRImmediate(dvrHash string) (uint64, error) {
 	for _, manifestPath := range manifestMatches {
 		recordingDir := filepath.Dir(manifestPath)
 
-		// Pre-check: refuse if any chapter lease pins this dvr hash OR if
-		// degraded-DVR-cleanup is active (any DVR source lease without a
-		// resolved hash exists somewhere, and we cannot prove this specific
-		// dvr_hash is unaffected). The tracker-level check is the same one
-		// DeleteDVRDirIfUnleased makes; we check up-front here to avoid
-		// partial deletion accounting.
-		if tracker := leases.GlobalTracker(); tracker != nil {
-			if tracker.DegradedDvrCleanupActive() {
-				logger.WithFields(logging.Fields{
-					"dvr_hash":      dvrHash,
-					"recording_dir": recordingDir,
-				}).Info("DVR directory skipped: degraded-DVR cleanup paused")
-				return totalSize, leases.ErrLeaseHeld
-			}
-			if tracker.IsAssetLeased(leases.AssetKey{Type: "dvr", Hash: dvrHash}) {
-				logger.WithFields(logging.Fields{
-					"dvr_hash":      dvrHash,
-					"recording_dir": recordingDir,
-				}).Info("DVR directory skipped: chapter lease held")
-				return totalSize, leases.ErrLeaseHeld
-			}
+		size := pathSize(recordingDir)
+		err := leases.DeleteDVRDirIfUnleased(recordingDir, dvrHash)
+		if errors.Is(err, leases.ErrLeaseHeld) {
+			logger.WithFields(logging.Fields{
+				"dvr_hash":      dvrHash,
+				"recording_dir": recordingDir,
+			}).Info("DVR directory skipped: chapter lease held or degraded-DVR cleanup paused")
+			return totalSize, leases.ErrLeaseHeld
 		}
-
-		// Tally size first so deferred reporting is accurate even on the
-		// rare case where RemoveAll succeeds for some children before
-		// returning an error.
-		size, err := h.deletePathRecursive(recordingDir)
+		if errors.Is(err, leases.ErrRetiredDVRRemains) {
+			logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Deleted recording is not fully removed from disk; the next cleanup check retries")
+			err = nil
+		}
 		if err != nil {
 			return totalSize, fmt.Errorf("failed to delete DVR directory: %w", err)
 		}
@@ -601,15 +587,9 @@ func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
 			continue
 		}
 
-		// A .blocks dir is the relay's block cache; a plain remove fails on a
-		// non-empty dir, so it goes recursively, gated by the lease that
+		// A .blocks dir is the relay's block cache, gated by the lease that
 		// covers the dir path.
 		if info.IsDir() && strings.HasSuffix(filePath, ".blocks") {
-			if tracker := leases.GlobalTracker(); tracker != nil && tracker.IsPathLeased(filePath) {
-				leaseHeld = true
-				logger.WithField("file", filePath).Info("Artifact block dir skipped: lease held")
-				continue
-			}
 			var dirBytes uint64
 			_ = filepath.Walk(filePath, func(_ string, fi os.FileInfo, walkErr error) error { //nolint:errcheck // size defaults to 0 on walk failure
 				if walkErr == nil && fi != nil && !fi.IsDir() {
@@ -617,7 +597,12 @@ func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
 				}
 				return nil
 			})
-			if rmErr := os.RemoveAll(filePath); rmErr != nil {
+			if rmErr := leases.DeleteBlockCacheIfUnleased(filePath); rmErr != nil {
+				if errors.Is(rmErr, leases.ErrLeaseHeld) {
+					leaseHeld = true
+					logger.WithField("file", filePath).Info("Artifact block dir skipped: lease held")
+					continue
+				}
 				logger.WithError(rmErr).WithField("file", filePath).Warn("Failed to remove artifact block dir")
 				continue
 			}
@@ -665,31 +650,6 @@ func (h *Handlers) removeEmptyDir(dir string) {
 	if len(entries) == 0 {
 		_ = os.Remove(dir)
 	}
-}
-
-// deletePathRecursive recursively deletes a path and returns total bytes deleted
-func (h *Handlers) deletePathRecursive(path string) (uint64, error) {
-	var totalSize uint64
-
-	err := filepath.Walk(path, func(filePath string, info os.FileInfo, err error) error {
-		if err != nil {
-			//nolint:nilerr // skip errors, continue walking
-			return nil
-		}
-		if !info.IsDir() {
-			totalSize += uint64(info.Size())
-		}
-		return nil
-	})
-	if err != nil {
-		return 0, err
-	}
-
-	if err := os.RemoveAll(path); err != nil {
-		return 0, err
-	}
-
-	return totalSize, nil
 }
 
 // HealthCheck handles health check requests

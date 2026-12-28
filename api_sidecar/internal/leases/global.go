@@ -115,6 +115,19 @@ func DeleteFileIfUnleased(absPath string) error {
 	return t.DeletePathIfUnleased(absPath)
 }
 
+// DeleteBlockCacheIfUnleased removes a relay block cache directory only when no
+// lease holds it. TOCTOU-safe via Tracker.DeleteBlockCacheIfUnleased.
+func DeleteBlockCacheIfUnleased(cacheDir string) error {
+	if cacheDir == "" {
+		return errors.New("empty block cache dir")
+	}
+	t := GlobalTracker()
+	if t == nil {
+		return os.RemoveAll(cacheDir)
+	}
+	return t.DeleteBlockCacheIfUnleased(cacheDir)
+}
+
 // DeleteDVRDirIfUnleased recursively removes a DVR recording directory only
 // when no chapter lease (for the dvr_hash) AND no degraded-DVR posture is
 // active. TOCTOU-safe via Tracker.DeleteDVRDirIfUnleased.

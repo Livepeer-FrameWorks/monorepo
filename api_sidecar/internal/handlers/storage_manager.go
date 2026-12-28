@@ -1232,7 +1232,10 @@ func (sm *StorageManager) evictOrphanSidecars() uint64 {
 			if tracker != nil && (tracker.IsPathLeased(path) || tracker.IsPathLeased(mediaPath)) {
 				return nil
 			}
-			if err := os.Remove(path); err != nil {
+			if err := leases.DeleteFileIfUnleased(path); err != nil {
+				if errors.Is(err, leases.ErrLeaseHeld) {
+					return nil
+				}
 				sm.logger.WithError(err).WithField("path", path).Warn("Failed to remove orphan media sidecar")
 				return nil
 			}
@@ -1322,7 +1325,15 @@ func (sm *StorageManager) evictBlockCaches(bytesTarget uint64) uint64 {
 		if freed >= bytesTarget {
 			break
 		}
-		if err := os.RemoveAll(c.path); err != nil {
+		// A retired cache has no readers; any other one can have been leased since the walk above.
+		remove := leases.DeleteBlockCacheIfUnleased
+		if relay.IsRetiredBlockCache(c.path) {
+			remove = os.RemoveAll
+		}
+		if err := remove(c.path); err != nil {
+			if errors.Is(err, leases.ErrLeaseHeld) {
+				continue
+			}
 			sm.logger.WithError(err).WithField("path", c.path).Warn("Failed to evict relay block cache dir")
 			continue
 		}
