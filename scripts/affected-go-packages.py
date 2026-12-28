@@ -6,8 +6,9 @@ usage: affected-go-packages.py [--base REF] [--repo DIR]
 A package is affected when a changed file lies in it, or when its test binary
 (the package with its _test.go files) depends on a package a changed file lies
 in, across every Go module of the repository. The change is the diff from the
-merge base of HEAD and --base (default: master, else origin/master) to the
-working tree, plus untracked files.
+merge base of HEAD and --base to the working tree, plus untracked files. The
+default base is master, else origin/master; in a remote-dev workspace, the
+commit of master the synced checkout started from (scripts/remote-dev.sh).
 
 A changed file maps to the nearest enclosing package directory; go.mod and go.sum
 mark their whole module. A changed file outside every package directory (an
@@ -49,7 +50,9 @@ def git(repo: str, *args: str) -> str:
 
 
 def merge_base(repo: str, base: str | None) -> str:
-    candidates = [base] if base else ["master", "origin/master"]
+    candidates = (
+        [base] if base else ["refs/frameworks/synced-base", "master", "origin/master"]
+    )
     for ref in candidates:
         try:
             return git(repo, "merge-base", "HEAD", ref).strip()

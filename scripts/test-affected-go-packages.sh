@@ -93,4 +93,10 @@ a a/other
 b b/lone
 b b/user"
 
+# In a remote-dev workspace the synced base decides, not the clone's own master.
+git -C "$fx" add -A
+git -C "$fx" -c user.name=t -c user.email=t@example.com commit -qm "a commit of the synced master"
+git -C "$fx" update-ref refs/frameworks/synced-base HEAD
+check "synced base" ""
+
 echo 'affected-go-packages.py selects changed packages and their test-time dependents.'

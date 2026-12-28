@@ -222,6 +222,14 @@ case "$action" in
       --exclude='*.agekey' \
       -e "ssh -o BatchMode=yes -o ConnectTimeout=8 -o ControlMaster=no -o ControlPath=none -p $remote_port" \
       "$repo_root/" "$remote_target:$remote_repo/"
+    # STACK_SCENARIOS=affected and make test-affected compare the workspace with
+    # this checkout's master, which may hold commits origin lacks.
+    # shellcheck disable=SC2029
+    if synced_base=$(git -C "$repo_root" merge-base HEAD master 2>/dev/null); then
+      ssh "${ssh_args[@]}" "$remote_target" "git -C $(printf '%q' "$remote_repo") update-ref refs/frameworks/synced-base $synced_base"
+    else
+      ssh "${ssh_args[@]}" "$remote_target" "git -C $(printf '%q' "$remote_repo") update-ref -d refs/frameworks/synced-base"
+    fi
     printf 'Synced %s to %s:%s\n' "$repo_root" "$remote_target" "$remote_repo"
     ;;
   run|submit)
