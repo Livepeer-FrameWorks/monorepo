@@ -337,6 +337,12 @@ func SanitizeErrorMessage(err error, fallback string) string {
 		return public.message
 	}
 	if st, ok := status.FromError(err); ok {
+		// FromError puts the text of the wrapping errors in the message; the
+		// reason is in the status itself.
+		var service interface{ GRPCStatus() *status.Status }
+		if errors.As(err, &service) && statusReason(service.GRPCStatus()) != "" {
+			return PublicMessage(err)
+		}
 		return messageForCode(presentedCode(st))
 	}
 	message := err.Error()

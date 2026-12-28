@@ -226,12 +226,16 @@ func TestPushTargetRefusalsAnswerWithTheReason(t *testing.T) {
 	}{
 		{status.Error(codes.InvalidArgument, "invalid target_uri: URI must include a host"), "invalid target_uri: URI must include a host", "VALIDATION_ERROR"},
 		{status.Error(codes.AlreadyExists, "target_uri is already configured for this stream"), "target_uri is already configured for this stream", "CONFLICT"},
-		{status.Error(codes.Internal, "database error: relation is missing"), "internal error", "INTERNAL_ERROR"},
+		{status.Error(codes.Internal, "database error: relation is missing"), "", "INTERNAL_ERROR"},
 	} {
 		downstream = tc.downstream
 		for operation, call := range calls {
 			presented := gwerrors.ErrorPresenter(logging.NewLogger())(ctx, call())
-			if want := "failed to " + operation + ": " + tc.want; presented.Message != want || presented.Extensions["code"] != tc.code {
+			want := "failed to " + operation + ": " + tc.want
+			if tc.want == "" {
+				want = "internal error"
+			}
+			if presented.Message != want || presented.Extensions["code"] != tc.code {
 				t.Errorf("%s answered %q %v, want %q with %s", operation, presented.Message, presented.Extensions, want, tc.code)
 			}
 		}

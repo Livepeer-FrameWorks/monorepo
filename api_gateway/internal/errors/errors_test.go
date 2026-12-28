@@ -152,16 +152,13 @@ func TestErrorPresenterMapsGRPCStatusToExtensionCode(t *testing.T) {
 	presenter := ErrorPresenter(logging.NewLogger())
 	for _, tc := range cases {
 		t.Run(tc.code.String(), func(t *testing.T) {
-			err := fmt.Errorf("resolver: %w", status.Error(tc.code, "backend detail that must not leak"))
+			err := fmt.Errorf("resolver: %w", status.Error(tc.code, "purser: dial tcp 10.0.0.7:9003: connection refused"))
 			presented := presenter(context.Background(), err)
 			if presented.Extensions["code"] != tc.want {
 				t.Fatalf("extensions.code = %#v, want %q", presented.Extensions["code"], tc.want)
 			}
 			if presented.Message != tc.message {
 				t.Fatalf("message = %q, want %q", presented.Message, tc.message)
-			}
-			if presented.Message == "backend detail that must not leak" {
-				t.Fatal("presenter leaked the backend status message")
 			}
 		})
 	}
@@ -331,7 +328,7 @@ func TestSanitizeErrorMessage(t *testing.T) {
 		},
 		{
 			name:     "status error maps to grpc message",
-			err:      status.Error(codes.NotFound, "internal detail"),
+			err:      status.Error(codes.NotFound, ""),
 			fallback: "safe fallback",
 			want:     grpcCodeMessages[codes.NotFound],
 		},

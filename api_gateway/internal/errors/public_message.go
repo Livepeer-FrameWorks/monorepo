@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -88,19 +89,37 @@ func replaceCauses(text string, causes []error) string {
 	return strings.TrimSpace(text)
 }
 
-// statusText keeps the messages services write for their callers. The codes are
-// the ones grpcutil.SanitizeError passes on.
+// statusText is the reason a service wrote for its caller, or else the kind of
+// the failure.
 func statusText(st *status.Status) string {
-	code := presentedCode(st)
-	switch code {
+	if reason := statusReason(st); reason != "" {
+		return reason
+	}
+	return messageForCode(presentedCode(st))
+}
+
+// statusReason is the reason a service wrote for its caller, or "" when st is
+// a platform fault, has no reason, or its text shows platform internals. The
+// codes are the ones grpcutil.SanitizeError passes on.
+func statusReason(st *status.Status) string {
+	switch presentedCode(st) {
 	case codes.InvalidArgument, codes.NotFound, codes.AlreadyExists, codes.FailedPrecondition,
 		codes.ResourceExhausted, codes.Aborted, codes.OutOfRange:
-		if message := strings.TrimSpace(st.Message()); message != "" {
+		if message := strings.TrimSpace(st.Message()); !platformInternals.MatchString(message) {
 			return message
 		}
 	}
-	return messageForCode(code)
+	return ""
 }
+
+// platformInternals matches what a service puts in a refusal when it adds the
+// text of a failed call of its own: an error of another service, the network
+// or the database, a network address, or the name of a service or data store.
+var platformInternals = regexp.MustCompile(`(?i)rpc error:|\b(sql|pq|x509|tls):|sqlstate|\bdial (tcp|udp)|\blookup \S+:|` +
+	`connection (refused|reset)|no such host|i/o timeout|context (deadline exceeded|canceled)|` +
+	`\b\d{1,3}(\.\d{1,3}){3}\b|\[[0-9a-f:]*:[0-9a-f:]*\]|\.internal\b|` +
+	`\b(quartermaster|purser|commodore|foghorn|helmsman|periscope|decklog|signalman|navigator|privateer|lookout|bosun|deckhand|` +
+	`yugabyte(db)?|postgres(ql)?|clickhouse|kafka|redis)\b`)
 
 // writtenHere reports whether err's text comes from FrameWorks code, or from a
 // parser that only describes the caller's own request.

@@ -447,6 +447,9 @@ A document spends one request from your rate limit, plus one for each further mu
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
 
+When a request is refused, `message` gives the reason, such as which argument is invalid or what already exists.
+It is text for people and can change; handle errors by their code.
+
 A failure on our side also carries `extensions.request_id`. Quote it to support, who can find the
 failure with it. An error inside a typed result, such as a `ValidationError`, ends its message with
 `(reference: …)` instead. The same ID is in the `X-Request-ID` response header of every HTTP response
