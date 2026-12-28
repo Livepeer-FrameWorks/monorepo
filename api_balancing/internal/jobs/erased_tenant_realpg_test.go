@@ -38,7 +38,7 @@ func TestPeriodicCleanupKeepsWhatAnErasureWaitsFor_RealPG(t *testing.T) {
 	for hash, tenant := range map[string]string{"erased": erasedJobsTenant, "other": otherJobsTenant} {
 		execAll(t, conn,
 			`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, backend_id) VALUES ('`+hash+`', 'vod', '`+tenant+`', 'ready', 'backend-eu')`,
-			`UPDATE foghorn.artifacts SET status = 'deleted' WHERE artifact_hash = '`+hash+`'`,
+			`UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = 'other' WHERE artifact_hash = '`+hash+`'`,
 			`UPDATE foghorn.artifacts SET catalog_synced_rev = catalog_revision, updated_at = NOW() - INTERVAL '60 days' WHERE artifact_hash = '`+hash+`'`,
 			`INSERT INTO foghorn.artifact_nodes (artifact_hash, node_id, is_orphaned, last_seen_at) VALUES ('`+hash+`', 'edge-away', true, NOW() - INTERVAL '30 days')`)
 	}
