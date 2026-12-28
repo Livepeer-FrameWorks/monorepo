@@ -1633,6 +1633,60 @@ func StartServedClustersRefresh(ctx context.Context, interval time.Duration, log
 
 const servedClusterHintMinInterval = 30 * time.Second
 
+// enrollmentServedRefreshMinInterval bounds the assignment reads that
+// enrollment refusals trigger, whatever the number of edges retrying.
+const enrollmentServedRefreshMinInterval = 5 * time.Second
+
+var enrollmentServedRefresh struct {
+	mu   sync.Mutex
+	last time.Time
+}
+
+// enrollmentClusterNotServed reports Quartermaster's refusal of a valid token
+// whose cluster is missing from the request's served set.
+func enrollmentClusterNotServed(err error) bool {
+	st, ok := status.FromError(err)
+	return ok && st.Code() == codes.PermissionDenied && strings.Contains(st.Message(), "not served by this instance")
+}
+
+// refreshServedClustersForEnrollment re-reads this instance's assignments
+// unless an enrollment refusal already did within the minimum interval.
+// Concurrent callers wait for the read in progress and then see its result.
+func refreshServedClustersForEnrollment(now time.Time) {
+	enrollmentServedRefresh.mu.Lock()
+	defer enrollmentServedRefresh.mu.Unlock()
+	if !enrollmentServedRefresh.last.IsZero() && now.Sub(enrollmentServedRefresh.last) < enrollmentServedRefreshMinInterval {
+		return
+	}
+	enrollmentServedRefresh.last = now
+	LoadServedClusters()
+}
+
+// bootstrapEdgeNodeServed sends the bootstrap request built with this
+// instance's served snapshot. Quartermaster commits a private cluster's Foghorn
+// assignments in the transaction that creates its enrollment token, while the
+// snapshot is reloaded on a timer, so the first edge of a new cluster can
+// present its token before the snapshot lists the cluster. A refusal for that
+// reason re-reads the assignments and, when the snapshot changed, retries once.
+func bootstrapEdgeNodeServed(build func(servedClusterIDs []string) *quartermasterpb.BootstrapEdgeNodeRequest) (*quartermasterpb.BootstrapEdgeNodeResponse, error) {
+	send := func(served []string) (*quartermasterpb.BootstrapEdgeNodeResponse, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return bootstrapEdgeNodeFn(ctx, build(served))
+	}
+	served := ServedClustersSnapshot()
+	resp, err := send(served)
+	if err == nil || !enrollmentClusterNotServed(err) {
+		return resp, err
+	}
+	refreshServedClustersForEnrollment(time.Now())
+	fresh := ServedClustersSnapshot()
+	if slices.Equal(served, fresh) {
+		return resp, err
+	}
+	return send(fresh)
+}
+
 type servedClusterRefreshHints struct {
 	mu   sync.Mutex
 	last map[string]time.Time
@@ -2162,10 +2216,9 @@ receiveLoop:
 					cleanup()
 					return status.Error(codes.ResourceExhausted, "node enrollment concurrency limit reached")
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				req := buildBootstrapEdgeNodeRequest(stream.Context(), x.Register, nodeID, peerAddr, tok, localClusterID, ServedClustersSnapshot())
-				resp, err := bootstrapEdgeNodeFn(ctx, req)
-				cancel()
+				resp, err := bootstrapEdgeNodeServed(func(servedClusterIDs []string) *quartermasterpb.BootstrapEdgeNodeRequest {
+					return buildBootstrapEdgeNodeRequest(stream.Context(), x.Register, nodeID, peerAddr, tok, localClusterID, servedClusterIDs)
+				})
 				release()
 				if err != nil {
 					if enrollmentRotationRequired(err) {
