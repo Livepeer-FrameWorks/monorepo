@@ -77,7 +77,8 @@ tables:
       start_time duration clip_mode requested_params origin_cluster_id storage_cluster_id
       size_bytes tracks has_thumbnails thumbnail_serving_cluster_id sync_status is_synced
       is_finalized storage_location catalog_revision lifecycle_status error_message
-      retention_until retention_override_days retention_override_until retention_source
+      retention_until retention_override_days retention_override_until retention_choice_days retention_unresolved
+      retention_settled_at supersedes_id restored_at retention_source
       created_at updated_at requires_auth playback_policy playback_webhook_secret_enc
       processing_wait_reason
   commodore.delegated_jwt_replays:
@@ -100,7 +101,8 @@ tables:
       origin_cluster_id storage_cluster_id size_bytes started_at ended_at duration tracks
       has_thumbnails thumbnail_serving_cluster_id sync_status is_synced is_finalized
       storage_location catalog_revision lifecycle_status error_message retention_until
-      retention_override_days retention_override_until retention_source created_at
+      retention_override_days retention_override_until retention_choice_days retention_unresolved
+      retention_settled_at supersedes_id restored_at retention_source created_at
       updated_at requires_auth playback_policy playback_webhook_secret_enc
       playback_authority_ready processing_wait_reason
   commodore.elected_jobs:
@@ -512,7 +514,8 @@ tables:
       has_thumbnails thumbnail_serving_cluster_id library_visible origin_type origin_id
       sync_status is_synced is_finalized storage_location catalog_revision lifecycle_status
       error_message retention_until retention_override_days retention_override_until
-      retention_source created_at updated_at requires_auth playback_policy
+      retention_choice_days retention_unresolved
+      retention_settled_at supersedes_id restored_at retention_source created_at updated_at requires_auth playback_policy
       playback_webhook_secret_enc transcode_ladder original_size_bytes
       processing_wait_reason
   commodore.vod_original_download_limits:

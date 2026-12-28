@@ -303,3 +303,25 @@ func TestInspectDeletedRecording_RealPG(t *testing.T) {
 		t.Fatalf("object lookups %v", found)
 	}
 }
+
+func TestUndeleteRefusesAClosedAccount_RealPG(t *testing.T) {
+	for name, statement := range map[string]string{
+		"erasure on record": `INSERT INTO foghorn.tenant_erasures (tenant_id) VALUES ($1)`,
+		"account closed": `INSERT INTO foghorn.tenant_authority_projection (tenant_id, authority_version, lifecycle, billing_decision, billing_model, decision_reason, valid_until)
+			VALUES ($1, 1, 'inactive', 'inactive', 'postpaid', 'account_closed', NOW() - INTERVAL '1 day')`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newUndeleteFixture(t)
+			f.expire(recordingHash, 1)
+			f.exec(statement, undeleteTenant)
+			for _, apply := range []bool{false, true} {
+				if _, err := f.undelete(recordingHash, apply); status.Code(err) != codes.FailedPrecondition {
+					t.Errorf("apply %v: err = %v, want FailedPrecondition", apply, err)
+				}
+			}
+			if n := f.count(`SELECT COUNT(*) FROM foghorn.artifacts WHERE status <> 'deleted'`); n != 0 || len(f.registry.calls) != 0 {
+				t.Errorf("%d artifacts restored, %d registrations", n, len(f.registry.calls))
+			}
+		})
+	}
+}

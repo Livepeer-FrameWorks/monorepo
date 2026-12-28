@@ -13,6 +13,7 @@ import (
 
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/storage"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
@@ -439,6 +440,52 @@ func TestErasureLeavesNoRowOfTheRegistry_RealPG(t *testing.T) {
 		}
 		if rows != want {
 			t.Errorf("tenant %s has %d rows, want %d", tenant, rows, want)
+		}
+	}
+}
+
+// Retention keeps the media it deleted until the customer's choice is confirmed.
+// An erasure does not wait for that.
+func TestErasureDeletesWhatRetentionHolds_RealPG(t *testing.T) {
+	c := newCell(t)
+	for hash, verdict := range map[string]any{"unanswered-video": nil, "kept-video": "keep"} {
+		c.artifact(t, hash, "vod", erasedTenant)
+		mustExec(t, c.db, `UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = 'retention', purge_verdict = $2 WHERE artifact_hash = $1`, hash, verdict)
+	}
+	c.artifact(t, "other-kept", "vod", otherTenant)
+	mustExec(t, c.db, `UPDATE foghorn.artifacts SET status = 'deleted', deletion_cause = 'retention', purge_verdict = 'keep' WHERE artifact_hash = 'other-kept'`)
+
+	unanswered := func() []string {
+		rows, err := foghorndb.New(c.db).ListUnconfirmedRetentionPurges(t.Context(), foghorndb.ListUnconfirmedRetentionPurgesParams{RetentionInterval: "-1 hours", PageLimit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var hashes []string
+		for _, row := range rows {
+			hashes = append(hashes, row.ArtifactHash)
+		}
+		return hashes
+	}
+	if got := unanswered(); !slices.Equal(got, []string{"unanswered-video"}) {
+		t.Fatalf("before the erasure Commodore is asked about %v", got)
+	}
+	c.pass(t)
+	if got := unanswered(); len(got) != 0 {
+		t.Errorf("Commodore is asked about %v of an account being erased", got)
+	}
+	c.acknowledge(t)
+	c.pass(t)
+	c.uploadsExpire(t)
+	expect(t, c.pass(t))
+	if n := count(t, c.db, `SELECT count(*) FROM foghorn.artifacts WHERE tenant_id = $1::uuid`, erasedTenant); n != 0 {
+		t.Errorf("%d rows stayed", n)
+	}
+	if n := count(t, c.db, `SELECT count(*) FROM foghorn.artifacts WHERE tenant_id = $1::uuid`, otherTenant); n != 1 {
+		t.Error("the other tenant lost a held video")
+	}
+	for key := range c.bucket.objects {
+		if strings.Contains(key, "unanswered-video") || strings.Contains(key, "kept-video") {
+			t.Errorf("%s stayed", key)
 		}
 	}
 }

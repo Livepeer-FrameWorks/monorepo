@@ -58,6 +58,23 @@ func restoreRequest(ended time.Time, dryRun bool) *commodorepb.RestoreExpiredMed
 	}
 }
 
+func TestRestoreRefusesAClosedAccount_RealPG(t *testing.T) {
+	f := newRetentionFixture(t)
+	ended := time.Now().Add(-31 * 24 * time.Hour).UTC().Truncate(time.Second)
+	f.accountPolicy("default_dvr_retention_days", 0, time.Hour)
+	f.deleted("dvr", restoredRecording, oldRecordingID, "play-recording", mediaauthoritypb.PlaybackPolicyKind_PLAYBACK_POLICY_KIND_JWT)
+	f.exec(`INSERT INTO commodore.tenant_account_states (tenant_id, closed_at) VALUES ($1, NOW())`, retentionTenant)
+	for _, dryRun := range []bool{true, false} {
+		if _, err := f.s.RestoreExpiredMedia(serviceCtx(), restoreRequest(ended, dryRun)); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("dry run %v: err = %v, want FailedPrecondition", dryRun, err)
+		}
+	}
+	var rows int
+	if err := f.db.QueryRowContext(t.Context(), `SELECT (SELECT COUNT(*) FROM commodore.dvr_recordings) + (SELECT COUNT(*) FROM commodore.vod_assets)`).Scan(&rows); err != nil || rows != 0 {
+		t.Errorf("rows = %d, %v; a closed account got media back", rows, err)
+	}
+}
+
 func TestRestoreExpiredRecording_RealPG(t *testing.T) {
 	f := newRetentionFixture(t)
 	ended := time.Now().Add(-31 * 24 * time.Hour).UTC().Truncate(time.Second)

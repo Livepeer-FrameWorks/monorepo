@@ -3,6 +3,12 @@ SELECT decision_reason, (valid_until <= NOW())::boolean AS expired
 FROM foghorn.tenant_authority_projection
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
 
+-- name: IsTenantClosedInCell :one
+-- Media of a closed account is never brought back.
+SELECT (EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = sqlc.arg(tenant_id)::uuid)
+        OR EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection authority
+                   WHERE authority.tenant_id = sqlc.arg(tenant_id)::uuid AND authority.decision_reason = 'account_closed'))::boolean AS closed;
+
 -- name: StartTenantErasure :exec
 INSERT INTO foghorn.tenant_erasures (tenant_id)
 VALUES (sqlc.arg(tenant_id)::uuid)
@@ -61,7 +67,7 @@ LIMIT sqlc.arg(page_size)::int;
 -- chapter whose recording is gone.
 -- name: DeleteTenantArtifactForErasure :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND status IS DISTINCT FROM 'deleted';

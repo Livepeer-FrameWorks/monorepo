@@ -667,6 +667,9 @@ by a repeated call. An upload whose processing had failed comes back as failed, 
 original. Commodore registers the media first (`RestoreExpiredMedia`), with
 the customer's current choice, then the cell restores its rows in one transaction.
 Its rows stay deleted until then, so a repeated call completes an interrupted one.
+Both refuse an account that is closed or being erased, and the retention sweep
+leaves its assets alone. An erasure deletes held media too: it reads neither
+`deletion_cause` nor `purge_verdict`.
 
 A signed deletion is final for its authority ID. Restored media therefore gets a new
 catalog ID, and its authority names the one it replaces (`supersedes_artifact_id`).

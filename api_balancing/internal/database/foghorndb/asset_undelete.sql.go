@@ -348,6 +348,7 @@ SET status = CASE
     updated_at = NOW()
 WHERE a.artifact_hash = $3 AND a.tenant_id = $4::uuid AND a.federated_pointer = false
   AND a.status = 'deleted' AND a.deletion_cause = 'retention' AND a.updated_at = $5::timestamp
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
 RETURNING a.status::text AS status
 `
 

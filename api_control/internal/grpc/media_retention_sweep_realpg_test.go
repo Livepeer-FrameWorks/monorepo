@@ -463,3 +463,24 @@ func TestRetentionSweepPassesAnUnreachableCell_RealPG(t *testing.T) {
 		t.Fatalf("recovered cell got %d overrides, want 3", len(f.cells["cell-a"].overrides))
 	}
 }
+
+func TestRetentionSweepLeavesAClosedAccount_RealPG(t *testing.T) {
+	f := newRetentionFixture(t)
+	created := time.Now().Add(-10 * 24 * time.Hour).Truncate(time.Second)
+	f.accountPolicy("default_dvr_retention_days", 0, 20*24*time.Hour)
+	f.exec(`UPDATE commodore.tenant_media_retention_policies SET default_clip_retention_days = 0, default_vod_retention_days = 0`)
+	until := created.Add(30 * 24 * time.Hour).UTC()
+	for _, kind := range []string{"dvr", "clip", "vod"} {
+		f.asset(kind, "closed-"+kind, "cell-a", created, until, "retention_unresolved = TRUE")
+	}
+	f.exec(`INSERT INTO commodore.tenant_account_states (tenant_id, closed_at) VALUES ($1, NOW())`, retentionTenant)
+	f.s.sweepRetentionOnce(t.Context())
+	for _, kind := range []string{"dvr", "clip", "vod"} {
+		if row := f.row(kind, "closed-"+kind); row.settled.Valid || !sameHorizon(row.until, &until) {
+			t.Errorf("%s of a closed account was changed: %+v", kind, row)
+		}
+	}
+	if n := f.cells["cell-a"].attempts; n != 0 {
+		t.Errorf("the cell was asked %d times to change media of a closed account", n)
+	}
+}

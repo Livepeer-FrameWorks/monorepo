@@ -171,6 +171,7 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, clip_hash AS artifact_hash,
        retention_choice_days, retention_unresolved
 FROM commodore.clips
 WHERE retention_settled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM commodore.tenant_account_states account WHERE account.tenant_id = clips.tenant_id AND account.closed_at IS NOT NULL)
   AND id > sqlc.arg(after_id)::uuid
   AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')
 ORDER BY id LIMIT sqlc.arg(page_limit);
@@ -202,6 +203,7 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, dvr_hash AS artifact_hash, 
        retention_choice_days, retention_unresolved
 FROM commodore.dvr_recordings
 WHERE retention_settled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM commodore.tenant_account_states account WHERE account.tenant_id = dvr_recordings.tenant_id AND account.closed_at IS NOT NULL)
   AND id > sqlc.arg(after_id)::uuid
   AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')
 ORDER BY id LIMIT sqlc.arg(page_limit);
@@ -231,6 +233,7 @@ SELECT id::text AS id, tenant_id::text AS tenant_id, vod_hash AS artifact_hash, 
        retention_choice_days, retention_unresolved
 FROM commodore.vod_assets
 WHERE retention_settled_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM commodore.tenant_account_states account WHERE account.tenant_id = vod_assets.tenant_id AND account.closed_at IS NOT NULL)
   AND COALESCE(origin_type, '') <> 'dvr_chapter'
   AND id > sqlc.arg(after_id)::uuid
   AND lifecycle_status IN ('completed', 'completed_partial', 'ready', 'failed')

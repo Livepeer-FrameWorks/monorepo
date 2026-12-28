@@ -64,3 +64,7 @@ periscope.metering_leases 50
 periscope.elected_jobs 10
 periscope.metering_sources 200
 skipper.skipper_baselines 50
+# One row per account an operator erased.
+commodore.account_erasures 200
+foghorn.tenant_erasures 200
+purser.tenant_erasures 200

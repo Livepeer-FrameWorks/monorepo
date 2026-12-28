@@ -938,6 +938,7 @@ LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
 LEFT JOIN foghorn.artifacts parent ON parent.artifact_hash = c.artifact_hash AND parent.tenant_id = a.tenant_id
 WHERE a.status = 'deleted' AND a.federated_pointer = false
   AND a.deletion_cause = 'retention' AND a.purge_verdict IS NULL
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
   AND a.updated_at < NOW() - CAST($1 AS text)::interval
   AND a.artifact_hash > $2::text
 ORDER BY a.artifact_hash

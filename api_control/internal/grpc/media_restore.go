@@ -90,7 +90,19 @@ func (s *CommodoreServer) RestoreExpiredMedia(ctx context.Context, req *commodor
 			if decision.until.Valid {
 				resp.RetentionUntil = timestamppb.New(decision.until.Time)
 			}
-			restore := mediaRestore{q: commodoredb.New(tx), tx: tx, tenantID: tenantID, cluster: cluster, decision: decision}
+			q := commodoredb.New(tx)
+			// The lock keeps the account from closing before this commits.
+			if stateErr := q.EnsureTenantAccountState(ctx, tenantID); stateErr != nil {
+				return txStatus(status.Errorf(codes.Internal, "restore account state: %v", stateErr), stateErr)
+			}
+			closed, stateErr := q.LockTenantAccountState(ctx, tenantID)
+			if stateErr != nil {
+				return txStatus(status.Errorf(codes.Internal, "restore account state: %v", stateErr), stateErr)
+			}
+			if closed.Valid {
+				return status.Error(codes.FailedPrecondition, "the account is closed; its media is not brought back")
+			}
+			restore := mediaRestore{q: q, tx: tx, tenantID: tenantID, cluster: cluster, decision: decision}
 			for _, asset := range req.GetAssets() {
 				restored, registerErr := restore.register(ctx, asset)
 				if registerErr != nil {

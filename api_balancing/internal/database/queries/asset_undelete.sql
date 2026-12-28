@@ -58,6 +58,7 @@ SET status = CASE
     updated_at = NOW()
 WHERE a.artifact_hash = sqlc.arg(artifact_hash) AND a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.federated_pointer = false
   AND a.status = 'deleted' AND a.deletion_cause = 'retention' AND a.updated_at = sqlc.arg(deleted_at)::timestamp
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
 RETURNING a.status::text AS status;
 
 -- name: RebuildDVRChapter :exec

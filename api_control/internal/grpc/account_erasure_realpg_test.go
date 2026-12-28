@@ -30,7 +30,7 @@ func openErasureDatabase(t *testing.T) *sql.DB {
 func TestAccountErasureRequest_RealPG(t *testing.T) {
 	db := openErasureDatabase(t)
 	// The migration runs again on a schema that has the tables.
-	migration, err := dbsql.Content.ReadFile("migrations/commodore/v0.3.26/expand/001_account_erasures.sql")
+	migration, err := dbsql.Content.ReadFile("migrations/commodore/v0.3.26/expand/005_account_erasures.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

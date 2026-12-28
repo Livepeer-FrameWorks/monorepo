@@ -45,7 +45,7 @@ tables:
     columns: artifact_hash artifact_type stream_internal_name internal_name stream_id tenant_id
       user_id origin_cluster_id storage_cluster_id federated_pointer federated_purge_token
       federated_purge_lease_until federated_purge_eligible_at durable_backend_local
-      backend_id status error_message request_id size_bytes manifest_path format
+      backend_id status deletion_cause purge_verdict error_message request_id size_bytes manifest_path format
       storage_location s3_url sync_status sync_error last_sync_attempt sync_request_id
       sync_node_id sync_object_key active_object_key active_dtsh_key failure_count frozen_at
       dtsh_synced dtsh_version dtsh_status dtsh_sync_request_id dtsh_sync_node_id
@@ -179,7 +179,7 @@ tables:
     tenant: tenant_id
     columns: authority_id authority_version object_kind tenant_id user_id internal_name playback_id
       lifecycle origin_cluster_id playback_policy_kind playback_policy stream_id ingest_mode
-      artifact_id artifact_hash artifact_kind local_read_ready local_ingest_ready
+      artifact_id supersedes_artifact_id artifact_hash artifact_kind local_read_ready local_ingest_ready
       local_source_ready publishing_credential_sha256 valid_until updated_at
   foghorn.node_admission_proof_nonces:
     rule: not_personal

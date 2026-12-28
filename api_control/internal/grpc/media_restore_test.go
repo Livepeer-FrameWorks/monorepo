@@ -58,6 +58,8 @@ func TestRestoreExpiredMediaKeepsCustomersApart(t *testing.T) {
 	}
 	mock.ExpectQuery("ListRetentionChoiceDVRs").WithArgs(restoreTenantB, pq.Array([]string{"hash-a"})).WillReturnRows(sqlmock.NewRows([]string{"id"}))
 	mock.ExpectBegin()
+	mock.ExpectExec("EnsureTenantAccountState").WithArgs(restoreTenantB).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("LockTenantAccountState").WithArgs(restoreTenantB).WillReturnRows(sqlmock.NewRows([]string{"closed_at"}).AddRow(nil))
 	mock.ExpectExec("LockArtifactCreationIdentity").WithArgs(restoreTenantB + ":dvr:hash-a").WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectQuery("GetRegisteredMediaPlaybackID").WithArgs(restoreTenantB, "hash-a").WillReturnRows(sqlmock.NewRows([]string{"playback_id"}))
 	mock.ExpectQuery("ListMediaAuthorityPayloads").WithArgs("artifact:id-a").WillReturnRows(sqlmock.NewRows([]string{"payload"}).AddRow(payload))

@@ -124,7 +124,7 @@ func (q *Queries) DeleteErasedAssetCleanupRows(ctx context.Context, assetKey str
 
 const deleteTenantArtifactForErasure = `-- name: DeleteTenantArtifactForErasure :execrows
 UPDATE foghorn.artifacts
-SET status = 'deleted', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
+SET status = 'deleted', deletion_cause = 'other', sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW()
 WHERE artifact_hash = $1
   AND tenant_id = $2::uuid
   AND status IS DISTINCT FROM 'deleted'
@@ -186,6 +186,20 @@ func (q *Queries) GetTenantAuthorityForErasure(ctx context.Context, tenantID str
 	var i GetTenantAuthorityForErasureRow
 	err := row.Scan(&i.DecisionReason, &i.Expired)
 	return i, err
+}
+
+const isTenantClosedInCell = `-- name: IsTenantClosedInCell :one
+SELECT (EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = $1::uuid)
+        OR EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection authority
+                   WHERE authority.tenant_id = $1::uuid AND authority.decision_reason = 'account_closed'))::boolean AS closed
+`
+
+// Media of a closed account is never brought back.
+func (q *Queries) IsTenantClosedInCell(ctx context.Context, tenantID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isTenantClosedInCell, tenantID)
+	var closed bool
+	err := row.Scan(&closed)
+	return closed, err
 }
 
 const listErasedAssets = `-- name: ListErasedAssets :many
