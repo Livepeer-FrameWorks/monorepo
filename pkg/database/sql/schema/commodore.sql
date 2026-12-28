@@ -1545,6 +1545,9 @@ CREATE INDEX IF NOT EXISTS idx_commodore_account_email_outbox_pending_range
     WHERE status = 'pending';
 CREATE INDEX IF NOT EXISTS idx_account_email_outbox_due
     ON commodore.account_email_outbox (next_attempt_at ASC) WHERE status IN ('pending', 'security_pending');
+-- The order in which mail is claimed, so a claim reads the mail it takes and not all that is due.
+CREATE INDEX IF NOT EXISTS idx_account_email_outbox_claim
+    ON commodore.account_email_outbox ((purpose = 'password_reset') DESC, attempts ASC, next_attempt_at ASC) WHERE status IN ('pending', 'security_pending');
 CREATE INDEX IF NOT EXISTS idx_account_email_outbox_terminal
     ON commodore.account_email_outbox (updated_at ASC, tenant_id ASC, user_id ASC, purpose ASC) WHERE status IN ('completed', 'abandoned');
 
