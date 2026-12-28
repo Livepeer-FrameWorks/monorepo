@@ -97,7 +97,7 @@ func TestProvisioningRefusesAMachineWithoutSpace(t *testing.T) {
 		},
 		"edge provision": func() error { return runCommandForTest(t, newEdgeProvisionCmd(), "--ssh", "edge.invalid", "--dry-run") },
 		"cluster upgrade": func() error {
-			return runCommandForTest(t, newClusterUpgradeCmd(), "bridge", "--manifest", missing, "--dry-run")
+			return runCommandForTest(t, newClusterUpgradeCmd(), "bridge", "--dry-run")
 		},
 		"edge provision --manifest": func() error { return runCommandForTest(t, newEdgeProvisionCmd(), "--manifest", missing) },
 		"edge deploy": func() error {
