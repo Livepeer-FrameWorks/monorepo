@@ -611,17 +611,10 @@ func edgeExternalDebugBinary(manifest *gitops.Manifest, name, arch string) (stri
 	if dep == nil {
 		return "", "", fmt.Errorf("edge: release manifest has no external_dependency entry for %q", name)
 	}
-	for i := range dep.Binaries {
-		bin := &dep.Binaries[i]
-		if strings.Contains(bin.Name, arch) && isDebugArtifactName(bin.Name) && bin.URL != "" {
-			return bin.URL, bin.Checksum, nil
-		}
+	if bin := dep.DebugBinaryForPlatform(arch); bin != nil {
+		return bin.URL, bin.Checksum, nil
 	}
 	return "", "", nil
-}
-
-func isDebugArtifactName(name string) bool {
-	return gitops.IsDebugAssetName(name)
 }
 
 func edgeServiceBinary(manifest *gitops.Manifest, name, remoteOS, remoteArch string) (string, string, error) {

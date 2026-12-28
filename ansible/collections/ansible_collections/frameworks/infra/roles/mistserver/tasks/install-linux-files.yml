@@ -178,6 +178,7 @@
     - not ansible_check_mode
     - mistserver_reinstall_required | bool
 
+# Helmsman's updater leaves the same file, byte for byte.
 - name: Write MistServer artifact manifest
   ansible.builtin.copy:
     dest: "{{ mistserver_manifest_file }}"

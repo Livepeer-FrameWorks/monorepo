@@ -3,6 +3,7 @@ package updater
 import (
 	"archive/tar"
 	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"crypto/sha1"
@@ -374,10 +375,31 @@ func applyHelmsman(ctx context.Context, artifact string, component *ipcpb.Desire
 	if err := checkUpdateActive(ctx); err != nil {
 		return false, err
 	}
-	if err := installMarkedFile(binary, exe, component); err != nil {
+	if err := installMarkedFile(binary, exe, component, func() error { return writeBinaryReceipt(exe) }); err != nil {
 		return fileChanged(err), err
 	}
 	return true, nil
+}
+
+// writeBinaryReceipt records the sha256 of the installed Helmsman beside it.
+// The Ansible helmsman role compares the two and installs its own artifact
+// when they differ.
+func writeBinaryReceipt(exe string) error {
+	file, err := os.Open(exe)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	sum := sha256.New()
+	if _, err := io.Copy(sum, file); err != nil {
+		return err
+	}
+	path := filepath.Join(filepath.Dir(exe), ".binary-sha256")
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(hex.EncodeToString(sum.Sum(nil))+"\n"), 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }
 
 // errMarkerAfterChange marks an error that came after the installed file
@@ -388,9 +410,9 @@ func fileChanged(err error) bool { return errors.Is(err, errMarkerAfterChange) }
 
 // installMarkedFile replaces dst with src and keeps the install markers of its
 // directory true: every marker goes before the file changes, and only the
-// marker of component follows it. When the file could not be replaced, the
-// markers are put back.
-func installMarkedFile(src, dst string, component *ipcpb.DesiredComponent) error {
+// marker of component follows it. record, when set, runs between the two. When
+// the file could not be replaced, the markers are put back.
+func installMarkedFile(src, dst string, component *ipcpb.DesiredComponent, record func() error) error {
 	dir := filepath.Dir(dst)
 	removed, err := removeInstallMarkers(dir)
 	if err != nil {
@@ -398,6 +420,11 @@ func installMarkedFile(src, dst string, component *ipcpb.DesiredComponent) error
 	}
 	if err := installFile(src, dst, 0o755); err != nil {
 		return errors.Join(err, restoreInstallMarkers(dir, removed))
+	}
+	if record != nil {
+		if err := record(); err != nil {
+			return fmt.Errorf("%w: %w", errMarkerAfterChange, err)
+		}
 	}
 	if err := writeComponentInstallSentinel(dir, component); err != nil {
 		return fmt.Errorf("%w: %w", errMarkerAfterChange, err)
@@ -462,7 +489,7 @@ func applyMistServer(ctx context.Context, artifact string, component *ipcpb.Desi
 		return "", err
 	}
 	defer func() { _ = os.RemoveAll(replacement.src) }()
-	if err := writeMistManagedMetadata(replacement.src, component); err != nil {
+	if err := writeMistManagedMetadata(replacement.src, replacement.dst, component); err != nil {
 		return "", err
 	}
 	return installMistPayload(ctx, replacement.src, replacement.dst)
@@ -562,35 +589,48 @@ func completeMistReload(ctx context.Context, controllerPath string, unclearSigna
 	return fmt.Sprintf("artifact installed; MistServer restarted because the rolling reload failed: %v", reloadErr), nil
 }
 
-func writeMistManagedMetadata(root string, component *ipcpb.DesiredComponent) error {
-	if err := writeComponentInstallSentinel(root, component); err != nil {
+// writeMistManagedMetadata writes the install marker and the manifest of the
+// package staged in stagedRoot, which will run from installRoot. The Ansible
+// mistserver role writes the manifest byte for byte the same.
+func writeMistManagedMetadata(stagedRoot, installRoot string, component *ipcpb.DesiredComponent) error {
+	if err := writeComponentInstallSentinel(stagedRoot, component); err != nil {
 		return err
+	}
+	profile := strings.TrimSpace(component.GetOnnxProfile())
+	if profile == "" {
+		profile = "cpu"
 	}
 	manifest := struct {
-		Component        string `json:"component"`
-		Version          string `json:"version"`
-		ArtifactURL      string `json:"artifact_url"`
-		ArtifactChecksum string `json:"artifact_checksum"`
-		ONNXProfile      string `json:"onnx_profile"`
-		InstallDir       string `json:"install_dir"`
-		ControllerBinary string `json:"controller_binary"`
+		ArtifactChecksum      string `json:"artifact_checksum"`
+		ArtifactURL           string `json:"artifact_url"`
+		Component             string `json:"component"`
+		ControllerBinary      string `json:"controller_binary"`
+		DebugArtifactChecksum string `json:"debug_artifact_checksum"`
+		DebugArtifactURL      string `json:"debug_artifact_url"`
+		InstallDir            string `json:"install_dir"`
+		ONNXProfile           string `json:"onnx_profile"`
+		Version               string `json:"version"`
 	}{
-		Component:        "mistserver",
-		Version:          strings.TrimSpace(component.GetVersion()),
-		ArtifactURL:      strings.TrimSpace(component.GetArtifactUrl()),
-		ArtifactChecksum: strings.TrimSpace(component.GetChecksum()),
-		ONNXProfile:      strings.TrimSpace(component.GetOnnxProfile()),
-		InstallDir:       root,
-		ControllerBinary: filepath.Join(root, "bin", "MistController"),
+		ArtifactChecksum:      strings.TrimSpace(component.GetChecksum()),
+		ArtifactURL:           strings.TrimSpace(component.GetArtifactUrl()),
+		Component:             "mistserver",
+		ControllerBinary:      filepath.Join(installRoot, "bin", "MistController"),
+		DebugArtifactChecksum: strings.TrimSpace(component.GetDebugChecksum()),
+		DebugArtifactURL:      strings.TrimSpace(component.GetDebugArtifactUrl()),
+		InstallDir:            installRoot,
+		ONNXProfile:           profile,
+		Version:               strings.TrimSpace(component.GetVersion()),
 	}
-	payload, err := json.MarshalIndent(manifest, "", "  ")
-	if err != nil {
+	var payload bytes.Buffer
+	encoder := json.NewEncoder(&payload)
+	encoder.SetEscapeHTML(false)
+	encoder.SetIndent("", "    ")
+	if err := encoder.Encode(manifest); err != nil {
 		return err
 	}
-	payload = append(payload, '\n')
-	path := filepath.Join(root, "manifest.json")
+	path := filepath.Join(stagedRoot, "manifest.json")
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, payload, 0o644); err != nil {
+	if err := os.WriteFile(tmp, payload.Bytes(), 0o644); err != nil {
 		return err
 	}
 	return os.Rename(tmp, path)
@@ -758,7 +798,7 @@ func applyCaddy(ctx context.Context, artifact, root string, component *ipcpb.Des
 	if err := checkUpdateActive(ctx); err != nil {
 		return err
 	}
-	markerErr := installMarkedFile(binary, filepath.Join(root, "caddy"), component)
+	markerErr := installMarkedFile(binary, filepath.Join(root, "caddy"), component, nil)
 	if markerErr != nil && !fileChanged(markerErr) {
 		return markerErr
 	}

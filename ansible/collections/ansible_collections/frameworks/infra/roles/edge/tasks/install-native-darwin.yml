@@ -134,6 +134,8 @@
     mistserver_artifact_checksum: "{{ edge_mistserver_artifact_checksum }}"
     mistserver_version: "{{ edge_mistserver_version }}"
     mistserver_onnx_profile: "{{ edge_mistserver_onnx_profile }}"
+    mistserver_debug_artifact_url: "{{ edge_mistserver_debug_artifact_url }}"
+    mistserver_debug_artifact_checksum: "{{ edge_mistserver_debug_artifact_checksum }}"
     mistserver_component_versions_file: "{{ edge_darwin_conf_dir }}/component-versions.env"
     mistserver_api_password: "{{ edge_effective_mist_api_password }}"
     mistserver_darwin_domain: "{{ edge_darwin_domain }}"

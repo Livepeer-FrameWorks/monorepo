@@ -47,7 +47,7 @@ func TestCrashAfterFileSyncLeavesNoMarker(t *testing.T) {
 		if err := syscall.Mkfifo(filepath.Join(staged, "bin", "MistBroken"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := writeMistManagedMetadata(staged, &ipcpb.DesiredComponent{Component: "mist", Version: "v2", Checksum: newChecksum}); err != nil {
+		if err := writeMistManagedMetadata(staged, root, &ipcpb.DesiredComponent{Component: "mist", Version: "v2", Checksum: newChecksum}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -70,7 +70,7 @@ func TestCrashAfterFileSyncLeavesNoMarker(t *testing.T) {
 			t.Fatal(err)
 		}
 		writeProgram(t, filepath.Join(staged, "bin", "MistController"), "new")
-		if err := writeMistManagedMetadata(staged, &ipcpb.DesiredComponent{Component: "mist", Version: "v2", Checksum: newChecksum}); err != nil {
+		if err := writeMistManagedMetadata(staged, root, &ipcpb.DesiredComponent{Component: "mist", Version: "v2", Checksum: newChecksum}); err != nil {
 			t.Fatal(err)
 		}
 		if err := replaceMistPayloadInPlace(t.Context(), staged, root, func() error { return syscall.EPERM }); err == nil {

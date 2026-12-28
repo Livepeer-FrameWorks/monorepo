@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -200,6 +201,20 @@ func TestEdgeExternalArtifactsParsesRealMistAssetNames(t *testing.T) {
 	for key, url := range want {
 		if artifacts[key].ArtifactURL != url {
 			t.Fatalf("artifacts[%q].ArtifactURL = %q, want %q", key, artifacts[key].ArtifactURL, url)
+		}
+	}
+
+	for filter, published := range map[string][2]string{"all": {}, "linux/amd64": {"linux", "amd64"}} {
+		artifacts, artifactsErr := edgeExternalArtifacts(dep, published[0], published[1])
+		if artifactsErr != nil {
+			t.Fatal(artifactsErr)
+		}
+		raw, marshalErr := json.Marshal(artifacts["linux/amd64"])
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		if want := `{"artifact_url":"https://example.test/linux-amd64.tar.gz","checksum":"sha256:aa","debug_artifact_url":"https://example.test/linux-amd64-debug.tar.gz","debug_checksum":"sha256:dd"}`; string(raw) != want {
+			t.Errorf("%s: published artifact %s, want %s", filter, raw, want)
 		}
 	}
 

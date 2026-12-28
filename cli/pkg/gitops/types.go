@@ -354,6 +354,22 @@ func (d *ExternalDependency) RuntimeBinaryForPlatform(platform string) *External
 	return nil
 }
 
+// DebugBinaryForPlatform returns the debug-symbol asset of the platform's
+// default runtime binary, or nil when the release has none.
+func (d *ExternalDependency) DebugBinaryForPlatform(platform string) *ExternalBinary {
+	platform = strings.ToLower(strings.TrimSpace(platform))
+	if platform == "" {
+		return nil
+	}
+	for i := range d.Binaries {
+		bin := &d.Binaries[i]
+		if bin.URL != "" && IsDebugAssetName(bin.Name) && strings.Contains(strings.ToLower(bin.Name), platform) {
+			return bin
+		}
+	}
+	return nil
+}
+
 // RuntimeVariantForPlatform returns the exact indexed profile/platform pair.
 func (d *ExternalDependency) RuntimeVariantForPlatform(profile, platform string) *ExternalPlatform {
 	if d.ReleaseIndex == nil {

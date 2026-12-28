@@ -1651,8 +1651,10 @@ func buildReleaseTargetList(targets []*quartermasterpb.ClusterReleaseTarget, man
 }
 
 type edgeReleaseArtifactSpec struct {
-	ArtifactURL string `json:"artifact_url"`
-	Checksum    string `json:"checksum"`
+	ArtifactURL      string `json:"artifact_url"`
+	Checksum         string `json:"checksum"`
+	DebugArtifactURL string `json:"debug_artifact_url,omitempty"`
+	DebugChecksum    string `json:"debug_checksum,omitempty"`
 }
 
 type edgeReleaseComponentSpec struct {
@@ -1811,24 +1813,30 @@ func edgeExternalArtifacts(dep *gitops.ExternalDependency, remoteOS, remoteArch 
 			return nil, fmt.Errorf("%s has no runtime binary for %s", dep.Name, name)
 		}
 		return map[string]edgeReleaseArtifactSpec{
-			platformKey(remoteOS, remoteArch): {
-				ArtifactURL: artifact.URL,
-				Checksum:    artifact.Checksum,
-			},
+			platformKey(remoteOS, remoteArch): externalArtifactSpec(dep, name, artifact),
 		}, nil
 	}
 	artifacts := make(map[string]edgeReleaseArtifactSpec, len(edgeReleasePlatforms))
 	for _, p := range edgeReleasePlatforms {
-		artifact := dep.RuntimeBinaryForPlatform(platformArtifactName(p[0], p[1]))
+		name := platformArtifactName(p[0], p[1])
+		artifact := dep.RuntimeBinaryForPlatform(name)
 		if artifact == nil {
 			continue
 		}
-		artifacts[platformKey(p[0], p[1])] = edgeReleaseArtifactSpec{ArtifactURL: artifact.URL, Checksum: artifact.Checksum}
+		artifacts[platformKey(p[0], p[1])] = externalArtifactSpec(dep, name, artifact)
 	}
 	if len(artifacts) == 0 {
 		return nil, fmt.Errorf("%s has no runtime binary artifacts", dep.Name)
 	}
 	return artifacts, nil
+}
+
+func externalArtifactSpec(dep *gitops.ExternalDependency, platform string, artifact *gitops.ExternalBinary) edgeReleaseArtifactSpec {
+	spec := edgeReleaseArtifactSpec{ArtifactURL: artifact.URL, Checksum: artifact.Checksum}
+	if debug := dep.DebugBinaryForPlatform(platform); debug != nil {
+		spec.DebugArtifactURL, spec.DebugChecksum = debug.URL, debug.Checksum
+	}
+	return spec
 }
 
 func edgeExternalVariants(dep *gitops.ExternalDependency, remoteOS, remoteArch string) map[string]edgeReleaseVariantSpec {

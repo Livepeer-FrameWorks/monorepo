@@ -5787,9 +5787,14 @@ type DesiredComponent struct {
 	SwapStrategy  string                 `protobuf:"bytes,6,opt,name=swap_strategy,json=swapStrategy,proto3" json:"swap_strategy,omitempty"`
 	// Runtime implementation selected for this node (cpu, coreml, cuda,
 	// tensorrt, openvino). Empty means the legacy/default CPU profile.
-	OnnxProfile   string `protobuf:"bytes,7,opt,name=onnx_profile,json=onnxProfile,proto3" json:"onnx_profile,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	OnnxProfile string `protobuf:"bytes,7,opt,name=onnx_profile,json=onnxProfile,proto3" json:"onnx_profile,omitempty"`
+	// Debug symbols of artifact_url. Helmsman only records them beside the
+	// installed files, where core-dump analysis reads them; empty means the
+	// release has none for this artifact.
+	DebugArtifactUrl string `protobuf:"bytes,8,opt,name=debug_artifact_url,json=debugArtifactUrl,proto3" json:"debug_artifact_url,omitempty"`
+	DebugChecksum    string `protobuf:"bytes,9,opt,name=debug_checksum,json=debugChecksum,proto3" json:"debug_checksum,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DesiredComponent) Reset() {
@@ -5867,6 +5872,20 @@ func (x *DesiredComponent) GetSwapStrategy() string {
 func (x *DesiredComponent) GetOnnxProfile() string {
 	if x != nil {
 		return x.OnnxProfile
+	}
+	return ""
+}
+
+func (x *DesiredComponent) GetDebugArtifactUrl() string {
+	if x != nil {
+		return x.DebugArtifactUrl
+	}
+	return ""
+}
+
+func (x *DesiredComponent) GetDebugChecksum() string {
+	if x != nil {
+		return x.DebugChecksum
 	}
 	return ""
 }
@@ -26314,7 +26333,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\"N\n" +
 	"\x14EdgeComponentVersion\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x18\n" +
-	"\aversion\x18\x02 \x01(\tR\aversion\"\xf8\x01\n" +
+	"\aversion\x18\x02 \x01(\tR\aversion\"\xcd\x02\n" +
 	"\x10DesiredComponent\x12\x1c\n" +
 	"\tcomponent\x18\x01 \x01(\tR\tcomponent\x12\x18\n" +
 	"\aversion\x18\x02 \x01(\tR\aversion\x12!\n" +
@@ -26322,7 +26341,9 @@ const file_ipc_proto_rawDesc = "" +
 	"\bchecksum\x18\x04 \x01(\tR\bchecksum\x12%\n" +
 	"\x0edrain_required\x18\x05 \x01(\bR\rdrainRequired\x12#\n" +
 	"\rswap_strategy\x18\x06 \x01(\tR\fswapStrategy\x12!\n" +
-	"\fonnx_profile\x18\a \x01(\tR\vonnxProfile\"\xd1\x02\n" +
+	"\fonnx_profile\x18\a \x01(\tR\vonnxProfile\x12,\n" +
+	"\x12debug_artifact_url\x18\b \x01(\tR\x10debugArtifactUrl\x12%\n" +
+	"\x0edebug_checksum\x18\t \x01(\tR\rdebugChecksum\"\xd1\x02\n" +
 	"\x12DesiredStateUpdate\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x01 \x01(\tR\tclusterId\x12\x17\n" +

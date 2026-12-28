@@ -101,3 +101,23 @@
   when:
     - not ansible_check_mode
     - mistserver_reinstall_required | bool
+
+# Helmsman's updater leaves the same file, byte for byte.
+- name: Write MistServer artifact manifest
+  ansible.builtin.copy:
+    dest: "{{ mistserver_darwin_base_dir }}/mistserver/manifest.json"
+    mode: "0644"
+    content: |
+      {{
+        {
+          "component": "mistserver",
+          "version": mistserver_version,
+          "onnx_profile": mistserver_onnx_profile,
+          "artifact_url": mistserver_artifact_url,
+          "artifact_checksum": mistserver_artifact_checksum,
+          "debug_artifact_url": mistserver_debug_artifact_url,
+          "debug_artifact_checksum": mistserver_debug_artifact_checksum,
+          "install_dir": mistserver_darwin_base_dir ~ "/mistserver",
+          "controller_binary": mistserver_darwin_base_dir ~ "/mistserver/bin/MistController"
+        } | to_nice_json
+      }}

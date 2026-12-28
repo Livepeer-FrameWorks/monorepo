@@ -174,6 +174,32 @@ func TestReleaseComponentForNodeSelectsPlatformArtifact(t *testing.T) {
 	}
 }
 
+// The updated node records where its debug symbols are, as `edge provision`
+// does, so core dumps stay readable after an update.
+func TestDesiredMistCarriesTheDebugArtifactOfItsPlatform(t *testing.T) {
+	t.Parallel()
+
+	components, err := parseReleaseComponents(`{"mist":{"version":"v1.2.3",
+		"artifacts":{"linux/amd64":{"artifact_url":"https://example.test/cpu.tgz","checksum":"sha256:aa","debug_artifact_url":"https://example.test/cpu-debug.tgz","debug_checksum":"sha256:dd"}},
+		"variants":{"cuda":{"artifacts":{"linux/amd64":{"artifact_url":"https://example.test/cuda.tgz","checksum":"sha256:bb"}}}}}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for profile, want := range map[string][2]string{
+		"cpu":  {"https://example.test/cpu-debug.tgz", "sha256:dd"},
+		"cuda": {"", ""},
+	} {
+		selected, ok := releaseComponentForNode("mist", components["mist"], &state.NodeState{OS: "linux", Arch: "amd64", ONNXProfile: profile})
+		if !ok {
+			t.Fatalf("%s: no component for the node", profile)
+		}
+		sent := desiredComponentMessage("mist", selected)
+		if got := [2]string{sent.GetDebugArtifactUrl(), sent.GetDebugChecksum()}; got != want {
+			t.Errorf("%s: debug artifact %v, want %v", profile, got, want)
+		}
+	}
+}
+
 func TestReleaseComponentForNodeSelectsExactONNXVariant(t *testing.T) {
 	t.Parallel()
 

@@ -255,7 +255,7 @@ func TestWriteMistManagedMetadataStampsProvisionSentinel(t *testing.T) {
 		OnnxProfile: "cuda",
 	}
 
-	if err := writeMistManagedMetadata(root, component); err != nil {
+	if err := writeMistManagedMetadata(root, root, component); err != nil {
 		t.Fatalf("writeMistManagedMetadata: %v", err)
 	}
 	if _, err := os.Stat(componentInstallSentinelPath(root, component.GetChecksum())); err != nil {

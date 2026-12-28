@@ -28,6 +28,9 @@ type releaseComponent struct {
 	Artifacts   map[string]releaseArtifact `json:"artifacts"`
 	Variants    map[string]releaseVariant  `json:"variants,omitempty"`
 	ONNXProfile string                     `json:"onnx_profile,omitempty"`
+	// Set from the artifact of the node's platform.
+	DebugArtifactURL string `json:"-"`
+	DebugChecksum    string `json:"-"`
 }
 
 type releaseVariant struct {
@@ -35,8 +38,10 @@ type releaseVariant struct {
 }
 
 type releaseArtifact struct {
-	ArtifactURL string `json:"artifact_url"`
-	Checksum    string `json:"checksum"`
+	ArtifactURL      string `json:"artifact_url"`
+	Checksum         string `json:"checksum"`
+	DebugArtifactURL string `json:"debug_artifact_url,omitempty"`
+	DebugChecksum    string `json:"debug_checksum,omitempty"`
 }
 
 type rolloutPlan struct {
@@ -675,11 +680,13 @@ func desiredComponentsForWarmup(components map[string]releaseComponent) []*ipcpb
 
 func desiredComponentMessage(component string, desired releaseComponent) *ipcpb.DesiredComponent {
 	return &ipcpb.DesiredComponent{
-		Component:   component,
-		Version:     desired.Version,
-		ArtifactUrl: desired.ArtifactURL,
-		Checksum:    desired.Checksum,
-		OnnxProfile: desired.ONNXProfile,
+		Component:        component,
+		Version:          desired.Version,
+		ArtifactUrl:      desired.ArtifactURL,
+		Checksum:         desired.Checksum,
+		OnnxProfile:      desired.ONNXProfile,
+		DebugArtifactUrl: desired.DebugArtifactURL,
+		DebugChecksum:    desired.DebugChecksum,
 	}
 }
 
@@ -790,6 +797,8 @@ func releaseComponentForNode(componentName string, component releaseComponent, n
 			if artifact, ok := variant.Artifacts[key]; ok {
 				component.ArtifactURL = artifact.ArtifactURL
 				component.Checksum = artifact.Checksum
+				component.DebugArtifactURL = artifact.DebugArtifactURL
+				component.DebugChecksum = artifact.DebugChecksum
 				component.ONNXProfile = profile
 				return component, true
 			}
@@ -800,6 +809,8 @@ func releaseComponentForNode(componentName string, component releaseComponent, n
 		if artifact, ok := component.Artifacts[key]; ok {
 			component.ArtifactURL = artifact.ArtifactURL
 			component.Checksum = artifact.Checksum
+			component.DebugArtifactURL = artifact.DebugArtifactURL
+			component.DebugChecksum = artifact.DebugChecksum
 			component.ONNXProfile = profile
 			return component, true
 		}

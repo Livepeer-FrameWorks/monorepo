@@ -737,6 +737,11 @@ message DesiredComponent {
   // Runtime implementation selected for this node (cpu, coreml, cuda,
   // tensorrt, openvino). Empty means the legacy/default CPU profile.
   string onnx_profile = 7;
+  // Debug symbols of artifact_url. Helmsman only records them beside the
+  // installed files, where core-dump analysis reads them; empty means the
+  // release has none for this artifact.
+  string debug_artifact_url = 8;
+  string debug_checksum = 9;
 }
 
 message DesiredStateUpdate {

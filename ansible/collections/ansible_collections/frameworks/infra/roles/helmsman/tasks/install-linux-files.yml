@@ -13,8 +13,8 @@
   register: helmsman_sentinel_stat
   check_mode: false
 
-# The receipt is the sha256 of the binary this role installed; a binary the
-# component updater replaced no longer matches it.
+# The receipt is the sha256 of the installed binary, written by this role and
+# by the component updater; any other change to the binary breaks the match.
 - name: Compare installed Helmsman binary with its install receipt
   ansible.builtin.shell: |
     set -euo pipefail

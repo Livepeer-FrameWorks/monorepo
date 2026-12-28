@@ -1,0 +1,11 @@
+{
+    "artifact_checksum": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "artifact_url": "https://example.test/mistserver-linux-amd64-v3.10.2.tar.gz?a=1&b=2",
+    "component": "mistserver",
+    "controller_binary": "/opt/frameworks/mistserver/bin/MistController",
+    "debug_artifact_checksum": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "debug_artifact_url": "https://example.test/mistserver-linux-amd64-debug-v3.10.2.tar.gz",
+    "install_dir": "/opt/frameworks/mistserver",
+    "onnx_profile": "cpu",
+    "version": "v3.10.2"
+}
