@@ -35,7 +35,7 @@ run="update76-$(date +%s)"
 second="edge-node-update-76-${run#update76-}"
 edge="$COMPOSE_PROJECT_NAME-$run"
 cleanup() {
-  release_cleanup
+  release_cleanup || fail "the edge runs its own Mist build again"
   retire_extra_edge "$edge" "$second" "$RELEASE_CLUSTER" || fail "retire the second edge $second"
 }
 on_exit() {

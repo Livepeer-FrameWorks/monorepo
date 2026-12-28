@@ -26,7 +26,7 @@ cleanup() {
   [ -z "$STALL" ] || kill "$STALL" 2>/dev/null
   release_cleanup
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 
 log '1. a Mist update whose artifact never arrives'
 arch=$(release_edge_arch) || { fail 'read the edge architecture'; finish; }

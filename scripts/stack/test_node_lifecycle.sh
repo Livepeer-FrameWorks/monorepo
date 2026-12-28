@@ -134,4 +134,73 @@ expect "a release that names itself by its commit is that release" pages v0.3.72
 expect "a build of another commit is not the release" rejects_pages v0.3.72 "MstStatIdx MstStat.2" v0.3.71-6-g147a932f
 expect "another release is not the release" rejects_pages v0.3.72 "MstStatIdx MstStat.2" v0.3.71
 
+# ---- the edge after a run that stopped halfway ------------------------------
+# cleanup_after <installed mist> <running mist> [seed that fails]: the release
+# fixtures' release_cleanup against an edge whose image holds the build
+# "image"; the edge's programs are stubs under $work/edge.
+cleanup_after() (
+  # Used by the functions of edge_release.sh.
+  # shellcheck disable=SC2034,SC2329
+  {
+  local root="$work/edge" version
+  rm -rf "$root"
+  mkdir -p "$root"/{command,bin,proc/7,opt/frameworks/mistserver/bin,etc/frameworks,run/service} "$root/usr/share/frameworks/dist"/{helmsman,mistserver/bin}
+  echo image >"$root/usr/share/frameworks/dist/mistserver/bin/MistController"
+  echo "$1" >"$root/opt/frameworks/mistserver/bin/MistController"
+  : >"$root/opt/frameworks/mistserver/.install.lock"
+  echo "$2" >"$root/proc/7/exe"
+  version="$root/etc/frameworks/component-versions.env"
+  echo MIST_VERSION=staged >"$version"
+  echo MIST_VERSION=image >"$version.stack-update"
+  # A started Mist runs the installed program.
+  cat >"$root/command/s6-svc" <<STUB
+#!/bin/sh
+echo "\$*" >>"$root/calls"
+case "\$*" in
+*-d*mistserver) rm -f "$root/proc/7/exe" ;;
+*-[ur]*mistserver) cp "$root/opt/frameworks/mistserver/bin/MistController" "$root/proc/7/exe" ;;
+esac
+STUB
+  printf '#!/bin/sh\nshift\nexec "$@"\n' >"$root/command/s6-setuidgid"
+  printf '#!/bin/sh\necho 7\n' >"$root/bin/pgrep"
+  printf '#!/bin/sh\n:\n' >"$root/bin/chown"
+  cat >"$root/usr/share/frameworks/dist/helmsman/helmsman" <<STUB
+#!/bin/sh
+[ -z "${3:-}" ] || exit 1
+[ "\$1" = seed-edge ] && [ ! -e "$root/opt/frameworks/mistserver/bin/MistController" ] || exit 0
+cp "$root/usr/share/frameworks/dist/mistserver/bin/MistController" "$root/opt/frameworks/mistserver/bin/"
+STUB
+  chmod +x "$root"/command/* "$root"/bin/* "$root/usr/share/frameworks/dist/helmsman/helmsman"
+  STACK_TARGET=stack STACK_STATE_DIR=$work STACK_SCENARIO=test STACK_LIB_DIR=$here
+  stack_exec() {
+    local arg args=()
+    shift
+    for arg in "$@"; do
+      args+=("$(sed -E "s#(^|[^[:alnum:]_.])/(usr/share|opt|etc|proc|run|command)/#\\1$root/\\2/#g" <<<"$arg")")
+    done
+    PATH="$root/bin:$PATH" "${args[@]}"
+  }
+  pg_fixture() { :; }
+  sleep() { :; }
+  }
+  # shellcheck source=scripts/stack/edge_release.sh
+  . "$here/edge_release.sh"
+  # shellcheck disable=SC2034 # read by release_cleanup
+  RELEASE_EDGES=edge RELEASE_STAGED=staged RELEASE_RESTORE_SECONDS=1
+  release_cleanup >"$work/cleanup.log" 2>&1
+)
+edge_file() { [ "$(cat "$work/edge/$1" 2>/dev/null)" = "$2" ]; }
+restores() {
+  cleanup_after "$@" && edge_file opt/frameworks/mistserver/bin/MistController image &&
+    edge_file proc/7/exe image && edge_file etc/frameworks/component-versions.env MIST_VERSION=image &&
+    grep -q helmsman "$work/edge/calls"
+}
+leaves_mist_running() { restores image image && ! grep -q mistserver "$work/edge/calls"; }
+reports_unrestored() { ! cleanup_after previous previous seed-fails; }
+expect "a run that stopped on the previous Mist leaves the edge on its own build" restores previous previous
+expect "a run that stopped between install and restart leaves the edge on its own build" restores previous image
+expect "a run that restored the files but not the process leaves the edge on its own build" restores image previous
+expect "a finished run does not restart the edge's Mist" leaves_mist_running
+expect "an edge that cannot be put back fails the cleanup" reports_unrestored
+
 [ "$failures" = 0 ] || { printf '%d failed\n' "$failures"; exit 1; }

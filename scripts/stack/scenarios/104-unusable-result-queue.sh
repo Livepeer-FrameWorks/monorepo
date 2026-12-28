@@ -31,7 +31,7 @@ cleanup() {
   restore_outbox
   release_cleanup
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 
 healthy() {
   [ "$(pg "$FOGHORN_A_DB" "SELECT 1 FROM foghorn.node_components WHERE node_id = '$RELEASE_NODE' LIMIT 1")" = 1 ] &&

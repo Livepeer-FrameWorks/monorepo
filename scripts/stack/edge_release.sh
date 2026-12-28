@@ -160,13 +160,52 @@ release_sends() {
     | select(any(.components[]?; startswith(\"$4 \"))) | .node_id" "${FOGHORN_A_SERVICES[@]}" | grep -c .
 }
 
+# release_on_image_mist <service>: whether the edge has its image's Mist
+# installed and its controller runs that build. Root in the container lacks
+# CAP_SYS_PTRACE, so the controller's own user opens its /proc/<pid>/exe.
+release_on_image_mist() {
+  # shellcheck disable=SC2016 # expanded by the edge's shell
+  stack_exec "$1" sh -c 'diff -rq --no-dereference -x .install.lock /usr/share/frameworks/dist/mistserver /opt/frameworks/mistserver >/dev/null || exit 1
+    p=$(pgrep -o -x MistController) || exit 1
+    /command/s6-setuidgid frameworks cmp -s "/proc/$p/exe" /usr/share/frameworks/dist/mistserver/bin/MistController'
+}
+
+# release_restore_edge <service>: puts back the edge's image-seeded version
+# labels and restarts Helmsman, so the edge reports them again. The edge seed
+# replaces an installed component on a later image only while its label is the
+# image-seeded one. An edge that is not on its image's Mist, as after a run
+# that stopped on another release, first gets that Mist from the edge seed,
+# which installs a component whose program is missing. Helmsman is down
+# meanwhile, so an update it had started cannot install over it.
+release_restore_edge() {
+  local deadline
+  # shellcheck disable=SC2016 # expanded by the edge's shell
+  stack_exec "$1" sh -c 'f=/etc/frameworks/component-versions.env
+    [ -e "$f.stack-update" ]' || return 0
+  stack_exec "$1" /command/s6-svc -wD -T 60000 -d /run/service/helmsman || return 1
+  # shellcheck disable=SC2016 # expanded by the edge's shell
+  stack_exec "$1" sh -c 'f=/etc/frameworks/component-versions.env
+    mv "$f.stack-update" "$f" && chown frameworks:frameworks "$f"' || return 1
+  if ! release_on_image_mist "$1"; then
+    echo "    $1 is not on its image's Mist; installing it again"
+    stack_exec "$1" /command/s6-svc -wD -T 60000 -d /run/service/mistserver &&
+      stack_exec "$1" rm -f /opt/frameworks/mistserver/bin/MistController &&
+      stack_exec "$1" /usr/share/frameworks/dist/helmsman/helmsman seed-edge
+    stack_exec "$1" /command/s6-svc -u /run/service/mistserver
+  fi
+  stack_exec "$1" /command/s6-svc -u /run/service/helmsman || return 1
+  deadline=$(($(date +%s) + ${RELEASE_RESTORE_SECONDS:-60}))
+  until release_on_image_mist "$1"; do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "    $1 is still not on its image's Mist"; return 1; }
+    sleep 2
+  done
+}
+
 # release_cleanup: the target goes first, so the reconciler cannot send the
-# release again; then the releases, the edges' image-seeded version labels and
-# Helmsman, so each edge reports them again. The edge seed replaces an
-# installed component on a later image only while its label is the
-# image-seeded one.
+# release again; then the releases and the edges. Fails when an edge is not
+# back on its image's build, which the next scenario would then test.
 release_cleanup() {
-  local v edge
+  local v edge rc=0
   if [ -n "$RELEASE_STAGED" ]; then
     pg_fixture quartermaster "DELETE FROM quartermaster.cluster_release_targets WHERE cluster_id='$RELEASE_CLUSTER'" >/dev/null
     for v in $RELEASE_STAGED; do
@@ -174,14 +213,11 @@ release_cleanup() {
     done
   fi
   for edge in $RELEASE_EDGES; do
-    # shellcheck disable=SC2016 # expanded by the edge's shell
-    stack_exec "$edge" sh -c 'f=/etc/frameworks/component-versions.env
-      [ -e "$f.stack-update" ] || exit 0
-      mv "$f.stack-update" "$f" && chown frameworks:frameworks "$f"' &&
-      stack_exec "$edge" /command/s6-svc -r /run/service/helmsman
+    release_restore_edge "$edge" || rc=1
   done
   [ -z "$RELEASE_SRV" ] || kill "$RELEASE_SRV" 2>/dev/null
   RELEASE_STAGED="" RELEASE_EDGES="" RELEASE_SRV=""
+  return "$rc"
 }
 
 if [ "${STACK_TARGET:-stack}" = staging ]; then

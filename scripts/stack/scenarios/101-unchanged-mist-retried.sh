@@ -23,7 +23,7 @@ need jq curl python3 sha256sum openssl || finish
 [ "${STACK_TARGET:-stack}" = stack ] || { blocked 'stages Quartermaster release fixtures, so it runs on the stack only'; finish; }
 release_has_target && { blocked "$RELEASE_CLUSTER already has a release target"; finish; }
 
-trap release_cleanup EXIT
+trap 'rc=$?; release_cleanup || rc=1; exit "$rc"' EXIT
 
 # unchanged_failures: the saved count of failures that changed nothing.
 unchanged_failures() {

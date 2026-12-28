@@ -27,7 +27,7 @@ cleanup() {
   [ -z "$SID" ] || delete_stream "$SID"
   release_cleanup
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 
 # mist_at <version>: the edge reports Mist at version and its update ended idle.
 mist_at() {

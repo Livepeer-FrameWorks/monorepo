@@ -32,14 +32,7 @@ stack_cli_cluster_context "$STACK_STATE_DIR/mist-proof-$(date +%s)" "$RELEASE_CL
   { fail 'write the stack CLI cluster context'; finish; }
 
 LIST=share/mistserver/SHA256SUMS
-cleanup() {
-  # A run that stops after step 2 leaves the package with the wrong list
-  # installed; without the list, Helmsman's check at its restart (in
-  # release_cleanup) reports no_list again.
-  stack_exec "$RELEASE_EDGE" rm -f "/opt/frameworks/mistserver/$LIST"
-  release_cleanup
-}
-trap cleanup EXIT
+trap 'rc=$?; release_cleanup || rc=1; exit "$rc"' EXIT
 
 # pack_listed <file> [path]: packs the edge image's Mist tree into RELEASE_DIR
 # with a file list as MistServer's scripts/package-manifest.sh writes it: one

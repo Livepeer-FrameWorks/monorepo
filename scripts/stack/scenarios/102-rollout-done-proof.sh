@@ -36,7 +36,7 @@ cleanup() {
   restore_row
   release_cleanup
 }
-trap cleanup EXIT
+trap 'rc=$?; cleanup || rc=1; exit "$rc"' EXIT
 
 helmsman_at() {
   local row version
