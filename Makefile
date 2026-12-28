@@ -423,6 +423,16 @@ VERIFY_PREPUSH_STAGES := verify-yugabyte-contracts+verify-yugabyte-contracts-dep
 verify-prepush:
 	@MAKE='$(MAKE)' $(CURDIR)/scripts/verify-prepush.sh $(VERIFY_PREPUSH_JOBS) $(VERIFY_PREPUSH_STAGES)
 
+# The verify-prepush stages the change since the merge base with master can
+# affect, by the path filters CI selects its jobs with, on the commit HEAD.
+# VERIFY_AFFECTED_BASE=<ref> compares with another ref. verify-prepush runs all.
+VERIFY_AFFECTED_BASE ?=
+.PHONY: verify-affected
+verify-affected:
+	@stages=$$(python3 $(CURDIR)/scripts/affected-prepush-stages.py $(if $(VERIFY_AFFECTED_BASE),--base $(VERIFY_AFFECTED_BASE)) $(VERIFY_PREPUSH_STAGES)) || exit 1; \
+	[ -n "$$stages" ] || exit 0; \
+	MAKE='$(MAKE)' $(CURDIR)/scripts/verify-prepush.sh $(VERIFY_PREPUSH_JOBS) $$stages
+
 # The frontend jobs start from the lockfile install CI's setup-node-pnpm action runs; a
 # node_modules left from an older lockfile lints and builds against the wrong dependencies.
 verify-frontend-deps:
@@ -840,6 +850,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	bash scripts/stack/test_slot_ownership.sh
 	bash scripts/stack/test_scenario_knobs.sh
 	bash scripts/stack/test_list.sh
+	python3 scripts/stack/test_affected.py
 	$(MAKE) --no-print-directory test-stack-run-settings
 	bash scripts/stack/test_schedule.sh
 	bash scripts/stack/test_extra_edge_cleanup.sh
@@ -916,7 +927,7 @@ test: cli-embed-assets
 # The agent check before landing: unit tests of every package the change since
 # the merge base with master (plus uncommitted and untracked files) can affect,
 # across all modules. TEST_AFFECTED_BASE=<ref> diffs against another ref.
-# make test and verify-prepush stay the full gate.
+# make test runs every package.
 TEST_AFFECTED_BASE ?=
 .PHONY: test-affected
 test-affected: cli-embed-assets
@@ -1023,14 +1034,16 @@ verify-media-lifecycle:
 # media_ingest proxy, webhook receiver, Mailpit. verify-stack brings a slot up,
 # runs scripts/stack/scenarios, checks every container log for defect
 # signatures and tears it down. STACK_SLOT=N runs independent slots side by side;
-# MIST_SOURCE_DIR=<checkout> builds Mist from a local fork; STACK_SCENARIOS
-# selects (default | manual | all | 01,04,...); STACK_KEEP=1 keeps the slot;
+# MIST_SOURCE_DIR=<checkout> builds Mist from a local fork. It runs the scenarios
+# the change since master can affect, or every default one when there is no
+# change; STACK_SCENARIOS=default runs every default one, and manual | all |
+# 01,04,... select others. STACK_KEEP=1 keeps the slot;
 # STACK_WORKERS=N (1-4, default 3) runs the "concurrency: parallel" scenarios
 # side by side before the exclusive ones run alone.
-# Run it on a remote-dev slot before a release candidate goes to staging
-# (docs/development/remote-development.md); it is not a CI job.
-# STACK_TARGET=staging runs the staging-safe scenarios against the deployed
-# cluster instead, configured from the gitops manifest (cluster stack-target).
+# Run it on a remote-dev slot (docs/development/remote-development.md); it is
+# not a CI job.
+# STACK_TARGET=staging runs the default scenarios staging allows against the
+# deployed cluster instead, configured from the gitops manifest (cluster stack-target).
 .PHONY: verify-stack verify-stack-rerun stack-up stack-down
 # The self-tests check the scripts, not the run, so none of the run's settings
 # reaches them.
@@ -1039,8 +1052,7 @@ verify-stack:
 	@bash $(CURDIR)/scripts/stack/verify.sh
 
 # Reruns only the scenarios the slot's last run failed, on that kept slot
-# (STACK_KEEP=1 or on-failure), then its log check and sweep. A fix proven
-# here still needs a full run before it counts for a release.
+# (STACK_KEEP=1 or on-failure), then its log check and sweep.
 verify-stack-rerun:
 	@STACK_REUSE=1 STACK_SCENARIOS=failed bash $(CURDIR)/scripts/stack/verify.sh
 
@@ -1355,13 +1367,14 @@ lint: test-lint-build-tags
 test-lint-build-tags:
 	@bash scripts/test-lint-build-tags.sh
 
-# Tests of the scripts behind make test, test-affected and the migration
+# Tests of the scripts behind make test, test-affected, verify-affected and the migration
 # contracts, and the checks that verify-schema-migrations stays a subset of
 # verify-prepush and that no migration contract reruns another contract's test.
 .PHONY: test-go-test-scripts
 test-go-test-scripts:
 	@bash scripts/test-go-test-module.sh
 	@bash scripts/test-affected-go-packages.sh
+	@python3 scripts/test-affected-prepush-stages.py
 	@bash scripts/test-check-make-target-covered.sh
 	@python3 scripts/check-contract-test-overlap.py verify-schema-migrations-core
 	@bash scripts/test-run-postgres-contract-fixture.sh
@@ -2544,6 +2557,10 @@ verify-yugabyte-foghorn-authority-contracts: verify-yugabyte-shared-fixture
 verify-yugabyte-service: verify-foghorn-test-selection
 	@case "$(SERVICE)" in commodore|purser|navigator|skipper|quartermaster|periscope-metering|foghorn|foghorn-authority|foghorn-jobs|lookout|bosun|network-observer) ;; *) echo "ERROR: SERVICE must be commodore, purser, navigator, skipper, quartermaster, periscope-metering, foghorn, foghorn-authority, foghorn-jobs, lookout, bosun, or network-observer"; exit 2;; esac
 	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-yugabyte-$(SERVICE)-contracts $(if $(filter $(SERVICE),$(YUGABYTE_COLOCATED_SERVICES)),verify-yugabyte-distributed-$(SERVICE))
+
+# verify-yugabyte-service as a stage name for verify-affected.
+verify-yugabyte-service-%:
+	$(MAKE) --no-print-directory verify-yugabyte-service SERVICE=$*
 
 # One database's schema contract groups and its service's contracts, on one shared engine.
 verify-yugabyte-database: verify-foghorn-test-selection

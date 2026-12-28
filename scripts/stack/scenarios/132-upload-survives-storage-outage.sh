@@ -2,7 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, needs the S3 fault proxy between the edges and the object store
 # concurrency: parallel heavy lock:s3-proxy
-# services: bridge foghorn edge livepeer
+# services: bridge chandler edge foghorn livepeer
 # Storage stops delivering an uploaded original in the middle of its
 # processing, for longer than one attempt lasts.
 #

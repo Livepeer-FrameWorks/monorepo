@@ -2,7 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, sends relay commands to Foghorn's internal gRPC with the service token and names the stack's buckets
 # concurrency: exclusive
-# services: bridge commodore edge foghorn
+# services: bridge chandler commodore edge foghorn
 # A clip is deleted about two seconds after creation, then a late proactive
 # freeze is delivered for that deleted file to reproduce the queued command
 # race. Twenty ready child clips exercise the asynchronous cleanup path.

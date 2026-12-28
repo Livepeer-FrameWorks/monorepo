@@ -9,11 +9,11 @@
 #                      there is no record or it names none
 #   smoke              01, 05, 06, 07, 47 and 112: every core service once
 #   affected[:<base>]  the smoke set, every scenario file the change touches,
-#                      and every default scenario declaring a service the
-#                      change builds into (tags.py, affected.tsv); the change
-#                      is the diff from the merge base with <base> (default
-#                      master). For the development loop only: an rc or a
-#                      done claim takes the full default set
+#                      and every default scenario the change reaches (tags.py,
+#                      affected.tsv); the change is the diff from the merge
+#                      base with <base> (default master), and without one every
+#                      default scenario runs. make verify-stack on the stack
+#                      takes this when STACK_SCENARIOS is unset (verify.sh)
 #
 # Every scenario declares one of
 #   staging: safe

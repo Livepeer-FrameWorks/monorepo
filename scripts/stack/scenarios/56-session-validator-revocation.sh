@@ -2,7 +2,7 @@
 # stack-scenario: default
 # staging: unsafe, inserts session rows into the databases and calls internal gRPC with the service token
 # concurrency: exclusive
-# services: bosun bridge commodore foghorn livepeer periscope purser quartermaster signalman skipper
+# services: bosun bridge commodore foghorn livepeer lookout periscope purser quartermaster signalman skipper
 # Named revocation reaches every JWT ingress, without rejecting another device
 # of the same operator. Direct state fixtures isolate validation from issuance.
 . "$(dirname "$0")/../lib.sh"

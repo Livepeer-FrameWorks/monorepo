@@ -170,46 +170,37 @@ printf '#!/usr/bin/env bash\n# services: edge\nstack_ctl restart foghorn\n' >"$w
 untagged_service_refused() { ! services_honest "$work/tags" >/dev/null; }
 expect "a scenario restarting Foghorn while declaring only edge fails the check" untagged_service_refused
 
-affected_selects() { # affected_selects <want> <changed path...>: numbers among 01-123 the change selects
-  local want=$1
-  shift
-  [ "$(python3 - "$here" "$@" <<'PY'
-import sys
+# The selection on this tree; test_affected.py covers its rules on a fixture.
+affected() { # affected <changed path...>: the numbers the change selects, comma-separated
+  python3 - "$here" "$@" <<'PY'
+import os, sys
 sys.path.insert(0, sys.argv[1])
 import tags
-print(",".join(tags.select(sys.argv[1] + "/scenarios", sys.argv[2:], tags.load_map())))
+repo = os.path.dirname(os.path.dirname(sys.argv[1]))
+print(",".join(tags.Selector(repo, tags.load_map()).select(sys.argv[2:])[0]))
 PY
-)" = "$want" ]
 }
-billing_change() {
-  local got
-  got=$(python3 - "$here" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import tags
-print(" ".join(tags.select(sys.argv[1] + "/scenarios", ["api_billing/internal/handlers/x.go"], tags.load_map())))
-PY
-)
-  case " $got " in *" 27 "*) ;; *) echo "      27 not selected: $got"; return 1 ;; esac
-  case " $got " in *" 54 "*) ;; *) echo "      54 not selected: $got"; return 1 ;; esac
-  case " $got " in *" 69 "*) echo "      69 selected: $got"; return 1 ;; esac
-  case " $got " in *" 01 "*" 112 "*) ;; *) echo "      smoke missing: $got"; return 1 ;; esac
+affected_selects() { [ "$(affected "${@:2}")" = "$1" ]; } # affected_selects <want> <changed path...>
+affected_has() { # affected_has <numbers it selects> <numbers it does not> <changed path...>
+  local got n
+  got=$(affected "${@:3}")
+  for n in $1; do case ",$got," in *",$n,"*) ;; *) echo "      $n not selected: $got"; return 1 ;; esac; done
+  for n in $2; do case ",$got," in *",$n,"*) echo "      $n selected: $got"; return 1 ;; esac; done
 }
-expect "an api_billing change selects the billing scenarios and the smoke set, not 69" billing_change
-expect "a docs-only change selects the smoke set" affected_selects 01,05,06,07,47,112 docs/architecture/x.md README.md
+smoke=01,05,06,07,47,112
+expect "an api_billing change selects the billing scenarios and the smoke set, not 69" \
+  affected_has "27 54 ${smoke//,/ }" 69 api_billing/internal/handlers/x.go
+expect "a docs-only change selects the smoke set" affected_selects "$smoke" docs/architecture/x.md README.md
+expect "services the stack does not run select the smoke set" \
+  affected_selects "$smoke" api_dns/internal/x.go api_ticketing/internal/x.go
+expect "Privateer selects the ingress scenario that runs it" affected_selects 01,05,06,07,47,63,112 api_mesh/internal/x.go
 expect "a changed scenario file selects itself, even a manual one" affected_selects 01,05,06,07,09,47,112 scripts/stack/scenarios/09-node-lifecycle.sh
-all_selected() {
-  local n
-  n=$(python3 - "$here" <<'PY'
-import sys
-sys.path.insert(0, sys.argv[1])
-import tags
-print(len(tags.select(sys.argv[1] + "/scenarios", sys.argv[2:] or ["pkg/auth/x.go"], tags.load_map())))
-PY
-)
-  [ "$n" -ge "$(grep -l '^# stack-scenario: default$' "$here"/scenarios/[0-9]*-*.sh | wc -l | tr -d ' ')" ]
-}
-expect "a pkg change selects every default scenario" all_selected
+expect "a helper selects the scenarios that use it" \
+  affected_selects 01,05,06,07,43,47,112 scripts/stack/storage-pressure-fixture.sh
+expect "the Purser schema selects the billing scenarios, not 69" affected_has "27 54" 69 pkg/database/sql/schema/purser.sql
+every_default=$(grep -l '^# stack-scenario: default$' "$here"/scenarios/[0-9]*-*.sh | sed 's|.*/||; s/-.*//' | sort -n | paste -sd, -)
+expect "a path nothing maps selects every default scenario" affected_selects "$every_default" brand_new/x.go
+expect "no change selects every default scenario" affected_selects "$every_default"
 
 if [ "$failures" -gt 0 ]; then
   echo "scenario list checks: $failures failed"

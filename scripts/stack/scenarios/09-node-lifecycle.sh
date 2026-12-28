@@ -3,7 +3,7 @@
 # staging: disruptive, restarts edge A's Helmsman mid-job and rolls cell A's edge to the previous stable release and back through its release target, which ends as it was found
 # tenant: qa
 # concurrency: exclusive
-# services: cli commodore edge foghorn livepeer periscope quartermaster
+# services: cli commodore edge foghorn livepeer periscope privateer quartermaster
 # Node lifecycle faults (slow and disruptive, so manual only):
 #   1. Helmsman restarts with a processing job in flight: the job finishes or is
 #      re-dispatched within minutes, never after the 30-min lease.

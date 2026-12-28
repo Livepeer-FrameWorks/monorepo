@@ -2,7 +2,7 @@
 # stack-scenario: default
 # tenant: qa
 # concurrency: parallel
-# services: bridge edge foghorn
+# services: bridge edge foghorn lookout
 # staging: unsafe, publishes platform issues on the public status page, where they stay
 . "$(dirname "$0")/../lib.sh"
 need curl jq python3 || finish

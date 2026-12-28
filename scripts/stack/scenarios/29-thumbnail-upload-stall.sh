@@ -2,7 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, needs the S3 fault proxy between the edges and the object store
 # concurrency: parallel lock:s3-proxy
-# services: bridge commodore edge foghorn
+# services: bridge chandler commodore edge foghorn
 # Two response-header stalls on one thumbnail key reproduce the historic
 # sequential-batch deadline. The other files must land independently, and
 # a retry of the stalled file must complete the same publication attempt.

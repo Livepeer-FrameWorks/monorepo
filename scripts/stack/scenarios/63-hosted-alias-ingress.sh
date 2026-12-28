@@ -3,7 +3,7 @@
 # stack-runner: host
 # staging: unsafe, runs a disposable TLS terminator container with its own certificate authority
 # concurrency: parallel heavy
-# services: edge
+# services: edge privateer
 # Real Privateer publication and the shipped reload helper must produce a trusted
 # tenant SNI handshake, preserve last-good TLS on failed reload, and withdraw it.
 . "$(dirname "$0")/../lib.sh"

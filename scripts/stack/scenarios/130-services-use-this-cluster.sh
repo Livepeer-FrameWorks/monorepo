@@ -3,7 +3,7 @@
 # staging: safe
 # tenant: test
 # concurrency: exclusive
-# services: bridge commodore foghorn skipper
+# services: bridge commodore foghorn lookout skipper
 # The services name the addresses of the cluster they run on. What Bridge tells
 # agents (its discovery files, where it sends one without a login, its list of
 # knowledge sources and its self-hosting prompt) names only this cluster's hosts.

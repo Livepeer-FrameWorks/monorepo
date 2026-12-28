@@ -4,8 +4,11 @@
 # container's logs for defect signatures, and tears the slot down.
 #
 #   STACK_SLOT=N            slot (default 1)
-#   STACK_SCENARIOS=...     default | manual | all | failed | smoke | affected[:<base>] |
-#                           01,04,... (scenarios/list.sh);
+#   STACK_SCENARIOS=...     affected[:<base>] (when unset) | default | manual | all |
+#                           failed | smoke | 01,04,... (scenarios/list.sh);
+#                           affected: what the change since master can affect
+#                           (tags.py says why), or default when there is none;
+#                           a staging run without it takes default;
 #                           failed: the scenarios this slot's last run failed
 #                           ($STACK_STATE_DIR/failed-scenarios.txt), usually
 #                           with STACK_REUSE=1 (make verify-stack-rerun)
@@ -57,6 +60,23 @@ fi
 cd "$stack_repo_root" || exit 1
 # Another checkout's stack in this slot is neither reused nor torn down.
 stack_require_slot || exit 1
+
+# The change is read from this checkout's git, which stack-runner lacks, and
+# before the bring-up builds anything in it.
+selection=${STACK_SCENARIOS:-affected}
+case "$selection" in
+  affected | affected:*)
+    base=${selection#affected}
+    if selection=$(python3 "$here/tags.py" affected "$here/scenarios" ${base:+"${base#:}"}); then
+      echo "running scenarios $selection"
+    elif [ -z "${STACK_SCENARIOS:-}" ]; then
+      echo "the change since master is unreadable: running every default scenario"
+      selection=default
+    else
+      exit 1
+    fi
+    ;;
+esac
 
 teardown() {
   local rc=$?
@@ -114,22 +134,13 @@ install_stack_browser_deps "$stack_repo_root" ||
   echo "WARN: the stack browser fixture's install failed; scenario 62 will fail"
 build_npm_api_dist "$stack_repo_root"
 
-selection=${STACK_SCENARIOS:-default}
-case "$selection" in
-  affected | affected:*)
-    # The change is read from this checkout's git, which stack-runner lacks.
-    base=${selection#affected}
-    selection=$(python3 "$here/tags.py" affected "$here/scenarios" ${base:+"${base#:}"}) || exit 1
-    echo "STACK_SCENARIOS=${STACK_SCENARIOS}: $selection"
-    ;;
-esac
 scenarios=()
 while IFS= read -r path; do
   [ -n "$path" ] && scenarios+=("$path")
 done < <(stack_compose exec -T -e STACK_SCENARIOS="$selection" \
   -e STACK_FAILED_FILE="/repo/.stack/slot-$STACK_SLOT/failed-scenarios.txt" stack-runner \
   bash /repo/scripts/stack/scenarios/list.sh)
-[ "${#scenarios[@]}" -gt 0 ] || { echo "no scenarios selected (STACK_SCENARIOS=${STACK_SCENARIOS:-default})"; exit 1; }
+[ "${#scenarios[@]}" -gt 0 ] || { echo "no scenarios selected (STACK_SCENARIOS=${STACK_SCENARIOS:-affected})"; exit 1; }
 # shellcheck source=scripts/stack/needs_cli.sh
 . "$stack_repo_root/scripts/stack/needs_cli.sh"
 cli_scenarios=0

@@ -1,8 +1,70 @@
-# Changed path (fnmatch glob, first match wins) -> the stack services it
-# builds into (tags.py). "scenario": the scenario file itself; "smoke": only
-# the smoke set; "all": every default scenario. A path no line matches
-# selects every default scenario.
+# Changed path (fnmatch glob, * also matches /, first match wins) -> what it
+# reaches in the running stack (tags.py):
+#   <service>  every default scenario declaring that service
+#   <number>   that scenario
+#   scenario   the scenario file itself
+#   go         the services whose code imports the Go package the file is in or
+#              generates, directly or through other packages; an embedded file
+#              belongs to the package around it
+#   database   the service that owns the database the file is named for
+#   helper     the scenarios using what changed in a scripts/stack file: the
+#              function, or the whole file for a change outside functions
+#   compose    the services whose compose block changed
+#   smoke      only the smoke set
+#   all        every default scenario
+# A path no line matches selects every default scenario and is named in the
+# output. Go tests select nothing beyond the smoke set.
+#
+# Skipper mounts its knowledge files, Markdown included.
+config/skipper/*	skipper
+*.md	smoke
+*.MD	smoke
 scripts/stack/scenarios/[0-9]*-*.sh	scenario
+# The runner itself, which the smoke set runs through completely.
+scripts/stack/scenarios/list.sh	smoke
+scripts/stack/tags.py	smoke
+scripts/stack/affected.tsv	smoke
+scripts/stack/verify.sh	smoke
+scripts/stack/down.sh	smoke
+scripts/stack/run-one.sh	smoke
+scripts/stack/schedule.py	smoke
+scripts/stack/scenario-knobs.sh	smoke
+# Which scenarios get a CLI built: those naming it, and those using extra_edge.sh.
+scripts/stack/needs_cli.sh	cli 51 70 127
+# Bring-up, sign-in and the checks after a run, whose result depends on what
+# each scenario did.
+scripts/stack/up.sh	all
+scripts/stack/runner.Dockerfile	all
+scripts/stack/common.sh	all
+scripts/stack/test-tenant.sh	all
+scripts/stack/stack-qa-tenant.sh	all
+scripts/stack/sweep.sh	all
+scripts/stack/sweep.py	all
+scripts/stack/logcheck.sh	all
+# Used only with STACK_TARGET=staging, or by a command of its own.
+scripts/stack/verify-target.sh	smoke
+scripts/stack/run-disruptive.sh	smoke
+scripts/stack/run-credentials.sh	smoke
+scripts/stack/staging-*.sh	smoke
+scripts/stack/staging_guard.py	smoke
+scripts/stack/deployment_evidence.py	smoke
+scripts/stack/release_targets.py	smoke
+scripts/stack/edge_release_staging.sh	smoke
+scripts/stack/imap-verification.py	smoke
+scripts/stack/playback_accounts.py	smoke
+scripts/stack/mist-stress.sh	smoke
+scripts/stack/probe_livepeer_memory.py	smoke
+# The Mist build of MIST_SOURCE_DIR.
+scripts/stack/mist.Dockerfile	edge livepeer
+scripts/stack/stage-mist-tree.sh	edge livepeer
+# What every run signs in and reads its declaration with; 57 also runs the signer.
+scripts/stack/walletsign/*	57
+scripts/stack/bootstrapdecl/*	smoke
+# The double behind the edge certificates of every bring-up.
+scripts/stack/navigator/*	smoke
+scripts/stack/*	helper
+docker-compose.yml	compose
+docker-compose.stack.yml	compose
 api_balancing/*	foghorn
 api_sidecar/*	edge
 edge/*	edge
@@ -16,20 +78,82 @@ api_firehose/*	decklog
 api_realtime/*	signalman
 api_webhooks/*	bosun
 api_consultant/*	skipper
+api_incidents/*	lookout
+api_assets/*	chandler
+api_mesh/*	privateer
 api_network_observer/*	network-observer
+# Not in the stack, whose Navigator is a double (scripts/stack/navigator).
+api_dns/*	smoke
+api_forms/*	smoke
+api_rooms/*	smoke
+api_ticketing/*	smoke
 cli/*	cli
 npm_api/*	sdk
 sdk_go/*	sdk
 sdk_python/*	sdk
+sdk_conformance/*	smoke
 npm_player/*	player
+pkg/go.mod	all
+pkg/go.sum	all
+pkg/proto/Makefile	smoke
+pkg/proto/buf*.yaml	smoke
+pkg/*/.gitkeep	smoke
+pkg/database/sql/*.go	go
+pkg/database/sql/clickhouse/*	periscope
+pkg/database/sql/migrations/clickhouse/*	periscope
+pkg/database/sql/seeds/static/*	periscope
+pkg/database/sql/seeds/demo/clickhouse*	periscope
+pkg/database/sql/*	database
+pkg/graphql/*	go bridge sdk
+pkg/*	go
+config/env/*	all
+config/infrastructure.yaml	63
+config/schema-contract-engines.yaml	smoke
+# Every bring-up runs these two; the smoke set shows whether they work.
+scripts/env/*	smoke
+scripts/internalpki/*	smoke
+scripts/edge-dev-dist.sh	edge livepeer
+scripts/resolve-mist-release.sh	edge livepeer
+scripts/resolve-golivepeer-release.sh	livepeer
+scripts/test-hosted-alias-ingress.sh	63
+scripts/*	smoke
+# The stack takes from the Makefile the edge staging, the demo seed, the CLI
+# and what these scenarios run.
+Makefile	27 54 57 63
+package.json	sdk player
+pnpm-lock.yaml	sdk player
+pnpm-workspace.yaml	sdk player
+patches/*	sdk player
+.npmrc	sdk player
 docs/*	smoke
 website_application/*	smoke
 website_docs/*	smoke
 website_marketing/*	smoke
+packages/*	smoke
 app_android/*	smoke
 app_mac/*	smoke
 npm_studio/*	smoke
 brand/*	smoke
 ansible/*	smoke
+tools/*	smoke
+infrastructure/clickhouse/*	periscope
+infrastructure/postgres/*	all
+infrastructure/two-cell/*	edge foghorn
+infrastructure/edge/*	edge
+infrastructure/mistserver.conf	edge
 infrastructure/*	smoke
-*.md	smoke
+.github/*	smoke
+.changeset/*	smoke
+.vscode/*	smoke
+.dockerignore	all
+.editorconfig	smoke
+.gitignore	smoke
+.go-version	smoke
+.golangci*	smoke
+.gremlins.yaml	smoke
+.prettierignore	smoke
+codecov.yml	smoke
+eslint.base.config.js	smoke
+knip.json	smoke
+lefthook.yml	smoke
+prettier.config.js	smoke

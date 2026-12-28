@@ -2,7 +2,7 @@
 # stack-scenario: manual
 # staging: unsafe, stages its backfill by rewriting Foghorn's artifact rows, and staging's databases are read-only for a run
 # concurrency: exclusive
-# services: bridge commodore edge foghorn
+# services: bridge chandler commodore edge foghorn
 # A published clip whose one processing run left no thumbnail attempt (failed
 # Thumbs process, refused mint, upload that never landed) is ready without
 # thumbnails. The backfill must queue a thumbnail job for it, Helmsman must run
