@@ -5097,11 +5097,6 @@ func (s *CommodoreServer) Login(ctx context.Context, req *commodorepb.LoginReque
 		return nil, grpcutil.EmailNotVerifiedError()
 	}
 
-	// Update last login (best effort)
-	if updateErr := queries.TouchUserLastLogin(ctx, commodoredb.TouchUserLastLoginParams{ID: user.ID, TenantID: user.TenantID}); updateErr != nil {
-		s.logger.WithError(updateErr).Debug("Failed to update last_login_at")
-	}
-
 	var response *commodorepb.AuthResponse
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
 		var issueErr error
@@ -6504,8 +6499,9 @@ func (s *CommodoreServer) verifyWalletProof(ctx context.Context, req *commodorep
 
 }
 
-// VerifyWalletAuth consumes one signature challenge without creating an
-// interactive session, refresh credential or sign-in event.
+// VerifyWalletAuth consumes one signature challenge and records the user's
+// sign-in time, without creating an interactive session, refresh credential or
+// sign-in event.
 func (s *CommodoreServer) VerifyWalletAuth(ctx context.Context, req *commodorepb.WalletLoginRequest) (*commodorepb.WalletAuthResponse, error) {
 	if !middleware.IsServiceCall(ctx) {
 		return nil, status.Error(codes.PermissionDenied, "service authentication required")
@@ -6514,10 +6510,15 @@ func (s *CommodoreServer) VerifyWalletAuth(ctx context.Context, req *commodorepb
 	if err != nil {
 		return nil, err
 	}
+	queries := commodoredb.New(s.db)
 	if !profile.IsActive {
-		inactiveErr := s.inactiveUserError(ctx, commodoredb.New(s.db), profile.TenantID)
+		inactiveErr := s.inactiveUserError(ctx, queries, profile.TenantID)
 		s.observeWalletRefusal(ctx, address, inactiveErr)
 		return nil, inactiveErr
+	}
+	// A failed write does not refuse a wallet that proved itself.
+	if touchErr := queries.TouchUserLastLogin(ctx, commodoredb.TouchUserLastLoginParams{ID: profile.ID, TenantID: profile.TenantID}); touchErr != nil {
+		s.logger.WithError(touchErr).Warn("Failed to record the sign-in time of a wallet user")
 	}
 	return &commodorepb.WalletAuthResponse{User: profile.toProtoUser(profile.ID, profile.TenantID), WalletAddress: address}, nil
 }
@@ -6537,11 +6538,6 @@ func (s *CommodoreServer) WalletLogin(ctx context.Context, req *commodorepb.Wall
 		ChainType: string(auth.ChainEthereum), WalletAddress: normalizedAddr,
 	}); touchErr != nil {
 		s.logger.WithError(touchErr).Debug("Failed to update wallet last_auth_at")
-	}
-
-	// Update last_login_at on user
-	if touchErr := queries.TouchUserLastLogin(ctx, commodoredb.TouchUserLastLoginParams{ID: userID, TenantID: tenantID}); touchErr != nil {
-		s.logger.WithError(touchErr).Debug("Failed to update wallet user last_login_at")
 	}
 
 	if !profile.IsActive {

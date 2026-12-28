@@ -24,7 +24,8 @@ conservative 90-day maximum. Android is not an implemented client.
 
 Commodore verifies wallet proofs through `VerifyWalletAuth`; Bridge then mints
 the MCP handoff with `GenerateWalletBearerJWT`, using its existing JWT signing
-secret. This programmatic bearer has no `sid` or refresh token. It is separate
+secret. This programmatic bearer has no `sid` or refresh token. The proof sets the
+user's `last_login_at` but writes no sign-in event. The bearer is separate
 from Commodore's interactive issuer and can be ended early by the user-wide
 revocation cutoff, account deactivation or wallet unlinking.
 
@@ -33,7 +34,7 @@ revocation cutoff, account deactivation or wallet unlinking.
 Password login, explicit wallet login, PKCE exchange and approved device-code
 pickup all use `issueUserSessionTx`. The issuer locks the user, reads current
 account state, enforces the 100-live-session limit and writes the session,
-refresh hash and sign-in event in one transaction. At the limit it revokes the
+refresh hash, sign-in event and the user's `last_login_at` in one transaction. At the limit it revokes the
 oldest idle session. Password login also rechecks the verified password hash
 under that lock so a concurrent reset cannot turn an old proof into a new
 session. Wallet issuance resolves the verified address to its owned identity

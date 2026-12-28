@@ -55,6 +55,17 @@ VALUES($1,$2,'sessions@example.test','unused','owner',true,true)`, userID, tenan
 		}
 		return response
 	}
+	signedIn := func() bool {
+		t.Helper()
+		var recorded bool
+		if err := db.QueryRowContext(ctx, `SELECT last_login_at IS NOT NULL FROM commodore.users WHERE tenant_id=$1 AND id=$2`, tenantID, userID).Scan(&recorded); err != nil {
+			t.Fatal(err)
+		}
+		return recorded
+	}
+	if signedIn() {
+		t.Fatal("a user without a session has a sign-in time")
+	}
 	claims := func(response *commodorepb.AuthResponse) *auth.Claims {
 		t.Helper()
 		c, err := auth.ValidateInteractiveJWT(response.GetToken(), s.settings().JWTSecret)
@@ -64,6 +75,9 @@ VALUES($1,$2,'sessions@example.test','unused','owner',true,true)`, userID, tenan
 		return c
 	}
 	browser, cli, tray := issue("web", "password"), issue("cli", "device_code"), issue("tray-mac", "pkce")
+	if !signedIn() {
+		t.Fatal("issued sessions left no sign-in time")
+	}
 	for _, entry := range []struct {
 		response *commodorepb.AuthResponse
 		days     int

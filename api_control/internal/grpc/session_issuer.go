@@ -129,6 +129,10 @@ func (s *CommodoreServer) issueUserSessionTx(ctx context.Context, tx *sql.Tx, us
 	if _, err := queries.LockAuthSessionUser(ctx, commodoredb.LockAuthSessionUserParams{TenantID: tenantID, ID: userID}); err != nil {
 		return nil, err
 	}
+	// A refusal below rolls this back with the rest of the transaction.
+	if err := queries.TouchUserLastLogin(ctx, commodoredb.TouchUserLastLoginParams{ID: userID, TenantID: tenantID}); err != nil {
+		return nil, err
+	}
 	userRow, err := queries.GetRefreshUser(ctx, commodoredb.GetRefreshUserParams{ID: userID, TenantID: tenantID})
 	if err != nil {
 		return nil, err

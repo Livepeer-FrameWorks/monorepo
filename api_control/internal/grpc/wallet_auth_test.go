@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -34,6 +35,7 @@ func TestVerifyWalletAuthCreatesNoSessionOrRefreshCredential(t *testing.T) {
 		mock.ExpectQuery(`FROM commodore.users\s+WHERE users.id = \$1 AND users.tenant_id = \$2`).WithArgs(sessionTestUserID, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "email", "first_name", "last_name", "role", "permissions", "is_active", "verified", "last_login_at", "created_at", "updated_at", "platform_operator"}).
 				AddRow(sessionTestUserID, testTenantID, "wallet@example.com", nil, nil, "owner", "{}", true, true, nil, time.Now(), time.Now(), false))
+		mock.ExpectExec(`UPDATE commodore.users\s+SET last_login_at = NOW\(\)`).WithArgs(sessionTestUserID, testTenantID).WillReturnResult(sqlmock.NewResult(0, 1))
 		response, err := s.VerifyWalletAuth(ctx, &commodorepb.WalletLoginRequest{WalletAddress: address, Message: message, Signature: signature})
 		if err != nil || response.GetUser().GetId() != sessionTestUserID || response.GetWalletAddress() != address {
 			t.Fatalf("verified wallet: response=%+v err=%v", response, err)
@@ -49,6 +51,33 @@ func TestVerifyWalletAuthCreatesNoSessionOrRefreshCredential(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Every way to open a session records the sign-in on the user, inside the
+// transaction that a refusal rolls back.
+func TestSessionIssuanceRecordsTheSignInInItsTransaction(t *testing.T) {
+	for _, method := range []string{"password", "wallet", "pkce", "device_code"} {
+		t.Run(method, func(t *testing.T) {
+			s, mock, done := newMockServer(t)
+			defer done()
+			failure := errors.New("user row unreadable")
+			mock.ExpectBegin()
+			mock.ExpectQuery(`FOR UPDATE`).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(sessionTestUserID))
+			mock.ExpectExec(`UPDATE commodore.users\s+SET last_login_at = NOW\(\)`).WithArgs(sessionTestUserID, testTenantID).WillReturnResult(sqlmock.NewResult(0, 1))
+			mock.ExpectQuery(`FROM commodore.users`).WillReturnError(failure)
+			mock.ExpectRollback()
+			err := s.withEventTx(context.Background(), func(tx *sql.Tx) error {
+				_, issueErr := s.issueUserSessionTx(context.Background(), tx, sessionTestUserID, testTenantID, SessionContext{ClientID: "web", AuthMethod: method})
+				return issueErr
+			})
+			if !errors.Is(err, failure) {
+				t.Fatalf("issuance error = %v", err)
+			}
+			if err := mock.ExpectationsWereMet(); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
 
