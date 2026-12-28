@@ -372,7 +372,10 @@ func (h *Handlers) deleteClipImmediate(clipHash string) (uint64, error) {
 		return 0, nil // Not an error, just nothing to delete
 	}
 
-	totalSize, leaseHeld := deleteAssetPaths("clip", clipHash, matches)
+	totalSize, leaseHeld, err := deleteAssetPaths("clip", clipHash, matches)
+	if err != nil {
+		return totalSize, err
+	}
 
 	// Symlinks: never lease-protected, but only remove when the primary delete
 	// for that hash succeeded (i.e. no lease held), to avoid stripping pointers
@@ -552,7 +555,10 @@ func (h *Handlers) deleteVODImmediate(vodHash string) (uint64, error) {
 		return 0, nil
 	}
 
-	totalSize, leaseHeld := deleteAssetPaths("vod", vodHash, matches)
+	totalSize, leaseHeld, err := deleteAssetPaths("vod", vodHash, matches)
+	if err != nil {
+		return totalSize, err
+	}
 
 	if !leaseHeld {
 		forgetArtifact(vodHash)
@@ -598,14 +604,21 @@ func (h *Handlers) assetLocalPaths(hash string) ([]string, error) {
 
 // deleteAssetPaths removes the given paths of one artifact and returns the
 // bytes freed and whether a lease kept any of them. A leased path stays for
-// the caller's deferred delete to retry.
-func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
+// the caller's deferred delete to retry. A path it could not remove is an
+// error, because the node reports the artifact deleted when there is none; the
+// other paths are still removed.
+func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool, error) {
 	var totalSize uint64
 	var leaseHeld bool
+	var failed error
 	for _, filePath := range paths {
 		info, err := os.Stat(filePath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			logger.WithError(err).WithField("file", filePath).Warn("Failed to stat artifact file")
+			failed = errors.Join(failed, err)
 			continue
 		}
 
@@ -626,6 +639,7 @@ func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
 					continue
 				}
 				logger.WithError(rmErr).WithField("file", filePath).Warn("Failed to remove artifact block dir")
+				failed = errors.Join(failed, rmErr)
 				continue
 			}
 			totalSize += dirBytes
@@ -649,6 +663,7 @@ func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
 				continue
 			}
 			logger.WithError(err).WithField("file", filePath).Warn("Failed to remove artifact file")
+			failed = errors.Join(failed, err)
 			continue
 		}
 
@@ -660,7 +675,7 @@ func deleteAssetPaths(kind, hash string, paths []string) (uint64, bool) {
 			"size": fileSize,
 		}).Debug("Deleted artifact file")
 	}
-	return totalSize, leaseHeld
+	return totalSize, leaseHeld, failed
 }
 
 // removeEmptyDir removes a directory only if it's empty

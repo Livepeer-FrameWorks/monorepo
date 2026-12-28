@@ -271,3 +271,102 @@ func TestDeleteVOD_EmptyHash(t *testing.T) {
 		t.Fatal("expected error for empty hash")
 	}
 }
+
+// A recording that never wrote its manifest, or lost it, still has segments.
+func TestDeleteDVR_WithoutManifest(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	segments := filepath.Join(h.storagePath, "dvr", "stream1", "dvr-no-manifest", "segments")
+	if err := os.MkdirAll(segments, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(segments, "1.ts"), []byte("bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.DeleteDVR("dvr-no-manifest"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(segments)); !os.IsNotExist(err) {
+		t.Fatalf("the recording was reported deleted and its directory stayed: %v", err)
+	}
+}
+
+// The node reports an artifact deleted when the delete returns no error, so a
+// file it could not remove is an error.
+func TestDelete_ReportsAFileThatStayed(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes files from a read-only directory")
+	}
+	for _, kind := range []string{"clip", "vod"} {
+		h := setupDeleteHandlers(t)
+		dir := filepath.Join(h.storagePath, kind+"s")
+		if kind == "vod" {
+			dir = filepath.Join(h.storagePath, "vod")
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "stuck.mp4"), []byte("bytes"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(dir, 0o555); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		var err error
+		if kind == "clip" {
+			_, err = h.DeleteClip("stuck")
+		} else {
+			_, err = h.DeleteVOD("stuck")
+		}
+		if err == nil {
+			t.Errorf("%s reported deleted while its file stayed", kind)
+		}
+	}
+}
+
+// A recording leaves the dvr tree before its files are removed. When a file
+// stays, no call reports it deleted until the file is gone.
+func TestDeleteDVR_ReportsAFileThatStayedAfterItLeftTheTree(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes files from a read-only directory")
+	}
+	h := setupDeleteHandlers(t)
+	installTestTracker(t)
+	segments := filepath.Join(h.storagePath, "dvr", "stream1", "dvr-stuck", "segments")
+	if err := os.MkdirAll(segments, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(segments, "1.ts"), []byte("bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(segments, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	find := func() []string {
+		left, err := filepath.Glob(filepath.Join(h.storagePath, ".retired-dvr", "*", "dvr-stuck", "segments"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return left
+	}
+	t.Cleanup(func() {
+		for _, dir := range find() {
+			_ = os.Chmod(dir, 0o755)
+		}
+	})
+	for call := range 2 {
+		if _, err := h.deleteDVRImmediate("dvr-stuck"); err == nil {
+			t.Errorf("call %d reports the recording deleted while its file stays", call+1)
+		}
+	}
+	left := find()
+	if len(left) != 1 {
+		t.Fatalf("left = %v", left)
+	}
+	if err := os.Chmod(left[0], 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.deleteDVRImmediate("dvr-stuck"); err != nil || len(find()) != 0 {
+		t.Errorf("err = %v, left = %v; want the rest removed", err, find())
+	}
+}
