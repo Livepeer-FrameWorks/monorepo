@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/ethereum/go-ethereum/crypto"
 	"github.com/sirupsen/logrus"
@@ -286,7 +287,7 @@ func TestRPCBlockByNumberDecodesHashOnlyTransactions(t *testing.T) {
 	appconfigtest.Set(t, "BASE_RPC_ENDPOINT", server.URL)
 
 	monitor := &CryptoMonitor{rpc: NewRPCClient()}
-	block, err := monitor.endpointBlockByNumber(context.Background(), server.URL, 42, false)
+	block, err := monitor.quorumSource().endpointBlockByNumber(context.Background(), server.URL, 42, false)
 	if err != nil {
 		t.Fatalf("endpointBlockByNumber: %v", err)
 	}

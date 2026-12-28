@@ -82,7 +82,12 @@ startup for every network where that is the case. Use endpoints from
 providers that do not share infrastructure; two URLs served by the same
 provider do not protect against that provider reporting a false transfer.
 
-x402 settlement, price feeds and sweeps read through the single endpoint
+x402 settlement reads the state of an authorization, the transaction receipt and
+the finalized block from the same endpoints and needs the same majority. An
+answer that is missing or malformed is unknown: Purser asks again and neither
+fails nor credits the payment.
+
+Price feeds, sweeps and the x402 gas wallet read through the single endpoint
 setting only; when it is empty they use its built-in public default.
 
 ## Emergency controls

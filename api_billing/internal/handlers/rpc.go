@@ -139,7 +139,7 @@ func (c *RPCClient) CallEndpoint(ctx context.Context, rpcEndpoint string, method
 	}
 
 	var rpcResp struct {
-		Result any              `json:"result"`
+		Result json.RawMessage  `json:"result"`
 		Error  *json.RawMessage `json:"error"`
 	}
 	if unmarshalErr := json.Unmarshal(body, &rpcResp); unmarshalErr != nil {
@@ -150,11 +150,7 @@ func (c *RPCClient) CallEndpoint(ctx context.Context, rpcEndpoint string, method
 		return fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
 	}
 
-	resultJSON, err := json.Marshal(rpcResp.Result)
-	if err != nil {
-		return err
-	}
-	return json.Unmarshal(resultJSON, result)
+	return decodeRPCResult(rpcResp.Result, result)
 }
 
 // BatchCall executes a bounded JSON-RPC batch in one HTTP request. EVM
@@ -215,10 +211,7 @@ func (c *RPCClient) BatchCallEndpoint(ctx context.Context, rpcEndpoint string, c
 		if len(item.Error) > 0 && string(item.Error) != "null" {
 			return fmt.Errorf("RPC batch call %d error: %s", item.ID, string(item.Error))
 		}
-		if len(item.Result) == 0 {
-			return fmt.Errorf("RPC batch call %d omitted result", item.ID)
-		}
-		if err := json.Unmarshal(item.Result, calls[index].Result); err != nil {
+		if err := decodeRPCResult(item.Result, calls[index].Result); err != nil {
 			return fmt.Errorf("decode RPC batch call %d: %w", item.ID, err)
 		}
 	}

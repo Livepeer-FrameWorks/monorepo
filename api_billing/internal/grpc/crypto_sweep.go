@@ -340,11 +340,11 @@ func (s *PurserServer) recheckSweepItemBeforeBroadcast(ctx context.Context, netw
 	}, &encodedState); err != nil {
 		return fmt.Errorf("read current USDC authorization state: %w", err)
 	}
-	used, err := parseSweepHex(encodedState)
+	used, err := handlers.ParseAuthorizationState(encodedState)
 	if err != nil {
-		return fmt.Errorf("invalid USDC authorization state")
+		return err
 	}
-	if used.Sign() != 0 {
+	if used {
 		return fmt.Errorf("USDC sweep authorization is already used")
 	}
 	finality, err := handlers.GetFinalityHead(ctx, s.rpcClient, network)
@@ -948,7 +948,12 @@ func (s *PurserServer) ReconcileCryptoSweep(ctx context.Context, req *purserpb.R
 			response.PendingItems++
 			continue
 		}
-		if receipt.Status == "0x0" {
+		succeeded, statusErr := handlers.ParseReceiptStatus(receipt.Status)
+		if statusErr != nil {
+			response.PendingItems++
+			continue
+		}
+		if !succeeded {
 			response.FailedItems++
 			if !req.GetDryRun() {
 				_ = purserdb.New(s.db).MarkCryptoSweepItemFailed(ctx, itemID)
@@ -961,7 +966,7 @@ func (s *PurserServer) ReconcileCryptoSweep(ctx context.Context, req *purserpb.R
 			continue
 		}
 		var canonical sweepRPCBlock
-		if err := s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{receipt.BlockNumber, false}, &canonical); err != nil || !strings.EqualFold(canonical.Hash, receipt.BlockHash) {
+		if err := s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{receipt.BlockNumber, false}, &canonical); err != nil || !handlers.SameBlockHash(canonical.Hash, receipt.BlockHash) {
 			response.PendingItems++
 			continue
 		}
@@ -1043,7 +1048,7 @@ func (s *PurserServer) canonicalSweepReceipt(ctx context.Context, network handle
 	if err := s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{receipt.BlockNumber, false}, &canonical); err != nil {
 		return nil, false, err
 	}
-	return receipt, strings.EqualFold(canonical.Hash, receipt.BlockHash), nil
+	return receipt, handlers.SameBlockHash(canonical.Hash, receipt.BlockHash), nil
 }
 
 func (s *PurserServer) sweepAuthorizationUsed(ctx context.Context, network handlers.NetworkConfig, item sweepReleaseItem, blockTag string) (bool, error) {
@@ -1064,11 +1069,7 @@ func (s *PurserServer) sweepAuthorizationUsed(ctx context.Context, network handl
 	}, &result); err != nil {
 		return false, err
 	}
-	parsed, err := parseSweepHex(result)
-	if err != nil {
-		return false, err
-	}
-	return parsed.Sign() != 0, nil
+	return handlers.ParseAuthorizationState(result)
 }
 
 func (s *PurserServer) evaluateSweepRelease(ctx context.Context, network handlers.NetworkConfig, expiresAt time.Time, item sweepReleaseItem) sweepReleaseDecision {
@@ -1084,7 +1085,11 @@ func (s *PurserServer) evaluateSweepRelease(ctx context.Context, network handler
 		if err != nil || receipt == nil || !canonical {
 			return sweepReleaseDecision{action: "quarantined", reason: "broadcast transaction outcome is not canonically finalized"}
 		}
-		if receipt.Status != "0x0" {
+		succeeded, statusErr := handlers.ParseReceiptStatus(receipt.Status)
+		if statusErr != nil {
+			return sweepReleaseDecision{action: "quarantined", reason: "broadcast transaction receipt has no readable outcome"}
+		}
+		if succeeded {
 			return sweepReleaseDecision{action: "blocked", reason: "broadcast transaction succeeded; reconcile the batch"}
 		}
 		if item.asset == "USDC" && !expired {
@@ -1177,7 +1182,7 @@ func (s *PurserServer) releaseSweepBatch(ctx context.Context, batchID, reason st
 	}
 	var snapshotCanonical sweepRPCBlock
 	lineageErr := s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", snapshot.SnapshotBlock), false}, &snapshotCanonical)
-	lineageValid := lineageErr == nil && strings.EqualFold(snapshotCanonical.Hash, snapshot.SnapshotBlockHash)
+	lineageValid := lineageErr == nil && handlers.SameBlockHash(snapshotCanonical.Hash, snapshot.SnapshotBlockHash)
 	response := &purserpb.ReleaseCryptoSweepResponse{
 		BatchId: batchID, ManifestChecksum: checksum, DryRun: dryRun, Status: "unchanged",
 	}

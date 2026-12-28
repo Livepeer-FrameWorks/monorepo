@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
+
 	"github.com/shopspring/decimal"
 )
 
@@ -59,14 +60,6 @@ func TestMoneyAuditInvoiceAndClaimIdentifiers(t *testing.T) {
 func TestMoneyAuditStateAndAmountHelpers(t *testing.T) {
 	if finalizedInvoiceStatus(decimal.Zero) != "paid" || finalizedInvoiceStatus(decimal.NewFromInt(1)) != "pending" {
 		t.Fatal("invoice final status does not distinguish zero from collectible value")
-	}
-	for _, value := range []string{"0x0", "0x00", "garbage"} {
-		if !isZeroHex(value) {
-			t.Errorf("isZeroHex(%q) = false", value)
-		}
-	}
-	if isZeroHex("0x1") {
-		t.Fatal("non-zero quantity classified as zero")
 	}
 	if !legacyHasJointProcessingKeys(map[string]float64{"video:h264": 1}) || legacyHasJointProcessingKeys(map[string]float64{"video": 1}) {
 		t.Fatal("legacy joint-processing key detection is inconsistent")

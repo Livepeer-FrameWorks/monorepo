@@ -2,16 +2,14 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"math/big"
-	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"frameworks/api_billing/internal/appconfig"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 
 	"github.com/ethereum/go-ethereum/crypto"
@@ -228,59 +226,14 @@ func (m *GasWalletMonitor) checkAllBalances() {
 
 // getBalance fetches the ETH balance for the gas wallet on a specific network
 func (m *GasWalletMonitor) getBalance(network NetworkConfig) (*GasWalletBalance, error) {
-	rpcEndpoint := network.GetRPCEndpointWithDefault()
-	if rpcEndpoint == "" {
-		return nil, fmt.Errorf("no RPC endpoint for network %s", network.Name)
+	var balanceHex string
+	if err := NewRPCClient().Call(context.Background(), network, "eth_getBalance", []any{m.address, "latest"}, &balanceHex); err != nil {
+		return nil, err
 	}
-
-	// Call eth_getBalance via JSON-RPC
-	reqBody := map[string]interface{}{
-		"jsonrpc": "2.0",
-		"method":  "eth_getBalance",
-		"params":  []interface{}{m.address, "latest"},
-		"id":      1,
-	}
-
-	reqJSON, err := json.Marshal(reqBody)
+	balanceWei, err := parseRPCQuantity(balanceHex)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("invalid gas wallet balance %q: %w", balanceHex, err)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, strings.NewReader(string(reqJSON)))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var rpcResp struct {
-		Result string           `json:"result"`
-		Error  *json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return nil, err
-	}
-
-	if rpcResp.Error != nil {
-		return nil, fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
-	}
-
-	// Parse hex balance
-	balanceWei := new(big.Int)
-	balanceWei.SetString(strings.TrimPrefix(rpcResp.Result, "0x"), 16)
 
 	// Convert to ETH (float64)
 	balanceFloat := new(big.Float).SetInt(balanceWei)

@@ -72,6 +72,7 @@ type X402Handler struct {
 	logger                logging.Logger
 	hdwallet              *HDWallet
 	rpc                   *RPCClient
+	chains                chainVerifier
 	gasWalletPrivKey      string // Single privkey = same address on all EVM chains
 	gasWalletAddress      string // Derived from privkey
 	includeTestnets       bool   // Whether to accept testnet payments
@@ -1401,33 +1402,11 @@ func (h *X402Handler) waitForSettlementConfirmation(ctx context.Context, network
 	defer ticker.Stop()
 
 	for {
-		var receipt *TransactionReceipt
-		if err := h.rpc.Call(ctx, network, "eth_getTransactionReceipt", []any{txHash}, &receipt); err != nil {
-			return nil, fmt.Errorf("get transaction receipt: %w", err)
-		}
-		if receipt != nil {
-			if receipt.Status != "0x1" {
-				return nil, errX402TransactionReverted
-			}
-			if err := validateX402TransferReceipt(receipt, network, auth); err != nil {
-				return nil, err
-			}
-
-			blockNumber := parseHexInt64(receipt.BlockNumber)
-			finality, err := GetFinalityHead(ctx, h.rpc, network)
-			if err != nil {
-				return nil, err
-			}
-			if blockNumber > 0 && finality.Number >= blockNumber {
-				var canonical rpcBlockHeader
-				if err := h.rpc.Call(ctx, network, "eth_getBlockByNumber", []any{receipt.BlockNumber, false}, &canonical); err != nil {
-					return nil, fmt.Errorf("get canonical receipt block: %w", err)
-				}
-				if receipt.BlockHash != "" && !strings.EqualFold(receipt.BlockHash, canonical.Hash) {
-					return nil, fmt.Errorf("receipt block is not canonical")
-				}
-				return receipt, nil
-			}
+		receipt, err := h.finalizedSettlementReceipt(ctx, network, txHash, auth)
+		// Endpoints learn of a new block at different moments, so a missing
+		// quorum is asked again like a missing receipt.
+		if receipt != nil || (err != nil && !errors.Is(err, errRPCQuorum)) {
+			return receipt, err
 		}
 
 		select {
@@ -1436,6 +1415,41 @@ func (h *X402Handler) waitForSettlementConfirmation(ctx context.Context, network
 		case <-ticker.C:
 		}
 	}
+}
+
+// finalizedSettlementReceipt returns the transaction's successful receipt once
+// its block is finalized and canonical, and nil before that.
+func (h *X402Handler) finalizedSettlementReceipt(ctx context.Context, network NetworkConfig, txHash string, auth *X402Authorization) (*TransactionReceipt, error) {
+	source := h.quorumSource()
+	receipt, err := quorumReceipt(ctx, source, network, txHash)
+	if err != nil {
+		return nil, fmt.Errorf("get transaction receipt: %w", err)
+	}
+	if receipt == nil {
+		return nil, nil //nolint:nilnil // nil is the answer "not final yet".
+	}
+	if receipt.Status != "0x1" {
+		return nil, errX402TransactionReverted
+	}
+	if transferErr := validateX402TransferReceipt(receipt, network, auth); transferErr != nil {
+		return nil, transferErr
+	}
+	finality, err := quorumFinalityHead(ctx, source, network)
+	if err != nil {
+		return nil, err
+	}
+	blockNumber := parseHexInt64(receipt.BlockNumber)
+	if finality.Number < blockNumber {
+		return nil, nil //nolint:nilnil // nil is the answer "not final yet".
+	}
+	canonical, err := quorumBlock(ctx, source, network, blockNumber, false)
+	if err != nil {
+		return nil, fmt.Errorf("get canonical receipt block: %w", err)
+	}
+	if !SameBlockHash(receipt.BlockHash, canonical.Hash) {
+		return nil, fmt.Errorf("receipt block is not canonical")
+	}
+	return receipt, nil
 }
 
 func authorizationFromStoredPayload(raw string) (*X402Authorization, error) {
@@ -1933,36 +1947,13 @@ func reverseX402RollupOnce(ctx context.Context, db *sql.DB, tenantID, nonceID st
 
 // Helper functions
 
+func (h *X402Handler) quorumSource() quorumSource {
+	return quorumSource{rpc: h.rpc, logger: h.logger, chains: &h.chains}
+}
+
+// checkNonceUsed reports whether the owner's authorization was used on chain.
 func (h *X402Handler) checkNonceUsed(ctx context.Context, network NetworkConfig, owner, nonce string) (bool, error) {
-	// Call USDC contract to check nonce status
-	// authorizationState(address authorizer, bytes32 nonce) returns (bool)
-	methodID := keccak256([]byte("authorizationState(address,bytes32)"))[0:4]
-	ownerBytes, err := padAddress(owner)
-	if err != nil {
-		return false, fmt.Errorf("owner: %w", err)
-	}
-	nonceBytes, err := padBytes32(nonce)
-	if err != nil {
-		return false, fmt.Errorf("nonce: %w", err)
-	}
-	callData := methodID
-	callData = append(callData, ownerBytes...)
-	callData = append(callData, nonceBytes...)
-
-	var result string
-	err = h.rpc.Call(ctx, network, "eth_call", []any{
-		map[string]string{
-			"to":   network.USDCContract,
-			"data": "0x" + hex.EncodeToString(callData),
-		},
-		"latest",
-	}, &result)
-	if err != nil {
-		return false, err
-	}
-
-	// Result is bool as uint256 (32 bytes), 1 = used, 0 = unused
-	return result != "0x0000000000000000000000000000000000000000000000000000000000000000", nil
+	return quorumAuthorizationState(ctx, h.quorumSource(), network, owner, nonce)
 }
 
 func (h *X402Handler) getUSDCBalance(ctx context.Context, network NetworkConfig, address string) (*big.Int, error) {

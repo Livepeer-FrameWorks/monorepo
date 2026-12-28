@@ -270,7 +270,7 @@ func (cm *CryptoMonitor) scanBatch(ctx context.Context, network NetworkConfig, n
 	if end > safeHead {
 		end = safeHead
 	}
-	batch, err := quorumRead(ctx, cm, network, fmt.Sprintf("blocks %d..%d", next, end),
+	batch, err := quorumRead(ctx, cm.quorumSource(), network, fmt.Sprintf("blocks %d..%d", next, end),
 		func(ctx context.Context, endpoint string) (scannedBatch, error) {
 			return cm.scanEndpointBatch(ctx, endpoint, network, next, end, addresses)
 		},
@@ -287,7 +287,7 @@ func (cm *CryptoMonitor) scanBatch(ctx context.Context, network NetworkConfig, n
 
 func (cm *CryptoMonitor) scanEndpointBatch(ctx context.Context, endpoint string, network NetworkConfig, next, end int64, addresses map[string]struct{}) (scannedBatch, error) {
 	if len(addresses) == 0 {
-		block, err := cm.endpointBlockByNumber(ctx, endpoint, end, false)
+		block, err := cm.quorumSource().endpointBlockByNumber(ctx, endpoint, end, false)
 		if err != nil {
 			return scannedBatch{}, newCryptoScannerError("empty_address_head", err)
 		}
@@ -308,11 +308,14 @@ func (cm *CryptoMonitor) scanEndpointBatch(ctx context.Context, endpoint string,
 		block := &blocks[index]
 		for _, transaction := range block.Transactions {
 			to := strings.ToLower(transaction.To)
-			if _, ok := addresses[to]; !ok || isZeroHex(transaction.Value) {
+			if _, ok := addresses[to]; !ok {
 				continue
 			}
 			amount, err := hexQuantityToDecimal(transaction.Value)
-			if err != nil || amount == "0" {
+			if err != nil {
+				return scannedBatch{}, newCryptoScannerError("native_value", fmt.Errorf("transaction %s: %w", transaction.Hash, err))
+			}
+			if amount == "0" {
 				continue
 			}
 			native = append(native, observedDeposit{
@@ -379,7 +382,11 @@ func (cm *CryptoMonitor) endpointSucceededTransfers(ctx context.Context, endpoin
 		if !strings.EqualFold(receipt.To, transfer.To) {
 			return nil, fmt.Errorf("receipt for %s names recipient %s, block lists %s", transfer.TxHash, receipt.To, transfer.To)
 		}
-		if parseHexInt64(receipt.Status) == 1 {
+		ok, err := ParseReceiptStatus(receipt.Status)
+		if err != nil {
+			return nil, fmt.Errorf("receipt for %s: %w", transfer.TxHash, err)
+		}
+		if ok {
 			succeeded = append(succeeded, transfer)
 		}
 	}
@@ -553,20 +560,28 @@ func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, endpoint string, netw
 			}).Warn("Dropping eth_getLogs result that is not a USDC Transfer")
 			continue
 		}
-		if log.Removed || len(log.Topics[1]) < 42 || len(log.Topics[2]) < 42 {
+		if log.Removed {
 			continue
+		}
+		if len(log.Topics[1]) != 66 || len(log.Topics[2]) != 66 {
+			return nil, fmt.Errorf("USDC transfer %s has malformed parties", log.TxHash)
 		}
 		toAddress := "0x" + log.Topics[2][len(log.Topics[2])-40:]
 		if _, ok := addresses[strings.ToLower(toAddress)]; !ok {
 			continue
 		}
-		amount, err := hexQuantityToDecimal(log.Data)
-		if err != nil || amount == "0" {
+		amount, amountErr := hexQuantityToDecimal(log.Data)
+		logIndex, indexErr := parseRPCInt64(log.LogIndex)
+		blockNumber, blockErr := parseRPCInt64(log.BlockNumber)
+		if err := errors.Join(amountErr, indexErr, blockErr); err != nil {
+			return nil, fmt.Errorf("USDC transfer %s: %w", log.TxHash, err)
+		}
+		if amount == "0" {
 			continue
 		}
 		events = append(events, observedDeposit{
-			Asset: "USDC", TxHash: log.TxHash, LogIndex: parseHexInt64(log.LogIndex),
-			BlockNumber: parseHexInt64(log.BlockNumber), BlockHash: log.BlockHash,
+			Asset: "USDC", TxHash: log.TxHash, LogIndex: logIndex,
+			BlockNumber: blockNumber, BlockHash: log.BlockHash,
 			From: "0x" + log.Topics[1][len(log.Topics[1])-40:], To: strings.ToLower(toAddress), Amount: amount,
 		})
 	}
@@ -661,10 +676,12 @@ func (cm *CryptoMonitor) rpcBlockNumber(ctx context.Context, network NetworkConf
 	}
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	answers := askEndpoints(readCtx, cm, network, endpoints, func(ctx context.Context, endpoint string) (int64, error) {
+	answers := askEndpoints(readCtx, cm.quorumSource(), network, endpoints, func(ctx context.Context, endpoint string) (int64, error) {
 		var value string
-		callErr := cm.rpc.CallEndpoint(ctx, endpoint, "eth_blockNumber", []any{}, &value)
-		return parseHexInt64(value), callErr
+		if callErr := cm.rpc.CallEndpoint(ctx, endpoint, "eth_blockNumber", []any{}, &value); callErr != nil {
+			return 0, callErr
+		}
+		return parseRPCInt64(value)
 	})
 	var firstErr error
 	for range endpoints {
@@ -680,17 +697,21 @@ func (cm *CryptoMonitor) rpcBlockNumber(ctx context.Context, network NetworkConf
 // rpcBlockByNumber returns the block a quorum of endpoints agrees on, compared
 // by hash.
 func (cm *CryptoMonitor) rpcBlockByNumber(ctx context.Context, network NetworkConfig, number int64, transactions bool) (*rpcBlock, error) {
-	return quorumRead(ctx, cm, network, fmt.Sprintf("block %d", number),
+	return quorumBlock(ctx, cm.quorumSource(), network, number, transactions)
+}
+
+func quorumBlock(ctx context.Context, source quorumSource, network NetworkConfig, number int64, transactions bool) (*rpcBlock, error) {
+	return quorumRead(ctx, source, network, fmt.Sprintf("block %d", number),
 		func(ctx context.Context, endpoint string) (*rpcBlock, error) {
-			return cm.endpointBlockByNumber(ctx, endpoint, number, transactions)
+			return source.endpointBlockByNumber(ctx, endpoint, number, transactions)
 		},
 		func(block *rpcBlock) string { return strings.ToLower(block.Hash) })
 }
 
-func (cm *CryptoMonitor) endpointBlockByNumber(ctx context.Context, endpoint string, number int64, transactions bool) (*rpcBlock, error) {
+func (source quorumSource) endpointBlockByNumber(ctx context.Context, endpoint string, number int64, transactions bool) (*rpcBlock, error) {
 	if !transactions {
 		var header rpcBlockHeader
-		if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), false}, &header); err != nil {
+		if err := source.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), false}, &header); err != nil {
 			return nil, err
 		}
 		if header.Hash == "" {
@@ -699,7 +720,7 @@ func (cm *CryptoMonitor) endpointBlockByNumber(ctx context.Context, endpoint str
 		return &rpcBlock{Number: header.Number, Hash: header.Hash}, nil
 	}
 	var block rpcBlock
-	if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), transactions}, &block); err != nil {
+	if err := source.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{fmt.Sprintf("0x%x", number), transactions}, &block); err != nil {
 		return nil, err
 	}
 	if block.Hash == "" {
@@ -713,7 +734,7 @@ func (cm *CryptoMonitor) endpointBlocksByNumber(ctx context.Context, endpoint st
 		return nil, fmt.Errorf("invalid RPC block batch %d..%d", from, to)
 	}
 	if from == to {
-		block, err := cm.endpointBlockByNumber(ctx, endpoint, from, transactions)
+		block, err := cm.quorumSource().endpointBlockByNumber(ctx, endpoint, from, transactions)
 		if err != nil {
 			return nil, err
 		}
@@ -785,16 +806,11 @@ func (cm *CryptoMonitor) recordScannerError(ctx context.Context, network, stage,
 }
 
 func hexQuantityToDecimal(value string) (string, error) {
-	parsed := new(big.Int)
-	if _, ok := parsed.SetString(strings.TrimPrefix(value, "0x"), 16); !ok {
-		return "", fmt.Errorf("invalid hex quantity")
+	quantity, err := parseRPCQuantity(value)
+	if err != nil {
+		return "", err
 	}
-	return parsed.String(), nil
-}
-
-func isZeroHex(value string) bool {
-	parsed, err := hexQuantityToDecimal(value)
-	return err != nil || parsed == "0"
+	return quantity.String(), nil
 }
 
 // allocateConfirmedDepositEvents credits the network's confirmed deposits.

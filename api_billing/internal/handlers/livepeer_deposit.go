@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"frameworks/api_billing/internal/appconfig"
+
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	livepeerchain "github.com/Livepeer-FrameWorks/monorepo/pkg/livepeer/chain"
@@ -757,16 +758,20 @@ func (m *LivepeerDepositMonitor) sendTicketBrokerFunding(ctx context.Context, ga
 	if err = m.arbRPCCall(ctx, "eth_getTransactionCount", []interface{}{m.gasWalletAddress, "pending"}, &nonceHex); err != nil {
 		return "", fmt.Errorf("get nonce: %w", err)
 	}
-	nonce := new(big.Int)
-	nonce.SetString(strings.TrimPrefix(nonceHex, "0x"), 16)
+	nonce, err := parseRPCQuantity(nonceHex)
+	if err != nil || !nonce.IsUint64() {
+		return "", fmt.Errorf("invalid nonce %q", nonceHex)
+	}
 
 	// Get gas price
 	var gasPriceHex string
 	if err = m.arbRPCCall(ctx, "eth_gasPrice", []interface{}{}, &gasPriceHex); err != nil {
 		return "", fmt.Errorf("get gas price: %w", err)
 	}
-	gasPrice := new(big.Int)
-	gasPrice.SetString(strings.TrimPrefix(gasPriceHex, "0x"), 16)
+	gasPrice, err := parseRPCQuantity(gasPriceHex)
+	if err != nil || gasPrice.Sign() == 0 {
+		return "", fmt.Errorf("invalid gas price %q", gasPriceHex)
+	}
 
 	callData := fundDepositAndReserveForCallData(gateway, deposit, reserve)
 	value := new(big.Int).Add(new(big.Int).Set(deposit), reserve)
@@ -777,8 +782,8 @@ func (m *LivepeerDepositMonitor) sendTicketBrokerFunding(ctx context.Context, ga
 	}}, &gasHex); err != nil {
 		return "", fmt.Errorf("estimate TicketBroker funding gas: %w", err)
 	}
-	gas := new(big.Int)
-	if _, ok := gas.SetString(strings.TrimPrefix(gasHex, "0x"), 16); !ok || !gas.IsUint64() {
+	gas, err := parseRPCQuantity(gasHex)
+	if err != nil || !gas.IsUint64() {
 		return "", fmt.Errorf("invalid estimated gas %q", gasHex)
 	}
 	gasLimit := gas.Uint64() + gas.Uint64()/5
@@ -867,27 +872,23 @@ func (m *LivepeerDepositMonitor) waitForFundingReceipt(ctx context.Context, txHa
 // transaction has no receipt; outcome is nil for a mined transaction that
 // succeeded and describes one that did not; err is a failed read.
 func (m *LivepeerDepositMonitor) fundingReceipt(ctx context.Context, txHash string) (mined bool, outcome, err error) {
-	var raw json.RawMessage
-	if err := m.arbRPCCall(ctx, "eth_getTransactionReceipt", []interface{}{txHash}, &raw); err != nil {
-		return false, nil, fmt.Errorf("get TicketBroker funding receipt: %w", err)
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return false, nil, nil
-	}
-	var receipt struct {
+	var receipt *struct {
 		Status string `json:"status"`
 	}
-	if err := json.Unmarshal(raw, &receipt); err != nil {
-		return false, nil, fmt.Errorf("decode TicketBroker funding receipt: %w", err)
+	if err = m.arbRPCCall(ctx, "eth_getTransactionReceipt", []interface{}{txHash}, &receipt); err != nil {
+		return false, nil, fmt.Errorf("get TicketBroker funding receipt: %w", err)
 	}
-	switch strings.ToLower(strings.TrimSpace(receipt.Status)) {
-	case "0x1":
-		return true, nil, nil
-	case "0x0":
+	if receipt == nil {
+		return false, nil, nil
+	}
+	succeeded, err := ParseReceiptStatus(receipt.Status)
+	if err != nil {
+		return false, nil, fmt.Errorf("TicketBroker funding transaction %s: %w", txHash, err)
+	}
+	if !succeeded {
 		return true, fmt.Errorf("%w: %s", errFundingReverted, txHash), nil
-	default:
-		return true, fmt.Errorf("TicketBroker funding transaction %s returned invalid receipt status %q", txHash, receipt.Status), nil
 	}
+	return true, nil, nil
 }
 
 // checkFundingWalletIdle refuses while the funding wallet has a transaction
@@ -901,8 +902,8 @@ func (m *LivepeerDepositMonitor) checkFundingWalletIdle(ctx context.Context) err
 		if err := m.arbRPCCall(ctx, "eth_getTransactionCount", []interface{}{m.gasWalletAddress, block}, &nonceHex); err != nil {
 			return fmt.Errorf("read the top-up wallet's %s nonce: %w", block, err)
 		}
-		nonce, ok := new(big.Int).SetString(strings.TrimPrefix(nonceHex, "0x"), 16)
-		if !ok {
+		nonce, err := parseRPCQuantity(nonceHex)
+		if err != nil {
 			return fmt.Errorf("invalid %s nonce %q for the top-up wallet", block, nonceHex)
 		}
 		nonces[block] = nonce
@@ -1108,7 +1109,7 @@ func (m *LivepeerDepositMonitor) arbRPCCall(ctx context.Context, method string, 
 		return fmt.Errorf("%w: %s", errArbitrumRPCRejected, string(*rpcResp.Error))
 	}
 
-	return json.Unmarshal(rpcResp.Result, result)
+	return decodeRPCResult(rpcResp.Result, result)
 }
 
 func ethToWei(eth float64) *big.Int {

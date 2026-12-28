@@ -60,14 +60,27 @@ incident record.
 
 ## Consumed authorization with no transaction hash
 
-1. Locate the open `x402_consumed_authorization_missing_transaction` row in
-   `purser.crypto_accounting_anomalies`.
-2. Search the facilitator and chain by payer, USDC contract, authorization
+1. List the affected payments:
+
+   ```sql
+   SELECT n.id, n.tenant_id, n.network, n.payer_address, n.nonce, n.amount_cents, n.settled_at
+   FROM purser.x402_nonces n
+   JOIN purser.crypto_accounting_anomalies a
+     ON a.tenant_id = n.tenant_id AND a.reference_type = 'x402_nonce' AND a.reference_id = n.id::text
+   WHERE a.kind = 'x402_consumed_authorization_missing_transaction' AND a.status = 'open'
+   ORDER BY n.settled_at;
+   ```
+
+2. Read `authorizationState(payer_address, nonce)` of the network's USDC contract
+   from a majority of the configured endpoints. If they return 0, the
+   authorization was not used and no USDC moved: nothing is owed and the payer
+   can pay again. If they return 1, continue.
+3. Search the facilitator and chain by payer, USDC contract, authorization
    nonce, recipient, exact amount, and authorization validity window.
-3. If a unique canonical transaction is found, attach its provider/RPC evidence
+4. If a unique canonical transaction is found, attach its provider/RPC evidence
    and use an audited operator reconciliation procedure. Do not resubmit: USDC
    reports the authorization as consumed.
-4. If no unique transaction can be proven, keep the item open and do not credit.
+5. If no unique transaction can be proven, keep the item open and do not credit.
 
 ## Reorg or post-finality canonical mismatch
 

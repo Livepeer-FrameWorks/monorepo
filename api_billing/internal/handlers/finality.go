@@ -61,8 +61,8 @@ func GetFinalityHead(ctx context.Context, rpc *RPCClient, network NetworkConfig)
 	if err := rpc.Call(ctx, network, "eth_getBlockByNumber", []any{tag, false}, &block); err != nil {
 		return FinalityHead{}, fmt.Errorf("resolve %s head: %w", tag, err)
 	}
-	number := parseHexInt64(block.Number)
-	if number <= 0 || len(block.Hash) != 66 || !strings.HasPrefix(block.Hash, "0x") {
+	number, err := parseRPCInt64(block.Number)
+	if err != nil || number == 0 || len(block.Hash) != 66 || !strings.HasPrefix(block.Hash, "0x") {
 		return FinalityHead{}, fmt.Errorf("RPC returned no usable %s head", tag)
 	}
 	return FinalityHead{Number: number, Hash: block.Hash, Tag: tag}, nil

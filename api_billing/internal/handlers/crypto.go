@@ -57,12 +57,7 @@ type CryptoMonitor struct {
 	// caughtUpStamped holds the networks whose caught-up gauge this process
 	// has stamped at least once.
 	caughtUpStamped map[string]bool
-	// verifiedChainEndpoints holds, by chainEndpointKey, the RPC endpoints
-	// whose eth_chainId matched their network.
-	verifiedChainEndpoints map[string]bool
-	// chainMismatchLogged holds, by chainEndpointKey, the endpoints whose
-	// chain id mismatch has been logged since they last matched.
-	chainMismatchLogged map[string]bool
+	chains          chainVerifier
 }
 
 // CryptoTransaction represents a blockchain transaction

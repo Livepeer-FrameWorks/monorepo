@@ -90,7 +90,7 @@ func (cm *CryptoMonitor) reconcileNativeBalances(ctx context.Context, network Ne
 }
 
 func (cm *CryptoMonitor) reconcileNativeBalance(ctx context.Context, network NetworkConfig, target nativeBalanceTarget, block int64, blockHash string) error {
-	state, err := quorumRead(ctx, cm, network, fmt.Sprintf("native balance of %s at block %d", target.address, block),
+	state, err := quorumRead(ctx, cm.quorumSource(), network, fmt.Sprintf("native balance of %s at block %d", target.address, block),
 		func(ctx context.Context, endpoint string) (nativeBalanceState, error) {
 			return cm.endpointNativeState(ctx, endpoint, target.address, block)
 		},

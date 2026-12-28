@@ -197,9 +197,9 @@ func (n NetworkConfig) GetRPCEndpointWithDefault() string {
 }
 
 // DefaultRPCEndpointPools lists, per endpoint-list setting, public endpoints
-// run by independent providers. The deposit scanner uses them when neither the
+// run by independent providers. GetRPCEndpoints returns them when neither the
 // list nor the single-endpoint setting is configured, so no one provider can
-// report a deposit on its own.
+// report a payment on its own.
 var DefaultRPCEndpointPools = map[string][]string{
 	"ETH_RPC_ENDPOINTS":              {"https://ethereum-rpc.publicnode.com", "https://eth.drpc.org", "https://1rpc.io/eth"},
 	"BASE_RPC_ENDPOINTS":             {"https://base.publicnode.com", "https://mainnet.base.org", "https://base.drpc.org"},
@@ -213,8 +213,8 @@ func (n NetworkConfig) RPCEndpointsEnv() string {
 	return n.RPCEndpointEnv + "S"
 }
 
-// GetRPCEndpoints returns the endpoints the deposit scanner checks against each
-// other: the endpoint-list setting, then the single-endpoint setting when it is
+// GetRPCEndpoints returns the endpoints that the deposit scanner and x402
+// settlement check against each other: the endpoint-list setting, then the single-endpoint setting when it is
 // not already listed. With neither set it returns the network's default pool,
 // or the single default endpoint for a network without one.
 func (n NetworkConfig) GetRPCEndpoints() []string {

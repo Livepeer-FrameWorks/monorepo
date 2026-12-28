@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -17,8 +19,8 @@ import (
 // answered, or too few of the answers agreed, to act on it.
 var errRPCQuorum = errors.New("no RPC quorum")
 
-// rpcQuorumSize is how many endpoints must return the same answer before the
-// deposit scanner acts on it: a strict majority, which is at least two once
+// rpcQuorumSize is how many endpoints must return the same answer before
+// Purser acts on it: a strict majority, which is at least two once
 // two or more endpoints are configured.
 func rpcQuorumSize(endpoints int) int {
 	if endpoints <= 1 {
@@ -29,6 +31,38 @@ func rpcQuorumSize(endpoints int) int {
 
 func chainEndpointKey(network NetworkConfig, endpoint string) string {
 	return network.Name + " " + endpoint
+}
+
+// rpcQuorumError reports a read without a quorum. It also is a
+// context.DeadlineExceeded when an endpoint timed out.
+type rpcQuorumError struct {
+	message  string
+	timedOut bool
+}
+
+func (e *rpcQuorumError) Error() string { return e.message }
+
+func (e *rpcQuorumError) Is(target error) bool {
+	return target == errRPCQuorum || (e.timedOut && target == context.DeadlineExceeded)
+}
+
+// quorumSource is what a quorum read needs of the job that makes it.
+type quorumSource struct {
+	rpc    *RPCClient
+	logger logging.Logger
+	chains *chainVerifier
+}
+
+// chainVerifier remembers, by chainEndpointKey, which endpoints serve their
+// network's chain and for which a mismatch has been logged.
+type chainVerifier struct {
+	mu             sync.Mutex
+	verified       map[string]bool
+	mismatchLogged map[string]bool
+}
+
+func (cm *CryptoMonitor) quorumSource() quorumSource {
+	return quorumSource{rpc: cm.rpc, logger: cm.logger, chains: &cm.chains}
 }
 
 // endpointAnswer is what one configured endpoint answered to a read.
@@ -52,12 +86,12 @@ const lateAnswerGrace = 2 * time.Second
 // instead of shrinking what agreement means. Deposit addresses derive from one
 // HD key and are identical on every chain, so a testnet endpoint behind a
 // mainnet name would otherwise report testnet transfers.
-func askEndpoints[T any](ctx context.Context, cm *CryptoMonitor, network NetworkConfig, endpoints []string, read func(context.Context, string) (T, error)) <-chan endpointAnswer[T] {
+func askEndpoints[T any](ctx context.Context, source quorumSource, network NetworkConfig, endpoints []string, read func(context.Context, string) (T, error)) <-chan endpointAnswer[T] {
 	answers := make(chan endpointAnswer[T], len(endpoints))
 	for _, endpoint := range endpoints {
 		go func() {
 			var answer endpointAnswer[T]
-			if answer.err = cm.verifyEndpointChainID(ctx, network, endpoint); answer.err == nil {
+			if answer.err = source.verifyEndpointChainID(ctx, network, endpoint); answer.err == nil {
 				answer.value, answer.err = read(ctx, endpoint)
 			}
 			answers <- answer
@@ -78,41 +112,41 @@ func configuredEndpoints(network NetworkConfig) ([]string, int, error) {
 // verifyEndpointChainID checks that the endpoint serves the network's chain. A
 // matching endpoint is not asked again until the configured endpoints change; a
 // mismatch is logged once and re-checked every call.
-func (cm *CryptoMonitor) verifyEndpointChainID(ctx context.Context, network NetworkConfig, endpoint string) error {
+func (source quorumSource) verifyEndpointChainID(ctx context.Context, network NetworkConfig, endpoint string) error {
 	key := chainEndpointKey(network, endpoint)
-	cm.mu.Lock()
-	verified := cm.verifiedChainEndpoints[key]
-	cm.mu.Unlock()
+	source.chains.mu.Lock()
+	verified := source.chains.verified[key]
+	source.chains.mu.Unlock()
 	if verified {
 		return nil
 	}
 	var value string
-	if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_chainId", []any{}, &value); err != nil {
+	if err := source.rpc.CallEndpoint(ctx, endpoint, "eth_chainId", []any{}, &value); err != nil {
 		return err
 	}
 	chainID, ok := new(big.Int).SetString(strings.TrimPrefix(strings.ToLower(value), "0x"), 16)
 	if !ok {
 		return fmt.Errorf("RPC returned no usable chain id %q", value)
 	}
-	cm.mu.Lock()
-	defer cm.mu.Unlock()
+	source.chains.mu.Lock()
+	defer source.chains.mu.Unlock()
 	if !chainID.IsInt64() || chainID.Int64() != network.ChainID {
-		if !cm.chainMismatchLogged[key] && cm.logger != nil {
-			if cm.chainMismatchLogged == nil {
-				cm.chainMismatchLogged = map[string]bool{}
+		if !source.chains.mismatchLogged[key] && source.logger != nil {
+			if source.chains.mismatchLogged == nil {
+				source.chains.mismatchLogged = map[string]bool{}
 			}
-			cm.chainMismatchLogged[key] = true
-			cm.logger.WithFields(logging.Fields{
+			source.chains.mismatchLogged[key] = true
+			source.logger.WithFields(logging.Fields{
 				"network": network.Name, "endpoint_index": endpointIndex(network, endpoint), "served_chain_id": chainID.String(),
 			}).Warn("Excluding crypto RPC endpoint that serves another chain")
 		}
 		return fmt.Errorf("RPC endpoint chain id mismatch: serves %s, %s is %d", chainID, network.Name, network.ChainID)
 	}
-	if cm.verifiedChainEndpoints == nil {
-		cm.verifiedChainEndpoints = map[string]bool{}
+	if source.chains.verified == nil {
+		source.chains.verified = map[string]bool{}
 	}
-	cm.verifiedChainEndpoints[key] = true
-	delete(cm.chainMismatchLogged, key)
+	source.chains.verified[key] = true
+	delete(source.chains.mismatchLogged, key)
 	return nil
 }
 
@@ -130,7 +164,7 @@ func endpointIndex(network NetworkConfig, endpoint string) int {
 // verifyRPCChainID refuses to scan a network unless enough of its configured
 // endpoints serve its chain to form a quorum.
 func (cm *CryptoMonitor) verifyRPCChainID(ctx context.Context, network NetworkConfig) error {
-	_, err := quorumRead(ctx, cm, network, fmt.Sprintf("chain %d", network.ChainID),
+	_, err := quorumRead(ctx, cm.quorumSource(), network, fmt.Sprintf("chain %d", network.ChainID),
 		func(context.Context, string) (struct{}, error) { return struct{}{}, nil },
 		func(struct{}) string { return "" })
 	return err
@@ -141,14 +175,14 @@ func (cm *CryptoMonitor) verifyRPCChainID(ctx context.Context, network NetworkCo
 // key. An endpoint that is slow or silent delays the answer only when the
 // quorum needs it. With one endpoint configured quorumRead returns that
 // endpoint's answer and error unchanged.
-func quorumRead[T any](ctx context.Context, cm *CryptoMonitor, network NetworkConfig, what string, read func(context.Context, string) (T, error), key func(T) string) (T, error) {
+func quorumRead[T any](ctx context.Context, source quorumSource, network NetworkConfig, what string, read func(context.Context, string) (T, error), key func(T) string) (T, error) {
 	var zero T
 	endpoints, need, err := configuredEndpoints(network)
 	if err != nil {
 		return zero, err
 	}
 	readCtx, cancel := context.WithCancel(ctx)
-	answers := askEndpoints(readCtx, cm, network, endpoints, read)
+	answers := askEndpoints(readCtx, source, network, endpoints, read)
 	if len(endpoints) == 1 {
 		defer cancel()
 		answer := <-answers
@@ -183,8 +217,11 @@ func quorumRead[T any](ctx context.Context, cm *CryptoMonitor, network NetworkCo
 	if len(failures) > 0 {
 		detail = fmt.Sprintf("; first failure: %v", failures[0])
 	}
-	return zero, fmt.Errorf("%w for %s on %s: %d of %d endpoints agree, %d needed, %d distinct answers, %d failed%s",
-		errRPCQuorum, what, network.Name, best, len(endpoints), need, len(counts), len(failures), detail)
+	return zero, &rpcQuorumError{
+		message: fmt.Sprintf("%v for %s on %s: %d of %d endpoints agree, %d needed, %d distinct answers, %d failed%s",
+			errRPCQuorum, what, network.Name, best, len(endpoints), need, len(counts), len(failures), detail),
+		timedOut: slices.ContainsFunc(failures, func(err error) bool { return errors.Is(err, context.DeadlineExceeded) }),
+	}
 }
 
 // countLateDisagreement counts a quorum read on which the endpoints did not all
@@ -208,20 +245,58 @@ func countLateDisagreement[T any](answers <-chan endpointAnswer[T], outstanding 
 	}
 }
 
-// quorumFinalityHead resolves the finalized block the deposit scanner may act
-// on. Each endpoint reports its own consensus-labelled finalized head; the
-// scanner takes the highest block number that a quorum of endpoints has
-// finalized and then requires a quorum to agree on that block's hash. Once a
+// quorumFinalityHead resolves the finalized block that Purser may act on.
+// Each endpoint reports its own consensus-labelled finalized head; the result
+// is the highest block number that a quorum of endpoints has finalized, once a
+// quorum also agrees on that block's hash. Once a
 // quorum answered, the others get lateAnswerGrace, so an endpoint that lags
 // behind but answers first does not hold the head back.
-func (cm *CryptoMonitor) quorumFinalityHead(ctx context.Context, network NetworkConfig) (FinalityHead, error) {
-	endpoints, need, err := configuredEndpoints(network)
+func quorumFinalityHead(ctx context.Context, source quorumSource, network NetworkConfig) (FinalityHead, error) {
+	endpoints, _, err := configuredEndpoints(network)
 	if err != nil {
 		return FinalityHead{}, err
 	}
+	if len(endpoints) == 1 {
+		if chainErr := source.verifyEndpointChainID(ctx, network, endpoints[0]); chainErr != nil {
+			return FinalityHead{}, chainErr
+		}
+		return source.endpointFinalityHead(ctx, endpoints[0])
+	}
+	number, err := quorumHeight(ctx, source, network, "finalized head", func(ctx context.Context, endpoint string) (int64, error) {
+		head, headErr := source.endpointFinalityHead(ctx, endpoint)
+		return head.Number, headErr
+	})
+	if err != nil {
+		return FinalityHead{}, err
+	}
+	block, err := quorumBlock(ctx, source, network, number, false)
+	if err != nil {
+		return FinalityHead{}, err
+	}
+	return FinalityHead{Number: number, Hash: block.Hash, Tag: "finalized"}, nil
+}
+
+// quorumLatestBlock returns the highest latest block a quorum has reached.
+func quorumLatestBlock(ctx context.Context, source quorumSource, network NetworkConfig) (int64, error) {
+	return quorumHeight(ctx, source, network, "latest head", func(ctx context.Context, endpoint string) (int64, error) {
+		var value string
+		if err := source.rpc.CallEndpoint(ctx, endpoint, "eth_blockNumber", []any{}, &value); err != nil {
+			return 0, err
+		}
+		return parseRPCInt64(value)
+	})
+}
+
+// quorumHeight returns the highest block number that a quorum of the endpoints
+// has reached.
+func quorumHeight(ctx context.Context, source quorumSource, network NetworkConfig, what string, read func(context.Context, string) (int64, error)) (int64, error) {
+	endpoints, need, err := configuredEndpoints(network)
+	if err != nil {
+		return 0, err
+	}
 	readCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	answers := askEndpoints(readCtx, cm, network, endpoints, cm.endpointFinalityHead)
+	answers := askEndpoints(readCtx, source, network, endpoints, read)
 	if len(endpoints) == 1 {
 		answer := <-answers
 		return answer.value, answer.err
@@ -237,7 +312,7 @@ collect:
 				firstErr = cmp.Or(firstErr, answer.err)
 				continue
 			}
-			numbers = append(numbers, answer.value.Number)
+			numbers = append(numbers, answer.value)
 			if len(numbers) == need {
 				grace = time.After(lateAnswerGrace)
 			}
@@ -246,29 +321,28 @@ collect:
 		}
 	}
 	if len(numbers) < need {
-		return FinalityHead{}, fmt.Errorf("%w for finalized head on %s: %d of %d endpoints answered, %d needed; first failure: %w",
-			errRPCQuorum, network.Name, len(numbers), len(endpoints), need, firstErr)
+		return 0, fmt.Errorf("%w for %s on %s: %d of %d endpoints answered, %d needed; first failure: %w",
+			errRPCQuorum, what, network.Name, len(numbers), len(endpoints), need, firstErr)
 	}
 	sort.Slice(numbers, func(i, j int) bool { return numbers[i] > numbers[j] })
-	number := numbers[need-1]
-	block, err := cm.rpcBlockByNumber(ctx, network, number, false)
-	if err != nil {
-		return FinalityHead{}, err
-	}
-	return FinalityHead{Number: number, Hash: block.Hash, Tag: "finalized"}, nil
+	return numbers[need-1], nil
 }
 
-func (cm *CryptoMonitor) endpointFinalityHead(ctx context.Context, endpoint string) (FinalityHead, error) {
-	if cm.rpc == nil {
+func (cm *CryptoMonitor) quorumFinalityHead(ctx context.Context, network NetworkConfig) (FinalityHead, error) {
+	return quorumFinalityHead(ctx, cm.quorumSource(), network)
+}
+
+func (source quorumSource) endpointFinalityHead(ctx context.Context, endpoint string) (FinalityHead, error) {
+	if source.rpc == nil {
 		return FinalityHead{}, fmt.Errorf("RPC client unavailable")
 	}
 	const tag = "finalized"
 	var block rpcBlockHeader
-	if err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{tag, false}, &block); err != nil {
+	if err := source.rpc.CallEndpoint(ctx, endpoint, "eth_getBlockByNumber", []any{tag, false}, &block); err != nil {
 		return FinalityHead{}, fmt.Errorf("resolve %s head: %w", tag, err)
 	}
-	number := parseHexInt64(block.Number)
-	if number <= 0 || len(block.Hash) != 66 || !strings.HasPrefix(block.Hash, "0x") {
+	number, err := parseRPCInt64(block.Number)
+	if err != nil || number == 0 || len(block.Hash) != 66 || !strings.HasPrefix(block.Hash, "0x") {
 		return FinalityHead{}, fmt.Errorf("RPC returned no usable %s head", tag)
 	}
 	return FinalityHead{Number: number, Hash: block.Hash, Tag: tag}, nil

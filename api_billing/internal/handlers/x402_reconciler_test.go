@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
+
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/sirupsen/logrus"
 )
@@ -218,7 +219,7 @@ func testX402Receipt(t *testing.T, auth *X402Authorization) *TransactionReceipt 
 	amountWord := make([]byte, 32)
 	amount.FillBytes(amountWord)
 	return &TransactionReceipt{
-		Status: "0x1", BlockNumber: "0x10", GasUsed: "0x5208",
+		Status: "0x1", BlockNumber: "0x10", BlockHash: "0x" + strings.Repeat("a", 64), GasUsed: "0x5208",
 		Logs: []TransactionLog{{
 			Address: Networks["base"].USDCContract,
 			Topics: []string{
@@ -479,6 +480,8 @@ func newTestRPCServer(t *testing.T, receipt *TransactionReceipt, latestBlock str
 		}
 		w.Header().Set("Content-Type", "application/json")
 		switch req.Method {
+		case "eth_chainId":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": "0x2105"})
 		case "eth_getTransactionReceipt":
 			resp := map[string]any{
 				"jsonrpc": "2.0",

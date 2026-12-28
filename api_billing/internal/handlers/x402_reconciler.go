@@ -14,6 +14,7 @@ import (
 
 	"frameworks/api_billing/internal/appconfig"
 	"frameworks/api_billing/internal/database/purserdb"
+
 	"github.com/google/uuid"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
@@ -41,6 +42,9 @@ type X402Reconciler struct {
 	// silentNetworks holds the networks whose endpoint timed out in the current
 	// pass. Only the reconciler goroutine uses it.
 	silentNetworks map[string]bool
+	// finalizedHeads holds the finalized head per network read in the current pass.
+	finalizedHeads map[string]int64
+	chains         chainVerifier
 }
 
 // PendingSettlement represents an x402 settlement awaiting confirmation
@@ -120,6 +124,7 @@ func (r *X402Reconciler) Start(ctx context.Context) {
 
 func (r *X402Reconciler) reconcile(ctx context.Context) {
 	clear(r.silentNetworks)
+	clear(r.finalizedHeads)
 	r.reconcileSubmittingIntents(ctx)
 	r.reconcilePendingSettlements(ctx)
 	r.reconcileFailedTimeouts(ctx)
@@ -278,20 +283,25 @@ func (r *X402Reconciler) parseAuthValidBefore(rawJSON string) int64 {
 	return v
 }
 
-// errNetworkSilent ends a read on a network whose endpoint timed out earlier in
-// the same pass.
-var errNetworkSilent = errors.New("RPC endpoint did not answer earlier in this pass")
+// errNetworkSilent ends a read on a network whose endpoints timed out earlier
+// in the same pass.
+var errNetworkSilent = errors.New("RPC endpoints did not answer earlier in this pass")
 
-// callRPC calls the network's endpoint. One timeout ends every later read on
-// that network until the next pass, so a silent endpoint costs the settlements
-// of other networks one timeout and not one per settlement.
-func (r *X402Reconciler) callRPC(ctx context.Context, network NetworkConfig, method string, params, result any) error {
+func (r *X402Reconciler) quorumSource() quorumSource {
+	return quorumSource{rpc: r.rpc, logger: r.logger, chains: &r.chains}
+}
+
+// readChain makes one quorum read. One read that fails on a timeout ends every
+// later read on that network until the next pass, so silent endpoints cost the
+// settlements of other networks one timeout and not one per settlement.
+func readChain[T any](r *X402Reconciler, network NetworkConfig, read func(quorumSource) (T, error)) (T, error) {
 	if r.silentNetworks[network.Name] {
-		return errNetworkSilent
+		var zero T
+		return zero, errNetworkSilent
 	}
-	err := r.rpc.Call(ctx, network, method, params, result)
+	value, err := read(r.quorumSource())
 	r.noteSilence(network, err)
-	return err
+	return value, err
 }
 
 func (r *X402Reconciler) noteSilence(network NetworkConfig, err error) {
@@ -304,27 +314,12 @@ func (r *X402Reconciler) noteSilence(network NetworkConfig, err error) {
 	r.silentNetworks[network.Name] = true
 }
 
+// callAuthorizationState reports whether the payer's authorization was used on
+// chain. An error means that it is unknown and has to be asked again.
 func (r *X402Reconciler) callAuthorizationState(ctx context.Context, network NetworkConfig, payer, nonce string) (bool, error) {
-	methodID := keccak256([]byte("authorizationState(address,bytes32)"))[0:4]
-	payerBytes, err := padAddress(payer)
-	if err != nil {
-		return false, fmt.Errorf("payer: %w", err)
-	}
-	nonceBytes, err := padBytes32(nonce)
-	if err != nil {
-		return false, fmt.Errorf("nonce: %w", err)
-	}
-	callData := methodID
-	callData = append(callData, payerBytes...)
-	callData = append(callData, nonceBytes...)
-
-	var result string
-	if err := r.callRPC(ctx, network, "eth_call", []any{
-		map[string]string{"to": network.USDCContract, "data": "0x" + hex.EncodeToString(callData)}, "latest",
-	}, &result); err != nil {
-		return false, err
-	}
-	return result != "0x0000000000000000000000000000000000000000000000000000000000000000", nil
+	return readChain(r, network, func(source quorumSource) (bool, error) {
+		return quorumAuthorizationState(ctx, source, network, payer, nonce)
+	})
 }
 
 // reconcilePendingSettlements checks all pending settlements and confirms or fails them
@@ -666,28 +661,36 @@ func (r *X402Reconciler) reconcileConfirmedSettlements(ctx context.Context) {
 	}
 }
 
+// hasReachedFinalizedHead compares the block with the finalized head read once
+// per pass. The head only grows, so an older one can delay a confirmation to the
+// next pass and never confirms too early.
 func (r *X402Reconciler) hasReachedFinalizedHead(ctx context.Context, network NetworkConfig, blockNum int64) (bool, error) {
 	if blockNum == 0 {
 		return false, nil
 	}
-
-	if r.silentNetworks[network.Name] {
-		return false, errNetworkSilent
+	head, known := r.finalizedHeads[network.Name]
+	if !known {
+		finality, err := readChain(r, network, func(source quorumSource) (FinalityHead, error) {
+			return quorumFinalityHead(ctx, source, network)
+		})
+		if err != nil {
+			return false, err
+		}
+		if r.finalizedHeads == nil {
+			r.finalizedHeads = map[string]int64{}
+		}
+		head = finality.Number
+		r.finalizedHeads[network.Name] = head
 	}
-	finality, err := GetFinalityHead(ctx, r.rpc, network)
-	r.noteSilence(network, err)
-	if err != nil {
-		return false, err
-	}
-	return finality.Number >= blockNum, nil
+	return head >= blockNum, nil
 }
 
+// getLatestBlockNumber returns the highest block that a quorum of the network's
+// endpoints has reached.
 func (r *X402Reconciler) getLatestBlockNumber(ctx context.Context, network NetworkConfig) (int64, error) {
-	var result string
-	if err := r.callRPC(ctx, network, "eth_blockNumber", []any{}, &result); err != nil {
-		return 0, err
-	}
-	return parseHexInt64(result), nil
+	return readChain(r, network, func(source quorumSource) (int64, error) {
+		return quorumLatestBlock(ctx, source, network)
+	})
 }
 
 func (r *X402Reconciler) updatePendingReceipt(ctx context.Context, id string, blockNumber, gasUsed int64) {
@@ -765,14 +768,12 @@ func (r *X402Reconciler) recoverReversedBalance(ctx context.Context, tenantID st
 	return err
 }
 
-// getTransactionReceipt fetches the transaction receipt from the network RPC.
-// It is nil while the transaction is not mined.
+// getTransactionReceipt returns the receipt that a quorum of the network's
+// endpoints reports, nil when a quorum says that the transaction is not mined.
 func (r *X402Reconciler) getTransactionReceipt(ctx context.Context, network NetworkConfig, txHash string) (*TransactionReceipt, error) {
-	var receipt *TransactionReceipt
-	if err := r.callRPC(ctx, network, "eth_getTransactionReceipt", []string{txHash}, &receipt); err != nil {
-		return nil, err
-	}
-	return receipt, nil
+	return readChain(r, network, func(source quorumSource) (*TransactionReceipt, error) {
+		return quorumReceipt(ctx, source, network, txHash)
+	})
 }
 
 // markConfirmed moves a late-recovered settlement to confirmed and enqueues

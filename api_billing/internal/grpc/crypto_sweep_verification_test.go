@@ -212,6 +212,44 @@ func TestReconcileCryptoSweepDoesNotConfirmReorgedReceipt(t *testing.T) {
 	}
 }
 
+// A canonical receipt without a readable status proves neither success nor a
+// revert, so the item stays pending.
+func TestReconcileCryptoSweepKeepsReceiptWithoutAnOutcomePending(t *testing.T) {
+	hash := "0x" + strings.Repeat("aa", 32)
+	for _, status := range []any{nil, "", "0x2", "ok"} {
+		rpcServer := sweepRPCServer(t, func(method string, params []any) any {
+			if method == "eth_getTransactionReceipt" {
+				return map[string]any{"transactionHash": "0xtx", "blockNumber": "0x10", "blockHash": hash, "status": status}
+			}
+			if len(params) > 0 && params[0] == "finalized" {
+				return map[string]any{"number": "0x20", "hash": hash}
+			}
+			return map[string]any{"number": "0x10", "hash": hash}
+		})
+		appconfigtest.Set(t, "BASE_RPC_ENDPOINT", rpcServer.URL)
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatal(err)
+		}
+		batchID := "11111111-1111-1111-1111-111111111111"
+		mock.ExpectQuery(`SELECT network FROM purser.crypto_sweep_batches`).WithArgs(batchID).
+			WillReturnRows(sqlmock.NewRows([]string{"network"}).AddRow("base"))
+		mock.ExpectQuery(`SELECT id::text AS item_id, COALESCE\(wallet_id::text, ''\)::text AS wallet_id`).WithArgs(batchID).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "wallet_id", "tx_hash", "status"}).
+				AddRow("22222222-2222-2222-2222-222222222222", "", "0xtx", "broadcast"))
+		server := &PurserServer{db: db, rpcClient: handlers.NewRPCClient()}
+		response, err := server.ReconcileCryptoSweep(sweepServiceCtx(), &purserpb.ReconcileCryptoSweepRequest{BatchId: batchID, DryRun: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.GetPendingItems() != 1 || response.GetConfirmedItems() != 0 || response.GetFailedItems() != 0 {
+			t.Errorf("status %v: response = %+v, want pending", status, response)
+		}
+		_ = db.Close()
+		rpcServer.Close()
+	}
+}
+
 func TestReconcileCryptoSweepAcceptsUnbroadcastNullHash(t *testing.T) {
 	rpcServer := sweepRPCServer(t, func(method string, _ []any) any {
 		if method == "eth_getBlockByNumber" {
@@ -246,16 +284,14 @@ func TestReconcileCryptoSweepAcceptsUnbroadcastNullHash(t *testing.T) {
 }
 
 func TestEvaluateSweepReleaseSignedUSDCRequiresExpiredUnusedAuthorization(t *testing.T) {
-	used := false
+	unusedWord := "0x" + strings.Repeat("0", 64)
+	state := unusedWord
 	rpcServer := sweepRPCServer(t, func(method string, params []any) any {
 		switch method {
 		case "eth_getBlockByNumber":
 			return map[string]any{"number": "0x20", "hash": "0x" + strings.Repeat("aa", 32)}
 		case "eth_call":
-			if used {
-				return "0x1"
-			}
-			return "0x0"
+			return state
 		default:
 			_ = params
 			return nil
@@ -280,7 +316,13 @@ func TestEvaluateSweepReleaseSignedUSDCRequiresExpiredUnusedAuthorization(t *tes
 	if decision.action != "released" {
 		t.Fatalf("expired unused authorization decision=%+v", decision)
 	}
-	used = true
+	// The bytes of an empty reply do not prove that the authorization is unused.
+	state = "0x"
+	decision = server.evaluateSweepRelease(context.Background(), network, time.Now().Add(-time.Minute), item)
+	if decision.action != "quarantined" {
+		t.Fatalf("unknown authorization decision=%+v", decision)
+	}
+	state = "0x" + strings.Repeat("0", 63) + "1"
 	decision = server.evaluateSweepRelease(context.Background(), network, time.Now().Add(-time.Minute), item)
 	if decision.action != "quarantined" {
 		t.Fatalf("used authorization decision=%+v", decision)
@@ -321,6 +363,7 @@ func TestEvaluateSweepReleaseBroadcastOutcomeMustBeCanonical(t *testing.T) {
 	receiptHash := "0x" + strings.Repeat("aa", 32)
 	canonicalHash := receiptHash
 	receiptAvailable := true
+	receiptStatus := "0x0"
 	rpcServer := sweepRPCServer(t, func(method string, params []any) any {
 		switch method {
 		case "eth_getTransactionReceipt":
@@ -328,7 +371,7 @@ func TestEvaluateSweepReleaseBroadcastOutcomeMustBeCanonical(t *testing.T) {
 				return nil
 			}
 			return map[string]any{
-				"transactionHash": "0xtx", "blockNumber": "0x10", "blockHash": receiptHash, "status": "0x0",
+				"transactionHash": "0xtx", "blockNumber": "0x10", "blockHash": receiptHash, "status": receiptStatus,
 			}
 		case "eth_getBlockByNumber":
 			if len(params) > 0 && params[0] == "finalized" {
@@ -349,6 +392,11 @@ func TestEvaluateSweepReleaseBroadcastOutcomeMustBeCanonical(t *testing.T) {
 	if decision := server.evaluateSweepRelease(context.Background(), handlers.Networks["base"], time.Now().Add(-time.Minute), item); decision.action != "released" {
 		t.Fatalf("canonical revert decision=%+v", decision)
 	}
+	receiptStatus = ""
+	if decision := server.evaluateSweepRelease(context.Background(), handlers.Networks["base"], time.Now().Add(-time.Minute), item); decision.action != "quarantined" {
+		t.Fatalf("receipt without an outcome decision=%+v", decision)
+	}
+	receiptStatus = "0x0"
 	canonicalHash = "0x" + strings.Repeat("cc", 32)
 	if decision := server.evaluateSweepRelease(context.Background(), handlers.Networks["base"], time.Now().Add(-time.Minute), item); decision.action != "quarantined" {
 		t.Fatalf("noncanonical receipt decision=%+v", decision)
