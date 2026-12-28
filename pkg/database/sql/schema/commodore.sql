@@ -2505,7 +2505,8 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     state TEXT NOT NULL DEFAULT 'requested'
         CONSTRAINT ck_account_erasures_state CHECK (state IN ('requested', 'erasing', 'completed')),
     reference TEXT NOT NULL
-        CONSTRAINT ck_account_erasures_reference CHECK (length(btrim(reference)) BETWEEN 1 AND 128 AND position('@' in reference) = 0),
+        CONSTRAINT ck_account_erasures_reference CHECK (length(btrim(reference)) BETWEEN 1 AND 128)
+        CONSTRAINT ck_account_erasures_reference_address CHECK (position('@' in reference) = 0),
     verification_method TEXT NOT NULL
         CONSTRAINT ck_account_erasures_verification CHECK (length(btrim(verification_method)) BETWEEN 1 AND 128),
     requested_by TEXT NOT NULL,
