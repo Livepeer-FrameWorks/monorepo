@@ -141,8 +141,11 @@ type Querier interface {
 	ClaimVodAbort(ctx context.Context, arg ClaimVodAbortParams) (int64, error)
 	ClaimVodCompletion(ctx context.Context, arg ClaimVodCompletionParams) (int64, error)
 	// For one tenant, or all when tenant_id is empty. 'other' needs evidence that
-	// somebody asked: the artifact_deleted event of the request, a deletion before
-	// the horizon, or an upload without its metadata, which only an abort removes.
+	// the deletion was not one by retention: the artifact_deleted event of the
+	// request, a deletion before the horizon, a recording that never had one and did
+	// not fail, or an upload without its metadata, which only an abort removes.
+	// A recording can fail without an error; its row then keeps one time for its end
+	// and its last change.
 	// A failed artifact can also go by its age, which leaves the horizon ahead. Its
 	// age rule counts 30 days from creation. A deletion after the horizon is one by
 	// retention. Anything else keeps no cause. Chapters follow their recording and

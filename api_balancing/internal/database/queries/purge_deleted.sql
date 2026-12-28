@@ -1,7 +1,10 @@
 -- name: ClassifyDeletedArtifacts :execrows
 -- For one tenant, or all when tenant_id is empty. 'other' needs evidence that
--- somebody asked: the artifact_deleted event of the request, a deletion before
--- the horizon, or an upload without its metadata, which only an abort removes.
+-- the deletion was not one by retention: the artifact_deleted event of the
+-- request, a deletion before the horizon, a recording that never had one and did
+-- not fail, or an upload without its metadata, which only an abort removes.
+-- A recording can fail without an error; its row then keeps one time for its end
+-- and its last change.
 -- A failed artifact can also go by its age, which leaves the horizon ahead. Its
 -- age rule counts 30 days from creation. A deletion after the horizon is one by
 -- retention. Anything else keeps no cause. Chapters follow their recording and
@@ -13,6 +16,8 @@ SET deletion_cause = CASE
     WHEN a.retention_until <= a.updated_at THEN 'retention'
     WHEN a.retention_until > a.updated_at AND COALESCE(a.error_message, '') = '' THEN 'other'
     WHEN a.retention_until IS NULL AND COALESCE(a.error_message, '') <> '' AND a.updated_at >= a.created_at + INTERVAL '30 days' THEN 'retention'
+    WHEN a.artifact_type = 'dvr' AND a.retention_until IS NULL AND COALESCE(a.error_message, '') = ''
+        AND a.ended_at IS DISTINCT FROM a.updated_at THEN 'other'
     WHEN a.artifact_type = 'vod' AND COALESCE(a.s3_url, '') <> '' AND COALESCE(a.active_object_key, '') = '' AND a.sync_status <> 'synced'
         AND NOT EXISTS (SELECT 1 FROM foghorn.vod_metadata v WHERE v.artifact_hash = a.artifact_hash) THEN 'other'
     END

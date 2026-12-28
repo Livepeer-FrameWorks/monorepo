@@ -25,7 +25,9 @@ type deletedRecording struct {
 	deletedAt    time.Time
 	rowMoved     time.Duration // a late node report moved the recording's updated_at
 	horizon      any
-	chapters     []any // the horizon of each chapter
+	chapters     []any  // the horizon of each chapter
+	failure      string // the error of a recording that failed
+	failedAt     bool   // the row still has the time at which the recording ended
 }
 
 func (r deletedRecording) insert(t *testing.T, db *sql.DB) {
@@ -39,6 +41,7 @@ func (r deletedRecording) insert(t *testing.T, db *sql.DB) {
 			hash, kind, retentionTenant, r.stream, origin, id, started, updated, r.deletedAt, horizon)
 	}
 	add(r.hash, "dvr", "", "", r.deletedAt.Add(r.rowMoved), r.horizon)
+	retentionExec(t, db, `UPDATE foghorn.artifacts SET error_message = NULLIF($2, ''), ended_at = CASE WHEN $3 THEN updated_at ELSE ended_at END WHERE artifact_hash = $1`, r.hash, r.failure, r.failedAt)
 	for n, horizon := range r.chapters {
 		id := control.BuildChapterID(r.hash, control.ChapterModeWindowSized, 3600, started.Add(time.Duration(n)*time.Hour).UnixMilli())
 		add(fmt.Sprintf("%s-c%d", r.hash, n), "vod", "dvr_chapter", id, r.deletedAt, horizon)
@@ -60,8 +63,13 @@ func TestDeletedChaptersFollowTheirRecording_RealPG(t *testing.T) {
 		{hash: "asked-neighbour", stream: "two", deletedAt: deleted.Add(-29 * time.Minute), rowMoved: 29 * time.Minute, horizon: ahead, chapters: []any{nil, ahead}},
 		{hash: "asked", stream: "three", deletedAt: deleted, rowMoved: 30 * time.Second, horizon: ahead, chapters: []any{nil}},
 		{hash: "right", stream: "three", deletedAt: deleted, horizon: past, chapters: []any{past, nil}},
-		// Nothing shows why this recording went.
-		{hash: "keep-unknown", stream: "four", deletedAt: deleted, chapters: []any{nil, past}},
+		// Neither retention nor age takes a recording that has no horizon and did
+		// not fail.
+		{hash: "asked-forever", stream: "four", deletedAt: deleted, chapters: []any{nil, past}},
+		// A failed one can go by its age, also when nothing recorded its error: its
+		// row then keeps the time at which it ended.
+		{hash: "keep-failed", stream: "four", deletedAt: deleted.Add(-15 * 24 * time.Hour), failure: "no playable segments", chapters: []any{nil}},
+		{hash: "keep-silent", stream: "four", deletedAt: deleted, failedAt: true, chapters: []any{nil, past}},
 		{hash: "gone", stream: "five", deletedAt: deleted, horizon: ahead, chapters: []any{nil, past}},
 	} {
 		recording.insert(t, db)
@@ -100,7 +108,8 @@ func TestDeletedChaptersFollowTheirRecording_RealPG(t *testing.T) {
 		"keep-same-time": "retention keep", "keep-same-time-c0": "retention keep", "keep-same-time-c1": "retention keep", "keep-same-time-c2": "retention keep",
 		"keep-moved": "retention keep", "keep-moved-c0": "retention keep", "keep-moved-c1": "retention keep", "keep-moved-c2": "retention keep",
 		"asked-neighbour": "", "asked-neighbour-c0": "", "asked-neighbour-c1": "", "asked": "", "asked-c0": "", "right": "", "right-c0": "", "right-c1": "", "aborted": "",
-		"keep-unknown": "unknown", "keep-unknown-c0": "unknown", "keep-unknown-c1": "unknown", "gone-c0": "unknown", "gone-c1": "unknown", "clip-unknown": "unknown",
+		"asked-forever": "", "asked-forever-c0": "", "asked-forever-c1": "", "keep-failed": "retention keep", "keep-failed-c0": "retention keep",
+		"keep-silent": "unknown", "keep-silent-c0": "unknown", "keep-silent-c1": "unknown", "gone-c0": "unknown", "gone-c1": "unknown", "clip-unknown": "unknown",
 	} {
 		if got[hash] != want {
 			t.Errorf("%s is %q, want %q (empty is purged)", hash, got[hash], want)
