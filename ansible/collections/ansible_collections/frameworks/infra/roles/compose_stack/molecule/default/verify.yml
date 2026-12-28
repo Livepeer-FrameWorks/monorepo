@@ -63,3 +63,6 @@
 
 - name: Verify check mode for a service with internal TLS
   ansible.builtin.import_playbook: verify-pki.yml
+
+- name: Verify a changed stack file recreates the containers
+  ansible.builtin.import_playbook: verify-stack-files.yml

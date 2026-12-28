@@ -1,0 +1,23 @@
+---
+# Applies the role to the stack-file service over the tags a release runs.
+# stack_files_price sets the secret file's content and stack_files_flags adds
+# ansible-playbook flags. Registers stack_files_run.
+- name: "Apply the role with the secret file price {{ stack_files_price }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['ansible-playbook',
+          '--inventory', lookup('ansible.builtin.env', 'MOLECULE_INVENTORY_FILE'),
+          '--limit', inventory_hostname,
+          '--tags', 'install,configure,service',
+          '--extra-vars', {'stack_files_price': stack_files_price} | to_json]
+         + stack_files_flags | default([])
+         + [playbook_dir ~ '/stack-files/apply-role.yml'] }}
+  environment:
+    ANSIBLE_FORCE_COLOR: "0"
+    ANSIBLE_NOCOLOR: "1"
+    ANSIBLE_DISPLAY_FAILED_STDERR: "false"
+  delegate_to: localhost
+  become: false
+  register: stack_files_run
+  changed_when: false
+  failed_when: false

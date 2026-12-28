@@ -36,6 +36,9 @@
 compose_stack_name: ""
 compose_stack_project_dir: "/opt/frameworks/{{ compose_stack_name }}"
 compose_stack_compose_content: ""
+# Project-relative files, base64-encoded. When any stack file (this or
+# compose_stack_secret_files) changed since the last successful apply, the
+# apply recreates the containers, whatever compose_stack_recreate says.
 compose_stack_files: {}
 # Project-relative files written with mode 0600, base64-encoded like
 # compose_stack_files.

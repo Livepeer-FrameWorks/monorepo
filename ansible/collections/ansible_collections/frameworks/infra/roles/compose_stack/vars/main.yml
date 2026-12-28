@@ -7,3 +7,12 @@ compose_stack_docker_log_policy:
   log-opts:
     max-size: "50m"
     max-file: "5"
+
+# The digest of every stack file the CLI hands the role, empty for a stack
+# without any; install.yml recreates the containers when it differs from the
+# marker of their last successful apply.
+compose_stack_rendered_files_digest: >-
+  {{ ({'files': compose_stack_files | default({}), 'secret_files': compose_stack_secret_files | default({})}
+      | to_json(sort_keys=true) | hash('sha256'))
+     if ((compose_stack_files | default({}) | length > 0) or (compose_stack_secret_files | default({}) | length > 0)) else '' }}
+compose_stack_rendered_files_marker: "{{ compose_stack_project_dir }}/.stack-files.sha256"

@@ -1,0 +1,73 @@
+---
+# A container reads its stack files at start, and one that bind-mounts a
+# single file keeps the inode it started with after the role replaced the
+# file; Compose sees neither. The role must recreate the containers when a
+# stack file changed since their last apply, report that under --check, and
+# leave them alone when nothing changed.
+- name: Verify a changed stack file recreates the containers
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    stack_files_calls: /var/tmp/fake-docker-calls
+  tasks:
+    - name: Install a stand-in docker that records its calls
+      ansible.builtin.copy:
+        dest: /usr/local/bin/docker
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          echo "$*" >> {{ stack_files_calls }}
+          exit 0
+
+    - name: First apply with the secret file
+      ansible.builtin.include_tasks: stack-files/one-apply.yml
+      vars:
+        stack_files_price: "1"
+        stack_files_want_recreate: true
+
+    - name: Apply with the same secret file
+      ansible.builtin.include_tasks: stack-files/one-apply.yml
+      vars:
+        stack_files_price: "1"
+        stack_files_want_recreate: false
+
+    - name: Check mode with the same secret file
+      ansible.builtin.include_tasks: stack-files/run-role.yml
+      vars:
+        stack_files_price: "1"
+        stack_files_flags: [--check]
+
+    - name: Assert check mode reports no change for an unchanged secret file
+      ansible.builtin.assert:
+        that:
+          - stack_files_run.rc == 0
+          - stack_files_run.stdout is search('changed=0 ')
+        fail_msg: "{{ stack_files_run.stdout_lines }}"
+
+    - name: Check mode with a changed secret file
+      ansible.builtin.include_tasks: stack-files/run-role.yml
+      vars:
+        stack_files_price: "2"
+        stack_files_flags: [--check]
+
+    - name: Assert check mode reports the pending recreate
+      ansible.builtin.assert:
+        that:
+          - stack_files_run.rc == 0
+          - stack_files_run.stdout is not search('changed=0 ')
+        fail_msg: "{{ stack_files_run.stdout_lines }}"
+
+    - name: Apply the changed secret file
+      ansible.builtin.include_tasks: stack-files/one-apply.yml
+      vars:
+        stack_files_price: "2"
+        stack_files_want_recreate: true
+
+    - name: Apply the changed secret file again
+      ansible.builtin.include_tasks: stack-files/one-apply.yml
+      vars:
+        stack_files_price: "2"
+        stack_files_want_recreate: false

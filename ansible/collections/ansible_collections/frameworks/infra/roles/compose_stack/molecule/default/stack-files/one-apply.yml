@@ -1,0 +1,27 @@
+---
+# One real run of stack-files/run-role.yml with stack_files_price, then the
+# check that docker compose up recreated the containers exactly when
+# stack_files_want_recreate says so.
+- name: Forget the stand-in docker's earlier calls
+  ansible.builtin.file:
+    path: "{{ stack_files_calls }}"
+    state: absent
+
+- name: "Apply the role with the secret file price {{ stack_files_price }}"
+  ansible.builtin.include_tasks: run-role.yml
+
+- name: Read the stand-in docker's calls
+  ansible.builtin.slurp:
+    src: "{{ stack_files_calls }}"
+  register: stack_files_docker_calls
+
+- name: Assert docker compose up recreated the containers only for a changed file
+  vars:
+    stack_files_up_calls: >-
+      {{ stack_files_docker_calls.content | b64decode | split('\n') | select('search', ' compose .* up ') | list }}
+  ansible.builtin.assert:
+    that:
+      - stack_files_run.rc == 0
+      - stack_files_up_calls | length == 1
+      - (stack_files_up_calls[0] is search(' --force-recreate ')) == (stack_files_want_recreate | bool)
+    fail_msg: "run: {{ stack_files_run.stdout_lines }}; up calls: {{ stack_files_up_calls }}"

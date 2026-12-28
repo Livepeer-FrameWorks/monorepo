@@ -75,6 +75,9 @@ func runComposeStackTasks(t *testing.T, tasks []map[string]any, vars map[string]
 			}
 		}
 	}
+	if err := os.Symlink(composeStackRolePath(t, "vars"), filepath.Join(role, "vars")); err != nil {
+		t.Fatal(err)
+	}
 	encodedTasks, err := yaml.Marshal(tasks)
 	if err != nil {
 		t.Fatal(err)
@@ -88,6 +91,12 @@ func runComposeStackTasks(t *testing.T, tasks []map[string]any, vars map[string]
 // runPlay applies a role below dir to localhost.
 func runPlay(t *testing.T, dir, role string, vars map[string]any, bin string) (string, bool) {
 	t.Helper()
+	return runPlayWithFlags(t, dir, role, vars, bin)
+}
+
+// runPlayWithFlags is runPlay with extra ansible-playbook flags.
+func runPlayWithFlags(t *testing.T, dir, role string, vars map[string]any, bin string, flags ...string) (string, bool) {
+	t.Helper()
 	encodedVars, err := json.Marshal(vars)
 	if err != nil {
 		t.Fatal(err)
@@ -100,8 +109,9 @@ func runPlay(t *testing.T, dir, role string, vars map[string]any, bin string) (s
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.CommandContext(t.Context(), "ansible-playbook", "-vvvv", "-i", "localhost,", "-c", "local",
-		filepath.Join(dir, "p.yml"), "-e", "@"+filepath.Join(dir, "vars.json"))
+	args := append([]string{"-vvvv", "-i", "localhost,", "-c", "local",
+		filepath.Join(dir, "p.yml"), "-e", "@" + filepath.Join(dir, "vars.json")}, flags...)
+	cmd := exec.CommandContext(t.Context(), "ansible-playbook", args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "ANSIBLE_NOCOLOR=1",
 		"ANSIBLE_COLLECTIONS_PATH="+filepath.Join(repoAnsibleDir(t), ".cache", "collections"))

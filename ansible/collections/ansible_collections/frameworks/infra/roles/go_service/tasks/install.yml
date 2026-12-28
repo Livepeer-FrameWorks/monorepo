@@ -64,6 +64,7 @@
   loop: "{{ go_service_files | map(attribute='path') | map('dirname') | unique | difference(go_service_state_dirs) }}"
   when: go_service_files | length > 0
 
+# The service reads its files at start, as it reads its env file.
 - name: Render service files
   ansible.builtin.copy:
     dest: "{{ item.path }}"
@@ -76,6 +77,7 @@
     label: "{{ item.path }}"
   no_log: true
   when: go_service_files | length > 0
+  notify: go_service restart
 
 - name: Read expected Livepeer keystore file
   ansible.builtin.slurp:

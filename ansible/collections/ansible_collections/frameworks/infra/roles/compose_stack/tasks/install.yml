@@ -397,6 +397,20 @@
     - compose_stack_pull_result is not skipped
     - compose_stack_pull_result.rc | default(0) != 0
 
+# Compose cannot see a change inside a bind-mounted stack file, and a container
+# that mounts a single file keeps the inode it started with after the copy
+# above replaced the file. The marker holds the digest of the stack files the
+# containers were last created with; it is written only after a successful
+# apply, so a failed apply leaves the recreate pending for the next run.
+- name: Read the stack files digest the containers were created with
+  ansible.builtin.slurp:
+    src: "{{ compose_stack_rendered_files_marker }}"
+  register: compose_stack_applied_files_digest
+  failed_when: false
+  when:
+    - compose_stack_rendered_files_digest | length > 0
+    - not (compose_stack_render_only | default(false) | bool)
+
 - name: Apply compose stack
   when:
     - not (compose_stack_render_only | default(false) | bool)
@@ -408,10 +422,13 @@
           compose-stack.sh up {{ compose_stack_project_dir | quote }} {{ compose_stack_apply_recreate | quote }}
           {{ compose_stack_wait | bool | string | lower }} {{ compose_stack_wait_timeout | int }}
       vars:
-        # A service reads its bootstrap TLS material at start.
+        # A service reads its bootstrap TLS material and its stack files at start.
         compose_stack_apply_recreate: >-
           {{ 'always' if ((compose_stack_pki_ca_render | default({})) is changed
-                          or (compose_stack_pki_pair_install | default({})) is changed)
+                          or (compose_stack_pki_pair_install | default({})) is changed
+                          or ((compose_stack_rendered_files_digest | length > 0)
+                              and (compose_stack_applied_files_digest.content | default('') | b64decode | trim)
+                                  != compose_stack_rendered_files_digest))
              else compose_stack_recreate }}
       register: compose_stack_apply
       changed_when: "'changed' in (compose_stack_apply.stdout_lines | default([]))"
@@ -437,6 +454,16 @@
              | first | default('docker compose up did not report a result') }}
         compose_stack_logs_command: >-
           docker compose --project-directory {{ compose_stack_project_dir | quote }} logs --no-color --tail 200
+
+# Under --check this reports the recreate a real run would make.
+- name: Record the stack files digest the containers were created with
+  ansible.builtin.copy:
+    dest: "{{ compose_stack_rendered_files_marker }}"
+    content: "{{ compose_stack_rendered_files_digest }}\n"
+    mode: "0600"
+  when:
+    - compose_stack_rendered_files_digest | length > 0
+    - not (compose_stack_render_only | default(false) | bool)
 
 # Runs only after a successful apply, so a failed update keeps every image
 # (including the one a rollback redeploys). Per repository the stack uses, the

@@ -1,0 +1,27 @@
+---
+# Run by stack-files/run-role.yml as its own ansible-playbook process. The
+# stack is a generic service that bind-mounts a single secret file, as the CLI
+# renders the Livepeer node signer in docker mode; stack_files_price sets the
+# file's content. A stand-in docker records every call (verify-stack-files.yml).
+- name: Apply the role to a service with a secret stack file
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    compose_stack_name: files-smoke
+    compose_stack_compose_content: ""
+    compose_stack_tenant_alias_ingress: {}
+    compose_stack_render_only: false
+    compose_stack_manage_docker: false
+    compose_stack_wait: false
+    compose_stack_env: {}
+    compose_stack_service:
+      image: nginx:1.27-alpine
+      port: 18082
+      container_port: 80
+      volumes:
+        - ./secrets/signer.toml:/etc/signer/signer.toml:ro
+    compose_stack_secret_files:
+      secrets/signer.toml: "{{ ('MaxPricePerHour = ' ~ stack_files_price ~ '\n') | b64encode }}"
+  roles:
+    - role: frameworks.infra.compose_stack

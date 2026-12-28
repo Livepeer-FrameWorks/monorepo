@@ -82,7 +82,9 @@ func TestGoServiceLivepeerStateDirsConvergeWithRenderedFiles(t *testing.T) {
 	}
 
 	tasks := goServiceInstallTasks(t, "Ensure service state directories", "Ensure service file directories", "Render service files")
-	playbook, err := yaml.Marshal([]map[string]any{{"hosts": "localhost", "gather_facts": false, "tasks": tasks}})
+	// Render service files notifies the role's restart, which this play only names.
+	handlers := []map[string]any{{"name": "Restart go_service", "listen": "go_service restart", "ansible.builtin.debug": map[string]any{"msg": "restart"}}}
+	playbook, err := yaml.Marshal([]map[string]any{{"hosts": "localhost", "gather_facts": false, "tasks": tasks, "handlers": handlers}})
 	if err != nil {
 		t.Fatal(err)
 	}
