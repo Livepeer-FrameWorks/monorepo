@@ -14,15 +14,22 @@ package leases
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"sort"
 	"sync"
 	"time"
+
+	"frameworks/api_sidecar/internal/dvrprotect"
 )
 
 // ErrLeaseHeld is returned by destructive helpers when at least one lease
 // still pins the target.
 var ErrLeaseHeld = errors.New("lease held")
+
+// ErrSegmentsHeld refuses the removal of a DVR directory that holds segment files the segment ledger does not hold
+// (see package dvrprotect). It is an ErrLeaseHeld, so callers skip the directory and a deferred delete retries.
+var ErrSegmentsHeld = fmt.Errorf("%w: DVR directory holds segment files the segment ledger does not hold", ErrLeaseHeld)
 
 const sourceMissingDwell = 10 * time.Second
 
@@ -526,13 +533,17 @@ func (t *Tracker) retireUnleasedBlockCache(cacheDir string) (string, error) {
 // STREAM_SOURCE and USER_NEW never wait for it. ErrRetiredDVRRemains means the
 // recording is gone from the dvr tree but not yet from disk. Refuses when degraded-cleanup is active (any DVR source lease
 // without a resolved hash exists) so an unresolved chapter cannot lose its
-// backing tree.
+// backing tree, and with ErrSegmentsHeld while the directory holds segment
+// files the segment ledger does not hold.
 func (t *Tracker) DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
-	if t == nil {
-		return os.RemoveAll(dvrDir)
-	}
 	if dvrDir == "" {
 		return errors.New("empty dvr dir")
+	}
+	if dvrprotect.HoldsAny(dvrDir) {
+		return ErrSegmentsHeld
+	}
+	if t == nil {
+		return os.RemoveAll(dvrDir)
 	}
 	retired, err := t.retireUnleasedDVRDir(dvrDir, dvrHash)
 	if err != nil {

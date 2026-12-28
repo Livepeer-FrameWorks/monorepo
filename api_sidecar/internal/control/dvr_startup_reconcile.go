@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"frameworks/api_sidecar/internal/dvrprotect"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hls"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -35,16 +36,20 @@ import (
 //	lost_local          present + ledger timing, playlist agrees or no longer lists it
 //	                             heal via RecordDVRSegment (ledger timing) + upload
 //	lost_local          present + playlist contradicts ledger / ledger untimed
-//	                             log unreconciliable
+//	                             log unreconciliable, hold the file
 //	lost_local          missing, loss unconfirmed  DVRSegmentDropped(was_uploaded=false):
 //	                             Foghorn presumed it lost only because its upload
 //	                             had not finished; the report proves the loss
 //	lost_local          missing  no-op
 //	reclaimed or other  any      no-op (a known row is never recreated or reported lost)
 //	(no row)            present + PDT           RecordDVRSegment + upload (rebuild ledger)
-//	(no row)        present + no PDT        log unreconciliable
+//	(no row)            present + journal only  as present + PDT, with the journaled timing
+//	(no row)        present + no PDT        log unreconciliable, hold the file
 //	(no row)        missing + PDT           RecordDVRSegment then DVRSegmentDropped (tombstone)
 //	(no row)        missing + no PDT        log unreconciliable
+//
+// A held file (see package dvrprotect) is kept by every deletion path. A file whose heal or insert the ledger
+// refuses is held as well; a hold ends when the ledger holds the segment or the file is gone.
 //
 // Critical invariants:
 //   - uploaded/deleted_local + missing file is NEVER transitioned to lost_local
@@ -208,6 +213,12 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		}
 	}
 
+	// Timing the playlist gave segments it no longer lists; see dvrSegmentClockJournalFile.
+	journal, journalErr := readSegmentClockJournal(dvrDir)
+	if journalErr != nil {
+		logger.WithError(journalErr).WithField("dvr_hash", dvrHash).Warn("Startup reconcile: segment clock journal unreadable")
+	}
+
 	// On-disk segment inventory.
 	type diskEntry struct {
 		present bool
@@ -215,13 +226,16 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		size    int64
 	}
 	disk := make(map[string]diskEntry)
-	if segEntries, err := os.ReadDir(segmentsDir); err == nil {
+	segEntries, segErr := os.ReadDir(segmentsDir)
+	diskScanned := segErr == nil
+	if segErr == nil {
 		for _, e := range segEntries {
 			if e.IsDir() || strings.HasPrefix(e.Name(), ".") {
 				continue
 			}
 			info, err := e.Info()
 			if err != nil {
+				diskScanned = false
 				continue
 			}
 			disk[e.Name()] = diskEntry{present: true, path: filepath.Join(segmentsDir, e.Name()), size: info.Size()}
@@ -264,9 +278,12 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		}
 	}
 
-	// Walk the matrix.
+	// Walk the matrix. holds collects the files on disk whose segment the ledger does not hold and this pass could
+	// not record; tracked collects the segments the ledger holds.
 	untrackedNoPDTSkipped := 0
 	missingNoPDTSkipped := 0
+	holds := make(map[string]string)
+	var tracked []string
 	for _, name := range names {
 		d := disk[name]
 		pe, pePresent := playlist[name]
@@ -280,6 +297,19 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		// playlist timing) so it can be exhaustively tested; the side effects
 		// below execute the chosen action.
 		hasPDT := pePresent && pe.hasPDT
+		insertTiming := pe
+		// A file with no ledger row takes the journaled timing once the rolling playlist stopped timing it. The
+		// journal never times a missing file: a segment reclaimed after upload has no file and must not become a
+		// tombstone.
+		if status == "" && d.present && !hasPDT {
+			if c, ok := journal[name]; ok {
+				hasPDT = true
+				insertTiming = playlistEntry{hasPDT: true, mediaStartMs: c.startMs, mediaEndMs: c.startMs + c.durationMs, durationMs: c.durationMs}
+			}
+		}
+		if status != "" && status != "lost_local" {
+			tracked = append(tracked, name)
+		}
 		// A ledger row holds the timing the segment was recorded with, read
 		// from this playlist while it still listed the segment. Mist's DVR
 		// playlist is a rolling window, so an older segment drops out of it
@@ -338,8 +368,11 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		case reconcileHeal:
 			// RecordDVRSegment is the only sanctioned entry — InsertDVRSegment
 			// validates timing before flipping lost_local -> pending.
-			reconcileHealAndUpload(ctx, dvrHash, name, d.path, d.size, lr.GetMediaStartMs(), lr.GetMediaEndMs(), lr.GetDurationMs(), logger)
+			if !reconcileHealAndUpload(ctx, dvrHash, name, d.path, d.size, lr.GetMediaStartMs(), lr.GetMediaEndMs(), lr.GetDurationMs(), logger) {
+				holds[name] = dvrprotect.ReasonLostLocal
+			}
 		case reconcileSkipUnhealable:
+			holds[name] = dvrprotect.ReasonLostLocal
 			if !ledgerTimed {
 				logger.WithFields(logging.Fields{
 					"dvr_hash": dvrHash,
@@ -352,7 +385,9 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 				}).Warn("Cannot heal lost_local segment: playlist timing does not match ledger row")
 			}
 		case reconcileInsertUpload:
-			reconcileInsertAndUpload(ctx, dvrHash, name, d.path, d.size, pe.mediaStartMs, pe.mediaEndMs, pe.durationMs, logger)
+			if !reconcileInsertAndUpload(ctx, dvrHash, name, d.path, d.size, insertTiming.mediaStartMs, insertTiming.mediaEndMs, insertTiming.durationMs, logger) {
+				holds[name] = dvrprotect.ReasonUntracked
+			}
 		case reconcileInsertDrop:
 			// File missing AND no ledger row: tombstone, since the playlist
 			// gives us trustworthy timing.
@@ -360,6 +395,7 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		case reconcileSkipNoPDT:
 			if d.present {
 				untrackedNoPDTSkipped++
+				holds[name] = dvrprotect.ReasonUntracked
 			} else {
 				missingNoPDTSkipped++
 			}
@@ -377,7 +413,49 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 			"segment_count": missingNoPDTSkipped,
 		}).Warn("Skipped missing segments with no playlist PDT timing; cannot create tombstones")
 	}
+	updateSegmentHolds(dvrHash, dvrDir, disk, diskScanned, holds, tracked, logger)
 	return nil
+}
+
+// updateSegmentHolds holds the files on disk whose segment the ledger does not hold, so no deletion path removes
+// media that may fill a ledger gap, and releases the holds of segments the ledger now holds (a repair recorded them)
+// and of files no longer on disk (only when the segments directory was read). A hold file that cannot be read
+// releases nothing.
+func updateSegmentHolds[D any](dvrHash, dvrDir string, disk map[string]D, diskScanned bool, holds map[string]string, tracked []string, logger logging.Logger) {
+	log := logger.WithField("dvr_hash", dvrHash)
+	if err := dvrprotect.Protect(dvrDir, holds, time.Now()); err != nil {
+		log.WithError(err).WithField("segment_count", len(holds)).Error("Startup reconcile: failed to record held DVR segment files; the next pass records them again")
+	}
+	held, err := dvrprotect.Load(dvrDir)
+	if err != nil {
+		log.WithError(err).Warn("Startup reconcile: held DVR segment files unreadable; every file of the recording stays held")
+		return
+	}
+	var release []string
+	for _, name := range tracked {
+		if _, ok := held[name]; ok {
+			release = append(release, name)
+		}
+	}
+	for name := range held {
+		if _, onDisk := disk[name]; diskScanned && !onDisk {
+			release = append(release, name)
+		}
+	}
+	if len(release) > 0 {
+		released, relErr := dvrprotect.Release(dvrDir, release)
+		if relErr != nil {
+			log.WithError(relErr).Warn("Startup reconcile: failed to release held DVR segment files")
+		} else if len(released) > 0 {
+			log.WithField("segment_count", len(released)).Info("Startup reconcile: released held DVR segment files the ledger now holds or that left the disk")
+		}
+		for _, name := range released {
+			delete(held, name)
+		}
+	}
+	if len(held) > 0 {
+		log.WithField("segment_count", len(held)).Warn("Holding DVR segment files the segment ledger does not hold; no deletion path removes them until a repair records them or an operator releases them")
+	}
 }
 
 // markReconciledSegmentUploaded reports a segment the reconcile pass uploaded
@@ -434,7 +512,8 @@ func reconcileUploadExisting(ctx context.Context, dvrHash, segmentName, localPat
 
 // reconcileHealAndUpload heals a lost_local row (via timing-validated
 // RecordDVRSegment) and uploads the reappeared file.
-func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath string, size int64, mediaStartMs, mediaEndMs, durationMs int64, logger logging.Logger) {
+// It reports whether the ledger accepted the heal.
+func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath string, size int64, mediaStartMs, mediaEndMs, durationMs int64, logger logging.Logger) bool {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	dm := GetDVRManager()
@@ -442,7 +521,7 @@ func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath
 		logger.WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: DVR uploader unavailable; leaving lost_local segment unchanged")
-		return
+		return false
 	}
 	resp, err := RecordRecoveredDVRSegment(reqCtx, dvrHash, segmentName, localPath, mediaStartMs, mediaEndMs, durationMs)
 	if err != nil || resp == nil || !resp.GetAccepted() {
@@ -450,7 +529,7 @@ func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath
 			logger.WithError(err).WithFields(logging.Fields{
 				"dvr_hash": dvrHash, "segment": segmentName,
 			}).Warn("Startup reconcile: heal RecordDVRSegment failed")
-			return
+			return false
 		}
 		if resp != nil {
 			reason := resp.GetReason()
@@ -464,16 +543,17 @@ func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath
 				}).Warn("Startup reconcile: heal RecordDVRSegment rejected")
 			}
 		}
-		return
+		return false
 	}
+	// The accepted heal moved the row back to pending; an upload that fails here leaves it retryable.
 	if resp.GetPresignedPutUrl() == "" {
-		return
+		return true
 	}
 	if upErr := dm.uploadSegmentToS3(reqCtx, localPath, resp.GetPresignedPutUrl()); upErr != nil {
 		logger.WithError(upErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: heal upload failed")
-		return
+		return true
 	}
 	if markErr := markReconciledSegmentUploaded(dvrHash, segmentName, localPath, size, logger); markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
@@ -484,11 +564,12 @@ func reconcileHealAndUpload(ctx context.Context, dvrHash, segmentName, localPath
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Info("Startup reconcile: healed lost_local segment with reappeared file")
 	}
+	return true
 }
 
 // reconcileInsertAndUpload creates a new ledger row for an untracked file
-// found on disk, then uploads.
-func reconcileInsertAndUpload(ctx context.Context, dvrHash, segmentName, localPath string, size int64, mediaStartMs, mediaEndMs, durationMs int64, logger logging.Logger) {
+// found on disk, then uploads. It reports whether the ledger accepted the row.
+func reconcileInsertAndUpload(ctx context.Context, dvrHash, segmentName, localPath string, size int64, mediaStartMs, mediaEndMs, durationMs int64, logger logging.Logger) bool {
 	reqCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	dm := GetDVRManager()
@@ -496,28 +577,37 @@ func reconcileInsertAndUpload(ctx context.Context, dvrHash, segmentName, localPa
 		logger.WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: DVR uploader unavailable; skipping untracked segment")
-		return
+		return false
 	}
 	resp, err := RecordRecoveredDVRSegment(reqCtx, dvrHash, segmentName, localPath, mediaStartMs, mediaEndMs, durationMs)
-	if err != nil || resp == nil || !resp.GetAccepted() || resp.GetPresignedPutUrl() == "" {
+	if err != nil || resp == nil || !resp.GetAccepted() {
 		if err != nil && !errors.Is(err, context.DeadlineExceeded) {
 			logger.WithError(err).WithFields(logging.Fields{
 				"dvr_hash": dvrHash, "segment": segmentName,
 			}).Warn("Startup reconcile: insert RecordDVRSegment failed")
+		} else if resp != nil {
+			logger.WithFields(logging.Fields{
+				"dvr_hash": dvrHash, "segment": segmentName, "reason": resp.GetReason(),
+			}).Warn("Startup reconcile: insert RecordDVRSegment rejected")
 		}
-		return
+		return false
+	}
+	// Accepted without a URL: the ledger already holds the segment as stored.
+	if resp.GetPresignedPutUrl() == "" {
+		return true
 	}
 	if upErr := dm.uploadSegmentToS3(reqCtx, localPath, resp.GetPresignedPutUrl()); upErr != nil {
 		logger.WithError(upErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: new-row upload failed")
-		return
+		return true
 	}
 	if markErr := markReconciledSegmentUploaded(dvrHash, segmentName, localPath, size, logger); markErr != nil {
 		logger.WithError(markErr).WithFields(logging.Fields{
 			"dvr_hash": dvrHash, "segment": segmentName,
 		}).Warn("Startup reconcile: insert-and-upload MarkDVRSegmentUploaded failed")
 	}
+	return true
 }
 
 // reconcileInsertAndDrop creates a 'pending' ledger row for a missing file

@@ -390,6 +390,8 @@ message ControlMessage {
     // after the chapter that owned it has reached state=frozen. The
     // recovery-bridge S3 object is deleted by Foghorn directly.
     ReclaimDVRSegment reclaim_dvr_segment = 129;
+    // Foghorn -> Helmsman: an operator releases held DVR segment files.
+    ReleaseDVRSegmentHolds release_dvr_segment_holds = 197;
     // Sidecar restart reconciliation: bounded by request size (sidecar
     // batches discovered (artifact_hash, segment_name) pairs from local
     // disk into pages of ~500). Foghorn answers with current ledger state
@@ -1748,6 +1750,21 @@ message ReclaimDVRSegment {
   string request_id = 1;
   string dvr_hash = 2;
   repeated string segment_names = 3;
+}
+
+// Foghorn -> Helmsman: an operator releases held DVR segment files. Helmsman
+// holds a recording's segment files that the segment ledger does not hold
+// (no row, or lost_local while the file is on disk) and keeps them, and the
+// recording directory around them, from every deletion path. A hold also ends
+// on its own once the ledger holds the segment (a repair recorded it). Empty
+// segment_names releases every hold of the recording. A released file is then
+// deleted or kept by the normal paths (reclaim, retention, cleanup).
+message ReleaseDVRSegmentHolds {
+  string request_id = 1;
+  string dvr_hash = 2;
+  repeated string segment_names = 3;
+  // Operator-supplied reason, logged by Helmsman.
+  string reason = 4;
 }
 
 // Sidecar -> Foghorn: restart reconciliation. After a sidecar restart, the

@@ -546,6 +546,10 @@ func (cm *CleanupMonitor) cleanupClip(artifact ClipCleanupInfo) error {
 			err = nil
 		}
 		if err != nil {
+			if errors.Is(err, leases.ErrSegmentsHeld) {
+				cm.logger.WithField("dvr_hash", artifact.ClipHash).Warn("Cleanup skipped: DVR directory holds segment files the segment ledger does not hold")
+				return errCleanupSkip
+			}
 			if errors.Is(err, leases.ErrLeaseHeld) {
 				cm.logger.WithField("dvr_hash", artifact.ClipHash).Info("Cleanup skipped: DVR chapter lease held")
 				return errCleanupSkip

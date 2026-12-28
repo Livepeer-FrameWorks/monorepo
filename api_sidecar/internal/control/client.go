@@ -2482,6 +2482,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 				if reclaimDVRSegmentHandler != nil {
 					go reclaimDVRSegmentHandler(x.ReclaimDvrSegment)
 				}
+			case *ipcpb.ControlMessage_ReleaseDvrSegmentHolds:
+				go handleReleaseDVRSegmentHolds(x.ReleaseDvrSegmentHolds, logger)
 			case *ipcpb.ControlMessage_FreezeRequest:
 				if freezeRequestHandler != nil {
 					go freezeRequestHandler(x.FreezeRequest)

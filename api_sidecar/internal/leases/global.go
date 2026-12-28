@@ -129,15 +129,12 @@ func DeleteBlockCacheIfUnleased(cacheDir string) error {
 }
 
 // DeleteDVRDirIfUnleased recursively removes a DVR recording directory only
-// when no chapter lease (for the dvr_hash) AND no degraded-DVR posture is
-// active. TOCTOU-safe via Tracker.DeleteDVRDirIfUnleased.
+// when no chapter lease (for the dvr_hash), no degraded-DVR posture and no
+// held segment file (ErrSegmentsHeld) keeps it. TOCTOU-safe via
+// Tracker.DeleteDVRDirIfUnleased, which also covers a nil tracker.
 func DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
 	if dvrDir == "" {
 		return errors.New("empty dvr dir")
 	}
-	t := GlobalTracker()
-	if t == nil {
-		return os.RemoveAll(dvrDir)
-	}
-	return t.DeleteDVRDirIfUnleased(dvrDir, dvrHash)
+	return GlobalTracker().DeleteDVRDirIfUnleased(dvrDir, dvrHash)
 }

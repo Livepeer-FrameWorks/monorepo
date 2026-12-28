@@ -11,12 +11,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"frameworks/api_sidecar/internal/appconfig"
 	sidecarcfg "frameworks/api_sidecar/internal/config"
+	"frameworks/api_sidecar/internal/dvrprotect"
 	"frameworks/api_sidecar/internal/storage"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hls"
@@ -113,6 +115,12 @@ type DVRJob struct {
 	// failed attempt, when the periodic pass may offer it again.
 	segmentSyncs map[string]*segmentSync
 	syncMutex    sync.Mutex // Protects SyncedSegments, UnmarkedSegments and segmentSyncs
+
+	// segmentClocks mirrors the recording's segment clock journal (dvrSegmentClockJournalFile), loaded on first use.
+	segmentClocks        map[string]dvrSegmentClock
+	segmentClocksLoaded  bool
+	segmentClocksDropped int // entries dropped from segmentClocks since the journal file was last written whole
+	segmentClocksMu      sync.Mutex
 
 	// pushGeneration is bumped under DVRManager.mutex on every change to push
 	// identity (PushID / StreamName / TargetURI) or terminal status. A push
@@ -653,6 +661,12 @@ func (dm *DVRManager) EvictUploadedSegments(dvrHash string, candidates []string,
 		if jobActive && SegmentInRollingManifest(job, name) {
 			continue
 		}
+		// A held file is one the segment ledger does not hold. Foghorn names segments by ledger row, so a held name
+		// reaches here only when a row carries the name of a different file.
+		if dvrprotect.Holds(filepath.Dir(segmentsDir), name) {
+			logger.WithField("segment", name).Warn("Not evicting a held DVR segment file: the segment ledger does not hold it")
+			continue
+		}
 		// Refuse to evict a segment currently pinned by an
 		// active view (clip harvest, in-flight finalization).
 		if idx != nil && !idx.EvictionEligible(dvrHash, name, 0) {
@@ -744,6 +758,10 @@ func resolveDVRSegmentsDirByHashChecked(dvrHash string) (segmentsDir string, sca
 // release before retrying.
 var ErrDropRefusedByLease = fmt.Errorf("drop refused by active lease")
 
+// ErrSegmentHeld is returned by DropUnsyncedSegment for a segment file the recording holds (see package dvrprotect):
+// the ledger does not hold the segment, so deleting the file could lose media a ledger gap needs.
+var ErrSegmentHeld = errors.New("segment file held: the segment ledger does not hold it")
+
 // ErrSegmentUploadInFlight reports that another caller is already uploading
 // this local segment file. That caller owns the outcome (marking the ledger row
 // uploaded or leaving it pending), so the duplicate request does nothing.
@@ -768,6 +786,14 @@ func (dm *DVRManager) DropUnsyncedSegment(dvrHash, segmentName, reason string) e
 	}
 	if !dvrpolicy.ValidSegmentName(segmentName) {
 		return fmt.Errorf("segment name %.200q is not a plain file name", segmentName)
+	}
+	if dvrprotect.Holds(job.OutputDir, segmentName) {
+		job.Logger.WithFields(map[string]any{
+			"dvr_hash":     dvrHash,
+			"segment_name": segmentName,
+			"reason":       reason,
+		}).Warn("Refusing DropUnsyncedSegment: the segment file is held")
+		return ErrSegmentHeld
 	}
 	if DropLeaseChecker != nil && DropLeaseChecker(dvrHash, segmentName) {
 		switch reason {
@@ -3279,30 +3305,33 @@ const (
 	segmentSyncReportedMissing
 )
 
-// syncPlaylistSegments offers every playlist segment that is not synced to the ledger. writerEnded is set once Mist
-// no longer writes the recording on this node. It returns false when the control stream is down and nothing was
-// offered.
+// syncPlaylistSegments offers every playlist segment that is not synced to the ledger, and every journaled segment
+// the rolling playlist no longer lists whose file is still on disk. writerEnded is set once Mist no longer writes the
+// recording on this node. It returns false when the control stream is down and nothing was offered.
+//
+// The playlist's clocks are journaled first, also while the control stream is down: Mist prunes entries from the
+// playlist after targetAge/maxEntries and keeps their files, so the journal is the only timing left for a segment
+// whose record did not succeed while the playlist listed it.
 func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final, writerEnded bool) bool {
+	var clocks []dvrSegmentClock
+	manifestBody, readErr := os.ReadFile(job.ManifestPath)
+	if readErr == nil {
+		if parsed, err := hls.Parse(string(manifestBody)); err == nil && parsed != nil {
+			clocks = dvrPlaylistClocks(parsed)
+		}
+	}
+	dm.journalPlaylistClocks(job, clocks)
+
 	if !IsConnected() {
 		return false
 	}
 	dm.retryUnmarkedSegments(job)
 
-	manifestBody, err := os.ReadFile(job.ManifestPath)
-	if err != nil {
-		// Manifest may not exist yet in the first few seconds of a recording.
-		return true
-	}
-	parsed, err := hls.Parse(string(manifestBody))
-	if err != nil || parsed == nil || len(parsed.Segments) == 0 {
-		return true
-	}
 	segmentsDir := filepath.Join(job.OutputDir, "segments")
 	var newCount int
 	var skippedNoClock int
 	var reportedMissing int
-	clocks := dvrPlaylistClocks(parsed)
-	for i, seg := range clocks {
+	offer := func(seg dvrSegmentClock, missingIsLoss bool) {
 		claimed, running := dm.claimSegmentSync(job, seg.name, !final)
 		if !claimed && running != nil && final {
 			timer := time.NewTimer(segmentSyncFinalWait)
@@ -3314,12 +3343,8 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final, writerEnded bool)
 			claimed, _ = dm.claimSegmentSync(job, seg.name, false)
 		}
 		if !claimed {
-			continue
+			return
 		}
-		// Mist lists an entry once its file is complete and never deletes it (nounlink). Helmsman deletes only files
-		// whose segment is in storage; a report for one of those changes nothing in Foghorn's ledger. Any other
-		// listed entry without its file is lost. The newest entry is left alone while the writer still runs.
-		missingIsLoss := writerEnded || i < len(clocks)-1
 		result := dm.reconcileSegment(job, seg, segmentsDir, missingIsLoss)
 		dm.finishSegmentSync(job, seg.name, result == segmentSyncFailed)
 		switch result {
@@ -3330,6 +3355,18 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final, writerEnded bool)
 		case segmentSyncReportedMissing:
 			reportedMissing++
 		}
+	}
+
+	// A journaled segment outside the playlist is offered only while its file is on disk. Its file may be gone
+	// because its upload settled and a reclaim or eviction removed it, which is no loss.
+	for _, seg := range dm.journaledOutsidePlaylist(job, clocks, segmentsDir) {
+		offer(seg, false)
+	}
+	for i, seg := range clocks {
+		// Mist lists an entry once its file is complete and never deletes it (nounlink). Helmsman deletes only files
+		// whose segment is in storage; a report for one of those changes nothing in Foghorn's ledger. Any other
+		// listed entry without its file is lost. The newest entry is left alone while the writer still runs.
+		offer(seg, writerEnded || i < len(clocks)-1)
 	}
 	if reportedMissing > 0 {
 		job.Logger.WithFields(logging.Fields{
@@ -3351,6 +3388,102 @@ func (dm *DVRManager) syncPlaylistSegments(job *DVRJob, final, writerEnded bool)
 		}).Warn("Skipped DVR reconciliation segments without program-date-time")
 	}
 	return true
+}
+
+// journalPlaylistClocks journals the anchored playlist clocks the recording's journal does not hold yet. A journal
+// that cannot be read or written is logged; the pass goes on with the playlist.
+func (dm *DVRManager) journalPlaylistClocks(job *DVRJob, clocks []dvrSegmentClock) {
+	job.segmentClocksMu.Lock()
+	defer job.segmentClocksMu.Unlock()
+	if !job.segmentClocksLoaded {
+		loaded, err := readSegmentClockJournal(job.OutputDir)
+		if err != nil {
+			job.Logger.WithError(err).WithField("dvr_hash", job.DVRHash).Warn("Failed to read DVR segment clock journal")
+			loaded = map[string]dvrSegmentClock{}
+		} else {
+			job.segmentClocksLoaded = true
+		}
+		job.segmentClocks = loaded
+	}
+	if err := journalSegmentClocks(job.OutputDir, job.segmentClocks, clocks); err != nil {
+		job.Logger.WithError(err).WithField("dvr_hash", job.DVRHash).Warn("Failed to journal DVR segment clocks")
+	}
+}
+
+// segmentClockJournalCompactAfter is how many entries the journal drops before its file is rewritten without them,
+// which bounds the journal of a recording that runs for days.
+const segmentClockJournalCompactAfter = 512
+
+// journaledOutsidePlaylist returns, oldest first, the journaled segments the playlist does not list that are not
+// synced and whose file is on disk. A journal entry only times the record of a file on disk, so the entry of a
+// synced segment or of a file that is gone is dropped once the playlist no longer lists it.
+func (dm *DVRManager) journaledOutsidePlaylist(job *DVRJob, clocks []dvrSegmentClock, segmentsDir string) []dvrSegmentClock {
+	listed := make(map[string]bool, len(clocks))
+	for _, c := range clocks {
+		listed[c.name] = true
+	}
+	job.segmentClocksMu.Lock()
+	var candidates []dvrSegmentClock
+	for name, c := range job.segmentClocks {
+		if !listed[name] {
+			candidates = append(candidates, c)
+		}
+	}
+	job.segmentClocksMu.Unlock()
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	var unsynced, done []string
+	byName := make(map[string]dvrSegmentClock, len(candidates))
+	job.syncMutex.Lock()
+	for _, c := range candidates {
+		byName[c.name] = c
+		if job.SyncedSegments[c.name] {
+			done = append(done, c.name)
+		} else {
+			unsynced = append(unsynced, c.name)
+		}
+	}
+	job.syncMutex.Unlock()
+
+	var out []dvrSegmentClock
+	for _, name := range unsynced {
+		if _, err := os.Stat(filepath.Join(segmentsDir, name)); err != nil {
+			if os.IsNotExist(err) {
+				done = append(done, name)
+			}
+			continue
+		}
+		out = append(out, byName[name])
+	}
+	dm.dropJournaledClocks(job, done)
+	sort.Slice(out, func(i, j int) bool { return out[i].startMs < out[j].startMs })
+	return out
+}
+
+// dropJournaledClocks removes names from the recording's journal. The journal file is rewritten once
+// segmentClockJournalCompactAfter entries were dropped since it was last written whole.
+func (dm *DVRManager) dropJournaledClocks(job *DVRJob, names []string) {
+	if len(names) == 0 {
+		return
+	}
+	job.segmentClocksMu.Lock()
+	defer job.segmentClocksMu.Unlock()
+	for _, name := range names {
+		if _, ok := job.segmentClocks[name]; ok {
+			delete(job.segmentClocks, name)
+			job.segmentClocksDropped++
+		}
+	}
+	if job.segmentClocksDropped < segmentClockJournalCompactAfter || !job.segmentClocksLoaded {
+		return
+	}
+	if err := rewriteSegmentClockJournal(job.OutputDir, job.segmentClocks); err != nil {
+		job.Logger.WithError(err).WithField("dvr_hash", job.DVRHash).Warn("Failed to compact DVR segment clock journal")
+		return
+	}
+	job.segmentClocksDropped = 0
 }
 
 // reconcileSegment offers one playlist segment to the ledger and uploads it when Foghorn hands out a URL. A
