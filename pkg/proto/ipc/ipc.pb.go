@@ -11520,10 +11520,13 @@ func (x *ReclaimDVRSegment) GetSegmentNames() []string {
 // Foghorn -> Helmsman: an operator releases held DVR segment files. Helmsman
 // holds a recording's segment files that the segment ledger does not hold
 // (no row, or lost_local while the file is on disk) and keeps them, and the
-// recording directory around them, from every deletion path. A hold also ends
-// on its own once the ledger holds the segment (a repair recorded it). Empty
-// segment_names releases every hold of the recording. A released file is then
-// deleted or kept by the normal paths (reclaim, retention, cleanup).
+// recording directory around them, from this node's own space reclaim
+// (eviction, unsynced-segment drops, the disk-pressure directory cleanup).
+// DVRDeleteRequest (tenant delete, retention end, account erasure) removes
+// held files with the recording. A hold also ends on its own once the ledger
+// holds the segment in any state but lost_local (a repair recorded it). Empty
+// segment_names releases every hold of the recording. A release is remembered:
+// reconciliation does not hold the released files again.
 type ReleaseDVRSegmentHolds struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	RequestId    string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`

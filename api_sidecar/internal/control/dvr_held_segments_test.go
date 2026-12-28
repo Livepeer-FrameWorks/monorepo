@@ -3,6 +3,9 @@ package control
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -89,7 +92,15 @@ func TestReconcileHoldsSegmentFilesTheLedgerDoesNotHold(t *testing.T) {
 }
 
 // A repair records the held segments in the ledger; the next pass releases their holds.
+// The segment repair inserts the repaired segment 'uploaded' and, once the spliced chapter is published,
+// 'reclaimed'; either row ends the hold.
 func TestReconcileReleasesAHoldOnceTheLedgerHoldsTheSegment(t *testing.T) {
+	for _, status := range []string{"uploaded", "reclaimed"} {
+		t.Run(status, func(t *testing.T) { reconcileReleasesAHold(t, status) })
+	}
+}
+
+func reconcileReleasesAHold(t *testing.T, repairedStatus string) {
 	_, dvrDir := heldSegmentRecording(t)
 	if err := dvrprotect.Protect(dvrDir, map[string]string{
 		"rec_30_123.ts": dvrprotect.ReasonUntracked, "rec_30_200.ts": dvrprotect.ReasonLostLocal, "rec_30_124.ts": dvrprotect.ReasonUntracked,
@@ -109,7 +120,7 @@ func TestReconcileReleasesAHoldOnceTheLedgerHoldsTheSegment(t *testing.T) {
 	handleRestoreLocalSegmentIndexResponse(&ipcpb.RestoreLocalSegmentIndexResponse{
 		RequestId: restore.GetRequestId(), DvrHash: "dvr-held",
 		Segments: []*ipcpb.DVRSegmentRef{
-			{SegmentName: "rec_30_123.ts", Status: "uploaded", MediaStartMs: 1, MediaEndMs: 6001, DurationMs: 6000},
+			{SegmentName: "rec_30_123.ts", Status: repairedStatus, MediaStartMs: 1, MediaEndMs: 6001, DurationMs: 6000},
 			{SegmentName: "rec_30_200.ts", Status: "lost_local"},
 			{SegmentName: "rec_45_877.ts", Status: "uploaded", MediaStartMs: 7000, MediaEndMs: 13000, DurationMs: 6000},
 		},
@@ -189,5 +200,32 @@ func TestOperatorReleaseEndsTheNamedHolds(t *testing.T) {
 	}
 	if held, _ := dvrprotect.Load(dvrDir); len(held) != 0 {
 		t.Fatalf("held = %+v after releasing every hold", held)
+	}
+}
+
+// Reading a held file is not deleting it: the segment repair uploads a held file through UploadSegmentForRetry.
+func TestUploadSegmentForRetryUploadsAHeldSegmentFile(t *testing.T) {
+	_, dvrDir := heldSegmentRecording(t)
+	segmentsDir := filepath.Join(dvrDir, "segments")
+	if err := dvrprotect.Protect(dvrDir, map[string]string{"rec_30_123.ts": dvrprotect.ReasonUntracked}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	var got []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got, _ = io.ReadAll(r.Body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(srv.Close)
+	dm := &DVRManager{logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: t.TempDir()}
+	path := filepath.Join(segmentsDir, "rec_30_123.ts")
+	if err := dm.UploadSegmentForRetry(context.Background(), path, srv.URL+"/put"); err != nil {
+		t.Fatalf("UploadSegmentForRetry(held file) = %v, want the upload", err)
+	}
+	want, _ := os.ReadFile(path)
+	if len(got) == 0 || string(got) != string(want) {
+		t.Fatalf("uploaded %d bytes, want the held file's %d", len(got), len(want))
+	}
+	if !dvrprotect.Holds(dvrDir, "rec_30_123.ts") {
+		t.Fatal("an upload must leave the hold in place until the ledger holds the segment")
 	}
 }

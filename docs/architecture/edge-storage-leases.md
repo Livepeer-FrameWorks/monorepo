@@ -73,7 +73,7 @@ Destructive cleanup starts **paused** (`StateBootPaused`) and unpauses only afte
 - VOD resolving via the artifact index → normal lease on the resolved path.
 - VOD **not** resolving (no `internal_name → path` mapping, e.g. boot without a Commodore roundtrip) → **degraded** asset-only lease. While any degraded VOD lease exists, `DegradedVodCleanupActive` blocks operator VOD deletes and LRU VOD candidate collection **globally** — path-keyed checks cannot pin an unknown path, so the only safe option is refusing all VOD deletes until reconciliation clears the ambiguity.
 - DVR unresolved → degraded DVR lease; `DegradedDvrCleanupActive` pauses DVR destructive cleanup (`DeleteDVRDirIfUnleased` refuses while the count is >0, so an unresolved chapter cannot lose its backing tree).
-- DVR directory holding segment files the segment ledger does not hold (`dvrprotect`, see dvr-continuous-archive.md) → `DeleteDVRDirIfUnleased` and `DeleteDVR` refuse with `ErrSegmentsHeld`, an `ErrLeaseHeld`, so cleanup skips the directory and a queued delete retries.
+- DVR directory holding segment files the segment ledger does not hold (`dvrprotect`, see dvr-continuous-archive.md) → `DeleteDVRDirIfUnleased`, the disk-pressure cleanup's removal, refuses with `ErrSegmentsHeld`, an `ErrLeaseHeld`, so cleanup skips the directory. `DeleteDVR` (a tenant's delete, retention end, account erasure) is not held back by it.
 
 ### TOCTOU-Safe Deletion
 

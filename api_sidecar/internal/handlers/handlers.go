@@ -17,6 +17,7 @@ import (
 	"frameworks/api_sidecar/internal/bufferpids"
 	"frameworks/api_sidecar/internal/config"
 	"frameworks/api_sidecar/internal/control"
+	"frameworks/api_sidecar/internal/dvrprotect"
 	"frameworks/api_sidecar/internal/leases"
 	"frameworks/api_sidecar/internal/playbackgrant"
 	"frameworks/api_sidecar/internal/storage"
@@ -435,24 +436,36 @@ func (h *Handlers) DeleteDVR(dvrHash string) (uint64, error) {
 }
 
 func (h *Handlers) deleteDVRImmediate(dvrHash string) (uint64, error) {
-	dvrDir := filepath.Join(h.storagePath, "dvr")
-
-	manifestPattern := filepath.Join(dvrDir, "*", dvrHash, dvrHash+".m3u8")
-	manifestMatches, _ := filepath.Glob(manifestPattern)
-
-	if len(manifestMatches) == 0 {
-		forgetArtifact(dvrHash)
-		logger.WithField("dvr_hash", dvrHash).Debug("No DVR files found to delete")
-		return 0, nil
+	// Every recording directory of the hash goes, whether or not it still holds its playlist: a directory left
+	// with only segment files is still the recording's media.
+	var recordingDirs []string
+	matches, err := filepath.Glob(filepath.Join(h.storagePath, "dvr", "*", dvrHash))
+	if err != nil {
+		return 0, fmt.Errorf("find DVR directories: %w", err)
+	}
+	for _, m := range matches {
+		if info, statErr := os.Lstat(m); statErr == nil && info.IsDir() {
+			recordingDirs = append(recordingDirs, m)
+		}
 	}
 
 	var totalSize uint64
 
-	for _, manifestPath := range manifestMatches {
-		recordingDir := filepath.Dir(manifestPath)
+	for _, recordingDir := range recordingDirs {
+		// A DVRDeleteRequest is a decision to remove the recording's data: Foghorn sends it for a tenant's delete
+		// and, through the orphan cleanup, for every recording it marked deleted (retention end, account erasure).
+		// Held segment files (package dvrprotect) only stop this node's own space reclaim, so they, the hold file
+		// and the segment clock journal go with the directory.
+		if held, loadErr := dvrprotect.Load(recordingDir); loadErr != nil || len(held) > 0 {
+			logger.WithFields(logging.Fields{
+				"dvr_hash":      dvrHash,
+				"recording_dir": recordingDir,
+				"held_segments": len(held),
+			}).Warn("Deleting a DVR recording with held segment files: the recording's data is to be removed")
+		}
 
 		size := pathSize(recordingDir)
-		err := leases.DeleteDVRDirIfUnleased(recordingDir, dvrHash)
+		err := leases.RemoveDVRDirIfUnleased(recordingDir, dvrHash)
 		if errors.Is(err, leases.ErrLeaseHeld) {
 			logger.WithFields(logging.Fields{
 				"dvr_hash":      dvrHash,
@@ -460,17 +473,26 @@ func (h *Handlers) deleteDVRImmediate(dvrHash string) (uint64, error) {
 			}).Info("DVR directory skipped: chapter lease held or degraded-DVR cleanup paused")
 			return totalSize, leases.ErrLeaseHeld
 		}
-		if errors.Is(err, leases.ErrRetiredDVRRemains) {
-			logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Deleted recording is not fully removed from disk; the next cleanup check retries")
-			err = nil
-		}
-		if err != nil {
+		if err != nil && !errors.Is(err, leases.ErrRetiredDVRRemains) {
 			return totalSize, fmt.Errorf("failed to delete DVR directory: %w", err)
 		}
 		totalSize += size
 
 		streamDir := filepath.Dir(recordingDir)
 		h.removeEmptyDir(streamDir)
+	}
+
+	// The delete is confirmed only when nothing of the recording is left, including what a removal moved out of
+	// the dvr tree and could not finish.
+	if err := leases.RemoveRetiredRecording(h.storagePath, dvrHash); err != nil {
+		logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Deleted recording is not fully removed from disk; the delete stays unconfirmed")
+		return totalSize, fmt.Errorf("DVR recording %s not fully removed: %w", dvrHash, err)
+	}
+
+	if len(recordingDirs) == 0 {
+		forgetArtifact(dvrHash)
+		logger.WithField("dvr_hash", dvrHash).Debug("No DVR files found to delete")
+		return 0, nil
 	}
 
 	logger.WithFields(logging.Fields{

@@ -42,7 +42,7 @@ func TestTrackerDVRDirDeleteKeepsADirectoryWithHeldSegments(t *testing.T) {
 	tr := NewTracker(nil, NewHeatTracker())
 	assertHeldFileKept(t, dvrDir, tr.DeleteDVRDirIfUnleased(dvrDir, "h"))
 
-	if _, err := dvrprotect.Release(dvrDir, nil); err != nil {
+	if _, err := dvrprotect.ReleaseByOperator(dvrDir, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.DeleteDVRDirIfUnleased(dvrDir, "h"); err != nil {

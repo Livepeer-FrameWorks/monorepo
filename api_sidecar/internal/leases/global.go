@@ -138,3 +138,9 @@ func DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
 	}
 	return GlobalTracker().DeleteDVRDirIfUnleased(dvrDir, dvrHash)
 }
+
+// RemoveDVRDirIfUnleased removes a recording directory whose data is to be
+// removed, held segment files included; see Tracker.RemoveDVRDirIfUnleased.
+func RemoveDVRDirIfUnleased(dvrDir, dvrHash string) error {
+	return GlobalTracker().RemoveDVRDirIfUnleased(dvrDir, dvrHash)
+}

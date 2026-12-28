@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -146,10 +147,14 @@ func TestSegmentClockJournalSkipsATornLineAndKeepsTheLastTiming(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, writeErr := f.WriteString("a_00_3.ts\t70"); writeErr != nil {
+	// A crash cut "a_00_3.ts\t7000\t6000\n" short; its prefix parses as a valid but wrong line.
+	if _, writeErr := f.WriteString("a_00_3.ts\t7000\t60"); writeErr != nil {
 		t.Fatal(writeErr)
 	}
 	_ = f.Close()
+	if torn, readErr := readSegmentClockJournal(dir); readErr != nil || len(torn) != 1 {
+		t.Fatalf("journal with a torn tail = %+v, %v; want only a_00_1.ts", torn, readErr)
+	}
 	reused := dvrSegmentClock{name: "a_00_1.ts", startMs: 9000, durationMs: 5000}
 	if appendErr := journalSegmentClocks(dir, map[string]dvrSegmentClock{}, []dvrSegmentClock{reused}); appendErr != nil {
 		t.Fatal(appendErr)
@@ -203,5 +208,41 @@ func TestSegmentClockJournalDropsEntriesWhoseFileIsGone(t *testing.T) {
 	}
 	if got["rec_30_124.ts"].startMs == 0 || got["rec_30_125.ts"].startMs == 0 {
 		t.Fatalf("journal = %v, want the playlist's segments", keys(got))
+	}
+}
+
+// The journal file stays under its cap: an append that would pass it rewrites the journal from the entries still
+// known, and one that still does not fit is refused.
+func TestSegmentClockJournalStaysUnderItsCap(t *testing.T) {
+	prev := maxSegmentClockJournalBytes
+	maxSegmentClockJournalBytes = 200
+	t.Cleanup(func() { maxSegmentClockJournalBytes = prev })
+	dir := t.TempDir()
+	known := map[string]dvrSegmentClock{}
+	for i := 0; i < 8; i++ {
+		c := dvrSegmentClock{name: fmt.Sprintf("s_00_%d.ts", i), startMs: int64(1000 + i), durationMs: 6000}
+		if err := journalSegmentClocks(dir, known, []dvrSegmentClock{c}); err != nil {
+			t.Fatal(err)
+		}
+		if i%2 == 0 {
+			delete(known, c.name) // the pass dropped a synced segment's entry
+		}
+	}
+	info, err := os.Stat(filepath.Join(dir, dvrSegmentClockJournalFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Size() > maxSegmentClockJournalBytes {
+		t.Fatalf("journal is %d bytes, cap %d", info.Size(), maxSegmentClockJournalBytes)
+	}
+	big := make([]dvrSegmentClock, 0, 20)
+	for i := 0; i < 20; i++ {
+		big = append(big, dvrSegmentClock{name: fmt.Sprintf("b_00_%d.ts", i), startMs: int64(5000 + i), durationMs: 6000})
+	}
+	if err := journalSegmentClocks(dir, known, big); !errors.Is(err, errSegmentClockJournalFull) {
+		t.Fatalf("append past the cap = %v, want errSegmentClockJournalFull", err)
+	}
+	if info, _ := os.Stat(filepath.Join(dir, dvrSegmentClockJournalFile)); info.Size() > maxSegmentClockJournalBytes {
+		t.Fatalf("journal grew to %d bytes past its cap", info.Size())
 	}
 }

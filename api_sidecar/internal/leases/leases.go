@@ -27,8 +27,8 @@ import (
 // still pins the target.
 var ErrLeaseHeld = errors.New("lease held")
 
-// ErrSegmentsHeld refuses the removal of a DVR directory that holds segment files the segment ledger does not hold
-// (see package dvrprotect). It is an ErrLeaseHeld, so callers skip the directory and a deferred delete retries.
+// ErrSegmentsHeld refuses the space-reclaim removal of a DVR directory that holds segment files the segment ledger
+// does not hold (see package dvrprotect). It is an ErrLeaseHeld, so the cleanup skips the directory.
 var ErrSegmentsHeld = fmt.Errorf("%w: DVR directory holds segment files the segment ledger does not hold", ErrLeaseHeld)
 
 const sourceMissingDwell = 10 * time.Second
@@ -527,11 +527,12 @@ func (t *Tracker) retireUnleasedBlockCache(cacheDir string) (string, error) {
 	return retireBlockCache(cacheDir)
 }
 
-// DeleteDVRDirIfUnleased is the TOCTOU-safe DVR directory removal. The lease
-// check and one rename out of the dvr tree run under the tracker mutex; the
-// recursive remove, which can take long on big trees, runs after it, so
-// STREAM_SOURCE and USER_NEW never wait for it. ErrRetiredDVRRemains means the
-// recording is gone from the dvr tree but not yet from disk. Refuses when degraded-cleanup is active (any DVR source lease
+// DeleteDVRDirIfUnleased is the TOCTOU-safe DVR directory removal for this
+// node's own space reclaim. The lease check and one rename out of the dvr tree
+// run under the tracker mutex; the recursive remove, which can take long on big
+// trees, runs after it, so STREAM_SOURCE and USER_NEW never wait for it.
+// ErrRetiredDVRRemains means the recording is gone from the dvr tree but not
+// yet from disk. Refuses when degraded-cleanup is active (any DVR source lease
 // without a resolved hash exists) so an unresolved chapter cannot lose its
 // backing tree, and with ErrSegmentsHeld while the directory holds segment
 // files the segment ledger does not hold.
@@ -541,6 +542,17 @@ func (t *Tracker) DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
 	}
 	if dvrprotect.HoldsAny(dvrDir) {
 		return ErrSegmentsHeld
+	}
+	return t.RemoveDVRDirIfUnleased(dvrDir, dvrHash)
+}
+
+// RemoveDVRDirIfUnleased removes a recording directory whose data is to be
+// removed (a tenant's delete, retention end, account erasure): leases and the
+// degraded-cleanup posture refuse it as in DeleteDVRDirIfUnleased, held segment
+// files do not.
+func (t *Tracker) RemoveDVRDirIfUnleased(dvrDir, dvrHash string) error {
+	if dvrDir == "" {
+		return errors.New("empty dvr dir")
 	}
 	if t == nil {
 		return os.RemoveAll(dvrDir)

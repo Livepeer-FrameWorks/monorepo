@@ -55,3 +55,21 @@ func removeRetiredDVR(retired string) error {
 func RemoveRetiredDVRs(storagePath string) error {
 	return removeRetiredDVR(filepath.Join(storagePath, retiredDVRDirName))
 }
+
+// RemoveRetiredRecording removes what an interrupted removal of the recording dvrHash left out of the dvr tree, and
+// returns ErrRetiredDVRRemains while any of it stays on disk.
+func RemoveRetiredRecording(storagePath, dvrHash string) error {
+	if dvrHash == "" || filepath.Base(dvrHash) != dvrHash {
+		return fmt.Errorf("invalid recording hash %q", dvrHash)
+	}
+	left, err := filepath.Glob(filepath.Join(storagePath, retiredDVRDirName, "*", dvrHash))
+	if err != nil {
+		return err
+	}
+	for _, dir := range left {
+		if err := removeRetiredDVR(filepath.Dir(dir)); err != nil {
+			return err
+		}
+	}
+	return nil
+}

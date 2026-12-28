@@ -423,6 +423,13 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 // releases nothing.
 func updateSegmentHolds[D any](dvrHash, dvrDir string, disk map[string]D, diskScanned bool, holds map[string]string, tracked []string, logger logging.Logger) {
 	log := logger.WithField("dvr_hash", dvrHash)
+	// A pass that saw every file lists the holds by name again when the hold file holds everything (more than
+	// dvrprotect.MaxHolds names, or unreadable) and the names fit.
+	if diskScanned && len(holds) <= dvrprotect.MaxHolds && dvrprotect.HoldsAll(dvrDir) {
+		if err := dvrprotect.Set(dvrDir, holds, time.Now()); err != nil {
+			log.WithError(err).Warn("Startup reconcile: failed to list held DVR segment files by name again")
+		}
+	}
 	if err := dvrprotect.Protect(dvrDir, holds, time.Now()); err != nil {
 		log.WithError(err).WithField("segment_count", len(holds)).Error("Startup reconcile: failed to record held DVR segment files; the next pass records them again")
 	}
