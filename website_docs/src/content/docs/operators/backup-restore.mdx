@@ -170,6 +170,27 @@ fresh restore can be attempted.
 - The ClickHouse schema is not restored. Every column in the backup must still exist in the live table.
 - Restoring ClickHouse is supported on a single-node cluster only.
 
+## Erased accounts after a restore
+
+A backup that was made before an [account erasure](/operators/cli-reference/#frameworks-admin-tenants-erase)
+finished still holds that account, and restoring it brings the account back. `cluster restore` reads the
+erasure requests before it replaces a database and prints a command for each one that was open, or that
+finished after the backup was made. `restore finish` prints them once more for a request that the restored
+Commodore database does not have. Run those commands before the platform is used again:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --again --reference CASE-17 --verified-by "signed request"
+```
+
+`--again` starts a recorded erasure from the beginning, and also works when the restored database has no
+record of the request. The command asks for the tenant's current name, which is `erased-` and part of its
+ID when Quartermaster's erasure was not undone. If the restored account is open, close it first with
+`frameworks admin tenants deactivate`. The earlier confirmations of stores no longer hold and have to be
+given again.
+
+If the requests could not be read, for example because the database was lost, the restore says so. Use your
+own case records then: run every erasure again that was not complete when the backup was made.
+
 ## Limits
 
 - A restore replaces whole databases; there is no point-in-time or single-table restore.

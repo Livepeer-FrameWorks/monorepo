@@ -73,7 +73,8 @@ clickhouse:   per table CREATE TABLE <t>__restore AS <t> → INSERT TSV → coun
 stop services (role cleanup) → swap: rename live → __prerestore, shadow → live
                              → ClickHouse: copy live partitions to __prerestore, REPLACE from shadow, fingerprint
 start services (role restart + validate), always, even after a failed swap
-report migrations that ran after the backup; `restore finish` drops copies, `restore rollback` swaps back
+report migrations that ran after the backup, and account erasures that have to run again
+(`cli/cmd/cluster_restore_erasures.go`); `restore finish` drops copies, `restore rollback` swaps back
 ```
 
 ### Migration gate

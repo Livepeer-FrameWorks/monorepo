@@ -3184,8 +3184,9 @@ with `--apply`. Requires a platform-operator session. A preview is appended to t
 account's private history before anything is read, and a request is appended when it is recorded.
 
 Without `--apply` the command erases nothing. It shows for every service and store whether the
-account is erased there: `not requested`, `not erased`, `waiting`, `erased` or `not applicable`, as
-recorded in the erasure request.
+account is erased there, as recorded in the erasure request, and for each store that you have to
+confirm yourself where to look. [`erase status`](#frameworks-admin-tenants-erase-status) explains the
+states.
 
 For each service the output counts the rows that belong to the account and says what the erasure
 rules mean for them:
@@ -3234,25 +3235,55 @@ while the account is open, Quartermaster has not confirmed the closure, or a blo
 names every blocker. An erasure cannot be undone or stopped.
 
 The last four blockers are decisions about abuse. Settle them one by one with
-`--settle <blocker>=<reason>`, using the name that the preview shows, for example `suspended` or
-`blocklisted:<entry ID>`. Nothing settles all of them at once, and the other blockers cannot be
+`--settle <blocker>=<reason>`, using the name that the preview shows, for example `suspended:3`. The
+name belongs to that one decision: a later suspension or a changed blocklist entry has another name
+and has to be settled again. Nothing settles all of them at once, and the other blockers cannot be
 settled. Each reason is stored in the request with your user ID and the time. If such a decision is
 made after the request, the erasure waits; repeat the command with the same reference and
 `--settle` to continue. The entries that closing the account placed on its wallets do not block.
 
-| Flag            | Meaning                                                                       |
-| --------------- | ----------------------------------------------------------------------------- |
-| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused       |
-| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused   |
-| `--settle`      | `<blocker>=<reason>`, repeatable. It is kept, so an e-mail address is refused |
+| Flag            | Meaning                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused                                               |
+| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused                                           |
+| `--settle`      | `<blocker>=<reason>` or `<store>=<what you checked>`, repeatable. It is kept, so an e-mail address is refused         |
+| `--backups`     | With `--settle backups=...`: a directory or `s3://` URL that holds backups, repeatable                                |
+| `--again`       | Erase the account again after a [restore](/operators/backup-restore/#erased-accounts-after-a-restore) brought it back |
 
 Repeating the command with the same reference shows the existing request.
 
 ```bash
 frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
 frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
-  --settle "suspended=Case 12 closed, no further abuse"
+  --settle "suspended:3=Case 12 closed, no further abuse"
 ```
+
+##### Confirm the stores that no service can erase
+
+No service can look into backups, service logs, metrics, operator notifications, language models and
+search providers. Sent mail without JMAP access and a newsletter without credentials are the same. When
+every service has finished and the last count found nothing, `erase status` prints for each of them what
+to look at and the command that confirms it. Confirm one store at a time, with what you checked:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "service logs=Oldest line on all hosts is newer than the closure"
+```
+
+A confirmation is refused before that point, for a store that is `not applicable`, and without a
+reason. Your user ID, the time and the reason are stored with the request, and the store is shown as
+`confirmed by the operator`, never as `erased`.
+
+For backups, also name every location that holds them. The command lists each backup that was started
+before the account was gone, deletes none, and refuses the confirmation while one is left:
+
+```bash
+frameworks admin tenants erase status <UUID> --backups s3://ops-backups/frameworks
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "backups=All older sets deleted, no other copies" --backups s3://ops-backups/frameworks
+```
+
+The request completes with the last confirmation.
 
 #### frameworks admin tenants erase status
 
@@ -3263,14 +3294,30 @@ of them, and last the copies outside the services. A stage starts when the one b
 
 `waiting` names what the service waits for, such as open billing, an analytics server that still
 rewrites its files, or a store that nothing erases yet. A failing service is called again after a
-minute, later after up to an hour, and shows its last error. Backups, service logs, metrics, operator
-notifications, language models and search providers have no eraser: they stay `waiting`, and the
-request stays open. The alert `CommodoreTenantErasureStalled` fires after a week without progress.
+minute, later after up to an hour, and shows its last error. The alert `CommodoreTenantErasureStalled`
+fires after a week without progress, also when only your confirmations are missing.
+
+| State                        | Meaning                                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `not erased`                 | The service has not finished                                                                         |
+| `waiting`                    | The service waits for the reason shown                                                               |
+| `waiting for the last count` | The service found nothing left, but late events can still arrive                                     |
+| `erased`                     | The last count found nothing, and consumers refuse late events of the account                        |
+| `needs confirmation`         | No service can answer; look yourself and [confirm it](#confirm-the-stores-that-no-service-can-erase) |
+| `confirmed by the operator`  | An operator checked it; the reason is listed                                                         |
+| `not applicable`             | This installation does not use the system                                                            |
+
+The last count starts ten minutes after the last service finished. By then every consumer refuses events
+of the account. A consumer that has had no answer from Commodore for eight minutes stops reading; its
+events stay in Kafka until Commodore answers.
+
+A decision about abuse that is made after the request stops every step until it is settled. Rows that
+have to be kept are deleted when their date passes, also after the request is complete.
 
 Outside systems are erased by the account's IDs, domain names and e-mail addresses. An address that
-another account also uses is left alone and reported. A system that the installation does not use is
-`not applicable`. Without access to the mail account over JMAP, copies of sent mail are reported as not
-confirmed.
+another account also uses, in any service, is left alone and reported. Nothing is deleted outside while
+a service that stores addresses does not answer. A system that the installation does not use is
+`not applicable`. Payment records are kept at the payment provider and listed as kept.
 
 | System                  | Erased                                                                                 | Still there                                  |
 | ----------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- |
@@ -3288,7 +3335,8 @@ before the deletion can still arrive. Its reason lists what remains per cell and
 offline is named and holds the step open until it returns and deletes its files. If it never comes
 back, evict it with `frameworks cluster nodes evict`; that writes its copies off.
 
-`deletion not confirmed` lists what was written off and does not hold the request open: files on an
+`deletion not confirmed` lists what no service could confirm. It holds the request open only for a store
+that needs your confirmation, not for what was written off: files on an
 edge that was evicted or retired, a cell that was retired and does not answer, and a bucket whose
 store does not show whether it keeps old versions of deleted objects. In a bucket that keeps old
 versions, thumbnails of streams and videos that were deleted long before the erasure can remain,

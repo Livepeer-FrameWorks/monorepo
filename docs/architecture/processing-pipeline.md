@@ -998,3 +998,14 @@ what is left:
 
 After that, a node that returns with a file of the account is told to delete it instead of having it
 indexed again. A cell refuses the erasure of an account whose authority it still holds as open.
+
+Every service asks Commodore (`TenantErasureAuthorityService.ConfirmErasure`) before it deletes
+anything. Commodore answers only for the open request with that ID, and names what stands against it:
+the account is open, or an unsettled decision about abuse. A service without that answer deletes
+nothing.
+
+Late events cannot bring rows back. When all services have finished, Commodore lists the account in
+`ListErasedTenants`. Kafka consumers read that list every minute (`pkg/clients/erasure/fence.go`) and
+drop its accounts by the `tenant_id` header. Periscope and Purser also check the accounts that a payload
+names. A consumer without an answer for eight minutes stops storing, and the last count starts after
+ten.

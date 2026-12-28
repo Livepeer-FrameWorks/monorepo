@@ -285,9 +285,19 @@ frameworks admin tenants erase status <UUID>
 
 The request completes only when every service and store has erased its part. The payment providers,
 support desk, newsletter, mail provider, DNS records and certificate accounts are erased with it.
-Backups, service logs, metrics, operator notifications, language models and search providers have no
-eraser, so a request stays open and its status names them; erase those by hand and do not tell the
-person that everything is gone. The status also names each edge that still has files of the account,
+Backups, service logs, metrics, operator notifications, language models and search providers cannot be
+erased by a service. Once all services have finished, the status says for each one what to look at.
+Confirm them one by one, and for backups name every location that holds them:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "metrics=Retention of 15 days has passed since the closure"
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "backups=All older sets deleted" --backups s3://ops-backups/frameworks
+```
+
+Do not tell the person that everything is gone before the status says that the erasure was completed.
+The status also names each edge that still has files of the account,
 what was written off without a confirmation, and what an outside system keeps. Billing,
 Quartermaster and user records are erased after media and outside systems. Billing documents are kept until their
 retention date with the recipient they were issued to.
