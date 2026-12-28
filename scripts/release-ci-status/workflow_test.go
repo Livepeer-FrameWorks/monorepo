@@ -176,6 +176,10 @@ func TestMakefileInstallsGalaxyDependenciesThroughTheFallbackScript(t *testing.T
 	if install == nil || !strings.Contains(install[1], "scripts/ansible-galaxy-deps.sh") || strings.Contains(install[1], "ansible-galaxy collection install") {
 		t.Error("make ansible-galaxy-install does not install through scripts/ansible-galaxy-deps.sh")
 	}
+	// The Makefile installs inside the lint image; the GitHub fallback clones with git.
+	if !regexp.MustCompile(`apt-get install[^\n]*\bgit\b`).MatchString(read("ansible", "lint.Dockerfile")) {
+		t.Error("ansible/lint.Dockerfile has no git, so the GitHub fallback cannot clone the collections")
+	}
 	run := regexp.MustCompile(`(?m)^ansible-molecule-run:(.*)$`).FindStringSubmatch(makefile)
 	if run == nil || !strings.Contains(run[1], "ansible-galaxy-install") {
 		t.Error("make ansible-molecule-run runs Molecule without installing the collections first")
