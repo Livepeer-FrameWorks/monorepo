@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"time"
 
@@ -22,6 +23,35 @@ var registeredProcessingNodes = control.RegisteredProcessingNodes
 // per-job class column, so every queued job is video_transcode (VOD/clip/DVR).
 func jobProcessingClass(_ *processingJob) string {
 	return mist.ProcessingClassVideoTranscode
+}
+
+// expiringClipParams returns the source params of a clip whose media leaves its
+// source while the clip waits (mist.ClipSourceExpires), and nil for any other
+// job. Such a clip is placed without a free slot.
+func expiringClipParams(job *processingJob) map[string]string {
+	if !job.SourceParams.Valid {
+		return nil
+	}
+	var params map[string]string
+	if json.Unmarshal([]byte(job.SourceParams.String), &params) != nil || !mist.ClipSourceExpires(params) {
+		return nil
+	}
+	return params
+}
+
+// processingSourceParamsIdentity is the part of the job's source params that
+// names its source: the node an earlier attempt ran on does not.
+func processingSourceParamsIdentity(job *processingJob) string {
+	params := expiringClipParams(job)
+	if params == nil {
+		return job.SourceParams.String
+	}
+	delete(params, mist.ClipCutNodeParam)
+	raw, err := json.Marshal(params)
+	if err != nil {
+		return job.SourceParams.String
+	}
+	return string(raw)
 }
 
 // nodeEligibleForJobTenant is the tenant-boundary gate on processing placement: the candidate node's virtual
@@ -108,6 +138,14 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 		}
 		return n.IsHealthy && nodeAcceptsProcessing(n, preferred) && fits(n) && clipSourceUsable(ctx, job, n.NodeID)
 	}
+	clipParams := expiringClipParams(job)
+	hasRoom := func(n *state.NodeState) bool {
+		if clipParams != nil {
+			_, advertised := n.ClassLoad(class)
+			return advertised
+		}
+		return n.CanRunClass(class)
+	}
 	alive := sm.AliveNodeIDs(60 * time.Second)
 	aliveSet := make(map[string]bool, len(alive))
 	for _, id := range alive {
@@ -115,10 +153,22 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 	}
 	if job.PreferredNode.Valid && job.PreferredNode.String != "" {
 		n := sm.GetNodeState(job.PreferredNode.String)
-		if candidate(n, true) && aliveSet[n.NodeID] && n.CanRunClass(class) {
+		if candidate(n, true) && aliveSet[n.NodeID] && hasRoom(n) {
 			return n.NodeID, "preferred_source_node", ""
 		}
 		return "", "preferred source node unavailable", mist.ProcessingWaitFittingNodeUnavailable
+	}
+	// The node of an earlier attempt can still hold the clip's cut when the
+	// source no longer holds the range. It is preferred while it runs jobs and
+	// waited for while it reconnects.
+	if cutNode := clipParams[mist.ClipCutNodeParam]; cutNode != "" {
+		n := sm.GetNodeState(cutNode)
+		if candidate(n, true) && aliveSet[cutNode] && hasRoom(n) {
+			return cutNode, "clip_cut_node", ""
+		}
+		if n != nil && !aliveSet[cutNode] && processingSourceNodePresent(n, time.Now()) {
+			return "", "node holding the clip's cut is reconnecting", mist.ProcessingWaitFittingNodeUnavailable
+		}
 	}
 	bestID := ""
 	bestLoad := -1
@@ -128,7 +178,7 @@ func routeProcessingJobWithInventory(ctx context.Context, job *processingJob, ti
 		if !candidate(n, false) {
 			continue
 		}
-		if !n.CanRunClass(class) {
+		if !hasRoom(n) {
 			slotsBlocked = true
 			continue
 		}

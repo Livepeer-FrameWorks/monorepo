@@ -490,6 +490,11 @@ message ControlMessage {
     // records beside their installed files. Sent once per connection and again
     // when they change. A Helmsman that predates the message ignores it.
     InstalledPackages installed_packages = 194;
+    // Helmsman -> Foghorn: which jobs of the clip cuts kept on this node have
+    // ended, so their cuts can go. A Foghorn that predates the message does
+    // not answer; the cuts then go at their job's deadline.
+    HeldClipCutsRequest held_clip_cuts_request = 195;
+    HeldClipCutsResponse held_clip_cuts_response = 196;
   }
 }
 
@@ -3848,6 +3853,25 @@ message ProcessingJobProgress {
   int64 last_ms = 3;              // Current output track position in milliseconds
   int64 source_duration_ms = 4;   // Total source duration in milliseconds
   int64 source_size_bytes = 5;    // Bytes of the source the node staged for this job; 0 when unknown
+  // The node holds the job until its turn comes. No media advances meanwhile,
+  // and the time does not count as a stall.
+  bool waiting = 8;
+}
+
+// HeldClipCut names the job a kept clip cut belongs to.
+message HeldClipCut {
+  string job_id = 1;
+  string tenant_id = 2;
+}
+
+message HeldClipCutsRequest {
+  string request_id = 1;
+  repeated HeldClipCut cuts = 2;
+}
+
+message HeldClipCutsResponse {
+  string request_id = 1;
+  repeated string ended_job_ids = 2;  // Jobs of the request that no longer run or wait to run
 }
 
 // Tracks GraphQL API requests for usage analytics (RFC: x402 Agent Access)

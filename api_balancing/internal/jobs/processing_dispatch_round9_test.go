@@ -17,7 +17,7 @@ func TestR9FairnessRefreshFailureDoesNotStopDispatch(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	mock.ExpectExec("UPDATE foghorn.processing_node_reservations").WillReturnError(sql.ErrConnDone)
-	mock.ExpectQuery("WITH claimed AS").WillReturnRows(sqlmock.NewRows([]string{"job_id"}))
+	mock.ExpectQuery("name: ClaimQueuedProcessingJobs").WillReturnRows(sqlmock.NewRows([]string{"job_id"}))
 	d := NewProcessingDispatcher(ProcessingDispatcherConfig{DB: db, Logger: logging.NewLogger()})
 	d.fairnessEnabled = true
 	d.dispatch()
@@ -43,7 +43,7 @@ func TestR9DispatchLoadsInventoryOncePerCluster(t *testing.T) {
 		rows.AddRow(id, "tenant", nil, "", "process", nil, nil, "dispatched", 0, nil, nil, nil, nil, nil, nil, "", nil, false, cluster, 0, 0, nil, nil, nil, nil, nil)
 	}
 	mock.MatchExpectationsInOrder(false)
-	mock.ExpectQuery("WITH claimed AS").WillReturnRows(rows)
+	mock.ExpectQuery("name: ClaimQueuedProcessingJobs").WillReturnRows(rows)
 	for _, id := range []string{"job-a1", "job-a2", "job-b1"} {
 		mock.ExpectExec(deferUnroutablePattern).WithArgs(unroutableDeferralSeconds{}, "cluster_unavailable", id, "tenant").WillReturnResult(sqlmock.NewResult(0, 1))
 	}

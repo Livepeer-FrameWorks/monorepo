@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -113,5 +114,46 @@ func TestRedeliveryOfARunningJobIsNotRefusedForSlots(t *testing.T) {
 	}
 	if n := ProcessingSlotsInUse(); n != 1 {
 		t.Fatalf("slots in use after the ignored delivery = %d, want 1", n)
+	}
+}
+
+// The live buffer drops the clip's range while the clip waits, so a live clip
+// is cut and published although other jobs hold every slot.
+func TestLiveClipIsCutWhileEverySlotIsTaken(t *testing.T) {
+	isolatePendingJobs(t)
+	isolateProcessingSlots(t, 1)
+	release, _, _, ok := acquireProcessingSlot(false)
+	if !ok {
+		t.Fatal("first slot refused")
+	}
+	defer release()
+	hx := startRecordingGraceJob(t, "live clip", "liveclipfullslots")
+	if err := os.WriteFile(hx.outputPath, []byte("mkv bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hx.pushEnd(`{"active_seconds":10}`)
+	SignalProcessingRecordingEnd(hx.cleanRecordingEnd())
+	if result := hx.awaitResult(t, 20*time.Second); result.GetStatus() != "completed" {
+		t.Fatalf("live clip on a full node = %q (%s), want completed", result.GetStatus(), result.GetError())
+	}
+}
+
+// A finalized chapter keeps its media, so its clip waits in Foghorn's queue
+// like any other job.
+func TestChapterClipPastTheSlotsIsRefusedRetryable(t *testing.T) {
+	isolatePendingJobs(t)
+	isolateProcessingSlots(t, 0)
+	var results []*ipcpb.ProcessingJobResult
+	h := &ProcessingJobHandler{logger: discardLog().Logger, storagePath: t.TempDir()}
+	h.Handle(&ipcpb.ProcessingJobRequest{
+		JobId: "clip-chapter", JobType: "process", ArtifactHash: "chapterclip",
+		Params: map[string]string{"source_kind": "chapter", "source_stream_name": "vod+chapter"},
+	}, func(message *ipcpb.ControlMessage) {
+		if result := message.GetProcessingJobResult(); result != nil {
+			results = append(results, result)
+		}
+	})
+	if len(results) != 1 || results[0].GetOutputs()[mist.ProcessingResultRetryCause] != mist.ProcessingRetryCauseSlotsFull {
+		t.Fatalf("results = %v, want one refusal for slots", results)
 	}
 }

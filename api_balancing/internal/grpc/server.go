@@ -1444,6 +1444,9 @@ resolve:
 		sourceParams["source_dvr_hash"] = dispatch.dvrHash
 	}
 	addChapterClipSourceParams(sourceParams, dispatch)
+	if dispatch.windowMs > 0 {
+		sourceParams[mist.ClipSourceExpiresParam] = strconv.FormatInt((dispatch.effectiveStartMs+dispatch.windowMs)/1000, 10)
+	}
 
 	// Create the clip artifact (directly as 'queued'), insert its processing job, and emit the QUEUED
 	// lifecycle event in ONE transaction (durable outbox). Every resolution/validation that can reject

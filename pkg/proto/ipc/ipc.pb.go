@@ -2913,6 +2913,8 @@ type ControlMessage struct {
 	//	*ControlMessage_MistPackageProofRequest
 	//	*ControlMessage_LocalWarmupCheckRequest
 	//	*ControlMessage_InstalledPackages
+	//	*ControlMessage_HeldClipCutsRequest
+	//	*ControlMessage_HeldClipCutsResponse
 	Payload       isControlMessage_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -3732,6 +3734,24 @@ func (x *ControlMessage) GetInstalledPackages() *InstalledPackages {
 	return nil
 }
 
+func (x *ControlMessage) GetHeldClipCutsRequest() *HeldClipCutsRequest {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_HeldClipCutsRequest); ok {
+			return x.HeldClipCutsRequest
+		}
+	}
+	return nil
+}
+
+func (x *ControlMessage) GetHeldClipCutsResponse() *HeldClipCutsResponse {
+	if x != nil {
+		if x, ok := x.Payload.(*ControlMessage_HeldClipCutsResponse); ok {
+			return x.HeldClipCutsResponse
+		}
+	}
+	return nil
+}
+
 type isControlMessage_Payload interface {
 	isControlMessage_Payload()
 }
@@ -4181,6 +4201,17 @@ type ControlMessage_InstalledPackages struct {
 	InstalledPackages *InstalledPackages `protobuf:"bytes,194,opt,name=installed_packages,json=installedPackages,proto3,oneof"`
 }
 
+type ControlMessage_HeldClipCutsRequest struct {
+	// Helmsman -> Foghorn: which jobs of the clip cuts kept on this node have
+	// ended, so their cuts can go. A Foghorn that predates the message does
+	// not answer; the cuts then go at their job's deadline.
+	HeldClipCutsRequest *HeldClipCutsRequest `protobuf:"bytes,195,opt,name=held_clip_cuts_request,json=heldClipCutsRequest,proto3,oneof"`
+}
+
+type ControlMessage_HeldClipCutsResponse struct {
+	HeldClipCutsResponse *HeldClipCutsResponse `protobuf:"bytes,196,opt,name=held_clip_cuts_response,json=heldClipCutsResponse,proto3,oneof"`
+}
+
 func (*ControlMessage_Register) isControlMessage_Payload() {}
 
 func (*ControlMessage_Error) isControlMessage_Payload() {}
@@ -4348,6 +4379,10 @@ func (*ControlMessage_MistPackageProofRequest) isControlMessage_Payload() {}
 func (*ControlMessage_LocalWarmupCheckRequest) isControlMessage_Payload() {}
 
 func (*ControlMessage_InstalledPackages) isControlMessage_Payload() {}
+
+func (*ControlMessage_HeldClipCutsRequest) isControlMessage_Payload() {}
+
+func (*ControlMessage_HeldClipCutsResponse) isControlMessage_Payload() {}
 
 // InstalledPackages names the release packages of components whose version the
 // node reports. Helmsman completes the records of those that it finds
@@ -22938,8 +22973,11 @@ type ProcessingJobProgress struct {
 	LastMs           int64                  `protobuf:"varint,3,opt,name=last_ms,json=lastMs,proto3" json:"last_ms,omitempty"`                                 // Current output track position in milliseconds
 	SourceDurationMs int64                  `protobuf:"varint,4,opt,name=source_duration_ms,json=sourceDurationMs,proto3" json:"source_duration_ms,omitempty"` // Total source duration in milliseconds
 	SourceSizeBytes  int64                  `protobuf:"varint,5,opt,name=source_size_bytes,json=sourceSizeBytes,proto3" json:"source_size_bytes,omitempty"`    // Bytes of the source the node staged for this job; 0 when unknown
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The node holds the job until its turn comes. No media advances meanwhile,
+	// and the time does not count as a stall.
+	Waiting       bool `protobuf:"varint,8,opt,name=waiting,proto3" json:"waiting,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProcessingJobProgress) Reset() {
@@ -23007,6 +23045,170 @@ func (x *ProcessingJobProgress) GetSourceSizeBytes() int64 {
 	return 0
 }
 
+func (x *ProcessingJobProgress) GetWaiting() bool {
+	if x != nil {
+		return x.Waiting
+	}
+	return false
+}
+
+// HeldClipCut names the job a kept clip cut belongs to.
+type HeldClipCut struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	TenantId      string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HeldClipCut) Reset() {
+	*x = HeldClipCut{}
+	mi := &file_ipc_proto_msgTypes[170]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HeldClipCut) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HeldClipCut) ProtoMessage() {}
+
+func (x *HeldClipCut) ProtoReflect() protoreflect.Message {
+	mi := &file_ipc_proto_msgTypes[170]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HeldClipCut.ProtoReflect.Descriptor instead.
+func (*HeldClipCut) Descriptor() ([]byte, []int) {
+	return file_ipc_proto_rawDescGZIP(), []int{170}
+}
+
+func (x *HeldClipCut) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *HeldClipCut) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type HeldClipCutsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Cuts          []*HeldClipCut         `protobuf:"bytes,2,rep,name=cuts,proto3" json:"cuts,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HeldClipCutsRequest) Reset() {
+	*x = HeldClipCutsRequest{}
+	mi := &file_ipc_proto_msgTypes[171]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HeldClipCutsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HeldClipCutsRequest) ProtoMessage() {}
+
+func (x *HeldClipCutsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ipc_proto_msgTypes[171]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HeldClipCutsRequest.ProtoReflect.Descriptor instead.
+func (*HeldClipCutsRequest) Descriptor() ([]byte, []int) {
+	return file_ipc_proto_rawDescGZIP(), []int{171}
+}
+
+func (x *HeldClipCutsRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *HeldClipCutsRequest) GetCuts() []*HeldClipCut {
+	if x != nil {
+		return x.Cuts
+	}
+	return nil
+}
+
+type HeldClipCutsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	EndedJobIds   []string               `protobuf:"bytes,2,rep,name=ended_job_ids,json=endedJobIds,proto3" json:"ended_job_ids,omitempty"` // Jobs of the request that no longer run or wait to run
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *HeldClipCutsResponse) Reset() {
+	*x = HeldClipCutsResponse{}
+	mi := &file_ipc_proto_msgTypes[172]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *HeldClipCutsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*HeldClipCutsResponse) ProtoMessage() {}
+
+func (x *HeldClipCutsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_ipc_proto_msgTypes[172]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use HeldClipCutsResponse.ProtoReflect.Descriptor instead.
+func (*HeldClipCutsResponse) Descriptor() ([]byte, []int) {
+	return file_ipc_proto_rawDescGZIP(), []int{172}
+}
+
+func (x *HeldClipCutsResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *HeldClipCutsResponse) GetEndedJobIds() []string {
+	if x != nil {
+		return x.EndedJobIds
+	}
+	return nil
+}
+
 type APIRequestBatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Timestamp     int64                  `protobuf:"varint,1,opt,name=timestamp,proto3" json:"timestamp,omitempty"`                    // Flush timestamp (Unix seconds)
@@ -23018,7 +23220,7 @@ type APIRequestBatch struct {
 
 func (x *APIRequestBatch) Reset() {
 	*x = APIRequestBatch{}
-	mi := &file_ipc_proto_msgTypes[170]
+	mi := &file_ipc_proto_msgTypes[173]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23030,7 +23232,7 @@ func (x *APIRequestBatch) String() string {
 func (*APIRequestBatch) ProtoMessage() {}
 
 func (x *APIRequestBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[170]
+	mi := &file_ipc_proto_msgTypes[173]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23043,7 +23245,7 @@ func (x *APIRequestBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIRequestBatch.ProtoReflect.Descriptor instead.
 func (*APIRequestBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{170}
+	return file_ipc_proto_rawDescGZIP(), []int{173}
 }
 
 func (x *APIRequestBatch) GetTimestamp() int64 {
@@ -23083,7 +23285,7 @@ type APIAuthFailureBatch struct {
 
 func (x *APIAuthFailureBatch) Reset() {
 	*x = APIAuthFailureBatch{}
-	mi := &file_ipc_proto_msgTypes[171]
+	mi := &file_ipc_proto_msgTypes[174]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23095,7 +23297,7 @@ func (x *APIAuthFailureBatch) String() string {
 func (*APIAuthFailureBatch) ProtoMessage() {}
 
 func (x *APIAuthFailureBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[171]
+	mi := &file_ipc_proto_msgTypes[174]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23108,7 +23310,7 @@ func (x *APIAuthFailureBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIAuthFailureBatch.ProtoReflect.Descriptor instead.
 func (*APIAuthFailureBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{171}
+	return file_ipc_proto_rawDescGZIP(), []int{174}
 }
 
 func (x *APIAuthFailureBatch) GetTimestamp() int64 {
@@ -23146,7 +23348,7 @@ type APIAuthFailureAggregate struct {
 
 func (x *APIAuthFailureAggregate) Reset() {
 	*x = APIAuthFailureAggregate{}
-	mi := &file_ipc_proto_msgTypes[172]
+	mi := &file_ipc_proto_msgTypes[175]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23158,7 +23360,7 @@ func (x *APIAuthFailureAggregate) String() string {
 func (*APIAuthFailureAggregate) ProtoMessage() {}
 
 func (x *APIAuthFailureAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[172]
+	mi := &file_ipc_proto_msgTypes[175]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23171,7 +23373,7 @@ func (x *APIAuthFailureAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIAuthFailureAggregate.ProtoReflect.Descriptor instead.
 func (*APIAuthFailureAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{172}
+	return file_ipc_proto_rawDescGZIP(), []int{175}
 }
 
 func (x *APIAuthFailureAggregate) GetIpPrefix() string {
@@ -23234,7 +23436,7 @@ type AuthorizationDenialBatch struct {
 
 func (x *AuthorizationDenialBatch) Reset() {
 	*x = AuthorizationDenialBatch{}
-	mi := &file_ipc_proto_msgTypes[173]
+	mi := &file_ipc_proto_msgTypes[176]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23246,7 +23448,7 @@ func (x *AuthorizationDenialBatch) String() string {
 func (*AuthorizationDenialBatch) ProtoMessage() {}
 
 func (x *AuthorizationDenialBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[173]
+	mi := &file_ipc_proto_msgTypes[176]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23259,7 +23461,7 @@ func (x *AuthorizationDenialBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizationDenialBatch.ProtoReflect.Descriptor instead.
 func (*AuthorizationDenialBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{173}
+	return file_ipc_proto_rawDescGZIP(), []int{176}
 }
 
 func (x *AuthorizationDenialBatch) GetTimestamp() int64 {
@@ -23309,7 +23511,7 @@ type AuthorizationDenial struct {
 
 func (x *AuthorizationDenial) Reset() {
 	*x = AuthorizationDenial{}
-	mi := &file_ipc_proto_msgTypes[174]
+	mi := &file_ipc_proto_msgTypes[177]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23321,7 +23523,7 @@ func (x *AuthorizationDenial) String() string {
 func (*AuthorizationDenial) ProtoMessage() {}
 
 func (x *AuthorizationDenial) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[174]
+	mi := &file_ipc_proto_msgTypes[177]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23334,7 +23536,7 @@ func (x *AuthorizationDenial) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizationDenial.ProtoReflect.Descriptor instead.
 func (*AuthorizationDenial) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{174}
+	return file_ipc_proto_rawDescGZIP(), []int{177}
 }
 
 func (x *AuthorizationDenial) GetEventId() string {
@@ -23411,7 +23613,7 @@ type AuthorizationDenialsDropped struct {
 
 func (x *AuthorizationDenialsDropped) Reset() {
 	*x = AuthorizationDenialsDropped{}
-	mi := &file_ipc_proto_msgTypes[175]
+	mi := &file_ipc_proto_msgTypes[178]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23423,7 +23625,7 @@ func (x *AuthorizationDenialsDropped) String() string {
 func (*AuthorizationDenialsDropped) ProtoMessage() {}
 
 func (x *AuthorizationDenialsDropped) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[175]
+	mi := &file_ipc_proto_msgTypes[178]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23436,7 +23638,7 @@ func (x *AuthorizationDenialsDropped) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizationDenialsDropped.ProtoReflect.Descriptor instead.
 func (*AuthorizationDenialsDropped) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{175}
+	return file_ipc_proto_rawDescGZIP(), []int{178}
 }
 
 func (x *AuthorizationDenialsDropped) GetTenantId() string {
@@ -23475,7 +23677,7 @@ type IngestRefusalBatch struct {
 
 func (x *IngestRefusalBatch) Reset() {
 	*x = IngestRefusalBatch{}
-	mi := &file_ipc_proto_msgTypes[176]
+	mi := &file_ipc_proto_msgTypes[179]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23487,7 +23689,7 @@ func (x *IngestRefusalBatch) String() string {
 func (*IngestRefusalBatch) ProtoMessage() {}
 
 func (x *IngestRefusalBatch) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[176]
+	mi := &file_ipc_proto_msgTypes[179]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23500,7 +23702,7 @@ func (x *IngestRefusalBatch) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRefusalBatch.ProtoReflect.Descriptor instead.
 func (*IngestRefusalBatch) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{176}
+	return file_ipc_proto_rawDescGZIP(), []int{179}
 }
 
 func (x *IngestRefusalBatch) GetTimestamp() int64 {
@@ -23541,7 +23743,7 @@ type IngestRefusalAggregate struct {
 
 func (x *IngestRefusalAggregate) Reset() {
 	*x = IngestRefusalAggregate{}
-	mi := &file_ipc_proto_msgTypes[177]
+	mi := &file_ipc_proto_msgTypes[180]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23553,7 +23755,7 @@ func (x *IngestRefusalAggregate) String() string {
 func (*IngestRefusalAggregate) ProtoMessage() {}
 
 func (x *IngestRefusalAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[177]
+	mi := &file_ipc_proto_msgTypes[180]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23566,7 +23768,7 @@ func (x *IngestRefusalAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use IngestRefusalAggregate.ProtoReflect.Descriptor instead.
 func (*IngestRefusalAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{177}
+	return file_ipc_proto_rawDescGZIP(), []int{180}
 }
 
 func (x *IngestRefusalAggregate) GetIpPrefix() string {
@@ -23658,7 +23860,7 @@ type APIRequestAggregate struct {
 
 func (x *APIRequestAggregate) Reset() {
 	*x = APIRequestAggregate{}
-	mi := &file_ipc_proto_msgTypes[178]
+	mi := &file_ipc_proto_msgTypes[181]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23670,7 +23872,7 @@ func (x *APIRequestAggregate) String() string {
 func (*APIRequestAggregate) ProtoMessage() {}
 
 func (x *APIRequestAggregate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[178]
+	mi := &file_ipc_proto_msgTypes[181]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23683,7 +23885,7 @@ func (x *APIRequestAggregate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use APIRequestAggregate.ProtoReflect.Descriptor instead.
 func (*APIRequestAggregate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{178}
+	return file_ipc_proto_rawDescGZIP(), []int{181}
 }
 
 func (x *APIRequestAggregate) GetTenantId() string {
@@ -23843,7 +24045,7 @@ type ValidateEdgeTokenRequest struct {
 
 func (x *ValidateEdgeTokenRequest) Reset() {
 	*x = ValidateEdgeTokenRequest{}
-	mi := &file_ipc_proto_msgTypes[179]
+	mi := &file_ipc_proto_msgTypes[182]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23855,7 +24057,7 @@ func (x *ValidateEdgeTokenRequest) String() string {
 func (*ValidateEdgeTokenRequest) ProtoMessage() {}
 
 func (x *ValidateEdgeTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[179]
+	mi := &file_ipc_proto_msgTypes[182]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23868,7 +24070,7 @@ func (x *ValidateEdgeTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateEdgeTokenRequest.ProtoReflect.Descriptor instead.
 func (*ValidateEdgeTokenRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{179}
+	return file_ipc_proto_rawDescGZIP(), []int{182}
 }
 
 func (x *ValidateEdgeTokenRequest) GetToken() string {
@@ -23891,7 +24093,7 @@ type ValidateEdgeTokenResponse struct {
 
 func (x *ValidateEdgeTokenResponse) Reset() {
 	*x = ValidateEdgeTokenResponse{}
-	mi := &file_ipc_proto_msgTypes[180]
+	mi := &file_ipc_proto_msgTypes[183]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23903,7 +24105,7 @@ func (x *ValidateEdgeTokenResponse) String() string {
 func (*ValidateEdgeTokenResponse) ProtoMessage() {}
 
 func (x *ValidateEdgeTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[180]
+	mi := &file_ipc_proto_msgTypes[183]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23916,7 +24118,7 @@ func (x *ValidateEdgeTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateEdgeTokenResponse.ProtoReflect.Descriptor instead.
 func (*ValidateEdgeTokenResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{180}
+	return file_ipc_proto_rawDescGZIP(), []int{183}
 }
 
 func (x *ValidateEdgeTokenResponse) GetValid() bool {
@@ -23967,7 +24169,7 @@ type EdgeMistAdminSessionRequest struct {
 
 func (x *EdgeMistAdminSessionRequest) Reset() {
 	*x = EdgeMistAdminSessionRequest{}
-	mi := &file_ipc_proto_msgTypes[181]
+	mi := &file_ipc_proto_msgTypes[184]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23979,7 +24181,7 @@ func (x *EdgeMistAdminSessionRequest) String() string {
 func (*EdgeMistAdminSessionRequest) ProtoMessage() {}
 
 func (x *EdgeMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[181]
+	mi := &file_ipc_proto_msgTypes[184]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23992,7 +24194,7 @@ func (x *EdgeMistAdminSessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeMistAdminSessionRequest.ProtoReflect.Descriptor instead.
 func (*EdgeMistAdminSessionRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{181}
+	return file_ipc_proto_rawDescGZIP(), []int{184}
 }
 
 func (x *EdgeMistAdminSessionRequest) GetToken() string {
@@ -24017,7 +24219,7 @@ type EdgeMistAdminSessionResponse struct {
 
 func (x *EdgeMistAdminSessionResponse) Reset() {
 	*x = EdgeMistAdminSessionResponse{}
-	mi := &file_ipc_proto_msgTypes[182]
+	mi := &file_ipc_proto_msgTypes[185]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24029,7 +24231,7 @@ func (x *EdgeMistAdminSessionResponse) String() string {
 func (*EdgeMistAdminSessionResponse) ProtoMessage() {}
 
 func (x *EdgeMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[182]
+	mi := &file_ipc_proto_msgTypes[185]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24042,7 +24244,7 @@ func (x *EdgeMistAdminSessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EdgeMistAdminSessionResponse.ProtoReflect.Descriptor instead.
 func (*EdgeMistAdminSessionResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{182}
+	return file_ipc_proto_rawDescGZIP(), []int{185}
 }
 
 func (x *EdgeMistAdminSessionResponse) GetValid() bool {
@@ -24105,7 +24307,7 @@ type ThumbnailUploadRequest struct {
 
 func (x *ThumbnailUploadRequest) Reset() {
 	*x = ThumbnailUploadRequest{}
-	mi := &file_ipc_proto_msgTypes[183]
+	mi := &file_ipc_proto_msgTypes[186]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24117,7 +24319,7 @@ func (x *ThumbnailUploadRequest) String() string {
 func (*ThumbnailUploadRequest) ProtoMessage() {}
 
 func (x *ThumbnailUploadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[183]
+	mi := &file_ipc_proto_msgTypes[186]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24130,7 +24332,7 @@ func (x *ThumbnailUploadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploadRequest.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadRequest) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{183}
+	return file_ipc_proto_rawDescGZIP(), []int{186}
 }
 
 func (x *ThumbnailUploadRequest) GetInternalName() string {
@@ -24161,7 +24363,7 @@ type ThumbnailUploadResponse struct {
 
 func (x *ThumbnailUploadResponse) Reset() {
 	*x = ThumbnailUploadResponse{}
-	mi := &file_ipc_proto_msgTypes[184]
+	mi := &file_ipc_proto_msgTypes[187]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24173,7 +24375,7 @@ func (x *ThumbnailUploadResponse) String() string {
 func (*ThumbnailUploadResponse) ProtoMessage() {}
 
 func (x *ThumbnailUploadResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[184]
+	mi := &file_ipc_proto_msgTypes[187]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24186,7 +24388,7 @@ func (x *ThumbnailUploadResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploadResponse.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadResponse) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{184}
+	return file_ipc_proto_rawDescGZIP(), []int{187}
 }
 
 func (x *ThumbnailUploadResponse) GetThumbnailKey() string {
@@ -24222,7 +24424,7 @@ type ThumbnailUploaded struct {
 
 func (x *ThumbnailUploaded) Reset() {
 	*x = ThumbnailUploaded{}
-	mi := &file_ipc_proto_msgTypes[185]
+	mi := &file_ipc_proto_msgTypes[188]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24234,7 +24436,7 @@ func (x *ThumbnailUploaded) String() string {
 func (*ThumbnailUploaded) ProtoMessage() {}
 
 func (x *ThumbnailUploaded) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[185]
+	mi := &file_ipc_proto_msgTypes[188]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24247,7 +24449,7 @@ func (x *ThumbnailUploaded) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ThumbnailUploaded.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploaded) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{185}
+	return file_ipc_proto_rawDescGZIP(), []int{188}
 }
 
 func (x *ThumbnailUploaded) GetThumbnailKey() string {
@@ -24310,7 +24512,7 @@ type GatewayTelemetryEvent struct {
 
 func (x *GatewayTelemetryEvent) Reset() {
 	*x = GatewayTelemetryEvent{}
-	mi := &file_ipc_proto_msgTypes[186]
+	mi := &file_ipc_proto_msgTypes[189]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24322,7 +24524,7 @@ func (x *GatewayTelemetryEvent) String() string {
 func (*GatewayTelemetryEvent) ProtoMessage() {}
 
 func (x *GatewayTelemetryEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[186]
+	mi := &file_ipc_proto_msgTypes[189]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24335,7 +24537,7 @@ func (x *GatewayTelemetryEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GatewayTelemetryEvent.ProtoReflect.Descriptor instead.
 func (*GatewayTelemetryEvent) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{186}
+	return file_ipc_proto_rawDescGZIP(), []int{189}
 }
 
 func (x *GatewayTelemetryEvent) GetGatewayId() string {
@@ -24578,7 +24780,7 @@ type OrchestratorVantageGeo struct {
 
 func (x *OrchestratorVantageGeo) Reset() {
 	*x = OrchestratorVantageGeo{}
-	mi := &file_ipc_proto_msgTypes[187]
+	mi := &file_ipc_proto_msgTypes[190]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24590,7 +24792,7 @@ func (x *OrchestratorVantageGeo) String() string {
 func (*OrchestratorVantageGeo) ProtoMessage() {}
 
 func (x *OrchestratorVantageGeo) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[187]
+	mi := &file_ipc_proto_msgTypes[190]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24603,7 +24805,7 @@ func (x *OrchestratorVantageGeo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorVantageGeo.ProtoReflect.Descriptor instead.
 func (*OrchestratorVantageGeo) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{187}
+	return file_ipc_proto_rawDescGZIP(), []int{190}
 }
 
 func (x *OrchestratorVantageGeo) GetResolvedIp() string {
@@ -24690,7 +24892,7 @@ type OrchestratorDiscoveryObserved struct {
 
 func (x *OrchestratorDiscoveryObserved) Reset() {
 	*x = OrchestratorDiscoveryObserved{}
-	mi := &file_ipc_proto_msgTypes[188]
+	mi := &file_ipc_proto_msgTypes[191]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24702,7 +24904,7 @@ func (x *OrchestratorDiscoveryObserved) String() string {
 func (*OrchestratorDiscoveryObserved) ProtoMessage() {}
 
 func (x *OrchestratorDiscoveryObserved) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[188]
+	mi := &file_ipc_proto_msgTypes[191]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24715,7 +24917,7 @@ func (x *OrchestratorDiscoveryObserved) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorDiscoveryObserved.ProtoReflect.Descriptor instead.
 func (*OrchestratorDiscoveryObserved) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{188}
+	return file_ipc_proto_rawDescGZIP(), []int{191}
 }
 
 func (x *OrchestratorDiscoveryObserved) GetOrchAddr() string {
@@ -24859,7 +25061,7 @@ type OrchestratorStateUpdate struct {
 
 func (x *OrchestratorStateUpdate) Reset() {
 	*x = OrchestratorStateUpdate{}
-	mi := &file_ipc_proto_msgTypes[189]
+	mi := &file_ipc_proto_msgTypes[192]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24871,7 +25073,7 @@ func (x *OrchestratorStateUpdate) String() string {
 func (*OrchestratorStateUpdate) ProtoMessage() {}
 
 func (x *OrchestratorStateUpdate) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[189]
+	mi := &file_ipc_proto_msgTypes[192]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24884,7 +25086,7 @@ func (x *OrchestratorStateUpdate) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorStateUpdate.ProtoReflect.Descriptor instead.
 func (*OrchestratorStateUpdate) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{189}
+	return file_ipc_proto_rawDescGZIP(), []int{192}
 }
 
 func (x *OrchestratorStateUpdate) GetOrchAddr() string {
@@ -24992,7 +25194,7 @@ type OrchestratorCapabilityPriceEntry struct {
 
 func (x *OrchestratorCapabilityPriceEntry) Reset() {
 	*x = OrchestratorCapabilityPriceEntry{}
-	mi := &file_ipc_proto_msgTypes[190]
+	mi := &file_ipc_proto_msgTypes[193]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25004,7 +25206,7 @@ func (x *OrchestratorCapabilityPriceEntry) String() string {
 func (*OrchestratorCapabilityPriceEntry) ProtoMessage() {}
 
 func (x *OrchestratorCapabilityPriceEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[190]
+	mi := &file_ipc_proto_msgTypes[193]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25017,7 +25219,7 @@ func (x *OrchestratorCapabilityPriceEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorCapabilityPriceEntry.ProtoReflect.Descriptor instead.
 func (*OrchestratorCapabilityPriceEntry) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{190}
+	return file_ipc_proto_rawDescGZIP(), []int{193}
 }
 
 func (x *OrchestratorCapabilityPriceEntry) GetCapability() string {
@@ -25080,7 +25282,7 @@ type OrchestratorTranscodeOutcome struct {
 
 func (x *OrchestratorTranscodeOutcome) Reset() {
 	*x = OrchestratorTranscodeOutcome{}
-	mi := &file_ipc_proto_msgTypes[191]
+	mi := &file_ipc_proto_msgTypes[194]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25092,7 +25294,7 @@ func (x *OrchestratorTranscodeOutcome) String() string {
 func (*OrchestratorTranscodeOutcome) ProtoMessage() {}
 
 func (x *OrchestratorTranscodeOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[191]
+	mi := &file_ipc_proto_msgTypes[194]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25105,7 +25307,7 @@ func (x *OrchestratorTranscodeOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorTranscodeOutcome.ProtoReflect.Descriptor instead.
 func (*OrchestratorTranscodeOutcome) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{191}
+	return file_ipc_proto_rawDescGZIP(), []int{194}
 }
 
 func (x *OrchestratorTranscodeOutcome) GetOrchAddr() string {
@@ -25275,7 +25477,7 @@ type NetworkAmount struct {
 
 func (x *NetworkAmount) Reset() {
 	*x = NetworkAmount{}
-	mi := &file_ipc_proto_msgTypes[192]
+	mi := &file_ipc_proto_msgTypes[195]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25287,7 +25489,7 @@ func (x *NetworkAmount) String() string {
 func (*NetworkAmount) ProtoMessage() {}
 
 func (x *NetworkAmount) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[192]
+	mi := &file_ipc_proto_msgTypes[195]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25300,7 +25502,7 @@ func (x *NetworkAmount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NetworkAmount.ProtoReflect.Descriptor instead.
 func (*NetworkAmount) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{192}
+	return file_ipc_proto_rawDescGZIP(), []int{195}
 }
 
 func (x *NetworkAmount) GetNumerator() string {
@@ -25345,7 +25547,7 @@ type OrchestratorAttemptAccounting struct {
 
 func (x *OrchestratorAttemptAccounting) Reset() {
 	*x = OrchestratorAttemptAccounting{}
-	mi := &file_ipc_proto_msgTypes[193]
+	mi := &file_ipc_proto_msgTypes[196]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25357,7 +25559,7 @@ func (x *OrchestratorAttemptAccounting) String() string {
 func (*OrchestratorAttemptAccounting) ProtoMessage() {}
 
 func (x *OrchestratorAttemptAccounting) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[193]
+	mi := &file_ipc_proto_msgTypes[196]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25370,7 +25572,7 @@ func (x *OrchestratorAttemptAccounting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorAttemptAccounting.ProtoReflect.Descriptor instead.
 func (*OrchestratorAttemptAccounting) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{193}
+	return file_ipc_proto_rawDescGZIP(), []int{196}
 }
 
 func (x *OrchestratorAttemptAccounting) GetVersion() uint32 {
@@ -25438,7 +25640,7 @@ type OrchestratorAIOutcome struct {
 
 func (x *OrchestratorAIOutcome) Reset() {
 	*x = OrchestratorAIOutcome{}
-	mi := &file_ipc_proto_msgTypes[194]
+	mi := &file_ipc_proto_msgTypes[197]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25450,7 +25652,7 @@ func (x *OrchestratorAIOutcome) String() string {
 func (*OrchestratorAIOutcome) ProtoMessage() {}
 
 func (x *OrchestratorAIOutcome) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[194]
+	mi := &file_ipc_proto_msgTypes[197]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25463,7 +25665,7 @@ func (x *OrchestratorAIOutcome) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorAIOutcome.ProtoReflect.Descriptor instead.
 func (*OrchestratorAIOutcome) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{194}
+	return file_ipc_proto_rawDescGZIP(), []int{197}
 }
 
 func (x *OrchestratorAIOutcome) GetOrchAddr() string {
@@ -25570,7 +25772,7 @@ type OrchestratorCandidateDecision struct {
 
 func (x *OrchestratorCandidateDecision) Reset() {
 	*x = OrchestratorCandidateDecision{}
-	mi := &file_ipc_proto_msgTypes[195]
+	mi := &file_ipc_proto_msgTypes[198]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25582,7 +25784,7 @@ func (x *OrchestratorCandidateDecision) String() string {
 func (*OrchestratorCandidateDecision) ProtoMessage() {}
 
 func (x *OrchestratorCandidateDecision) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[195]
+	mi := &file_ipc_proto_msgTypes[198]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25595,7 +25797,7 @@ func (x *OrchestratorCandidateDecision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorCandidateDecision.ProtoReflect.Descriptor instead.
 func (*OrchestratorCandidateDecision) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{195}
+	return file_ipc_proto_rawDescGZIP(), []int{198}
 }
 
 func (x *OrchestratorCandidateDecision) GetOrchAddr() string {
@@ -25704,7 +25906,7 @@ type OrchestratorSegmentResult struct {
 
 func (x *OrchestratorSegmentResult) Reset() {
 	*x = OrchestratorSegmentResult{}
-	mi := &file_ipc_proto_msgTypes[196]
+	mi := &file_ipc_proto_msgTypes[199]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25716,7 +25918,7 @@ func (x *OrchestratorSegmentResult) String() string {
 func (*OrchestratorSegmentResult) ProtoMessage() {}
 
 func (x *OrchestratorSegmentResult) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[196]
+	mi := &file_ipc_proto_msgTypes[199]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25729,7 +25931,7 @@ func (x *OrchestratorSegmentResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorSegmentResult.ProtoReflect.Descriptor instead.
 func (*OrchestratorSegmentResult) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{196}
+	return file_ipc_proto_rawDescGZIP(), []int{199}
 }
 
 func (x *OrchestratorSegmentResult) GetOrchAddr() string {
@@ -25888,7 +26090,7 @@ type OrchestratorObserverReport struct {
 
 func (x *OrchestratorObserverReport) Reset() {
 	*x = OrchestratorObserverReport{}
-	mi := &file_ipc_proto_msgTypes[197]
+	mi := &file_ipc_proto_msgTypes[200]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25900,7 +26102,7 @@ func (x *OrchestratorObserverReport) String() string {
 func (*OrchestratorObserverReport) ProtoMessage() {}
 
 func (x *OrchestratorObserverReport) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[197]
+	mi := &file_ipc_proto_msgTypes[200]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25913,7 +26115,7 @@ func (x *OrchestratorObserverReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OrchestratorObserverReport.ProtoReflect.Descriptor instead.
 func (*OrchestratorObserverReport) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{197}
+	return file_ipc_proto_rawDescGZIP(), []int{200}
 }
 
 func (x *OrchestratorObserverReport) GetReportKind() string {
@@ -25984,7 +26186,7 @@ type ThumbnailUploadResponse_PresignedUpload struct {
 
 func (x *ThumbnailUploadResponse_PresignedUpload) Reset() {
 	*x = ThumbnailUploadResponse_PresignedUpload{}
-	mi := &file_ipc_proto_msgTypes[207]
+	mi := &file_ipc_proto_msgTypes[210]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25996,7 +26198,7 @@ func (x *ThumbnailUploadResponse_PresignedUpload) String() string {
 func (*ThumbnailUploadResponse_PresignedUpload) ProtoMessage() {}
 
 func (x *ThumbnailUploadResponse_PresignedUpload) ProtoReflect() protoreflect.Message {
-	mi := &file_ipc_proto_msgTypes[207]
+	mi := &file_ipc_proto_msgTypes[210]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -26009,7 +26211,7 @@ func (x *ThumbnailUploadResponse_PresignedUpload) ProtoReflect() protoreflect.Me
 
 // Deprecated: Use ThumbnailUploadResponse_PresignedUpload.ProtoReflect.Descriptor instead.
 func (*ThumbnailUploadResponse_PresignedUpload) Descriptor() ([]byte, []int) {
-	return file_ipc_proto_rawDescGZIP(), []int{184, 0}
+	return file_ipc_proto_rawDescGZIP(), []int{187, 0}
 }
 
 func (x *ThumbnailUploadResponse_PresignedUpload) GetFileName() string {
@@ -26191,7 +26393,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\bseverity\x18\x05 \x01(\tR\bseverity\x12\x14\n" +
 	"\x05title\x18\x06 \x01(\tR\x05title\x12\x16\n" +
 	"\x06change\x18\a \x01(\tR\x06change\x12\"\n" +
-	"\rupdated_at_ms\x18\b \x01(\x03R\vupdatedAtMs\"\xf7?\n" +
+	"\rupdated_at_ms\x18\b \x01(\x03R\vupdatedAtMs\"\xb6A\n" +
 	"\x0eControlMessage\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x123\n" +
@@ -26287,7 +26489,9 @@ const file_ipc_proto_rawDesc = "" +
 	"\x18helmsman_restart_request\x18\xbe\x01 \x01(\v2'.helmsmancontrol.HelmsmanRestartRequestH\x00R\x16helmsmanRestartRequest\x12h\n" +
 	"\x1amist_package_proof_request\x18\xbf\x01 \x01(\v2(.helmsmancontrol.MistPackageProofRequestH\x00R\x17mistPackageProofRequest\x12h\n" +
 	"\x1alocal_warmup_check_request\x18\xc0\x01 \x01(\v2(.helmsmancontrol.LocalWarmupCheckRequestH\x00R\x17localWarmupCheckRequest\x12T\n" +
-	"\x12installed_packages\x18\xc2\x01 \x01(\v2\".helmsmancontrol.InstalledPackagesH\x00R\x11installedPackagesB\t\n" +
+	"\x12installed_packages\x18\xc2\x01 \x01(\v2\".helmsmancontrol.InstalledPackagesH\x00R\x11installedPackages\x12\\\n" +
+	"\x16held_clip_cuts_request\x18\xc3\x01 \x01(\v2$.helmsmancontrol.HeldClipCutsRequestH\x00R\x13heldClipCutsRequest\x12_\n" +
+	"\x17held_clip_cuts_response\x18\xc4\x01 \x01(\v2%.helmsmancontrol.HeldClipCutsResponseH\x00R\x14heldClipCutsResponseB\t\n" +
 	"\apayloadJ\x04\b\x16\x10\x17J\x04\b\x17\x10\x18J\x04\b+\x10,J\x04\b,\x10-J\x04\b-\x10.J\x04\b.\x10/J\x04\b\f\x10\rJ\x04\b\r\x10\x0eJ\x04\b\x0e\x10\x0fJ\x06\b\xa4\x01\x10\xa5\x01J\x06\b\xa5\x01\x10\xa6\x01R\x11dvr_ready_requestR\x12dvr_ready_responseR\x0ffreeze_completeR\x0fdefrost_requestR\x10defrost_progressR\x10defrost_completeR\x11clip_pull_requestR\rclip_progressR\tclip_doneR\x19dvr_update_source_requestR\x1advr_update_source_response\"V\n" +
 	"\x11InstalledPackages\x12A\n" +
 	"\n" +
@@ -28889,13 +29093,25 @@ const file_ipc_proto_rawDesc = "" +
 	"\fOutputsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x14\n" +
-	"\x12_media_duration_ms\"\xc4\x01\n" +
+	"\x12_media_duration_ms\"\xde\x01\n" +
 	"\x15ProcessingJobProgress\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12!\n" +
 	"\fprogress_pct\x18\x02 \x01(\x05R\vprogressPct\x12\x17\n" +
 	"\alast_ms\x18\x03 \x01(\x03R\x06lastMs\x12,\n" +
 	"\x12source_duration_ms\x18\x04 \x01(\x03R\x10sourceDurationMs\x12*\n" +
-	"\x11source_size_bytes\x18\x05 \x01(\x03R\x0fsourceSizeBytes\"\x96\x01\n" +
+	"\x11source_size_bytes\x18\x05 \x01(\x03R\x0fsourceSizeBytes\x12\x18\n" +
+	"\awaiting\x18\b \x01(\bR\awaiting\"A\n" +
+	"\vHeldClipCut\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\"f\n" +
+	"\x13HeldClipCutsRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x120\n" +
+	"\x04cuts\x18\x02 \x03(\v2\x1c.helmsmancontrol.HeldClipCutR\x04cuts\"Y\n" +
+	"\x14HeldClipCutsResponse\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\"\n" +
+	"\rended_job_ids\x18\x02 \x03(\tR\vendedJobIds\"\x96\x01\n" +
 	"\x0fAPIRequestBatch\x12\x1c\n" +
 	"\ttimestamp\x18\x01 \x01(\x03R\ttimestamp\x12\x1f\n" +
 	"\vsource_node\x18\x02 \x01(\tR\n" +
@@ -29336,7 +29552,7 @@ func file_ipc_proto_rawDescGZIP() []byte {
 }
 
 var file_ipc_proto_enumTypes = make([]protoimpl.EnumInfo, 24)
-var file_ipc_proto_msgTypes = make([]protoimpl.MessageInfo, 208)
+var file_ipc_proto_msgTypes = make([]protoimpl.MessageInfo, 211)
 var file_ipc_proto_goTypes = []any{
 	(ClusterRejectReason)(0),                        // 0: helmsmancontrol.ClusterRejectReason
 	(PlaybackGrantPolicyKind)(0),                    // 1: helmsmancontrol.PlaybackGrantPolicyKind
@@ -29532,58 +29748,61 @@ var file_ipc_proto_goTypes = []any{
 	(*DVRChapterSegmentRef)(nil),                    // 191: helmsmancontrol.DVRChapterSegmentRef
 	(*ProcessingJobResult)(nil),                     // 192: helmsmancontrol.ProcessingJobResult
 	(*ProcessingJobProgress)(nil),                   // 193: helmsmancontrol.ProcessingJobProgress
-	(*APIRequestBatch)(nil),                         // 194: helmsmancontrol.APIRequestBatch
-	(*APIAuthFailureBatch)(nil),                     // 195: helmsmancontrol.APIAuthFailureBatch
-	(*APIAuthFailureAggregate)(nil),                 // 196: helmsmancontrol.APIAuthFailureAggregate
-	(*AuthorizationDenialBatch)(nil),                // 197: helmsmancontrol.AuthorizationDenialBatch
-	(*AuthorizationDenial)(nil),                     // 198: helmsmancontrol.AuthorizationDenial
-	(*AuthorizationDenialsDropped)(nil),             // 199: helmsmancontrol.AuthorizationDenialsDropped
-	(*IngestRefusalBatch)(nil),                      // 200: helmsmancontrol.IngestRefusalBatch
-	(*IngestRefusalAggregate)(nil),                  // 201: helmsmancontrol.IngestRefusalAggregate
-	(*APIRequestAggregate)(nil),                     // 202: helmsmancontrol.APIRequestAggregate
-	(*ValidateEdgeTokenRequest)(nil),                // 203: helmsmancontrol.ValidateEdgeTokenRequest
-	(*ValidateEdgeTokenResponse)(nil),               // 204: helmsmancontrol.ValidateEdgeTokenResponse
-	(*EdgeMistAdminSessionRequest)(nil),             // 205: helmsmancontrol.EdgeMistAdminSessionRequest
-	(*EdgeMistAdminSessionResponse)(nil),            // 206: helmsmancontrol.EdgeMistAdminSessionResponse
-	(*ThumbnailUploadRequest)(nil),                  // 207: helmsmancontrol.ThumbnailUploadRequest
-	(*ThumbnailUploadResponse)(nil),                 // 208: helmsmancontrol.ThumbnailUploadResponse
-	(*ThumbnailUploaded)(nil),                       // 209: helmsmancontrol.ThumbnailUploaded
-	(*GatewayTelemetryEvent)(nil),                   // 210: helmsmancontrol.GatewayTelemetryEvent
-	(*OrchestratorVantageGeo)(nil),                  // 211: helmsmancontrol.OrchestratorVantageGeo
-	(*OrchestratorDiscoveryObserved)(nil),           // 212: helmsmancontrol.OrchestratorDiscoveryObserved
-	(*OrchestratorStateUpdate)(nil),                 // 213: helmsmancontrol.OrchestratorStateUpdate
-	(*OrchestratorCapabilityPriceEntry)(nil),        // 214: helmsmancontrol.OrchestratorCapabilityPriceEntry
-	(*OrchestratorTranscodeOutcome)(nil),            // 215: helmsmancontrol.OrchestratorTranscodeOutcome
-	(*NetworkAmount)(nil),                           // 216: helmsmancontrol.NetworkAmount
-	(*OrchestratorAttemptAccounting)(nil),           // 217: helmsmancontrol.OrchestratorAttemptAccounting
-	(*OrchestratorAIOutcome)(nil),                   // 218: helmsmancontrol.OrchestratorAIOutcome
-	(*OrchestratorCandidateDecision)(nil),           // 219: helmsmancontrol.OrchestratorCandidateDecision
-	(*OrchestratorSegmentResult)(nil),               // 220: helmsmancontrol.OrchestratorSegmentResult
-	(*OrchestratorObserverReport)(nil),              // 221: helmsmancontrol.OrchestratorObserverReport
-	nil,                                             // 222: helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
-	nil,                                             // 223: helmsmancontrol.FreezeRequest.SegmentUrlsEntry
-	nil,                                             // 224: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
-	nil,                                             // 225: helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
-	nil,                                             // 226: helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
-	nil,                                             // 227: helmsmancontrol.StreamProcess.ExtraEntry
-	nil,                                             // 228: helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
-	nil,                                             // 229: helmsmancontrol.ProcessingJobRequest.ParamsEntry
-	nil,                                             // 230: helmsmancontrol.ProcessingJobResult.OutputsEntry
-	(*ThumbnailUploadResponse_PresignedUpload)(nil), // 231: helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
-	(*timestamppb.Timestamp)(nil),                   // 232: google.protobuf.Timestamp
-	(*common.SignupAttribution)(nil),                // 233: common.SignupAttribution
-	(*structpb.Struct)(nil),                         // 234: google.protobuf.Struct
-	(capacity_values.BandwidthBudgetSource)(0),      // 235: helmsmancontrol.BandwidthBudgetSource
-	(capacity_values.ObservedSource)(0),             // 236: helmsmancontrol.ObservedSource
-	(*common.PlaybackFormatCatalog)(nil),            // 237: common.PlaybackFormatCatalog
-	(*common.EdgeTelemetryConfig)(nil),              // 238: common.EdgeTelemetryConfig
-	(*events.DomainEventBatch)(nil),                 // 239: frameworks.events.DomainEventBatch
-	(*emptypb.Empty)(nil),                           // 240: google.protobuf.Empty
-	(*events.PublishDomainEventsResponse)(nil),      // 241: frameworks.events.PublishDomainEventsResponse
+	(*HeldClipCut)(nil),                             // 194: helmsmancontrol.HeldClipCut
+	(*HeldClipCutsRequest)(nil),                     // 195: helmsmancontrol.HeldClipCutsRequest
+	(*HeldClipCutsResponse)(nil),                    // 196: helmsmancontrol.HeldClipCutsResponse
+	(*APIRequestBatch)(nil),                         // 197: helmsmancontrol.APIRequestBatch
+	(*APIAuthFailureBatch)(nil),                     // 198: helmsmancontrol.APIAuthFailureBatch
+	(*APIAuthFailureAggregate)(nil),                 // 199: helmsmancontrol.APIAuthFailureAggregate
+	(*AuthorizationDenialBatch)(nil),                // 200: helmsmancontrol.AuthorizationDenialBatch
+	(*AuthorizationDenial)(nil),                     // 201: helmsmancontrol.AuthorizationDenial
+	(*AuthorizationDenialsDropped)(nil),             // 202: helmsmancontrol.AuthorizationDenialsDropped
+	(*IngestRefusalBatch)(nil),                      // 203: helmsmancontrol.IngestRefusalBatch
+	(*IngestRefusalAggregate)(nil),                  // 204: helmsmancontrol.IngestRefusalAggregate
+	(*APIRequestAggregate)(nil),                     // 205: helmsmancontrol.APIRequestAggregate
+	(*ValidateEdgeTokenRequest)(nil),                // 206: helmsmancontrol.ValidateEdgeTokenRequest
+	(*ValidateEdgeTokenResponse)(nil),               // 207: helmsmancontrol.ValidateEdgeTokenResponse
+	(*EdgeMistAdminSessionRequest)(nil),             // 208: helmsmancontrol.EdgeMistAdminSessionRequest
+	(*EdgeMistAdminSessionResponse)(nil),            // 209: helmsmancontrol.EdgeMistAdminSessionResponse
+	(*ThumbnailUploadRequest)(nil),                  // 210: helmsmancontrol.ThumbnailUploadRequest
+	(*ThumbnailUploadResponse)(nil),                 // 211: helmsmancontrol.ThumbnailUploadResponse
+	(*ThumbnailUploaded)(nil),                       // 212: helmsmancontrol.ThumbnailUploaded
+	(*GatewayTelemetryEvent)(nil),                   // 213: helmsmancontrol.GatewayTelemetryEvent
+	(*OrchestratorVantageGeo)(nil),                  // 214: helmsmancontrol.OrchestratorVantageGeo
+	(*OrchestratorDiscoveryObserved)(nil),           // 215: helmsmancontrol.OrchestratorDiscoveryObserved
+	(*OrchestratorStateUpdate)(nil),                 // 216: helmsmancontrol.OrchestratorStateUpdate
+	(*OrchestratorCapabilityPriceEntry)(nil),        // 217: helmsmancontrol.OrchestratorCapabilityPriceEntry
+	(*OrchestratorTranscodeOutcome)(nil),            // 218: helmsmancontrol.OrchestratorTranscodeOutcome
+	(*NetworkAmount)(nil),                           // 219: helmsmancontrol.NetworkAmount
+	(*OrchestratorAttemptAccounting)(nil),           // 220: helmsmancontrol.OrchestratorAttemptAccounting
+	(*OrchestratorAIOutcome)(nil),                   // 221: helmsmancontrol.OrchestratorAIOutcome
+	(*OrchestratorCandidateDecision)(nil),           // 222: helmsmancontrol.OrchestratorCandidateDecision
+	(*OrchestratorSegmentResult)(nil),               // 223: helmsmancontrol.OrchestratorSegmentResult
+	(*OrchestratorObserverReport)(nil),              // 224: helmsmancontrol.OrchestratorObserverReport
+	nil,                                             // 225: helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
+	nil,                                             // 226: helmsmancontrol.FreezeRequest.SegmentUrlsEntry
+	nil,                                             // 227: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
+	nil,                                             // 228: helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
+	nil,                                             // 229: helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
+	nil,                                             // 230: helmsmancontrol.StreamProcess.ExtraEntry
+	nil,                                             // 231: helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
+	nil,                                             // 232: helmsmancontrol.ProcessingJobRequest.ParamsEntry
+	nil,                                             // 233: helmsmancontrol.ProcessingJobResult.OutputsEntry
+	(*ThumbnailUploadResponse_PresignedUpload)(nil), // 234: helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
+	(*timestamppb.Timestamp)(nil),                   // 235: google.protobuf.Timestamp
+	(*common.SignupAttribution)(nil),                // 236: common.SignupAttribution
+	(*structpb.Struct)(nil),                         // 237: google.protobuf.Struct
+	(capacity_values.BandwidthBudgetSource)(0),      // 238: helmsmancontrol.BandwidthBudgetSource
+	(capacity_values.ObservedSource)(0),             // 239: helmsmancontrol.ObservedSource
+	(*common.PlaybackFormatCatalog)(nil),            // 240: common.PlaybackFormatCatalog
+	(*common.EdgeTelemetryConfig)(nil),              // 241: common.EdgeTelemetryConfig
+	(*events.DomainEventBatch)(nil),                 // 242: frameworks.events.DomainEventBatch
+	(*emptypb.Empty)(nil),                           // 243: google.protobuf.Empty
+	(*events.PublishDomainEventsResponse)(nil),      // 244: frameworks.events.PublishDomainEventsResponse
 }
 var file_ipc_proto_depIdxs = []int32{
-	232, // 0: helmsmancontrol.ServiceEvent.timestamp:type_name -> google.protobuf.Timestamp
-	194, // 1: helmsmancontrol.ServiceEvent.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
+	235, // 0: helmsmancontrol.ServiceEvent.timestamp:type_name -> google.protobuf.Timestamp
+	197, // 1: helmsmancontrol.ServiceEvent.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
 	27,  // 2: helmsmancontrol.ServiceEvent.auth_event:type_name -> helmsmancontrol.AuthEvent
 	28,  // 3: helmsmancontrol.ServiceEvent.tenant_event:type_name -> helmsmancontrol.TenantEvent
 	29,  // 4: helmsmancontrol.ServiceEvent.cluster_event:type_name -> helmsmancontrol.ClusterEvent
@@ -29593,18 +29812,18 @@ var file_ipc_proto_depIdxs = []int32{
 	32,  // 8: helmsmancontrol.ServiceEvent.artifact_event:type_name -> helmsmancontrol.ArtifactEvent
 	33,  // 9: helmsmancontrol.ServiceEvent.artifact_node_copy_event:type_name -> helmsmancontrol.ArtifactNodeCopyEvent
 	34,  // 10: helmsmancontrol.ServiceEvent.incident_event:type_name -> helmsmancontrol.IncidentEvent
-	195, // 11: helmsmancontrol.ServiceEvent.api_auth_failure_batch:type_name -> helmsmancontrol.APIAuthFailureBatch
-	200, // 12: helmsmancontrol.ServiceEvent.ingest_refusal_batch:type_name -> helmsmancontrol.IngestRefusalBatch
-	197, // 13: helmsmancontrol.ServiceEvent.authorization_denial_batch:type_name -> helmsmancontrol.AuthorizationDenialBatch
+	198, // 11: helmsmancontrol.ServiceEvent.api_auth_failure_batch:type_name -> helmsmancontrol.APIAuthFailureBatch
+	203, // 12: helmsmancontrol.ServiceEvent.ingest_refusal_batch:type_name -> helmsmancontrol.IngestRefusalBatch
+	200, // 13: helmsmancontrol.ServiceEvent.authorization_denial_batch:type_name -> helmsmancontrol.AuthorizationDenialBatch
 	26,  // 14: helmsmancontrol.ServiceEvent.operator_action_event:type_name -> helmsmancontrol.OperatorActionEvent
-	232, // 15: helmsmancontrol.OperatorActionEvent.expires_at:type_name -> google.protobuf.Timestamp
-	233, // 16: helmsmancontrol.TenantEvent.attribution:type_name -> common.SignupAttribution
+	235, // 15: helmsmancontrol.OperatorActionEvent.expires_at:type_name -> google.protobuf.Timestamp
+	236, // 16: helmsmancontrol.TenantEvent.attribution:type_name -> common.SignupAttribution
 	0,   // 17: helmsmancontrol.ClusterEvent.reject_reason_code:type_name -> helmsmancontrol.ClusterRejectReason
-	234, // 18: helmsmancontrol.ClusterEvent.before_state:type_name -> google.protobuf.Struct
-	234, // 19: helmsmancontrol.ClusterEvent.after_state:type_name -> google.protobuf.Struct
+	237, // 18: helmsmancontrol.ClusterEvent.before_state:type_name -> google.protobuf.Struct
+	237, // 19: helmsmancontrol.ClusterEvent.after_state:type_name -> google.protobuf.Struct
 	12,  // 20: helmsmancontrol.ArtifactEvent.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
 	13,  // 21: helmsmancontrol.ArtifactNodeCopyEvent.transition:type_name -> helmsmancontrol.ArtifactNodeCopyEvent.Transition
-	232, // 22: helmsmancontrol.ControlMessage.sent_at:type_name -> google.protobuf.Timestamp
+	235, // 22: helmsmancontrol.ControlMessage.sent_at:type_name -> google.protobuf.Timestamp
 	77,  // 23: helmsmancontrol.ControlMessage.register:type_name -> helmsmancontrol.Register
 	83,  // 24: helmsmancontrol.ControlMessage.error:type_name -> helmsmancontrol.ControlError
 	84,  // 25: helmsmancontrol.ControlMessage.heartbeat:type_name -> helmsmancontrol.Heartbeat
@@ -29644,13 +29863,13 @@ var file_ipc_proto_depIdxs = []int32{
 	69,  // 59: helmsmancontrol.ControlMessage.activate_push_targets:type_name -> helmsmancontrol.ActivatePushTargets
 	71,  // 60: helmsmancontrol.ControlMessage.deactivate_push_targets:type_name -> helmsmancontrol.DeactivatePushTargets
 	75,  // 61: helmsmancontrol.ControlMessage.push_target_status:type_name -> helmsmancontrol.PushTargetStatusReport
-	203, // 62: helmsmancontrol.ControlMessage.validate_edge_token_request:type_name -> helmsmancontrol.ValidateEdgeTokenRequest
-	204, // 63: helmsmancontrol.ControlMessage.validate_edge_token_response:type_name -> helmsmancontrol.ValidateEdgeTokenResponse
-	205, // 64: helmsmancontrol.ControlMessage.edge_mist_admin_session_request:type_name -> helmsmancontrol.EdgeMistAdminSessionRequest
-	206, // 65: helmsmancontrol.ControlMessage.edge_mist_admin_session_response:type_name -> helmsmancontrol.EdgeMistAdminSessionResponse
-	207, // 66: helmsmancontrol.ControlMessage.thumbnail_upload_request:type_name -> helmsmancontrol.ThumbnailUploadRequest
-	208, // 67: helmsmancontrol.ControlMessage.thumbnail_upload_response:type_name -> helmsmancontrol.ThumbnailUploadResponse
-	209, // 68: helmsmancontrol.ControlMessage.thumbnail_uploaded:type_name -> helmsmancontrol.ThumbnailUploaded
+	206, // 62: helmsmancontrol.ControlMessage.validate_edge_token_request:type_name -> helmsmancontrol.ValidateEdgeTokenRequest
+	207, // 63: helmsmancontrol.ControlMessage.validate_edge_token_response:type_name -> helmsmancontrol.ValidateEdgeTokenResponse
+	208, // 64: helmsmancontrol.ControlMessage.edge_mist_admin_session_request:type_name -> helmsmancontrol.EdgeMistAdminSessionRequest
+	209, // 65: helmsmancontrol.ControlMessage.edge_mist_admin_session_response:type_name -> helmsmancontrol.EdgeMistAdminSessionResponse
+	210, // 66: helmsmancontrol.ControlMessage.thumbnail_upload_request:type_name -> helmsmancontrol.ThumbnailUploadRequest
+	211, // 67: helmsmancontrol.ControlMessage.thumbnail_upload_response:type_name -> helmsmancontrol.ThumbnailUploadResponse
+	212, // 68: helmsmancontrol.ControlMessage.thumbnail_uploaded:type_name -> helmsmancontrol.ThumbnailUploaded
 	57,  // 69: helmsmancontrol.ControlMessage.desired_state_update:type_name -> helmsmancontrol.DesiredStateUpdate
 	59,  // 70: helmsmancontrol.ControlMessage.update_apply_result:type_name -> helmsmancontrol.UpdateApplyResult
 	100, // 71: helmsmancontrol.ControlMessage.record_dvr_segment_request:type_name -> helmsmancontrol.RecordDVRSegmentRequest
@@ -29689,206 +29908,209 @@ var file_ipc_proto_depIdxs = []int32{
 	39,  // 104: helmsmancontrol.ControlMessage.mist_package_proof_request:type_name -> helmsmancontrol.MistPackageProofRequest
 	37,  // 105: helmsmancontrol.ControlMessage.local_warmup_check_request:type_name -> helmsmancontrol.LocalWarmupCheckRequest
 	36,  // 106: helmsmancontrol.ControlMessage.installed_packages:type_name -> helmsmancontrol.InstalledPackages
-	56,  // 107: helmsmancontrol.InstalledPackages.components:type_name -> helmsmancontrol.DesiredComponent
-	85,  // 108: helmsmancontrol.AdmitPublisherRequest.trigger:type_name -> helmsmancontrol.MistTrigger
-	49,  // 109: helmsmancontrol.ApplyManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
-	232, // 110: helmsmancontrol.ManagedStreamAdmission.issued_at:type_name -> google.protobuf.Timestamp
-	232, // 111: helmsmancontrol.ManagedStreamAdmission.expires_at:type_name -> google.protobuf.Timestamp
-	51,  // 112: helmsmancontrol.RetractManagedStream.placement_retraction:type_name -> helmsmancontrol.ManagedStreamRetraction
-	232, // 113: helmsmancontrol.ManagedStreamRetraction.issued_at:type_name -> google.protobuf.Timestamp
-	232, // 114: helmsmancontrol.ManagedStreamRetraction.expires_at:type_name -> google.protobuf.Timestamp
-	10,  // 115: helmsmancontrol.ModeChangeRequest.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	56,  // 116: helmsmancontrol.DesiredStateUpdate.components:type_name -> helmsmancontrol.DesiredComponent
-	232, // 117: helmsmancontrol.DesiredStateUpdate.cordon_token_expires_at:type_name -> google.protobuf.Timestamp
-	40,  // 118: helmsmancontrol.ComponentApplyResult.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
-	58,  // 119: helmsmancontrol.UpdateApplyResult.components:type_name -> helmsmancontrol.ComponentApplyResult
-	232, // 120: helmsmancontrol.StopSessionsRequest.expires_at:type_name -> google.protobuf.Timestamp
-	61,  // 121: helmsmancontrol.StopSessionsRequest.targets:type_name -> helmsmancontrol.StopSessionsTarget
-	65,  // 122: helmsmancontrol.PlaybackGrant.policy:type_name -> helmsmancontrol.PlaybackGrantPolicy
-	232, // 123: helmsmancontrol.PlaybackGrant.valid_until:type_name -> google.protobuf.Timestamp
-	1,   // 124: helmsmancontrol.PlaybackGrantPolicy.kind:type_name -> helmsmancontrol.PlaybackGrantPolicyKind
-	66,  // 125: helmsmancontrol.PlaybackGrantPolicy.active_keys:type_name -> helmsmancontrol.PlaybackGrantKey
-	222, // 126: helmsmancontrol.PlaybackGrantPolicy.required_claims_json:type_name -> helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
-	64,  // 127: helmsmancontrol.PlaybackGrantResponse.grant:type_name -> helmsmancontrol.PlaybackGrant
-	70,  // 128: helmsmancontrol.ActivatePushTargets.targets:type_name -> helmsmancontrol.PushTargetSpec
-	74,  // 129: helmsmancontrol.DeactivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
-	74,  // 130: helmsmancontrol.ActivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
-	3,   // 131: helmsmancontrol.PushTargetConvergence.reason:type_name -> helmsmancontrol.RestreamReason
-	2,   // 132: helmsmancontrol.PushTargetStatusReport.state:type_name -> helmsmancontrol.RestreamState
-	3,   // 133: helmsmancontrol.PushTargetStatusReport.reason:type_name -> helmsmancontrol.RestreamReason
-	81,  // 134: helmsmancontrol.Register.fingerprint:type_name -> helmsmancontrol.NodeFingerprint
-	10,  // 135: helmsmancontrol.Register.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	80,  // 136: helmsmancontrol.Register.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
-	232, // 137: helmsmancontrol.Register.node_identity_proof_issued_at:type_name -> google.protobuf.Timestamp
-	79,  // 138: helmsmancontrol.Register.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
-	78,  // 139: helmsmancontrol.Register.live_source_buffers:type_name -> helmsmancontrol.LiveSourceBuffer
-	49,  // 140: helmsmancontrol.AppliedManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
-	14,  // 141: helmsmancontrol.ClipPullRequest.source_kind:type_name -> helmsmancontrol.ClipPullRequest.SourceKind
-	80,  // 142: helmsmancontrol.Heartbeat.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
-	79,  // 143: helmsmancontrol.Heartbeat.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
-	128, // 144: helmsmancontrol.MistTrigger.push_rewrite:type_name -> helmsmancontrol.PushRewriteTrigger
-	129, // 145: helmsmancontrol.MistTrigger.play_rewrite:type_name -> helmsmancontrol.ViewerResolveTrigger
-	130, // 146: helmsmancontrol.MistTrigger.stream_source:type_name -> helmsmancontrol.StreamSourceTrigger
-	132, // 147: helmsmancontrol.MistTrigger.push_out_start:type_name -> helmsmancontrol.PushOutStartTrigger
-	133, // 148: helmsmancontrol.MistTrigger.push_end:type_name -> helmsmancontrol.PushEndTrigger
-	135, // 149: helmsmancontrol.MistTrigger.viewer_connect:type_name -> helmsmancontrol.ViewerConnectTrigger
-	136, // 150: helmsmancontrol.MistTrigger.viewer_disconnect:type_name -> helmsmancontrol.ViewerDisconnectTrigger
-	138, // 151: helmsmancontrol.MistTrigger.stream_buffer:type_name -> helmsmancontrol.StreamBufferTrigger
-	139, // 152: helmsmancontrol.MistTrigger.stream_end:type_name -> helmsmancontrol.StreamEndTrigger
-	140, // 153: helmsmancontrol.MistTrigger.track_list:type_name -> helmsmancontrol.StreamTrackListTrigger
-	142, // 154: helmsmancontrol.MistTrigger.recording_complete:type_name -> helmsmancontrol.RecordingCompleteTrigger
-	144, // 155: helmsmancontrol.MistTrigger.stream_lifecycle_update:type_name -> helmsmancontrol.StreamLifecycleUpdate
-	148, // 156: helmsmancontrol.MistTrigger.client_lifecycle_update:type_name -> helmsmancontrol.ClientLifecycleUpdate
-	154, // 157: helmsmancontrol.MistTrigger.node_lifecycle_update:type_name -> helmsmancontrol.NodeLifecycleUpdate
-	160, // 158: helmsmancontrol.MistTrigger.load_balancing_data:type_name -> helmsmancontrol.LoadBalancingData
-	161, // 159: helmsmancontrol.MistTrigger.clip_lifecycle_data:type_name -> helmsmancontrol.ClipLifecycleData
-	162, // 160: helmsmancontrol.MistTrigger.dvr_lifecycle_data:type_name -> helmsmancontrol.DVRLifecycleData
-	89,  // 161: helmsmancontrol.MistTrigger.storage_snapshot:type_name -> helmsmancontrol.StorageSnapshot
-	127, // 162: helmsmancontrol.MistTrigger.storage_lifecycle_data:type_name -> helmsmancontrol.StorageLifecycleData
-	143, // 163: helmsmancontrol.MistTrigger.recording_segment:type_name -> helmsmancontrol.RecordingSegmentTrigger
-	169, // 164: helmsmancontrol.MistTrigger.process_billing:type_name -> helmsmancontrol.ProcessBillingEvent
-	163, // 165: helmsmancontrol.MistTrigger.vod_lifecycle_data:type_name -> helmsmancontrol.VodLifecycleData
-	194, // 166: helmsmancontrol.MistTrigger.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
-	164, // 167: helmsmancontrol.MistTrigger.message_lifecycle_data:type_name -> helmsmancontrol.MessageLifecycleData
-	165, // 168: helmsmancontrol.MistTrigger.federation_event_data:type_name -> helmsmancontrol.FederationEventData
-	131, // 169: helmsmancontrol.MistTrigger.stream_process:type_name -> helmsmancontrol.StreamProcessTrigger
-	149, // 170: helmsmancontrol.MistTrigger.client_lifecycle_batch:type_name -> helmsmancontrol.ClientLifecycleBatch
-	86,  // 171: helmsmancontrol.MistTrigger.raw_mist_webhook:type_name -> helmsmancontrol.RawMistWebhookTrigger
-	134, // 172: helmsmancontrol.MistTrigger.push_input_close:type_name -> helmsmancontrol.PushInputCloseTrigger
-	151, // 173: helmsmancontrol.MistTrigger.playback_boot_trace:type_name -> helmsmancontrol.PlaybackBootTrace
-	152, // 174: helmsmancontrol.MistTrigger.playback_session_qoe:type_name -> helmsmancontrol.PlaybackSessionQoe
-	145, // 175: helmsmancontrol.MistTrigger.ingest_runtime_absent:type_name -> helmsmancontrol.IngestRuntimeAbsent
-	75,  // 176: helmsmancontrol.MistTrigger.restream_status:type_name -> helmsmancontrol.PushTargetStatusReport
-	146, // 177: helmsmancontrol.MistTrigger.ingest_admission_abandoned:type_name -> helmsmancontrol.IngestAdmissionAbandoned
-	232, // 178: helmsmancontrol.MistTrigger.publisher_deadline:type_name -> google.protobuf.Timestamp
-	6,   // 179: helmsmancontrol.MistTriggerResponse.error_code:type_name -> helmsmancontrol.IngestErrorCode
-	4,   // 180: helmsmancontrol.MistTriggerResponse.action:type_name -> helmsmancontrol.MistTriggerAction
-	5,   // 181: helmsmancontrol.MistTriggerAck.error_code:type_name -> helmsmancontrol.TriggerAckErrorCode
-	166, // 182: helmsmancontrol.StorageSnapshot.capabilities:type_name -> helmsmancontrol.NodeCapabilities
-	90,  // 183: helmsmancontrol.StorageSnapshot.usage:type_name -> helmsmancontrol.TenantStorageUsage
-	94,  // 184: helmsmancontrol.DVRStartRequest.config:type_name -> helmsmancontrol.DVRConfig
-	7,   // 185: helmsmancontrol.DVRStopped.source_state:type_name -> helmsmancontrol.DVRSourceState
-	118, // 186: helmsmancontrol.RetryDVRSegmentUpload.segments:type_name -> helmsmancontrol.DVRSegmentRef
-	118, // 187: helmsmancontrol.RestoreLocalSegmentIndexResponse.segments:type_name -> helmsmancontrol.DVRSegmentRef
-	114, // 188: helmsmancontrol.FreezePermissionResponse.multipart:type_name -> helmsmancontrol.MultipartFreeze
-	223, // 189: helmsmancontrol.FreezeRequest.segment_urls:type_name -> helmsmancontrol.FreezeRequest.SegmentUrlsEntry
-	114, // 190: helmsmancontrol.FreezeRequest.multipart:type_name -> helmsmancontrol.MultipartFreeze
-	15,  // 191: helmsmancontrol.RelayResolveRequest.hint:type_name -> helmsmancontrol.RelayResolveRequest.RelayHint
-	9,   // 192: helmsmancontrol.RelayResolveResponse.state:type_name -> helmsmancontrol.AssetState
-	16,  // 193: helmsmancontrol.RelayResolveResponse.policy_hint:type_name -> helmsmancontrol.RelayResolveResponse.CacheDecisionHint
-	17,  // 194: helmsmancontrol.StorageLifecycleData.action:type_name -> helmsmancontrol.StorageLifecycleData.Action
-	18,  // 195: helmsmancontrol.StorageLifecycleData.reason:type_name -> helmsmancontrol.StorageLifecycleData.CacheFailureReason
-	24,  // 196: helmsmancontrol.PushRewriteTrigger.publisher_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 197: helmsmancontrol.PushRewriteTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 198: helmsmancontrol.ViewerResolveTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 199: helmsmancontrol.ViewerResolveTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 200: helmsmancontrol.ViewerConnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 201: helmsmancontrol.ViewerConnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 202: helmsmancontrol.ViewerDisconnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 203: helmsmancontrol.ViewerDisconnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	137, // 204: helmsmancontrol.ViewerDisconnectTrigger.stream_times:type_name -> helmsmancontrol.SessionTimeShare
-	137, // 205: helmsmancontrol.ViewerDisconnectTrigger.connector_times:type_name -> helmsmancontrol.SessionTimeShare
-	137, // 206: helmsmancontrol.ViewerDisconnectTrigger.host_times:type_name -> helmsmancontrol.SessionTimeShare
-	175, // 207: helmsmancontrol.StreamBufferTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	175, // 208: helmsmancontrol.StreamTrackListTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	175, // 209: helmsmancontrol.RecordingCompleteTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
-	141, // 210: helmsmancontrol.RecordingCompleteTrigger.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	147, // 211: helmsmancontrol.StreamLifecycleUpdate.process_observation:type_name -> helmsmancontrol.MistStreamProcessObservation
-	144, // 212: helmsmancontrol.IngestRuntimeAbsent.lifecycle:type_name -> helmsmancontrol.StreamLifecycleUpdate
-	148, // 213: helmsmancontrol.ClientLifecycleBatch.samples:type_name -> helmsmancontrol.ClientLifecycleUpdate
-	150, // 214: helmsmancontrol.PlaybackBootTrace.resources:type_name -> helmsmancontrol.PlaybackBootResource
-	235, // 215: helmsmancontrol.NodeBandwidthCapacity.egress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	235, // 216: helmsmancontrol.NodeBandwidthCapacity.ingress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	166, // 217: helmsmancontrol.NodeLifecycleUpdate.capabilities:type_name -> helmsmancontrol.NodeCapabilities
-	170, // 218: helmsmancontrol.NodeLifecycleUpdate.storage:type_name -> helmsmancontrol.StorageInfo
-	173, // 219: helmsmancontrol.NodeLifecycleUpdate.limits:type_name -> helmsmancontrol.NodeLimits
-	224, // 220: helmsmancontrol.NodeLifecycleUpdate.streams:type_name -> helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
-	176, // 221: helmsmancontrol.NodeLifecycleUpdate.artifacts:type_name -> helmsmancontrol.StoredArtifact
-	55,  // 222: helmsmancontrol.NodeLifecycleUpdate.component_versions:type_name -> helmsmancontrol.EdgeComponentVersion
-	10,  // 223: helmsmancontrol.NodeLifecycleUpdate.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	159, // 224: helmsmancontrol.NodeLifecycleUpdate.provisioned_config:type_name -> helmsmancontrol.EdgeProvisionedConfig
-	235, // 225: helmsmancontrol.NodeLifecycleUpdate.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
-	236, // 226: helmsmancontrol.NodeLifecycleUpdate.observed_source:type_name -> helmsmancontrol.ObservedSource
-	157, // 227: helmsmancontrol.NodeLifecycleUpdate.media_index_rules:type_name -> helmsmancontrol.MediaIndexRule
-	156, // 228: helmsmancontrol.NodeLifecycleUpdate.host_facts:type_name -> helmsmancontrol.EdgeHostFacts
-	40,  // 229: helmsmancontrol.NodeLifecycleUpdate.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
-	38,  // 230: helmsmancontrol.NodeLifecycleUpdate.local_warmup_check:type_name -> helmsmancontrol.LocalWarmupCheck
-	155, // 231: helmsmancontrol.NodeLifecycleUpdate.delivery_health:type_name -> helmsmancontrol.NodeDeliveryHealth
-	237, // 232: helmsmancontrol.NodeLifecycleUpdate.playback_formats:type_name -> common.PlaybackFormatCatalog
-	225, // 233: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
-	24,  // 234: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
-	24,  // 235: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
-	19,  // 236: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
-	141, // 237: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	20,  // 238: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
-	21,  // 239: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
-	141, // 240: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
-	22,  // 241: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
-	11,  // 242: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
-	226, // 243: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
-	168, // 244: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
-	171, // 245: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
-	12,  // 246: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
-	23,  // 247: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
-	227, // 248: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
-	177, // 249: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
-	178, // 250: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
-	179, // 251: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
-	10,  // 252: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
-	180, // 253: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
-	185, // 254: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
-	238, // 255: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
-	180, // 256: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
-	153, // 257: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
-	172, // 258: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
-	232, // 259: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
-	228, // 260: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
-	186, // 261: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
-	229, // 262: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
-	191, // 263: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
-	230, // 264: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
-	175, // 265: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
-	202, // 266: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
-	196, // 267: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
-	198, // 268: helmsmancontrol.AuthorizationDenialBatch.denials:type_name -> helmsmancontrol.AuthorizationDenial
-	199, // 269: helmsmancontrol.AuthorizationDenialBatch.dropped:type_name -> helmsmancontrol.AuthorizationDenialsDropped
-	201, // 270: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
-	231, // 271: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
-	232, // 272: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
-	212, // 273: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
-	213, // 274: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
-	215, // 275: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
-	218, // 276: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
-	219, // 277: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
-	220, // 278: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
-	221, // 279: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
-	232, // 280: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
-	211, // 281: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	211, // 282: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
-	214, // 283: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
-	217, // 284: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
-	216, // 285: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
-	216, // 286: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
-	174, // 287: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
-	35,  // 288: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
-	91,  // 289: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
-	44,  // 290: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
-	85,  // 291: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
-	25,  // 292: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
-	210, // 293: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
-	239, // 294: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
-	35,  // 295: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
-	92,  // 296: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
-	87,  // 297: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
-	240, // 298: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
-	240, // 299: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
-	240, // 300: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
-	241, // 301: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
-	295, // [295:302] is the sub-list for method output_type
-	288, // [288:295] is the sub-list for method input_type
-	288, // [288:288] is the sub-list for extension type_name
-	288, // [288:288] is the sub-list for extension extendee
-	0,   // [0:288] is the sub-list for field type_name
+	195, // 107: helmsmancontrol.ControlMessage.held_clip_cuts_request:type_name -> helmsmancontrol.HeldClipCutsRequest
+	196, // 108: helmsmancontrol.ControlMessage.held_clip_cuts_response:type_name -> helmsmancontrol.HeldClipCutsResponse
+	56,  // 109: helmsmancontrol.InstalledPackages.components:type_name -> helmsmancontrol.DesiredComponent
+	85,  // 110: helmsmancontrol.AdmitPublisherRequest.trigger:type_name -> helmsmancontrol.MistTrigger
+	49,  // 111: helmsmancontrol.ApplyManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
+	235, // 112: helmsmancontrol.ManagedStreamAdmission.issued_at:type_name -> google.protobuf.Timestamp
+	235, // 113: helmsmancontrol.ManagedStreamAdmission.expires_at:type_name -> google.protobuf.Timestamp
+	51,  // 114: helmsmancontrol.RetractManagedStream.placement_retraction:type_name -> helmsmancontrol.ManagedStreamRetraction
+	235, // 115: helmsmancontrol.ManagedStreamRetraction.issued_at:type_name -> google.protobuf.Timestamp
+	235, // 116: helmsmancontrol.ManagedStreamRetraction.expires_at:type_name -> google.protobuf.Timestamp
+	10,  // 117: helmsmancontrol.ModeChangeRequest.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	56,  // 118: helmsmancontrol.DesiredStateUpdate.components:type_name -> helmsmancontrol.DesiredComponent
+	235, // 119: helmsmancontrol.DesiredStateUpdate.cordon_token_expires_at:type_name -> google.protobuf.Timestamp
+	40,  // 120: helmsmancontrol.ComponentApplyResult.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
+	58,  // 121: helmsmancontrol.UpdateApplyResult.components:type_name -> helmsmancontrol.ComponentApplyResult
+	235, // 122: helmsmancontrol.StopSessionsRequest.expires_at:type_name -> google.protobuf.Timestamp
+	61,  // 123: helmsmancontrol.StopSessionsRequest.targets:type_name -> helmsmancontrol.StopSessionsTarget
+	65,  // 124: helmsmancontrol.PlaybackGrant.policy:type_name -> helmsmancontrol.PlaybackGrantPolicy
+	235, // 125: helmsmancontrol.PlaybackGrant.valid_until:type_name -> google.protobuf.Timestamp
+	1,   // 126: helmsmancontrol.PlaybackGrantPolicy.kind:type_name -> helmsmancontrol.PlaybackGrantPolicyKind
+	66,  // 127: helmsmancontrol.PlaybackGrantPolicy.active_keys:type_name -> helmsmancontrol.PlaybackGrantKey
+	225, // 128: helmsmancontrol.PlaybackGrantPolicy.required_claims_json:type_name -> helmsmancontrol.PlaybackGrantPolicy.RequiredClaimsJsonEntry
+	64,  // 129: helmsmancontrol.PlaybackGrantResponse.grant:type_name -> helmsmancontrol.PlaybackGrant
+	70,  // 130: helmsmancontrol.ActivatePushTargets.targets:type_name -> helmsmancontrol.PushTargetSpec
+	74,  // 131: helmsmancontrol.DeactivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
+	74,  // 132: helmsmancontrol.ActivatePushTargetsResult.targets:type_name -> helmsmancontrol.PushTargetConvergence
+	3,   // 133: helmsmancontrol.PushTargetConvergence.reason:type_name -> helmsmancontrol.RestreamReason
+	2,   // 134: helmsmancontrol.PushTargetStatusReport.state:type_name -> helmsmancontrol.RestreamState
+	3,   // 135: helmsmancontrol.PushTargetStatusReport.reason:type_name -> helmsmancontrol.RestreamReason
+	81,  // 136: helmsmancontrol.Register.fingerprint:type_name -> helmsmancontrol.NodeFingerprint
+	10,  // 137: helmsmancontrol.Register.requested_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	80,  // 138: helmsmancontrol.Register.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
+	235, // 139: helmsmancontrol.Register.node_identity_proof_issued_at:type_name -> google.protobuf.Timestamp
+	79,  // 140: helmsmancontrol.Register.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
+	78,  // 141: helmsmancontrol.Register.live_source_buffers:type_name -> helmsmancontrol.LiveSourceBuffer
+	49,  // 142: helmsmancontrol.AppliedManagedStream.placement_admission:type_name -> helmsmancontrol.ManagedStreamAdmission
+	14,  // 143: helmsmancontrol.ClipPullRequest.source_kind:type_name -> helmsmancontrol.ClipPullRequest.SourceKind
+	80,  // 144: helmsmancontrol.Heartbeat.applied_managed_streams:type_name -> helmsmancontrol.AppliedManagedStream
+	79,  // 145: helmsmancontrol.Heartbeat.live_ingest_generations:type_name -> helmsmancontrol.LiveIngestGeneration
+	128, // 146: helmsmancontrol.MistTrigger.push_rewrite:type_name -> helmsmancontrol.PushRewriteTrigger
+	129, // 147: helmsmancontrol.MistTrigger.play_rewrite:type_name -> helmsmancontrol.ViewerResolveTrigger
+	130, // 148: helmsmancontrol.MistTrigger.stream_source:type_name -> helmsmancontrol.StreamSourceTrigger
+	132, // 149: helmsmancontrol.MistTrigger.push_out_start:type_name -> helmsmancontrol.PushOutStartTrigger
+	133, // 150: helmsmancontrol.MistTrigger.push_end:type_name -> helmsmancontrol.PushEndTrigger
+	135, // 151: helmsmancontrol.MistTrigger.viewer_connect:type_name -> helmsmancontrol.ViewerConnectTrigger
+	136, // 152: helmsmancontrol.MistTrigger.viewer_disconnect:type_name -> helmsmancontrol.ViewerDisconnectTrigger
+	138, // 153: helmsmancontrol.MistTrigger.stream_buffer:type_name -> helmsmancontrol.StreamBufferTrigger
+	139, // 154: helmsmancontrol.MistTrigger.stream_end:type_name -> helmsmancontrol.StreamEndTrigger
+	140, // 155: helmsmancontrol.MistTrigger.track_list:type_name -> helmsmancontrol.StreamTrackListTrigger
+	142, // 156: helmsmancontrol.MistTrigger.recording_complete:type_name -> helmsmancontrol.RecordingCompleteTrigger
+	144, // 157: helmsmancontrol.MistTrigger.stream_lifecycle_update:type_name -> helmsmancontrol.StreamLifecycleUpdate
+	148, // 158: helmsmancontrol.MistTrigger.client_lifecycle_update:type_name -> helmsmancontrol.ClientLifecycleUpdate
+	154, // 159: helmsmancontrol.MistTrigger.node_lifecycle_update:type_name -> helmsmancontrol.NodeLifecycleUpdate
+	160, // 160: helmsmancontrol.MistTrigger.load_balancing_data:type_name -> helmsmancontrol.LoadBalancingData
+	161, // 161: helmsmancontrol.MistTrigger.clip_lifecycle_data:type_name -> helmsmancontrol.ClipLifecycleData
+	162, // 162: helmsmancontrol.MistTrigger.dvr_lifecycle_data:type_name -> helmsmancontrol.DVRLifecycleData
+	89,  // 163: helmsmancontrol.MistTrigger.storage_snapshot:type_name -> helmsmancontrol.StorageSnapshot
+	127, // 164: helmsmancontrol.MistTrigger.storage_lifecycle_data:type_name -> helmsmancontrol.StorageLifecycleData
+	143, // 165: helmsmancontrol.MistTrigger.recording_segment:type_name -> helmsmancontrol.RecordingSegmentTrigger
+	169, // 166: helmsmancontrol.MistTrigger.process_billing:type_name -> helmsmancontrol.ProcessBillingEvent
+	163, // 167: helmsmancontrol.MistTrigger.vod_lifecycle_data:type_name -> helmsmancontrol.VodLifecycleData
+	197, // 168: helmsmancontrol.MistTrigger.api_request_batch:type_name -> helmsmancontrol.APIRequestBatch
+	164, // 169: helmsmancontrol.MistTrigger.message_lifecycle_data:type_name -> helmsmancontrol.MessageLifecycleData
+	165, // 170: helmsmancontrol.MistTrigger.federation_event_data:type_name -> helmsmancontrol.FederationEventData
+	131, // 171: helmsmancontrol.MistTrigger.stream_process:type_name -> helmsmancontrol.StreamProcessTrigger
+	149, // 172: helmsmancontrol.MistTrigger.client_lifecycle_batch:type_name -> helmsmancontrol.ClientLifecycleBatch
+	86,  // 173: helmsmancontrol.MistTrigger.raw_mist_webhook:type_name -> helmsmancontrol.RawMistWebhookTrigger
+	134, // 174: helmsmancontrol.MistTrigger.push_input_close:type_name -> helmsmancontrol.PushInputCloseTrigger
+	151, // 175: helmsmancontrol.MistTrigger.playback_boot_trace:type_name -> helmsmancontrol.PlaybackBootTrace
+	152, // 176: helmsmancontrol.MistTrigger.playback_session_qoe:type_name -> helmsmancontrol.PlaybackSessionQoe
+	145, // 177: helmsmancontrol.MistTrigger.ingest_runtime_absent:type_name -> helmsmancontrol.IngestRuntimeAbsent
+	75,  // 178: helmsmancontrol.MistTrigger.restream_status:type_name -> helmsmancontrol.PushTargetStatusReport
+	146, // 179: helmsmancontrol.MistTrigger.ingest_admission_abandoned:type_name -> helmsmancontrol.IngestAdmissionAbandoned
+	235, // 180: helmsmancontrol.MistTrigger.publisher_deadline:type_name -> google.protobuf.Timestamp
+	6,   // 181: helmsmancontrol.MistTriggerResponse.error_code:type_name -> helmsmancontrol.IngestErrorCode
+	4,   // 182: helmsmancontrol.MistTriggerResponse.action:type_name -> helmsmancontrol.MistTriggerAction
+	5,   // 183: helmsmancontrol.MistTriggerAck.error_code:type_name -> helmsmancontrol.TriggerAckErrorCode
+	166, // 184: helmsmancontrol.StorageSnapshot.capabilities:type_name -> helmsmancontrol.NodeCapabilities
+	90,  // 185: helmsmancontrol.StorageSnapshot.usage:type_name -> helmsmancontrol.TenantStorageUsage
+	94,  // 186: helmsmancontrol.DVRStartRequest.config:type_name -> helmsmancontrol.DVRConfig
+	7,   // 187: helmsmancontrol.DVRStopped.source_state:type_name -> helmsmancontrol.DVRSourceState
+	118, // 188: helmsmancontrol.RetryDVRSegmentUpload.segments:type_name -> helmsmancontrol.DVRSegmentRef
+	118, // 189: helmsmancontrol.RestoreLocalSegmentIndexResponse.segments:type_name -> helmsmancontrol.DVRSegmentRef
+	114, // 190: helmsmancontrol.FreezePermissionResponse.multipart:type_name -> helmsmancontrol.MultipartFreeze
+	226, // 191: helmsmancontrol.FreezeRequest.segment_urls:type_name -> helmsmancontrol.FreezeRequest.SegmentUrlsEntry
+	114, // 192: helmsmancontrol.FreezeRequest.multipart:type_name -> helmsmancontrol.MultipartFreeze
+	15,  // 193: helmsmancontrol.RelayResolveRequest.hint:type_name -> helmsmancontrol.RelayResolveRequest.RelayHint
+	9,   // 194: helmsmancontrol.RelayResolveResponse.state:type_name -> helmsmancontrol.AssetState
+	16,  // 195: helmsmancontrol.RelayResolveResponse.policy_hint:type_name -> helmsmancontrol.RelayResolveResponse.CacheDecisionHint
+	17,  // 196: helmsmancontrol.StorageLifecycleData.action:type_name -> helmsmancontrol.StorageLifecycleData.Action
+	18,  // 197: helmsmancontrol.StorageLifecycleData.reason:type_name -> helmsmancontrol.StorageLifecycleData.CacheFailureReason
+	24,  // 198: helmsmancontrol.PushRewriteTrigger.publisher_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 199: helmsmancontrol.PushRewriteTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 200: helmsmancontrol.ViewerResolveTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 201: helmsmancontrol.ViewerResolveTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 202: helmsmancontrol.ViewerConnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 203: helmsmancontrol.ViewerConnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 204: helmsmancontrol.ViewerDisconnectTrigger.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 205: helmsmancontrol.ViewerDisconnectTrigger.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	137, // 206: helmsmancontrol.ViewerDisconnectTrigger.stream_times:type_name -> helmsmancontrol.SessionTimeShare
+	137, // 207: helmsmancontrol.ViewerDisconnectTrigger.connector_times:type_name -> helmsmancontrol.SessionTimeShare
+	137, // 208: helmsmancontrol.ViewerDisconnectTrigger.host_times:type_name -> helmsmancontrol.SessionTimeShare
+	175, // 209: helmsmancontrol.StreamBufferTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	175, // 210: helmsmancontrol.StreamTrackListTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	175, // 211: helmsmancontrol.RecordingCompleteTrigger.tracks:type_name -> helmsmancontrol.StreamTrack
+	141, // 212: helmsmancontrol.RecordingCompleteTrigger.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	147, // 213: helmsmancontrol.StreamLifecycleUpdate.process_observation:type_name -> helmsmancontrol.MistStreamProcessObservation
+	144, // 214: helmsmancontrol.IngestRuntimeAbsent.lifecycle:type_name -> helmsmancontrol.StreamLifecycleUpdate
+	148, // 215: helmsmancontrol.ClientLifecycleBatch.samples:type_name -> helmsmancontrol.ClientLifecycleUpdate
+	150, // 216: helmsmancontrol.PlaybackBootTrace.resources:type_name -> helmsmancontrol.PlaybackBootResource
+	238, // 217: helmsmancontrol.NodeBandwidthCapacity.egress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	238, // 218: helmsmancontrol.NodeBandwidthCapacity.ingress_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	166, // 219: helmsmancontrol.NodeLifecycleUpdate.capabilities:type_name -> helmsmancontrol.NodeCapabilities
+	170, // 220: helmsmancontrol.NodeLifecycleUpdate.storage:type_name -> helmsmancontrol.StorageInfo
+	173, // 221: helmsmancontrol.NodeLifecycleUpdate.limits:type_name -> helmsmancontrol.NodeLimits
+	227, // 222: helmsmancontrol.NodeLifecycleUpdate.streams:type_name -> helmsmancontrol.NodeLifecycleUpdate.StreamsEntry
+	176, // 223: helmsmancontrol.NodeLifecycleUpdate.artifacts:type_name -> helmsmancontrol.StoredArtifact
+	55,  // 224: helmsmancontrol.NodeLifecycleUpdate.component_versions:type_name -> helmsmancontrol.EdgeComponentVersion
+	10,  // 225: helmsmancontrol.NodeLifecycleUpdate.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	159, // 226: helmsmancontrol.NodeLifecycleUpdate.provisioned_config:type_name -> helmsmancontrol.EdgeProvisionedConfig
+	238, // 227: helmsmancontrol.NodeLifecycleUpdate.budget_source:type_name -> helmsmancontrol.BandwidthBudgetSource
+	239, // 228: helmsmancontrol.NodeLifecycleUpdate.observed_source:type_name -> helmsmancontrol.ObservedSource
+	157, // 229: helmsmancontrol.NodeLifecycleUpdate.media_index_rules:type_name -> helmsmancontrol.MediaIndexRule
+	156, // 230: helmsmancontrol.NodeLifecycleUpdate.host_facts:type_name -> helmsmancontrol.EdgeHostFacts
+	40,  // 231: helmsmancontrol.NodeLifecycleUpdate.mist_package_proof:type_name -> helmsmancontrol.MistPackageProof
+	38,  // 232: helmsmancontrol.NodeLifecycleUpdate.local_warmup_check:type_name -> helmsmancontrol.LocalWarmupCheck
+	155, // 233: helmsmancontrol.NodeLifecycleUpdate.delivery_health:type_name -> helmsmancontrol.NodeDeliveryHealth
+	240, // 234: helmsmancontrol.NodeLifecycleUpdate.playback_formats:type_name -> common.PlaybackFormatCatalog
+	228, // 235: helmsmancontrol.EdgeHostFacts.mist_sandbox_env:type_name -> helmsmancontrol.EdgeHostFacts.MistSandboxEnvEntry
+	24,  // 236: helmsmancontrol.LoadBalancingData.client_bucket:type_name -> helmsmancontrol.GeoBucket
+	24,  // 237: helmsmancontrol.LoadBalancingData.node_bucket:type_name -> helmsmancontrol.GeoBucket
+	19,  // 238: helmsmancontrol.ClipLifecycleData.stage:type_name -> helmsmancontrol.ClipLifecycleData.Stage
+	141, // 239: helmsmancontrol.ClipLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	20,  // 240: helmsmancontrol.DVRLifecycleData.status:type_name -> helmsmancontrol.DVRLifecycleData.Status
+	21,  // 241: helmsmancontrol.VodLifecycleData.status:type_name -> helmsmancontrol.VodLifecycleData.Status
+	141, // 242: helmsmancontrol.VodLifecycleData.processing_speed:type_name -> helmsmancontrol.ProcessingSpeedStats
+	22,  // 243: helmsmancontrol.MessageLifecycleData.event_type:type_name -> helmsmancontrol.MessageLifecycleData.EventType
+	11,  // 244: helmsmancontrol.FederationEventData.event_type:type_name -> helmsmancontrol.FederationEventType
+	229, // 245: helmsmancontrol.ProcessMeterQuantity.dimensions:type_name -> helmsmancontrol.ProcessMeterQuantity.DimensionsEntry
+	168, // 246: helmsmancontrol.ProcessBillingEvent.meter_quantities:type_name -> helmsmancontrol.ProcessMeterQuantity
+	171, // 247: helmsmancontrol.NodeLimits.processing_classes:type_name -> helmsmancontrol.ProcessingClassCapacity
+	12,  // 248: helmsmancontrol.StoredArtifact.artifact_type:type_name -> helmsmancontrol.ArtifactEvent.ArtifactType
+	23,  // 249: helmsmancontrol.StoredArtifact.role:type_name -> helmsmancontrol.StoredArtifact.Role
+	230, // 250: helmsmancontrol.StreamProcess.extra:type_name -> helmsmancontrol.StreamProcess.ExtraEntry
+	177, // 251: helmsmancontrol.StreamDef.processes:type_name -> helmsmancontrol.StreamProcess
+	178, // 252: helmsmancontrol.StreamTemplate.def:type_name -> helmsmancontrol.StreamDef
+	179, // 253: helmsmancontrol.ConfigSeed.templates:type_name -> helmsmancontrol.StreamTemplate
+	10,  // 254: helmsmancontrol.ConfigSeed.operational_mode:type_name -> helmsmancontrol.NodeOperationalMode
+	180, // 255: helmsmancontrol.ConfigSeed.tls:type_name -> helmsmancontrol.TLSCertBundle
+	185, // 256: helmsmancontrol.ConfigSeed.site:type_name -> helmsmancontrol.SiteConfig
+	241, // 257: helmsmancontrol.ConfigSeed.telemetry:type_name -> common.EdgeTelemetryConfig
+	180, // 258: helmsmancontrol.ConfigSeed.tls_bundles:type_name -> helmsmancontrol.TLSCertBundle
+	153, // 259: helmsmancontrol.ConfigSeed.capacity:type_name -> helmsmancontrol.NodeBandwidthCapacity
+	172, // 260: helmsmancontrol.ConfigSeed.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
+	235, // 261: helmsmancontrol.ConfigSeedApplyResult.applied_at:type_name -> google.protobuf.Timestamp
+	231, // 262: helmsmancontrol.ConfigSeedApplyResult.bundle_versions:type_name -> helmsmancontrol.ConfigSeedApplyResult.BundleVersionsEntry
+	186, // 263: helmsmancontrol.TranscodeJobRequest.profiles:type_name -> helmsmancontrol.TranscodeProfile
+	232, // 264: helmsmancontrol.ProcessingJobRequest.params:type_name -> helmsmancontrol.ProcessingJobRequest.ParamsEntry
+	191, // 265: helmsmancontrol.ProcessingJobRequest.source_segments:type_name -> helmsmancontrol.DVRChapterSegmentRef
+	233, // 266: helmsmancontrol.ProcessingJobResult.outputs:type_name -> helmsmancontrol.ProcessingJobResult.OutputsEntry
+	175, // 267: helmsmancontrol.ProcessingJobResult.tracks:type_name -> helmsmancontrol.StreamTrack
+	194, // 268: helmsmancontrol.HeldClipCutsRequest.cuts:type_name -> helmsmancontrol.HeldClipCut
+	205, // 269: helmsmancontrol.APIRequestBatch.aggregates:type_name -> helmsmancontrol.APIRequestAggregate
+	199, // 270: helmsmancontrol.APIAuthFailureBatch.aggregates:type_name -> helmsmancontrol.APIAuthFailureAggregate
+	201, // 271: helmsmancontrol.AuthorizationDenialBatch.denials:type_name -> helmsmancontrol.AuthorizationDenial
+	202, // 272: helmsmancontrol.AuthorizationDenialBatch.dropped:type_name -> helmsmancontrol.AuthorizationDenialsDropped
+	204, // 273: helmsmancontrol.IngestRefusalBatch.aggregates:type_name -> helmsmancontrol.IngestRefusalAggregate
+	234, // 274: helmsmancontrol.ThumbnailUploadResponse.uploads:type_name -> helmsmancontrol.ThumbnailUploadResponse.PresignedUpload
+	235, // 275: helmsmancontrol.GatewayTelemetryEvent.timestamp:type_name -> google.protobuf.Timestamp
+	215, // 276: helmsmancontrol.GatewayTelemetryEvent.discovery:type_name -> helmsmancontrol.OrchestratorDiscoveryObserved
+	216, // 277: helmsmancontrol.GatewayTelemetryEvent.state:type_name -> helmsmancontrol.OrchestratorStateUpdate
+	218, // 278: helmsmancontrol.GatewayTelemetryEvent.transcode:type_name -> helmsmancontrol.OrchestratorTranscodeOutcome
+	221, // 279: helmsmancontrol.GatewayTelemetryEvent.ai:type_name -> helmsmancontrol.OrchestratorAIOutcome
+	222, // 280: helmsmancontrol.GatewayTelemetryEvent.decision:type_name -> helmsmancontrol.OrchestratorCandidateDecision
+	223, // 281: helmsmancontrol.GatewayTelemetryEvent.segment_result:type_name -> helmsmancontrol.OrchestratorSegmentResult
+	224, // 282: helmsmancontrol.GatewayTelemetryEvent.observer_report:type_name -> helmsmancontrol.OrchestratorObserverReport
+	235, // 283: helmsmancontrol.OrchestratorVantageGeo.geo_resolved_at:type_name -> google.protobuf.Timestamp
+	214, // 284: helmsmancontrol.OrchestratorDiscoveryObserved.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	214, // 285: helmsmancontrol.OrchestratorStateUpdate.vantage:type_name -> helmsmancontrol.OrchestratorVantageGeo
+	217, // 286: helmsmancontrol.OrchestratorStateUpdate.capability_price_entries:type_name -> helmsmancontrol.OrchestratorCapabilityPriceEntry
+	220, // 287: helmsmancontrol.OrchestratorTranscodeOutcome.accounting:type_name -> helmsmancontrol.OrchestratorAttemptAccounting
+	219, // 288: helmsmancontrol.OrchestratorAttemptAccounting.service_charge:type_name -> helmsmancontrol.NetworkAmount
+	219, // 289: helmsmancontrol.OrchestratorAttemptAccounting.ticket_credit_sent:type_name -> helmsmancontrol.NetworkAmount
+	174, // 290: helmsmancontrol.NodeLifecycleUpdate.StreamsEntry.value:type_name -> helmsmancontrol.StreamData
+	35,  // 291: helmsmancontrol.HelmsmanControl.Connect:input_type -> helmsmancontrol.ControlMessage
+	91,  // 292: helmsmancontrol.HelmsmanControl.ResolveClipHash:input_type -> helmsmancontrol.ClipHashRequest
+	44,  // 293: helmsmancontrol.HelmsmanControl.AdmitPublisher:input_type -> helmsmancontrol.AdmitPublisherRequest
+	85,  // 294: helmsmancontrol.DecklogService.SendEvent:input_type -> helmsmancontrol.MistTrigger
+	25,  // 295: helmsmancontrol.DecklogService.SendServiceEvent:input_type -> helmsmancontrol.ServiceEvent
+	213, // 296: helmsmancontrol.DecklogService.SendGatewayTelemetry:input_type -> helmsmancontrol.GatewayTelemetryEvent
+	242, // 297: helmsmancontrol.DecklogService.PublishDomainEvents:input_type -> frameworks.events.DomainEventBatch
+	35,  // 298: helmsmancontrol.HelmsmanControl.Connect:output_type -> helmsmancontrol.ControlMessage
+	92,  // 299: helmsmancontrol.HelmsmanControl.ResolveClipHash:output_type -> helmsmancontrol.ClipHashResponse
+	87,  // 300: helmsmancontrol.HelmsmanControl.AdmitPublisher:output_type -> helmsmancontrol.MistTriggerResponse
+	243, // 301: helmsmancontrol.DecklogService.SendEvent:output_type -> google.protobuf.Empty
+	243, // 302: helmsmancontrol.DecklogService.SendServiceEvent:output_type -> google.protobuf.Empty
+	243, // 303: helmsmancontrol.DecklogService.SendGatewayTelemetry:output_type -> google.protobuf.Empty
+	244, // 304: helmsmancontrol.DecklogService.PublishDomainEvents:output_type -> frameworks.events.PublishDomainEventsResponse
+	298, // [298:305] is the sub-list for method output_type
+	291, // [291:298] is the sub-list for method input_type
+	291, // [291:291] is the sub-list for extension type_name
+	291, // [291:291] is the sub-list for extension extendee
+	0,   // [0:291] is the sub-list for field type_name
 }
 
 func init() { file_ipc_proto_init() }
@@ -29999,6 +30221,8 @@ func file_ipc_proto_init() {
 		(*ControlMessage_MistPackageProofRequest)(nil),
 		(*ControlMessage_LocalWarmupCheckRequest)(nil),
 		(*ControlMessage_InstalledPackages)(nil),
+		(*ControlMessage_HeldClipCutsRequest)(nil),
+		(*ControlMessage_HeldClipCutsResponse)(nil),
 	}
 	file_ipc_proto_msgTypes[53].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[57].OneofWrappers = []any{}
@@ -30077,7 +30301,7 @@ func file_ipc_proto_init() {
 	file_ipc_proto_msgTypes[151].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[152].OneofWrappers = []any{}
 	file_ipc_proto_msgTypes[168].OneofWrappers = []any{}
-	file_ipc_proto_msgTypes[186].OneofWrappers = []any{
+	file_ipc_proto_msgTypes[189].OneofWrappers = []any{
 		(*GatewayTelemetryEvent_Discovery)(nil),
 		(*GatewayTelemetryEvent_State)(nil),
 		(*GatewayTelemetryEvent_Transcode)(nil),
@@ -30092,7 +30316,7 @@ func file_ipc_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ipc_proto_rawDesc), len(file_ipc_proto_rawDesc)),
 			NumEnums:      24,
-			NumMessages:   208,
+			NumMessages:   211,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

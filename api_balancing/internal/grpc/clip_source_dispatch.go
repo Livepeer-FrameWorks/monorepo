@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
@@ -160,7 +161,7 @@ const clipStopClockSkew = 5 * time.Second
 // request spanning two chapters yields the best single-chapter overlap,
 // not a join.
 
-const liveSHMWindowMs = 120 * 1000 // 120s — matches MistServer's default live look-ahead
+const liveSHMWindowMs = int64(mist.LiveClipWindow / time.Millisecond) // matches MistServer's default live look-ahead
 
 type clipSourceDecision struct {
 	kind                ipcpb.ClipPullRequest_SourceKind
@@ -171,6 +172,7 @@ type clipSourceDecision struct {
 	chapterMediaStartMs int64  // CHAPTER: Unix ms of the chapter MKV's first media, 0 when unrecorded
 	effectiveStartMs    int64  // fulfilled range start (== requested when fully covered)
 	effectiveEndMs      int64  // fulfilled range end
+	windowMs            int64  // how far back the source reaches; 0 when it keeps its media
 	partial             bool   // fulfilled range narrower than requested
 	coverageMs          int64  // effectiveEnd - effectiveStart, for logging
 	reason              string // why this source / why partial, for logging
@@ -189,6 +191,7 @@ type clipCoverage struct {
 	chapterMediaStartMs int64
 	covStart            int64
 	covEnd              int64
+	windowMs            int64
 }
 
 // alignFulfilledClipSeconds converts a fulfilled millisecond range into the
@@ -266,6 +269,7 @@ func (c clipCoverage) alignedDecision(reqStartMs, reqEndMs int64) (clipSourceDec
 		chapterMediaStartMs: c.chapterMediaStartMs,
 		effectiveStartMs:    effStart,
 		effectiveEndMs:      effEnd,
+		windowMs:            c.windowMs,
 		partial:             !full,
 		coverageMs:          effEnd - effStart,
 		reason:              reason,
@@ -339,7 +343,7 @@ func (s *FoghornGRPCServer) computeClipCoverages(ctx context.Context, tenantID, 
 		liveAvailable = true
 	}
 	liveStart, liveEnd := liveCoverageRange(liveStartedAtMs, liveAvailable, clipStartMs, clipEndMs, nowMs)
-	live = clipCoverage{kind: ipcpb.ClipPullRequest_SOURCE_KIND_LIVE, covStart: liveStart, covEnd: liveEnd}
+	live = clipCoverage{kind: ipcpb.ClipPullRequest_SOURCE_KIND_LIVE, covStart: liveStart, covEnd: liveEnd, windowMs: liveSHMWindowMs}
 	dvr = clipCoverage{kind: ipcpb.ClipPullRequest_SOURCE_KIND_DVR_ROLLING}
 	chap = clipCoverage{kind: ipcpb.ClipPullRequest_SOURCE_KIND_CHAPTER}
 	if liveEnd > liveStart {
@@ -371,7 +375,7 @@ func (s *FoghornGRPCServer) computeRecordedCoverages(ctx context.Context, tenant
 		return dvr, chap, dvrErr
 	}
 	if dvrHash != "" && isActiveDVRStatusString(dvrStatus) && dvrRecordingNode != "" {
-		cs, ce, coverErr := s.rollingDVRCoverageRange(ctx, dvrHash, dvrStartedAtMs, clipStartMs, clipEndMs)
+		cs, ce, windowMs, coverErr := s.rollingDVRCoverageRange(ctx, dvrHash, dvrStartedAtMs, clipStartMs, clipEndMs)
 		if coverErr != nil {
 			return dvr, chap, coverErr
 		}
@@ -381,6 +385,7 @@ func (s *FoghornGRPCServer) computeRecordedCoverages(ctx context.Context, tenant
 			dvr.dvrHash = dvrHash
 			dvr.covStart = cs
 			dvr.covEnd = ce
+			dvr.windowMs = windowMs
 		}
 	}
 
@@ -422,7 +427,8 @@ func liveCoverageRange(startedAtMs int64, live bool, clipStartMs, clipEndMs, now
 
 // rollingDVRCoverageRange returns the largest contiguous interval of
 // [startMs, endMs) the rolling DVR manifest (dvr+<internal_name>) can
-// actually serve, or 0,0 when none.
+// actually serve, or 0,0 when none, and the length of the rolling window (0
+// when the recording keeps all its media).
 //
 // The lower bound is clamped to max(startMs, windowStart, dvrStartedAtMs):
 // the rolling window is Mist's sliding live-DVR window (dvr_window_seconds
@@ -433,32 +439,33 @@ func liveCoverageRange(startedAtMs int64, live bool, clipStartMs, clipEndMs, now
 // `failed_upload` is deliberately NOT excluded: those rows have a local
 // file present (only the S3 recovery push failed), and rolling-DVR
 // playback runs from Mist/local — not from S3 recovery.
-func (s *FoghornGRPCServer) rollingDVRCoverageRange(ctx context.Context, dvrHash string, dvrStartedAtMs, startMs, endMs int64) (int64, int64, error) {
+func (s *FoghornGRPCServer) rollingDVRCoverageRange(ctx context.Context, dvrHash string, dvrStartedAtMs, startMs, endMs int64) (covStart, covEnd, windowMs int64, err error) {
 	if s.db == nil {
-		return 0, 0, fmt.Errorf("db not configured")
+		return 0, 0, 0, fmt.Errorf("db not configured")
 	}
 	if endMs <= startMs {
-		return 0, 0, fmt.Errorf("invalid range: end <= start")
+		return 0, 0, 0, fmt.Errorf("invalid range: end <= start")
 	}
 
 	dvrWindowSec, err := foghorndb.New(s.db).GetDVRWindowSeconds(ctx, dvrHash)
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 	nowMs := time.Now().UnixMilli()
 	lowerBound := max(startMs, dvrStartedAtMs)
 	if dvrWindowSec.Valid && dvrWindowSec.Int32 > 0 {
-		lowerBound = max(lowerBound, nowMs-int64(dvrWindowSec.Int32)*1000)
+		windowMs = int64(dvrWindowSec.Int32) * 1000
+		lowerBound = max(lowerBound, nowMs-windowMs)
 	}
 	if endMs <= lowerBound {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
 
 	segments, err := foghorndb.New(s.db).ListDVRCoverageSegments(ctx, foghorndb.ListDVRCoverageSegmentsParams{
 		LowerBound: lowerBound, EndMs: endMs, ArtifactHash: dvrHash,
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
 
 	// Coalesce adjacent/overlapping segments into contiguous runs and keep
@@ -490,9 +497,9 @@ func (s *FoghornGRPCServer) rollingDVRCoverageRange(ctx context.Context, dvrHash
 		bestStart, bestEnd = runStart, runEnd
 	}
 	if bestEnd <= bestStart {
-		return 0, 0, nil
+		return 0, 0, 0, nil
 	}
-	return bestStart, bestEnd, nil
+	return bestStart, bestEnd, windowMs, nil
 }
 
 func isActiveDVRStatusString(s string) bool {

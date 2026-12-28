@@ -676,7 +676,27 @@ Completion, memory release, node recovery/undrain and budget increases wake the 
 the periodic sweep recovers missed notifications. Busy-node replanning lowers threads
 while preserving the quality selected against that node's full budget.
 
-Placement is best-effort FIFO, with smaller jobs allowed to pass a blocked one.
+A clip of media that expires (the live buffer or the rolling DVR window) does not wait
+for a processing slot, because its range leaves the source meanwhile
+(`mist.ClipSourceExpires`). Foghorn claims such clips and other jobs in turn, and among
+the clips takes the accounts in turn, soonest to expire first. It sends a clip to its
+source node even when every slot there is taken.
+
+Helmsman runs these clips beside its slots, in lanes with fixed places
+(`processing_clip_lanes.go`): 4 cuts at a time and 2 of one account, then 3 publishes and
+2 of one account, with at most 64 cuts in work and 16 of one account. A freed place goes to
+the account with the fewest, then to the clip whose media expires first. While a clip waits,
+its progress reports carry `waiting`, which the no-progress watchdog does not count as a
+stall. The wait ends when the clip is deleted, at the job's deadline or when Helmsman stops.
+
+The cut stays in the processing directory with a `<hash>.cut.json` record until the job has
+ended. A failed publish is `retryable`, and the next attempt publishes the kept cut, also
+after a Helmsman restart; Foghorn records the node as `cut_node_id` and sends an unpinned
+clip back to it. Once a minute Helmsman asks Foghorn which of the kept cuts' jobs have ended
+(`HeldClipCutsRequest`) and removes those cuts; without an answer a cut goes at its job's
+deadline. A clip of a finalized chapter waits for a slot like any other job.
+
+Placement is otherwise best-effort FIFO, with smaller jobs allowed to pass a blocked one.
 After one minute the oldest memory waiter protects room on its best-fitting node.
 Thumbnail jobs whose source is already ready retain the same reservation eligibility
 and ordering. A disconnected hold moves when a healthy fitting node is available.

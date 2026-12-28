@@ -138,7 +138,7 @@ func TestProcessingDispatcherDispatchScansNullOutputProfiles(t *testing.T) {
 		nil, "dispatched", 0, nil, nil, nil, nil, "", "vod_internal", "", nil,
 		false, "platform-eu", int64(0), int64(0), nil, nil, nil, nil, nil,
 	)
-	mock.ExpectQuery("WITH claimed AS").
+	mock.ExpectQuery("name: ClaimQueuedProcessingJobs").
 		WillReturnRows(rows)
 	mock.ExpectExec(deferUnroutablePattern).
 		WithArgs(unroutableDeferralSeconds{}, "cluster_unavailable", "job-1", "tenant-1").

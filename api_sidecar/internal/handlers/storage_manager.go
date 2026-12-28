@@ -205,6 +205,11 @@ func InitStorageManager(logger logging.Logger, basePath, nodeID string, threshol
 	control.SetProcessingJobHandler(func(req *ipcpb.ProcessingJobRequest, send func(*ipcpb.ControlMessage)) {
 		procHandler.Handle(req, send)
 	})
+	go func() {
+		<-storageManager.stopCh
+		procHandler.stopWork()
+	}()
+	go runClipCutSweep(storageManager.stopCh, basePath, logger, control.RequestEndedClipCuts)
 
 	// DVR finalize-time retry: Foghorn pushes RetryDVRSegmentUpload listing
 	// segments still pending/failed. For each, look up the local file under

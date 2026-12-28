@@ -2489,6 +2489,8 @@ func runClient(endpoint controlEndpoint, logger logging.Logger) error {
 			case *ipcpb.ControlMessage_CanDeleteResponse:
 				// Handle can-delete response from Foghorn
 				go handleCanDeleteResponse(x.CanDeleteResponse)
+			case *ipcpb.ControlMessage_HeldClipCutsResponse:
+				go handleHeldClipCutsResponse(x.HeldClipCutsResponse)
 			case *ipcpb.ControlMessage_RelayResolveResponse:
 				// Relay resolve response: route to the waiting goroutine keyed
 				// by request_id.
@@ -3691,6 +3693,53 @@ func RequestCanDelete(ctx context.Context, assetHash string) (bool, string, int6
 		return false, "", 0, ctx.Err()
 	case <-time.After(10 * time.Second):
 		return false, "", 0, fmt.Errorf("timeout waiting for can-delete response")
+	}
+}
+
+var (
+	heldClipCutsMu       sync.Mutex
+	heldClipCutsHandlers = map[string]chan *ipcpb.HeldClipCutsResponse{}
+)
+
+// RequestEndedClipCuts asks Foghorn which jobs of the given clip cuts have
+// ended. A Foghorn that predates the request does not answer, which is an error.
+func RequestEndedClipCuts(ctx context.Context, cuts []*ipcpb.HeldClipCut) ([]string, error) {
+	stream := getStream()
+	if stream == nil {
+		return nil, fmt.Errorf("gRPC control stream not connected")
+	}
+	id := uuid.NewString()
+	response := make(chan *ipcpb.HeldClipCutsResponse, 1)
+	heldClipCutsMu.Lock()
+	heldClipCutsHandlers[id] = response
+	heldClipCutsMu.Unlock()
+	defer func() {
+		heldClipCutsMu.Lock()
+		delete(heldClipCutsHandlers, id)
+		heldClipCutsMu.Unlock()
+	}()
+	msg := &ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_HeldClipCutsRequest{
+		HeldClipCutsRequest: &ipcpb.HeldClipCutsRequest{RequestId: id, Cuts: cuts},
+	}}
+	if err := stream.Send(msg); err != nil {
+		return nil, fmt.Errorf("send held clip cuts request: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	select {
+	case resp := <-response:
+		return resp.GetEndedJobIds(), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func handleHeldClipCutsResponse(response *ipcpb.HeldClipCutsResponse) {
+	heldClipCutsMu.Lock()
+	waiting := heldClipCutsHandlers[response.GetRequestId()]
+	heldClipCutsMu.Unlock()
+	if waiting != nil {
+		offerResponse(waiting, response)
 	}
 }
 

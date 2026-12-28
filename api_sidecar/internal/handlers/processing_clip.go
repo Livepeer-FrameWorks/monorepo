@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -12,6 +14,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/sirupsen/logrus"
 )
 
 // handleClip finalizes a clip — a live artifact cut from a stream's time range.
@@ -55,19 +58,54 @@ func (h *ProcessingJobHandler) handleClip(req *ipcpb.ProcessingJobRequest, send 
 	}
 	// The staged cut carries no Mist lineage: record which of its tracks are
 	// source tracks now, while the Mist that serves the cut still knows.
-	sourceNumbers, probeErr := probeClipSourceTrackNumbers(context.Background(), processingSourceClient(req), sourceURL)
-	if probeErr != nil {
-		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(probeErr), fmt.Sprintf("clip source track probe failed: %v", probeErr), processingReadinessFailureOutputs(probeErr), "", 0)
-		return
+	var sourceNumbers map[uint64]bool
+	var stagedSourcePath string
+	expires, expiring := mist.ClipSourceExpiresAt(req.GetParams())
+	if expiring {
+		workCtx, endWork := h.clipWaitContext(req)
+		defer endWork()
+		leaveHold, holdErr := reporter.waitForClipLane(workCtx, clipHoldLane, req.GetTenantId(), expires)
+		if holdErr != nil {
+			h.reportEndedClipWait(log, send, req, holdErr)
+			return
+		}
+		defer leaveHold()
+		var cutErr error
+		stagedSourcePath, sourceNumbers, cutErr = h.cutClip(workCtx, log, req, sourceURL, reporter, expires)
+		if cutErr != nil {
+			var failed *clipCutError
+			if !errors.As(cutErr, &failed) {
+				h.reportEndedClipWait(log, send, req, cutErr)
+				return
+			}
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(cutErr), cutErr.Error(), processingReadinessFailureOutputs(cutErr), "", 0)
+			return
+		}
+		leavePublish, publishErr := reporter.waitForClipLane(workCtx, clipPublishLane, req.GetTenantId(), expires)
+		if publishErr != nil {
+			h.reportEndedClipWait(log, send, req, publishErr)
+			return
+		}
+		defer leavePublish()
+	} else {
+		var probeErr, stageErr error
+		sourceNumbers, probeErr = probeClipSourceTrackNumbers(context.Background(), processingSourceClient(req), sourceURL)
+		if probeErr != nil {
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(probeErr), fmt.Sprintf("clip source track probe failed: %v", probeErr), processingReadinessFailureOutputs(probeErr), "", 0)
+			return
+		}
+		stagedSourcePath, stageErr = h.stageProcessingSource(log, req, sourceURL)
+		if stageErr != nil {
+			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(stageErr), fmt.Sprintf("clip source stage failed: %v", stageErr), processingReadinessFailureOutputs(stageErr), "", 0)
+			return
+		}
+		defer cleanupProcessingStagePath(log, stagedSourcePath)
 	}
-	stagedSourcePath, stageErr := h.stageProcessingSource(log, req, sourceURL)
-	if stageErr != nil {
-		h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(stageErr), fmt.Sprintf("clip source stage failed: %v", stageErr), processingReadinessFailureOutputs(stageErr), "", 0)
-		return
-	}
-	defer cleanupProcessingStagePath(log, stagedSourcePath)
 	stagedTracks, headerErr := readStagedMKVTracks(stagedSourcePath)
 	if headerErr != nil {
+		if expiring {
+			removeClipCut(log, filepath.Dir(stagedSourcePath), newClipCutRecord(req))
+		}
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip staged source header: %v", headerErr), nil, "", 0)
 		return
 	}
@@ -75,6 +113,11 @@ func (h *ProcessingJobHandler) handleClip(req *ipcpb.ProcessingJobRequest, send 
 		if t.realtimeSkip != "" {
 			log.WithFields(logging.Fields{"track_number": t.number, "reason": t.realtimeSkip}).Info("Clip: staged track is not part of the processing stream")
 		}
+	}
+	if expiring {
+		// The cut stays for the job's next attempt, so a failed publish is
+		// retried instead of ending the clip.
+		send = retryClipPublish(send, req.GetArtifactHash())
 	}
 	sourceIdentity := newClipSourceIdentity(stagedTracks, sourceNumbers)
 	setProcessingSourceOverride(streamName, stagedSourcePath)
@@ -319,6 +362,7 @@ loop:
 	// generation, so fail closed rather than publish a clip without one.
 	vodStreamName := strings.TrimSpace(req.GetOutputRuntimeName())
 	if vodStreamName == "" {
+		send = reporter.Send // no attempt of this job can succeed
 		log.Error("Clip: missing output_runtime_name; cannot generate DTSH before publication")
 		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 		h.sendResult(send, req.GetJobId(), "failed", "clip missing output_runtime_name for DTSH generation", nil, "", 0)
@@ -357,6 +401,47 @@ loop:
 	// Foghorn requests the first freeze once the completed result records this node's
 	// copy; the storage check only reclaims space when the disk is under pressure.
 	TriggerStorageCheck()
+}
+
+// clipWaitContext ends when the clip is deleted on this node, when Helmsman
+// stops, or at the job's deadline.
+func (h *ProcessingJobHandler) clipWaitContext(req *ipcpb.ProcessingJobRequest) (context.Context, func()) {
+	parent := h.stopping
+	if parent == nil {
+		parent = context.Background()
+	}
+	cancel := func() {}
+	if deadline := req.GetDeadlineUnixMs(); deadline > 0 {
+		parent, cancel = context.WithDeadline(parent, time.UnixMilli(deadline))
+	}
+	ctx, release := nodeArtifactDeletions.trackWork(parent, req.GetArtifactHash())
+	return ctx, func() {
+		release()
+		cancel()
+	}
+}
+
+// reportEndedClipWait reports a clip whose wait for a place ended without one.
+// When Helmsman stops nothing is reported: Foghorn sends the job again after
+// the restart, and a cut already made is used then.
+func (h *ProcessingJobHandler) reportEndedClipWait(log *logrus.Entry, send func(*ipcpb.ControlMessage), req *ipcpb.ProcessingJobRequest, cause error) {
+	if errors.Is(cause, context.Canceled) {
+		log.Info("Clip: Helmsman stops while the clip waits for its turn")
+		return
+	}
+	log.WithError(cause).Warn("Clip: the wait for a place ended")
+	removeClipCut(log, filepath.Join(h.storagePath, "processing"), newClipCutRecord(req))
+	h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("clip ended while it waited for its turn: %v", cause), nil, "", 0)
+}
+
+// retryClipPublish reports a failure as retryable, unless the clip was deleted.
+func retryClipPublish(send func(*ipcpb.ControlMessage), artifactHash string) func(*ipcpb.ControlMessage) {
+	return func(msg *ipcpb.ControlMessage) {
+		if result := msg.GetProcessingJobResult(); result.GetStatus() == "failed" && !nodeArtifactDeletions.deletedRecently(artifactHash) {
+			result.Status = processingResultRetryable
+		}
+		send(msg)
+	}
 }
 
 // clipRequestedSpanMs returns the clip's requested duration in ms from the

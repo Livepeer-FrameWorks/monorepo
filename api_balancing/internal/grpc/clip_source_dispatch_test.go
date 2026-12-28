@@ -580,11 +580,32 @@ func TestRollingDVRCoverageRange_LongestContiguousRunWithHole(t *testing.T) {
 			AddRow(1500, 2000). // contiguous with previous -> run [1000,2000)
 			AddRow(3000, 5000)) // gap at 2000..3000 -> new run [3000,5000)
 
-	cs, ce, err := srv.rollingDVRCoverageRange(context.Background(), "dvr-h", 0, start, end)
+	cs, ce, _, err := srv.rollingDVRCoverageRange(context.Background(), "dvr-h", 0, start, end)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if cs != 3000 || ce != 5000 {
 		t.Fatalf("longest run got [%d,%d) want [3000,5000)", cs, ce)
+	}
+}
+
+// A decision carries how far back its source reaches, which is what tells the
+// node when the clip's range is lost. A chapter keeps its media.
+func TestClipDecisionCarriesTheWindowOfItsSource(t *testing.T) {
+	live := clipCoverage{streamName: "live", covStart: 1000, covEnd: 9000, windowMs: liveSHMWindowMs}
+	dvr := clipCoverage{streamName: "dvr", covStart: 1000, covEnd: 9000, windowMs: 3_600_000}
+	chapter := clipCoverage{streamName: "chapter", covStart: 1000, covEnd: 9000}
+	for name, tc := range map[string]struct {
+		live, dvr, chapter clipCoverage
+		want               int64
+	}{
+		"live":    {live: live, want: 120_000},
+		"dvr":     {dvr: dvr, want: 3_600_000},
+		"chapter": {chapter: chapter},
+	} {
+		got, err := chooseClipSource(1000, 9000, tc.live, tc.dvr, tc.chapter)
+		if err != nil || got.windowMs != tc.want {
+			t.Errorf("%s window = %d, %v, want %d", name, got.windowMs, err, tc.want)
+		}
 	}
 }

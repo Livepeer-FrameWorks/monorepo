@@ -170,6 +170,20 @@ release_on_image_mist() {
     /command/s6-setuidgid frameworks cmp -s "/proc/$p/exe" /usr/share/frameworks/dist/mistserver/bin/MistController'
 }
 
+# release_wait_recordings <service>: waits a bounded time until the edge's Mist
+# writes no recording. A recording ends some seconds after its publisher, and
+# replacing Mist before that would cut it off. An edge whose Mist does not
+# answer writes none.
+release_wait_recordings() {
+  local deadline pushes
+  deadline=$(($(date +%s) + ${RELEASE_RECORDING_SECONDS:-120}))
+  while pushes=$(mist_api "$1" '{"push_list":true}' 2>/dev/null |
+    jq '[.push_list[]? | select(.[2:4] | map(tostring) | any(contains("/dvr/")))] | length') && [ "${pushes:-0}" -gt 0 ]; do
+    [ "$(date +%s)" -lt "$deadline" ] || { echo "    $1 still writes $pushes recordings; replacing its Mist"; return 0; }
+    sleep 2
+  done
+}
+
 # release_restore_edge <service>: puts back the edge's image-seeded version
 # labels and restarts Helmsman, so the edge reports them again. The edge seed
 # replaces an installed component on a later image only while its label is the
@@ -182,6 +196,7 @@ release_restore_edge() {
   # shellcheck disable=SC2016 # expanded by the edge's shell
   stack_exec "$1" sh -c 'f=/etc/frameworks/component-versions.env
     [ -e "$f.stack-update" ]' || return 0
+  release_on_image_mist "$1" || release_wait_recordings "$1"
   stack_exec "$1" /command/s6-svc -wD -T 60000 -d /run/service/helmsman || return 1
   # shellcheck disable=SC2016 # expanded by the edge's shell
   stack_exec "$1" sh -c 'f=/etc/frameworks/component-versions.env

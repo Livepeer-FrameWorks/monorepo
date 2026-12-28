@@ -16,7 +16,9 @@ import (
 const assignProcessingJobNode = `-- name: AssignProcessingJobNode :execrows
 UPDATE foghorn.processing_jobs
 SET processing_node_id = $2, updated_at = NOW(),
-    progress_last_ms = 0, progress_advanced_at = NOW()
+    progress_last_ms = 0, progress_advanced_at = NOW(),
+    source_params = CASE WHEN COALESCE(BTRIM(source_params->>'source_kind') IN ('live','dvr_rolling'), false)
+        THEN source_params || jsonb_build_object('cut_node_id', $2::varchar) ELSE source_params END
 WHERE job_id = $1 AND status = 'dispatched' AND tenant_id::text=NULLIF($3::text,'')
 `
 
@@ -26,6 +28,8 @@ type AssignProcessingJobNodeParams struct {
 	TenantID         string         `db:"tenant_id" json:"tenant_id"`
 }
 
+// A clip of expiring media also records the node, which keeps the clip's cut
+// for later attempts.
 func (q *Queries) AssignProcessingJobNode(ctx context.Context, arg AssignProcessingJobNodeParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, assignProcessingJobNode, arg.JobID, arg.ProcessingNodeID, arg.TenantID)
 	if err != nil {
@@ -64,18 +68,34 @@ func (q *Queries) CacheProcessingJobDispatchPolicy(ctx context.Context, arg Cach
 }
 
 const claimQueuedProcessingJobs = `-- name: ClaimQueuedProcessingJobs :many
-WITH claimed AS (
+WITH eligible AS (
+    SELECT pj.job_id, pj.tenant_id, pj.created_at,
+           COALESCE(BTRIM(pj.source_params->>'source_kind') IN ('live','dvr_rolling'), false) AS expiring,
+           LEAST(NULLIF(pj.source_params->>'source_expires_unix', '')::bigint,
+                 EXTRACT(EPOCH FROM pj.created_at)::bigint + 600) AS expires
+    FROM foghorn.processing_jobs AS pj
+    LEFT JOIN foghorn.artifacts AS a ON pj.artifact_hash = a.artifact_hash AND pj.tenant_id = a.tenant_id
+    WHERE pj.status = 'queued'
+      AND (pj.next_attempt_at IS NULL OR pj.next_attempt_at <= NOW())
+      AND (a.status IS NULL OR a.status NOT IN ('ready', 'failed', 'deleted', 'expired', 'aborted')
+           OR (pj.job_type IN ('thumbnail', 'index') AND a.status = 'ready'))
+), clips AS (
+    SELECT job_id, created_at, expires,
+           ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY expires, created_at, job_id) AS tenant_turn
+    FROM eligible WHERE expiring
+), turns AS (
+    SELECT job_id, ROW_NUMBER() OVER (ORDER BY tenant_turn, expires, created_at, job_id) AS turn, 0 AS kind FROM clips
+    UNION ALL
+    SELECT job_id, ROW_NUMBER() OVER (ORDER BY created_at, job_id) AS turn, 1 AS kind FROM eligible WHERE NOT expiring
+), claimed AS (
     UPDATE foghorn.processing_jobs AS job
     SET status = 'dispatched', updated_at = NOW(), created_at=COALESCE(job.created_at,NOW() AT TIME ZONE 'UTC')
     WHERE job_id IN (
         SELECT pj.job_id
         FROM foghorn.processing_jobs AS pj
-        LEFT JOIN foghorn.artifacts AS a ON pj.artifact_hash = a.artifact_hash AND pj.tenant_id = a.tenant_id
+        JOIN turns AS t ON t.job_id = pj.job_id
         WHERE pj.status = 'queued'
-          AND (pj.next_attempt_at IS NULL OR pj.next_attempt_at <= NOW())
-          AND (a.status IS NULL OR a.status NOT IN ('ready', 'failed', 'deleted', 'expired', 'aborted')
-               OR (pj.job_type IN ('thumbnail', 'index') AND a.status = 'ready'))
-        ORDER BY pj.created_at, pj.job_id
+        ORDER BY t.turn, t.kind
         LIMIT $1
         FOR UPDATE OF pj SKIP LOCKED
     )
@@ -95,7 +115,8 @@ SELECT c.job_id, c.tenant_id, c.artifact_hash,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id, c.required_memory_bytes, c.memory_floor_bytes, c.wait_reason, c.wait_started_at, c.source_probe, c.created_at, COALESCE(a.created_at,c.created_at) AS upload_created_at
 FROM claimed AS c
 LEFT JOIN foghorn.artifacts AS a ON c.artifact_hash = a.artifact_hash AND c.tenant_id = a.tenant_id
-ORDER BY c.created_at,c.job_id
+JOIN turns AS t ON t.job_id = c.job_id
+ORDER BY t.turn, t.kind
 `
 
 type ClaimQueuedProcessingJobsRow struct {
@@ -127,6 +148,11 @@ type ClaimQueuedProcessingJobsRow struct {
 	UploadCreatedAt     sql.NullTime   `db:"upload_created_at" json:"upload_created_at"`
 }
 
+// Clips of expiring media (mist.ClipSourceExpires) and other jobs are claimed in
+// turn, so neither waits for the whole backlog of the other. The clips of one
+// tenant follow each other by expiry, which counts as at most ten minutes after
+// the request, and take turns with other tenants' clips;
+// the other jobs are claimed oldest first.
 func (q *Queries) ClaimQueuedProcessingJobs(ctx context.Context, rowLimit int32) ([]ClaimQueuedProcessingJobsRow, error) {
 	rows, err := q.db.QueryContext(ctx, claimQueuedProcessingJobs, rowLimit)
 	if err != nil {
@@ -379,6 +405,48 @@ func (q *Queries) InsertProcessingJob(ctx context.Context, arg InsertProcessingJ
 		arg.PreferredNodeID,
 	)
 	return err
+}
+
+const listActiveProcessingJobs = `-- name: ListActiveProcessingJobs :many
+SELECT job_id::text AS job_id, tenant_id::text AS tenant_id
+FROM foghorn.processing_jobs
+WHERE job_id = ANY($1::text[]::uuid[])
+  AND tenant_id = ANY($2::text[]::uuid[])
+  AND status IN ('queued', 'dispatched', 'processing')
+`
+
+type ListActiveProcessingJobsParams struct {
+	JobIds    []string `db:"job_ids" json:"job_ids"`
+	TenantIds []string `db:"tenant_ids" json:"tenant_ids"`
+}
+
+type ListActiveProcessingJobsRow struct {
+	JobID    string `db:"job_id" json:"job_id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+// The given jobs that still run or wait to run.
+func (q *Queries) ListActiveProcessingJobs(ctx context.Context, arg ListActiveProcessingJobsParams) ([]ListActiveProcessingJobsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveProcessingJobs, pq.Array(arg.JobIds), pq.Array(arg.TenantIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListActiveProcessingJobsRow{}
+	for rows.Next() {
+		var i ListActiveProcessingJobsRow
+		if err := rows.Scan(&i.JobID, &i.TenantID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listExhaustedProcessingJobIDs = `-- name: ListExhaustedProcessingJobIDs :many

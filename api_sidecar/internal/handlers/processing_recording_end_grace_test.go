@@ -65,6 +65,11 @@ type recordingGeometry struct {
 	// endsBeforePush lets the job report its result before its recording
 	// push starts; the result is left for awaitResult.
 	endsBeforePush bool
+	// sourceRead is called for every request for the job's source.
+	sourceRead func()
+	// storage is the node's storage, for a job that runs again after a
+	// restart; a new directory when empty.
+	storage string
 }
 
 const (
@@ -91,6 +96,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/source.mkv":
+			if shape.sourceRead != nil {
+				shape.sourceRead()
+			}
 			_, _ = w.Write(fakeMistCutBody())
 			return
 		case strings.HasPrefix(r.URL.Path, "/json_vod+"):
@@ -179,7 +187,10 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	}))
 	t.Cleanup(srv.Close)
 
-	storage := t.TempDir()
+	storage := shape.storage
+	if storage == "" {
+		storage = t.TempDir()
+	}
 	h := NewProcessingJobHandler(logrus.New(), srv.URL, storage, t.TempDir())
 	// The job is dispatched only after the handler's startup orphan sweep has
 	// listed Mist's streams, the order a restarted Helmsman sees before Foghorn
@@ -217,7 +228,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	switch kind {
 	case "vod":
 		hx.publishedPath = filepath.Join(storage, "vod", artifactHash+".mkv")
-	case "clip":
+	case "clip", "live clip", "chapter clip":
 		hx.publishedPath = filepath.Join(storage, "clips", "clipstream", artifactHash+".mkv")
 	}
 	if shape.previousVersion {
@@ -274,6 +285,19 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			ArtifactHash:  artifactHash,
 			SourceUrl:     srv.URL + "/source.mkv",
 			ProcessesJson: `[{"process":"Thumbs","inconsequential":true,"restart_type":"disabled"}]`,
+		}
+		run(h.Handle, req)
+	case "live clip", "chapter clip":
+		req := &ipcpb.ProcessingJobRequest{
+			JobId:             "clip-" + artifactHash,
+			JobType:           "process",
+			ArtifactHash:      artifactHash,
+			SourceUrl:         srv.URL + "/source.mkv",
+			ProcessesJson:     "[]",
+			OutputRuntimeName: "vod+" + artifactHash,
+			Params: map[string]string{
+				"output_stream_name": "clipstream", "source_kind": strings.TrimSuffix(kind, " clip"), "source_stream_name": "live+clipstream",
+			},
 		}
 		run(h.Handle, req)
 	case "chapter":

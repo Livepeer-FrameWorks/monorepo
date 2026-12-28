@@ -2695,6 +2695,8 @@ receiveLoop:
 		case *ipcpb.ControlMessage_CanDeleteRequest:
 			// Handle can-delete check from Helmsman (dual-storage architecture)
 			work.run(func() { processCanDeleteRequest(x.CanDeleteRequest, session.NodeID(), stream, registry.log) })
+		case *ipcpb.ControlMessage_HeldClipCutsRequest:
+			work.run(func() { processHeldClipCutsRequest(x.HeldClipCutsRequest, stream, registry.log) })
 		case *ipcpb.ControlMessage_RelayResolveRequest:
 			// Read-through relay resolution: sidecar wants presigned URLs +
 			// chapter refs for an asset it's about to serve over
@@ -10192,7 +10194,7 @@ func processProcessingJobProgress(progress *ipcpb.ProcessingJobProgress, nodeID 
 		q := foghorndb.New(tx)
 		var artifactType, streamID, streamInternalName string
 		updated, err := q.UpdateProcessingJobProgress(ctx, foghorndb.UpdateProcessingJobProgressParams{
-			JobID: progress.GetJobId(), Progress: progressPct, LastMs: progress.GetLastMs(), SourceDurationMs: progress.GetSourceDurationMs(), ProcessingNodeID: sql.NullString{String: nodeID, Valid: true},
+			JobID: progress.GetJobId(), Progress: progressPct, LastMs: progress.GetLastMs(), Waiting: progress.GetWaiting(), SourceDurationMs: progress.GetSourceDurationMs(), ProcessingNodeID: sql.NullString{String: nodeID, Valid: true},
 		})
 		if errors.Is(err, sql.ErrNoRows) {
 			return errTxRollbackNoop
@@ -10357,14 +10359,17 @@ var ErrProcessingSlotsFull = errors.New("node processing slots are full")
 
 // SendProcessingJob sends a ProcessingJobRequest to the given node, relaying via HA if needed. The job takes one of
 // the node's video_transcode slots until the node's next report counts it, so dispatchers that route between two
-// reports cannot send a node more jobs than it has free slots.
+// reports cannot send a node more jobs than it has free slots. A clip of expiring media takes no slot and is sent to
+// a full node too: the node bounds its clips apart from its slots.
 func SendProcessingJob(nodeID string, req *ipcpb.ProcessingJobRequest) (err error) {
 	sm := state.DefaultManager()
-	if !sm.ReserveProcessingSlot(nodeID, mist.ProcessingClassVideoTranscode) {
+	needsSlot := !mist.ClipSourceExpires(req.GetParams())
+	reserved := needsSlot && sm.ReserveProcessingSlot(nodeID, mist.ProcessingClassVideoTranscode)
+	if needsSlot && !reserved {
 		return ErrProcessingSlotsFull
 	}
 	defer func() {
-		if err != nil {
+		if err != nil && reserved {
 			sm.ReleaseProcessingSlot(nodeID, mist.ProcessingClassVideoTranscode)
 		}
 	}()
@@ -10926,6 +10931,51 @@ func missingDVRSegmentObjects(ctx context.Context, stored, listed []string) ([]s
 }
 
 // sendCanDeleteResponse sends a CanDeleteResponse back to Helmsman
+// maxHeldClipCuts is the most cuts one request may name.
+const maxHeldClipCuts = 1000
+
+// processHeldClipCutsRequest answers which jobs of the clip cuts a node keeps
+// have ended: they neither run nor wait to run. Nothing is answered when the
+// jobs cannot be read, so the node keeps its cuts.
+func processHeldClipCutsRequest(req *ipcpb.HeldClipCutsRequest, stream ipcpb.HelmsmanControl_ConnectServer, logger logging.Logger) {
+	if db == nil || len(req.GetCuts()) > maxHeldClipCuts {
+		return
+	}
+	var jobIDs, tenantIDs []string
+	valid := make([]*ipcpb.HeldClipCut, 0, len(req.GetCuts()))
+	for _, cut := range req.GetCuts() {
+		if uuid.Validate(cut.GetJobId()) != nil || uuid.Validate(cut.GetTenantId()) != nil {
+			continue
+		}
+		valid = append(valid, cut)
+		jobIDs = append(jobIDs, cut.GetJobId())
+		tenantIDs = append(tenantIDs, cut.GetTenantId())
+	}
+	response := &ipcpb.HeldClipCutsResponse{RequestId: req.GetRequestId()}
+	if len(valid) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		rows, err := foghorndb.New(db).ListActiveProcessingJobs(ctx, foghorndb.ListActiveProcessingJobsParams{JobIds: jobIDs, TenantIds: tenantIDs})
+		if err != nil {
+			logger.WithError(err).Warn("Jobs of held clip cuts could not be read")
+			return
+		}
+		active := make(map[string]bool, len(rows))
+		for _, row := range rows {
+			active[row.JobID+"/"+row.TenantID] = true
+		}
+		for _, cut := range valid {
+			if !active[strings.ToLower(cut.GetJobId()+"/"+cut.GetTenantId())] {
+				response.EndedJobIds = append(response.EndedJobIds, cut.GetJobId())
+			}
+		}
+	}
+	msg := &ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_HeldClipCutsResponse{HeldClipCutsResponse: response}}
+	if err := stream.Send(msg); err != nil {
+		logger.WithError(err).Warn("Failed to answer a held clip cuts request")
+	}
+}
+
 func sendCanDeleteResponse(stream ipcpb.HelmsmanControl_ConnectServer, response *ipcpb.CanDeleteResponse, logger logging.Logger) {
 	msg := &ipcpb.ControlMessage{
 		SentAt:  timestamppb.Now(),

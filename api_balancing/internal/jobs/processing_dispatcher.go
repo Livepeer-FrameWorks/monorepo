@@ -601,7 +601,7 @@ func (d *ProcessingDispatcher) dispatchJobWithInventory(ctx context.Context, job
 	if job.MemoryFloorBytes > 0 {
 		params[mist.ProcessingRequiredMemoryBytes] = fmt.Sprint(job.MemoryFloorBytes)
 	}
-	params[mist.ProcessingSourceKeyParam] = mist.ProcessingSourceIdentity(job.TenantID, job.JobID, artifactHash, job.SourceURL.String+"\x00"+job.S3URL.String+"\x00"+job.SourceParams.String)
+	params[mist.ProcessingSourceKeyParam] = mist.ProcessingSourceIdentity(job.TenantID, job.JobID, artifactHash, job.SourceURL.String+"\x00"+job.S3URL.String+"\x00"+processingSourceParamsIdentity(job))
 	if job.SourceProbe.Valid {
 		params[mist.ProcessingSourceProbeParam] = job.SourceProbe.String
 	}

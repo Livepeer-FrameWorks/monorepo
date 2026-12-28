@@ -50,6 +50,9 @@ type ProcessingJobHandler struct {
 	// sidecar and its retries); stopBackground ends the retries' waits.
 	background     sync.WaitGroup
 	stopBackground chan struct{}
+	// stopping ends when Helmsman stops; clips waiting for a place end with it.
+	stopping context.Context
+	stopWork context.CancelFunc
 }
 
 // stopBackgroundWork ends the background retries a handler started and waits for its background
@@ -57,6 +60,9 @@ type ProcessingJobHandler struct {
 func (h *ProcessingJobHandler) stopBackgroundWork() {
 	if h.stopBackground != nil {
 		close(h.stopBackground)
+	}
+	if h.stopWork != nil {
+		h.stopWork()
 	}
 	h.background.Wait()
 }
@@ -1038,11 +1044,14 @@ func NewProcessingJobHandler(logger logging.Logger, mistServerURL, storagePath, 
 	// bounded but comparatively long transport timeout).
 	startProcessingOverridePersistenceReconciler(mistServerURL, logger)
 	startOrphanProcessingStreamCleanup(mistServerURL, logger)
+	stopping, stopWork := context.WithCancel(context.Background())
 	return &ProcessingJobHandler{
 		logger:         logger,
 		mistServerURL:  mistServerURL,
 		storagePath:    storagePath,
 		stopBackground: make(chan struct{}),
+		stopping:       stopping,
+		stopWork:       stopWork,
 	}
 }
 
@@ -1103,6 +1112,14 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	if err := mist.CheckProcessesConfig(req.GetProcessesJson()); err != nil {
 		log.WithError(err).Warn("Refusing a processing job whose process config is not allowed")
 		h.sendResult(send, req.GetJobId(), "failed", fmt.Sprintf("process config refused: %v", err), nil, "", 0)
+		return
+	}
+
+	// The cut of expiring media cannot wait for a slot; its clip passes the
+	// clip lanes instead.
+	if mist.ClipSourceExpires(req.GetParams()) && req.GetJobType() == "process" {
+		log.Info("Processing job received (clip of expiring media)")
+		h.handleClip(req, send)
 		return
 	}
 
@@ -3383,6 +3400,25 @@ type processingReporter struct {
 	sourceDurationMs int64
 	sourceSizeBytes  int64
 	lastProgressAt   time.Time
+	waiting          bool
+}
+
+// waitForClipLane takes a place in the lane. While the clip waits, its lease
+// reports the wait, which Foghorn does not count as a stall.
+func (r *processingReporter) waitForClipLane(ctx context.Context, lane *clipLane, account string, expires time.Time) (func(), error) {
+	leave, err := lane.enter(ctx, account, expires, func() { r.setWaiting(true) })
+	r.setWaiting(false)
+	return leave, err
+}
+
+func (r *processingReporter) setWaiting(waiting bool) {
+	r.mu.Lock()
+	changed := r.waiting != waiting
+	r.waiting = waiting
+	r.mu.Unlock()
+	if changed {
+		r.renewLease(0, true)
+	}
 }
 
 func newProcessingReporter(send func(*ipcpb.ControlMessage), jobID string) *processingReporter {
@@ -3440,6 +3476,7 @@ func (r *processingReporter) renewLease(interval time.Duration, force bool) {
 	}
 	msg := processingProgressMessage(r.jobID, r.progressPct, r.lastMs, r.sourceDurationMs)
 	msg.GetProcessingJobProgress().SourceSizeBytes = r.sourceSizeBytes
+	msg.GetProcessingJobProgress().Waiting = r.waiting
 	r.send(msg)
 	r.lastProgressAt = now
 }

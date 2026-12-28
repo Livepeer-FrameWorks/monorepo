@@ -11,8 +11,9 @@ import (
 )
 
 // Every processing job Foghorn sends holds one processing slot from its
-// arrival until its handler returns. A job that arrives with every slot taken
-// is not started: it is answered retryable with
+// arrival until its handler returns, except a clip of expiring media, which
+// passes the clip lanes instead (clipCutLane). A job that arrives with every
+// slot taken is not started: it is answered retryable with
 // mist.ProcessingRetryCauseSlotsFull, which Foghorn does not count as an
 // attempt. Foghorn already sends a node no more jobs than its reported free
 // slots; this holds the bound when its view lags the node, or another Foghorn

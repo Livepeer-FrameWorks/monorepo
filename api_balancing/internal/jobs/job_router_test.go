@@ -434,3 +434,65 @@ func routeProcessingJob(job *processingJob) (string, string) {
 	node, reason, _ := routeProcessingJobWithInventory(context.Background(), job, newProcessingTickInventory(true))
 	return node, reason
 }
+
+// Every slot is taken. A clip whose media leaves its source while it waits is
+// placed anyway, on its source node when it has one; other jobs wait.
+func TestClipOfExpiringMediaIsPlacedOnAFullNode(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	old := clusterAccessibleForTenant
+	clusterAccessibleForTenant = func(context.Context, string, string) bool { return true }
+	t.Cleanup(func() { clusterAccessibleForTenant = old })
+	touchInCluster(sm, "busy", routeTestCluster)
+	setNodeMemory(sm, "busy", 32*1024*1024*1024, map[string]state.ClassCapacity{mist.ProcessingClassVideoTranscode: {Total: 2, Used: 2}})
+	for kind, want := range map[string]string{"live": "busy", "dvr_rolling": "busy", "chapter": "", "": ""} {
+		for _, pin := range []string{"", "busy"} {
+			job := preferred(pin)
+			job.SourceParams = sql.NullString{String: `{"source_kind":"` + kind + `","source_stream_name":"live+source"}`, Valid: true}
+			if got, reason := routeProcessingJob(job); got != want {
+				t.Errorf("%q clip pinned to %q = %q (%s), want %q", kind, pin, got, reason, want)
+			}
+		}
+	}
+	// A node that advertises no processing class runs no clip either.
+	setNodeMemory(sm, "busy", 32*1024*1024*1024, nil)
+	job := preferred("busy")
+	job.SourceParams = sql.NullString{String: `{"source_kind":"live","source_stream_name":"live+source"}`, Valid: true}
+	if got, _ := routeProcessingJob(job); got != "" {
+		t.Errorf("a node without the class was given the clip: %q", got)
+	}
+}
+
+// A later attempt of an unpinned live clip goes back to the node that holds the
+// cut, also when that node is busier. It waits while the node reconnects and
+// goes elsewhere when the node is gone.
+func TestClipReturnsToTheNodeThatHoldsItsCut(t *testing.T) {
+	sm := state.ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	t.Cleanup(func() { state.ResetDefaultManagerForTests() })
+	old := clusterAccessibleForTenant
+	clusterAccessibleForTenant = func(context.Context, string, string) bool { return true }
+	t.Cleanup(func() { clusterAccessibleForTenant = old })
+	for node, used := range map[string]int{"holder": 2, "idle": 0} {
+		touchInCluster(sm, node, routeTestCluster)
+		setNodeMemory(sm, node, 32*1024*1024*1024, map[string]state.ClassCapacity{mist.ProcessingClassVideoTranscode: {Total: 2, Used: used}})
+	}
+	clip := func(node string) *processingJob {
+		job := preferred("")
+		job.SourceParams = sql.NullString{String: `{"source_kind":"live","source_stream_name":"live+source","cut_node_id":"` + node + `"}`, Valid: true}
+		return job
+	}
+	for node, want := range map[string]string{"holder": "holder", "": "idle", "gone": "idle"} {
+		if got, reason := routeProcessingJob(clip(node)); got != want {
+			t.Errorf("clip last on %q = %q (%s), want %q", node, got, reason, want)
+		}
+	}
+	if a, b := processingSourceParamsIdentity(clip("holder")), processingSourceParamsIdentity(clip("idle")); a != b {
+		t.Errorf("the source identity changed with the node: %s, %s", a, b)
+	}
+	sm.MarkNodeDisconnected("holder")
+	if got, reason := routeProcessingJob(clip("holder")); got != "" {
+		t.Errorf("clip whose node reconnects = %q (%s), want it to wait", got, reason)
+	}
+}

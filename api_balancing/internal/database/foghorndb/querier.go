@@ -64,6 +64,8 @@ type Querier interface {
 	ArtifactLifecycleStatus(ctx context.Context, artifactHash string) (sql.NullString, error)
 	AssetHasThumbnailAttempts(ctx context.Context, arg AssetHasThumbnailAttemptsParams) (bool, error)
 	AssetTombstoned(ctx context.Context, assetKey string) (bool, error)
+	// A clip of expiring media also records the node, which keeps the clip's cut
+	// for later attempts.
 	AssignProcessingJobNode(ctx context.Context, arg AssignProcessingJobNodeParams) (int64, error)
 	// updated_at is the purge's retention anchor, read in the session time zone the purge compares it in. A row
 	// without one never matches the purge.
@@ -118,6 +120,11 @@ type Querier interface {
 	ClaimDueSigningKeyUses(ctx context.Context, arg ClaimDueSigningKeyUsesParams) ([]ClaimDueSigningKeyUsesRow, error)
 	ClaimFreezeAttempt(ctx context.Context, arg ClaimFreezeAttemptParams) (int64, error)
 	ClaimOfflineEffects(ctx context.Context, arg ClaimOfflineEffectsParams) ([]ClaimOfflineEffectsRow, error)
+	// Clips of expiring media (mist.ClipSourceExpires) and other jobs are claimed in
+	// turn, so neither waits for the whole backlog of the other. The clips of one
+	// tenant follow each other by expiry, which counts as at most ten minutes after
+	// the request, and take turns with other tenants' clips;
+	// the other jobs are claimed oldest first.
 	ClaimQueuedProcessingJobs(ctx context.Context, rowLimit int32) ([]ClaimQueuedProcessingJobsRow, error)
 	// Leases up to batch_limit due, unleased rows under one caller-minted lease token. A non-negative claim_bucket limits
 	// the claim to the rows whose key hashes into that bucket of claim_buckets, so concurrent workers that pick different
@@ -633,6 +640,8 @@ type Querier interface {
 	// reads only open sessions through its own partial index.
 	ListActiveIngestSessionClaims(ctx context.Context, admissionWindowMs int64) ([]ListActiveIngestSessionClaimsRow, error)
 	ListActiveObjectKeyBackfillRows(ctx context.Context, arg ListActiveObjectKeyBackfillRowsParams) ([]ListActiveObjectKeyBackfillRowsRow, error)
+	// The given jobs that still run or wait to run.
+	ListActiveProcessingJobs(ctx context.Context, arg ListActiveProcessingJobsParams) ([]ListActiveProcessingJobsRow, error)
 	ListActivePushTargetActivationsForNodeRequeue(ctx context.Context, arg ListActivePushTargetActivationsForNodeRequeueParams) ([]ListActivePushTargetActivationsForNodeRequeueRow, error)
 	ListAdminArtifacts(ctx context.Context, limit int32) ([]ListAdminArtifactsRow, error)
 	ListAllDVR(ctx context.Context) ([]ListAllDVRRow, error)
@@ -1465,7 +1474,8 @@ type Querier interface {
 	UpdateNodeUpdateProgressIfUnchanged(ctx context.Context, arg UpdateNodeUpdateProgressIfUnchangedParams) (int64, error)
 	UpdateProcessingJobCache(ctx context.Context, arg UpdateProcessingJobCacheParams) (int64, error)
 	// updated_at is the lease; progress_advanced_at moves only when the reported percentage or
-	// media position increases, which is what the stale-recovery watchdog reads. A run of
+	// media position increases or the node reports that the job waits for its turn, which is
+	// what the stale-recovery watchdog reads. A run of
 	// source stalls ends when the job gets further than any earlier attempt: progress survives
 	// a requeue, so an attempt that only repeats earlier work leaves the run standing. Without
 	// a source duration there is no percentage, and any media advance ends the run.

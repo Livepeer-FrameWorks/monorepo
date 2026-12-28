@@ -71,7 +71,7 @@ func TestProcessProcessingJobProgress_ConsumesPersistedMonotonicProgress(t *test
 	t.Cleanup(func() { artifactoutbox.Init(nil, nil, nil) })
 	mock.ExpectBegin()
 	mock.ExpectQuery("UPDATE foghorn.processing_jobs SET progress = GREATEST").
-		WithArgs(int32(15), int64(0), int64(0), "11111111-1111-1111-1111-111111111111", sql.NullString{String: "node-1", Valid: true}).
+		WithArgs(int32(15), int64(0), true, int64(0), "11111111-1111-1111-1111-111111111111", sql.NullString{String: "node-1", Valid: true}).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "tenant_id", "progress", "job_type"}).
 			AddRow("artifact-hash", "5eed517e-ba5e-da7a-517e-ba5eda7a0001", 80, "process"))
 	mock.ExpectQuery("SELECT COALESCE\\(artifact_type").
@@ -83,7 +83,7 @@ func TestProcessProcessingJobProgress_ConsumesPersistedMonotonicProgress(t *test
 	mock.ExpectCommit()
 
 	processProcessingJobProgress(&ipcpb.ProcessingJobProgress{
-		JobId: "11111111-1111-1111-1111-111111111111", ProgressPct: 15,
+		JobId: "11111111-1111-1111-1111-111111111111", ProgressPct: 15, Waiting: true,
 	}, "node-1", logging.NewLogger())
 
 	if err := mock.ExpectationsWereMet(); err != nil {

@@ -193,7 +193,7 @@ func TestRecordedCoverages_DBNilErrors_ClipDvrVod(t *testing.T) {
 		t.Fatalf("expected db-not-configured error from chapterArtifactBestOverlap")
 	}
 	// rollingDVRCoverageRange with nil db:
-	_, _, rErr := srv.rollingDVRCoverageRange(context.Background(), "dvr-h", 0, 1000, 2000)
+	_, _, _, rErr := srv.rollingDVRCoverageRange(context.Background(), "dvr-h", 0, 1000, 2000)
 	if rErr == nil {
 		t.Fatalf("expected db-not-configured error from rollingDVRCoverageRange")
 	}

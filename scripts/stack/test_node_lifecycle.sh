@@ -182,6 +182,15 @@ STUB
   }
   pg_fixture() { :; }
   sleep() { :; }
+  # The edge's Mist writes a recording the first RECORDING_READS times it is asked.
+  mist_api() {
+    echo "push_list" >>"$root/calls"
+    if [ "$(grep -c push_list "$root/calls")" -le "${RECORDING_READS:-0}" ]; then
+      echo '{"push_list":[[7,"live+a","/data/storage/dvr/s/h/segments/x.ts","/data/storage/dvr/s/h/segments/x.ts"]]}'
+    else
+      echo '{"push_list":[[8,"live+a","rtmp://example.test/a","rtmp://example.test/a"]]}'
+    fi
+  }
   }
   # shellcheck source=scripts/stack/edge_release.sh
   . "$here/edge_release.sh"
@@ -196,11 +205,16 @@ restores() {
     grep -q helmsman "$work/edge/calls"
 }
 leaves_mist_running() { restores image image && ! grep -q mistserver "$work/edge/calls"; }
+waits_for_recording() {
+  RECORDING_READS=2 restores previous previous &&
+    [ "$(sed -n '1,4p' "$work/edge/calls" | grep -c push_list)" = 3 ] && [[ "$(sed -n 4p "$work/edge/calls")" == *helmsman* ]]
+}
 reports_unrestored() { ! cleanup_after previous previous seed-fails; }
 expect "a run that stopped on the previous Mist leaves the edge on its own build" restores previous previous
 expect "a run that stopped between install and restart leaves the edge on its own build" restores previous image
 expect "a run that restored the files but not the process leaves the edge on its own build" restores image previous
 expect "a finished run does not restart the edge's Mist" leaves_mist_running
+expect "the edge's Mist is replaced only after its recording has ended" waits_for_recording
 expect "an edge that cannot be put back fails the cleanup" reports_unrestored
 
 [ "$failures" = 0 ] || { printf '%d failed\n' "$failures"; exit 1; }

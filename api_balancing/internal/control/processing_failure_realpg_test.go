@@ -215,6 +215,13 @@ func TestProcessingProgressWatchdogClock_RealPG(t *testing.T) {
 	if advancedOld, updatedOld := readClock(); !advancedOld || updatedOld {
 		t.Fatalf("heartbeat without progress: advanced_old=%t updated_old=%t, want true/false", advancedOld, updatedOld)
 	}
+	processProcessingJobProgress(&ipcpb.ProcessingJobProgress{JobId: processingFailureJob, ProgressPct: 10, LastMs: 5000, Waiting: true}, "edge-1", logger)
+	if advancedOld, _ := readClock(); advancedOld {
+		t.Fatal("a job that waits for its turn counts as stalled")
+	}
+	if _, err := conn.Exec(`UPDATE foghorn.processing_jobs SET progress_advanced_at = NOW() - INTERVAL '1 hour' WHERE job_id = $1::uuid`, processingFailureJob); err != nil {
+		t.Fatal(err)
+	}
 
 	processProcessingJobProgress(&ipcpb.ProcessingJobProgress{JobId: processingFailureJob, ProgressPct: 10, LastMs: 9000}, "edge-1", logger)
 	if advancedOld, _ := readClock(); advancedOld {
