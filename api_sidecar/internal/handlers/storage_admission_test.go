@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 
 	"frameworks/api_sidecar/internal/admission"
 	"frameworks/api_sidecar/internal/storage"
+
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
 // Pins every declared StorageIntent against the Decide switch so a
@@ -168,4 +171,93 @@ func TestBackgroundCleanupSentinel_GoroutineRelease(t *testing.T) {
 		t.Fatal("sentinel must be free after goroutine exits")
 	}
 	backgroundCleanupRunning.Store(false)
+}
+
+// stalledUploads never finishes an upload before release is closed.
+type stalledUploads struct {
+	fakePresignedClient
+	started chan string
+	release chan struct{}
+}
+
+func (c *stalledUploads) UploadFileParts(_ context.Context, _ []string, localPath string, _, _ int64, _ storage.ProgressCallback) error {
+	c.started <- localPath
+	<-c.release
+	return nil
+}
+
+func nearlyFullStorage(t *testing.T, clips int) (*StorageManager, []string) {
+	t.Helper()
+	const capacity = 1 << 20
+	sm := newTestStorageManager(t)
+	sm.capacity = capacity
+	sm.statDiskSpace = roomyFilesystem
+	paths := make([]string, clips)
+	for i := range paths {
+		paths[i] = filepath.Join(sm.basePath, "clips", fmt.Sprintf("202609271100%02daaaaaa.mp4", i))
+		writeAged(t, paths[i], capacity*95/100/clips, 48*time.Hour)
+	}
+	return sm, paths
+}
+
+// A write that finds no room is refused while the recordings on disk still have to be uploaded. The uploads run on
+// their own, one at a time, and no recording without a durable copy is deleted.
+func TestAdmissionDoesNotWaitForUploads(t *testing.T) {
+	sm, clips := nearlyFullStorage(t, 2)
+	uploads := &stalledUploads{started: make(chan string, 4), release: make(chan struct{})}
+	sm.presignedClient = uploads
+	sm.requestCanDelete = func(context.Context, string) (bool, string, int64, error) { return false, "not_synced", 0, nil }
+	sm.requestFreezePermission = func(context.Context, string, string, uint64) (*ipcpb.FreezePermissionResponse, error) {
+		return &ipcpb.FreezePermissionResponse{Approved: true, Multipart: &ipcpb.MultipartFreeze{SizeBytes: 1, PartSizeBytes: 1, PartUrls: []string{"https://s3.example.com/part"}}}, nil
+	}
+
+	for range 2 {
+		admitted := make(chan error, 1)
+		go func() { admitted <- sm.admitDiskWrite(context.Background(), 1<<18) }()
+		select {
+		case err := <-admitted:
+			if !errors.Is(err, storage.ErrInsufficientSpace) {
+				t.Fatalf("admission = %v, want ErrInsufficientSpace", err)
+			}
+		case <-time.After(5 * time.Second):
+			close(uploads.release)
+			t.Fatal("admission waited for a recording to be uploaded")
+		}
+	}
+	first := <-uploads.started
+	select {
+	case second := <-uploads.started:
+		t.Fatalf("%s was uploaded while %s was still under way", second, first)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(uploads.release)
+	if second := <-uploads.started; second == first {
+		t.Fatalf("%s was uploaded twice", first)
+	}
+	for _, clip := range clips {
+		if _, err := os.Stat(clip); err != nil {
+			t.Fatalf("a recording without a durable copy was removed: %v", err)
+		}
+	}
+}
+
+// Admission ends with its caller while Foghorn does not answer whether copies may go.
+func TestAdmissionEndsWithItsCaller(t *testing.T) {
+	sm, _ := nearlyFullStorage(t, 20)
+	sm.requestCanDelete = func(ctx context.Context, _ string) (bool, string, int64, error) {
+		<-ctx.Done()
+		return false, "", 0, ctx.Err()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	admitted := make(chan error, 1)
+	go func() { admitted <- sm.admitDiskWrite(ctx, 1<<18) }()
+	select {
+	case err := <-admitted:
+		if !errors.Is(err, storage.ErrInsufficientSpace) {
+			t.Fatalf("admission = %v, want ErrInsufficientSpace", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("admission outlived its caller")
+	}
 }

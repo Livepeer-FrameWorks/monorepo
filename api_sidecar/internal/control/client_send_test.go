@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -473,5 +474,39 @@ func TestValidateEdgeToken_Disconnected(t *testing.T) {
 	_, err := ValidateEdgeToken(context.Background(), "tok-dc")
 	if err == nil {
 		t.Fatal("expected error for disconnected stream")
+	}
+}
+
+// Two passes that ask about the same copy at once both get the answer.
+func TestRequestCanDelete_TwoCallersOfOneAsset(t *testing.T) {
+	stream := &fakeControlStream{}
+	storeConn(stream, "test-node")
+	t.Cleanup(clearConn)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	answers := make(chan error, 2)
+	for range 2 {
+		go func() {
+			safe, _, _, err := RequestCanDelete(ctx, "hash-shared")
+			if err == nil && !safe {
+				err = errors.New("not safe")
+			}
+			answers <- err
+		}()
+	}
+	for {
+		stream.sendMu.Lock()
+		sent := len(stream.sent)
+		stream.sendMu.Unlock()
+		if sent == 2 {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	handleCanDeleteResponse(&ipcpb.CanDeleteResponse{AssetHash: "hash-shared", SafeToDelete: true})
+	for range 2 {
+		if err := <-answers; err != nil {
+			t.Fatalf("a caller got no answer: %v", err)
+		}
 	}
 }

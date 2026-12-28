@@ -385,7 +385,7 @@ func (h *ProcessingJobHandler) stageSourceToProcessingDir(log *logrus.Entry, req
 	}
 	sm := GetStorageManager()
 	if sm != nil {
-		decision, err := sm.Decide(context.Background(), procDir, intent, sizeBytes)
+		decision, err := sm.Decide(stageCtx, procDir, intent, sizeBytes)
 		if err != nil || decision == admission.CacheReject {
 			return "", fmt.Errorf("admission rejected %s stage (size=%d): %w", label, sizeBytes, err)
 		}

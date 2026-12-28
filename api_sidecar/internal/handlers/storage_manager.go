@@ -101,7 +101,7 @@ type StorageManager struct {
 	// DVR reclaim seams — function fields so tests can drive the active-DVR eviction stage of
 	// reclaimToTarget without a live control-plane DVR manager. Default to the real control globals.
 	activeDVRHashes    func() map[string]bool
-	evictDVRSegmentsFn func(dvrHash string, targetBytes uint64) (segments int, freedBytes uint64)
+	evictDVRSegmentsFn func(ctx context.Context, dvrHash string, targetBytes uint64) (segments int, freedBytes uint64)
 	// statDiskSpace reads the raw filesystem stats under the media root; nil
 	// reads the real filesystem. Tests set it so verdicts do not depend on the
 	// free space of the host running them.
@@ -119,6 +119,8 @@ type StorageManager struct {
 	urgentFreezeCh  chan struct{}
 	lastUrgentCheck time.Time
 	urgentDebounce  time.Duration
+
+	pressureUploads pressureUploads
 
 	// Freeze tracking
 	freezeTracker struct {
@@ -471,7 +473,7 @@ func (sm *StorageManager) checkAndManageStorage() error {
 	// it frees zero disk and never counts toward the target; unsynced candidates
 	// are uploaded (frozen) so a later pass can evict them once Foghorn reports
 	// them durable.
-	res := sm.reclaimToTarget(bytesToFree)
+	res := sm.reclaimToTarget(context.Background(), bytesToFree)
 
 	if res.uncatalogedCount > 0 {
 		sm.logger.WithFields(logging.Fields{
@@ -494,7 +496,7 @@ func (sm *StorageManager) checkAndManageStorage() error {
 type pressureEvictionResult struct {
 	freedBytes         uint64 // bytes ACTUALLY deleted from local disk
 	deletedCount       int    // assets whose local copy was evicted
-	syncTriggered      int    // unsynced assets uploaded for a later eviction pass
+	syncTriggered      int    // unsynced assets queued for upload for a later eviction pass
 	uncatalogedCount   int
 	uncatalogedSamples []string
 }
@@ -515,13 +517,14 @@ type pressureEvictionResult struct {
 //     when Foghorn confirms a durable S3 copy exists.
 //
 // Only bytes ACTUALLY deleted from local disk count toward bytesToFree; an
-// unsynced full-copy candidate is UPLOADED (frozen) so a LATER pass can evict
-// it, which frees no disk now and never counts — the freeze is ADDITIONAL to
+// unsynced full-copy candidate is queued for UPLOAD (frozen, on a goroutine of
+// its own: a pass never waits for an upload) so a LATER pass can evict it, which frees no disk now and never counts — the freeze is ADDITIONAL to
 // the reclaim, making future eviction possible. Destructive classes
 // (block/DVR/clip/VOD deletion) are gated on IsDestructiveCleanupAllowed so the
 // boot pause cannot evict a file whose lease isn't established yet; the
-// non-destructive freeze-upload still proceeds under the pause.
-func (sm *StorageManager) reclaimToTarget(bytesToFree uint64) pressureEvictionResult {
+// non-destructive freeze-upload still proceeds under the pause. The pass ends
+// with ctx, after the step in progress.
+func (sm *StorageManager) reclaimToTarget(ctx context.Context, bytesToFree uint64) pressureEvictionResult {
 	res := pressureEvictionResult{uncatalogedSamples: make([]string, 0, 5)}
 	if bytesToFree == 0 {
 		return res
@@ -547,12 +550,12 @@ func (sm *StorageManager) reclaimToTarget(bytesToFree uint64) pressureEvictionRe
 	// reclaim alone satisfies the deficit the engine STOPS before deleting any valuable full copy.
 	if destructiveAllowed {
 		for activeHash := range sm.activeDVRHashes() {
-			if res.freedBytes >= bytesToFree {
+			if res.freedBytes >= bytesToFree || ctx.Err() != nil {
 				return res
 			}
 			// Pass the REMAINING deficit so this DVR stops evicting once the target is met, rather than
 			// deleting up to 10*500 segments per active DVR regardless of how little is still needed.
-			segs, freedBytes := sm.evictDVRSegmentsFn(activeHash, bytesToFree-res.freedBytes)
+			segs, freedBytes := sm.evictDVRSegmentsFn(ctx, activeHash, bytesToFree-res.freedBytes)
 			if segs > 0 {
 				res.freedBytes += freedBytes
 				sm.logger.WithFields(logging.Fields{
@@ -600,7 +603,7 @@ func (sm *StorageManager) reclaimToTarget(bytesToFree uint64) pressureEvictionRe
 		return candidates[i].Priority < candidates[j].Priority
 	})
 
-	loopRes := sm.evictClipVodCandidates(candidates, bytesToFree-res.freedBytes)
+	loopRes := sm.evictClipVodCandidates(ctx, candidates, bytesToFree-res.freedBytes)
 	res.freedBytes += loopRes.freedBytes
 	res.deletedCount += loopRes.deletedCount
 	res.syncTriggered += loopRes.syncTriggered
@@ -609,36 +612,64 @@ func (sm *StorageManager) reclaimToTarget(bytesToFree uint64) pressureEvictionRe
 	return res
 }
 
+// canDeleteBatch is how many copies one reclaim pass asks Foghorn about at a time.
+const canDeleteBatch = 8
+
+type canDeleteVerdict struct {
+	candidate      FreezeCandidate
+	safe           bool
+	reason         string
+	warmDurationMs int64
+	err            error
+}
+
+// canDeleteNext asks Foghorn, all at once, about the copies from candidates[next] on that would free bytesToFree, at
+// most canDeleteBatch of them, and returns the answers in order with the index to go on from. Copies whose upload is
+// running or queued have no durable copy yet and are passed over.
+func (sm *StorageManager) canDeleteNext(ctx context.Context, candidates []FreezeCandidate, next int, bytesToFree uint64) ([]canDeleteVerdict, int) {
+	var verdicts []canDeleteVerdict
+	var bytes uint64
+	for ; next < len(candidates) && len(verdicts) < canDeleteBatch && bytes < bytesToFree; next++ {
+		if sm.uploadUnderWay(candidates[next].AssetHash) {
+			continue
+		}
+		verdicts = append(verdicts, canDeleteVerdict{candidate: candidates[next]})
+		bytes += candidates[next].SizeBytes
+	}
+	var asked sync.WaitGroup
+	for i := range verdicts {
+		asked.Go(func() {
+			v := &verdicts[i]
+			askCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			v.safe, v.reason, v.warmDurationMs, v.err = sm.requestCanDelete(askCtx, v.candidate.AssetHash)
+		})
+	}
+	asked.Wait()
+	return verdicts, next
+}
+
 // evictClipVodCandidates is stage 3 of reclaimToTarget: the CanDelete-guarded
 // eviction loop over full clip/VOD copies. A candidate's bytes count toward
 // bytesToFree only when Foghorn confirms the asset is durably synced to S3
 // (CanDelete) and the local copy is then deleted. A candidate that is not yet
-// synced is uploaded (frozen) so a LATER pass can evict it — freezing retains
-// the local file and frees no disk, so it never counts toward the target.
+// synced is queued for upload (frozen) so a LATER pass can evict it — freezing
+// retains the local file and frees no disk, so it never counts toward the target.
 // Candidates are clip/VOD only; DVR eviction is ledger-driven in stage 2.
-func (sm *StorageManager) evictClipVodCandidates(candidates []FreezeCandidate, bytesToFree uint64) pressureEvictionResult {
+func (sm *StorageManager) evictClipVodCandidates(ctx context.Context, candidates []FreezeCandidate, bytesToFree uint64) pressureEvictionResult {
 	res := pressureEvictionResult{uncatalogedSamples: make([]string, 0, 5)}
 	destructiveAllowed := leases.IsDestructiveCleanupAllowed()
 
-	for _, candidate := range candidates {
-		if res.freedBytes >= bytesToFree {
-			break
+	var verdicts []canDeleteVerdict
+	for next := 0; res.freedBytes < bytesToFree && ctx.Err() == nil; {
+		if len(verdicts) == 0 {
+			verdicts, next = sm.canDeleteNext(ctx, candidates, next, bytesToFree-res.freedBytes)
+			if len(verdicts) == 0 {
+				break
+			}
 		}
-
-		// Skip if an upload is already in flight for this asset.
-		sm.freezeTracker.mu.RLock()
-		alreadyFreezing := sm.freezeTracker.inFlight[candidate.AssetHash]
-		sm.freezeTracker.mu.RUnlock()
-		if alreadyFreezing {
-			continue
-		}
-
-		// Dual-storage: only delete once Foghorn confirms the asset is durably
-		// synced to S3. Same guard the emergency fallbackCleanupWithTarget path
-		// uses — do not invent a second delete authority.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		safeToDelete, reason, warmDurationMs, err := sm.requestCanDelete(ctx, candidate.AssetHash)
-		cancel()
+		candidate, safeToDelete, reason, warmDurationMs, err := verdicts[0].candidate, verdicts[0].safe, verdicts[0].reason, verdicts[0].warmDurationMs, verdicts[0].err
+		verdicts = verdicts[1:]
 		if err != nil {
 			// Foghorn unreachable — never delete blind (data safety first).
 			sm.logger.WithError(err).WithField("asset_hash", candidate.AssetHash).Warn("Failed to check if asset can be deleted")
@@ -653,25 +684,16 @@ func (sm *StorageManager) evictClipVodCandidates(candidates []FreezeCandidate, b
 				}
 				continue
 			}
-			// Not durable on S3 yet: upload it (freeze) so a later pass can
-			// evict it. This retains the local file and frees no disk, so it
-			// must NOT count toward bytesToFree.
-			if err := sm.freezeAsset(context.Background(), candidate); err != nil {
-				if strings.Contains(err.Error(), "freeze not approved: asset_not_found") {
-					res.uncatalogedCount++
-					if len(res.uncatalogedSamples) < cap(res.uncatalogedSamples) {
-						res.uncatalogedSamples = append(res.uncatalogedSamples, candidate.AssetHash)
-					}
-					continue
-				}
-				sm.logger.WithError(err).WithField("asset_hash", candidate.AssetHash).Error("Failed to freeze asset for later eviction")
-				continue
+			// Not durable on S3 yet: have it uploaded (frozen) so a later pass
+			// can evict it. This retains the local file and frees no disk, so
+			// it must NOT count toward bytesToFree.
+			if sm.queuePressureUpload(candidate) {
+				sm.logger.WithFields(logging.Fields{
+					"asset_hash": candidate.AssetHash,
+					"reason":     reason,
+				}).Debug("Asset not safe to delete; queued its upload for a later eviction pass")
+				res.syncTriggered++
 			}
-			sm.logger.WithFields(logging.Fields{
-				"asset_hash": candidate.AssetHash,
-				"reason":     reason,
-			}).Debug("Asset not safe to delete; uploaded for a later eviction pass")
-			res.syncTriggered++
 			continue
 		}
 
@@ -739,7 +761,7 @@ func (sm *StorageManager) evictClipVodCandidates(candidates []FreezeCandidate, b
 // files. Used during storage-pressure passes so the choice respects the
 // effective live window even if the local uploaded cache has drifted. It stops once evicted bytes reach
 // targetBytes (0 = no budget). Returns the number of segments deleted and their total bytes.
-func (sm *StorageManager) dropPressuredDVRSegments(dvrHash string, targetBytes uint64) (segments int, freedBytes uint64) {
+func (sm *StorageManager) dropPressuredDVRSegments(ctx context.Context, dvrHash string, targetBytes uint64) (segments int, freedBytes uint64) {
 	dm := control.GetDVRManager()
 	if dm == nil {
 		return 0, 0
@@ -753,8 +775,8 @@ func (sm *StorageManager) dropPressuredDVRSegments(dvrHash string, targetBytes u
 		if targetBytes > 0 && freedBytes >= targetBytes {
 			break
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		resp, err := control.RequestEvictableSegments(ctx, dvrHash, batchSize)
+		askCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		resp, err := control.RequestEvictableSegments(askCtx, dvrHash, batchSize)
 		cancel()
 		if err != nil || resp == nil {
 			if err != nil {
@@ -1418,7 +1440,7 @@ func (sm *StorageManager) fallbackCleanup(usedBytes, totalBytes uint64) error {
 		return nil
 	}
 	bytesToFree := usedBytes - targetBytes
-	return sm.fallbackCleanupWithTarget(bytesToFree)
+	return sm.fallbackCleanupWithTarget(context.Background(), bytesToFree)
 }
 
 // fallbackCleanupWithTarget is the emergency/admission entry into the shared
@@ -1429,7 +1451,7 @@ func (sm *StorageManager) fallbackCleanup(usedBytes, totalBytes uint64) error {
 // above the delete threshold. Unlike the normal-pressure path, this entry
 // hard-gates the WHOLE pass on the boot pause: admission callers fail fast and
 // pick a different node rather than partially reclaim during boot.
-func (sm *StorageManager) fallbackCleanupWithTarget(bytesToFree uint64) error {
+func (sm *StorageManager) fallbackCleanupWithTarget(ctx context.Context, bytesToFree uint64) error {
 	if !leases.IsDestructiveCleanupAllowed() {
 		sm.logger.Debug("fallbackCleanupWithTarget skipped: destructive cleanup paused")
 		return nil
@@ -1438,7 +1460,7 @@ func (sm *StorageManager) fallbackCleanupWithTarget(bytesToFree uint64) error {
 		return nil
 	}
 
-	res := sm.reclaimToTarget(bytesToFree)
+	res := sm.reclaimToTarget(ctx, bytesToFree)
 
 	if res.uncatalogedCount > 0 {
 		sm.logger.WithFields(logging.Fields{

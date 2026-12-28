@@ -97,7 +97,7 @@ func TestReclaimToTargetEvictsColdContentFirst(t *testing.T) {
 		consulted = append(consulted, hash)
 		return true, "remote_synced", 0, nil
 	}
-	result := sm.reclaimToTarget(100)
+	result := sm.reclaimToTarget(context.Background(), 100)
 	if result.freedBytes != 100 || result.deletedCount != 1 || !reflect.DeepEqual(consulted, []string{cold}) {
 		t.Fatalf("pressure pass result=%+v consulted=%v want only cold file", result, consulted)
 	}

@@ -90,7 +90,7 @@ func newTestStorageManager(t *testing.T) *StorageManager {
 		sendArtifactDeleted:  func(_, _, _, _ string, _ uint64) error { return nil },
 		// No active DVRs by default; tests that exercise the DVR reclaim stage override these.
 		activeDVRHashes:    func() map[string]bool { return nil },
-		evictDVRSegmentsFn: func(_ string, _ uint64) (int, uint64) { return 0, 0 },
+		evictDVRSegmentsFn: func(_ context.Context, _ string, _ uint64) (int, uint64) { return 0, 0 },
 	}
 	sm.freezeTracker.inFlight = make(map[string]bool)
 	return sm
@@ -662,7 +662,7 @@ func TestEvictClipVodCandidates_FreezingUnsyncedDoesNotCount(t *testing.T) {
 	size := uint64(len(payload))
 	cand := FreezeCandidate{AssetType: AssetTypeClip, AssetHash: "hash-unsynced", FilePath: clipPath, SizeBytes: size}
 
-	res := sm.evictClipVodCandidates([]FreezeCandidate{cand}, size)
+	res := sm.evictClipVodCandidates(context.Background(), []FreezeCandidate{cand}, size)
 
 	if res.freedBytes != 0 {
 		t.Fatalf("freezing an unsynced candidate must free 0 bytes, got %d", res.freedBytes)
@@ -672,6 +672,9 @@ func TestEvictClipVodCandidates_FreezingUnsyncedDoesNotCount(t *testing.T) {
 	}
 	if res.syncTriggered != 1 {
 		t.Fatalf("expected 1 upload-for-later-eviction, got %d", res.syncTriggered)
+	}
+	for deadline := time.Now().Add(5 * time.Second); atomic.LoadInt64(&fake.uploadFileCalls) == 0 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
 	}
 	if got := atomic.LoadInt64(&fake.uploadFileCalls); got != 1 {
 		t.Fatalf("expected the unsynced asset to be uploaded once, got %d", got)
@@ -699,7 +702,7 @@ func TestEvictClipVodCandidates_UncataloguedSkipsFreeze(t *testing.T) {
 	}
 	cand := FreezeCandidate{AssetType: AssetTypeClip, AssetHash: "unknown-hash", FilePath: clipPath, SizeBytes: uint64(len(payload))}
 
-	res := sm.evictClipVodCandidates([]FreezeCandidate{cand}, uint64(len(payload)))
+	res := sm.evictClipVodCandidates(context.Background(), []FreezeCandidate{cand}, uint64(len(payload)))
 
 	if freezeCalls != 0 {
 		t.Fatalf("freeze calls = %d, want 0", freezeCalls)
@@ -752,7 +755,7 @@ func TestEvictClipVodCandidates_SyncedCandidateDeletedAndCounted(t *testing.T) {
 	size := uint64(len(payload))
 	cand := FreezeCandidate{AssetType: AssetTypeClip, AssetHash: "hash-synced", FilePath: clipPath, SizeBytes: size}
 
-	res := sm.evictClipVodCandidates([]FreezeCandidate{cand}, size)
+	res := sm.evictClipVodCandidates(context.Background(), []FreezeCandidate{cand}, size)
 
 	if res.freedBytes != size {
 		t.Fatalf("expected freedBytes=%d, got %d", size, res.freedBytes)
@@ -803,7 +806,7 @@ func TestEvictClipVodCandidates_AlreadyEvictedIsNotAFailure(t *testing.T) {
 
 	gone := filepath.Join(sm.basePath, "gone.mp4")
 	cand := FreezeCandidate{AssetType: AssetTypeClip, AssetHash: "hash-gone", FilePath: gone, SizeBytes: 17}
-	res := sm.evictClipVodCandidates([]FreezeCandidate{cand}, 17)
+	res := sm.evictClipVodCandidates(context.Background(), []FreezeCandidate{cand}, 17)
 
 	if res.freedBytes != 0 || res.deletedCount != 0 {
 		t.Fatalf("expected nothing counted for a file already gone, got %+v", res)
@@ -849,7 +852,7 @@ func TestEvictClipVodCandidates_NoEarlyStopOnPhantomFreeze(t *testing.T) {
 		{AssetType: AssetTypeClip, AssetHash: "hash-synced", FilePath: syncedPath, SizeBytes: size},
 	}
 
-	res := sm.evictClipVodCandidates(candidates, size)
+	res := sm.evictClipVodCandidates(context.Background(), candidates, size)
 
 	if res.freedBytes != size {
 		t.Fatalf("expected freedBytes=%d from the real delete, got %d", size, res.freedBytes)
@@ -911,7 +914,7 @@ func TestReclaimToTarget_BlockCacheReclaimedBeforeFullCopy(t *testing.T) {
 	blocksDir, clipPath := writeReclaimFixture(t, sm, 100, 200)
 
 	// Target is smaller than the block cache, so block eviction alone meets it.
-	res := sm.reclaimToTarget(50)
+	res := sm.reclaimToTarget(context.Background(), 50)
 
 	if res.freedBytes != 100 {
 		t.Fatalf("expected 100 bytes freed from block cache, got %d", res.freedBytes)
@@ -946,7 +949,7 @@ func TestReclaimToTarget_FullCopyReclaimedOnlyAfterBlocks(t *testing.T) {
 
 	// Target exceeds the block cache, so the engine must fall through to the
 	// full copy after evicting blocks.
-	res := sm.reclaimToTarget(250)
+	res := sm.reclaimToTarget(context.Background(), 250)
 
 	if res.freedBytes != 300 {
 		t.Fatalf("expected 300 bytes freed (100 blocks + 200 copy), got %d", res.freedBytes)
@@ -983,7 +986,7 @@ func TestReclaimToTarget_SingleActiveDVROvershootDoesNotUnderflow(t *testing.T) 
 	// One active DVR that frees 400 bytes — more than the 250 target — on its single eviction call.
 	sm.activeDVRHashes = func() map[string]bool { return map[string]bool{"dvr-1": true} }
 	var dvrCalls int64
-	sm.evictDVRSegmentsFn = func(_ string, target uint64) (int, uint64) {
+	sm.evictDVRSegmentsFn = func(_ context.Context, _ string, target uint64) (int, uint64) {
 		atomic.AddInt64(&dvrCalls, 1)
 		// The remaining deficit passed in must never be the underflowed near-max value.
 		if target > 1<<40 {
@@ -996,7 +999,7 @@ func TestReclaimToTarget_SingleActiveDVROvershootDoesNotUnderflow(t *testing.T) 
 	// full-copy stage would delete it.
 	_, clipPath := writeReclaimFixture(t, sm, 0, 200)
 
-	res := sm.reclaimToTarget(250)
+	res := sm.reclaimToTarget(context.Background(), 250)
 
 	if atomic.LoadInt64(&dvrCalls) != 1 {
 		t.Fatalf("expected exactly one DVR eviction call, got %d", atomic.LoadInt64(&dvrCalls))

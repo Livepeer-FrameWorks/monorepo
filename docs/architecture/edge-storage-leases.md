@@ -93,9 +93,10 @@ Successful evictions remove the copy through the shared artifact-index mutation 
 
 `IsDestructiveCleanupAllowed` (boot pause + tracker presence) gates the two-tier disk-write admission engine (`storage_admission.go`):
 
-- **Tier 2 (blocking)** `ensureRoomForDiskWrite` fails fast with a typed `storage.ErrInsufficientSpace` during boot pause instead of evicting — Foghorn retries the write on another node.
+- **Tier 2 (blocking)** `ensureRoomForDiskWrite` fails fast with a typed `storage.ErrInsufficientSpace` during boot pause instead of evicting — Foghorn retries the write on another node. Otherwise it evicts copies Foghorn confirms as durable (asked about 8 at a time) and waits for that no longer than its caller's context or 15 s; past that the write is refused and the eviction goes on in the background.
+- **Uploads never run inside admission.** A copy without a durable object is queued for one upload goroutine (`pressure_uploads.go`), shared with the periodic pressure pass, and is evicted by a later pass once Foghorn reports it durable.
 - **Tier 1 (proactive)** background cleanup is a no-op while paused.
-- **Playback-cache admission** degrades to `CacheMemoryOnly` rather than evicting when cleanup is paused or fails.
+- **Playback-cache admission** waits at most 2 s for room and degrades to `CacheMemoryOnly` when cleanup is paused, fails or takes longer.
 
 Within cleanup itself, every candidate delete goes through the lease-gated helpers; `ErrLeaseHeld` is a skip-and-retry, not a failure.
 

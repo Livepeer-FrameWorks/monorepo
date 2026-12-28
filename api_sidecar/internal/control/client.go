@@ -3259,7 +3259,7 @@ var (
 	processingJobHandler     ProcessingJobHandler
 
 	// CanDelete request/response tracking
-	canDeleteHandlers = make(map[string]chan *ipcpb.CanDeleteResponse)
+	canDeleteHandlers = make(map[string][]chan *ipcpb.CanDeleteResponse)
 	canDeleteMutex    = make(chan struct{}, 1)
 
 	// RelayResolve request/response tracking. Keyed by request_id (the relay
@@ -3725,8 +3725,18 @@ func RequestCanDelete(ctx context.Context, assetHash string) (bool, string, int6
 
 	// Register for response
 	canDeleteMutex <- struct{}{}
-	canDeleteHandlers[assetHash] = responseChan
+	canDeleteHandlers[assetHash] = append(canDeleteHandlers[assetHash], responseChan)
 	<-canDeleteMutex
+	defer func() {
+		canDeleteMutex <- struct{}{}
+		waiting := slices.DeleteFunc(canDeleteHandlers[assetHash], func(c chan *ipcpb.CanDeleteResponse) bool { return c == responseChan })
+		if len(waiting) == 0 {
+			delete(canDeleteHandlers, assetHash)
+		} else {
+			canDeleteHandlers[assetHash] = waiting
+		}
+		<-canDeleteMutex
+	}()
 
 	// Send request
 	req := &ipcpb.CanDeleteRequest{
@@ -3736,32 +3746,16 @@ func RequestCanDelete(ctx context.Context, assetHash string) (bool, string, int6
 
 	msg := &ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_CanDeleteRequest{CanDeleteRequest: req}}
 	if err := stream.Send(msg); err != nil {
-		// Cleanup
-		canDeleteMutex <- struct{}{}
-		delete(canDeleteHandlers, assetHash)
-		<-canDeleteMutex
 		return false, "", 0, fmt.Errorf("failed to send can-delete request: %w", err)
 	}
 
 	// Wait for response with timeout
 	select {
 	case resp := <-responseChan:
-		// Cleanup
-		canDeleteMutex <- struct{}{}
-		delete(canDeleteHandlers, assetHash)
-		<-canDeleteMutex
 		return resp.SafeToDelete, resp.Reason, resp.WarmDurationMs, nil
 	case <-ctx.Done():
-		// Cleanup on timeout
-		canDeleteMutex <- struct{}{}
-		delete(canDeleteHandlers, assetHash)
-		<-canDeleteMutex
 		return false, "", 0, ctx.Err()
 	case <-time.After(10 * time.Second):
-		// Cleanup on default timeout
-		canDeleteMutex <- struct{}{}
-		delete(canDeleteHandlers, assetHash)
-		<-canDeleteMutex
 		return false, "", 0, fmt.Errorf("timeout waiting for can-delete response")
 	}
 }
@@ -3772,11 +3766,9 @@ func handleCanDeleteResponse(response *ipcpb.CanDeleteResponse) {
 		return
 	}
 	canDeleteMutex <- struct{}{}
-	responseChan, exists := canDeleteHandlers[response.AssetHash]
-	<-canDeleteMutex
-
-	if exists {
-		offerResponse(responseChan, response)
+	defer func() { <-canDeleteMutex }()
+	for _, waiting := range canDeleteHandlers[response.AssetHash] {
+		offerResponse(waiting, response)
 	}
 }
 

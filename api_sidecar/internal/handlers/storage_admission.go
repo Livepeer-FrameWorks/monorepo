@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync/atomic"
+	"time"
 
 	"frameworks/api_sidecar/internal/admission"
 	"frameworks/api_sidecar/internal/leases"
@@ -60,6 +61,8 @@ func (sm *StorageManager) Decide(
 		return admission.CacheToDisk, nil
 
 	case admission.IntentPlaybackCache:
+		playbackCtx, cancel := context.WithTimeout(ctx, playbackReclaimWait)
+		defer cancel()
 		space, err := sm.mediaSpace()
 		if err != nil {
 			return admission.CacheMemoryOnly, nil //nolint:nilerr // safe fallback
@@ -71,14 +74,14 @@ func (sm *StorageManager) Decide(
 			}
 			if sizeBytes > 0 && sizeBytes > space.AvailableBytes {
 				if leases.IsDestructiveCleanupAllowed() {
-					if cleanupErr := sm.ensureRoomForDiskWrite(ctx, sizeBytes); cleanupErr == nil {
+					if cleanupErr := sm.ensureRoomForDiskWrite(playbackCtx, sizeBytes); cleanupErr == nil {
 						return admission.CacheToDisk, nil
 					}
 				}
 				return admission.CacheMemoryOnly, nil
 			}
 		}
-		if admitErr := sm.admitDiskWrite(ctx, sizeBytes); admitErr != nil {
+		if admitErr := sm.admitDiskWrite(playbackCtx, sizeBytes); admitErr != nil {
 			// Playback cache is opportunistic — failed admission means we
 			// still serve, just without writing through to disk.
 			return admission.CacheMemoryOnly, nil //nolint:nilerr // intentional graceful degradation
@@ -154,10 +157,21 @@ func (sm *StorageManager) admitDiskWrite(ctx context.Context, sizeBytes uint64) 
 	return nil
 }
 
+const (
+	// admissionReclaimWait bounds how long a write waits for room. Past it the
+	// caller is refused, so the work goes to a node that has room.
+	admissionReclaimWait = 15 * time.Second
+	// playbackReclaimWait is the same bound for a viewer's read, which is
+	// served from memory when the disk has no room.
+	playbackReclaimWait = 2 * time.Second
+)
+
 // ensureRoomForDiskWrite is the Tier-2 synchronous path. Called when the disk
 // already has less free space than sizeBytes. Runs fallbackCleanup with an
 // explicit byte target (sizeBytes + the storage reserve), then re-checks.
-// Returns storage.ErrInsufficientSpace on failure.
+// Returns storage.ErrInsufficientSpace on failure. It waits for the caller's
+// context or admissionReclaimWait, whichever ends first; a reclaim cut short
+// goes on in the background.
 func (sm *StorageManager) ensureRoomForDiskWrite(ctx context.Context, sizeBytes uint64) error {
 	if !leases.IsDestructiveCleanupAllowed() {
 		// Boot pause: cannot safely evict yet. Fail fast so Foghorn picks a
@@ -175,7 +189,9 @@ func (sm *StorageManager) ensureRoomForDiskWrite(ctx context.Context, sizeBytes 
 	}
 	bytesToFree := needed - space.AvailableBytes
 
-	if cleanupErr := sm.fallbackCleanupWithTarget(bytesToFree); cleanupErr != nil {
+	reclaimCtx, cancel := context.WithTimeout(ctx, admissionReclaimWait)
+	defer cancel()
+	if cleanupErr := sm.fallbackCleanupWithTarget(reclaimCtx, bytesToFree); cleanupErr != nil {
 		// Cleanup itself failed; propagate.
 		return fmt.Errorf("ensureRoomForDiskWrite cleanup: %w", cleanupErr)
 	}
@@ -186,6 +202,9 @@ func (sm *StorageManager) ensureRoomForDiskWrite(ctx context.Context, sizeBytes 
 		return fmt.Errorf("ensureRoomForDiskWrite recheck statfs: %w", err)
 	}
 	if space.AvailableBytes < sizeBytes {
+		if reclaimCtx.Err() != nil {
+			sm.kickoffBackgroundCleanup(sizeBytes)
+		}
 		return fmt.Errorf("%w: free=%dB need=%dB after cleanup", storage.ErrInsufficientSpace, space.AvailableBytes, sizeBytes)
 	}
 	return nil
@@ -237,7 +256,7 @@ func (sm *StorageManager) kickoffBackgroundCleanup(sizeBytes uint64) {
 		}
 
 		sm.logger.WithField("bytes_to_free", bytesToFree).Info("Background cleanup starting (proactive)")
-		if err := sm.fallbackCleanupWithTarget(bytesToFree); err != nil {
+		if err := sm.fallbackCleanupWithTarget(context.Background(), bytesToFree); err != nil {
 			sm.logger.WithError(err).Warn("Background cleanup failed")
 			return
 		}
