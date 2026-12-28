@@ -181,6 +181,10 @@ frameworks cluster detect --gitops-dir ~/work/gitops --cluster production
 
 Run read-only health checks across the cluster.
 
+A check marked `[FAIL]` counts as unhealthy and makes the command exit with an
+error. A check marked `[WARN]` needs attention but does not. A check that could
+not read what it judges is marked `[FAIL]`, except the edge checks, which warn.
+
 **Usage:**
 
 ```bash
@@ -2217,9 +2221,9 @@ a refresh or a current delivery has been stuck for more than five minutes, a cel
 refuses the current version, an authority that is still in use is past its
 validity, or a cell that attests placement enforcement still holds a tenant
 below placement schema 2 (named per cell). A fan-out backlog older than an hour and a cell that is not forgetting
-expired authorities are warnings. It probes Commodore and every cell's Foghorn
+expired authorities make it degraded. It probes Commodore and every cell's Foghorn
 database; a database or a count it could not read is reported as degraded, never
-as healthy.
+as healthy. Unhealthy and degraded both fail the check.
 
 ---
 

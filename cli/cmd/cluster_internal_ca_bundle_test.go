@@ -177,8 +177,8 @@ func TestDoctorInternalCABundleChecks(t *testing.T) {
 	if len(checks) != 1 {
 		t.Fatalf("undeclared bundle: %d checks, want one advisory", len(checks))
 	}
-	if o := checks[0].run(context.Background()); !o.passed || o.result.Status != yugabyteLayoutWarning || len(o.steps) == 0 {
-		t.Fatalf("undeclared bundle outcome: passed %t status %s steps %d", o.passed, o.result.Status, len(o.steps))
+	if o := checks[0].run(context.Background()); !o.passed() || o.result.Status != yugabyteLayoutWarning || len(o.steps) == 0 {
+		t.Fatalf("undeclared bundle outcome: passed %t status %s steps %d", o.passed(), o.result.Status, len(o.steps))
 	}
 
 	manifest.InternalCABundle = "internal-ca.pem"
@@ -189,8 +189,8 @@ func TestDoctorInternalCABundleChecks(t *testing.T) {
 	if len(checks) != 1 {
 		t.Fatalf("bundle with key material: %d checks", len(checks))
 	}
-	if o := checks[0].run(context.Background()); o.passed || !strings.Contains(o.result.Error, "private key") {
-		t.Fatalf("bundle with key material: passed %t error %q", o.passed, o.result.Error)
+	if o := checks[0].run(context.Background()); o.passed() || !strings.Contains(o.result.Error, "private key") {
+		t.Fatalf("bundle with key material: passed %t error %q", o.passed(), o.result.Error)
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, "internal-ca.pem"), []byte(bundle), 0o644); err != nil {

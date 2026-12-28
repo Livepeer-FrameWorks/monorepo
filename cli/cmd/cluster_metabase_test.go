@@ -356,7 +356,7 @@ func TestDoctorReportsMetabaseDatabaseOffTheManifestClickHouseHost(t *testing.T)
 	if !found {
 		t.Fatal("cluster doctor --deep does not check where the Metabase ClickHouse database connects")
 	}
-	if outcome.passed || outcome.result == nil || !strings.Contains(outcome.result.Error, "host 10.88.112.204 -> clickhouse-eu-1.internal") {
+	if outcome.passed() || outcome.result == nil || !strings.Contains(outcome.result.Error, "host 10.88.112.204 -> clickhouse-eu-1.internal") {
 		t.Fatalf("drifted database not reported: %+v", outcome.result)
 	}
 	if len(outcome.steps) == 0 || !strings.Contains(outcome.steps[0].Cmd, "cluster metabase sync") {
@@ -368,7 +368,7 @@ func TestDoctorReportsMetabaseDatabaseOffTheManifestClickHouseHost(t *testing.T)
 
 	fake.details["host"] = "clickhouse-eu-1.internal"
 	outcome, _ = runDoctorMetabaseDatabaseCheck(t, metabaseProvisionEnv())
-	if !outcome.passed {
+	if !outcome.passed() {
 		t.Fatalf("converged database failed the check: %+v", outcome.result)
 	}
 }
@@ -418,7 +418,7 @@ func TestDoctorWarnsWhenMetabaseAPIKeyCannotReadConnection(t *testing.T) {
 	if !found {
 		t.Fatal("cluster doctor --deep does not check where the Metabase ClickHouse database connects")
 	}
-	if outcome.counted() || outcome.passed || !strings.Contains(outcome.note, "Administrators") {
+	if outcome.counted() || outcome.passed() || !strings.Contains(outcome.note, "Administrators") {
 		t.Fatalf("hidden details outcome = %+v, want an uncounted warning naming the Administrators group", outcome)
 	}
 }

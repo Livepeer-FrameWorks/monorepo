@@ -290,7 +290,7 @@ a host where chrony is missing or unsynchronised, where the clock error
 (`|offset| + root delay/2 + root dispersion`) or the hybrid clock skew
 reaches 250 ms (half the abort bound, since two hosts can err in opposite
 directions), and reports a host degraded past 50 ms, with fewer than three
-selectable sources, or with falsetickers. The alert rules
+selectable sources, or with falsetickers, which also fails the check. The alert rules
 `HostClockErrorHigh` (`node_timex_maxerror_seconds` over 250 ms for 5 min, platform hosts only)
 and `YugabyteClockSkewHigh` (`hybrid_clock_skew` over 200 ms warning, 400 ms
 critical) page before a tserver aborts; `HostClockNotSynchronised` still

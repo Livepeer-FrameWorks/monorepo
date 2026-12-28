@@ -28,11 +28,18 @@ type doctorOutcome struct {
 	result    *health.CheckResult
 	miss      string
 	note      string
-	passed    bool
 	steps     []ux.NextStep
 }
 
 func (o doctorOutcome) counted() bool { return o.result != nil || o.miss != "" }
+
+func (o doctorOutcome) passed() bool { return o.result != nil && healthResultPassed(o.result) }
+
+// healthResultPassed decides the healthy count, the exit status and the printed mark of a check alike: a warning is
+// shown but passes, every other result that is not OK is a failure.
+func healthResultPassed(result *health.CheckResult) bool {
+	return result.OK || result.Status == yugabyteLayoutWarning
+}
 
 // doctorCheck is one independent probe. progress, when set, is printed if the check is still running when its section
 // is reached, so a slow check is visible instead of silent.

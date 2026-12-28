@@ -11,6 +11,7 @@ import (
 type ResultField struct {
 	Key    string
 	OK     bool
+	Warn   bool // neither held nor failed; ignored when OK
 	Detail string
 }
 
@@ -50,9 +51,12 @@ func Result(w io.Writer, fields []ResultField) {
 		} else {
 			fmt.Fprintf(w, "  %s:%s  ", f.Key, pad)
 		}
-		if f.OK {
+		switch {
+		case f.OK:
 			Success(w, detail)
-		} else {
+		case f.Warn:
+			Warn(w, detail)
+		default:
 			Fail(w, detail)
 		}
 	}

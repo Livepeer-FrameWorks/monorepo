@@ -110,7 +110,7 @@ func TestDoctorRegistersPostgresCollationCheck(t *testing.T) {
 				continue
 			}
 			outcome := check.run(context.Background())
-			if outcome.passed || outcome.result == nil || len(outcome.steps) == 0 || !strings.Contains(outcome.result.Error, "support@central") {
+			if outcome.passed() || outcome.result == nil || len(outcome.steps) == 0 || !strings.Contains(outcome.result.Error, "support@central") {
 				t.Fatalf("unreadable servers passed or named nothing: %+v", outcome)
 			}
 			return

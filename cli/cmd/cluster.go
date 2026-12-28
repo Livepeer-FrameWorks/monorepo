@@ -755,6 +755,9 @@ func newClusterDoctorCmd() *cobra.Command {
 		Short: "Health check for cluster infrastructure and services",
 		Long: `Health check for the cluster's infrastructure and application services.
 
+A check marked [FAIL] counts as unhealthy and makes the command exit with an
+error. A check marked [WARN] needs attention but does not.
+
 Default mode (read-only, no SOPS decryption):
   - Infrastructure reachability: Postgres/Yugabyte, Kafka, ClickHouse,
     Redis — port/connection probes only, not query performance or replication state.
@@ -1060,7 +1063,7 @@ func runDoctorWithControlPlane(cmd *cobra.Command, rc *resolvedCluster, deep boo
 		for _, o := range section {
 			if o.counted() {
 				totalChecks++
-				if o.passed {
+				if o.passed() {
 					passedChecks++
 				}
 			}
@@ -1082,7 +1085,7 @@ func runDoctorWithControlPlane(cmd *cobra.Command, rc *resolvedCluster, deep boo
 
 	ux.Result(out, []ux.ResultField{
 		{Key: "infrastructure + services", OK: passedChecks == totalChecks, Detail: fmt.Sprintf("%d/%d healthy", passedChecks, totalChecks)},
-		{Key: "control-plane", OK: cpReport.OK(), Detail: doctorControlPlaneDetail(cpReport, deep)},
+		{Key: "control-plane", OK: cpReport.OK(), Warn: !cpReport.Checked, Detail: doctorControlPlaneDetail(cpReport, deep)},
 	})
 
 	steps := append([]ux.NextStep{}, remediationSteps...)
@@ -1109,7 +1112,7 @@ func runDoctorWithControlPlane(cmd *cobra.Command, rc *resolvedCluster, deep boo
 // doctorInfraOutcome reports an infrastructure or service probe. Layout drift and unchecked edges are warnings that
 // count as passed; anything not OK gets the service's remediation step.
 func doctorInfraOutcome(name string, result *health.CheckResult) doctorOutcome {
-	o := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+	o := doctorOutcome{result: result}
 	if !result.OK {
 		if step := doctorServiceRemediation(name); step.Cmd != "" || step.Why != "" {
 			o.steps = append(o.steps, step)
@@ -1126,9 +1129,9 @@ func doctorMissOutcome(name, reason string) doctorOutcome {
 	return o
 }
 
-// doctorResultOutcome reports a check that passes only when OK and otherwise suggests step.
+// doctorResultOutcome suggests step unless the result is OK.
 func doctorResultOutcome(result *health.CheckResult, step ux.NextStep) doctorOutcome {
-	o := doctorOutcome{result: result, passed: result.OK}
+	o := doctorOutcome{result: result}
 	if !result.OK {
 		o.steps = append(o.steps, step)
 	}
@@ -1393,15 +1396,15 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 		progress: "listing edges the edge checks leave out",
 		run: func(ctx context.Context) doctorOutcome {
 			result := doctorEdgeInventory(ctx, rc)
-			return doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+			return doctorOutcome{result: result}
 		},
 	}, {
 		name:     "Edge config version",
 		progress: "reading every edge's config version from its Foghorn",
 		run: func(ctx context.Context) doctorOutcome {
 			result := doctorEdgeConfigVersions(ctx, rc)
-			o := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
-			if !o.passed {
+			o := doctorOutcome{result: result}
+			if !o.passed() {
 				o.steps = append(o.steps, ux.NextStep{
 					Cmd: "frameworks edge provision --manifest <edges.yaml> --dry-run",
 					Why: "Show each edge's config drift, then re-run without --dry-run to apply this CLI's edge config one node at a time.",
@@ -1412,7 +1415,7 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 	}}})
 	sections = append(sections, doctorSection{checks: []doctorCheck{{name: "Edge bandwidth capacity", progress: "reading node budgets and applied revisions", run: func(ctx context.Context) doctorOutcome {
 		result := doctorEdgeCapacity(ctx, rc)
-		outcome := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+		outcome := doctorOutcome{result: result}
 		if !result.OK {
 			outcome.steps = []ux.NextStep{{Cmd: "frameworks edge capacity show <node-id>", Why: "Inspect defaults and pending application, then set the real operator-owned link budgets."}}
 		}
@@ -1420,7 +1423,7 @@ func doctorSections(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[string]
 	}}}})
 	sections = append(sections, doctorSection{checks: []doctorCheck{{name: "Edge host facts", progress: "reading each edge's reported kernel and Mist sandbox facts", run: func(ctx context.Context) doctorOutcome {
 		result := doctorEdgeHostFacts(ctx, rc)
-		outcome := doctorOutcome{result: result, passed: result.OK || result.Status == yugabyteLayoutWarning}
+		outcome := doctorOutcome{result: result}
 		if !result.OK {
 			outcome.steps = []ux.NextStep{{Cmd: "frameworks cluster diagnose node <node-id>", Why: "Show the node's kernel, Landlock, Mist sandbox, controller package and edge-domain facts behind the warning."}}
 		}
@@ -1451,7 +1454,7 @@ func doctorDatabaseChecks(rc *resolvedCluster, pool *fwssh.Pool, sharedEnv map[s
 						break
 					}
 				}
-				o := doctorOutcome{result: result, passed: result.OK}
+				o := doctorOutcome{result: result}
 				switch {
 				case result.OK:
 				case strings.Contains(result.Error, "--deep"):
@@ -2147,8 +2150,9 @@ func renderDoctorControlPlane(cmd *cobra.Command, systemTenantID, qmAddr string,
 	case len(report.Warnings) == 0:
 		ux.Success(out, "control-plane verified")
 	default:
+		// Any finding makes the report not OK, which fails the command.
 		for _, w := range report.Warnings {
-			ux.Warn(out, w.Detail)
+			ux.Fail(out, w.Detail)
 		}
 	}
 
@@ -2173,9 +2177,9 @@ func doctorControlPlaneDetail(r readiness.Report, deep bool) string {
 		return "healthy"
 	}
 	if len(r.Warnings) == 1 {
-		return "1 warning"
+		return "1 problem"
 	}
-	return fmt.Sprintf("%d warnings", len(r.Warnings))
+	return fmt.Sprintf("%d problems", len(r.Warnings))
 }
 
 // doctorServiceRemediation maps a failing service name to a next-step.
@@ -2288,7 +2292,7 @@ func printHealthResult(cmd *cobra.Command, serviceName string, result *health.Ch
 	switch {
 	case result.OK:
 		ux.Success(cmd.OutOrStdout(), line)
-	case result.Status == "degraded", result.Status == yugabyteLayoutWarning:
+	case healthResultPassed(result):
 		ux.Warn(cmd.OutOrStdout(), line)
 	default:
 		ux.Fail(cmd.OutOrStdout(), line)

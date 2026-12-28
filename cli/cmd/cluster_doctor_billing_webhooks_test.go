@@ -24,7 +24,7 @@ func TestDoctorRegistersBillingWebhookCheckForPurserAlias(t *testing.T) {
 	for _, section := range doctorSections(rc, nil, nil, "", "", doctorCrashWindow, false) {
 		for _, check := range section.checks {
 			if strings.HasPrefix(check.name, "Stripe billing webhooks") {
-				if outcome := check.run(context.Background()); outcome.passed || len(outcome.steps) == 0 {
+				if outcome := check.run(context.Background()); outcome.passed() || len(outcome.steps) == 0 {
 					t.Fatal("unverified subscriptions passed without a remediation")
 				}
 				return

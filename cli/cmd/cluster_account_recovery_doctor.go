@@ -170,7 +170,7 @@ func doctorAccountRecovery(ctx context.Context, rc *resolvedCluster, pool *ssh.P
 	}
 	if len(expected) == 0 {
 		result.OK, result.Status, result.Message = true, "healthy", "no Commodore or Purser database in manifest"
-		return doctorOutcome{result: result, passed: true}
+		return doctorOutcome{result: result}
 	}
 	report := evaluateAccountRecoveryDoctor(expected, values)
 	report.warnings = append(report.warnings, unread...)
@@ -182,7 +182,7 @@ func doctorAccountRecovery(ctx context.Context, rc *resolvedCluster, pool *ssh.P
 	default:
 		result.OK, result.Status, result.Message = true, "healthy", strings.Join(report.notes, "; ")
 	}
-	return doctorOutcome{result: result, passed: result.OK, steps: report.steps}
+	return doctorOutcome{result: result, steps: report.steps}
 }
 
 // parseAccountRecoveryDoctorOutput returns database -> key -> raw value from

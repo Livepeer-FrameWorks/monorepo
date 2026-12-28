@@ -87,8 +87,8 @@ func TestDoctorControlPlaneDetail_distinguishesAllStates(t *testing.T) {
 		{"default mode + no check", readiness.Report{Checked: false}, false, "not verified (pass --deep"},
 		{"deep mode + still no check (insufficient context)", readiness.Report{Checked: false}, true, "not verified (insufficient context"},
 		{"checked + healthy", readiness.Report{Checked: true}, false, "healthy"},
-		{"checked + 1 warning", readiness.Report{Checked: true, Warnings: []readiness.Warning{{Subject: "x", Detail: "d"}}}, true, "1 warning"},
-		{"checked + 3 warnings", readiness.Report{Checked: true, Warnings: []readiness.Warning{{}, {}, {}}}, true, "3 warnings"},
+		{"checked + 1 warning", readiness.Report{Checked: true, Warnings: []readiness.Warning{{Subject: "x", Detail: "d"}}}, true, "1 problem"},
+		{"checked + 3 warnings", readiness.Report{Checked: true, Warnings: []readiness.Warning{{}, {}, {}}}, true, "3 problems"},
 	}
 	for _, tc := range cases {
 		got := doctorControlPlaneDetail(tc.r, tc.deep)
@@ -221,7 +221,7 @@ func TestDoctorResolveSystemTenantIDFromBootstrapAlias(t *testing.T) {
 			t.Fatalf("%s: warning = %+v, want an unresolved system tenant warning", name, warning)
 		}
 		report := readiness.Report{Checked: true, Warnings: []readiness.Warning{*warning}}
-		if report.OK() || doctorControlPlaneDetail(report, true) != "1 warning" {
+		if report.OK() || doctorControlPlaneDetail(report, true) != "1 problem" {
 			t.Fatalf("%s: report OK=%v detail=%q", name, report.OK(), doctorControlPlaneDetail(report, true))
 		}
 	}

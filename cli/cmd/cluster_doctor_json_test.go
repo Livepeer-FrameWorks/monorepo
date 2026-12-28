@@ -69,7 +69,7 @@ func TestDoctorVerboseJSONPreservesMetadataWithoutText(t *testing.T) {
 	printHealthResult(cmd, "fixture", result)
 	rc := &resolvedCluster{Manifest: &inventory.Manifest{}, ManifestPath: "fixture"}
 	sections := []doctorSection{{checks: []doctorCheck{{name: "fixture"}}}}
-	outcomes := [][]doctorOutcome{{{result: result, passed: true}}}
+	outcomes := [][]doctorOutcome{{{result: result}}}
 	if err := writeDoctorJSON(&out, rc, false, sections, outcomes, false, readiness.Report{}); err != nil {
 		t.Fatal(err)
 	}

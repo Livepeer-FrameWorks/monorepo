@@ -83,7 +83,7 @@ func TestDoctorRegistersAuthProjectionForEveryBackendAlias(t *testing.T) {
 			for _, check := range section.checks {
 				if strings.HasPrefix(check.name, "Session revocation projection") {
 					found = true
-					if outcome := check.run(context.Background()); outcome.passed {
+					if outcome := check.run(context.Background()); outcome.passed() {
 						t.Fatal("unreachable replica passed its auth projection check")
 					}
 				}

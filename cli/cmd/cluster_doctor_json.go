@@ -53,9 +53,10 @@ func writeDoctorJSON(out io.Writer, rc *resolvedCluster, deep bool, sections []d
 			}
 			item := doctorJSONCheck{Section: section.title, Name: check.name, State: "completed", Counted: outcome.counted(), Result: outcome.result, Error: outcome.miss, Note: outcome.note, Steps: outcome.steps}
 			if item.Counted {
-				item.Passed = &outcome.passed
+				passed := outcome.passed()
+				item.Passed = &passed
 				report.Summary.Total++
-				if outcome.passed {
+				if passed {
 					report.Summary.Passed++
 				} else {
 					report.Summary.Failed++

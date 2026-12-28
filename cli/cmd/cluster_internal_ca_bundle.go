@@ -119,7 +119,7 @@ func doctorInternalCABundleChecks(pool *fwssh.Pool, manifest *inventory.Manifest
 	if declared == "" {
 		result := &health.CheckResult{Name: "internal_ca_bundle", Status: yugabyteLayoutWarning, CheckedAt: time.Now(),
 			Error: "the manifest declares no internal_ca_bundle; operator commands decrypt the shared env to read the internal CA"}
-		return []doctorCheck{doctorStaticCheck("Internal CA bundle", doctorOutcome{result: result, passed: true, steps: []ux.NextStep{{
+		return []doctorCheck{doctorStaticCheck("Internal CA bundle", doctorOutcome{result: result, steps: []ux.NextStep{{
 			Cmd: "frameworks cluster secrets write-internal-ca-bundle",
 			Why: "Write the public CA bundle next to cluster.yaml, declare it as internal_ca_bundle, and commit both.",
 		}}})}

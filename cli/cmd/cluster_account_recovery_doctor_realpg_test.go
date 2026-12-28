@@ -92,7 +92,7 @@ func TestAccountRecoveryDoctorRealPG(t *testing.T) {
 	ctx := context.Background()
 
 	outcome := doctorAccountRecovery(ctx, &resolvedCluster{Manifest: manifest}, pool, "")
-	if !outcome.passed || outcome.result.Status != "healthy" {
+	if !outcome.passed() || outcome.result.Status != "healthy" {
 		t.Fatalf("clean platform: status=%s error=%q", outcome.result.Status, outcome.result.Error)
 	}
 
@@ -151,7 +151,7 @@ func TestAccountRecoveryDoctorRealPG(t *testing.T) {
 		SELECT tenant_id, id, 'ended', NOW() - INTERVAL '1 day', NOW(), 5, 'mailbox unavailable', NOW() FROM purser.tenant_subscriptions WHERE tenant_id = $1`, fallbackTenant)
 
 	outcome = doctorAccountRecovery(ctx, &resolvedCluster{Manifest: manifest}, pool, "")
-	if outcome.passed || outcome.result.Status != "unhealthy" {
+	if outcome.passed() || outcome.result.Status != "unhealthy" {
 		t.Fatalf("stuck platform passed: status=%s error=%q", outcome.result.Status, outcome.result.Error)
 	}
 	for _, want := range []string{
