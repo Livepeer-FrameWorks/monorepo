@@ -15,7 +15,7 @@ GO_BUILD_TAGS ?= nomsgpack
 GO_TAG_FLAGS = $(if $(strip $(GO_BUILD_TAGS)),-tags=$(GO_BUILD_TAGS),)
 GO_LINT_TAG_FLAGS = $(if $(strip $(GO_BUILD_TAGS)),--build-tags=$(GO_BUILD_TAGS),)
 # Every recipe and the scripts it calls run Go with these flags, so worktrees share one build cache.
-export GOFLAGS := $(shell $(CURDIR)/scripts/go-flags.sh)
+export GOFLAGS := $(shell $(abspath $(dir $(lastword $(MAKEFILE_LIST))))/scripts/go-flags.sh)
 SQLC_VERSION ?= v1.31.1
 GOLANGCI_LINT_VERSION ?= v2.14.0
 
