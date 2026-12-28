@@ -460,6 +460,7 @@ jobs:
               - 'pkg/database/sql/*.go'
               - 'pkg/datamigrate/**'
               - 'pkg/dns/**'
+              - 'pkg/dvr/**'
               - 'pkg/dvrpolicy/**'
               - 'pkg/electedjob/**'
               - 'pkg/email/**'

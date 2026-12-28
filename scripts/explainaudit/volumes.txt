@@ -57,6 +57,8 @@ commodore.tenant_watches 50
 commodore.operator_read_tokens 50
 navigator.internal_ca 5
 navigator.acme_accounts 10
+# One row per certificate order that is failing right now; a success or a week without a new attempt removes it.
+navigator.certificate_order_retries 200
 periscope.billing_cursors 50
 periscope.metering_leases 50
 periscope.elected_jobs 10
