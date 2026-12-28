@@ -85,10 +85,14 @@ func parseEventPayload(eventData string) *structpb.Struct {
 }
 
 // requireTenantID extracts tenant_id from request or context.
-// Ensures authenticated tenant IDs cannot be overridden by request payloads.
+// Only a platform-operator session may name a tenant other than its own; for
+// every other authenticated tenant the request payload cannot override it.
 // RequestTenantInterceptor has already refused a user token without a tenant
 // that names one, so a request tenant is taken as is from service calls only.
 func requireTenantID(ctx context.Context, reqTenantID string) (string, error) {
+	if middleware.IsOperatorSession(ctx) && reqTenantID != "" {
+		return reqTenantID, nil
+	}
 	ctxTenantID := middleware.GetTenantID(ctx)
 	if ctxTenantID != "" {
 		if reqTenantID != "" && reqTenantID != ctxTenantID {
