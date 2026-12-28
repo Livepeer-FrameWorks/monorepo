@@ -115,7 +115,11 @@ tables:
     tenant:
       - tenant_id
       - stream_tenant_id
-    expires: { from: timestamp, after: 90d }
+    # tenant_id owns the local cluster, stream_tenant_id the stream.
+    blank:
+      tenant_id: local_cluster source_node dest_node dtsc_url local_lat local_lon
+      stream_tenant_id: stream_name stream_id dtsc_url
+    once: ingest_id
     columns: timestamp tenant_id stream_tenant_id event_type local_cluster remote_cluster
       stream_name stream_id source_node dest_node dtsc_url latency_ms time_to_live_ms
       failure_reason queried_clusters responding_clusters total_candidates best_remote_score
@@ -132,7 +136,9 @@ tables:
     tenant:
       - tenant_id
       - content_tenant_id
-    expires: { from: hour, after: 365d }
+    blank:
+      tenant_id: local_cluster
+      content_tenant_id: ""
     columns: hour tenant_id content_tenant_id local_cluster remote_cluster event_type event_count
       sum_latency_ms sum_time_to_live_ms failure_count
   periscope.ingest_errors:
@@ -169,7 +175,11 @@ tables:
     tenant:
       - tenant_id
       - private_tenant_id
-    expires: { from: timestamp, after: 30d }
+    # tenant_id owns the gateway, private_tenant_id the stream it worked for.
+    blank:
+      tenant_id: gateway_id resource_id endpoint_uri resolved_ip public_data
+      private_tenant_id: private_data
+    once: event_id
     columns: tenant_id provider network_id environment timestamp event_id gateway_id gateway_region
       producer_kind kind resource_id endpoint_uri resolved_ip workload profile_key success
       qualifying failure_kind disposition latency_ms source_duration_ms response_headers_ms
@@ -388,7 +398,16 @@ tables:
     tenant:
       - tenant_id
       - stream_tenant_id
-    expires: { from: timestamp, after: 90d }
+    # tenant_id owns the serving cluster, stream_tenant_id the stream and its
+    # viewers. The stream ID is part of the sorting key and names nothing once
+    # the stream is erased.
+    blank:
+      tenant_id: selected_node node_latitude node_longitude node_name node_bucket_h3 node_bucket_res
+        selected_node_id cluster_id selected_cluster_id=cluster_id origin_cluster_id=cluster_id
+        stream_origin_cluster_id=cluster_id
+      stream_tenant_id: artifact_hash internal_name details client_ip client_country client_latitude
+        client_longitude client_bucket_h3 client_bucket_res
+    once: ingest_id
     columns: timestamp tenant_id stream_id artifact_hash internal_name selected_node status details
       score client_ip client_country client_latitude client_longitude client_bucket_h3
       client_bucket_res node_latitude node_longitude node_name node_bucket_h3

@@ -18,9 +18,8 @@ type TableCount struct {
 	Table string
 	Rule  Rule
 	Rows  int64
-	// Held is the number of rows that stay for now: rows a keep rule still
-	// keeps, rows that have not expired yet, or analytics that also name another
-	// account.
+	// Held is the number of rows that stay for now: rows a keep rule still keeps,
+	// rows that have not expired yet, or analytics that also name another account.
 	Held int64
 	// Undated is the number of held rows that are kept without an end.
 	Undated int64
@@ -88,7 +87,7 @@ func (b *sqlBuilder) count(ctx context.Context, conn Querier) ([]TableCount, err
 		}
 		count := TableCount{Table: name, Rule: table.Rule}
 		for _, column := range table.ColumnNames() {
-			if table.Columns.Rules[column] == RuleAnonymise {
+			if table.Columns.Rules[column] == RuleAnonymise || table.blanks(column) {
 				count.Anonymised = append(count.Anonymised, column)
 			}
 		}
@@ -116,6 +115,19 @@ func (t *Table) erasable() bool {
 	return t.Rule != RuleNotPersonal && t.Untraceable == "" && t.CopyOf == ""
 }
 
+// blanks reports whether a row that stays loses this column.
+func (t *Table) blanks(column string) bool {
+	for tenantColumn, blanks := range t.Blank {
+		if column == tenantColumn || slices.ContainsFunc(blanks, func(blank string) bool {
+			name, _, _ := strings.Cut(blank, "=")
+			return name == column
+		}) {
+			return true
+		}
+	}
+	return false
+}
+
 // sqlBuilder collects the arguments of one query. Every use of the tenant ID
 // is its own argument, because the columns it is compared with have different
 // types.
@@ -134,11 +146,12 @@ func (b *sqlBuilder) countQuery(name string) (string, []any, error) {
 	until := b.until(name, table)
 	held := b.held(table, "until")
 	if b.clickhouse {
-		if table.Rule == RuleDelete && table.Expires != nil {
-			until = fmt.Sprintf("if(%s, %s, NULL)", b.foreign(name, "t"), until)
+		pending := "0"
+		if table.Blank != nil {
+			pending, held = b.foreign(name, "t"), "pending"
 		}
-		from := fmt.Sprintf("FROM (SELECT %s AS until FROM %s AS t WHERE %s) AS r", until, name, b.owned(name, "t"))
-		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), toInt64(0) %s", held, from), b.args, nil
+		from := fmt.Sprintf("FROM (SELECT %s AS until, %s AS pending FROM %s AS t WHERE %s) AS r", until, pending, name, b.owned(name, "t"))
+		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), toInt64(countIf(pending)) %s", held, from), b.args, nil
 	}
 	_, pending, err := b.catalog.toClear(name, "t", table, b.tenant)
 	if err != nil {

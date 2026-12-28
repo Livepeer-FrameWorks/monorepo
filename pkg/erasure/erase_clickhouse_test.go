@@ -149,27 +149,180 @@ func TestEraseAnalyticsOfOneAccount_RealClickHouse(t *testing.T) {
 	}
 }
 
-// A row that names two accounts is evidence of both. It stays until it expires
-// by itself, and is reported as held until then.
-func TestEraseKeepsAnalyticsThatNameAnotherAccount_RealClickHouse(t *testing.T) {
+// analyticsTotals sums every measure of the rows that name an account in one
+// column: everything numeric that is neither blanked nor a time.
+func analyticsTotals(t *testing.T, conn *sql.DB, db *Database, table, column, tenant string) string {
+	t.Helper()
+	sums := []string{"toString(count())"}
+	if err := eachRow(t.Context(), conn, "SELECT name FROM system.columns WHERE database || '.' || table = "+quoteLiteral(table)+" AND match(type, '^(Nullable\\\\()?(U?Int|Float|Decimal)')", func(rows *sql.Rows) error {
+		var name string
+		err := rows.Scan(&name)
+		if !db.Tables[table].blanks(name) {
+			sums = append(sums, "toString(sum("+name+"))")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	final := ""
+	if table == "periscope.network_observations" {
+		final = " FINAL"
+	}
+	if strings.Contains(table, "hourly") {
+		sums[0] = "'summed'" // Rows of one key merge whenever ClickHouse likes.
+	}
+	var totals string
+	if err := conn.QueryRowContext(t.Context(), fmt.Sprintf("SELECT concat(%s, '') FROM %s%s WHERE toString(%s) = '%s'", strings.Join(sums, ", '|', "), table, final, column, tenant)).Scan(&totals); err != nil {
+		t.Fatal(err)
+	}
+	return totals
+}
+
+// seedFull writes a row whose text, addresses and places are all set.
+func seedFull(t *testing.T, conn *sql.DB, table string, tenants map[string]string) {
+	t.Helper()
+	columns, values := []string{}, []string{}
+	if err := eachRow(t.Context(), conn, "SELECT name, type FROM system.columns WHERE database || '.' || table = "+quoteLiteral(table)+" AND default_kind NOT IN ('MATERIALIZED', 'ALIAS')", func(rows *sql.Rows) error {
+		var name, kind string
+		if err := rows.Scan(&name, &kind); err != nil {
+			return err
+		}
+		value := "toString(generateUUIDv4())"
+		switch {
+		case tenants[name] != "":
+			value = quoteLiteral(tenants[name])
+		case strings.Contains(kind, "Date"):
+			value = "now()"
+		case strings.Contains(kind, "UUID"):
+			value = "generateUUIDv4()"
+		case strings.Contains(kind, "FixedString"):
+			value = "'NL'"
+		case !strings.Contains(kind, "String"):
+			value = "7"
+		case strings.HasSuffix(name, "cluster_id"):
+			value = "'cluster-of-the-owner'"
+		}
+		columns, values = append(columns, name), append(values, value)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	execAnalytics(t, conn, fmt.Sprintf("INSERT INTO %s (%s) SELECT %s", table, strings.Join(columns, ", "), strings.Join(values, ", ")))
+}
+
+func sharedAnalyticsTables(db *Database) []string {
+	return slices.DeleteFunc(erasedAnalyticsTables(db), func(name string) bool { return len(db.Tables[name].Tenant) < 2 })
+}
+
+// A row that names two accounts is part of the totals of both. Erasing one
+// empties what the row says about it and leaves the other account's figures.
+func TestEraseBlanksAnalyticsThatNameAnotherAccount_RealClickHouse(t *testing.T) {
 	conn, db := openAnalytics(t)
-	for _, table := range erasedAnalyticsTables(db) {
-		paths := db.Tables[table].Tenant
-		if len(paths) < 2 {
-			continue
+	tables := sharedAnalyticsTables(db)
+	if len(tables) != 4 {
+		t.Fatalf("tables = %v", tables)
+	}
+	erased, other := uuid.NewString(), uuid.NewString()
+	for _, table := range tables {
+		first, second := db.Tables[table].Tenant[0].Column, db.Tables[table].Tenant[1].Column
+		for range 3 {
+			seedFull(t, conn, table, map[string]string{first: erased, second: other})
+			seedFull(t, conn, table, map[string]string{first: other, second: erased})
+			seedFull(t, conn, table, map[string]string{first: other, second: other})
+			seedFull(t, conn, table, map[string]string{first: erased, second: erased})
 		}
-		erased, other := uuid.NewString(), uuid.NewString()
-		seedAnalytics(t, conn, table, map[string]string{paths[0].Column: erased, paths[1].Column: other})
-		seedAnalytics(t, conn, table, map[string]string{paths[0].Column: other, paths[1].Column: erased})
-		seedAnalytics(t, conn, table, map[string]string{paths[0].Column: erased, paths[1].Column: noTenant})
-		result := eraseAnalytics(t, conn, db, erased)
-		if n := countAnalytics(t, conn, fmt.Sprintf("%s WHERE toString(%s) = '%s' OR toString(%s) = '%[3]s'", table, paths[0].Column, other, paths[1].Column)); n != 2 {
-			t.Errorf("%s holds %d rows that name the other account, want 2", table, n)
-		}
-		for _, count := range result.Counts {
-			if count.Table == table && (count.Rows != 2 || count.Held != 2 || count.Until.Before(time.Now().Add(24*time.Hour))) {
-				t.Errorf("count = %+v, want two rows held until they expire", count)
+	}
+	// The hourly tables that views fill count as the other account's figures too.
+	views := map[string]string{"periscope.routing_cluster_hourly": "tenant_id", "periscope.federation_hourly": "tenant_id"}
+	totals := func() map[string]string {
+		found := map[string]string{}
+		for _, table := range tables {
+			for _, path := range db.Tables[table].Tenant {
+				found[table+" "+path.Column] = analyticsTotals(t, conn, db, table, path.Column, other)
 			}
+		}
+		for table, column := range views {
+			found[table] = analyticsTotals(t, conn, db, table, column, other)
+		}
+		return found
+	}
+	before := totals()
+	result := eraseAnalytics(t, conn, db, erased)
+	if result.Anonymised == 0 {
+		t.Error("no row was blanked")
+	}
+	for _, count := range result.Counts {
+		if count.Rows != 0 {
+			t.Errorf("%s still names the account in %d rows", count.Table, count.Rows)
+		}
+	}
+	for name, now := range totals() {
+		if now != before[name] {
+			t.Errorf("%s: the other account's totals were %s and are %s", name, before[name], now)
+		}
+	}
+	for _, table := range tables {
+		for _, path := range db.Tables[table].Tenant {
+			filled := []string{"0"}
+			for _, blank := range db.Tables[table].Blank[path.Column] {
+				column, _, _ := strings.Cut(blank, "=")
+				filled = append(filled, fmt.Sprintf("ifNull(toString(%s), '') NOT IN ('', '0', '\\0\\0')", column))
+			}
+			rest := db.Tables[table].Tenant[0].Column
+			if rest == path.Column {
+				rest = db.Tables[table].Tenant[1].Column
+			}
+			where := fmt.Sprintf("%s WHERE toString(%s) = '%s' AND ifNull(toString(%s), '%s') = '%s'", table, rest, other, path.Column, noTenant, noTenant)
+			if n := countAnalytics(t, conn, where); n == 0 {
+				t.Errorf("%s holds no blanked row of %s", table, path.Column)
+			}
+			if n := countAnalytics(t, conn, where+" AND ("+strings.Join(filled, " OR ")+")"); n != 0 {
+				t.Errorf("%s: %d blanked rows still say something about the account in %s", table, n, path.Column)
+			}
+		}
+	}
+	if again := eraseAnalytics(t, conn, db, erased); again.Deleted != 0 || again.Anonymised != 0 {
+		t.Errorf("a repeated call changed %d and %d rows", again.Deleted, again.Anonymised)
+	}
+	// A later erasure of the other account finds its rows by its own column.
+	eraseAnalytics(t, conn, db, other)
+}
+
+// An erasure that stops between the copy and the deletion writes no row twice.
+func TestEraseCopiesAnalyticsOnce_RealClickHouse(t *testing.T) {
+	conn, db := openAnalytics(t)
+	for _, table := range sharedAnalyticsTables(db) {
+		erased, other := uuid.NewString(), uuid.NewString()
+		first, second := db.Tables[table].Tenant[0].Column, db.Tables[table].Tenant[1].Column
+		for range 3 {
+			seedFull(t, conn, table, map[string]string{first: erased, second: other})
+		}
+		before := analyticsTotals(t, conn, db, table, second, other)
+		b, err := db.builder(t.Context(), conn, erased)
+		if err != nil {
+			t.Fatal(err)
+		}
+		columns, err := analyticsColumns(t.Context(), conn, table)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			statements, buildErr := b.blankStatements(t.Context(), conn, table, first, b.foreignAnalytics(table, first), columns)
+			if buildErr != nil || len(statements) != 2 {
+				t.Fatalf("%s: statements = %q, %v", table, statements, buildErr)
+			}
+			execAnalytics(t, conn, statements[0])
+		}
+		eraseAnalytics(t, conn, db, erased)
+		if after := analyticsTotals(t, conn, db, table, second, other); after != before {
+			t.Errorf("%s: the other account's totals were %s and are %s", table, before, after)
+		}
+		// Rows that arrive after the first pass are copied as well.
+		seedFull(t, conn, table, map[string]string{first: erased, second: other})
+		before = analyticsTotals(t, conn, db, table, second, other)
+		eraseAnalytics(t, conn, db, erased)
+		if after := analyticsTotals(t, conn, db, table, second, other); after != before {
+			t.Errorf("%s, a late row: the other account's totals were %s and are %s", table, before, after)
 		}
 	}
 }

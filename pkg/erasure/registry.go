@@ -58,8 +58,9 @@ type Database struct {
 	Log string `yaml:"log"`
 	// Settings are session settings for the statements that erase.
 	Settings map[string]string `yaml:"settings"`
-	// Before lists updates of the account's rows, found by tenant_id = $1, that
-	// run before anything is deleted or cleared. They must be safe to repeat.
+	// Before lists updates and deletions of the account's rows, found by a tenant
+	// column = $1, that run before anything else is deleted or cleared. They must
+	// be safe to repeat.
 	Before []string          `yaml:"before"`
 	Tables map[string]*Table `yaml:"tables"`
 }
@@ -86,10 +87,16 @@ type Table struct {
 	// becomes NULL, or empty where NULL is refused.
 	Replace map[string]string `yaml:"replace"`
 	Keep    *Keep             `yaml:"keep"`
-	// Expires is when the rows of an expiring table are gone. In a table whose
-	// rows are deleted and can name two accounts, it is the end of the rows that
-	// also name another account, which stay until then.
+	// Expires is when the rows of an expiring table are gone.
 	Expires *Expiry `yaml:"expires"`
+	// Blank is for analytics whose rows can name two accounts. A row that also
+	// names another account stays, because it is part of that account's totals,
+	// and loses what it says about the erased one: for each tenant column, that
+	// column and the ones listed here. "a=b" empties a where it equals b.
+	Blank map[string]Blanks `yaml:"blank"`
+	// Once names the column that tells one row from every other. Such a row is
+	// written once even when an interrupted erasure repeats.
+	Once    string  `yaml:"once"`
 	Columns Columns `yaml:"columns"`
 }
 
@@ -177,6 +184,14 @@ func (p *Paths) UnmarshalYAML(node *yaml.Node) error {
 		}
 		*p = append(*p, parsed)
 	}
+	return nil
+}
+
+// Blanks are the columns to empty, separated by spaces in the file.
+type Blanks []string
+
+func (b *Blanks) UnmarshalYAML(node *yaml.Node) error {
+	*b = strings.Fields(node.Value)
 	return nil
 }
 
@@ -285,6 +300,18 @@ func decodeStrict(content []byte, out any) error {
 	return nil
 }
 
+// bounded reports whether a statement of Before changes the rows of one account
+// in one registered table: its first condition is a tenant column of the table.
+func (db *Database) bounded(statement string) bool {
+	fields := strings.Fields(strings.Replace(statement, "DELETE FROM ", "DELETE ", 1))
+	if len(fields) < 2 || fields[0] != "UPDATE" && fields[0] != "DELETE" || db.Tables[fields[1]] == nil {
+		return false
+	}
+	return slices.ContainsFunc(db.Tables[fields[1]].Tenant, func(p Path) bool {
+		return p.Column != "" && strings.Contains(statement, "WHERE "+p.Column+" = $1")
+	})
+}
+
 func (db *Database) validate() error {
 	var problems []error
 	for name, columns := range db.Dates {
@@ -302,8 +329,8 @@ func (db *Database) validate() error {
 		problems = append(problems, fmt.Errorf("log %s is not registered", db.Log))
 	}
 	for _, statement := range db.Before {
-		if fields := strings.Fields(statement); len(fields) < 2 || fields[0] != "UPDATE" || db.Tables[fields[1]] == nil || !strings.Contains(statement, "WHERE tenant_id = $1") {
-			problems = append(problems, fmt.Errorf("before: %q does not update a registered table by tenant_id = $1", statement))
+		if !db.bounded(statement) {
+			problems = append(problems, fmt.Errorf("before: %q does not change a registered table by its tenant column = $1", statement))
 		}
 	}
 	for _, name := range db.TableNames() {
@@ -387,12 +414,35 @@ func (db *Database) tableProblems(name string) []string {
 			fail("keep until %s is neither a column nor a named date", keep.Until)
 		}
 	}
-	if table.Rule == RuleExpires && table.Expires == nil || table.Expires != nil && table.Rule != RuleExpires && (table.Rule != RuleDelete || len(table.Tenant) < 2 || db.Database != ClickHouseDatabase) {
-		fail("rule expires and the expires entry belong together, except in analytics that can name two accounts")
-	} else if db.Database == ClickHouseDatabase && table.Rule == RuleDelete && len(table.Tenant) > 1 && table.Expires == nil {
-		fail("needs the expires entry, the end of the rows that also name another account")
+	if (table.Rule == RuleExpires) != (table.Expires != nil) {
+		fail("rule expires and the expires entry belong together")
 	} else if table.Expires != nil && !table.has(table.Expires.From) {
 		fail("expiry starts from %q, which is not a column", table.Expires.From)
+	}
+
+	shared := db.Database == ClickHouseDatabase && table.Rule == RuleDelete && len(table.Tenant) > 1
+	if !shared && (table.Blank != nil || table.Once != "") {
+		fail("only analytics that can name two accounts are blanked")
+	}
+	if table.Once != "" && !table.has(table.Once) {
+		fail("once %s is not a column", table.Once)
+	}
+	for _, p := range table.Tenant {
+		if _, blanked := table.Blank[p.Column]; shared && !blanked {
+			fail("blank does not say what a row that also names another account loses with %s", p.Column)
+		}
+	}
+	for _, tenantColumn := range sortedKeys(table.Blank) {
+		if !slices.ContainsFunc(table.Tenant, func(p Path) bool { return p.Column == tenantColumn }) {
+			fail("blank %s is not a tenant column", tenantColumn)
+		}
+		for _, blank := range table.Blank[tenantColumn] {
+			for _, column := range strings.SplitN(blank, "=", 2) {
+				if !table.has(column) || strings.HasSuffix(column, "tenant_id") || column == table.Once {
+					fail("blank %s cannot empty %s", tenantColumn, blank)
+				}
+			}
+		}
 	}
 
 	switch {
