@@ -457,6 +457,7 @@ message BlocklistEntry {
   // report in batches, so the newest minute or two can be missing.
   int64 hit_count = 9;
   google.protobuf.Timestamp last_hit_at = 10; // Unset when the entry never refused anything.
+  string cause = 11; // abuse when an operator decided it, closure when closing an account placed it.
 }
 
 message BlocklistHit {
@@ -3689,9 +3690,21 @@ message TenantAccountState {
 // A request to erase a closed account.
 message AdminEraseTenantRequest {
   string tenant_id = 1; // Tenant UUID of a closed account.
-  string tenant_name = 2; // Exact Quartermaster name confirming the erasure.
+  string tenant_name = 2; // Exact Quartermaster name confirming the erasure; not needed to add settlements to a recorded request.
   string reference = 3; // Identifies the request without naming the person; an e-mail address is refused.
   string verification_method = 4; // How the requester was verified.
+  // Decisions about abuse that must not hold the erasure up, each named by its
+  // blocker. Repeating the request with its reference adds further ones.
+  repeated ErasureSettlement settlements = 5;
+}
+
+// An operator's decision to erase an account although a decision about its
+// abuse stands.
+message ErasureSettlement {
+  string blocker = 1; // ErasureBlocker.name.
+  string reason = 2; // Kept with the request; an e-mail address is refused.
+  string settled_by = 3; // Platform operator user UUID; ignored in a request.
+  google.protobuf.Timestamp settled_at = 4; // Ignored in a request.
 }
 
 message AccountErasure {
@@ -3705,6 +3718,7 @@ message AccountErasure {
   repeated AccountErasureService services = 8; // Ordered by stage, service and cell.
   string id = 9; // UUID of the request.
   google.protobuf.Timestamp progressed_at = 10; // When a service last erased a row or finished.
+  repeated ErasureSettlement settlements = 11;
 }
 
 message AccountErasureService {
@@ -3723,6 +3737,8 @@ message AccountErasureService {
   int32 stage = 13; // A service starts when every service of a lower stage has completed.
   google.protobuf.Timestamp attempted_at = 14;
   string unconfirmed = 15; // What was written off, because nobody can confirm any more that it is deleted.
+  bool not_applicable = 16; // The outside system is not in use here, so it holds nothing of the account.
+  string kept_outside = 17; // What an outside system must keep or gives no way to delete.
 }
 
 message AdminSuspendTenantRequest {

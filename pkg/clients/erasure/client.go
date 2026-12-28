@@ -110,3 +110,20 @@ func (c *GRPCClient) EraseTenantData(ctx context.Context, requestID, tenantID st
 	defer cancel()
 	return c.client.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID})
 }
+
+// EraseOutsideSystem erases the account in one outside system that the service
+// has access to. It must be repeated until the response is done.
+func (c *GRPCClient) EraseOutsideSystem(ctx context.Context, requestID, tenantID, system string, emails []string) (*erasurepb.EraseTenantDataResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.client.EraseOutsideSystem(ctx, &erasurepb.EraseOutsideSystemRequest{RequestId: requestID, TenantId: tenantID, System: system, EmailAddresses: emails})
+}
+
+// ListTenantAddresses names the e-mail addresses that the service holds for the
+// account and no other, and counts those that another account also has.
+func (c *GRPCClient) ListTenantAddresses(ctx context.Context, tenantID string) ([]string, int64, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	response, err := c.client.ListTenantAddresses(ctx, &erasurepb.ListTenantAddressesRequest{TenantId: tenantID})
+	return response.GetEmailAddresses(), response.GetShared(), err
+}

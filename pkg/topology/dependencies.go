@@ -78,6 +78,7 @@ var serviceDependencies = map[string][]ServiceDependency{
 		{TargetServiceID: "lookout", EnvKey: "LOOKOUT_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Optional: true, Purpose: "erasing a closed account"},
 		{TargetServiceID: "bosun", EnvKey: "BOSUN_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeAggregatorRegion, Optional: true, Purpose: "erasing a closed account"},
 		{TargetServiceID: "network-observer", EnvKey: "NETWORK_OBSERVER_URL", Transport: "https", DNSScope: DNSScopeAggregatorRegion, Optional: true, Purpose: "erasing a closed account"},
+		{TargetServiceID: "deckhand", EnvKey: "DECKHAND_GRPC_ADDR", Transport: "grpc", Optional: true, Purpose: "erasing the support contact of a closed account"},
 	},
 	"deckhand": {
 		{TargetServiceID: "quartermaster", EnvKey: "QUARTERMASTER_GRPC_ADDR", Transport: "grpc", DNSScope: DNSScopeGlobal, Purpose: "tenant and bootstrap lookups"},

@@ -19,8 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	TenantErasureService_CountTenantData_FullMethodName = "/erasure.TenantErasureService/CountTenantData"
-	TenantErasureService_EraseTenantData_FullMethodName = "/erasure.TenantErasureService/EraseTenantData"
+	TenantErasureService_CountTenantData_FullMethodName     = "/erasure.TenantErasureService/CountTenantData"
+	TenantErasureService_EraseTenantData_FullMethodName     = "/erasure.TenantErasureService/EraseTenantData"
+	TenantErasureService_EraseOutsideSystem_FullMethodName  = "/erasure.TenantErasureService/EraseOutsideSystem"
+	TenantErasureService_ListTenantAddresses_FullMethodName = "/erasure.TenantErasureService/ListTenantAddresses"
 )
 
 // TenantErasureServiceClient is the client API for TenantErasureService service.
@@ -37,6 +39,15 @@ type TenantErasureServiceClient interface {
 	// whether anything is left. Commodore repeats the call until it is done;
 	// repeating it is always safe. Requires the service token.
 	EraseTenantData(ctx context.Context, in *EraseTenantDataRequest, opts ...grpc.CallOption) (*EraseTenantDataResponse, error)
+	// Erases the account in one outside system that this service has access to,
+	// for example its customer at a payment provider. It changes none of the
+	// service's own rows, which name the account there. Commodore repeats the call
+	// until it is done; repeating it is always safe. Requires the service token.
+	EraseOutsideSystem(ctx context.Context, in *EraseOutsideSystemRequest, opts ...grpc.CallOption) (*EraseTenantDataResponse, error)
+	// Names the e-mail addresses the service holds for the account, by which its
+	// mail and newsletter entries are found before the service forgets them.
+	// Requires the service token.
+	ListTenantAddresses(ctx context.Context, in *ListTenantAddressesRequest, opts ...grpc.CallOption) (*ListTenantAddressesResponse, error)
 }
 
 type tenantErasureServiceClient struct {
@@ -67,6 +78,26 @@ func (c *tenantErasureServiceClient) EraseTenantData(ctx context.Context, in *Er
 	return out, nil
 }
 
+func (c *tenantErasureServiceClient) EraseOutsideSystem(ctx context.Context, in *EraseOutsideSystemRequest, opts ...grpc.CallOption) (*EraseTenantDataResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EraseTenantDataResponse)
+	err := c.cc.Invoke(ctx, TenantErasureService_EraseOutsideSystem_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *tenantErasureServiceClient) ListTenantAddresses(ctx context.Context, in *ListTenantAddressesRequest, opts ...grpc.CallOption) (*ListTenantAddressesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListTenantAddressesResponse)
+	err := c.cc.Invoke(ctx, TenantErasureService_ListTenantAddresses_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TenantErasureServiceServer is the server API for TenantErasureService service.
 // All implementations must embed UnimplementedTenantErasureServiceServer
 // for forward compatibility.
@@ -81,6 +112,15 @@ type TenantErasureServiceServer interface {
 	// whether anything is left. Commodore repeats the call until it is done;
 	// repeating it is always safe. Requires the service token.
 	EraseTenantData(context.Context, *EraseTenantDataRequest) (*EraseTenantDataResponse, error)
+	// Erases the account in one outside system that this service has access to,
+	// for example its customer at a payment provider. It changes none of the
+	// service's own rows, which name the account there. Commodore repeats the call
+	// until it is done; repeating it is always safe. Requires the service token.
+	EraseOutsideSystem(context.Context, *EraseOutsideSystemRequest) (*EraseTenantDataResponse, error)
+	// Names the e-mail addresses the service holds for the account, by which its
+	// mail and newsletter entries are found before the service forgets them.
+	// Requires the service token.
+	ListTenantAddresses(context.Context, *ListTenantAddressesRequest) (*ListTenantAddressesResponse, error)
 	mustEmbedUnimplementedTenantErasureServiceServer()
 }
 
@@ -96,6 +136,12 @@ func (UnimplementedTenantErasureServiceServer) CountTenantData(context.Context, 
 }
 func (UnimplementedTenantErasureServiceServer) EraseTenantData(context.Context, *EraseTenantDataRequest) (*EraseTenantDataResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EraseTenantData not implemented")
+}
+func (UnimplementedTenantErasureServiceServer) EraseOutsideSystem(context.Context, *EraseOutsideSystemRequest) (*EraseTenantDataResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EraseOutsideSystem not implemented")
+}
+func (UnimplementedTenantErasureServiceServer) ListTenantAddresses(context.Context, *ListTenantAddressesRequest) (*ListTenantAddressesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListTenantAddresses not implemented")
 }
 func (UnimplementedTenantErasureServiceServer) mustEmbedUnimplementedTenantErasureServiceServer() {}
 func (UnimplementedTenantErasureServiceServer) testEmbeddedByValue()                              {}
@@ -154,6 +200,42 @@ func _TenantErasureService_EraseTenantData_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TenantErasureService_EraseOutsideSystem_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EraseOutsideSystemRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantErasureServiceServer).EraseOutsideSystem(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantErasureService_EraseOutsideSystem_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantErasureServiceServer).EraseOutsideSystem(ctx, req.(*EraseOutsideSystemRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TenantErasureService_ListTenantAddresses_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListTenantAddressesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantErasureServiceServer).ListTenantAddresses(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantErasureService_ListTenantAddresses_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantErasureServiceServer).ListTenantAddresses(ctx, req.(*ListTenantAddressesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TenantErasureService_ServiceDesc is the grpc.ServiceDesc for TenantErasureService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -168,6 +250,14 @@ var TenantErasureService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EraseTenantData",
 			Handler:    _TenantErasureService_EraseTenantData_Handler,
+		},
+		{
+			MethodName: "EraseOutsideSystem",
+			Handler:    _TenantErasureService_EraseOutsideSystem_Handler,
+		},
+		{
+			MethodName: "ListTenantAddresses",
+			Handler:    _TenantErasureService_ListTenantAddresses_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

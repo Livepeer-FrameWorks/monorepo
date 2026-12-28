@@ -27,13 +27,17 @@ func TestPeriscopeMethodsKeepCustomersApart(t *testing.T) {
 	registerPeriscopeServices(server, &PeriscopeServer{clickhouse: recorder.DB(), logger: logging.NewLogger()})
 
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "periscope", Recorder: recorder, MaxListed: 17,
+		Server: server, Audience: "periscope", Recorder: recorder, MaxListed: 19,
 		Proofs: map[string]func(*testing.T){
 			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:           TestOnlyAServiceErasesAnAccount,
 			periscopepb.AggregatedAnalyticsService_GetClusterBootOps_FullMethodName: TestClusterStatisticsNeedOwnershipOrOperatorRights,
 			periscopepb.AggregatedAnalyticsService_GetClusterQoeOps_FullMethodName:  TestClusterStatisticsNeedOwnershipOrOperatorRights,
 		},
 		Listed: []methodaccess.Listed{
+			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
+				erasurepb.TenantErasureService_EraseOutsideSystem_FullMethodName,
+				erasurepb.TenantErasureService_ListTenantAddresses_FullMethodName,
+			}},
 			{Kind: methodaccess.ServiceOnly, Reason: "aggregates over every tenant that the gateway authorizes or redacts before it answers", Methods: []string{
 				periscopepb.AggregatedAnalyticsService_GetClusterWorkload_FullMethodName,
 				periscopepb.NetworkObservationService_GetNetworkObservations_FullMethodName,

@@ -16,6 +16,24 @@ service TenantErasureService {
   // whether anything is left. Commodore repeats the call until it is done;
   // repeating it is always safe. Requires the service token.
   rpc EraseTenantData(EraseTenantDataRequest) returns (EraseTenantDataResponse);
+  // Erases the account in one outside system that this service has access to,
+  // for example its customer at a payment provider. It changes none of the
+  // service's own rows, which name the account there. Commodore repeats the call
+  // until it is done; repeating it is always safe. Requires the service token.
+  rpc EraseOutsideSystem(EraseOutsideSystemRequest) returns (EraseTenantDataResponse);
+  // Names the e-mail addresses the service holds for the account, by which its
+  // mail and newsletter entries are found before the service forgets them.
+  // Requires the service token.
+  rpc ListTenantAddresses(ListTenantAddressesRequest) returns (ListTenantAddressesResponse);
+}
+
+message ListTenantAddressesRequest {
+  string tenant_id = 1; // Tenant UUID.
+}
+
+message ListTenantAddressesResponse {
+  repeated string email_addresses = 1; // Held for this account and no other.
+  int64 shared = 2; // Addresses that another account also has.
 }
 
 message CountTenantDataRequest {
@@ -26,6 +44,15 @@ message CountTenantDataRequest {
 message EraseTenantDataRequest {
   string request_id = 1; // UUID of the erasure request.
   string tenant_id = 2; // Tenant UUID.
+}
+
+message EraseOutsideSystemRequest {
+  string request_id = 1; // UUID of the erasure request.
+  string tenant_id = 2; // Tenant UUID.
+  string system = 3; // The name in the erasure registry, for example stripe.
+  // Addresses that belong to this account only, for a system that knows a
+  // person by nothing else.
+  repeated string email_addresses = 4;
 }
 
 message EraseTenantDataResponse {
@@ -46,6 +73,11 @@ message EraseTenantDataResponse {
   // What was written off, because nobody can confirm any more that it is
   // deleted. It does not keep the service from being done.
   repeated string unconfirmed = 10;
+  // The outside system is not in use here, so it holds nothing of the account.
+  // Set with done.
+  bool not_applicable = 11;
+  // What the outside system must keep or gives no way to delete.
+  repeated string kept_outside = 12;
 }
 
 message CountTenantDataResponse {
@@ -71,7 +103,11 @@ message TenantDataCount {
 message ErasureBlocker {
   // account_open, platform_operator, system_tenant, open_billing,
   // prepaid_balance, owned_clusters, owned_nodes, suspended, contained, watched
-  // or blocklisted. In waiting_for also media, analytics or not_available.
+  // or blocklisted. In waiting_for also media, analytics, outside or
+  // not_available.
   string code = 1;
   string detail = 2;
+  // What a settlement names it by: the code, with the ID of the stream or the
+  // blocklist entry after a colon. Empty for a blocker that must be removed.
+  string name = 3;
 }

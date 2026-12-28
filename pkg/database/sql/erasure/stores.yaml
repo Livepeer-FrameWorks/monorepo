@@ -86,8 +86,8 @@ outside:
     hosts: [api.cdp.coinbase.com, api.etherscan.io]
   certificate authorities:
     rule: delete
-    holds: The contact address of a certificate account and the names of issued certificates
-    code: [api_dns/internal/logic/cert.go]
+    holds: Certificate accounts under the platform's own contact address, and the names of issued certificates
+    code: [api_dns/internal/logic/cert.go, api_dns/internal/logic/tenant_erasure.go]
   chatwoot:
     rule: delete
     holds: The support contact with name and address, and its conversations
@@ -105,7 +105,7 @@ outside:
   email provider:
     rule: delete
     holds: Sent account, billing and contact mail
-    code: [pkg/email/sender.go]
+    code: [pkg/email/sender.go, pkg/email/jmap.go]
   language models:
     rule: delete
     holds: Conversations with the assistant that were sent for an answer

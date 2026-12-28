@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -360,4 +361,37 @@ func (info *SubscriberInfo) IsSubscribedToList(listID int) bool {
 		}
 	}
 	return false
+}
+
+// DeleteSubscriber deletes the subscriber with an address, with every list
+// membership and the opt-out from later mail. It reports false when there is
+// none.
+func (c *Client) DeleteSubscriber(ctx context.Context, email string) (bool, error) {
+	info, exists, err := c.GetSubscriber(ctx, email)
+	if err != nil || !exists {
+		return false, err
+	}
+	resp, err := c.doRequest(ctx, func(ctx context.Context) (*http.Request, error) {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodDelete, fmt.Sprintf("%s/api/subscribers/%d", c.baseURL, info.ID), nil)
+		if reqErr != nil {
+			return nil, reqErr
+		}
+		req.SetBasicAuth(c.username, c.password)
+		return req, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode >= 400 && resp.StatusCode != http.StatusNotFound {
+		return false, &APIError{StatusCode: resp.StatusCode}
+	}
+	// Listmonk answers success for an ID that it does not have.
+	if _, exists, err = c.GetSubscriber(ctx, email); err != nil {
+		return false, err
+	}
+	if exists {
+		return false, errors.New("listmonk still has the subscriber")
+	}
+	return true, nil
 }

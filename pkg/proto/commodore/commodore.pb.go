@@ -703,6 +703,7 @@ type BlocklistEntry struct {
 	// report in batches, so the newest minute or two can be missing.
 	HitCount      int64                  `protobuf:"varint,9,opt,name=hit_count,json=hitCount,proto3" json:"hit_count,omitempty"`
 	LastHitAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=last_hit_at,json=lastHitAt,proto3" json:"last_hit_at,omitempty"` // Unset when the entry never refused anything.
+	Cause         string                 `protobuf:"bytes,11,opt,name=cause,proto3" json:"cause,omitempty"`                            // abuse when an operator decided it, closure when closing an account placed it.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -805,6 +806,13 @@ func (x *BlocklistEntry) GetLastHitAt() *timestamppb.Timestamp {
 		return x.LastHitAt
 	}
 	return nil
+}
+
+func (x *BlocklistEntry) GetCause() string {
+	if x != nil {
+		return x.Cause
+	}
+	return ""
 }
 
 type BlocklistHit struct {
@@ -22305,11 +22313,14 @@ func (x *TenantAccountState) GetErasure() *AccountErasure {
 type AdminEraseTenantRequest struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	TenantId           string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`                               // Tenant UUID of a closed account.
-	TenantName         string                 `protobuf:"bytes,2,opt,name=tenant_name,json=tenantName,proto3" json:"tenant_name,omitempty"`                         // Exact Quartermaster name confirming the erasure.
+	TenantName         string                 `protobuf:"bytes,2,opt,name=tenant_name,json=tenantName,proto3" json:"tenant_name,omitempty"`                         // Exact Quartermaster name confirming the erasure; not needed to add settlements to a recorded request.
 	Reference          string                 `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`                                             // Identifies the request without naming the person; an e-mail address is refused.
 	VerificationMethod string                 `protobuf:"bytes,4,opt,name=verification_method,json=verificationMethod,proto3" json:"verification_method,omitempty"` // How the requester was verified.
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// Decisions about abuse that must not hold the erasure up, each named by its
+	// blocker. Repeating the request with its reference adds further ones.
+	Settlements   []*ErasureSettlement `protobuf:"bytes,5,rep,name=settlements,proto3" json:"settlements,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AdminEraseTenantRequest) Reset() {
@@ -22370,6 +22381,83 @@ func (x *AdminEraseTenantRequest) GetVerificationMethod() string {
 	return ""
 }
 
+func (x *AdminEraseTenantRequest) GetSettlements() []*ErasureSettlement {
+	if x != nil {
+		return x.Settlements
+	}
+	return nil
+}
+
+// An operator's decision to erase an account although a decision about its
+// abuse stands.
+type ErasureSettlement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Blocker       string                 `protobuf:"bytes,1,opt,name=blocker,proto3" json:"blocker,omitempty"`                      // ErasureBlocker.name.
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`                        // Kept with the request; an e-mail address is refused.
+	SettledBy     string                 `protobuf:"bytes,3,opt,name=settled_by,json=settledBy,proto3" json:"settled_by,omitempty"` // Platform operator user UUID; ignored in a request.
+	SettledAt     *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=settled_at,json=settledAt,proto3" json:"settled_at,omitempty"` // Ignored in a request.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ErasureSettlement) Reset() {
+	*x = ErasureSettlement{}
+	mi := &file_commodore_proto_msgTypes[309]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ErasureSettlement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ErasureSettlement) ProtoMessage() {}
+
+func (x *ErasureSettlement) ProtoReflect() protoreflect.Message {
+	mi := &file_commodore_proto_msgTypes[309]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ErasureSettlement.ProtoReflect.Descriptor instead.
+func (*ErasureSettlement) Descriptor() ([]byte, []int) {
+	return file_commodore_proto_rawDescGZIP(), []int{309}
+}
+
+func (x *ErasureSettlement) GetBlocker() string {
+	if x != nil {
+		return x.Blocker
+	}
+	return ""
+}
+
+func (x *ErasureSettlement) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *ErasureSettlement) GetSettledBy() string {
+	if x != nil {
+		return x.SettledBy
+	}
+	return ""
+}
+
+func (x *ErasureSettlement) GetSettledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SettledAt
+	}
+	return nil
+}
+
 type AccountErasure struct {
 	state              protoimpl.MessageState   `protogen:"open.v1"`
 	State              string                   `protobuf:"bytes,1,opt,name=state,proto3" json:"state,omitempty"`                                                     // requested, erasing or completed.
@@ -22382,13 +22470,14 @@ type AccountErasure struct {
 	Services           []*AccountErasureService `protobuf:"bytes,8,rep,name=services,proto3" json:"services,omitempty"`                              // Ordered by stage, service and cell.
 	Id                 string                   `protobuf:"bytes,9,opt,name=id,proto3" json:"id,omitempty"`                                          // UUID of the request.
 	ProgressedAt       *timestamppb.Timestamp   `protobuf:"bytes,10,opt,name=progressed_at,json=progressedAt,proto3" json:"progressed_at,omitempty"` // When a service last erased a row or finished.
+	Settlements        []*ErasureSettlement     `protobuf:"bytes,11,rep,name=settlements,proto3" json:"settlements,omitempty"`
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
 
 func (x *AccountErasure) Reset() {
 	*x = AccountErasure{}
-	mi := &file_commodore_proto_msgTypes[309]
+	mi := &file_commodore_proto_msgTypes[310]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22400,7 +22489,7 @@ func (x *AccountErasure) String() string {
 func (*AccountErasure) ProtoMessage() {}
 
 func (x *AccountErasure) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[309]
+	mi := &file_commodore_proto_msgTypes[310]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22413,7 +22502,7 @@ func (x *AccountErasure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountErasure.ProtoReflect.Descriptor instead.
 func (*AccountErasure) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{309}
+	return file_commodore_proto_rawDescGZIP(), []int{310}
 }
 
 func (x *AccountErasure) GetState() string {
@@ -22486,6 +22575,13 @@ func (x *AccountErasure) GetProgressedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *AccountErasure) GetSettlements() []*ErasureSettlement {
+	if x != nil {
+		return x.Settlements
+	}
+	return nil
+}
+
 type AccountErasureService struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Service        string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`             // A service, an outside system, media, or recount.
@@ -22502,14 +22598,16 @@ type AccountErasureService struct {
 	WaitingFor     string                 `protobuf:"bytes,12,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`                 // Why the service is not erased, while its state is waiting.
 	Stage          int32                  `protobuf:"varint,13,opt,name=stage,proto3" json:"stage,omitempty"`                                            // A service starts when every service of a lower stage has completed.
 	AttemptedAt    *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=attempted_at,json=attemptedAt,proto3" json:"attempted_at,omitempty"`
-	Unconfirmed    string                 `protobuf:"bytes,15,opt,name=unconfirmed,proto3" json:"unconfirmed,omitempty"` // What was written off, because nobody can confirm any more that it is deleted.
+	Unconfirmed    string                 `protobuf:"bytes,15,opt,name=unconfirmed,proto3" json:"unconfirmed,omitempty"`                           // What was written off, because nobody can confirm any more that it is deleted.
+	NotApplicable  bool                   `protobuf:"varint,16,opt,name=not_applicable,json=notApplicable,proto3" json:"not_applicable,omitempty"` // The outside system is not in use here, so it holds nothing of the account.
+	KeptOutside    string                 `protobuf:"bytes,17,opt,name=kept_outside,json=keptOutside,proto3" json:"kept_outside,omitempty"`        // What an outside system must keep or gives no way to delete.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
 func (x *AccountErasureService) Reset() {
 	*x = AccountErasureService{}
-	mi := &file_commodore_proto_msgTypes[310]
+	mi := &file_commodore_proto_msgTypes[311]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22521,7 +22619,7 @@ func (x *AccountErasureService) String() string {
 func (*AccountErasureService) ProtoMessage() {}
 
 func (x *AccountErasureService) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[310]
+	mi := &file_commodore_proto_msgTypes[311]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22534,7 +22632,7 @@ func (x *AccountErasureService) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccountErasureService.ProtoReflect.Descriptor instead.
 func (*AccountErasureService) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{310}
+	return file_commodore_proto_rawDescGZIP(), []int{311}
 }
 
 func (x *AccountErasureService) GetService() string {
@@ -22642,6 +22740,20 @@ func (x *AccountErasureService) GetUnconfirmed() string {
 	return ""
 }
 
+func (x *AccountErasureService) GetNotApplicable() bool {
+	if x != nil {
+		return x.NotApplicable
+	}
+	return false
+}
+
+func (x *AccountErasureService) GetKeptOutside() string {
+	if x != nil {
+		return x.KeptOutside
+	}
+	return ""
+}
+
 type AdminSuspendTenantRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Tenant UUID; the system tenant cannot be suspended.
@@ -22652,7 +22764,7 @@ type AdminSuspendTenantRequest struct {
 
 func (x *AdminSuspendTenantRequest) Reset() {
 	*x = AdminSuspendTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[311]
+	mi := &file_commodore_proto_msgTypes[312]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22664,7 +22776,7 @@ func (x *AdminSuspendTenantRequest) String() string {
 func (*AdminSuspendTenantRequest) ProtoMessage() {}
 
 func (x *AdminSuspendTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[311]
+	mi := &file_commodore_proto_msgTypes[312]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22677,7 +22789,7 @@ func (x *AdminSuspendTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminSuspendTenantRequest.ProtoReflect.Descriptor instead.
 func (*AdminSuspendTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{311}
+	return file_commodore_proto_rawDescGZIP(), []int{312}
 }
 
 func (x *AdminSuspendTenantRequest) GetTenantId() string {
@@ -22704,7 +22816,7 @@ type AdminUnsuspendTenantRequest struct {
 
 func (x *AdminUnsuspendTenantRequest) Reset() {
 	*x = AdminUnsuspendTenantRequest{}
-	mi := &file_commodore_proto_msgTypes[312]
+	mi := &file_commodore_proto_msgTypes[313]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22716,7 +22828,7 @@ func (x *AdminUnsuspendTenantRequest) String() string {
 func (*AdminUnsuspendTenantRequest) ProtoMessage() {}
 
 func (x *AdminUnsuspendTenantRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[312]
+	mi := &file_commodore_proto_msgTypes[313]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22729,7 +22841,7 @@ func (x *AdminUnsuspendTenantRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnsuspendTenantRequest.ProtoReflect.Descriptor instead.
 func (*AdminUnsuspendTenantRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{312}
+	return file_commodore_proto_rawDescGZIP(), []int{313}
 }
 
 func (x *AdminUnsuspendTenantRequest) GetTenantId() string {
@@ -22763,7 +22875,7 @@ type AdminTenantSuspensionResponse struct {
 
 func (x *AdminTenantSuspensionResponse) Reset() {
 	*x = AdminTenantSuspensionResponse{}
-	mi := &file_commodore_proto_msgTypes[313]
+	mi := &file_commodore_proto_msgTypes[314]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22775,7 +22887,7 @@ func (x *AdminTenantSuspensionResponse) String() string {
 func (*AdminTenantSuspensionResponse) ProtoMessage() {}
 
 func (x *AdminTenantSuspensionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[313]
+	mi := &file_commodore_proto_msgTypes[314]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22788,7 +22900,7 @@ func (x *AdminTenantSuspensionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminTenantSuspensionResponse.ProtoReflect.Descriptor instead.
 func (*AdminTenantSuspensionResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{313}
+	return file_commodore_proto_rawDescGZIP(), []int{314}
 }
 
 func (x *AdminTenantSuspensionResponse) GetTenantId() string {
@@ -22844,7 +22956,7 @@ type AdminListTenantUsersRequest struct {
 
 func (x *AdminListTenantUsersRequest) Reset() {
 	*x = AdminListTenantUsersRequest{}
-	mi := &file_commodore_proto_msgTypes[314]
+	mi := &file_commodore_proto_msgTypes[315]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22856,7 +22968,7 @@ func (x *AdminListTenantUsersRequest) String() string {
 func (*AdminListTenantUsersRequest) ProtoMessage() {}
 
 func (x *AdminListTenantUsersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[314]
+	mi := &file_commodore_proto_msgTypes[315]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22869,7 +22981,7 @@ func (x *AdminListTenantUsersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantUsersRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantUsersRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{314}
+	return file_commodore_proto_rawDescGZIP(), []int{315}
 }
 
 func (x *AdminListTenantUsersRequest) GetTenantId() string {
@@ -22906,7 +23018,7 @@ type TenantUserWallet struct {
 
 func (x *TenantUserWallet) Reset() {
 	*x = TenantUserWallet{}
-	mi := &file_commodore_proto_msgTypes[315]
+	mi := &file_commodore_proto_msgTypes[316]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22918,7 +23030,7 @@ func (x *TenantUserWallet) String() string {
 func (*TenantUserWallet) ProtoMessage() {}
 
 func (x *TenantUserWallet) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[315]
+	mi := &file_commodore_proto_msgTypes[316]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -22931,7 +23043,7 @@ func (x *TenantUserWallet) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantUserWallet.ProtoReflect.Descriptor instead.
 func (*TenantUserWallet) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{315}
+	return file_commodore_proto_rawDescGZIP(), []int{316}
 }
 
 func (x *TenantUserWallet) GetChainType() string {
@@ -22981,7 +23093,7 @@ type TenantUserEntry struct {
 
 func (x *TenantUserEntry) Reset() {
 	*x = TenantUserEntry{}
-	mi := &file_commodore_proto_msgTypes[316]
+	mi := &file_commodore_proto_msgTypes[317]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -22993,7 +23105,7 @@ func (x *TenantUserEntry) String() string {
 func (*TenantUserEntry) ProtoMessage() {}
 
 func (x *TenantUserEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[316]
+	mi := &file_commodore_proto_msgTypes[317]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23006,7 +23118,7 @@ func (x *TenantUserEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantUserEntry.ProtoReflect.Descriptor instead.
 func (*TenantUserEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{316}
+	return file_commodore_proto_rawDescGZIP(), []int{317}
 }
 
 func (x *TenantUserEntry) GetUserId() string {
@@ -23091,7 +23203,7 @@ type AdminListTenantUsersResponse struct {
 
 func (x *AdminListTenantUsersResponse) Reset() {
 	*x = AdminListTenantUsersResponse{}
-	mi := &file_commodore_proto_msgTypes[317]
+	mi := &file_commodore_proto_msgTypes[318]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23103,7 +23215,7 @@ func (x *AdminListTenantUsersResponse) String() string {
 func (*AdminListTenantUsersResponse) ProtoMessage() {}
 
 func (x *AdminListTenantUsersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[317]
+	mi := &file_commodore_proto_msgTypes[318]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23116,7 +23228,7 @@ func (x *AdminListTenantUsersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantUsersResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantUsersResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{317}
+	return file_commodore_proto_rawDescGZIP(), []int{318}
 }
 
 func (x *AdminListTenantUsersResponse) GetTenantId() string {
@@ -23160,7 +23272,7 @@ type PendingIngestStop struct {
 
 func (x *PendingIngestStop) Reset() {
 	*x = PendingIngestStop{}
-	mi := &file_commodore_proto_msgTypes[318]
+	mi := &file_commodore_proto_msgTypes[319]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23172,7 +23284,7 @@ func (x *PendingIngestStop) String() string {
 func (*PendingIngestStop) ProtoMessage() {}
 
 func (x *PendingIngestStop) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[318]
+	mi := &file_commodore_proto_msgTypes[319]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23185,7 +23297,7 @@ func (x *PendingIngestStop) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PendingIngestStop.ProtoReflect.Descriptor instead.
 func (*PendingIngestStop) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{318}
+	return file_commodore_proto_rawDescGZIP(), []int{319}
 }
 
 func (x *PendingIngestStop) GetTargetKind() string {
@@ -23262,7 +23374,7 @@ type AdminRetireIngestCellRequest struct {
 
 func (x *AdminRetireIngestCellRequest) Reset() {
 	*x = AdminRetireIngestCellRequest{}
-	mi := &file_commodore_proto_msgTypes[319]
+	mi := &file_commodore_proto_msgTypes[320]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23274,7 +23386,7 @@ func (x *AdminRetireIngestCellRequest) String() string {
 func (*AdminRetireIngestCellRequest) ProtoMessage() {}
 
 func (x *AdminRetireIngestCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[319]
+	mi := &file_commodore_proto_msgTypes[320]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23287,7 +23399,7 @@ func (x *AdminRetireIngestCellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRetireIngestCellRequest.ProtoReflect.Descriptor instead.
 func (*AdminRetireIngestCellRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{319}
+	return file_commodore_proto_rawDescGZIP(), []int{320}
 }
 
 func (x *AdminRetireIngestCellRequest) GetClusterId() string {
@@ -23321,7 +23433,7 @@ type AdminRetireIngestCellResponse struct {
 
 func (x *AdminRetireIngestCellResponse) Reset() {
 	*x = AdminRetireIngestCellResponse{}
-	mi := &file_commodore_proto_msgTypes[320]
+	mi := &file_commodore_proto_msgTypes[321]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23333,7 +23445,7 @@ func (x *AdminRetireIngestCellResponse) String() string {
 func (*AdminRetireIngestCellResponse) ProtoMessage() {}
 
 func (x *AdminRetireIngestCellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[320]
+	mi := &file_commodore_proto_msgTypes[321]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23346,7 +23458,7 @@ func (x *AdminRetireIngestCellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRetireIngestCellResponse.ProtoReflect.Descriptor instead.
 func (*AdminRetireIngestCellResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{320}
+	return file_commodore_proto_rawDescGZIP(), []int{321}
 }
 
 func (x *AdminRetireIngestCellResponse) GetClusterId() string {
@@ -23402,7 +23514,7 @@ type AdminUnretireIngestCellRequest struct {
 
 func (x *AdminUnretireIngestCellRequest) Reset() {
 	*x = AdminUnretireIngestCellRequest{}
-	mi := &file_commodore_proto_msgTypes[321]
+	mi := &file_commodore_proto_msgTypes[322]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23414,7 +23526,7 @@ func (x *AdminUnretireIngestCellRequest) String() string {
 func (*AdminUnretireIngestCellRequest) ProtoMessage() {}
 
 func (x *AdminUnretireIngestCellRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[321]
+	mi := &file_commodore_proto_msgTypes[322]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23427,7 +23539,7 @@ func (x *AdminUnretireIngestCellRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnretireIngestCellRequest.ProtoReflect.Descriptor instead.
 func (*AdminUnretireIngestCellRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{321}
+	return file_commodore_proto_rawDescGZIP(), []int{322}
 }
 
 func (x *AdminUnretireIngestCellRequest) GetClusterId() string {
@@ -23458,7 +23570,7 @@ type AdminUnretireIngestCellResponse struct {
 
 func (x *AdminUnretireIngestCellResponse) Reset() {
 	*x = AdminUnretireIngestCellResponse{}
-	mi := &file_commodore_proto_msgTypes[322]
+	mi := &file_commodore_proto_msgTypes[323]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23470,7 +23582,7 @@ func (x *AdminUnretireIngestCellResponse) String() string {
 func (*AdminUnretireIngestCellResponse) ProtoMessage() {}
 
 func (x *AdminUnretireIngestCellResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[322]
+	mi := &file_commodore_proto_msgTypes[323]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23483,7 +23595,7 @@ func (x *AdminUnretireIngestCellResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminUnretireIngestCellResponse.ProtoReflect.Descriptor instead.
 func (*AdminUnretireIngestCellResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{322}
+	return file_commodore_proto_rawDescGZIP(), []int{323}
 }
 
 func (x *AdminUnretireIngestCellResponse) GetClusterId() string {
@@ -23531,7 +23643,7 @@ type AdminListTenantMediaCatalogRequest struct {
 
 func (x *AdminListTenantMediaCatalogRequest) Reset() {
 	*x = AdminListTenantMediaCatalogRequest{}
-	mi := &file_commodore_proto_msgTypes[323]
+	mi := &file_commodore_proto_msgTypes[324]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23543,7 +23655,7 @@ func (x *AdminListTenantMediaCatalogRequest) String() string {
 func (*AdminListTenantMediaCatalogRequest) ProtoMessage() {}
 
 func (x *AdminListTenantMediaCatalogRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[323]
+	mi := &file_commodore_proto_msgTypes[324]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23556,7 +23668,7 @@ func (x *AdminListTenantMediaCatalogRequest) ProtoReflect() protoreflect.Message
 
 // Deprecated: Use AdminListTenantMediaCatalogRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantMediaCatalogRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{323}
+	return file_commodore_proto_rawDescGZIP(), []int{324}
 }
 
 func (x *AdminListTenantMediaCatalogRequest) GetTenantId() string {
@@ -23586,7 +23698,7 @@ type TenantMediaCatalogEntry struct {
 
 func (x *TenantMediaCatalogEntry) Reset() {
 	*x = TenantMediaCatalogEntry{}
-	mi := &file_commodore_proto_msgTypes[324]
+	mi := &file_commodore_proto_msgTypes[325]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23598,7 +23710,7 @@ func (x *TenantMediaCatalogEntry) String() string {
 func (*TenantMediaCatalogEntry) ProtoMessage() {}
 
 func (x *TenantMediaCatalogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[324]
+	mi := &file_commodore_proto_msgTypes[325]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23611,7 +23723,7 @@ func (x *TenantMediaCatalogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantMediaCatalogEntry.ProtoReflect.Descriptor instead.
 func (*TenantMediaCatalogEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{324}
+	return file_commodore_proto_rawDescGZIP(), []int{325}
 }
 
 func (x *TenantMediaCatalogEntry) GetArtifactHash() string {
@@ -23659,7 +23771,7 @@ type AdminListTenantMediaCatalogResponse struct {
 
 func (x *AdminListTenantMediaCatalogResponse) Reset() {
 	*x = AdminListTenantMediaCatalogResponse{}
-	mi := &file_commodore_proto_msgTypes[325]
+	mi := &file_commodore_proto_msgTypes[326]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23671,7 +23783,7 @@ func (x *AdminListTenantMediaCatalogResponse) String() string {
 func (*AdminListTenantMediaCatalogResponse) ProtoMessage() {}
 
 func (x *AdminListTenantMediaCatalogResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[325]
+	mi := &file_commodore_proto_msgTypes[326]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23684,7 +23796,7 @@ func (x *AdminListTenantMediaCatalogResponse) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use AdminListTenantMediaCatalogResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantMediaCatalogResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{325}
+	return file_commodore_proto_rawDescGZIP(), []int{326}
 }
 
 func (x *AdminListTenantMediaCatalogResponse) GetEntries() []*TenantMediaCatalogEntry {
@@ -23710,7 +23822,7 @@ type AdminResolveAssetRequest struct {
 
 func (x *AdminResolveAssetRequest) Reset() {
 	*x = AdminResolveAssetRequest{}
-	mi := &file_commodore_proto_msgTypes[326]
+	mi := &file_commodore_proto_msgTypes[327]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23722,7 +23834,7 @@ func (x *AdminResolveAssetRequest) String() string {
 func (*AdminResolveAssetRequest) ProtoMessage() {}
 
 func (x *AdminResolveAssetRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[326]
+	mi := &file_commodore_proto_msgTypes[327]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23735,7 +23847,7 @@ func (x *AdminResolveAssetRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminResolveAssetRequest.ProtoReflect.Descriptor instead.
 func (*AdminResolveAssetRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{326}
+	return file_commodore_proto_rawDescGZIP(), []int{327}
 }
 
 func (x *AdminResolveAssetRequest) GetIdentifier() string {
@@ -23765,7 +23877,7 @@ type AdminResolveAssetResponse struct {
 
 func (x *AdminResolveAssetResponse) Reset() {
 	*x = AdminResolveAssetResponse{}
-	mi := &file_commodore_proto_msgTypes[327]
+	mi := &file_commodore_proto_msgTypes[328]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23777,7 +23889,7 @@ func (x *AdminResolveAssetResponse) String() string {
 func (*AdminResolveAssetResponse) ProtoMessage() {}
 
 func (x *AdminResolveAssetResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[327]
+	mi := &file_commodore_proto_msgTypes[328]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23790,7 +23902,7 @@ func (x *AdminResolveAssetResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminResolveAssetResponse.ProtoReflect.Descriptor instead.
 func (*AdminResolveAssetResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{327}
+	return file_commodore_proto_rawDescGZIP(), []int{328}
 }
 
 func (x *AdminResolveAssetResponse) GetTenantId() string {
@@ -23868,7 +23980,7 @@ type AdminRecordDiagnosticReadRequest struct {
 
 func (x *AdminRecordDiagnosticReadRequest) Reset() {
 	*x = AdminRecordDiagnosticReadRequest{}
-	mi := &file_commodore_proto_msgTypes[328]
+	mi := &file_commodore_proto_msgTypes[329]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23880,7 +23992,7 @@ func (x *AdminRecordDiagnosticReadRequest) String() string {
 func (*AdminRecordDiagnosticReadRequest) ProtoMessage() {}
 
 func (x *AdminRecordDiagnosticReadRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[328]
+	mi := &file_commodore_proto_msgTypes[329]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23893,7 +24005,7 @@ func (x *AdminRecordDiagnosticReadRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminRecordDiagnosticReadRequest.ProtoReflect.Descriptor instead.
 func (*AdminRecordDiagnosticReadRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{328}
+	return file_commodore_proto_rawDescGZIP(), []int{329}
 }
 
 func (x *AdminRecordDiagnosticReadRequest) GetKind() string {
@@ -23936,7 +24048,7 @@ type AdminListTenantStreamsRequest struct {
 
 func (x *AdminListTenantStreamsRequest) Reset() {
 	*x = AdminListTenantStreamsRequest{}
-	mi := &file_commodore_proto_msgTypes[329]
+	mi := &file_commodore_proto_msgTypes[330]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -23948,7 +24060,7 @@ func (x *AdminListTenantStreamsRequest) String() string {
 func (*AdminListTenantStreamsRequest) ProtoMessage() {}
 
 func (x *AdminListTenantStreamsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[329]
+	mi := &file_commodore_proto_msgTypes[330]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -23961,7 +24073,7 @@ func (x *AdminListTenantStreamsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantStreamsRequest.ProtoReflect.Descriptor instead.
 func (*AdminListTenantStreamsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{329}
+	return file_commodore_proto_rawDescGZIP(), []int{330}
 }
 
 func (x *AdminListTenantStreamsRequest) GetTenantId() string {
@@ -24009,7 +24121,7 @@ type TenantStreamEntry struct {
 
 func (x *TenantStreamEntry) Reset() {
 	*x = TenantStreamEntry{}
-	mi := &file_commodore_proto_msgTypes[330]
+	mi := &file_commodore_proto_msgTypes[331]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24021,7 +24133,7 @@ func (x *TenantStreamEntry) String() string {
 func (*TenantStreamEntry) ProtoMessage() {}
 
 func (x *TenantStreamEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[330]
+	mi := &file_commodore_proto_msgTypes[331]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24034,7 +24146,7 @@ func (x *TenantStreamEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantStreamEntry.ProtoReflect.Descriptor instead.
 func (*TenantStreamEntry) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{330}
+	return file_commodore_proto_rawDescGZIP(), []int{331}
 }
 
 func (x *TenantStreamEntry) GetStreamId() string {
@@ -24146,7 +24258,7 @@ type AdminListTenantStreamsResponse struct {
 
 func (x *AdminListTenantStreamsResponse) Reset() {
 	*x = AdminListTenantStreamsResponse{}
-	mi := &file_commodore_proto_msgTypes[331]
+	mi := &file_commodore_proto_msgTypes[332]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24158,7 +24270,7 @@ func (x *AdminListTenantStreamsResponse) String() string {
 func (*AdminListTenantStreamsResponse) ProtoMessage() {}
 
 func (x *AdminListTenantStreamsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[331]
+	mi := &file_commodore_proto_msgTypes[332]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24171,7 +24283,7 @@ func (x *AdminListTenantStreamsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminListTenantStreamsResponse.ProtoReflect.Descriptor instead.
 func (*AdminListTenantStreamsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{331}
+	return file_commodore_proto_rawDescGZIP(), []int{332}
 }
 
 func (x *AdminListTenantStreamsResponse) GetTenantId() string {
@@ -24206,7 +24318,7 @@ type AdminGetTenantInventoryRequest struct {
 
 func (x *AdminGetTenantInventoryRequest) Reset() {
 	*x = AdminGetTenantInventoryRequest{}
-	mi := &file_commodore_proto_msgTypes[332]
+	mi := &file_commodore_proto_msgTypes[333]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24218,7 +24330,7 @@ func (x *AdminGetTenantInventoryRequest) String() string {
 func (*AdminGetTenantInventoryRequest) ProtoMessage() {}
 
 func (x *AdminGetTenantInventoryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[332]
+	mi := &file_commodore_proto_msgTypes[333]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24231,7 +24343,7 @@ func (x *AdminGetTenantInventoryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetTenantInventoryRequest.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInventoryRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{332}
+	return file_commodore_proto_rawDescGZIP(), []int{333}
 }
 
 func (x *AdminGetTenantInventoryRequest) GetTenantId() string {
@@ -24270,7 +24382,7 @@ type TenantEndpoint struct {
 
 func (x *TenantEndpoint) Reset() {
 	*x = TenantEndpoint{}
-	mi := &file_commodore_proto_msgTypes[333]
+	mi := &file_commodore_proto_msgTypes[334]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24282,7 +24394,7 @@ func (x *TenantEndpoint) String() string {
 func (*TenantEndpoint) ProtoMessage() {}
 
 func (x *TenantEndpoint) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[333]
+	mi := &file_commodore_proto_msgTypes[334]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24295,7 +24407,7 @@ func (x *TenantEndpoint) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantEndpoint.ProtoReflect.Descriptor instead.
 func (*TenantEndpoint) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{333}
+	return file_commodore_proto_rawDescGZIP(), []int{334}
 }
 
 func (x *TenantEndpoint) GetKind() string {
@@ -24388,7 +24500,7 @@ type TenantArtifactTotals struct {
 
 func (x *TenantArtifactTotals) Reset() {
 	*x = TenantArtifactTotals{}
-	mi := &file_commodore_proto_msgTypes[334]
+	mi := &file_commodore_proto_msgTypes[335]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24400,7 +24512,7 @@ func (x *TenantArtifactTotals) String() string {
 func (*TenantArtifactTotals) ProtoMessage() {}
 
 func (x *TenantArtifactTotals) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[334]
+	mi := &file_commodore_proto_msgTypes[335]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24413,7 +24525,7 @@ func (x *TenantArtifactTotals) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantArtifactTotals.ProtoReflect.Descriptor instead.
 func (*TenantArtifactTotals) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{334}
+	return file_commodore_proto_rawDescGZIP(), []int{335}
 }
 
 func (x *TenantArtifactTotals) GetKind() string {
@@ -24456,7 +24568,7 @@ type AdminGetTenantInventoryResponse struct {
 
 func (x *AdminGetTenantInventoryResponse) Reset() {
 	*x = AdminGetTenantInventoryResponse{}
-	mi := &file_commodore_proto_msgTypes[335]
+	mi := &file_commodore_proto_msgTypes[336]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24468,7 +24580,7 @@ func (x *AdminGetTenantInventoryResponse) String() string {
 func (*AdminGetTenantInventoryResponse) ProtoMessage() {}
 
 func (x *AdminGetTenantInventoryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[335]
+	mi := &file_commodore_proto_msgTypes[336]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24481,7 +24593,7 @@ func (x *AdminGetTenantInventoryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AdminGetTenantInventoryResponse.ProtoReflect.Descriptor instead.
 func (*AdminGetTenantInventoryResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{335}
+	return file_commodore_proto_rawDescGZIP(), []int{336}
 }
 
 func (x *AdminGetTenantInventoryResponse) GetTenantId() string {
@@ -24521,7 +24633,7 @@ type DiagnoseStreamRequest struct {
 
 func (x *DiagnoseStreamRequest) Reset() {
 	*x = DiagnoseStreamRequest{}
-	mi := &file_commodore_proto_msgTypes[336]
+	mi := &file_commodore_proto_msgTypes[337]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24533,7 +24645,7 @@ func (x *DiagnoseStreamRequest) String() string {
 func (*DiagnoseStreamRequest) ProtoMessage() {}
 
 func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[336]
+	mi := &file_commodore_proto_msgTypes[337]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24546,7 +24658,7 @@ func (x *DiagnoseStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamRequest.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{336}
+	return file_commodore_proto_rawDescGZIP(), []int{337}
 }
 
 func (x *DiagnoseStreamRequest) GetIdentifier() string {
@@ -24578,7 +24690,7 @@ type DiagnoseStreamResponse struct {
 
 func (x *DiagnoseStreamResponse) Reset() {
 	*x = DiagnoseStreamResponse{}
-	mi := &file_commodore_proto_msgTypes[337]
+	mi := &file_commodore_proto_msgTypes[338]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24590,7 +24702,7 @@ func (x *DiagnoseStreamResponse) String() string {
 func (*DiagnoseStreamResponse) ProtoMessage() {}
 
 func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[337]
+	mi := &file_commodore_proto_msgTypes[338]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24603,7 +24715,7 @@ func (x *DiagnoseStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DiagnoseStreamResponse.ProtoReflect.Descriptor instead.
 func (*DiagnoseStreamResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{337}
+	return file_commodore_proto_rawDescGZIP(), []int{338}
 }
 
 func (x *DiagnoseStreamResponse) GetTenantId() string {
@@ -24719,7 +24831,7 @@ type StreamAuthorityDiagnosis struct {
 
 func (x *StreamAuthorityDiagnosis) Reset() {
 	*x = StreamAuthorityDiagnosis{}
-	mi := &file_commodore_proto_msgTypes[338]
+	mi := &file_commodore_proto_msgTypes[339]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24731,7 +24843,7 @@ func (x *StreamAuthorityDiagnosis) String() string {
 func (*StreamAuthorityDiagnosis) ProtoMessage() {}
 
 func (x *StreamAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[338]
+	mi := &file_commodore_proto_msgTypes[339]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24744,7 +24856,7 @@ func (x *StreamAuthorityDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamAuthorityDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamAuthorityDiagnosis) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{338}
+	return file_commodore_proto_rawDescGZIP(), []int{339}
 }
 
 func (x *StreamAuthorityDiagnosis) GetKind() string {
@@ -24809,7 +24921,7 @@ type StreamPushDiagnosis struct {
 
 func (x *StreamPushDiagnosis) Reset() {
 	*x = StreamPushDiagnosis{}
-	mi := &file_commodore_proto_msgTypes[339]
+	mi := &file_commodore_proto_msgTypes[340]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24821,7 +24933,7 @@ func (x *StreamPushDiagnosis) String() string {
 func (*StreamPushDiagnosis) ProtoMessage() {}
 
 func (x *StreamPushDiagnosis) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[339]
+	mi := &file_commodore_proto_msgTypes[340]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24834,7 +24946,7 @@ func (x *StreamPushDiagnosis) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamPushDiagnosis.ProtoReflect.Descriptor instead.
 func (*StreamPushDiagnosis) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{339}
+	return file_commodore_proto_rawDescGZIP(), []int{340}
 }
 
 func (x *StreamPushDiagnosis) GetId() string {
@@ -24881,7 +24993,7 @@ type GetTranscodeLadderPolicyRequest struct {
 
 func (x *GetTranscodeLadderPolicyRequest) Reset() {
 	*x = GetTranscodeLadderPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[340]
+	mi := &file_commodore_proto_msgTypes[341]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24893,7 +25005,7 @@ func (x *GetTranscodeLadderPolicyRequest) String() string {
 func (*GetTranscodeLadderPolicyRequest) ProtoMessage() {}
 
 func (x *GetTranscodeLadderPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[340]
+	mi := &file_commodore_proto_msgTypes[341]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24906,7 +25018,7 @@ func (x *GetTranscodeLadderPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTranscodeLadderPolicyRequest.ProtoReflect.Descriptor instead.
 func (*GetTranscodeLadderPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{340}
+	return file_commodore_proto_rawDescGZIP(), []int{341}
 }
 
 func (x *GetTranscodeLadderPolicyRequest) GetTenantId() string {
@@ -24926,7 +25038,7 @@ type SetTenantTranscodeLadderRequest struct {
 
 func (x *SetTenantTranscodeLadderRequest) Reset() {
 	*x = SetTenantTranscodeLadderRequest{}
-	mi := &file_commodore_proto_msgTypes[341]
+	mi := &file_commodore_proto_msgTypes[342]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24938,7 +25050,7 @@ func (x *SetTenantTranscodeLadderRequest) String() string {
 func (*SetTenantTranscodeLadderRequest) ProtoMessage() {}
 
 func (x *SetTenantTranscodeLadderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[341]
+	mi := &file_commodore_proto_msgTypes[342]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -24951,7 +25063,7 @@ func (x *SetTenantTranscodeLadderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetTenantTranscodeLadderRequest.ProtoReflect.Descriptor instead.
 func (*SetTenantTranscodeLadderRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{341}
+	return file_commodore_proto_rawDescGZIP(), []int{342}
 }
 
 func (x *SetTenantTranscodeLadderRequest) GetTenantId() string {
@@ -24980,7 +25092,7 @@ type TranscodeLadderOption struct {
 
 func (x *TranscodeLadderOption) Reset() {
 	*x = TranscodeLadderOption{}
-	mi := &file_commodore_proto_msgTypes[342]
+	mi := &file_commodore_proto_msgTypes[343]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -24992,7 +25104,7 @@ func (x *TranscodeLadderOption) String() string {
 func (*TranscodeLadderOption) ProtoMessage() {}
 
 func (x *TranscodeLadderOption) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[342]
+	mi := &file_commodore_proto_msgTypes[343]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25005,7 +25117,7 @@ func (x *TranscodeLadderOption) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeLadderOption.ProtoReflect.Descriptor instead.
 func (*TranscodeLadderOption) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{342}
+	return file_commodore_proto_rawDescGZIP(), []int{343}
 }
 
 func (x *TranscodeLadderOption) GetName() string {
@@ -25048,7 +25160,7 @@ type TranscodeLadderPolicy struct {
 
 func (x *TranscodeLadderPolicy) Reset() {
 	*x = TranscodeLadderPolicy{}
-	mi := &file_commodore_proto_msgTypes[343]
+	mi := &file_commodore_proto_msgTypes[344]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25060,7 +25172,7 @@ func (x *TranscodeLadderPolicy) String() string {
 func (*TranscodeLadderPolicy) ProtoMessage() {}
 
 func (x *TranscodeLadderPolicy) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[343]
+	mi := &file_commodore_proto_msgTypes[344]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25073,7 +25185,7 @@ func (x *TranscodeLadderPolicy) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TranscodeLadderPolicy.ProtoReflect.Descriptor instead.
 func (*TranscodeLadderPolicy) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{343}
+	return file_commodore_proto_rawDescGZIP(), []int{344}
 }
 
 func (x *TranscodeLadderPolicy) GetLadders() []*TranscodeLadderOption {
@@ -25114,7 +25226,7 @@ type SetVodOriginalPolicyRequest struct {
 
 func (x *SetVodOriginalPolicyRequest) Reset() {
 	*x = SetVodOriginalPolicyRequest{}
-	mi := &file_commodore_proto_msgTypes[344]
+	mi := &file_commodore_proto_msgTypes[345]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25126,7 +25238,7 @@ func (x *SetVodOriginalPolicyRequest) String() string {
 func (*SetVodOriginalPolicyRequest) ProtoMessage() {}
 
 func (x *SetVodOriginalPolicyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[344]
+	mi := &file_commodore_proto_msgTypes[345]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25139,7 +25251,7 @@ func (x *SetVodOriginalPolicyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVodOriginalPolicyRequest.ProtoReflect.Descriptor instead.
 func (*SetVodOriginalPolicyRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{344}
+	return file_commodore_proto_rawDescGZIP(), []int{345}
 }
 
 func (x *SetVodOriginalPolicyRequest) GetTenantId() string {
@@ -25167,7 +25279,7 @@ type ListStreamArtifactsRequest struct {
 
 func (x *ListStreamArtifactsRequest) Reset() {
 	*x = ListStreamArtifactsRequest{}
-	mi := &file_commodore_proto_msgTypes[345]
+	mi := &file_commodore_proto_msgTypes[346]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25179,7 +25291,7 @@ func (x *ListStreamArtifactsRequest) String() string {
 func (*ListStreamArtifactsRequest) ProtoMessage() {}
 
 func (x *ListStreamArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[345]
+	mi := &file_commodore_proto_msgTypes[346]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25192,7 +25304,7 @@ func (x *ListStreamArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListStreamArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{345}
+	return file_commodore_proto_rawDescGZIP(), []int{346}
 }
 
 func (x *ListStreamArtifactsRequest) GetStreamId() string {
@@ -25226,7 +25338,7 @@ type ListStreamArtifactsResponse struct {
 
 func (x *ListStreamArtifactsResponse) Reset() {
 	*x = ListStreamArtifactsResponse{}
-	mi := &file_commodore_proto_msgTypes[346]
+	mi := &file_commodore_proto_msgTypes[347]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25238,7 +25350,7 @@ func (x *ListStreamArtifactsResponse) String() string {
 func (*ListStreamArtifactsResponse) ProtoMessage() {}
 
 func (x *ListStreamArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[346]
+	mi := &file_commodore_proto_msgTypes[347]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25251,7 +25363,7 @@ func (x *ListStreamArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListStreamArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListStreamArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{346}
+	return file_commodore_proto_rawDescGZIP(), []int{347}
 }
 
 func (x *ListStreamArtifactsResponse) GetArtifacts() []*StorageArtifactInfo {
@@ -25277,7 +25389,7 @@ type GetDVRRecordingRequest struct {
 
 func (x *GetDVRRecordingRequest) Reset() {
 	*x = GetDVRRecordingRequest{}
-	mi := &file_commodore_proto_msgTypes[347]
+	mi := &file_commodore_proto_msgTypes[348]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25289,7 +25401,7 @@ func (x *GetDVRRecordingRequest) String() string {
 func (*GetDVRRecordingRequest) ProtoMessage() {}
 
 func (x *GetDVRRecordingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[347]
+	mi := &file_commodore_proto_msgTypes[348]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25302,7 +25414,7 @@ func (x *GetDVRRecordingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDVRRecordingRequest.ProtoReflect.Descriptor instead.
 func (*GetDVRRecordingRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{347}
+	return file_commodore_proto_rawDescGZIP(), []int{348}
 }
 
 func (x *GetDVRRecordingRequest) GetId() string {
@@ -25321,7 +25433,7 @@ type DisconnectIngestRequest struct {
 
 func (x *DisconnectIngestRequest) Reset() {
 	*x = DisconnectIngestRequest{}
-	mi := &file_commodore_proto_msgTypes[348]
+	mi := &file_commodore_proto_msgTypes[349]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25333,7 +25445,7 @@ func (x *DisconnectIngestRequest) String() string {
 func (*DisconnectIngestRequest) ProtoMessage() {}
 
 func (x *DisconnectIngestRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[348]
+	mi := &file_commodore_proto_msgTypes[349]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25346,7 +25458,7 @@ func (x *DisconnectIngestRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectIngestRequest.ProtoReflect.Descriptor instead.
 func (*DisconnectIngestRequest) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{348}
+	return file_commodore_proto_rawDescGZIP(), []int{349}
 }
 
 func (x *DisconnectIngestRequest) GetStreamId() string {
@@ -25366,7 +25478,7 @@ type DisconnectIngestResponse struct {
 
 func (x *DisconnectIngestResponse) Reset() {
 	*x = DisconnectIngestResponse{}
-	mi := &file_commodore_proto_msgTypes[349]
+	mi := &file_commodore_proto_msgTypes[350]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -25378,7 +25490,7 @@ func (x *DisconnectIngestResponse) String() string {
 func (*DisconnectIngestResponse) ProtoMessage() {}
 
 func (x *DisconnectIngestResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_commodore_proto_msgTypes[349]
+	mi := &file_commodore_proto_msgTypes[350]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -25391,7 +25503,7 @@ func (x *DisconnectIngestResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisconnectIngestResponse.ProtoReflect.Descriptor instead.
 func (*DisconnectIngestResponse) Descriptor() ([]byte, []int) {
-	return file_commodore_proto_rawDescGZIP(), []int{349}
+	return file_commodore_proto_rawDescGZIP(), []int{350}
 }
 
 func (x *DisconnectIngestResponse) GetStreamId() string {
@@ -25426,7 +25538,7 @@ const file_commodore_proto_rawDesc = "" +
 	"playbackId\x127\n" +
 	"\tendpoints\x18\x05 \x03(\v2\x19.commodore.TenantEndpointR\tendpoints\"Y\n" +
 	"\x1eGetStreamAbuseContextsResponse\x127\n" +
-	"\astreams\x18\x01 \x03(\v2\x1d.commodore.StreamAbuseContextR\astreams\"\x85\x03\n" +
+	"\astreams\x18\x01 \x03(\v2\x1d.commodore.StreamAbuseContextR\astreams\"\x9b\x03\n" +
 	"\x0eBlocklistEntry\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -25442,7 +25554,8 @@ const file_commodore_proto_rawDesc = "" +
 	"\x10source_tenant_id\x18\b \x01(\tR\x0esourceTenantId\x12\x1b\n" +
 	"\thit_count\x18\t \x01(\x03R\bhitCount\x12:\n" +
 	"\vlast_hit_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\tlastHitAt\"{\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tlastHitAt\x12\x14\n" +
+	"\x05cause\x18\v \x01(\tR\x05cause\"{\n" +
 	"\fBlocklistHit\x12\x19\n" +
 	"\bentry_id\x18\x01 \x01(\tR\aentryId\x12\x14\n" +
 	"\x05count\x18\x02 \x01(\x03R\x05count\x12:\n" +
@@ -27430,13 +27543,21 @@ const file_commodore_proto_rawDesc = "" +
 	"\x0fsuspension_sync\x18\x0e \x01(\tR\x0esuspensionSync\x122\n" +
 	"\x15suspension_sync_error\x18\x0f \x01(\tR\x13suspensionSyncError\x128\n" +
 	"\x18suspension_sync_failures\x18\x10 \x01(\x05R\x16suspensionSyncFailures\x123\n" +
-	"\aerasure\x18\x11 \x01(\v2\x19.commodore.AccountErasureR\aerasure\"\xa6\x01\n" +
+	"\aerasure\x18\x11 \x01(\v2\x19.commodore.AccountErasureR\aerasure\"\xe6\x01\n" +
 	"\x17AdminEraseTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1f\n" +
 	"\vtenant_name\x18\x02 \x01(\tR\n" +
 	"tenantName\x12\x1c\n" +
 	"\treference\x18\x03 \x01(\tR\treference\x12/\n" +
-	"\x13verification_method\x18\x04 \x01(\tR\x12verificationMethod\"\xe0\x03\n" +
+	"\x13verification_method\x18\x04 \x01(\tR\x12verificationMethod\x12>\n" +
+	"\vsettlements\x18\x05 \x03(\v2\x1c.commodore.ErasureSettlementR\vsettlements\"\x9f\x01\n" +
+	"\x11ErasureSettlement\x12\x18\n" +
+	"\ablocker\x18\x01 \x01(\tR\ablocker\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\x12\x1d\n" +
+	"\n" +
+	"settled_by\x18\x03 \x01(\tR\tsettledBy\x129\n" +
+	"\n" +
+	"settled_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tsettledAt\"\xa0\x04\n" +
 	"\x0eAccountErasure\x12\x14\n" +
 	"\x05state\x18\x01 \x01(\tR\x05state\x12\x1c\n" +
 	"\treference\x18\x02 \x01(\tR\treference\x12/\n" +
@@ -27449,7 +27570,8 @@ const file_commodore_proto_rawDesc = "" +
 	"\bservices\x18\b \x03(\v2 .commodore.AccountErasureServiceR\bservices\x12\x0e\n" +
 	"\x02id\x18\t \x01(\tR\x02id\x12?\n" +
 	"\rprogressed_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\fprogressedAt\"\xd5\x04\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\fprogressedAt\x12>\n" +
+	"\vsettlements\x18\v \x03(\v2\x1c.commodore.ErasureSettlementR\vsettlements\"\x9f\x05\n" +
 	"\x15AccountErasureService\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x17\n" +
 	"\acell_id\x18\x02 \x01(\tR\x06cellId\x12\x14\n" +
@@ -27469,7 +27591,9 @@ const file_commodore_proto_rawDesc = "" +
 	"waitingFor\x12\x14\n" +
 	"\x05stage\x18\r \x01(\x05R\x05stage\x12=\n" +
 	"\fattempted_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\vattemptedAt\x12 \n" +
-	"\vunconfirmed\x18\x0f \x01(\tR\vunconfirmedB\x11\n" +
+	"\vunconfirmed\x18\x0f \x01(\tR\vunconfirmed\x12%\n" +
+	"\x0enot_applicable\x18\x10 \x01(\bR\rnotApplicable\x12!\n" +
+	"\fkept_outside\x18\x11 \x01(\tR\vkeptOutsideB\x11\n" +
 	"\x0f_rows_remaining\"P\n" +
 	"\x19AdminSuspendTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
@@ -28014,7 +28138,7 @@ func file_commodore_proto_rawDescGZIP() []byte {
 }
 
 var file_commodore_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
-var file_commodore_proto_msgTypes = make([]protoimpl.MessageInfo, 352)
+var file_commodore_proto_msgTypes = make([]protoimpl.MessageInfo, 353)
 var file_commodore_proto_goTypes = []any{
 	(PublisherLeaseOutcome)(0),                             // 0: commodore.PublisherLeaseOutcome
 	(StreamKeyRejectionReason)(0),                          // 1: commodore.StreamKeyRejectionReason
@@ -28332,161 +28456,162 @@ var file_commodore_proto_goTypes = []any{
 	(*AdminGetTenantAccountStateRequest)(nil),              // 313: commodore.AdminGetTenantAccountStateRequest
 	(*TenantAccountState)(nil),                             // 314: commodore.TenantAccountState
 	(*AdminEraseTenantRequest)(nil),                        // 315: commodore.AdminEraseTenantRequest
-	(*AccountErasure)(nil),                                 // 316: commodore.AccountErasure
-	(*AccountErasureService)(nil),                          // 317: commodore.AccountErasureService
-	(*AdminSuspendTenantRequest)(nil),                      // 318: commodore.AdminSuspendTenantRequest
-	(*AdminUnsuspendTenantRequest)(nil),                    // 319: commodore.AdminUnsuspendTenantRequest
-	(*AdminTenantSuspensionResponse)(nil),                  // 320: commodore.AdminTenantSuspensionResponse
-	(*AdminListTenantUsersRequest)(nil),                    // 321: commodore.AdminListTenantUsersRequest
-	(*TenantUserWallet)(nil),                               // 322: commodore.TenantUserWallet
-	(*TenantUserEntry)(nil),                                // 323: commodore.TenantUserEntry
-	(*AdminListTenantUsersResponse)(nil),                   // 324: commodore.AdminListTenantUsersResponse
-	(*PendingIngestStop)(nil),                              // 325: commodore.PendingIngestStop
-	(*AdminRetireIngestCellRequest)(nil),                   // 326: commodore.AdminRetireIngestCellRequest
-	(*AdminRetireIngestCellResponse)(nil),                  // 327: commodore.AdminRetireIngestCellResponse
-	(*AdminUnretireIngestCellRequest)(nil),                 // 328: commodore.AdminUnretireIngestCellRequest
-	(*AdminUnretireIngestCellResponse)(nil),                // 329: commodore.AdminUnretireIngestCellResponse
-	(*AdminListTenantMediaCatalogRequest)(nil),             // 330: commodore.AdminListTenantMediaCatalogRequest
-	(*TenantMediaCatalogEntry)(nil),                        // 331: commodore.TenantMediaCatalogEntry
-	(*AdminListTenantMediaCatalogResponse)(nil),            // 332: commodore.AdminListTenantMediaCatalogResponse
-	(*AdminResolveAssetRequest)(nil),                       // 333: commodore.AdminResolveAssetRequest
-	(*AdminResolveAssetResponse)(nil),                      // 334: commodore.AdminResolveAssetResponse
-	(*AdminRecordDiagnosticReadRequest)(nil),               // 335: commodore.AdminRecordDiagnosticReadRequest
-	(*AdminListTenantStreamsRequest)(nil),                  // 336: commodore.AdminListTenantStreamsRequest
-	(*TenantStreamEntry)(nil),                              // 337: commodore.TenantStreamEntry
-	(*AdminListTenantStreamsResponse)(nil),                 // 338: commodore.AdminListTenantStreamsResponse
-	(*AdminGetTenantInventoryRequest)(nil),                 // 339: commodore.AdminGetTenantInventoryRequest
-	(*TenantEndpoint)(nil),                                 // 340: commodore.TenantEndpoint
-	(*TenantArtifactTotals)(nil),                           // 341: commodore.TenantArtifactTotals
-	(*AdminGetTenantInventoryResponse)(nil),                // 342: commodore.AdminGetTenantInventoryResponse
-	(*DiagnoseStreamRequest)(nil),                          // 343: commodore.DiagnoseStreamRequest
-	(*DiagnoseStreamResponse)(nil),                         // 344: commodore.DiagnoseStreamResponse
-	(*StreamAuthorityDiagnosis)(nil),                       // 345: commodore.StreamAuthorityDiagnosis
-	(*StreamPushDiagnosis)(nil),                            // 346: commodore.StreamPushDiagnosis
-	(*GetTranscodeLadderPolicyRequest)(nil),                // 347: commodore.GetTranscodeLadderPolicyRequest
-	(*SetTenantTranscodeLadderRequest)(nil),                // 348: commodore.SetTenantTranscodeLadderRequest
-	(*TranscodeLadderOption)(nil),                          // 349: commodore.TranscodeLadderOption
-	(*TranscodeLadderPolicy)(nil),                          // 350: commodore.TranscodeLadderPolicy
-	(*SetVodOriginalPolicyRequest)(nil),                    // 351: commodore.SetVodOriginalPolicyRequest
-	(*ListStreamArtifactsRequest)(nil),                     // 352: commodore.ListStreamArtifactsRequest
-	(*ListStreamArtifactsResponse)(nil),                    // 353: commodore.ListStreamArtifactsResponse
-	(*GetDVRRecordingRequest)(nil),                         // 354: commodore.GetDVRRecordingRequest
-	(*DisconnectIngestRequest)(nil),                        // 355: commodore.DisconnectIngestRequest
-	(*DisconnectIngestResponse)(nil),                       // 356: commodore.DisconnectIngestResponse
-	nil,                                                    // 357: commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
-	nil,                                                    // 358: commodore.ListStorageArtifactsResponse.KindCountsEntry
-	(*timestamppb.Timestamp)(nil),                          // 359: google.protobuf.Timestamp
-	(*cluster_peer.TenantClusterPeer)(nil),                 // 360: cluster_peer.TenantClusterPeer
-	(*shared.DVRPolicy)(nil),                               // 361: shared.DVRPolicy
-	(*metering_contract.MeterAllowance)(nil),               // 362: metering.MeterAllowance
-	(*tenant_limits.TenantResourceLimits)(nil),             // 363: tenant_limits.TenantResourceLimits
-	(*shared.ThumbnailAssets)(nil),                         // 364: shared.ThumbnailAssets
-	(*common.SignupAttribution)(nil),                       // 365: common.SignupAttribution
-	(*common.CursorPaginationRequest)(nil),                 // 366: common.CursorPaginationRequest
-	(*common.CursorPaginationResponse)(nil),                // 367: common.CursorPaginationResponse
-	(*media_placement.Warning)(nil),                        // 368: media_placement.Warning
-	(*shared.MediaDownloadName)(nil),                       // 369: shared.MediaDownloadName
-	(*shared.StartDVRRequest)(nil),                         // 370: shared.StartDVRRequest
-	(*foghorn_control.RetrieveDVRChapterRequest)(nil),      // 371: foghorn_control.RetrieveDVRChapterRequest
-	(*foghorn_control.ListDVRChaptersRequest)(nil),         // 372: foghorn_control.ListDVRChaptersRequest
-	(*foghorn_control.TerminateTenantStreamsRequest)(nil),  // 373: foghorn_control.TerminateTenantStreamsRequest
-	(*foghorn_control.InvalidateTenantCacheRequest)(nil),   // 374: foghorn_control.InvalidateTenantCacheRequest
-	(*media_placement.GetPolicyRequest)(nil),               // 375: media_placement.GetPolicyRequest
-	(*media_placement.GetOptionsRequest)(nil),              // 376: media_placement.GetOptionsRequest
-	(*media_placement.PreviewRequest)(nil),                 // 377: media_placement.PreviewRequest
-	(*media_placement.ReviewChangeRequest)(nil),            // 378: media_placement.ReviewChangeRequest
-	(*media_placement.ApplyChangeRequest)(nil),             // 379: media_placement.ApplyChangeRequest
-	(*media_placement.GetChangeRequest)(nil),               // 380: media_placement.GetChangeRequest
-	(*foghorn_control.TestPlaybackAccessRequest)(nil),      // 381: foghorn_control.TestPlaybackAccessRequest
-	(*emptypb.Empty)(nil),                                  // 382: google.protobuf.Empty
-	(*common.ListSharedTenantFactsRequest)(nil),            // 383: common.ListSharedTenantFactsRequest
-	(*foghorn_control.GetStreamIngestStatesRequest)(nil),   // 384: foghorn_control.GetStreamIngestStatesRequest
-	(*shared.CreateClipRequest)(nil),                       // 385: shared.CreateClipRequest
-	(*shared.GetClipRequest)(nil),                          // 386: shared.GetClipRequest
-	(*shared.DeleteClipRequest)(nil),                       // 387: shared.DeleteClipRequest
-	(*shared.StopDVRRequest)(nil),                          // 388: shared.StopDVRRequest
-	(*shared.DeleteDVRRequest)(nil),                        // 389: shared.DeleteDVRRequest
-	(*shared.ViewerEndpointRequest)(nil),                   // 390: shared.ViewerEndpointRequest
-	(*shared.IngestEndpointRequest)(nil),                   // 391: shared.IngestEndpointRequest
-	(*shared.CreateVodUploadRequest)(nil),                  // 392: shared.CreateVodUploadRequest
-	(*shared.ImportVodAssetRequest)(nil),                   // 393: shared.ImportVodAssetRequest
-	(*shared.CompleteVodUploadRequest)(nil),                // 394: shared.CompleteVodUploadRequest
-	(*shared.AbortVodUploadRequest)(nil),                   // 395: shared.AbortVodUploadRequest
-	(*shared.GetVodUploadStatusRequest)(nil),               // 396: shared.GetVodUploadStatusRequest
-	(*shared.DeleteVodAssetRequest)(nil),                   // 397: shared.DeleteVodAssetRequest
-	(*shared.CreateVodOriginalDownloadRequest)(nil),        // 398: shared.CreateVodOriginalDownloadRequest
-	(*shared.DeleteVodOriginalRequest)(nil),                // 399: shared.DeleteVodOriginalRequest
-	(*shared.CreateMediaDownloadRequest)(nil),              // 400: shared.CreateMediaDownloadRequest
-	(*quartermaster_values.SetNodeCapacityRequest)(nil),    // 401: quartermaster.SetNodeCapacityRequest
-	(*quartermaster_values.GetNodeCapacityRequest)(nil),    // 402: quartermaster.GetNodeCapacityRequest
-	(*foghorn_control.SetNodeModeRequest)(nil),             // 403: foghorn_control.SetNodeModeRequest
-	(*foghorn_control.GetNodeHealthRequest)(nil),           // 404: foghorn_control.GetNodeHealthRequest
-	(*shared.StartDVRResponse)(nil),                        // 405: shared.StartDVRResponse
-	(*foghorn_control.RetrieveDVRChapterResponse)(nil),     // 406: foghorn_control.RetrieveDVRChapterResponse
-	(*foghorn_control.ListDVRChaptersResponse)(nil),        // 407: foghorn_control.ListDVRChaptersResponse
-	(*foghorn_control.TerminateTenantStreamsResponse)(nil), // 408: foghorn_control.TerminateTenantStreamsResponse
-	(*foghorn_control.InvalidateTenantCacheResponse)(nil),  // 409: foghorn_control.InvalidateTenantCacheResponse
-	(*media_placement.PolicyState)(nil),                    // 410: media_placement.PolicyState
-	(*media_placement.Options)(nil),                        // 411: media_placement.Options
-	(*media_placement.Preview)(nil),                        // 412: media_placement.Preview
-	(*media_placement.Review)(nil),                         // 413: media_placement.Review
-	(*media_placement.Change)(nil),                         // 414: media_placement.Change
-	(*foghorn_control.TestPlaybackAccessResponse)(nil),     // 415: foghorn_control.TestPlaybackAccessResponse
-	(*common.ListSharedTenantFactsResponse)(nil),           // 416: common.ListSharedTenantFactsResponse
-	(*foghorn_control.GetStreamIngestStatesResponse)(nil),  // 417: foghorn_control.GetStreamIngestStatesResponse
-	(*shared.CreateClipResponse)(nil),                      // 418: shared.CreateClipResponse
-	(*shared.ClipInfo)(nil),                                // 419: shared.ClipInfo
-	(*shared.DeleteClipResponse)(nil),                      // 420: shared.DeleteClipResponse
-	(*shared.DVRInfo)(nil),                                 // 421: shared.DVRInfo
-	(*shared.StopDVRResponse)(nil),                         // 422: shared.StopDVRResponse
-	(*shared.DeleteDVRResponse)(nil),                       // 423: shared.DeleteDVRResponse
-	(*shared.ViewerEndpointResponse)(nil),                  // 424: shared.ViewerEndpointResponse
-	(*shared.IngestEndpointResponse)(nil),                  // 425: shared.IngestEndpointResponse
-	(*shared.CreateVodUploadResponse)(nil),                 // 426: shared.CreateVodUploadResponse
-	(*shared.ImportVodAssetResponse)(nil),                  // 427: shared.ImportVodAssetResponse
-	(*shared.CompleteVodUploadResponse)(nil),               // 428: shared.CompleteVodUploadResponse
-	(*shared.AbortVodUploadResponse)(nil),                  // 429: shared.AbortVodUploadResponse
-	(*shared.GetVodUploadStatusResponse)(nil),              // 430: shared.GetVodUploadStatusResponse
-	(*shared.DeleteVodAssetResponse)(nil),                  // 431: shared.DeleteVodAssetResponse
-	(*shared.CreateVodOriginalDownloadResponse)(nil),       // 432: shared.CreateVodOriginalDownloadResponse
-	(*shared.DeleteVodOriginalResponse)(nil),               // 433: shared.DeleteVodOriginalResponse
-	(*shared.CreateMediaDownloadResponse)(nil),             // 434: shared.CreateMediaDownloadResponse
-	(*quartermaster_values.NodeCapacity)(nil),              // 435: quartermaster.NodeCapacity
-	(*foghorn_control.SetNodeModeResponse)(nil),            // 436: foghorn_control.SetNodeModeResponse
-	(*foghorn_control.GetNodeHealthResponse)(nil),          // 437: foghorn_control.GetNodeHealthResponse
+	(*ErasureSettlement)(nil),                              // 316: commodore.ErasureSettlement
+	(*AccountErasure)(nil),                                 // 317: commodore.AccountErasure
+	(*AccountErasureService)(nil),                          // 318: commodore.AccountErasureService
+	(*AdminSuspendTenantRequest)(nil),                      // 319: commodore.AdminSuspendTenantRequest
+	(*AdminUnsuspendTenantRequest)(nil),                    // 320: commodore.AdminUnsuspendTenantRequest
+	(*AdminTenantSuspensionResponse)(nil),                  // 321: commodore.AdminTenantSuspensionResponse
+	(*AdminListTenantUsersRequest)(nil),                    // 322: commodore.AdminListTenantUsersRequest
+	(*TenantUserWallet)(nil),                               // 323: commodore.TenantUserWallet
+	(*TenantUserEntry)(nil),                                // 324: commodore.TenantUserEntry
+	(*AdminListTenantUsersResponse)(nil),                   // 325: commodore.AdminListTenantUsersResponse
+	(*PendingIngestStop)(nil),                              // 326: commodore.PendingIngestStop
+	(*AdminRetireIngestCellRequest)(nil),                   // 327: commodore.AdminRetireIngestCellRequest
+	(*AdminRetireIngestCellResponse)(nil),                  // 328: commodore.AdminRetireIngestCellResponse
+	(*AdminUnretireIngestCellRequest)(nil),                 // 329: commodore.AdminUnretireIngestCellRequest
+	(*AdminUnretireIngestCellResponse)(nil),                // 330: commodore.AdminUnretireIngestCellResponse
+	(*AdminListTenantMediaCatalogRequest)(nil),             // 331: commodore.AdminListTenantMediaCatalogRequest
+	(*TenantMediaCatalogEntry)(nil),                        // 332: commodore.TenantMediaCatalogEntry
+	(*AdminListTenantMediaCatalogResponse)(nil),            // 333: commodore.AdminListTenantMediaCatalogResponse
+	(*AdminResolveAssetRequest)(nil),                       // 334: commodore.AdminResolveAssetRequest
+	(*AdminResolveAssetResponse)(nil),                      // 335: commodore.AdminResolveAssetResponse
+	(*AdminRecordDiagnosticReadRequest)(nil),               // 336: commodore.AdminRecordDiagnosticReadRequest
+	(*AdminListTenantStreamsRequest)(nil),                  // 337: commodore.AdminListTenantStreamsRequest
+	(*TenantStreamEntry)(nil),                              // 338: commodore.TenantStreamEntry
+	(*AdminListTenantStreamsResponse)(nil),                 // 339: commodore.AdminListTenantStreamsResponse
+	(*AdminGetTenantInventoryRequest)(nil),                 // 340: commodore.AdminGetTenantInventoryRequest
+	(*TenantEndpoint)(nil),                                 // 341: commodore.TenantEndpoint
+	(*TenantArtifactTotals)(nil),                           // 342: commodore.TenantArtifactTotals
+	(*AdminGetTenantInventoryResponse)(nil),                // 343: commodore.AdminGetTenantInventoryResponse
+	(*DiagnoseStreamRequest)(nil),                          // 344: commodore.DiagnoseStreamRequest
+	(*DiagnoseStreamResponse)(nil),                         // 345: commodore.DiagnoseStreamResponse
+	(*StreamAuthorityDiagnosis)(nil),                       // 346: commodore.StreamAuthorityDiagnosis
+	(*StreamPushDiagnosis)(nil),                            // 347: commodore.StreamPushDiagnosis
+	(*GetTranscodeLadderPolicyRequest)(nil),                // 348: commodore.GetTranscodeLadderPolicyRequest
+	(*SetTenantTranscodeLadderRequest)(nil),                // 349: commodore.SetTenantTranscodeLadderRequest
+	(*TranscodeLadderOption)(nil),                          // 350: commodore.TranscodeLadderOption
+	(*TranscodeLadderPolicy)(nil),                          // 351: commodore.TranscodeLadderPolicy
+	(*SetVodOriginalPolicyRequest)(nil),                    // 352: commodore.SetVodOriginalPolicyRequest
+	(*ListStreamArtifactsRequest)(nil),                     // 353: commodore.ListStreamArtifactsRequest
+	(*ListStreamArtifactsResponse)(nil),                    // 354: commodore.ListStreamArtifactsResponse
+	(*GetDVRRecordingRequest)(nil),                         // 355: commodore.GetDVRRecordingRequest
+	(*DisconnectIngestRequest)(nil),                        // 356: commodore.DisconnectIngestRequest
+	(*DisconnectIngestResponse)(nil),                       // 357: commodore.DisconnectIngestResponse
+	nil,                                                    // 358: commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
+	nil,                                                    // 359: commodore.ListStorageArtifactsResponse.KindCountsEntry
+	(*timestamppb.Timestamp)(nil),                          // 360: google.protobuf.Timestamp
+	(*cluster_peer.TenantClusterPeer)(nil),                 // 361: cluster_peer.TenantClusterPeer
+	(*shared.DVRPolicy)(nil),                               // 362: shared.DVRPolicy
+	(*metering_contract.MeterAllowance)(nil),               // 363: metering.MeterAllowance
+	(*tenant_limits.TenantResourceLimits)(nil),             // 364: tenant_limits.TenantResourceLimits
+	(*shared.ThumbnailAssets)(nil),                         // 365: shared.ThumbnailAssets
+	(*common.SignupAttribution)(nil),                       // 366: common.SignupAttribution
+	(*common.CursorPaginationRequest)(nil),                 // 367: common.CursorPaginationRequest
+	(*common.CursorPaginationResponse)(nil),                // 368: common.CursorPaginationResponse
+	(*media_placement.Warning)(nil),                        // 369: media_placement.Warning
+	(*shared.MediaDownloadName)(nil),                       // 370: shared.MediaDownloadName
+	(*shared.StartDVRRequest)(nil),                         // 371: shared.StartDVRRequest
+	(*foghorn_control.RetrieveDVRChapterRequest)(nil),      // 372: foghorn_control.RetrieveDVRChapterRequest
+	(*foghorn_control.ListDVRChaptersRequest)(nil),         // 373: foghorn_control.ListDVRChaptersRequest
+	(*foghorn_control.TerminateTenantStreamsRequest)(nil),  // 374: foghorn_control.TerminateTenantStreamsRequest
+	(*foghorn_control.InvalidateTenantCacheRequest)(nil),   // 375: foghorn_control.InvalidateTenantCacheRequest
+	(*media_placement.GetPolicyRequest)(nil),               // 376: media_placement.GetPolicyRequest
+	(*media_placement.GetOptionsRequest)(nil),              // 377: media_placement.GetOptionsRequest
+	(*media_placement.PreviewRequest)(nil),                 // 378: media_placement.PreviewRequest
+	(*media_placement.ReviewChangeRequest)(nil),            // 379: media_placement.ReviewChangeRequest
+	(*media_placement.ApplyChangeRequest)(nil),             // 380: media_placement.ApplyChangeRequest
+	(*media_placement.GetChangeRequest)(nil),               // 381: media_placement.GetChangeRequest
+	(*foghorn_control.TestPlaybackAccessRequest)(nil),      // 382: foghorn_control.TestPlaybackAccessRequest
+	(*emptypb.Empty)(nil),                                  // 383: google.protobuf.Empty
+	(*common.ListSharedTenantFactsRequest)(nil),            // 384: common.ListSharedTenantFactsRequest
+	(*foghorn_control.GetStreamIngestStatesRequest)(nil),   // 385: foghorn_control.GetStreamIngestStatesRequest
+	(*shared.CreateClipRequest)(nil),                       // 386: shared.CreateClipRequest
+	(*shared.GetClipRequest)(nil),                          // 387: shared.GetClipRequest
+	(*shared.DeleteClipRequest)(nil),                       // 388: shared.DeleteClipRequest
+	(*shared.StopDVRRequest)(nil),                          // 389: shared.StopDVRRequest
+	(*shared.DeleteDVRRequest)(nil),                        // 390: shared.DeleteDVRRequest
+	(*shared.ViewerEndpointRequest)(nil),                   // 391: shared.ViewerEndpointRequest
+	(*shared.IngestEndpointRequest)(nil),                   // 392: shared.IngestEndpointRequest
+	(*shared.CreateVodUploadRequest)(nil),                  // 393: shared.CreateVodUploadRequest
+	(*shared.ImportVodAssetRequest)(nil),                   // 394: shared.ImportVodAssetRequest
+	(*shared.CompleteVodUploadRequest)(nil),                // 395: shared.CompleteVodUploadRequest
+	(*shared.AbortVodUploadRequest)(nil),                   // 396: shared.AbortVodUploadRequest
+	(*shared.GetVodUploadStatusRequest)(nil),               // 397: shared.GetVodUploadStatusRequest
+	(*shared.DeleteVodAssetRequest)(nil),                   // 398: shared.DeleteVodAssetRequest
+	(*shared.CreateVodOriginalDownloadRequest)(nil),        // 399: shared.CreateVodOriginalDownloadRequest
+	(*shared.DeleteVodOriginalRequest)(nil),                // 400: shared.DeleteVodOriginalRequest
+	(*shared.CreateMediaDownloadRequest)(nil),              // 401: shared.CreateMediaDownloadRequest
+	(*quartermaster_values.SetNodeCapacityRequest)(nil),    // 402: quartermaster.SetNodeCapacityRequest
+	(*quartermaster_values.GetNodeCapacityRequest)(nil),    // 403: quartermaster.GetNodeCapacityRequest
+	(*foghorn_control.SetNodeModeRequest)(nil),             // 404: foghorn_control.SetNodeModeRequest
+	(*foghorn_control.GetNodeHealthRequest)(nil),           // 405: foghorn_control.GetNodeHealthRequest
+	(*shared.StartDVRResponse)(nil),                        // 406: shared.StartDVRResponse
+	(*foghorn_control.RetrieveDVRChapterResponse)(nil),     // 407: foghorn_control.RetrieveDVRChapterResponse
+	(*foghorn_control.ListDVRChaptersResponse)(nil),        // 408: foghorn_control.ListDVRChaptersResponse
+	(*foghorn_control.TerminateTenantStreamsResponse)(nil), // 409: foghorn_control.TerminateTenantStreamsResponse
+	(*foghorn_control.InvalidateTenantCacheResponse)(nil),  // 410: foghorn_control.InvalidateTenantCacheResponse
+	(*media_placement.PolicyState)(nil),                    // 411: media_placement.PolicyState
+	(*media_placement.Options)(nil),                        // 412: media_placement.Options
+	(*media_placement.Preview)(nil),                        // 413: media_placement.Preview
+	(*media_placement.Review)(nil),                         // 414: media_placement.Review
+	(*media_placement.Change)(nil),                         // 415: media_placement.Change
+	(*foghorn_control.TestPlaybackAccessResponse)(nil),     // 416: foghorn_control.TestPlaybackAccessResponse
+	(*common.ListSharedTenantFactsResponse)(nil),           // 417: common.ListSharedTenantFactsResponse
+	(*foghorn_control.GetStreamIngestStatesResponse)(nil),  // 418: foghorn_control.GetStreamIngestStatesResponse
+	(*shared.CreateClipResponse)(nil),                      // 419: shared.CreateClipResponse
+	(*shared.ClipInfo)(nil),                                // 420: shared.ClipInfo
+	(*shared.DeleteClipResponse)(nil),                      // 421: shared.DeleteClipResponse
+	(*shared.DVRInfo)(nil),                                 // 422: shared.DVRInfo
+	(*shared.StopDVRResponse)(nil),                         // 423: shared.StopDVRResponse
+	(*shared.DeleteDVRResponse)(nil),                       // 424: shared.DeleteDVRResponse
+	(*shared.ViewerEndpointResponse)(nil),                  // 425: shared.ViewerEndpointResponse
+	(*shared.IngestEndpointResponse)(nil),                  // 426: shared.IngestEndpointResponse
+	(*shared.CreateVodUploadResponse)(nil),                 // 427: shared.CreateVodUploadResponse
+	(*shared.ImportVodAssetResponse)(nil),                  // 428: shared.ImportVodAssetResponse
+	(*shared.CompleteVodUploadResponse)(nil),               // 429: shared.CompleteVodUploadResponse
+	(*shared.AbortVodUploadResponse)(nil),                  // 430: shared.AbortVodUploadResponse
+	(*shared.GetVodUploadStatusResponse)(nil),              // 431: shared.GetVodUploadStatusResponse
+	(*shared.DeleteVodAssetResponse)(nil),                  // 432: shared.DeleteVodAssetResponse
+	(*shared.CreateVodOriginalDownloadResponse)(nil),       // 433: shared.CreateVodOriginalDownloadResponse
+	(*shared.DeleteVodOriginalResponse)(nil),               // 434: shared.DeleteVodOriginalResponse
+	(*shared.CreateMediaDownloadResponse)(nil),             // 435: shared.CreateMediaDownloadResponse
+	(*quartermaster_values.NodeCapacity)(nil),              // 436: quartermaster.NodeCapacity
+	(*foghorn_control.SetNodeModeResponse)(nil),            // 437: foghorn_control.SetNodeModeResponse
+	(*foghorn_control.GetNodeHealthResponse)(nil),          // 438: foghorn_control.GetNodeHealthResponse
 }
 var file_commodore_proto_depIdxs = []int32{
 	7,   // 0: commodore.GetStreamAbuseContextsRequest.streams:type_name -> commodore.StreamAbuseContextRef
-	340, // 1: commodore.StreamAbuseContext.endpoints:type_name -> commodore.TenantEndpoint
+	341, // 1: commodore.StreamAbuseContext.endpoints:type_name -> commodore.TenantEndpoint
 	9,   // 2: commodore.GetStreamAbuseContextsResponse.streams:type_name -> commodore.StreamAbuseContext
-	359, // 3: commodore.BlocklistEntry.created_at:type_name -> google.protobuf.Timestamp
-	359, // 4: commodore.BlocklistEntry.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 5: commodore.BlocklistEntry.last_hit_at:type_name -> google.protobuf.Timestamp
-	359, // 6: commodore.BlocklistHit.last_hit_at:type_name -> google.protobuf.Timestamp
+	360, // 3: commodore.BlocklistEntry.created_at:type_name -> google.protobuf.Timestamp
+	360, // 4: commodore.BlocklistEntry.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 5: commodore.BlocklistEntry.last_hit_at:type_name -> google.protobuf.Timestamp
+	360, // 6: commodore.BlocklistHit.last_hit_at:type_name -> google.protobuf.Timestamp
 	12,  // 7: commodore.ReportBlocklistHitsRequest.hits:type_name -> commodore.BlocklistHit
 	18,  // 8: commodore.ListEnforcedBlocklistResponse.entries:type_name -> commodore.EnforcedBlocklistEntry
-	359, // 9: commodore.RequestMediaAuthorityReplayRequest.as_of:type_name -> google.protobuf.Timestamp
+	360, // 9: commodore.RequestMediaAuthorityReplayRequest.as_of:type_name -> google.protobuf.Timestamp
 	28,  // 10: commodore.RequestMediaAuthorityReplayRequest.held:type_name -> commodore.HeldMediaAuthority
-	359, // 11: commodore.RequestMediaAuthorityReplayRequest.acknowledged_before:type_name -> google.protobuf.Timestamp
+	360, // 11: commodore.RequestMediaAuthorityReplayRequest.acknowledged_before:type_name -> google.protobuf.Timestamp
 	28,  // 12: commodore.RequestMediaAuthorityReplayResponse.confirmed:type_name -> commodore.HeldMediaAuthority
-	359, // 13: commodore.RequestMediaAuthorityReplayResponse.observed_at:type_name -> google.protobuf.Timestamp
+	360, // 13: commodore.RequestMediaAuthorityReplayResponse.observed_at:type_name -> google.protobuf.Timestamp
 	32,  // 14: commodore.ReportMediaAuthorityUseRequest.uses:type_name -> commodore.MediaAuthorityUse
 	0,   // 15: commodore.PublisherLeaseResponse.outcome:type_name -> commodore.PublisherLeaseOutcome
-	359, // 16: commodore.PublisherLeaseResponse.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 16: commodore.PublisherLeaseResponse.expires_at:type_name -> google.protobuf.Timestamp
 	1,   // 17: commodore.PublisherLeaseResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
 	1,   // 18: commodore.ValidateStreamKeyResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
-	360, // 19: commodore.ValidateStreamKeyResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 19: commodore.ValidateStreamKeyResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
 	260, // 20: commodore.ValidateStreamKeyResponse.push_targets:type_name -> commodore.PushTargetInternal
-	361, // 21: commodore.ValidateStreamKeyResponse.dvr_policy:type_name -> shared.DVRPolicy
-	362, // 22: commodore.ValidateStreamKeyResponse.allowances:type_name -> metering.MeterAllowance
-	363, // 23: commodore.ValidateStreamKeyResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	360, // 24: commodore.ValidateStreamKeyResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	362, // 21: commodore.ValidateStreamKeyResponse.dvr_policy:type_name -> shared.DVRPolicy
+	363, // 22: commodore.ValidateStreamKeyResponse.allowances:type_name -> metering.MeterAllowance
+	364, // 23: commodore.ValidateStreamKeyResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	361, // 24: commodore.ValidateStreamKeyResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
 	1,   // 25: commodore.ResolveStreamContextResponse.rejection_reason:type_name -> commodore.StreamKeyRejectionReason
-	360, // 26: commodore.ResolveStreamContextResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	361, // 27: commodore.ResolveStreamContextResponse.dvr_policy:type_name -> shared.DVRPolicy
-	362, // 28: commodore.ResolveStreamContextResponse.allowances:type_name -> metering.MeterAllowance
-	363, // 29: commodore.ResolveStreamContextResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	360, // 30: commodore.ResolveStreamContextResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 26: commodore.ResolveStreamContextResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	362, // 27: commodore.ResolveStreamContextResponse.dvr_policy:type_name -> shared.DVRPolicy
+	363, // 28: commodore.ResolveStreamContextResponse.allowances:type_name -> metering.MeterAllowance
+	364, // 29: commodore.ResolveStreamContextResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	361, // 30: commodore.ResolveStreamContextResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
 	42,  // 31: commodore.ListManagedStreamsResponse.streams:type_name -> commodore.ManagedStreamRow
 	2,   // 32: commodore.StreamMonitoringRow.monitoring_toggle:type_name -> commodore.MonitoringToggle
 	45,  // 33: commodore.ListStreamMonitoringResponse.streams:type_name -> commodore.StreamMonitoringRow
@@ -28494,112 +28619,112 @@ var file_commodore_proto_depIdxs = []int32{
 	53,  // 35: commodore.SyncActiveIngestPlacementRequest.release:type_name -> commodore.ActiveIngestStream
 	53,  // 36: commodore.SyncActiveIngestPlacementResponse.renew_refused:type_name -> commodore.ActiveIngestStream
 	53,  // 37: commodore.SyncActiveIngestPlacementResponse.release_refused:type_name -> commodore.ActiveIngestStream
-	360, // 38: commodore.ResolvePlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	360, // 39: commodore.ResolvePlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	357, // 40: commodore.PlaybackJwtPolicy.required_claims_json:type_name -> commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
+	361, // 38: commodore.ResolvePlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 39: commodore.ResolvePlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	358, // 40: commodore.PlaybackJwtPolicy.required_claims_json:type_name -> commodore.PlaybackJwtPolicy.RequiredClaimsJsonEntry
 	62,  // 41: commodore.PlaybackJwtPolicy.active_keys:type_name -> commodore.PlaybackSigningKey
 	63,  // 42: commodore.ResolvePlaybackPolicyResponse.jwt_policy:type_name -> commodore.PlaybackJwtPolicy
 	64,  // 43: commodore.ResolvePlaybackPolicyResponse.webhook_policy:type_name -> commodore.PlaybackWebhookPolicy
-	360, // 44: commodore.ResolveInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	359, // 45: commodore.ListRecentSessionRevocationsRequest.since:type_name -> google.protobuf.Timestamp
-	359, // 46: commodore.SessionRevocation.revoked_at:type_name -> google.protobuf.Timestamp
+	361, // 44: commodore.ResolveInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	360, // 45: commodore.ListRecentSessionRevocationsRequest.since:type_name -> google.protobuf.Timestamp
+	360, // 46: commodore.SessionRevocation.revoked_at:type_name -> google.protobuf.Timestamp
 	73,  // 47: commodore.ListRecentSessionRevocationsResponse.revocations:type_name -> commodore.SessionRevocation
-	359, // 48: commodore.RegisterDVRRequest.retention_until:type_name -> google.protobuf.Timestamp
-	359, // 49: commodore.UpdateDVRRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 48: commodore.RegisterDVRRequest.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 49: commodore.UpdateDVRRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
 	85,  // 50: commodore.ResolveMediaRetentionRequest.assets:type_name -> commodore.MediaRetentionQuestion
-	359, // 51: commodore.MediaRetentionQuestion.anchor_at:type_name -> google.protobuf.Timestamp
-	359, // 52: commodore.MediaRetentionQuestion.retention_until:type_name -> google.protobuf.Timestamp
-	359, // 53: commodore.DeletedArtifact.deleted_at:type_name -> google.protobuf.Timestamp
+	360, // 51: commodore.MediaRetentionQuestion.anchor_at:type_name -> google.protobuf.Timestamp
+	360, // 52: commodore.MediaRetentionQuestion.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 53: commodore.DeletedArtifact.deleted_at:type_name -> google.protobuf.Timestamp
 	87,  // 54: commodore.ResolveDeletedArtifactResponse.deleted:type_name -> commodore.DeletedArtifact
 	85,  // 55: commodore.RestoreExpiredMediaRequest.retention:type_name -> commodore.MediaRetentionQuestion
 	90,  // 56: commodore.RestoreExpiredMediaRequest.assets:type_name -> commodore.ExpiredMedia
-	359, // 57: commodore.ExpiredMedia.created_at:type_name -> google.protobuf.Timestamp
-	359, // 58: commodore.RestoreExpiredMediaResponse.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 57: commodore.ExpiredMedia.created_at:type_name -> google.protobuf.Timestamp
+	360, // 58: commodore.RestoreExpiredMediaResponse.retention_until:type_name -> google.protobuf.Timestamp
 	92,  // 59: commodore.RestoreExpiredMediaResponse.assets:type_name -> commodore.RestoredMedia
 	94,  // 60: commodore.ResolveMediaRetentionResponse.answers:type_name -> commodore.MediaRetentionAnswer
-	359, // 61: commodore.MediaRetentionAnswer.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 61: commodore.MediaRetentionAnswer.retention_until:type_name -> google.protobuf.Timestamp
 	3,   // 62: commodore.UpdateArtifactCatalogSnapshotRequest.asset_type:type_name -> commodore.ArtifactAssetType
 	83,  // 63: commodore.UpdateArtifactCatalogSnapshotRequest.tracks:type_name -> commodore.MediaTrack
-	359, // 64: commodore.UpdateArtifactCatalogSnapshotRequest.started_at:type_name -> google.protobuf.Timestamp
-	359, // 65: commodore.UpdateArtifactCatalogSnapshotRequest.ended_at:type_name -> google.protobuf.Timestamp
-	359, // 66: commodore.UpdateArtifactCatalogSnapshotResponse.started_at:type_name -> google.protobuf.Timestamp
-	359, // 67: commodore.UpdateArtifactCatalogSnapshotResponse.ended_at:type_name -> google.protobuf.Timestamp
-	360, // 68: commodore.ResolveIdentifierResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	360, // 69: commodore.ResolveVodHashResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	359, // 70: commodore.StorageArtifactInfo.created_at:type_name -> google.protobuf.Timestamp
-	359, // 71: commodore.StorageArtifactInfo.updated_at:type_name -> google.protobuf.Timestamp
-	359, // 72: commodore.StorageArtifactInfo.expires_at:type_name -> google.protobuf.Timestamp
-	364, // 73: commodore.StorageArtifactInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
+	360, // 64: commodore.UpdateArtifactCatalogSnapshotRequest.started_at:type_name -> google.protobuf.Timestamp
+	360, // 65: commodore.UpdateArtifactCatalogSnapshotRequest.ended_at:type_name -> google.protobuf.Timestamp
+	360, // 66: commodore.UpdateArtifactCatalogSnapshotResponse.started_at:type_name -> google.protobuf.Timestamp
+	360, // 67: commodore.UpdateArtifactCatalogSnapshotResponse.ended_at:type_name -> google.protobuf.Timestamp
+	361, // 68: commodore.ResolveIdentifierResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 69: commodore.ResolveVodHashResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	360, // 70: commodore.StorageArtifactInfo.created_at:type_name -> google.protobuf.Timestamp
+	360, // 71: commodore.StorageArtifactInfo.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 72: commodore.StorageArtifactInfo.expires_at:type_name -> google.protobuf.Timestamp
+	365, // 73: commodore.StorageArtifactInfo.thumbnail_assets:type_name -> shared.ThumbnailAssets
 	83,  // 74: commodore.StorageArtifactInfo.tracks:type_name -> commodore.MediaTrack
 	114, // 75: commodore.ListStorageArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
-	358, // 76: commodore.ListStorageArtifactsResponse.kind_counts:type_name -> commodore.ListStorageArtifactsResponse.KindCountsEntry
+	359, // 76: commodore.ListStorageArtifactsResponse.kind_counts:type_name -> commodore.ListStorageArtifactsResponse.KindCountsEntry
 	117, // 77: commodore.PublicClusterArtifactTotals.vod:type_name -> commodore.PublicArtifactTotals
 	117, // 78: commodore.PublicClusterArtifactTotals.clip:type_name -> commodore.PublicArtifactTotals
 	117, // 79: commodore.PublicClusterArtifactTotals.dvr:type_name -> commodore.PublicArtifactTotals
 	118, // 80: commodore.GetPublicArtifactTotalsResponse.clusters:type_name -> commodore.PublicClusterArtifactTotals
-	360, // 81: commodore.ResolveArtifactPlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	360, // 82: commodore.ResolveArtifactPlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	360, // 83: commodore.ResolveArtifactInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	360, // 84: commodore.ResolveArtifactInternalNameResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	365, // 85: commodore.GetOrCreateWalletUserRequest.attribution:type_name -> common.SignupAttribution
+	361, // 81: commodore.ResolveArtifactPlaybackIDResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 82: commodore.ResolveArtifactPlaybackIDResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 83: commodore.ResolveArtifactInternalNameResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	361, // 84: commodore.ResolveArtifactInternalNameResponse.authority_cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	366, // 85: commodore.GetOrCreateWalletUserRequest.attribution:type_name -> common.SignupAttribution
 	227, // 86: commodore.WalletAuthResponse.user:type_name -> commodore.User
 	227, // 87: commodore.CreateUserInTenantResponse.user:type_name -> commodore.User
-	359, // 88: commodore.TenantSigningKeyEntry.created_at:type_name -> google.protobuf.Timestamp
-	359, // 89: commodore.TenantSigningKeyEntry.last_used_at:type_name -> google.protobuf.Timestamp
+	360, // 88: commodore.TenantSigningKeyEntry.created_at:type_name -> google.protobuf.Timestamp
+	360, // 89: commodore.TenantSigningKeyEntry.last_used_at:type_name -> google.protobuf.Timestamp
 	136, // 90: commodore.AdminGetTenantContainmentResponse.active_signing_keys:type_name -> commodore.TenantSigningKeyEntry
-	340, // 91: commodore.AdminListTenantEnabledPushTargetsResponse.push_targets:type_name -> commodore.TenantEndpoint
-	359, // 92: commodore.AdminAddBlocklistEntryRequest.expires_at:type_name -> google.protobuf.Timestamp
+	341, // 91: commodore.AdminListTenantEnabledPushTargetsResponse.push_targets:type_name -> commodore.TenantEndpoint
+	360, // 92: commodore.AdminAddBlocklistEntryRequest.expires_at:type_name -> google.protobuf.Timestamp
 	11,  // 93: commodore.AdminAddBlocklistEntryResponse.entry:type_name -> commodore.BlocklistEntry
 	11,  // 94: commodore.AdminListBlocklistEntriesResponse.entries:type_name -> commodore.BlocklistEntry
 	11,  // 95: commodore.AdminRemoveBlocklistEntryResponse.entry:type_name -> commodore.BlocklistEntry
-	359, // 96: commodore.SignupNetworkList.updated_at:type_name -> google.protobuf.Timestamp
-	359, // 97: commodore.SignupNetworkList.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 98: commodore.AdminSetSignupNetworkListRequest.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 96: commodore.SignupNetworkList.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 97: commodore.SignupNetworkList.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 98: commodore.AdminSetSignupNetworkListRequest.expires_at:type_name -> google.protobuf.Timestamp
 	149, // 99: commodore.AdminSetSignupNetworkListResponse.list:type_name -> commodore.SignupNetworkList
 	149, // 100: commodore.AdminListSignupNetworkListsResponse.lists:type_name -> commodore.SignupNetworkList
 	149, // 101: commodore.AdminRemoveSignupNetworkListResponse.list:type_name -> commodore.SignupNetworkList
-	359, // 102: commodore.OperatorReadToken.created_at:type_name -> google.protobuf.Timestamp
-	359, // 103: commodore.OperatorReadToken.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 104: commodore.OperatorReadToken.revoked_at:type_name -> google.protobuf.Timestamp
-	359, // 105: commodore.OperatorReadToken.last_used_at:type_name -> google.protobuf.Timestamp
-	359, // 106: commodore.AdminCreateOperatorReadTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 102: commodore.OperatorReadToken.created_at:type_name -> google.protobuf.Timestamp
+	360, // 103: commodore.OperatorReadToken.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 104: commodore.OperatorReadToken.revoked_at:type_name -> google.protobuf.Timestamp
+	360, // 105: commodore.OperatorReadToken.last_used_at:type_name -> google.protobuf.Timestamp
+	360, // 106: commodore.AdminCreateOperatorReadTokenRequest.expires_at:type_name -> google.protobuf.Timestamp
 	158, // 107: commodore.AdminCreateOperatorReadTokenResponse.token:type_name -> commodore.OperatorReadToken
 	158, // 108: commodore.AdminListOperatorReadTokensResponse.tokens:type_name -> commodore.OperatorReadToken
-	359, // 109: commodore.SignupPause.paused_at:type_name -> google.protobuf.Timestamp
-	359, // 110: commodore.SignupPause.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 111: commodore.AdminPauseSignupsRequest.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 109: commodore.SignupPause.paused_at:type_name -> google.protobuf.Timestamp
+	360, // 110: commodore.SignupPause.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 111: commodore.AdminPauseSignupsRequest.expires_at:type_name -> google.protobuf.Timestamp
 	165, // 112: commodore.AdminSignupPausesResponse.pauses:type_name -> commodore.SignupPause
-	359, // 113: commodore.WatchedTenant.added_at:type_name -> google.protobuf.Timestamp
-	359, // 114: commodore.WatchedTenant.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 115: commodore.AdminWatchTenantRequest.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 113: commodore.WatchedTenant.added_at:type_name -> google.protobuf.Timestamp
+	360, // 114: commodore.WatchedTenant.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 115: commodore.AdminWatchTenantRequest.expires_at:type_name -> google.protobuf.Timestamp
 	170, // 116: commodore.AdminWatchTenantResponse.watch:type_name -> commodore.WatchedTenant
 	170, // 117: commodore.AdminListWatchedTenantsResponse.tenants:type_name -> commodore.WatchedTenant
 	170, // 118: commodore.AdminUnwatchTenantResponse.watch:type_name -> commodore.WatchedTenant
 	11,  // 119: commodore.AdminBlockTenantIdentifiersResponse.added:type_name -> commodore.BlocklistEntry
 	11,  // 120: commodore.AdminBlockTenantIdentifiersResponse.existing:type_name -> commodore.BlocklistEntry
-	359, // 121: commodore.AdminInspectStreamResponse.active_ingest_updated_at:type_name -> google.protobuf.Timestamp
-	359, // 122: commodore.AdminInspectStreamResponse.created_at:type_name -> google.protobuf.Timestamp
-	359, // 123: commodore.AdminInspectStreamResponse.blocked_at:type_name -> google.protobuf.Timestamp
-	359, // 124: commodore.AdminInspectStreamResponse.thumbnail_urls_expire_at:type_name -> google.protobuf.Timestamp
+	360, // 121: commodore.AdminInspectStreamResponse.active_ingest_updated_at:type_name -> google.protobuf.Timestamp
+	360, // 122: commodore.AdminInspectStreamResponse.created_at:type_name -> google.protobuf.Timestamp
+	360, // 123: commodore.AdminInspectStreamResponse.blocked_at:type_name -> google.protobuf.Timestamp
+	360, // 124: commodore.AdminInspectStreamResponse.thumbnail_urls_expire_at:type_name -> google.protobuf.Timestamp
 	186, // 125: commodore.LoginRequest.behavior:type_name -> commodore.BehaviorData
 	186, // 126: commodore.RegisterRequest.behavior:type_name -> commodore.BehaviorData
-	365, // 127: commodore.RegisterRequest.attribution:type_name -> common.SignupAttribution
+	366, // 127: commodore.RegisterRequest.attribution:type_name -> common.SignupAttribution
 	227, // 128: commodore.AuthResponse.user:type_name -> commodore.User
-	359, // 129: commodore.AuthResponse.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 130: commodore.AuthSession.created_at:type_name -> google.protobuf.Timestamp
-	359, // 131: commodore.AuthSession.last_seen_at:type_name -> google.protobuf.Timestamp
-	359, // 132: commodore.AuthSession.expires_at:type_name -> google.protobuf.Timestamp
-	366, // 133: commodore.ListSessionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	360, // 129: commodore.AuthResponse.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 130: commodore.AuthSession.created_at:type_name -> google.protobuf.Timestamp
+	360, // 131: commodore.AuthSession.last_seen_at:type_name -> google.protobuf.Timestamp
+	360, // 132: commodore.AuthSession.expires_at:type_name -> google.protobuf.Timestamp
+	367, // 133: commodore.ListSessionsRequest.pagination:type_name -> common.CursorPaginationRequest
 	194, // 134: commodore.ListSessionsResponse.sessions:type_name -> commodore.AuthSession
-	367, // 135: commodore.ListSessionsResponse.pagination:type_name -> common.CursorPaginationResponse
-	359, // 136: commodore.IssueWalletChallengeResponse.expires_at:type_name -> google.protobuf.Timestamp
-	365, // 137: commodore.WalletLoginRequest.attribution:type_name -> common.SignupAttribution
+	368, // 135: commodore.ListSessionsResponse.pagination:type_name -> common.CursorPaginationResponse
+	360, // 136: commodore.IssueWalletChallengeResponse.expires_at:type_name -> google.protobuf.Timestamp
+	366, // 137: commodore.WalletLoginRequest.attribution:type_name -> common.SignupAttribution
 	224, // 138: commodore.ListWalletsResponse.wallets:type_name -> commodore.WalletIdentity
-	359, // 139: commodore.WalletIdentity.created_at:type_name -> google.protobuf.Timestamp
-	359, // 140: commodore.WalletIdentity.last_auth_at:type_name -> google.protobuf.Timestamp
-	359, // 141: commodore.User.last_login_at:type_name -> google.protobuf.Timestamp
-	359, // 142: commodore.User.created_at:type_name -> google.protobuf.Timestamp
-	359, // 143: commodore.User.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 139: commodore.WalletIdentity.created_at:type_name -> google.protobuf.Timestamp
+	360, // 140: commodore.WalletIdentity.last_auth_at:type_name -> google.protobuf.Timestamp
+	360, // 141: commodore.User.last_login_at:type_name -> google.protobuf.Timestamp
+	360, // 142: commodore.User.created_at:type_name -> google.protobuf.Timestamp
+	360, // 143: commodore.User.updated_at:type_name -> google.protobuf.Timestamp
 	224, // 144: commodore.User.wallets:type_name -> commodore.WalletIdentity
 	237, // 145: commodore.CreateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
 	230, // 146: commodore.CreateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
@@ -28607,531 +28732,534 @@ var file_commodore_proto_depIdxs = []int32{
 	229, // 148: commodore.StreamSourceLocation.clusters:type_name -> commodore.SourceLocationCluster
 	238, // 149: commodore.CreateStreamResponse.pull_source:type_name -> commodore.PullSourceView
 	230, // 150: commodore.CreateStreamResponse.source_location:type_name -> commodore.StreamSourceLocation
-	368, // 151: commodore.CreateStreamResponse.source_location_warnings:type_name -> media_placement.Warning
+	369, // 151: commodore.CreateStreamResponse.source_location_warnings:type_name -> media_placement.Warning
 	235, // 152: commodore.GetStreamsBatchResponse.streams:type_name -> commodore.Stream
-	359, // 153: commodore.Stream.started_at:type_name -> google.protobuf.Timestamp
-	359, // 154: commodore.Stream.ended_at:type_name -> google.protobuf.Timestamp
-	359, // 155: commodore.Stream.created_at:type_name -> google.protobuf.Timestamp
-	359, // 156: commodore.Stream.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 153: commodore.Stream.started_at:type_name -> google.protobuf.Timestamp
+	360, // 154: commodore.Stream.ended_at:type_name -> google.protobuf.Timestamp
+	360, // 155: commodore.Stream.created_at:type_name -> google.protobuf.Timestamp
+	360, // 156: commodore.Stream.updated_at:type_name -> google.protobuf.Timestamp
 	238, // 157: commodore.Stream.pull_source:type_name -> commodore.PullSourceView
-	364, // 158: commodore.Stream.thumbnail_assets:type_name -> shared.ThumbnailAssets
+	365, // 158: commodore.Stream.thumbnail_assets:type_name -> shared.ThumbnailAssets
 	2,   // 159: commodore.Stream.monitoring:type_name -> commodore.MonitoringToggle
 	239, // 160: commodore.Stream.managed_source:type_name -> commodore.ManagedSourceView
 	230, // 161: commodore.Stream.source_location:type_name -> commodore.StreamSourceLocation
-	368, // 162: commodore.Stream.source_location_warnings:type_name -> media_placement.Warning
+	369, // 162: commodore.Stream.source_location_warnings:type_name -> media_placement.Warning
 	236, // 163: commodore.PullSourceInput.allowed_clusters:type_name -> commodore.PullSourceAllowedClustersInput
-	366, // 164: commodore.ListStreamsRequest.pagination:type_name -> common.CursorPaginationRequest
+	367, // 164: commodore.ListStreamsRequest.pagination:type_name -> common.CursorPaginationRequest
 	235, // 165: commodore.ListStreamsResponse.streams:type_name -> commodore.Stream
-	367, // 166: commodore.ListStreamsResponse.pagination:type_name -> common.CursorPaginationResponse
+	368, // 166: commodore.ListStreamsResponse.pagination:type_name -> common.CursorPaginationResponse
 	237, // 167: commodore.UpdateStreamRequest.pull_source:type_name -> commodore.PullSourceInput
 	2,   // 168: commodore.UpdateStreamRequest.monitoring:type_name -> commodore.MonitoringToggle
 	230, // 169: commodore.UpdateStreamRequest.source_location:type_name -> commodore.StreamSourceLocation
-	359, // 170: commodore.DeleteStreamResponse.deleted_at:type_name -> google.protobuf.Timestamp
-	359, // 171: commodore.StreamKey.last_used_at:type_name -> google.protobuf.Timestamp
-	359, // 172: commodore.StreamKey.created_at:type_name -> google.protobuf.Timestamp
-	359, // 173: commodore.StreamKey.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 170: commodore.DeleteStreamResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	360, // 171: commodore.StreamKey.last_used_at:type_name -> google.protobuf.Timestamp
+	360, // 172: commodore.StreamKey.created_at:type_name -> google.protobuf.Timestamp
+	360, // 173: commodore.StreamKey.updated_at:type_name -> google.protobuf.Timestamp
 	246, // 174: commodore.StreamKeyResponse.stream_key:type_name -> commodore.StreamKey
-	366, // 175: commodore.ListStreamKeysRequest.pagination:type_name -> common.CursorPaginationRequest
+	367, // 175: commodore.ListStreamKeysRequest.pagination:type_name -> common.CursorPaginationRequest
 	246, // 176: commodore.ListStreamKeysResponse.stream_keys:type_name -> commodore.StreamKey
-	367, // 177: commodore.ListStreamKeysResponse.pagination:type_name -> common.CursorPaginationResponse
-	359, // 178: commodore.PushTarget.last_pushed_at:type_name -> google.protobuf.Timestamp
-	359, // 179: commodore.PushTarget.created_at:type_name -> google.protobuf.Timestamp
-	359, // 180: commodore.PushTarget.updated_at:type_name -> google.protobuf.Timestamp
+	368, // 177: commodore.ListStreamKeysResponse.pagination:type_name -> common.CursorPaginationResponse
+	360, // 178: commodore.PushTarget.last_pushed_at:type_name -> google.protobuf.Timestamp
+	360, // 179: commodore.PushTarget.created_at:type_name -> google.protobuf.Timestamp
+	360, // 180: commodore.PushTarget.updated_at:type_name -> google.protobuf.Timestamp
 	251, // 181: commodore.ListPushTargetsResponse.push_targets:type_name -> commodore.PushTarget
-	359, // 182: commodore.DeletePushTargetResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	360, // 182: commodore.DeletePushTargetResponse.deleted_at:type_name -> google.protobuf.Timestamp
 	260, // 183: commodore.GetStreamPushTargetsResponse.push_targets:type_name -> commodore.PushTargetInternal
 	5,   // 184: commodore.UpdatePushTargetStatusRequest.reason:type_name -> commodore.PushTargetStatusReason
-	366, // 185: commodore.AdminListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	359, // 186: commodore.AdminAPITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	359, // 187: commodore.AdminAPITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 188: commodore.AdminAPITokenInfo.created_at:type_name -> google.protobuf.Timestamp
+	367, // 185: commodore.AdminListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	360, // 186: commodore.AdminAPITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	360, // 187: commodore.AdminAPITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 188: commodore.AdminAPITokenInfo.created_at:type_name -> google.protobuf.Timestamp
 	263, // 189: commodore.AdminListAPITokensResponse.tokens:type_name -> commodore.AdminAPITokenInfo
-	367, // 190: commodore.AdminListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	359, // 191: commodore.CreateAPITokenRequest.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 192: commodore.CreateAPITokenResponse.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 193: commodore.CreateAPITokenResponse.created_at:type_name -> google.protobuf.Timestamp
-	366, // 194: commodore.ListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	359, // 195: commodore.APITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
-	359, // 196: commodore.APITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 197: commodore.APITokenInfo.created_at:type_name -> google.protobuf.Timestamp
+	368, // 190: commodore.AdminListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	360, // 191: commodore.CreateAPITokenRequest.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 192: commodore.CreateAPITokenResponse.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 193: commodore.CreateAPITokenResponse.created_at:type_name -> google.protobuf.Timestamp
+	367, // 194: commodore.ListAPITokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	360, // 195: commodore.APITokenInfo.last_used_at:type_name -> google.protobuf.Timestamp
+	360, // 196: commodore.APITokenInfo.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 197: commodore.APITokenInfo.created_at:type_name -> google.protobuf.Timestamp
 	268, // 198: commodore.ListAPITokensResponse.tokens:type_name -> commodore.APITokenInfo
-	367, // 199: commodore.ListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	359, // 200: commodore.RevokeAPITokenResponse.revoked_at:type_name -> google.protobuf.Timestamp
+	368, // 199: commodore.ListAPITokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	360, // 200: commodore.RevokeAPITokenResponse.revoked_at:type_name -> google.protobuf.Timestamp
 	274, // 201: commodore.CreateSigningKeyResponse.signing_key:type_name -> commodore.SigningKey
 	274, // 202: commodore.ListSigningKeysResponse.signing_keys:type_name -> commodore.SigningKey
 	63,  // 203: commodore.SetPlaybackPolicyRequest.jwt:type_name -> commodore.PlaybackJwtPolicy
 	64,  // 204: commodore.SetPlaybackPolicyRequest.webhook:type_name -> commodore.PlaybackWebhookPolicy
-	359, // 205: commodore.PullSourceEvent.created_at:type_name -> google.protobuf.Timestamp
+	360, // 205: commodore.PullSourceEvent.created_at:type_name -> google.protobuf.Timestamp
 	285, // 206: commodore.ListPullSourceEventsResponse.events:type_name -> commodore.PullSourceEvent
 	287, // 207: commodore.GetMediaRetentionPolicyResponse.bounds:type_name -> commodore.MediaRetentionBounds
-	359, // 208: commodore.GetMediaRetentionPolicyResponse.updated_at:type_name -> google.protobuf.Timestamp
+	360, // 208: commodore.GetMediaRetentionPolicyResponse.updated_at:type_name -> google.protobuf.Timestamp
 	6,   // 209: commodore.SetMediaRetentionPolicyRequest.target_type:type_name -> commodore.MediaRetentionTarget
 	289, // 210: commodore.SetMediaRetentionPolicyResponse.policy:type_name -> commodore.GetMediaRetentionPolicyResponse
 	6,   // 211: commodore.UpdateAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
-	359, // 212: commodore.UpdateAssetRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 212: commodore.UpdateAssetRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
 	6,   // 213: commodore.ResetAssetRetentionRequest.target_type:type_name -> commodore.MediaRetentionTarget
-	359, // 214: commodore.UpdateAssetRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
-	359, // 215: commodore.CompleteAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 216: commodore.LookupDeviceAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
-	359, // 217: commodore.LookupDeviceAuthorizationResponse.requested_at:type_name -> google.protobuf.Timestamp
-	359, // 218: commodore.OperatorAccountAuditEntry.created_at:type_name -> google.protobuf.Timestamp
+	360, // 214: commodore.UpdateAssetRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
+	360, // 215: commodore.CompleteAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 216: commodore.LookupDeviceAuthorizationResponse.expires_at:type_name -> google.protobuf.Timestamp
+	360, // 217: commodore.LookupDeviceAuthorizationResponse.requested_at:type_name -> google.protobuf.Timestamp
+	360, // 218: commodore.OperatorAccountAuditEntry.created_at:type_name -> google.protobuf.Timestamp
 	311, // 219: commodore.AdminListAccountHistoryResponse.entries:type_name -> commodore.OperatorAccountAuditEntry
 	314, // 220: commodore.AdminListAccountHistoryResponse.account_state:type_name -> commodore.TenantAccountState
-	359, // 221: commodore.TenantAccountState.closed_at:type_name -> google.protobuf.Timestamp
-	359, // 222: commodore.TenantAccountState.quartermaster_closed_at:type_name -> google.protobuf.Timestamp
-	359, // 223: commodore.TenantAccountState.closure_attempted_at:type_name -> google.protobuf.Timestamp
-	359, // 224: commodore.TenantAccountState.closure_retry_after:type_name -> google.protobuf.Timestamp
-	325, // 225: commodore.TenantAccountState.pending_ingest_stops:type_name -> commodore.PendingIngestStop
-	359, // 226: commodore.TenantAccountState.suspended_at:type_name -> google.protobuf.Timestamp
-	316, // 227: commodore.TenantAccountState.erasure:type_name -> commodore.AccountErasure
-	359, // 228: commodore.AccountErasure.requested_at:type_name -> google.protobuf.Timestamp
-	359, // 229: commodore.AccountErasure.started_at:type_name -> google.protobuf.Timestamp
-	359, // 230: commodore.AccountErasure.completed_at:type_name -> google.protobuf.Timestamp
-	317, // 231: commodore.AccountErasure.services:type_name -> commodore.AccountErasureService
-	359, // 232: commodore.AccountErasure.progressed_at:type_name -> google.protobuf.Timestamp
-	359, // 233: commodore.AccountErasureService.kept_until:type_name -> google.protobuf.Timestamp
-	359, // 234: commodore.AccountErasureService.completed_at:type_name -> google.protobuf.Timestamp
-	359, // 235: commodore.AccountErasureService.attempted_at:type_name -> google.protobuf.Timestamp
-	359, // 236: commodore.AdminTenantSuspensionResponse.suspended_at:type_name -> google.protobuf.Timestamp
-	359, // 237: commodore.TenantUserWallet.created_at:type_name -> google.protobuf.Timestamp
-	359, // 238: commodore.TenantUserWallet.last_auth_at:type_name -> google.protobuf.Timestamp
-	322, // 239: commodore.TenantUserEntry.wallets:type_name -> commodore.TenantUserWallet
-	359, // 240: commodore.TenantUserEntry.created_at:type_name -> google.protobuf.Timestamp
-	359, // 241: commodore.TenantUserEntry.last_login_at:type_name -> google.protobuf.Timestamp
-	323, // 242: commodore.AdminListTenantUsersResponse.users:type_name -> commodore.TenantUserEntry
-	359, // 243: commodore.PendingIngestStop.pending_since:type_name -> google.protobuf.Timestamp
-	359, // 244: commodore.PendingIngestStop.next_attempt_at:type_name -> google.protobuf.Timestamp
-	359, // 245: commodore.AdminRetireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
-	359, // 246: commodore.AdminUnretireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
-	331, // 247: commodore.AdminListTenantMediaCatalogResponse.entries:type_name -> commodore.TenantMediaCatalogEntry
-	369, // 248: commodore.AdminResolveAssetResponse.download_name:type_name -> shared.MediaDownloadName
-	359, // 249: commodore.AdminResolveAssetResponse.deleted_at:type_name -> google.protobuf.Timestamp
-	359, // 250: commodore.TenantStreamEntry.created_at:type_name -> google.protobuf.Timestamp
-	337, // 251: commodore.AdminListTenantStreamsResponse.streams:type_name -> commodore.TenantStreamEntry
-	359, // 252: commodore.AdminGetTenantInventoryRequest.since:type_name -> google.protobuf.Timestamp
-	359, // 253: commodore.TenantEndpoint.created_at:type_name -> google.protobuf.Timestamp
-	359, // 254: commodore.TenantEndpoint.last_used_at:type_name -> google.protobuf.Timestamp
-	340, // 255: commodore.AdminGetTenantInventoryResponse.endpoints:type_name -> commodore.TenantEndpoint
-	341, // 256: commodore.AdminGetTenantInventoryResponse.artifacts:type_name -> commodore.TenantArtifactTotals
-	345, // 257: commodore.DiagnoseStreamResponse.authorities:type_name -> commodore.StreamAuthorityDiagnosis
-	346, // 258: commodore.DiagnoseStreamResponse.push_targets:type_name -> commodore.StreamPushDiagnosis
-	349, // 259: commodore.TranscodeLadderPolicy.ladders:type_name -> commodore.TranscodeLadderOption
-	366, // 260: commodore.ListStreamArtifactsRequest.pagination:type_name -> common.CursorPaginationRequest
-	114, // 261: commodore.ListStreamArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
-	367, // 262: commodore.ListStreamArtifactsResponse.pagination:type_name -> common.CursorPaginationResponse
-	37,  // 263: commodore.InternalService.ValidateStreamKey:input_type -> commodore.ValidateStreamKeyRequest
-	37,  // 264: commodore.InternalService.CheckStreamKey:input_type -> commodore.ValidateStreamKeyRequest
-	34,  // 265: commodore.InternalService.AcquirePublisherLease:input_type -> commodore.PublisherLeaseRequest
-	34,  // 266: commodore.InternalService.GetPublisherLease:input_type -> commodore.PublisherLeaseRequest
-	54,  // 267: commodore.InternalService.RenewPublisherLeases:input_type -> commodore.SyncActiveIngestPlacementRequest
-	35,  // 268: commodore.InternalService.AbandonPublisherLease:input_type -> commodore.AbandonPublisherLeaseRequest
-	39,  // 269: commodore.InternalService.ResolveStreamContext:input_type -> commodore.ResolveStreamContextRequest
-	41,  // 270: commodore.InternalService.ListManagedStreams:input_type -> commodore.ListManagedStreamsRequest
-	44,  // 271: commodore.InternalService.ListStreamMonitoring:input_type -> commodore.ListStreamMonitoringRequest
-	47,  // 272: commodore.InternalService.RecordStreamActiveCluster:input_type -> commodore.RecordStreamActiveClusterRequest
-	49,  // 273: commodore.InternalService.RegisterStreamThumbnailServingCell:input_type -> commodore.RegisterStreamThumbnailServingCellRequest
-	51,  // 274: commodore.InternalService.ClearStreamActiveCluster:input_type -> commodore.ClearStreamActiveClusterRequest
-	54,  // 275: commodore.InternalService.SyncActiveIngestPlacement:input_type -> commodore.SyncActiveIngestPlacementRequest
-	56,  // 276: commodore.InternalService.ResolvePlaybackID:input_type -> commodore.ResolvePlaybackIDRequest
-	58,  // 277: commodore.InternalService.ResolvePullSourceByInternalName:input_type -> commodore.ResolvePullSourceByInternalNameRequest
-	60,  // 278: commodore.InternalService.ResolvePlaybackPolicy:input_type -> commodore.ResolvePlaybackPolicyRequest
-	61,  // 279: commodore.InternalService.RecordSigningKeyUse:input_type -> commodore.RecordSigningKeyUseRequest
-	66,  // 280: commodore.InternalService.ResolveInternalName:input_type -> commodore.ResolveInternalNameRequest
-	68,  // 281: commodore.InternalService.ValidateAPIToken:input_type -> commodore.ValidateAPITokenRequest
-	70,  // 282: commodore.InternalService.ValidateSession:input_type -> commodore.ValidateSessionRequest
-	218, // 283: commodore.InternalService.VerifyWalletAuth:input_type -> commodore.WalletLoginRequest
-	72,  // 284: commodore.InternalService.ListRecentSessionRevocations:input_type -> commodore.ListRecentSessionRevocationsRequest
-	75,  // 285: commodore.InternalService.MintMistAdminSession:input_type -> commodore.MintMistAdminSessionRequest
-	77,  // 286: commodore.InternalService.ValidateMistAdminSession:input_type -> commodore.ValidateMistAdminSessionRequest
-	370, // 287: commodore.InternalService.StartDVR:input_type -> shared.StartDVRRequest
-	371, // 288: commodore.InternalService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
-	372, // 289: commodore.InternalService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
-	79,  // 290: commodore.InternalService.RegisterDVR:input_type -> commodore.RegisterDVRRequest
-	81,  // 291: commodore.InternalService.UpdateDVRRetention:input_type -> commodore.UpdateDVRRetentionRequest
-	95,  // 292: commodore.InternalService.UpdateArtifactCatalogSnapshot:input_type -> commodore.UpdateArtifactCatalogSnapshotRequest
-	84,  // 293: commodore.InternalService.ResolveMediaRetention:input_type -> commodore.ResolveMediaRetentionRequest
-	89,  // 294: commodore.InternalService.RestoreExpiredMedia:input_type -> commodore.RestoreExpiredMediaRequest
-	86,  // 295: commodore.InternalService.ResolveDeletedArtifact:input_type -> commodore.ResolveDeletedArtifactRequest
-	97,  // 296: commodore.InternalService.ResolveClipHash:input_type -> commodore.ResolveClipHashRequest
-	99,  // 297: commodore.InternalService.ResolveDVRHash:input_type -> commodore.ResolveDVRHashRequest
-	120, // 298: commodore.InternalService.ResolveArtifactPlaybackID:input_type -> commodore.ResolveArtifactPlaybackIDRequest
-	122, // 299: commodore.InternalService.ResolveArtifactInternalName:input_type -> commodore.ResolveArtifactInternalNameRequest
-	101, // 300: commodore.InternalService.ResolveIdentifier:input_type -> commodore.ResolveIdentifierRequest
-	103, // 301: commodore.InternalService.ResolveVodHash:input_type -> commodore.ResolveVodHashRequest
-	105, // 302: commodore.InternalService.ResolveVodID:input_type -> commodore.ResolveVodIDRequest
-	107, // 303: commodore.InternalService.MintChapterPlaybackID:input_type -> commodore.MintChapterPlaybackIDRequest
-	109, // 304: commodore.InternalService.ResolveChapterPlaybackID:input_type -> commodore.ResolveChapterPlaybackIDRequest
-	111, // 305: commodore.InternalService.GetTenantProcessesJSON:input_type -> commodore.GetTenantProcessesJSONRequest
-	113, // 306: commodore.InternalService.ListStorageArtifacts:input_type -> commodore.ListStorageArtifactsRequest
-	116, // 307: commodore.InternalService.GetPublicArtifactTotals:input_type -> commodore.GetPublicArtifactTotalsRequest
-	124, // 308: commodore.InternalService.GetOrCreateWalletUser:input_type -> commodore.GetOrCreateWalletUserRequest
-	373, // 309: commodore.InternalService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
-	374, // 310: commodore.InternalService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
-	127, // 311: commodore.InternalService.GetTenantUserCount:input_type -> commodore.GetTenantUserCountRequest
-	131, // 312: commodore.InternalService.GetTenantPrimaryUser:input_type -> commodore.GetTenantPrimaryUserRequest
-	129, // 313: commodore.InternalService.GetTenantFreeEligibility:input_type -> commodore.GetTenantFreeEligibilityRequest
-	133, // 314: commodore.InternalService.CreateUserInTenant:input_type -> commodore.CreateUserInTenantRequest
-	288, // 315: commodore.InternalService.GetMediaRetentionPolicy:input_type -> commodore.GetMediaRetentionPolicyRequest
-	351, // 316: commodore.InternalService.SetVodOriginalPolicy:input_type -> commodore.SetVodOriginalPolicyRequest
-	347, // 317: commodore.InternalService.GetTranscodeLadderPolicy:input_type -> commodore.GetTranscodeLadderPolicyRequest
-	348, // 318: commodore.InternalService.SetTenantTranscodeLadder:input_type -> commodore.SetTenantTranscodeLadderRequest
-	290, // 319: commodore.InternalService.SetMediaRetentionPolicy:input_type -> commodore.SetMediaRetentionPolicyRequest
-	292, // 320: commodore.InternalService.UpdateAssetRetention:input_type -> commodore.UpdateAssetRetentionRequest
-	293, // 321: commodore.InternalService.ResetAssetRetention:input_type -> commodore.ResetAssetRetentionRequest
-	295, // 322: commodore.InternalService.SetStreamRetentionOverrides:input_type -> commodore.SetStreamRetentionOverridesRequest
-	375, // 323: commodore.InternalService.GetMediaPlacementPolicy:input_type -> media_placement.GetPolicyRequest
-	376, // 324: commodore.InternalService.GetMediaPlacementOptions:input_type -> media_placement.GetOptionsRequest
-	377, // 325: commodore.InternalService.PreviewMediaPlacement:input_type -> media_placement.PreviewRequest
-	378, // 326: commodore.InternalService.ReviewMediaPlacementChange:input_type -> media_placement.ReviewChangeRequest
-	379, // 327: commodore.InternalService.ApplyMediaPlacementChange:input_type -> media_placement.ApplyChangeRequest
-	380, // 328: commodore.InternalService.GetMediaPlacementChange:input_type -> media_placement.GetChangeRequest
-	381, // 329: commodore.InternalService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
-	283, // 330: commodore.InternalService.RecordPullSourceEvent:input_type -> commodore.RecordPullSourceEventRequest
-	284, // 331: commodore.InternalService.ListPullSourceEvents:input_type -> commodore.ListPullSourceEventsRequest
-	25,  // 332: commodore.InternalService.RequestMediaAuthorityRefresh:input_type -> commodore.RequestMediaAuthorityRefreshRequest
-	27,  // 333: commodore.InternalService.RequestMediaAuthorityReplay:input_type -> commodore.RequestMediaAuthorityReplayRequest
-	30,  // 334: commodore.InternalService.FetchMediaAuthority:input_type -> commodore.FetchMediaAuthorityRequest
-	33,  // 335: commodore.InternalService.ReportMediaAuthorityUse:input_type -> commodore.ReportMediaAuthorityUseRequest
-	24,  // 336: commodore.InternalService.ReportMediaCellPlacementCapability:input_type -> commodore.ReportMediaCellPlacementCapabilityRequest
-	8,   // 337: commodore.InternalService.GetStreamAbuseContexts:input_type -> commodore.GetStreamAbuseContextsRequest
-	17,  // 338: commodore.InternalService.ListEnforcedBlocklist:input_type -> commodore.ListEnforcedBlocklistRequest
-	20,  // 339: commodore.InternalService.CheckBlocklist:input_type -> commodore.CheckBlocklistRequest
-	15,  // 340: commodore.InternalService.ReportBlocklistHits:input_type -> commodore.ReportBlocklistHitsRequest
-	13,  // 341: commodore.InternalService.ValidateOperatorReadToken:input_type -> commodore.ValidateOperatorReadTokenRequest
-	22,  // 342: commodore.InternalService.ListWithheldAssetKeys:input_type -> commodore.ListWithheldAssetKeysRequest
-	335, // 343: commodore.UserService.AdminRecordDiagnosticRead:input_type -> commodore.AdminRecordDiagnosticReadRequest
-	333, // 344: commodore.UserService.AdminResolveAsset:input_type -> commodore.AdminResolveAssetRequest
-	330, // 345: commodore.UserService.AdminListTenantMediaCatalog:input_type -> commodore.AdminListTenantMediaCatalogRequest
-	185, // 346: commodore.UserService.Login:input_type -> commodore.LoginRequest
-	187, // 347: commodore.UserService.Register:input_type -> commodore.RegisterRequest
-	191, // 348: commodore.UserService.Logout:input_type -> commodore.LogoutRequest
-	193, // 349: commodore.UserService.RefreshToken:input_type -> commodore.RefreshTokenRequest
-	195, // 350: commodore.UserService.ListSessions:input_type -> commodore.ListSessionsRequest
-	197, // 351: commodore.UserService.RevokeSession:input_type -> commodore.RevokeSessionRequest
-	382, // 352: commodore.UserService.RevokeOtherSessions:input_type -> google.protobuf.Empty
-	200, // 353: commodore.UserService.RenameSession:input_type -> commodore.RenameSessionRequest
-	201, // 354: commodore.UserService.ChangePassword:input_type -> commodore.ChangePasswordRequest
-	203, // 355: commodore.UserService.VerifyEmail:input_type -> commodore.VerifyEmailRequest
-	205, // 356: commodore.UserService.ResendVerification:input_type -> commodore.ResendVerificationRequest
-	207, // 357: commodore.UserService.ForgotPassword:input_type -> commodore.ForgotPasswordRequest
-	209, // 358: commodore.UserService.ResetPassword:input_type -> commodore.ResetPasswordRequest
-	190, // 359: commodore.UserService.GetMe:input_type -> commodore.GetMeRequest
-	211, // 360: commodore.UserService.UpdateMe:input_type -> commodore.UpdateMeRequest
-	212, // 361: commodore.UserService.UpdateNewsletter:input_type -> commodore.UpdateNewsletterRequest
-	214, // 362: commodore.UserService.GetNewsletterStatus:input_type -> commodore.GetNewsletterStatusRequest
-	216, // 363: commodore.UserService.IssueWalletChallenge:input_type -> commodore.IssueWalletChallengeRequest
-	218, // 364: commodore.UserService.WalletLogin:input_type -> commodore.WalletLoginRequest
-	219, // 365: commodore.UserService.LinkWallet:input_type -> commodore.LinkWalletRequest
-	220, // 366: commodore.UserService.UnlinkWallet:input_type -> commodore.UnlinkWalletRequest
-	222, // 367: commodore.UserService.ListWallets:input_type -> commodore.ListWalletsRequest
-	225, // 368: commodore.UserService.LinkEmail:input_type -> commodore.LinkEmailRequest
-	297, // 369: commodore.UserService.CompleteAuthorization:input_type -> commodore.CompleteAuthorizationRequest
-	299, // 370: commodore.UserService.ExchangeAuthorizationCode:input_type -> commodore.ExchangeAuthorizationCodeRequest
-	300, // 371: commodore.UserService.StartDeviceAuthorization:input_type -> commodore.StartDeviceAuthorizationRequest
-	302, // 372: commodore.UserService.PollDeviceAuthorization:input_type -> commodore.PollDeviceAuthorizationRequest
-	303, // 373: commodore.UserService.LookupDeviceAuthorization:input_type -> commodore.LookupDeviceAuthorizationRequest
-	305, // 374: commodore.UserService.ApproveDeviceAuthorization:input_type -> commodore.ApproveDeviceAuthorizationRequest
-	183, // 375: commodore.UserService.AdminLookupUserByEmail:input_type -> commodore.AdminLookupUserByEmailRequest
-	307, // 376: commodore.UserService.AdminSetUserActive:input_type -> commodore.AdminSetUserActiveRequest
-	310, // 377: commodore.UserService.AdminListAccountHistory:input_type -> commodore.AdminListAccountHistoryRequest
-	309, // 378: commodore.UserService.AdminDeactivateTenant:input_type -> commodore.AdminDeactivateTenantRequest
-	315, // 379: commodore.UserService.AdminEraseTenant:input_type -> commodore.AdminEraseTenantRequest
-	313, // 380: commodore.UserService.AdminGetTenantAccountState:input_type -> commodore.AdminGetTenantAccountStateRequest
-	326, // 381: commodore.UserService.AdminRetireIngestCell:input_type -> commodore.AdminRetireIngestCellRequest
-	328, // 382: commodore.UserService.AdminUnretireIngestCell:input_type -> commodore.AdminUnretireIngestCellRequest
-	318, // 383: commodore.UserService.AdminSuspendTenant:input_type -> commodore.AdminSuspendTenantRequest
-	319, // 384: commodore.UserService.AdminUnsuspendTenant:input_type -> commodore.AdminUnsuspendTenantRequest
-	321, // 385: commodore.UserService.AdminListTenantUsers:input_type -> commodore.AdminListTenantUsersRequest
-	135, // 386: commodore.UserService.AdminGetTenantContainment:input_type -> commodore.AdminGetTenantContainmentRequest
-	138, // 387: commodore.UserService.AdminListTenantEnabledPushTargets:input_type -> commodore.AdminListTenantEnabledPushTargetsRequest
-	140, // 388: commodore.UserService.AdminRevokeTenantSessions:input_type -> commodore.AdminRevokeTenantSessionsRequest
-	141, // 389: commodore.UserService.AdminRevokeTenantAPIToken:input_type -> commodore.AdminTenantContainmentRequest
-	141, // 390: commodore.UserService.AdminRevokeTenantSigningKey:input_type -> commodore.AdminTenantContainmentRequest
-	141, // 391: commodore.UserService.AdminDisableTenantPushTarget:input_type -> commodore.AdminTenantContainmentRequest
-	143, // 392: commodore.UserService.AdminAddBlocklistEntry:input_type -> commodore.AdminAddBlocklistEntryRequest
-	145, // 393: commodore.UserService.AdminListBlocklistEntries:input_type -> commodore.AdminListBlocklistEntriesRequest
-	147, // 394: commodore.UserService.AdminRemoveBlocklistEntry:input_type -> commodore.AdminRemoveBlocklistEntryRequest
-	150, // 395: commodore.UserService.AdminSetSignupNetworkList:input_type -> commodore.AdminSetSignupNetworkListRequest
-	152, // 396: commodore.UserService.AdminListSignupNetworkLists:input_type -> commodore.AdminListSignupNetworkListsRequest
-	154, // 397: commodore.UserService.AdminRemoveSignupNetworkList:input_type -> commodore.AdminRemoveSignupNetworkListRequest
-	156, // 398: commodore.UserService.AdminPreviewAccountBlock:input_type -> commodore.AdminPreviewAccountBlockRequest
-	166, // 399: commodore.UserService.AdminPauseSignups:input_type -> commodore.AdminPauseSignupsRequest
-	167, // 400: commodore.UserService.AdminListSignupPauses:input_type -> commodore.AdminListSignupPausesRequest
-	168, // 401: commodore.UserService.AdminResumeSignups:input_type -> commodore.AdminResumeSignupsRequest
-	159, // 402: commodore.UserService.AdminCreateOperatorReadToken:input_type -> commodore.AdminCreateOperatorReadTokenRequest
-	161, // 403: commodore.UserService.AdminListOperatorReadTokens:input_type -> commodore.AdminListOperatorReadTokensRequest
-	163, // 404: commodore.UserService.AdminRevokeOperatorReadToken:input_type -> commodore.AdminRevokeOperatorReadTokenRequest
-	171, // 405: commodore.UserService.AdminWatchTenant:input_type -> commodore.AdminWatchTenantRequest
-	173, // 406: commodore.UserService.AdminListWatchedTenants:input_type -> commodore.AdminListWatchedTenantsRequest
-	175, // 407: commodore.UserService.AdminUnwatchTenant:input_type -> commodore.AdminUnwatchTenantRequest
-	383, // 408: commodore.UserService.AdminListSharedAccountFacts:input_type -> common.ListSharedTenantFactsRequest
-	177, // 409: commodore.UserService.AdminBlockTenantIdentifiers:input_type -> commodore.AdminBlockTenantIdentifiersRequest
-	179, // 410: commodore.UserService.AdminStopStream:input_type -> commodore.AdminStreamModerationRequest
-	179, // 411: commodore.UserService.AdminBlockStream:input_type -> commodore.AdminStreamModerationRequest
-	179, // 412: commodore.UserService.AdminUnblockStream:input_type -> commodore.AdminStreamModerationRequest
-	181, // 413: commodore.UserService.AdminInspectStream:input_type -> commodore.AdminInspectStreamRequest
-	352, // 414: commodore.StreamService.ListStreamArtifacts:input_type -> commodore.ListStreamArtifactsRequest
-	384, // 415: commodore.StreamService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
-	343, // 416: commodore.StreamService.DiagnoseStream:input_type -> commodore.DiagnoseStreamRequest
-	336, // 417: commodore.StreamService.AdminListTenantStreams:input_type -> commodore.AdminListTenantStreamsRequest
-	339, // 418: commodore.StreamService.AdminGetTenantInventory:input_type -> commodore.AdminGetTenantInventoryRequest
-	228, // 419: commodore.StreamService.CreateStream:input_type -> commodore.CreateStreamRequest
-	232, // 420: commodore.StreamService.GetStream:input_type -> commodore.GetStreamRequest
-	233, // 421: commodore.StreamService.GetStreamsBatch:input_type -> commodore.GetStreamsBatchRequest
-	240, // 422: commodore.StreamService.ListStreams:input_type -> commodore.ListStreamsRequest
-	242, // 423: commodore.StreamService.UpdateStream:input_type -> commodore.UpdateStreamRequest
-	243, // 424: commodore.StreamService.DeleteStream:input_type -> commodore.DeleteStreamRequest
-	272, // 425: commodore.StreamService.RefreshStreamKey:input_type -> commodore.RefreshStreamKeyRequest
-	272, // 426: commodore.StreamService.RefreshStreamKeyAndEndIngest:input_type -> commodore.RefreshStreamKeyRequest
-	355, // 427: commodore.StreamService.DisconnectIngest:input_type -> commodore.DisconnectIngestRequest
-	245, // 428: commodore.StreamKeyService.CreateStreamKey:input_type -> commodore.CreateStreamKeyRequest
-	248, // 429: commodore.StreamKeyService.ListStreamKeys:input_type -> commodore.ListStreamKeysRequest
-	250, // 430: commodore.StreamKeyService.DeactivateStreamKey:input_type -> commodore.DeactivateStreamKeyRequest
-	252, // 431: commodore.PushTargetService.CreatePushTarget:input_type -> commodore.CreatePushTargetRequest
-	253, // 432: commodore.PushTargetService.ListPushTargets:input_type -> commodore.ListPushTargetsRequest
-	255, // 433: commodore.PushTargetService.UpdatePushTarget:input_type -> commodore.UpdatePushTargetRequest
-	256, // 434: commodore.PushTargetService.DeletePushTarget:input_type -> commodore.DeletePushTargetRequest
-	258, // 435: commodore.PushTargetService.GetStreamPushTargets:input_type -> commodore.GetStreamPushTargetsRequest
-	261, // 436: commodore.PushTargetService.UpdatePushTargetStatus:input_type -> commodore.UpdatePushTargetStatusRequest
-	265, // 437: commodore.DeveloperService.CreateAPIToken:input_type -> commodore.CreateAPITokenRequest
-	267, // 438: commodore.DeveloperService.ListAPITokens:input_type -> commodore.ListAPITokensRequest
-	270, // 439: commodore.DeveloperService.RevokeAPIToken:input_type -> commodore.RevokeAPITokenRequest
-	262, // 440: commodore.DeveloperService.AdminListAPITokens:input_type -> commodore.AdminListAPITokensRequest
-	385, // 441: commodore.ClipService.CreateClip:input_type -> shared.CreateClipRequest
-	386, // 442: commodore.ClipService.GetClip:input_type -> shared.GetClipRequest
-	387, // 443: commodore.ClipService.DeleteClip:input_type -> shared.DeleteClipRequest
-	354, // 444: commodore.DVRService.GetDVRRecording:input_type -> commodore.GetDVRRecordingRequest
-	388, // 445: commodore.DVRService.StopDVR:input_type -> shared.StopDVRRequest
-	389, // 446: commodore.DVRService.DeleteDVR:input_type -> shared.DeleteDVRRequest
-	390, // 447: commodore.ViewerService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
-	391, // 448: commodore.ViewerService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
-	392, // 449: commodore.VodService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
-	393, // 450: commodore.VodService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
-	394, // 451: commodore.VodService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
-	395, // 452: commodore.VodService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
-	396, // 453: commodore.VodService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
-	397, // 454: commodore.VodService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
-	398, // 455: commodore.VodService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
-	399, // 456: commodore.VodService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
-	400, // 457: commodore.VodService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
-	401, // 458: commodore.NodeManagementService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
-	402, // 459: commodore.NodeManagementService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
-	403, // 460: commodore.NodeManagementService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
-	404, // 461: commodore.NodeManagementService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
-	275, // 462: commodore.PlaybackAccessControlService.CreateSigningKey:input_type -> commodore.CreateSigningKeyRequest
-	277, // 463: commodore.PlaybackAccessControlService.GetSigningKey:input_type -> commodore.GetSigningKeyRequest
-	278, // 464: commodore.PlaybackAccessControlService.ListSigningKeys:input_type -> commodore.ListSigningKeysRequest
-	280, // 465: commodore.PlaybackAccessControlService.RevokeSigningKey:input_type -> commodore.RevokeSigningKeyRequest
-	281, // 466: commodore.PlaybackAccessControlService.SetPlaybackPolicy:input_type -> commodore.SetPlaybackPolicyRequest
-	38,  // 467: commodore.InternalService.ValidateStreamKey:output_type -> commodore.ValidateStreamKeyResponse
-	38,  // 468: commodore.InternalService.CheckStreamKey:output_type -> commodore.ValidateStreamKeyResponse
-	36,  // 469: commodore.InternalService.AcquirePublisherLease:output_type -> commodore.PublisherLeaseResponse
-	36,  // 470: commodore.InternalService.GetPublisherLease:output_type -> commodore.PublisherLeaseResponse
-	55,  // 471: commodore.InternalService.RenewPublisherLeases:output_type -> commodore.SyncActiveIngestPlacementResponse
-	382, // 472: commodore.InternalService.AbandonPublisherLease:output_type -> google.protobuf.Empty
-	40,  // 473: commodore.InternalService.ResolveStreamContext:output_type -> commodore.ResolveStreamContextResponse
-	43,  // 474: commodore.InternalService.ListManagedStreams:output_type -> commodore.ListManagedStreamsResponse
-	46,  // 475: commodore.InternalService.ListStreamMonitoring:output_type -> commodore.ListStreamMonitoringResponse
-	48,  // 476: commodore.InternalService.RecordStreamActiveCluster:output_type -> commodore.RecordStreamActiveClusterResponse
-	50,  // 477: commodore.InternalService.RegisterStreamThumbnailServingCell:output_type -> commodore.RegisterStreamThumbnailServingCellResponse
-	52,  // 478: commodore.InternalService.ClearStreamActiveCluster:output_type -> commodore.ClearStreamActiveClusterResponse
-	55,  // 479: commodore.InternalService.SyncActiveIngestPlacement:output_type -> commodore.SyncActiveIngestPlacementResponse
-	57,  // 480: commodore.InternalService.ResolvePlaybackID:output_type -> commodore.ResolvePlaybackIDResponse
-	59,  // 481: commodore.InternalService.ResolvePullSourceByInternalName:output_type -> commodore.ResolvePullSourceByInternalNameResponse
-	65,  // 482: commodore.InternalService.ResolvePlaybackPolicy:output_type -> commodore.ResolvePlaybackPolicyResponse
-	382, // 483: commodore.InternalService.RecordSigningKeyUse:output_type -> google.protobuf.Empty
-	67,  // 484: commodore.InternalService.ResolveInternalName:output_type -> commodore.ResolveInternalNameResponse
-	69,  // 485: commodore.InternalService.ValidateAPIToken:output_type -> commodore.ValidateAPITokenResponse
-	71,  // 486: commodore.InternalService.ValidateSession:output_type -> commodore.ValidateSessionResponse
-	126, // 487: commodore.InternalService.VerifyWalletAuth:output_type -> commodore.WalletAuthResponse
-	74,  // 488: commodore.InternalService.ListRecentSessionRevocations:output_type -> commodore.ListRecentSessionRevocationsResponse
-	76,  // 489: commodore.InternalService.MintMistAdminSession:output_type -> commodore.MintMistAdminSessionResponse
-	78,  // 490: commodore.InternalService.ValidateMistAdminSession:output_type -> commodore.ValidateMistAdminSessionResponse
-	405, // 491: commodore.InternalService.StartDVR:output_type -> shared.StartDVRResponse
-	406, // 492: commodore.InternalService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
-	407, // 493: commodore.InternalService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
-	80,  // 494: commodore.InternalService.RegisterDVR:output_type -> commodore.RegisterDVRResponse
-	82,  // 495: commodore.InternalService.UpdateDVRRetention:output_type -> commodore.UpdateDVRRetentionResponse
-	96,  // 496: commodore.InternalService.UpdateArtifactCatalogSnapshot:output_type -> commodore.UpdateArtifactCatalogSnapshotResponse
-	93,  // 497: commodore.InternalService.ResolveMediaRetention:output_type -> commodore.ResolveMediaRetentionResponse
-	91,  // 498: commodore.InternalService.RestoreExpiredMedia:output_type -> commodore.RestoreExpiredMediaResponse
-	88,  // 499: commodore.InternalService.ResolveDeletedArtifact:output_type -> commodore.ResolveDeletedArtifactResponse
-	98,  // 500: commodore.InternalService.ResolveClipHash:output_type -> commodore.ResolveClipHashResponse
-	100, // 501: commodore.InternalService.ResolveDVRHash:output_type -> commodore.ResolveDVRHashResponse
-	121, // 502: commodore.InternalService.ResolveArtifactPlaybackID:output_type -> commodore.ResolveArtifactPlaybackIDResponse
-	123, // 503: commodore.InternalService.ResolveArtifactInternalName:output_type -> commodore.ResolveArtifactInternalNameResponse
-	102, // 504: commodore.InternalService.ResolveIdentifier:output_type -> commodore.ResolveIdentifierResponse
-	104, // 505: commodore.InternalService.ResolveVodHash:output_type -> commodore.ResolveVodHashResponse
-	106, // 506: commodore.InternalService.ResolveVodID:output_type -> commodore.ResolveVodIDResponse
-	108, // 507: commodore.InternalService.MintChapterPlaybackID:output_type -> commodore.MintChapterPlaybackIDResponse
-	110, // 508: commodore.InternalService.ResolveChapterPlaybackID:output_type -> commodore.ResolveChapterPlaybackIDResponse
-	112, // 509: commodore.InternalService.GetTenantProcessesJSON:output_type -> commodore.GetTenantProcessesJSONResponse
-	115, // 510: commodore.InternalService.ListStorageArtifacts:output_type -> commodore.ListStorageArtifactsResponse
-	119, // 511: commodore.InternalService.GetPublicArtifactTotals:output_type -> commodore.GetPublicArtifactTotalsResponse
-	125, // 512: commodore.InternalService.GetOrCreateWalletUser:output_type -> commodore.GetOrCreateWalletUserResponse
-	408, // 513: commodore.InternalService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	409, // 514: commodore.InternalService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
-	128, // 515: commodore.InternalService.GetTenantUserCount:output_type -> commodore.GetTenantUserCountResponse
-	132, // 516: commodore.InternalService.GetTenantPrimaryUser:output_type -> commodore.GetTenantPrimaryUserResponse
-	130, // 517: commodore.InternalService.GetTenantFreeEligibility:output_type -> commodore.GetTenantFreeEligibilityResponse
-	134, // 518: commodore.InternalService.CreateUserInTenant:output_type -> commodore.CreateUserInTenantResponse
-	289, // 519: commodore.InternalService.GetMediaRetentionPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
-	289, // 520: commodore.InternalService.SetVodOriginalPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
-	350, // 521: commodore.InternalService.GetTranscodeLadderPolicy:output_type -> commodore.TranscodeLadderPolicy
-	350, // 522: commodore.InternalService.SetTenantTranscodeLadder:output_type -> commodore.TranscodeLadderPolicy
-	291, // 523: commodore.InternalService.SetMediaRetentionPolicy:output_type -> commodore.SetMediaRetentionPolicyResponse
-	294, // 524: commodore.InternalService.UpdateAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
-	294, // 525: commodore.InternalService.ResetAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
-	296, // 526: commodore.InternalService.SetStreamRetentionOverrides:output_type -> commodore.SetStreamRetentionOverridesResponse
-	410, // 527: commodore.InternalService.GetMediaPlacementPolicy:output_type -> media_placement.PolicyState
-	411, // 528: commodore.InternalService.GetMediaPlacementOptions:output_type -> media_placement.Options
-	412, // 529: commodore.InternalService.PreviewMediaPlacement:output_type -> media_placement.Preview
-	413, // 530: commodore.InternalService.ReviewMediaPlacementChange:output_type -> media_placement.Review
-	414, // 531: commodore.InternalService.ApplyMediaPlacementChange:output_type -> media_placement.Change
-	414, // 532: commodore.InternalService.GetMediaPlacementChange:output_type -> media_placement.Change
-	415, // 533: commodore.InternalService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
-	382, // 534: commodore.InternalService.RecordPullSourceEvent:output_type -> google.protobuf.Empty
-	286, // 535: commodore.InternalService.ListPullSourceEvents:output_type -> commodore.ListPullSourceEventsResponse
-	26,  // 536: commodore.InternalService.RequestMediaAuthorityRefresh:output_type -> commodore.RequestMediaAuthorityRefreshResponse
-	29,  // 537: commodore.InternalService.RequestMediaAuthorityReplay:output_type -> commodore.RequestMediaAuthorityReplayResponse
-	31,  // 538: commodore.InternalService.FetchMediaAuthority:output_type -> commodore.FetchMediaAuthorityResponse
-	382, // 539: commodore.InternalService.ReportMediaAuthorityUse:output_type -> google.protobuf.Empty
-	382, // 540: commodore.InternalService.ReportMediaCellPlacementCapability:output_type -> google.protobuf.Empty
-	10,  // 541: commodore.InternalService.GetStreamAbuseContexts:output_type -> commodore.GetStreamAbuseContextsResponse
-	19,  // 542: commodore.InternalService.ListEnforcedBlocklist:output_type -> commodore.ListEnforcedBlocklistResponse
-	21,  // 543: commodore.InternalService.CheckBlocklist:output_type -> commodore.CheckBlocklistResponse
-	16,  // 544: commodore.InternalService.ReportBlocklistHits:output_type -> commodore.ReportBlocklistHitsResponse
-	14,  // 545: commodore.InternalService.ValidateOperatorReadToken:output_type -> commodore.ValidateOperatorReadTokenResponse
-	23,  // 546: commodore.InternalService.ListWithheldAssetKeys:output_type -> commodore.ListWithheldAssetKeysResponse
-	382, // 547: commodore.UserService.AdminRecordDiagnosticRead:output_type -> google.protobuf.Empty
-	334, // 548: commodore.UserService.AdminResolveAsset:output_type -> commodore.AdminResolveAssetResponse
-	332, // 549: commodore.UserService.AdminListTenantMediaCatalog:output_type -> commodore.AdminListTenantMediaCatalogResponse
-	188, // 550: commodore.UserService.Login:output_type -> commodore.AuthResponse
-	189, // 551: commodore.UserService.Register:output_type -> commodore.RegisterResponse
-	192, // 552: commodore.UserService.Logout:output_type -> commodore.LogoutResponse
-	188, // 553: commodore.UserService.RefreshToken:output_type -> commodore.AuthResponse
-	196, // 554: commodore.UserService.ListSessions:output_type -> commodore.ListSessionsResponse
-	198, // 555: commodore.UserService.RevokeSession:output_type -> commodore.RevokeSessionResponse
-	199, // 556: commodore.UserService.RevokeOtherSessions:output_type -> commodore.RevokeOtherSessionsResponse
-	194, // 557: commodore.UserService.RenameSession:output_type -> commodore.AuthSession
-	202, // 558: commodore.UserService.ChangePassword:output_type -> commodore.ChangePasswordResponse
-	204, // 559: commodore.UserService.VerifyEmail:output_type -> commodore.VerifyEmailResponse
-	206, // 560: commodore.UserService.ResendVerification:output_type -> commodore.ResendVerificationResponse
-	208, // 561: commodore.UserService.ForgotPassword:output_type -> commodore.ForgotPasswordResponse
-	210, // 562: commodore.UserService.ResetPassword:output_type -> commodore.ResetPasswordResponse
-	227, // 563: commodore.UserService.GetMe:output_type -> commodore.User
-	227, // 564: commodore.UserService.UpdateMe:output_type -> commodore.User
-	213, // 565: commodore.UserService.UpdateNewsletter:output_type -> commodore.UpdateNewsletterResponse
-	215, // 566: commodore.UserService.GetNewsletterStatus:output_type -> commodore.GetNewsletterStatusResponse
-	217, // 567: commodore.UserService.IssueWalletChallenge:output_type -> commodore.IssueWalletChallengeResponse
-	188, // 568: commodore.UserService.WalletLogin:output_type -> commodore.AuthResponse
-	224, // 569: commodore.UserService.LinkWallet:output_type -> commodore.WalletIdentity
-	221, // 570: commodore.UserService.UnlinkWallet:output_type -> commodore.UnlinkWalletResponse
-	223, // 571: commodore.UserService.ListWallets:output_type -> commodore.ListWalletsResponse
-	226, // 572: commodore.UserService.LinkEmail:output_type -> commodore.LinkEmailResponse
-	298, // 573: commodore.UserService.CompleteAuthorization:output_type -> commodore.CompleteAuthorizationResponse
-	188, // 574: commodore.UserService.ExchangeAuthorizationCode:output_type -> commodore.AuthResponse
-	301, // 575: commodore.UserService.StartDeviceAuthorization:output_type -> commodore.StartDeviceAuthorizationResponse
-	188, // 576: commodore.UserService.PollDeviceAuthorization:output_type -> commodore.AuthResponse
-	304, // 577: commodore.UserService.LookupDeviceAuthorization:output_type -> commodore.LookupDeviceAuthorizationResponse
-	306, // 578: commodore.UserService.ApproveDeviceAuthorization:output_type -> commodore.ApproveDeviceAuthorizationResponse
-	184, // 579: commodore.UserService.AdminLookupUserByEmail:output_type -> commodore.AdminLookupUserByEmailResponse
-	308, // 580: commodore.UserService.AdminSetUserActive:output_type -> commodore.AdminSetUserActiveResponse
-	312, // 581: commodore.UserService.AdminListAccountHistory:output_type -> commodore.AdminListAccountHistoryResponse
-	382, // 582: commodore.UserService.AdminDeactivateTenant:output_type -> google.protobuf.Empty
-	316, // 583: commodore.UserService.AdminEraseTenant:output_type -> commodore.AccountErasure
-	314, // 584: commodore.UserService.AdminGetTenantAccountState:output_type -> commodore.TenantAccountState
-	327, // 585: commodore.UserService.AdminRetireIngestCell:output_type -> commodore.AdminRetireIngestCellResponse
-	329, // 586: commodore.UserService.AdminUnretireIngestCell:output_type -> commodore.AdminUnretireIngestCellResponse
-	320, // 587: commodore.UserService.AdminSuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
-	320, // 588: commodore.UserService.AdminUnsuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
-	324, // 589: commodore.UserService.AdminListTenantUsers:output_type -> commodore.AdminListTenantUsersResponse
-	137, // 590: commodore.UserService.AdminGetTenantContainment:output_type -> commodore.AdminGetTenantContainmentResponse
-	139, // 591: commodore.UserService.AdminListTenantEnabledPushTargets:output_type -> commodore.AdminListTenantEnabledPushTargetsResponse
-	142, // 592: commodore.UserService.AdminRevokeTenantSessions:output_type -> commodore.AdminTenantContainmentResult
-	142, // 593: commodore.UserService.AdminRevokeTenantAPIToken:output_type -> commodore.AdminTenantContainmentResult
-	142, // 594: commodore.UserService.AdminRevokeTenantSigningKey:output_type -> commodore.AdminTenantContainmentResult
-	142, // 595: commodore.UserService.AdminDisableTenantPushTarget:output_type -> commodore.AdminTenantContainmentResult
-	144, // 596: commodore.UserService.AdminAddBlocklistEntry:output_type -> commodore.AdminAddBlocklistEntryResponse
-	146, // 597: commodore.UserService.AdminListBlocklistEntries:output_type -> commodore.AdminListBlocklistEntriesResponse
-	148, // 598: commodore.UserService.AdminRemoveBlocklistEntry:output_type -> commodore.AdminRemoveBlocklistEntryResponse
-	151, // 599: commodore.UserService.AdminSetSignupNetworkList:output_type -> commodore.AdminSetSignupNetworkListResponse
-	153, // 600: commodore.UserService.AdminListSignupNetworkLists:output_type -> commodore.AdminListSignupNetworkListsResponse
-	155, // 601: commodore.UserService.AdminRemoveSignupNetworkList:output_type -> commodore.AdminRemoveSignupNetworkListResponse
-	157, // 602: commodore.UserService.AdminPreviewAccountBlock:output_type -> commodore.AdminPreviewAccountBlockResponse
-	169, // 603: commodore.UserService.AdminPauseSignups:output_type -> commodore.AdminSignupPausesResponse
-	169, // 604: commodore.UserService.AdminListSignupPauses:output_type -> commodore.AdminSignupPausesResponse
-	169, // 605: commodore.UserService.AdminResumeSignups:output_type -> commodore.AdminSignupPausesResponse
-	160, // 606: commodore.UserService.AdminCreateOperatorReadToken:output_type -> commodore.AdminCreateOperatorReadTokenResponse
-	162, // 607: commodore.UserService.AdminListOperatorReadTokens:output_type -> commodore.AdminListOperatorReadTokensResponse
-	164, // 608: commodore.UserService.AdminRevokeOperatorReadToken:output_type -> commodore.AdminRevokeOperatorReadTokenResponse
-	172, // 609: commodore.UserService.AdminWatchTenant:output_type -> commodore.AdminWatchTenantResponse
-	174, // 610: commodore.UserService.AdminListWatchedTenants:output_type -> commodore.AdminListWatchedTenantsResponse
-	176, // 611: commodore.UserService.AdminUnwatchTenant:output_type -> commodore.AdminUnwatchTenantResponse
-	416, // 612: commodore.UserService.AdminListSharedAccountFacts:output_type -> common.ListSharedTenantFactsResponse
-	178, // 613: commodore.UserService.AdminBlockTenantIdentifiers:output_type -> commodore.AdminBlockTenantIdentifiersResponse
-	180, // 614: commodore.UserService.AdminStopStream:output_type -> commodore.AdminStreamModerationResponse
-	180, // 615: commodore.UserService.AdminBlockStream:output_type -> commodore.AdminStreamModerationResponse
-	180, // 616: commodore.UserService.AdminUnblockStream:output_type -> commodore.AdminStreamModerationResponse
-	182, // 617: commodore.UserService.AdminInspectStream:output_type -> commodore.AdminInspectStreamResponse
-	353, // 618: commodore.StreamService.ListStreamArtifacts:output_type -> commodore.ListStreamArtifactsResponse
-	417, // 619: commodore.StreamService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
-	344, // 620: commodore.StreamService.DiagnoseStream:output_type -> commodore.DiagnoseStreamResponse
-	338, // 621: commodore.StreamService.AdminListTenantStreams:output_type -> commodore.AdminListTenantStreamsResponse
-	342, // 622: commodore.StreamService.AdminGetTenantInventory:output_type -> commodore.AdminGetTenantInventoryResponse
-	231, // 623: commodore.StreamService.CreateStream:output_type -> commodore.CreateStreamResponse
-	235, // 624: commodore.StreamService.GetStream:output_type -> commodore.Stream
-	234, // 625: commodore.StreamService.GetStreamsBatch:output_type -> commodore.GetStreamsBatchResponse
-	241, // 626: commodore.StreamService.ListStreams:output_type -> commodore.ListStreamsResponse
-	235, // 627: commodore.StreamService.UpdateStream:output_type -> commodore.Stream
-	244, // 628: commodore.StreamService.DeleteStream:output_type -> commodore.DeleteStreamResponse
-	273, // 629: commodore.StreamService.RefreshStreamKey:output_type -> commodore.RefreshStreamKeyResponse
-	273, // 630: commodore.StreamService.RefreshStreamKeyAndEndIngest:output_type -> commodore.RefreshStreamKeyResponse
-	356, // 631: commodore.StreamService.DisconnectIngest:output_type -> commodore.DisconnectIngestResponse
-	247, // 632: commodore.StreamKeyService.CreateStreamKey:output_type -> commodore.StreamKeyResponse
-	249, // 633: commodore.StreamKeyService.ListStreamKeys:output_type -> commodore.ListStreamKeysResponse
-	382, // 634: commodore.StreamKeyService.DeactivateStreamKey:output_type -> google.protobuf.Empty
-	251, // 635: commodore.PushTargetService.CreatePushTarget:output_type -> commodore.PushTarget
-	254, // 636: commodore.PushTargetService.ListPushTargets:output_type -> commodore.ListPushTargetsResponse
-	251, // 637: commodore.PushTargetService.UpdatePushTarget:output_type -> commodore.PushTarget
-	257, // 638: commodore.PushTargetService.DeletePushTarget:output_type -> commodore.DeletePushTargetResponse
-	259, // 639: commodore.PushTargetService.GetStreamPushTargets:output_type -> commodore.GetStreamPushTargetsResponse
-	251, // 640: commodore.PushTargetService.UpdatePushTargetStatus:output_type -> commodore.PushTarget
-	266, // 641: commodore.DeveloperService.CreateAPIToken:output_type -> commodore.CreateAPITokenResponse
-	269, // 642: commodore.DeveloperService.ListAPITokens:output_type -> commodore.ListAPITokensResponse
-	271, // 643: commodore.DeveloperService.RevokeAPIToken:output_type -> commodore.RevokeAPITokenResponse
-	264, // 644: commodore.DeveloperService.AdminListAPITokens:output_type -> commodore.AdminListAPITokensResponse
-	418, // 645: commodore.ClipService.CreateClip:output_type -> shared.CreateClipResponse
-	419, // 646: commodore.ClipService.GetClip:output_type -> shared.ClipInfo
-	420, // 647: commodore.ClipService.DeleteClip:output_type -> shared.DeleteClipResponse
-	421, // 648: commodore.DVRService.GetDVRRecording:output_type -> shared.DVRInfo
-	422, // 649: commodore.DVRService.StopDVR:output_type -> shared.StopDVRResponse
-	423, // 650: commodore.DVRService.DeleteDVR:output_type -> shared.DeleteDVRResponse
-	424, // 651: commodore.ViewerService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
-	425, // 652: commodore.ViewerService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
-	426, // 653: commodore.VodService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
-	427, // 654: commodore.VodService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
-	428, // 655: commodore.VodService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
-	429, // 656: commodore.VodService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
-	430, // 657: commodore.VodService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
-	431, // 658: commodore.VodService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
-	432, // 659: commodore.VodService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
-	433, // 660: commodore.VodService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
-	434, // 661: commodore.VodService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
-	435, // 662: commodore.NodeManagementService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	435, // 663: commodore.NodeManagementService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	436, // 664: commodore.NodeManagementService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
-	437, // 665: commodore.NodeManagementService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
-	276, // 666: commodore.PlaybackAccessControlService.CreateSigningKey:output_type -> commodore.CreateSigningKeyResponse
-	274, // 667: commodore.PlaybackAccessControlService.GetSigningKey:output_type -> commodore.SigningKey
-	279, // 668: commodore.PlaybackAccessControlService.ListSigningKeys:output_type -> commodore.ListSigningKeysResponse
-	274, // 669: commodore.PlaybackAccessControlService.RevokeSigningKey:output_type -> commodore.SigningKey
-	282, // 670: commodore.PlaybackAccessControlService.SetPlaybackPolicy:output_type -> commodore.SetPlaybackPolicyResponse
-	467, // [467:671] is the sub-list for method output_type
-	263, // [263:467] is the sub-list for method input_type
-	263, // [263:263] is the sub-list for extension type_name
-	263, // [263:263] is the sub-list for extension extendee
-	0,   // [0:263] is the sub-list for field type_name
+	360, // 221: commodore.TenantAccountState.closed_at:type_name -> google.protobuf.Timestamp
+	360, // 222: commodore.TenantAccountState.quartermaster_closed_at:type_name -> google.protobuf.Timestamp
+	360, // 223: commodore.TenantAccountState.closure_attempted_at:type_name -> google.protobuf.Timestamp
+	360, // 224: commodore.TenantAccountState.closure_retry_after:type_name -> google.protobuf.Timestamp
+	326, // 225: commodore.TenantAccountState.pending_ingest_stops:type_name -> commodore.PendingIngestStop
+	360, // 226: commodore.TenantAccountState.suspended_at:type_name -> google.protobuf.Timestamp
+	317, // 227: commodore.TenantAccountState.erasure:type_name -> commodore.AccountErasure
+	316, // 228: commodore.AdminEraseTenantRequest.settlements:type_name -> commodore.ErasureSettlement
+	360, // 229: commodore.ErasureSettlement.settled_at:type_name -> google.protobuf.Timestamp
+	360, // 230: commodore.AccountErasure.requested_at:type_name -> google.protobuf.Timestamp
+	360, // 231: commodore.AccountErasure.started_at:type_name -> google.protobuf.Timestamp
+	360, // 232: commodore.AccountErasure.completed_at:type_name -> google.protobuf.Timestamp
+	318, // 233: commodore.AccountErasure.services:type_name -> commodore.AccountErasureService
+	360, // 234: commodore.AccountErasure.progressed_at:type_name -> google.protobuf.Timestamp
+	316, // 235: commodore.AccountErasure.settlements:type_name -> commodore.ErasureSettlement
+	360, // 236: commodore.AccountErasureService.kept_until:type_name -> google.protobuf.Timestamp
+	360, // 237: commodore.AccountErasureService.completed_at:type_name -> google.protobuf.Timestamp
+	360, // 238: commodore.AccountErasureService.attempted_at:type_name -> google.protobuf.Timestamp
+	360, // 239: commodore.AdminTenantSuspensionResponse.suspended_at:type_name -> google.protobuf.Timestamp
+	360, // 240: commodore.TenantUserWallet.created_at:type_name -> google.protobuf.Timestamp
+	360, // 241: commodore.TenantUserWallet.last_auth_at:type_name -> google.protobuf.Timestamp
+	323, // 242: commodore.TenantUserEntry.wallets:type_name -> commodore.TenantUserWallet
+	360, // 243: commodore.TenantUserEntry.created_at:type_name -> google.protobuf.Timestamp
+	360, // 244: commodore.TenantUserEntry.last_login_at:type_name -> google.protobuf.Timestamp
+	324, // 245: commodore.AdminListTenantUsersResponse.users:type_name -> commodore.TenantUserEntry
+	360, // 246: commodore.PendingIngestStop.pending_since:type_name -> google.protobuf.Timestamp
+	360, // 247: commodore.PendingIngestStop.next_attempt_at:type_name -> google.protobuf.Timestamp
+	360, // 248: commodore.AdminRetireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
+	360, // 249: commodore.AdminUnretireIngestCellResponse.retired_at:type_name -> google.protobuf.Timestamp
+	332, // 250: commodore.AdminListTenantMediaCatalogResponse.entries:type_name -> commodore.TenantMediaCatalogEntry
+	370, // 251: commodore.AdminResolveAssetResponse.download_name:type_name -> shared.MediaDownloadName
+	360, // 252: commodore.AdminResolveAssetResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	360, // 253: commodore.TenantStreamEntry.created_at:type_name -> google.protobuf.Timestamp
+	338, // 254: commodore.AdminListTenantStreamsResponse.streams:type_name -> commodore.TenantStreamEntry
+	360, // 255: commodore.AdminGetTenantInventoryRequest.since:type_name -> google.protobuf.Timestamp
+	360, // 256: commodore.TenantEndpoint.created_at:type_name -> google.protobuf.Timestamp
+	360, // 257: commodore.TenantEndpoint.last_used_at:type_name -> google.protobuf.Timestamp
+	341, // 258: commodore.AdminGetTenantInventoryResponse.endpoints:type_name -> commodore.TenantEndpoint
+	342, // 259: commodore.AdminGetTenantInventoryResponse.artifacts:type_name -> commodore.TenantArtifactTotals
+	346, // 260: commodore.DiagnoseStreamResponse.authorities:type_name -> commodore.StreamAuthorityDiagnosis
+	347, // 261: commodore.DiagnoseStreamResponse.push_targets:type_name -> commodore.StreamPushDiagnosis
+	350, // 262: commodore.TranscodeLadderPolicy.ladders:type_name -> commodore.TranscodeLadderOption
+	367, // 263: commodore.ListStreamArtifactsRequest.pagination:type_name -> common.CursorPaginationRequest
+	114, // 264: commodore.ListStreamArtifactsResponse.artifacts:type_name -> commodore.StorageArtifactInfo
+	368, // 265: commodore.ListStreamArtifactsResponse.pagination:type_name -> common.CursorPaginationResponse
+	37,  // 266: commodore.InternalService.ValidateStreamKey:input_type -> commodore.ValidateStreamKeyRequest
+	37,  // 267: commodore.InternalService.CheckStreamKey:input_type -> commodore.ValidateStreamKeyRequest
+	34,  // 268: commodore.InternalService.AcquirePublisherLease:input_type -> commodore.PublisherLeaseRequest
+	34,  // 269: commodore.InternalService.GetPublisherLease:input_type -> commodore.PublisherLeaseRequest
+	54,  // 270: commodore.InternalService.RenewPublisherLeases:input_type -> commodore.SyncActiveIngestPlacementRequest
+	35,  // 271: commodore.InternalService.AbandonPublisherLease:input_type -> commodore.AbandonPublisherLeaseRequest
+	39,  // 272: commodore.InternalService.ResolveStreamContext:input_type -> commodore.ResolveStreamContextRequest
+	41,  // 273: commodore.InternalService.ListManagedStreams:input_type -> commodore.ListManagedStreamsRequest
+	44,  // 274: commodore.InternalService.ListStreamMonitoring:input_type -> commodore.ListStreamMonitoringRequest
+	47,  // 275: commodore.InternalService.RecordStreamActiveCluster:input_type -> commodore.RecordStreamActiveClusterRequest
+	49,  // 276: commodore.InternalService.RegisterStreamThumbnailServingCell:input_type -> commodore.RegisterStreamThumbnailServingCellRequest
+	51,  // 277: commodore.InternalService.ClearStreamActiveCluster:input_type -> commodore.ClearStreamActiveClusterRequest
+	54,  // 278: commodore.InternalService.SyncActiveIngestPlacement:input_type -> commodore.SyncActiveIngestPlacementRequest
+	56,  // 279: commodore.InternalService.ResolvePlaybackID:input_type -> commodore.ResolvePlaybackIDRequest
+	58,  // 280: commodore.InternalService.ResolvePullSourceByInternalName:input_type -> commodore.ResolvePullSourceByInternalNameRequest
+	60,  // 281: commodore.InternalService.ResolvePlaybackPolicy:input_type -> commodore.ResolvePlaybackPolicyRequest
+	61,  // 282: commodore.InternalService.RecordSigningKeyUse:input_type -> commodore.RecordSigningKeyUseRequest
+	66,  // 283: commodore.InternalService.ResolveInternalName:input_type -> commodore.ResolveInternalNameRequest
+	68,  // 284: commodore.InternalService.ValidateAPIToken:input_type -> commodore.ValidateAPITokenRequest
+	70,  // 285: commodore.InternalService.ValidateSession:input_type -> commodore.ValidateSessionRequest
+	218, // 286: commodore.InternalService.VerifyWalletAuth:input_type -> commodore.WalletLoginRequest
+	72,  // 287: commodore.InternalService.ListRecentSessionRevocations:input_type -> commodore.ListRecentSessionRevocationsRequest
+	75,  // 288: commodore.InternalService.MintMistAdminSession:input_type -> commodore.MintMistAdminSessionRequest
+	77,  // 289: commodore.InternalService.ValidateMistAdminSession:input_type -> commodore.ValidateMistAdminSessionRequest
+	371, // 290: commodore.InternalService.StartDVR:input_type -> shared.StartDVRRequest
+	372, // 291: commodore.InternalService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
+	373, // 292: commodore.InternalService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
+	79,  // 293: commodore.InternalService.RegisterDVR:input_type -> commodore.RegisterDVRRequest
+	81,  // 294: commodore.InternalService.UpdateDVRRetention:input_type -> commodore.UpdateDVRRetentionRequest
+	95,  // 295: commodore.InternalService.UpdateArtifactCatalogSnapshot:input_type -> commodore.UpdateArtifactCatalogSnapshotRequest
+	84,  // 296: commodore.InternalService.ResolveMediaRetention:input_type -> commodore.ResolveMediaRetentionRequest
+	89,  // 297: commodore.InternalService.RestoreExpiredMedia:input_type -> commodore.RestoreExpiredMediaRequest
+	86,  // 298: commodore.InternalService.ResolveDeletedArtifact:input_type -> commodore.ResolveDeletedArtifactRequest
+	97,  // 299: commodore.InternalService.ResolveClipHash:input_type -> commodore.ResolveClipHashRequest
+	99,  // 300: commodore.InternalService.ResolveDVRHash:input_type -> commodore.ResolveDVRHashRequest
+	120, // 301: commodore.InternalService.ResolveArtifactPlaybackID:input_type -> commodore.ResolveArtifactPlaybackIDRequest
+	122, // 302: commodore.InternalService.ResolveArtifactInternalName:input_type -> commodore.ResolveArtifactInternalNameRequest
+	101, // 303: commodore.InternalService.ResolveIdentifier:input_type -> commodore.ResolveIdentifierRequest
+	103, // 304: commodore.InternalService.ResolveVodHash:input_type -> commodore.ResolveVodHashRequest
+	105, // 305: commodore.InternalService.ResolveVodID:input_type -> commodore.ResolveVodIDRequest
+	107, // 306: commodore.InternalService.MintChapterPlaybackID:input_type -> commodore.MintChapterPlaybackIDRequest
+	109, // 307: commodore.InternalService.ResolveChapterPlaybackID:input_type -> commodore.ResolveChapterPlaybackIDRequest
+	111, // 308: commodore.InternalService.GetTenantProcessesJSON:input_type -> commodore.GetTenantProcessesJSONRequest
+	113, // 309: commodore.InternalService.ListStorageArtifacts:input_type -> commodore.ListStorageArtifactsRequest
+	116, // 310: commodore.InternalService.GetPublicArtifactTotals:input_type -> commodore.GetPublicArtifactTotalsRequest
+	124, // 311: commodore.InternalService.GetOrCreateWalletUser:input_type -> commodore.GetOrCreateWalletUserRequest
+	374, // 312: commodore.InternalService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
+	375, // 313: commodore.InternalService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
+	127, // 314: commodore.InternalService.GetTenantUserCount:input_type -> commodore.GetTenantUserCountRequest
+	131, // 315: commodore.InternalService.GetTenantPrimaryUser:input_type -> commodore.GetTenantPrimaryUserRequest
+	129, // 316: commodore.InternalService.GetTenantFreeEligibility:input_type -> commodore.GetTenantFreeEligibilityRequest
+	133, // 317: commodore.InternalService.CreateUserInTenant:input_type -> commodore.CreateUserInTenantRequest
+	288, // 318: commodore.InternalService.GetMediaRetentionPolicy:input_type -> commodore.GetMediaRetentionPolicyRequest
+	352, // 319: commodore.InternalService.SetVodOriginalPolicy:input_type -> commodore.SetVodOriginalPolicyRequest
+	348, // 320: commodore.InternalService.GetTranscodeLadderPolicy:input_type -> commodore.GetTranscodeLadderPolicyRequest
+	349, // 321: commodore.InternalService.SetTenantTranscodeLadder:input_type -> commodore.SetTenantTranscodeLadderRequest
+	290, // 322: commodore.InternalService.SetMediaRetentionPolicy:input_type -> commodore.SetMediaRetentionPolicyRequest
+	292, // 323: commodore.InternalService.UpdateAssetRetention:input_type -> commodore.UpdateAssetRetentionRequest
+	293, // 324: commodore.InternalService.ResetAssetRetention:input_type -> commodore.ResetAssetRetentionRequest
+	295, // 325: commodore.InternalService.SetStreamRetentionOverrides:input_type -> commodore.SetStreamRetentionOverridesRequest
+	376, // 326: commodore.InternalService.GetMediaPlacementPolicy:input_type -> media_placement.GetPolicyRequest
+	377, // 327: commodore.InternalService.GetMediaPlacementOptions:input_type -> media_placement.GetOptionsRequest
+	378, // 328: commodore.InternalService.PreviewMediaPlacement:input_type -> media_placement.PreviewRequest
+	379, // 329: commodore.InternalService.ReviewMediaPlacementChange:input_type -> media_placement.ReviewChangeRequest
+	380, // 330: commodore.InternalService.ApplyMediaPlacementChange:input_type -> media_placement.ApplyChangeRequest
+	381, // 331: commodore.InternalService.GetMediaPlacementChange:input_type -> media_placement.GetChangeRequest
+	382, // 332: commodore.InternalService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
+	283, // 333: commodore.InternalService.RecordPullSourceEvent:input_type -> commodore.RecordPullSourceEventRequest
+	284, // 334: commodore.InternalService.ListPullSourceEvents:input_type -> commodore.ListPullSourceEventsRequest
+	25,  // 335: commodore.InternalService.RequestMediaAuthorityRefresh:input_type -> commodore.RequestMediaAuthorityRefreshRequest
+	27,  // 336: commodore.InternalService.RequestMediaAuthorityReplay:input_type -> commodore.RequestMediaAuthorityReplayRequest
+	30,  // 337: commodore.InternalService.FetchMediaAuthority:input_type -> commodore.FetchMediaAuthorityRequest
+	33,  // 338: commodore.InternalService.ReportMediaAuthorityUse:input_type -> commodore.ReportMediaAuthorityUseRequest
+	24,  // 339: commodore.InternalService.ReportMediaCellPlacementCapability:input_type -> commodore.ReportMediaCellPlacementCapabilityRequest
+	8,   // 340: commodore.InternalService.GetStreamAbuseContexts:input_type -> commodore.GetStreamAbuseContextsRequest
+	17,  // 341: commodore.InternalService.ListEnforcedBlocklist:input_type -> commodore.ListEnforcedBlocklistRequest
+	20,  // 342: commodore.InternalService.CheckBlocklist:input_type -> commodore.CheckBlocklistRequest
+	15,  // 343: commodore.InternalService.ReportBlocklistHits:input_type -> commodore.ReportBlocklistHitsRequest
+	13,  // 344: commodore.InternalService.ValidateOperatorReadToken:input_type -> commodore.ValidateOperatorReadTokenRequest
+	22,  // 345: commodore.InternalService.ListWithheldAssetKeys:input_type -> commodore.ListWithheldAssetKeysRequest
+	336, // 346: commodore.UserService.AdminRecordDiagnosticRead:input_type -> commodore.AdminRecordDiagnosticReadRequest
+	334, // 347: commodore.UserService.AdminResolveAsset:input_type -> commodore.AdminResolveAssetRequest
+	331, // 348: commodore.UserService.AdminListTenantMediaCatalog:input_type -> commodore.AdminListTenantMediaCatalogRequest
+	185, // 349: commodore.UserService.Login:input_type -> commodore.LoginRequest
+	187, // 350: commodore.UserService.Register:input_type -> commodore.RegisterRequest
+	191, // 351: commodore.UserService.Logout:input_type -> commodore.LogoutRequest
+	193, // 352: commodore.UserService.RefreshToken:input_type -> commodore.RefreshTokenRequest
+	195, // 353: commodore.UserService.ListSessions:input_type -> commodore.ListSessionsRequest
+	197, // 354: commodore.UserService.RevokeSession:input_type -> commodore.RevokeSessionRequest
+	383, // 355: commodore.UserService.RevokeOtherSessions:input_type -> google.protobuf.Empty
+	200, // 356: commodore.UserService.RenameSession:input_type -> commodore.RenameSessionRequest
+	201, // 357: commodore.UserService.ChangePassword:input_type -> commodore.ChangePasswordRequest
+	203, // 358: commodore.UserService.VerifyEmail:input_type -> commodore.VerifyEmailRequest
+	205, // 359: commodore.UserService.ResendVerification:input_type -> commodore.ResendVerificationRequest
+	207, // 360: commodore.UserService.ForgotPassword:input_type -> commodore.ForgotPasswordRequest
+	209, // 361: commodore.UserService.ResetPassword:input_type -> commodore.ResetPasswordRequest
+	190, // 362: commodore.UserService.GetMe:input_type -> commodore.GetMeRequest
+	211, // 363: commodore.UserService.UpdateMe:input_type -> commodore.UpdateMeRequest
+	212, // 364: commodore.UserService.UpdateNewsletter:input_type -> commodore.UpdateNewsletterRequest
+	214, // 365: commodore.UserService.GetNewsletterStatus:input_type -> commodore.GetNewsletterStatusRequest
+	216, // 366: commodore.UserService.IssueWalletChallenge:input_type -> commodore.IssueWalletChallengeRequest
+	218, // 367: commodore.UserService.WalletLogin:input_type -> commodore.WalletLoginRequest
+	219, // 368: commodore.UserService.LinkWallet:input_type -> commodore.LinkWalletRequest
+	220, // 369: commodore.UserService.UnlinkWallet:input_type -> commodore.UnlinkWalletRequest
+	222, // 370: commodore.UserService.ListWallets:input_type -> commodore.ListWalletsRequest
+	225, // 371: commodore.UserService.LinkEmail:input_type -> commodore.LinkEmailRequest
+	297, // 372: commodore.UserService.CompleteAuthorization:input_type -> commodore.CompleteAuthorizationRequest
+	299, // 373: commodore.UserService.ExchangeAuthorizationCode:input_type -> commodore.ExchangeAuthorizationCodeRequest
+	300, // 374: commodore.UserService.StartDeviceAuthorization:input_type -> commodore.StartDeviceAuthorizationRequest
+	302, // 375: commodore.UserService.PollDeviceAuthorization:input_type -> commodore.PollDeviceAuthorizationRequest
+	303, // 376: commodore.UserService.LookupDeviceAuthorization:input_type -> commodore.LookupDeviceAuthorizationRequest
+	305, // 377: commodore.UserService.ApproveDeviceAuthorization:input_type -> commodore.ApproveDeviceAuthorizationRequest
+	183, // 378: commodore.UserService.AdminLookupUserByEmail:input_type -> commodore.AdminLookupUserByEmailRequest
+	307, // 379: commodore.UserService.AdminSetUserActive:input_type -> commodore.AdminSetUserActiveRequest
+	310, // 380: commodore.UserService.AdminListAccountHistory:input_type -> commodore.AdminListAccountHistoryRequest
+	309, // 381: commodore.UserService.AdminDeactivateTenant:input_type -> commodore.AdminDeactivateTenantRequest
+	315, // 382: commodore.UserService.AdminEraseTenant:input_type -> commodore.AdminEraseTenantRequest
+	313, // 383: commodore.UserService.AdminGetTenantAccountState:input_type -> commodore.AdminGetTenantAccountStateRequest
+	327, // 384: commodore.UserService.AdminRetireIngestCell:input_type -> commodore.AdminRetireIngestCellRequest
+	329, // 385: commodore.UserService.AdminUnretireIngestCell:input_type -> commodore.AdminUnretireIngestCellRequest
+	319, // 386: commodore.UserService.AdminSuspendTenant:input_type -> commodore.AdminSuspendTenantRequest
+	320, // 387: commodore.UserService.AdminUnsuspendTenant:input_type -> commodore.AdminUnsuspendTenantRequest
+	322, // 388: commodore.UserService.AdminListTenantUsers:input_type -> commodore.AdminListTenantUsersRequest
+	135, // 389: commodore.UserService.AdminGetTenantContainment:input_type -> commodore.AdminGetTenantContainmentRequest
+	138, // 390: commodore.UserService.AdminListTenantEnabledPushTargets:input_type -> commodore.AdminListTenantEnabledPushTargetsRequest
+	140, // 391: commodore.UserService.AdminRevokeTenantSessions:input_type -> commodore.AdminRevokeTenantSessionsRequest
+	141, // 392: commodore.UserService.AdminRevokeTenantAPIToken:input_type -> commodore.AdminTenantContainmentRequest
+	141, // 393: commodore.UserService.AdminRevokeTenantSigningKey:input_type -> commodore.AdminTenantContainmentRequest
+	141, // 394: commodore.UserService.AdminDisableTenantPushTarget:input_type -> commodore.AdminTenantContainmentRequest
+	143, // 395: commodore.UserService.AdminAddBlocklistEntry:input_type -> commodore.AdminAddBlocklistEntryRequest
+	145, // 396: commodore.UserService.AdminListBlocklistEntries:input_type -> commodore.AdminListBlocklistEntriesRequest
+	147, // 397: commodore.UserService.AdminRemoveBlocklistEntry:input_type -> commodore.AdminRemoveBlocklistEntryRequest
+	150, // 398: commodore.UserService.AdminSetSignupNetworkList:input_type -> commodore.AdminSetSignupNetworkListRequest
+	152, // 399: commodore.UserService.AdminListSignupNetworkLists:input_type -> commodore.AdminListSignupNetworkListsRequest
+	154, // 400: commodore.UserService.AdminRemoveSignupNetworkList:input_type -> commodore.AdminRemoveSignupNetworkListRequest
+	156, // 401: commodore.UserService.AdminPreviewAccountBlock:input_type -> commodore.AdminPreviewAccountBlockRequest
+	166, // 402: commodore.UserService.AdminPauseSignups:input_type -> commodore.AdminPauseSignupsRequest
+	167, // 403: commodore.UserService.AdminListSignupPauses:input_type -> commodore.AdminListSignupPausesRequest
+	168, // 404: commodore.UserService.AdminResumeSignups:input_type -> commodore.AdminResumeSignupsRequest
+	159, // 405: commodore.UserService.AdminCreateOperatorReadToken:input_type -> commodore.AdminCreateOperatorReadTokenRequest
+	161, // 406: commodore.UserService.AdminListOperatorReadTokens:input_type -> commodore.AdminListOperatorReadTokensRequest
+	163, // 407: commodore.UserService.AdminRevokeOperatorReadToken:input_type -> commodore.AdminRevokeOperatorReadTokenRequest
+	171, // 408: commodore.UserService.AdminWatchTenant:input_type -> commodore.AdminWatchTenantRequest
+	173, // 409: commodore.UserService.AdminListWatchedTenants:input_type -> commodore.AdminListWatchedTenantsRequest
+	175, // 410: commodore.UserService.AdminUnwatchTenant:input_type -> commodore.AdminUnwatchTenantRequest
+	384, // 411: commodore.UserService.AdminListSharedAccountFacts:input_type -> common.ListSharedTenantFactsRequest
+	177, // 412: commodore.UserService.AdminBlockTenantIdentifiers:input_type -> commodore.AdminBlockTenantIdentifiersRequest
+	179, // 413: commodore.UserService.AdminStopStream:input_type -> commodore.AdminStreamModerationRequest
+	179, // 414: commodore.UserService.AdminBlockStream:input_type -> commodore.AdminStreamModerationRequest
+	179, // 415: commodore.UserService.AdminUnblockStream:input_type -> commodore.AdminStreamModerationRequest
+	181, // 416: commodore.UserService.AdminInspectStream:input_type -> commodore.AdminInspectStreamRequest
+	353, // 417: commodore.StreamService.ListStreamArtifacts:input_type -> commodore.ListStreamArtifactsRequest
+	385, // 418: commodore.StreamService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
+	344, // 419: commodore.StreamService.DiagnoseStream:input_type -> commodore.DiagnoseStreamRequest
+	337, // 420: commodore.StreamService.AdminListTenantStreams:input_type -> commodore.AdminListTenantStreamsRequest
+	340, // 421: commodore.StreamService.AdminGetTenantInventory:input_type -> commodore.AdminGetTenantInventoryRequest
+	228, // 422: commodore.StreamService.CreateStream:input_type -> commodore.CreateStreamRequest
+	232, // 423: commodore.StreamService.GetStream:input_type -> commodore.GetStreamRequest
+	233, // 424: commodore.StreamService.GetStreamsBatch:input_type -> commodore.GetStreamsBatchRequest
+	240, // 425: commodore.StreamService.ListStreams:input_type -> commodore.ListStreamsRequest
+	242, // 426: commodore.StreamService.UpdateStream:input_type -> commodore.UpdateStreamRequest
+	243, // 427: commodore.StreamService.DeleteStream:input_type -> commodore.DeleteStreamRequest
+	272, // 428: commodore.StreamService.RefreshStreamKey:input_type -> commodore.RefreshStreamKeyRequest
+	272, // 429: commodore.StreamService.RefreshStreamKeyAndEndIngest:input_type -> commodore.RefreshStreamKeyRequest
+	356, // 430: commodore.StreamService.DisconnectIngest:input_type -> commodore.DisconnectIngestRequest
+	245, // 431: commodore.StreamKeyService.CreateStreamKey:input_type -> commodore.CreateStreamKeyRequest
+	248, // 432: commodore.StreamKeyService.ListStreamKeys:input_type -> commodore.ListStreamKeysRequest
+	250, // 433: commodore.StreamKeyService.DeactivateStreamKey:input_type -> commodore.DeactivateStreamKeyRequest
+	252, // 434: commodore.PushTargetService.CreatePushTarget:input_type -> commodore.CreatePushTargetRequest
+	253, // 435: commodore.PushTargetService.ListPushTargets:input_type -> commodore.ListPushTargetsRequest
+	255, // 436: commodore.PushTargetService.UpdatePushTarget:input_type -> commodore.UpdatePushTargetRequest
+	256, // 437: commodore.PushTargetService.DeletePushTarget:input_type -> commodore.DeletePushTargetRequest
+	258, // 438: commodore.PushTargetService.GetStreamPushTargets:input_type -> commodore.GetStreamPushTargetsRequest
+	261, // 439: commodore.PushTargetService.UpdatePushTargetStatus:input_type -> commodore.UpdatePushTargetStatusRequest
+	265, // 440: commodore.DeveloperService.CreateAPIToken:input_type -> commodore.CreateAPITokenRequest
+	267, // 441: commodore.DeveloperService.ListAPITokens:input_type -> commodore.ListAPITokensRequest
+	270, // 442: commodore.DeveloperService.RevokeAPIToken:input_type -> commodore.RevokeAPITokenRequest
+	262, // 443: commodore.DeveloperService.AdminListAPITokens:input_type -> commodore.AdminListAPITokensRequest
+	386, // 444: commodore.ClipService.CreateClip:input_type -> shared.CreateClipRequest
+	387, // 445: commodore.ClipService.GetClip:input_type -> shared.GetClipRequest
+	388, // 446: commodore.ClipService.DeleteClip:input_type -> shared.DeleteClipRequest
+	355, // 447: commodore.DVRService.GetDVRRecording:input_type -> commodore.GetDVRRecordingRequest
+	389, // 448: commodore.DVRService.StopDVR:input_type -> shared.StopDVRRequest
+	390, // 449: commodore.DVRService.DeleteDVR:input_type -> shared.DeleteDVRRequest
+	391, // 450: commodore.ViewerService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
+	392, // 451: commodore.ViewerService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
+	393, // 452: commodore.VodService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
+	394, // 453: commodore.VodService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
+	395, // 454: commodore.VodService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
+	396, // 455: commodore.VodService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
+	397, // 456: commodore.VodService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
+	398, // 457: commodore.VodService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
+	399, // 458: commodore.VodService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
+	400, // 459: commodore.VodService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
+	401, // 460: commodore.VodService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
+	402, // 461: commodore.NodeManagementService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
+	403, // 462: commodore.NodeManagementService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
+	404, // 463: commodore.NodeManagementService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
+	405, // 464: commodore.NodeManagementService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
+	275, // 465: commodore.PlaybackAccessControlService.CreateSigningKey:input_type -> commodore.CreateSigningKeyRequest
+	277, // 466: commodore.PlaybackAccessControlService.GetSigningKey:input_type -> commodore.GetSigningKeyRequest
+	278, // 467: commodore.PlaybackAccessControlService.ListSigningKeys:input_type -> commodore.ListSigningKeysRequest
+	280, // 468: commodore.PlaybackAccessControlService.RevokeSigningKey:input_type -> commodore.RevokeSigningKeyRequest
+	281, // 469: commodore.PlaybackAccessControlService.SetPlaybackPolicy:input_type -> commodore.SetPlaybackPolicyRequest
+	38,  // 470: commodore.InternalService.ValidateStreamKey:output_type -> commodore.ValidateStreamKeyResponse
+	38,  // 471: commodore.InternalService.CheckStreamKey:output_type -> commodore.ValidateStreamKeyResponse
+	36,  // 472: commodore.InternalService.AcquirePublisherLease:output_type -> commodore.PublisherLeaseResponse
+	36,  // 473: commodore.InternalService.GetPublisherLease:output_type -> commodore.PublisherLeaseResponse
+	55,  // 474: commodore.InternalService.RenewPublisherLeases:output_type -> commodore.SyncActiveIngestPlacementResponse
+	383, // 475: commodore.InternalService.AbandonPublisherLease:output_type -> google.protobuf.Empty
+	40,  // 476: commodore.InternalService.ResolveStreamContext:output_type -> commodore.ResolveStreamContextResponse
+	43,  // 477: commodore.InternalService.ListManagedStreams:output_type -> commodore.ListManagedStreamsResponse
+	46,  // 478: commodore.InternalService.ListStreamMonitoring:output_type -> commodore.ListStreamMonitoringResponse
+	48,  // 479: commodore.InternalService.RecordStreamActiveCluster:output_type -> commodore.RecordStreamActiveClusterResponse
+	50,  // 480: commodore.InternalService.RegisterStreamThumbnailServingCell:output_type -> commodore.RegisterStreamThumbnailServingCellResponse
+	52,  // 481: commodore.InternalService.ClearStreamActiveCluster:output_type -> commodore.ClearStreamActiveClusterResponse
+	55,  // 482: commodore.InternalService.SyncActiveIngestPlacement:output_type -> commodore.SyncActiveIngestPlacementResponse
+	57,  // 483: commodore.InternalService.ResolvePlaybackID:output_type -> commodore.ResolvePlaybackIDResponse
+	59,  // 484: commodore.InternalService.ResolvePullSourceByInternalName:output_type -> commodore.ResolvePullSourceByInternalNameResponse
+	65,  // 485: commodore.InternalService.ResolvePlaybackPolicy:output_type -> commodore.ResolvePlaybackPolicyResponse
+	383, // 486: commodore.InternalService.RecordSigningKeyUse:output_type -> google.protobuf.Empty
+	67,  // 487: commodore.InternalService.ResolveInternalName:output_type -> commodore.ResolveInternalNameResponse
+	69,  // 488: commodore.InternalService.ValidateAPIToken:output_type -> commodore.ValidateAPITokenResponse
+	71,  // 489: commodore.InternalService.ValidateSession:output_type -> commodore.ValidateSessionResponse
+	126, // 490: commodore.InternalService.VerifyWalletAuth:output_type -> commodore.WalletAuthResponse
+	74,  // 491: commodore.InternalService.ListRecentSessionRevocations:output_type -> commodore.ListRecentSessionRevocationsResponse
+	76,  // 492: commodore.InternalService.MintMistAdminSession:output_type -> commodore.MintMistAdminSessionResponse
+	78,  // 493: commodore.InternalService.ValidateMistAdminSession:output_type -> commodore.ValidateMistAdminSessionResponse
+	406, // 494: commodore.InternalService.StartDVR:output_type -> shared.StartDVRResponse
+	407, // 495: commodore.InternalService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
+	408, // 496: commodore.InternalService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
+	80,  // 497: commodore.InternalService.RegisterDVR:output_type -> commodore.RegisterDVRResponse
+	82,  // 498: commodore.InternalService.UpdateDVRRetention:output_type -> commodore.UpdateDVRRetentionResponse
+	96,  // 499: commodore.InternalService.UpdateArtifactCatalogSnapshot:output_type -> commodore.UpdateArtifactCatalogSnapshotResponse
+	93,  // 500: commodore.InternalService.ResolveMediaRetention:output_type -> commodore.ResolveMediaRetentionResponse
+	91,  // 501: commodore.InternalService.RestoreExpiredMedia:output_type -> commodore.RestoreExpiredMediaResponse
+	88,  // 502: commodore.InternalService.ResolveDeletedArtifact:output_type -> commodore.ResolveDeletedArtifactResponse
+	98,  // 503: commodore.InternalService.ResolveClipHash:output_type -> commodore.ResolveClipHashResponse
+	100, // 504: commodore.InternalService.ResolveDVRHash:output_type -> commodore.ResolveDVRHashResponse
+	121, // 505: commodore.InternalService.ResolveArtifactPlaybackID:output_type -> commodore.ResolveArtifactPlaybackIDResponse
+	123, // 506: commodore.InternalService.ResolveArtifactInternalName:output_type -> commodore.ResolveArtifactInternalNameResponse
+	102, // 507: commodore.InternalService.ResolveIdentifier:output_type -> commodore.ResolveIdentifierResponse
+	104, // 508: commodore.InternalService.ResolveVodHash:output_type -> commodore.ResolveVodHashResponse
+	106, // 509: commodore.InternalService.ResolveVodID:output_type -> commodore.ResolveVodIDResponse
+	108, // 510: commodore.InternalService.MintChapterPlaybackID:output_type -> commodore.MintChapterPlaybackIDResponse
+	110, // 511: commodore.InternalService.ResolveChapterPlaybackID:output_type -> commodore.ResolveChapterPlaybackIDResponse
+	112, // 512: commodore.InternalService.GetTenantProcessesJSON:output_type -> commodore.GetTenantProcessesJSONResponse
+	115, // 513: commodore.InternalService.ListStorageArtifacts:output_type -> commodore.ListStorageArtifactsResponse
+	119, // 514: commodore.InternalService.GetPublicArtifactTotals:output_type -> commodore.GetPublicArtifactTotalsResponse
+	125, // 515: commodore.InternalService.GetOrCreateWalletUser:output_type -> commodore.GetOrCreateWalletUserResponse
+	409, // 516: commodore.InternalService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	410, // 517: commodore.InternalService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
+	128, // 518: commodore.InternalService.GetTenantUserCount:output_type -> commodore.GetTenantUserCountResponse
+	132, // 519: commodore.InternalService.GetTenantPrimaryUser:output_type -> commodore.GetTenantPrimaryUserResponse
+	130, // 520: commodore.InternalService.GetTenantFreeEligibility:output_type -> commodore.GetTenantFreeEligibilityResponse
+	134, // 521: commodore.InternalService.CreateUserInTenant:output_type -> commodore.CreateUserInTenantResponse
+	289, // 522: commodore.InternalService.GetMediaRetentionPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
+	289, // 523: commodore.InternalService.SetVodOriginalPolicy:output_type -> commodore.GetMediaRetentionPolicyResponse
+	351, // 524: commodore.InternalService.GetTranscodeLadderPolicy:output_type -> commodore.TranscodeLadderPolicy
+	351, // 525: commodore.InternalService.SetTenantTranscodeLadder:output_type -> commodore.TranscodeLadderPolicy
+	291, // 526: commodore.InternalService.SetMediaRetentionPolicy:output_type -> commodore.SetMediaRetentionPolicyResponse
+	294, // 527: commodore.InternalService.UpdateAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
+	294, // 528: commodore.InternalService.ResetAssetRetention:output_type -> commodore.UpdateAssetRetentionResponse
+	296, // 529: commodore.InternalService.SetStreamRetentionOverrides:output_type -> commodore.SetStreamRetentionOverridesResponse
+	411, // 530: commodore.InternalService.GetMediaPlacementPolicy:output_type -> media_placement.PolicyState
+	412, // 531: commodore.InternalService.GetMediaPlacementOptions:output_type -> media_placement.Options
+	413, // 532: commodore.InternalService.PreviewMediaPlacement:output_type -> media_placement.Preview
+	414, // 533: commodore.InternalService.ReviewMediaPlacementChange:output_type -> media_placement.Review
+	415, // 534: commodore.InternalService.ApplyMediaPlacementChange:output_type -> media_placement.Change
+	415, // 535: commodore.InternalService.GetMediaPlacementChange:output_type -> media_placement.Change
+	416, // 536: commodore.InternalService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
+	383, // 537: commodore.InternalService.RecordPullSourceEvent:output_type -> google.protobuf.Empty
+	286, // 538: commodore.InternalService.ListPullSourceEvents:output_type -> commodore.ListPullSourceEventsResponse
+	26,  // 539: commodore.InternalService.RequestMediaAuthorityRefresh:output_type -> commodore.RequestMediaAuthorityRefreshResponse
+	29,  // 540: commodore.InternalService.RequestMediaAuthorityReplay:output_type -> commodore.RequestMediaAuthorityReplayResponse
+	31,  // 541: commodore.InternalService.FetchMediaAuthority:output_type -> commodore.FetchMediaAuthorityResponse
+	383, // 542: commodore.InternalService.ReportMediaAuthorityUse:output_type -> google.protobuf.Empty
+	383, // 543: commodore.InternalService.ReportMediaCellPlacementCapability:output_type -> google.protobuf.Empty
+	10,  // 544: commodore.InternalService.GetStreamAbuseContexts:output_type -> commodore.GetStreamAbuseContextsResponse
+	19,  // 545: commodore.InternalService.ListEnforcedBlocklist:output_type -> commodore.ListEnforcedBlocklistResponse
+	21,  // 546: commodore.InternalService.CheckBlocklist:output_type -> commodore.CheckBlocklistResponse
+	16,  // 547: commodore.InternalService.ReportBlocklistHits:output_type -> commodore.ReportBlocklistHitsResponse
+	14,  // 548: commodore.InternalService.ValidateOperatorReadToken:output_type -> commodore.ValidateOperatorReadTokenResponse
+	23,  // 549: commodore.InternalService.ListWithheldAssetKeys:output_type -> commodore.ListWithheldAssetKeysResponse
+	383, // 550: commodore.UserService.AdminRecordDiagnosticRead:output_type -> google.protobuf.Empty
+	335, // 551: commodore.UserService.AdminResolveAsset:output_type -> commodore.AdminResolveAssetResponse
+	333, // 552: commodore.UserService.AdminListTenantMediaCatalog:output_type -> commodore.AdminListTenantMediaCatalogResponse
+	188, // 553: commodore.UserService.Login:output_type -> commodore.AuthResponse
+	189, // 554: commodore.UserService.Register:output_type -> commodore.RegisterResponse
+	192, // 555: commodore.UserService.Logout:output_type -> commodore.LogoutResponse
+	188, // 556: commodore.UserService.RefreshToken:output_type -> commodore.AuthResponse
+	196, // 557: commodore.UserService.ListSessions:output_type -> commodore.ListSessionsResponse
+	198, // 558: commodore.UserService.RevokeSession:output_type -> commodore.RevokeSessionResponse
+	199, // 559: commodore.UserService.RevokeOtherSessions:output_type -> commodore.RevokeOtherSessionsResponse
+	194, // 560: commodore.UserService.RenameSession:output_type -> commodore.AuthSession
+	202, // 561: commodore.UserService.ChangePassword:output_type -> commodore.ChangePasswordResponse
+	204, // 562: commodore.UserService.VerifyEmail:output_type -> commodore.VerifyEmailResponse
+	206, // 563: commodore.UserService.ResendVerification:output_type -> commodore.ResendVerificationResponse
+	208, // 564: commodore.UserService.ForgotPassword:output_type -> commodore.ForgotPasswordResponse
+	210, // 565: commodore.UserService.ResetPassword:output_type -> commodore.ResetPasswordResponse
+	227, // 566: commodore.UserService.GetMe:output_type -> commodore.User
+	227, // 567: commodore.UserService.UpdateMe:output_type -> commodore.User
+	213, // 568: commodore.UserService.UpdateNewsletter:output_type -> commodore.UpdateNewsletterResponse
+	215, // 569: commodore.UserService.GetNewsletterStatus:output_type -> commodore.GetNewsletterStatusResponse
+	217, // 570: commodore.UserService.IssueWalletChallenge:output_type -> commodore.IssueWalletChallengeResponse
+	188, // 571: commodore.UserService.WalletLogin:output_type -> commodore.AuthResponse
+	224, // 572: commodore.UserService.LinkWallet:output_type -> commodore.WalletIdentity
+	221, // 573: commodore.UserService.UnlinkWallet:output_type -> commodore.UnlinkWalletResponse
+	223, // 574: commodore.UserService.ListWallets:output_type -> commodore.ListWalletsResponse
+	226, // 575: commodore.UserService.LinkEmail:output_type -> commodore.LinkEmailResponse
+	298, // 576: commodore.UserService.CompleteAuthorization:output_type -> commodore.CompleteAuthorizationResponse
+	188, // 577: commodore.UserService.ExchangeAuthorizationCode:output_type -> commodore.AuthResponse
+	301, // 578: commodore.UserService.StartDeviceAuthorization:output_type -> commodore.StartDeviceAuthorizationResponse
+	188, // 579: commodore.UserService.PollDeviceAuthorization:output_type -> commodore.AuthResponse
+	304, // 580: commodore.UserService.LookupDeviceAuthorization:output_type -> commodore.LookupDeviceAuthorizationResponse
+	306, // 581: commodore.UserService.ApproveDeviceAuthorization:output_type -> commodore.ApproveDeviceAuthorizationResponse
+	184, // 582: commodore.UserService.AdminLookupUserByEmail:output_type -> commodore.AdminLookupUserByEmailResponse
+	308, // 583: commodore.UserService.AdminSetUserActive:output_type -> commodore.AdminSetUserActiveResponse
+	312, // 584: commodore.UserService.AdminListAccountHistory:output_type -> commodore.AdminListAccountHistoryResponse
+	383, // 585: commodore.UserService.AdminDeactivateTenant:output_type -> google.protobuf.Empty
+	317, // 586: commodore.UserService.AdminEraseTenant:output_type -> commodore.AccountErasure
+	314, // 587: commodore.UserService.AdminGetTenantAccountState:output_type -> commodore.TenantAccountState
+	328, // 588: commodore.UserService.AdminRetireIngestCell:output_type -> commodore.AdminRetireIngestCellResponse
+	330, // 589: commodore.UserService.AdminUnretireIngestCell:output_type -> commodore.AdminUnretireIngestCellResponse
+	321, // 590: commodore.UserService.AdminSuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
+	321, // 591: commodore.UserService.AdminUnsuspendTenant:output_type -> commodore.AdminTenantSuspensionResponse
+	325, // 592: commodore.UserService.AdminListTenantUsers:output_type -> commodore.AdminListTenantUsersResponse
+	137, // 593: commodore.UserService.AdminGetTenantContainment:output_type -> commodore.AdminGetTenantContainmentResponse
+	139, // 594: commodore.UserService.AdminListTenantEnabledPushTargets:output_type -> commodore.AdminListTenantEnabledPushTargetsResponse
+	142, // 595: commodore.UserService.AdminRevokeTenantSessions:output_type -> commodore.AdminTenantContainmentResult
+	142, // 596: commodore.UserService.AdminRevokeTenantAPIToken:output_type -> commodore.AdminTenantContainmentResult
+	142, // 597: commodore.UserService.AdminRevokeTenantSigningKey:output_type -> commodore.AdminTenantContainmentResult
+	142, // 598: commodore.UserService.AdminDisableTenantPushTarget:output_type -> commodore.AdminTenantContainmentResult
+	144, // 599: commodore.UserService.AdminAddBlocklistEntry:output_type -> commodore.AdminAddBlocklistEntryResponse
+	146, // 600: commodore.UserService.AdminListBlocklistEntries:output_type -> commodore.AdminListBlocklistEntriesResponse
+	148, // 601: commodore.UserService.AdminRemoveBlocklistEntry:output_type -> commodore.AdminRemoveBlocklistEntryResponse
+	151, // 602: commodore.UserService.AdminSetSignupNetworkList:output_type -> commodore.AdminSetSignupNetworkListResponse
+	153, // 603: commodore.UserService.AdminListSignupNetworkLists:output_type -> commodore.AdminListSignupNetworkListsResponse
+	155, // 604: commodore.UserService.AdminRemoveSignupNetworkList:output_type -> commodore.AdminRemoveSignupNetworkListResponse
+	157, // 605: commodore.UserService.AdminPreviewAccountBlock:output_type -> commodore.AdminPreviewAccountBlockResponse
+	169, // 606: commodore.UserService.AdminPauseSignups:output_type -> commodore.AdminSignupPausesResponse
+	169, // 607: commodore.UserService.AdminListSignupPauses:output_type -> commodore.AdminSignupPausesResponse
+	169, // 608: commodore.UserService.AdminResumeSignups:output_type -> commodore.AdminSignupPausesResponse
+	160, // 609: commodore.UserService.AdminCreateOperatorReadToken:output_type -> commodore.AdminCreateOperatorReadTokenResponse
+	162, // 610: commodore.UserService.AdminListOperatorReadTokens:output_type -> commodore.AdminListOperatorReadTokensResponse
+	164, // 611: commodore.UserService.AdminRevokeOperatorReadToken:output_type -> commodore.AdminRevokeOperatorReadTokenResponse
+	172, // 612: commodore.UserService.AdminWatchTenant:output_type -> commodore.AdminWatchTenantResponse
+	174, // 613: commodore.UserService.AdminListWatchedTenants:output_type -> commodore.AdminListWatchedTenantsResponse
+	176, // 614: commodore.UserService.AdminUnwatchTenant:output_type -> commodore.AdminUnwatchTenantResponse
+	417, // 615: commodore.UserService.AdminListSharedAccountFacts:output_type -> common.ListSharedTenantFactsResponse
+	178, // 616: commodore.UserService.AdminBlockTenantIdentifiers:output_type -> commodore.AdminBlockTenantIdentifiersResponse
+	180, // 617: commodore.UserService.AdminStopStream:output_type -> commodore.AdminStreamModerationResponse
+	180, // 618: commodore.UserService.AdminBlockStream:output_type -> commodore.AdminStreamModerationResponse
+	180, // 619: commodore.UserService.AdminUnblockStream:output_type -> commodore.AdminStreamModerationResponse
+	182, // 620: commodore.UserService.AdminInspectStream:output_type -> commodore.AdminInspectStreamResponse
+	354, // 621: commodore.StreamService.ListStreamArtifacts:output_type -> commodore.ListStreamArtifactsResponse
+	418, // 622: commodore.StreamService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
+	345, // 623: commodore.StreamService.DiagnoseStream:output_type -> commodore.DiagnoseStreamResponse
+	339, // 624: commodore.StreamService.AdminListTenantStreams:output_type -> commodore.AdminListTenantStreamsResponse
+	343, // 625: commodore.StreamService.AdminGetTenantInventory:output_type -> commodore.AdminGetTenantInventoryResponse
+	231, // 626: commodore.StreamService.CreateStream:output_type -> commodore.CreateStreamResponse
+	235, // 627: commodore.StreamService.GetStream:output_type -> commodore.Stream
+	234, // 628: commodore.StreamService.GetStreamsBatch:output_type -> commodore.GetStreamsBatchResponse
+	241, // 629: commodore.StreamService.ListStreams:output_type -> commodore.ListStreamsResponse
+	235, // 630: commodore.StreamService.UpdateStream:output_type -> commodore.Stream
+	244, // 631: commodore.StreamService.DeleteStream:output_type -> commodore.DeleteStreamResponse
+	273, // 632: commodore.StreamService.RefreshStreamKey:output_type -> commodore.RefreshStreamKeyResponse
+	273, // 633: commodore.StreamService.RefreshStreamKeyAndEndIngest:output_type -> commodore.RefreshStreamKeyResponse
+	357, // 634: commodore.StreamService.DisconnectIngest:output_type -> commodore.DisconnectIngestResponse
+	247, // 635: commodore.StreamKeyService.CreateStreamKey:output_type -> commodore.StreamKeyResponse
+	249, // 636: commodore.StreamKeyService.ListStreamKeys:output_type -> commodore.ListStreamKeysResponse
+	383, // 637: commodore.StreamKeyService.DeactivateStreamKey:output_type -> google.protobuf.Empty
+	251, // 638: commodore.PushTargetService.CreatePushTarget:output_type -> commodore.PushTarget
+	254, // 639: commodore.PushTargetService.ListPushTargets:output_type -> commodore.ListPushTargetsResponse
+	251, // 640: commodore.PushTargetService.UpdatePushTarget:output_type -> commodore.PushTarget
+	257, // 641: commodore.PushTargetService.DeletePushTarget:output_type -> commodore.DeletePushTargetResponse
+	259, // 642: commodore.PushTargetService.GetStreamPushTargets:output_type -> commodore.GetStreamPushTargetsResponse
+	251, // 643: commodore.PushTargetService.UpdatePushTargetStatus:output_type -> commodore.PushTarget
+	266, // 644: commodore.DeveloperService.CreateAPIToken:output_type -> commodore.CreateAPITokenResponse
+	269, // 645: commodore.DeveloperService.ListAPITokens:output_type -> commodore.ListAPITokensResponse
+	271, // 646: commodore.DeveloperService.RevokeAPIToken:output_type -> commodore.RevokeAPITokenResponse
+	264, // 647: commodore.DeveloperService.AdminListAPITokens:output_type -> commodore.AdminListAPITokensResponse
+	419, // 648: commodore.ClipService.CreateClip:output_type -> shared.CreateClipResponse
+	420, // 649: commodore.ClipService.GetClip:output_type -> shared.ClipInfo
+	421, // 650: commodore.ClipService.DeleteClip:output_type -> shared.DeleteClipResponse
+	422, // 651: commodore.DVRService.GetDVRRecording:output_type -> shared.DVRInfo
+	423, // 652: commodore.DVRService.StopDVR:output_type -> shared.StopDVRResponse
+	424, // 653: commodore.DVRService.DeleteDVR:output_type -> shared.DeleteDVRResponse
+	425, // 654: commodore.ViewerService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
+	426, // 655: commodore.ViewerService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
+	427, // 656: commodore.VodService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
+	428, // 657: commodore.VodService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
+	429, // 658: commodore.VodService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
+	430, // 659: commodore.VodService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
+	431, // 660: commodore.VodService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
+	432, // 661: commodore.VodService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
+	433, // 662: commodore.VodService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
+	434, // 663: commodore.VodService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
+	435, // 664: commodore.VodService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
+	436, // 665: commodore.NodeManagementService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	436, // 666: commodore.NodeManagementService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	437, // 667: commodore.NodeManagementService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
+	438, // 668: commodore.NodeManagementService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
+	276, // 669: commodore.PlaybackAccessControlService.CreateSigningKey:output_type -> commodore.CreateSigningKeyResponse
+	274, // 670: commodore.PlaybackAccessControlService.GetSigningKey:output_type -> commodore.SigningKey
+	279, // 671: commodore.PlaybackAccessControlService.ListSigningKeys:output_type -> commodore.ListSigningKeysResponse
+	274, // 672: commodore.PlaybackAccessControlService.RevokeSigningKey:output_type -> commodore.SigningKey
+	282, // 673: commodore.PlaybackAccessControlService.SetPlaybackPolicy:output_type -> commodore.SetPlaybackPolicyResponse
+	470, // [470:674] is the sub-list for method output_type
+	266, // [266:470] is the sub-list for method input_type
+	266, // [266:266] is the sub-list for extension type_name
+	266, // [266:266] is the sub-list for extension extendee
+	0,   // [0:266] is the sub-list for field type_name
 }
 
 func init() { file_commodore_proto_init() }
@@ -29185,15 +29313,15 @@ func file_commodore_proto_init() {
 	file_commodore_proto_msgTypes[287].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[288].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[289].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[310].OneofWrappers = []any{}
-	file_commodore_proto_msgTypes[344].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[311].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[345].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_commodore_proto_rawDesc), len(file_commodore_proto_rawDesc)),
 			NumEnums:      7,
-			NumMessages:   352,
+			NumMessages:   353,
 			NumExtensions: 0,
 			NumServices:   12,
 		},

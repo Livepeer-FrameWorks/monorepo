@@ -62,6 +62,12 @@ type Server struct {
 	// ServiceTokenOnly is set in a service whose listener accepts no user
 	// sessions. It admits the service token instead of an operator session.
 	ServiceTokenOnly bool
+	// Outside erases the account in the outside systems the service has access
+	// to, by their name in the registry.
+	Outside map[string]OutsideEraser
+	// Addresses names the e-mail addresses held for the account and no other, and
+	// counts those that another account also has.
+	Addresses func(ctx context.Context, tenantID string) (own []string, shared int64, err error)
 }
 
 func (s *Server) authorize(ctx context.Context) error {
