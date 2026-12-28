@@ -1004,8 +1004,14 @@ anything. Commodore answers only for the open request with that ID, and names wh
 the account is open, or an unsettled decision about abuse. A service without that answer deletes
 nothing.
 
-Late events cannot bring rows back. When all services have finished, Commodore lists the account in
+Late events do not stay. When all services have finished, Commodore lists the account in
 `ListErasedTenants`. Kafka consumers read that list every minute (`pkg/clients/erasure/fence.go`) and
 drop its accounts by the `tenant_id` header. Periscope and Purser also check the accounts that a payload
-names. A consumer without an answer for eight minutes stops storing, and the last count starts after
-ten.
+names. A consumer never waits for the list: without an answer it uses the last one, and before the
+first answer, or with a Commodore release that has no list, it processes every event. The erasure makes
+up for that. The recount that completes a request starts ten minutes after the account went on the
+list. After that, Commodore asks every service that stores events once a day, one service at a time,
+and erases what it finds (`recheck_at` in `commodore.account_erasure_services`). This also covers a
+consumer that reads old events again. A find is logged and counts in
+`commodore_tenant_erasures_open_items` until a recheck finds nothing; the request stays completed and
+keeps its confirmations.

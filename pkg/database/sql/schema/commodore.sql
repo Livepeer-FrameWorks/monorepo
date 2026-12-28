@@ -2525,7 +2525,7 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     progressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ,
     -- From when consumers refuse events of the account. Set when every service
-    -- has erased it; the recount waits until each consumer knows.
+    -- has erased it; the recount waits until each consumer had time to read it.
     fenced_at TIMESTAMPTZ,
     -- When and by whom the account was last erased again.
     repeated_at TIMESTAMPTZ,
@@ -2576,6 +2576,12 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     -- When the first of the kept rows can be deleted, also after the request
     -- was completed.
     kept_next TIMESTAMPTZ,
+    -- When a completed request asks the service once more, because a consumer with
+    -- an old list of erased accounts, or one that reads old events again, can
+    -- store something of the account later.
+    recheck_at TIMESTAMPTZ,
+    -- Set from the recheck that found something until one that finds nothing.
+    found_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (
@@ -2593,6 +2599,9 @@ CREATE INDEX IF NOT EXISTS idx_account_erasure_services_pending
 CREATE INDEX IF NOT EXISTS idx_account_erasure_services_kept
     ON commodore.account_erasure_services(kept_next ASC, tenant_id ASC, service ASC, cell_id ASC)
     WHERE state = 'completed' AND kept_next IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_account_erasure_services_recheck
+    ON commodore.account_erasure_services(recheck_at ASC, tenant_id ASC, service ASC, cell_id ASC)
+    WHERE recheck_at IS NOT NULL;
 
 -- Cells an operator recorded as permanently removed. A session stop that cannot
 -- reach a retired cell counts as delivered there; a retired cell that answers

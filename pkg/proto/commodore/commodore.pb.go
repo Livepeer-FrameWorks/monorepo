@@ -22502,7 +22502,7 @@ type AccountErasure struct {
 	Settlements        []*ErasureSettlement     `protobuf:"bytes,11,rep,name=settlements,proto3" json:"settlements,omitempty"`
 	RepeatedAt         *timestamppb.Timestamp   `protobuf:"bytes,12,opt,name=repeated_at,json=repeatedAt,proto3" json:"repeated_at,omitempty"` // When the account was last erased again on request.
 	RepeatedBy         string                   `protobuf:"bytes,13,opt,name=repeated_by,json=repeatedBy,proto3" json:"repeated_by,omitempty"` // Platform operator user UUID.
-	FencedAt           *timestamppb.Timestamp   `protobuf:"bytes,14,opt,name=fenced_at,json=fencedAt,proto3" json:"fenced_at,omitempty"`       // From when consumers refuse events of the account.
+	FencedAt           *timestamppb.Timestamp   `protobuf:"bytes,14,opt,name=fenced_at,json=fencedAt,proto3" json:"fenced_at,omitempty"`       // From when consumers are told to drop events of the account.
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }

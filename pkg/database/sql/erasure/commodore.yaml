@@ -21,7 +21,7 @@ tables:
       tenant_id service cell_id stage state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
       attempted_at
       retry_after failures last_error waiting_for unconfirmed kept_outside not_applicable
-      needs_confirmation resume_at kept_next completed_at
+      needs_confirmation resume_at kept_next recheck_at found_at completed_at
   commodore.account_erasures:
     rule: not_personal
     tenant: tenant_id

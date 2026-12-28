@@ -52,7 +52,7 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
 INSERT INTO commodore.account_erasure_services AS step (tenant_id, service, stage)
 VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(service), sqlc.arg(stage)::smallint)
 ON CONFLICT (tenant_id, service, cell_id) DO UPDATE
-SET stage = EXCLUDED.stage, state = 'pending', completed_at = NULL, retry_after = NULL, resume_at = '', kept_next = NULL,
+SET stage = EXCLUDED.stage, state = 'pending', completed_at = NULL, retry_after = NULL, resume_at = '', kept_next = NULL, recheck_at = NULL, found_at = NULL,
     needs_confirmation = false, failures = 0, last_error = NULL, waiting_for = NULL;
 
 -- name: AddAccountErasureService :exec
@@ -62,7 +62,7 @@ VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(service), sqlc.arg(stage)::smallint)
 -- name: ClaimAccountErasureService :many
 -- Platform-wide queue. Claims one call for five minutes, longer than the call
 -- can take. A service waits for every service of an earlier stage, and the
--- recount also until every consumer refuses events of the account.
+-- recount also until every consumer had time to read that the account is erased.
 WITH due AS (
     SELECT candidate.tenant_id, candidate.service, candidate.cell_id
     FROM commodore.account_erasure_services candidate
@@ -112,8 +112,27 @@ WHERE claimed.tenant_id = due.tenant_id AND claimed.service = due.service AND cl
 RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, request.requested_by, claimed.service, claimed.cell_id,
     claimed.attempted_at, claimed.failures, claimed.resume_at;
 
+-- name: ClaimErasureRecheck :many
+-- Platform-wide queue. Claims a service of a completed request that is due to be
+-- asked once more.
+WITH due AS (
+    SELECT candidate.tenant_id, candidate.service, candidate.cell_id
+    FROM commodore.account_erasure_services candidate
+    WHERE candidate.state = 'completed' AND candidate.recheck_at <= NOW()
+      AND (candidate.retry_after IS NULL OR candidate.retry_after <= NOW())
+    ORDER BY candidate.recheck_at, candidate.tenant_id, candidate.service, candidate.cell_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+)
+UPDATE commodore.account_erasure_services claimed
+SET attempted_at = clock_timestamp(), retry_after = NOW() + INTERVAL '5 minutes'
+FROM due, commodore.account_erasures request
+WHERE claimed.tenant_id = due.tenant_id AND claimed.service = due.service AND claimed.cell_id = due.cell_id
+  AND request.tenant_id = claimed.tenant_id
+RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, request.requested_by, claimed.service, claimed.cell_id,
+    claimed.attempted_at, claimed.failures, claimed.resume_at;
+
 -- name: FenceAccountErasure :execrows
--- Consumers refuse events of the account from now on, once every service of the
+-- Consumers learn to drop events of the account from now on, once every service of the
 -- stages before the recount has erased it.
 UPDATE commodore.account_erasures request
 SET fenced_at = NOW()
@@ -124,27 +143,29 @@ WHERE request.tenant_id = sqlc.arg(tenant_id)::uuid AND request.fenced_at IS NUL
   );
 
 -- name: ListErasedTenants :many
--- Platform-wide: the accounts whose events consumers refuse.
+-- Platform-wide: the accounts whose events consumers drop.
 SELECT tenant_id::text AS tenant_id
 FROM commodore.account_erasures
 WHERE fenced_at IS NOT NULL
 ORDER BY tenant_id;
 
 -- name: IsAccountErasureOpen :one
--- A completed request is open again while rows it kept have reached their date.
+-- A completed request is open again while rows it kept have reached their date,
+-- and while a service is due to be asked once more.
 SELECT EXISTS (
     SELECT 1 FROM commodore.account_erasures request
     WHERE request.tenant_id = sqlc.arg(tenant_id)::uuid AND request.id = sqlc.arg(id)::uuid
       AND (request.state <> 'completed' OR EXISTS (
           SELECT 1 FROM commodore.account_erasure_services service
-          WHERE service.tenant_id = request.tenant_id AND service.kept_next <= NOW()
+          WHERE service.tenant_id = request.tenant_id AND (service.kept_next <= NOW() OR service.recheck_at <= NOW())
       ))
 )::boolean;
 
 -- name: RecordAccountErasureResult :execrows
 -- Changes nothing when another worker claimed the service meanwhile. A completed
 -- service that deletes rows whose date passed stays completed, and is due until
--- it has deleted all of them.
+-- it has deleted all of them. So does one whose recheck finds something, which is
+-- asked again after a minute until it finds nothing.
 WITH recorded AS (
     UPDATE commodore.account_erasure_services
     SET state = CASE WHEN sqlc.arg(done)::boolean OR state = 'completed' THEN 'completed'
@@ -162,8 +183,14 @@ WITH recorded AS (
         rows_kept = CASE WHEN sqlc.narg(rows_remaining)::bigint IS NULL OR (state = 'completed' AND NOT sqlc.arg(done)::boolean) THEN rows_kept ELSE sqlc.arg(rows_kept)::bigint END,
         kept_until = CASE WHEN sqlc.narg(rows_remaining)::bigint IS NULL OR (state = 'completed' AND NOT sqlc.arg(done)::boolean) THEN kept_until ELSE sqlc.narg(kept_until)::timestamptz END,
         kept_next = CASE WHEN sqlc.arg(done)::boolean THEN sqlc.narg(kept_next)::timestamptz ELSE kept_next END,
+        recheck_at = CASE WHEN sqlc.arg(recheck)::boolean AND sqlc.arg(done)::boolean AND sqlc.arg(rows_deleted)::bigint + sqlc.arg(rows_anonymised)::bigint = 0
+                          THEN NOW() + make_interval(secs => sqlc.arg(recheck_seconds)::float8) ELSE recheck_at END,
+        found_at = CASE WHEN NOT sqlc.arg(recheck)::boolean THEN found_at
+                        WHEN sqlc.arg(rows_deleted)::bigint + sqlc.arg(rows_anonymised)::bigint > 0 THEN COALESCE(found_at, NOW())
+                        WHEN sqlc.arg(done)::boolean THEN NULL ELSE found_at END,
         failures = 0, last_error = NULL,
-        retry_after = CASE WHEN sqlc.arg(waiting_for)::text <> '' THEN NOW() + INTERVAL '5 minutes' END
+        retry_after = CASE WHEN sqlc.arg(waiting_for)::text <> '' THEN NOW() + CASE WHEN state = 'completed' THEN INTERVAL '1 hour' ELSE INTERVAL '5 minutes' END
+                           WHEN sqlc.arg(recheck)::boolean AND sqlc.arg(rows_deleted)::bigint + sqlc.arg(rows_anonymised)::bigint > 0 THEN NOW() + INTERVAL '1 minute' END
     WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND service = sqlc.arg(service) AND cell_id = sqlc.arg(cell_id)
       AND attempted_at = sqlc.arg(attempted_at)
     RETURNING tenant_id
@@ -195,24 +222,39 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND service = sqlc.arg(service) AND 
 
 -- name: CompleteAccountErasure :execrows
 -- What only a person can confirm needs a confirmation by name that a later run
--- did not supersede.
-UPDATE commodore.account_erasures request
-SET state = 'completed', completed_at = NOW(), progressed_at = NOW()
-WHERE request.tenant_id = sqlc.arg(tenant_id)::uuid AND request.state = 'erasing'
-  AND NOT EXISTS (
-      SELECT 1 FROM commodore.account_erasure_services open
-      WHERE open.tenant_id = request.tenant_id AND (open.state <> 'completed' OR open.needs_confirmation AND NOT EXISTS (
-          SELECT 1 FROM jsonb_array_elements(request.settled_blockers) AS settled
-          WHERE settled->>'blocker' = open.service AND NOT settled ? 'superseded_at'
-      ))
-  );
+-- did not supersede. The services that can receive late events are asked again
+-- after recheck_seconds.
+WITH completed AS (
+    UPDATE commodore.account_erasures request
+    SET state = 'completed', completed_at = NOW(), progressed_at = NOW()
+    WHERE request.tenant_id = sqlc.arg(tenant_id)::uuid AND request.state = 'erasing'
+      AND NOT EXISTS (
+          SELECT 1 FROM commodore.account_erasure_services open
+          WHERE open.tenant_id = request.tenant_id AND (open.state <> 'completed' OR open.needs_confirmation AND NOT EXISTS (
+              SELECT 1 FROM jsonb_array_elements(request.settled_blockers) AS settled
+              WHERE settled->>'blocker' = open.service AND NOT settled ? 'superseded_at'
+          ))
+      )
+    RETURNING request.tenant_id
+)
+UPDATE commodore.account_erasure_services service
+SET recheck_at = NOW() + make_interval(secs => sqlc.arg(recheck_seconds)::float8)
+FROM completed
+WHERE service.tenant_id = completed.tenant_id AND service.service = ANY(sqlc.arg(rechecked)::text[]);
 
 -- name: CountOpenAccountErasures :one
--- Platform-wide queue metric. A request is stalled after a week in which no
--- service erased a row or finished.
-SELECT COUNT(*) AS open, COUNT(*) FILTER (WHERE progressed_at < NOW() - INTERVAL '7 days') AS stalled
-FROM commodore.account_erasures
-WHERE state <> 'completed';
+-- Platform-wide queue metric. A completed request counts as open while something
+-- that a recheck found is left. A request is stalled after a week in which no
+-- service erased a row or finished, or in which a recheck got no clean answer.
+SELECT COUNT(*) FILTER (WHERE request.state <> 'completed' OR rechecks.found) AS open,
+    COUNT(*) FILTER (WHERE (request.state <> 'completed' AND request.progressed_at < NOW() - INTERVAL '7 days') OR rechecks.overdue) AS stalled
+FROM commodore.account_erasures request
+CROSS JOIN LATERAL (
+    SELECT COALESCE(bool_or(service.found_at IS NOT NULL), false) AS found,
+        COALESCE(bool_or(service.recheck_at < NOW() - INTERVAL '7 days' OR service.found_at < NOW() - INTERVAL '7 days'), false) AS overdue
+    FROM commodore.account_erasure_services service
+    WHERE service.tenant_id = request.tenant_id
+) rechecks;
 
 -- name: ListTenantAbuseHolds :many
 -- Decisions about abuse that erasing the account would end, one row for each,

@@ -64,7 +64,7 @@ func TestTenantErasureCompletesWhenEveryStoreIsConfirmed_RealPG(t *testing.T) {
 	f.due()
 	f.server.continueTenantErasuresOnce(t.Context())
 	if got := f.service("recount"); got.GetState() == "completed" {
-		t.Fatal("the recount ran before consumers refuse events of the account")
+		t.Fatal("the recount ran before consumers had time to read the list")
 	}
 	wantRefusal(t, "before the recount", f.confirm("metrics", "15 days have passed"), codes.FailedPrecondition, "recount")
 	f.run()

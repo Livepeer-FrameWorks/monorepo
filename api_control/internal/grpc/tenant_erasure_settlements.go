@@ -207,7 +207,7 @@ func (s *CommodoreServer) settleRecordedErasure(ctx context.Context, tenantID st
 				return txErr
 			}
 		}
-		_, txErr = q.CompleteAccountErasure(ctx, tenantID)
+		_, txErr = q.CompleteAccountErasure(ctx, completeErasureParams(tenantID))
 		return txErr
 	})
 }

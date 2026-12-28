@@ -3729,7 +3729,7 @@ message AccountErasure {
   repeated ErasureSettlement settlements = 11;
   google.protobuf.Timestamp repeated_at = 12; // When the account was last erased again on request.
   string repeated_by = 13; // Platform operator user UUID.
-  google.protobuf.Timestamp fenced_at = 14; // From when consumers refuse events of the account.
+  google.protobuf.Timestamp fenced_at = 14; // From when consumers are told to drop events of the account.
 }
 
 message AccountErasureService {

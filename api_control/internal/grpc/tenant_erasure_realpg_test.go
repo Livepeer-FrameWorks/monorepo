@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_control/internal/database/commodoredb"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -220,7 +222,7 @@ func (f *erasureFixture) due() {
 }
 
 // run carries out what is due, lets the time pass in which every consumer learns
-// to refuse events of the account, and carries out the rest.
+// to drop events of the account, and carries out the rest.
 func (f *erasureFixture) run() {
 	f.t.Helper()
 	f.server.continueTenantErasuresOnce(f.t.Context())
@@ -471,11 +473,11 @@ func TestTenantErasureClaimsAreFenced_RealPG(t *testing.T) {
 	f.mustRequest()
 	claim := func() (string, sql.NullTime) {
 		t.Helper()
-		rows, err := f.server.claimTenantErasure(t.Context())
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("claim = %v, %v", rows, err)
+		claimed, err := f.server.claimTenantErasure(t.Context(), true)
+		if err != nil || claimed == nil {
+			t.Fatalf("claim = %v, %v", claimed, err)
 		}
-		return rows[0].Service, rows[0].AttemptedAt
+		return claimed.Service, claimed.AttemptedAt
 	}
 	first, attempted := claim()
 	if second, _ := claim(); second == first {
@@ -486,7 +488,7 @@ func TestTenantErasureClaimsAreFenced_RealPG(t *testing.T) {
 	if again, _ := claim(); again != first {
 		t.Fatalf("claimed %s, want the abandoned %s", again, first)
 	}
-	if err := f.server.recordTenantErasure(t.Context(), tenantErasureClaim{TenantID: f.tenant, Service: first, AttemptedAt: attempted}, erasedAll(9), nil); err != nil {
+	if err := f.server.recordTenantErasure(t.Context(), tenantErasureClaim{ClaimAccountErasureServiceRow: commodoredb.ClaimAccountErasureServiceRow{TenantID: f.tenant, Service: first, AttemptedAt: attempted}}, erasedAll(9), nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.service(first); got.GetState() == "completed" || got.GetRowsDeleted() != 0 {

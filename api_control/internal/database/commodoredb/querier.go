@@ -55,10 +55,13 @@ type Querier interface {
 	ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error)
 	// Platform-wide queue. Claims one call for five minutes, longer than the call
 	// can take. A service waits for every service of an earlier stage, and the
-	// recount also until every consumer refuses events of the account.
+	// recount also until every consumer had time to read that the account is erased.
 	ClaimAccountErasureService(ctx context.Context, arg ClaimAccountErasureServiceParams) ([]ClaimAccountErasureServiceRow, error)
 	ClaimArtifactCreationCommandAcks(ctx context.Context, arg ClaimArtifactCreationCommandAcksParams) ([]ClaimArtifactCreationCommandAcksRow, error)
 	ClaimArtifactCreationIntents(ctx context.Context, arg ClaimArtifactCreationIntentsParams) ([]ClaimArtifactCreationIntentsRow, error)
+	// Platform-wide queue. Claims a service of a completed request that is due to be
+	// asked once more.
+	ClaimErasureRecheck(ctx context.Context) ([]ClaimErasureRecheckRow, error)
 	ClaimInvalidationBatch(ctx context.Context, batchSize int32) ([]ClaimInvalidationBatchRow, error)
 	// Platform-wide queue. Claims a completed service whose first kept rows have
 	// reached their date.
@@ -129,8 +132,9 @@ type Querier interface {
 	// A settled request for an address keeps no copy of the address.
 	CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error
 	// What only a person can confirm needs a confirmation by name that a later run
-	// did not supersede.
-	CompleteAccountErasure(ctx context.Context, tenantID string) (int64, error)
+	// did not supersede. The services that can receive late events are asked again
+	// after recheck_seconds.
+	CompleteAccountErasure(ctx context.Context, arg CompleteAccountErasureParams) (int64, error)
 	CompleteInvalidation(ctx context.Context, id string) error
 	CompleteMediaAuthorityObligation(ctx context.Context, arg CompleteMediaAuthorityObligationParams) (int64, error)
 	CompleteServiceEventOutbox(ctx context.Context, arg CompleteServiceEventOutboxParams) error
@@ -152,8 +156,9 @@ type Querier interface {
 	CountFailedTenantAccountClosures(ctx context.Context) (int64, error)
 	// Platform-wide delivery metric; a single failed call may recover after backoff.
 	CountFailedTenantSuspensions(ctx context.Context) (CountFailedTenantSuspensionsRow, error)
-	// Platform-wide queue metric. A request is stalled after a week in which no
-	// service erased a row or finished.
+	// Platform-wide queue metric. A completed request counts as open while something
+	// that a recheck found is left. A request is stalled after a week in which no
+	// service erased a row or finished, or in which a recheck got no clean answer.
 	CountOpenAccountErasures(ctx context.Context) (CountOpenAccountErasuresRow, error)
 	CountPendingKeyInvalidations(ctx context.Context, tenantID string) (int64, error)
 	// Platform-wide recovery metric; a single failed call may recover after backoff.
@@ -255,7 +260,7 @@ type Querier interface {
 	FailMediaAuthorityObligation(ctx context.Context, arg FailMediaAuthorityObligationParams) (int64, error)
 	FailServiceEventOutbox(ctx context.Context, arg FailServiceEventOutboxParams) error
 	FailStreamCleanup(ctx context.Context, arg FailStreamCleanupParams) error
-	// Consumers refuse events of the account from now on, once every service of the
+	// Consumers learn to drop events of the account from now on, once every service of the
 	// stages before the recount has erased it.
 	FenceAccountErasure(ctx context.Context, arg FenceAccountErasureParams) (int64, error)
 	FenceParentStreamLive(ctx context.Context, arg FenceParentStreamLiveParams) (bool, error)
@@ -478,7 +483,8 @@ type Querier interface {
 	InsertWalletChallenge(ctx context.Context, arg InsertWalletChallengeParams) error
 	InsertWalletIdentity(ctx context.Context, arg InsertWalletIdentityParams) error
 	InsertWalletUser(ctx context.Context, arg InsertWalletUserParams) error
-	// A completed request is open again while rows it kept have reached their date.
+	// A completed request is open again while rows it kept have reached their date,
+	// and while a service is due to be asked once more.
 	IsAccountErasureOpen(ctx context.Context, arg IsAccountErasureOpenParams) (bool, error)
 	IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapterPlaybackTargetParams) (bool, error)
 	IsStreamOperatorBlocked(ctx context.Context, arg IsStreamOperatorBlockedParams) (bool, error)
@@ -563,7 +569,7 @@ type Querier interface {
 	ListCurrentMediaAuthorityRollout(ctx context.Context, arg ListCurrentMediaAuthorityRolloutParams) ([]ListCurrentMediaAuthorityRolloutRow, error)
 	ListCurrentTenantAuthorityIDs(ctx context.Context) ([]string, error)
 	ListEnabledPushTargets(ctx context.Context, arg ListEnabledPushTargetsParams) ([]ListEnabledPushTargetsRow, error)
-	// Platform-wide: the accounts whose events consumers refuse.
+	// Platform-wide: the accounts whose events consumers drop.
 	ListErasedTenants(ctx context.Context) ([]string, error)
 	// Global read-only discovery; each delete is scoped to the returned owner/key.
 	ListExpiredAuthorizationCodeKeys(ctx context.Context, batchSize int32) ([]ListExpiredAuthorizationCodeKeysRow, error)
@@ -874,7 +880,8 @@ type Querier interface {
 	RecordAccountErasureFailure(ctx context.Context, arg RecordAccountErasureFailureParams) error
 	// Changes nothing when another worker claimed the service meanwhile. A completed
 	// service that deletes rows whose date passed stays completed, and is due until
-	// it has deleted all of them.
+	// it has deleted all of them. So does one whose recheck finds something, which is
+	// asked again after a minute until it finds nothing.
 	RecordAccountErasureResult(ctx context.Context, arg RecordAccountErasureResultParams) (int64, error)
 	RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistAuditParams) error
 	RecordManagedStreamActiveCluster(ctx context.Context, arg RecordManagedStreamActiveClusterParams) (int64, error)

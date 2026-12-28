@@ -3303,14 +3303,16 @@ fires after a week without progress, also when only your confirmations are missi
 | `not erased`                 | The service has not finished                                                                         |
 | `waiting`                    | The service waits for the reason shown                                                               |
 | `waiting for the last count` | The service found nothing left, but late events can still arrive                                     |
-| `erased`                     | The last count found nothing, and consumers refuse late events of the account                        |
+| `erased`                     | The last count found nothing; it is repeated every day                                               |
 | `needs confirmation`         | No service can answer; look yourself and [confirm it](#confirm-the-stores-that-no-service-can-erase) |
 | `confirmed by the operator`  | An operator checked it; the reason is listed                                                         |
 | `not applicable`             | This installation does not use the system                                                            |
 
-The last count starts ten minutes after the last service finished. By then every consumer refuses events
-of the account. A consumer that has had no answer from Commodore for eight minutes stops reading; its
-events stay in Kafka until Commodore answers.
+The last count starts ten minutes after the last service finished. By then consumers have read that they
+must drop events of the account. A consumer that cannot reach Commodore goes on with the last list it
+read, so it can still store a late event. Every service that stores events is therefore counted again
+each day after the request is complete, and what is found is erased. Commodore logs each find with the
+account and the service. The request stays complete, and your confirmations stay valid.
 
 A decision about abuse that is made after the request stops every step until it is settled. Rows that
 have to be kept are deleted when their date passes, also after the request is complete.

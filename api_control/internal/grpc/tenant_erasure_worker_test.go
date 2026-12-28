@@ -1,6 +1,7 @@
 package grpc
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
@@ -16,6 +17,19 @@ func TestStoresErasedByIdentityAreRegistered(t *testing.T) {
 	for _, name := range erasuresByIdentity {
 		if store := stores.Outside[name]; store == nil || store.Rule != erasure.RuleDelete {
 			t.Errorf("%q is no outside store that is erased", name)
+		}
+	}
+}
+
+// A renamed service would silently never be asked again.
+func TestRecheckedServicesAreSteps(t *testing.T) {
+	steps, err := tenantErasureSteps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range erasuresRechecked {
+		if !slices.ContainsFunc(steps, func(step tenantErasureStep) bool { return step.name == name && step.stage < erasureStageRecount }) {
+			t.Errorf("%q is no step before the recount", name)
 		}
 	}
 }
