@@ -46,10 +46,10 @@ type Config struct {
 	// PingTimeout bounds the startup connectivity probe. Zero uses
 	// defaultPingTimeout so a hung node fails fast instead of blocking startup.
 	PingTimeout time.Duration
-	// Warm runs the pool's deadline-bound queries on every new connection
-	// before a caller gets it, and has the pool keep one such connection ready
-	// (warmConnector), which counts toward MaxOpenConns. The *sql.DB it gets is
-	// that one connection.
+	// Warm runs the pool's deadline-bound queries on every connection before a
+	// caller gets it, and has the pool open its connections beside the callers
+	// and keep one ready (warmConnector), which counts toward MaxOpenConns.
+	// The *sql.DB it gets is that one connection.
 	Warm func(context.Context, *sql.DB) error
 }
 
@@ -107,6 +107,9 @@ const (
 	backgroundPoolConns = 4
 	livePoolConns       = 3
 	inventoryPoolConns  = 3
+	// AdmissionPoolConfigs' share: two connections in use and one ready to
+	// replace either.
+	admissionPoolConns = 3
 )
 
 // Pool names, matching the pool label of the services' connection-pool stats.
@@ -116,6 +119,7 @@ const (
 	PoolBackground = "background"
 	PoolLive       = "live"
 	PoolInventory  = "inventory"
+	PoolAdmission  = "admission"
 )
 
 // BulkheadConfigs splits DefaultConfig's connection budget into three pools:
@@ -164,19 +168,43 @@ func TwoPoolConfigs() (foreground, background Config) {
 	return foreground, background
 }
 
+// AdmissionPoolConfigs splits DefaultConfig's connection budget into a pool for
+// everything a service does and a small pool whose connections only ever run
+// admission reads. Those reads have a deadline shorter than a backend's first
+// use of their tables, so every connection of that pool runs warm first, and no
+// other work can take them or leave a cold one behind.
+func AdmissionPoolConfigs(warm func(context.Context, *sql.DB) error) (primary, admission Config) {
+	primary, admission = DefaultConfig(), DefaultConfig()
+	primary.MaxOpenConns -= admissionPoolConns
+	primary.MaxIdleConns = primary.MaxOpenConns
+	admission.MaxOpenConns = admissionPoolConns
+	admission.MaxIdleConns = admissionPoolConns
+	admission.Pool = PoolAdmission
+	admission.Warm = warm
+	return primary, admission
+}
+
 // openPool opens a pool over connector. The returned function is called once the
 // database is known to answer and starts what the pool keeps in the background.
 func openPool(connector driver.Connector, cfg Config, holds *connectionHolds, logger logging.Logger) (*sql.DB, func()) {
-	ready := func() {}
-	if cfg.Warm != nil {
-		warm := newWarmConnector(connector, cfg, logger)
-		connector, ready = warm, warm.start
+	if cfg.Warm == nil {
+		db := sql.OpenDB(validatingConnector{Connector: connector, holds: holds})
+		configurePool(db, cfg)
+		return db, func() {}
+	}
+	warm := newWarmConnector(connector, cfg, logger)
+	db := sql.OpenDB(validatingConnector{Connector: warm, holds: holds})
+	startup := cfg
+	startup.MaxOpenConns, startup.MaxIdleConns = 1, 1
+	configurePool(db, startup)
+	return db, func() {
+		// The connection that answered the startup checks is cold.
+		db.SetMaxIdleConns(-1)
 		cfg.MaxOpenConns--
 		cfg.MaxIdleConns = min(cfg.MaxIdleConns, cfg.MaxOpenConns)
+		warm.start()
+		configurePool(db, cfg)
 	}
-	db := sql.OpenDB(validatingConnector{Connector: connector, holds: holds})
-	configurePool(db, cfg)
-	return db, ready
 }
 
 func configurePool(db *sql.DB, cfg Config) {

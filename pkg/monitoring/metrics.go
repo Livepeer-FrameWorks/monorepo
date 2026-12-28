@@ -243,6 +243,7 @@ const (
 	DBPoolBackground = "background"
 	DBPoolLive       = "live"
 	DBPoolInventory  = "inventory"
+	DBPoolAdmission  = "admission"
 )
 
 func (mc *MetricsCollector) registerDBPoolStats(pool string, db *sql.DB) {

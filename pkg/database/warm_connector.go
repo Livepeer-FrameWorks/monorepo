@@ -6,6 +6,7 @@ import (
 	"database/sql/driver"
 	"errors"
 	"io"
+	"slices"
 	"sync"
 	"time"
 
@@ -15,55 +16,213 @@ import (
 )
 
 const (
-	// standbyOpenTimeout bounds opening and warming one standby connection.
+	// standbyOpenTimeout bounds opening and warming one connection.
 	standbyOpenTimeout = 30 * time.Second
-	// A standby that cannot be opened is tried again after standbyRetryMin,
+	// A ready connection that cannot be opened is tried again after standbyRetryMin,
 	// doubling up to standbyRetryMax.
 	standbyRetryMin = time.Second
 	standbyRetryMax = 30 * time.Second
 )
 
 // warmConnector gives a pool connections whose backend already ran the queries
-// in warm. It keeps one such connection open beside the pool: a caller that
-// needs a new connection takes it without waiting for the open, and the next one
-// is opened outside any request. A caller that finds no standby opens and warms
-// its own connection.
+// in warm. Connections are opened and warmed beside the callers: a caller that
+// needs one takes a ready one, or waits for the next that gets ready. A caller
+// that stops waiting ends neither the opening nor the warming of a connection;
+// the next caller gets it. One ready connection is kept beside the pool, so a
+// connection that retires or breaks is replaced without a wait.
 //
-// The standby counts against the database's connections, so the pool that has
-// it opens one connection fewer.
+// Ready connections count against the database's connections, so the pool that
+// has them opens one connection fewer.
+//
+// Until start, callers get connections that are not warmed: a service checks
+// its database at startup with a short deadline, which warming on a slow link
+// can exceed.
 type warmConnector struct {
 	driver.Connector
 	warm   func(context.Context, *sql.DB) error
 	logger logging.Logger
-	// renewAfter replaces a standby nobody took before it reaches the end of
-	// its own lifetime; zero keeps it.
+	// renewAfter replaces a ready connection nobody took before it reaches the
+	// end of its own lifetime; zero keeps it.
 	renewAfter time.Duration
+	// size is how many connections start opens: all the pool may have and the
+	// ready one beside them.
+	size int
 
 	mu      sync.Mutex
-	standby driver.Conn
-	taken   chan struct{}
+	ctx     context.Context
 	stop    context.CancelFunc
-	stopped chan struct{}
+	ready   []*readyConn
+	waiting []chan openedConn
+	opening int
+	// retry is the delay before a ready connection is tried again after an
+	// open failed; zero after one that succeeded.
+	retry   time.Duration
+	retryAt *time.Timer
+	openers sync.WaitGroup
+}
+
+type readyConn struct {
+	conn  driver.Conn
+	renew *time.Timer
+}
+
+type openedConn struct {
+	conn driver.Conn
+	err  error
 }
 
 func newWarmConnector(inner driver.Connector, cfg Config, logger logging.Logger) *warmConnector {
 	return &warmConnector{
-		Connector: inner, warm: cfg.Warm, logger: logger,
+		Connector: inner, warm: cfg.Warm, logger: logger, size: cfg.MaxOpenConns,
 		// The last quarter of ConnMaxLifetime is where connections retire (connectionLifetime).
 		renewAfter: cfg.ConnMaxLifetime - cfg.ConnMaxLifetime/4,
-		taken:      make(chan struct{}, 1),
 	}
 }
 
 func (c *warmConnector) Connect(ctx context.Context) (driver.Conn, error) {
-	if conn := c.takeStandby(); conn != nil {
-		resetter, ok := conn.(driver.SessionResetter)
-		if !ok || resetter.ResetSession(ctx) == nil {
-			return conn, nil
+	for {
+		c.mu.Lock()
+		if c.ctx == nil {
+			c.mu.Unlock()
+			return c.Connector.Connect(ctx)
 		}
-		_ = conn.Close()
+		if c.ctx.Err() != nil {
+			c.mu.Unlock()
+			return nil, errWarmConnectorClosed
+		}
+		if len(c.ready) > 0 {
+			next := c.ready[0]
+			c.ready = c.ready[1:]
+			c.openMissingLocked()
+			c.mu.Unlock()
+			if next.renew != nil {
+				next.renew.Stop()
+			}
+			resetter, ok := next.conn.(driver.SessionResetter)
+			if !ok || resetter.ResetSession(ctx) == nil {
+				return next.conn, nil
+			}
+			_ = next.conn.Close()
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		waiter := make(chan openedConn, 1)
+		c.waiting = append(c.waiting, waiter)
+		c.openMissingLocked()
+		c.mu.Unlock()
+		select {
+		case opened := <-waiter:
+			return opened.conn, opened.err
+		case <-ctx.Done():
+			c.leave(waiter)
+			return nil, ctx.Err()
+		}
 	}
-	return c.open(ctx)
+}
+
+var errWarmConnectorClosed = errors.New("the database pool is closed")
+
+// leave ends a caller's wait. A connection that reached it meanwhile goes to
+// the next caller.
+func (c *warmConnector) leave(waiter chan openedConn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if i := slices.Index(c.waiting, waiter); i >= 0 {
+		c.waiting = slices.Delete(c.waiting, i, i+1)
+		return
+	}
+	if opened := <-waiter; opened.conn != nil {
+		c.offerLocked(opened.conn)
+	}
+}
+
+// openMissingLocked opens connections until there is one for every waiting
+// caller and a ready one beside them.
+func (c *warmConnector) openMissingLocked() {
+	for c.ctx.Err() == nil && len(c.ready)+c.opening < 1+len(c.waiting) {
+		// Without a caller the ready connection waits out the retry delay.
+		if len(c.waiting) <= len(c.ready)+c.opening && c.retryAt != nil {
+			return
+		}
+		c.openOneLocked()
+	}
+}
+
+func (c *warmConnector) openOneLocked() {
+	c.opening++
+	c.openers.Go(func() {
+		ctx, cancel := context.WithTimeout(c.ctx, standbyOpenTimeout)
+		defer cancel()
+		conn, err := c.open(ctx)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.opening--
+		if err == nil {
+			c.retry = 0
+			c.offerLocked(conn)
+			return
+		}
+		if c.ctx.Err() != nil {
+			return
+		}
+		c.failLocked(err)
+	})
+}
+
+// offerLocked gives a warm connection to the caller that waited longest, or
+// keeps it ready.
+func (c *warmConnector) offerLocked(conn driver.Conn) {
+	if c.ctx.Err() != nil {
+		_ = conn.Close()
+		return
+	}
+	if len(c.waiting) > 0 {
+		waiter := c.waiting[0]
+		c.waiting = c.waiting[1:]
+		waiter <- openedConn{conn: conn}
+		return
+	}
+	next := &readyConn{conn: conn}
+	if c.renewAfter > 0 {
+		next.renew = time.AfterFunc(c.renewAfter, func() { c.renewReady(next) })
+	}
+	c.ready = append(c.ready, next)
+}
+
+func (c *warmConnector) renewReady(old *readyConn) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	i := slices.Index(c.ready, old)
+	if i < 0 {
+		return
+	}
+	c.ready = slices.Delete(c.ready, i, i+1)
+	_ = old.conn.Close()
+	c.openMissingLocked()
+}
+
+// failLocked tells the caller that waited longest why it gets no connection and
+// tries again for the others, at once for callers and after a delay for the
+// ready connection.
+func (c *warmConnector) failLocked(err error) {
+	if len(c.waiting) > 0 {
+		waiter := c.waiting[0]
+		c.waiting = c.waiting[1:]
+		waiter <- openedConn{err: err}
+	}
+	if c.retryAt == nil {
+		c.retry = min(max(c.retry*2, standbyRetryMin), standbyRetryMax)
+		c.logger.WithError(err).WithField("retry_in", c.retry.String()).Warn("Opening a warm database connection failed")
+		c.retryAt = time.AfterFunc(c.retry, func() {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.retryAt = nil
+			c.openMissingLocked()
+		})
+	}
+	c.openMissingLocked()
 }
 
 // open opens a connection and warms it. Warming that fails on a usable
@@ -101,81 +260,40 @@ func connUsable(conn driver.Conn) bool {
 	return true
 }
 
-// takeStandby removes the standby and has the keeper open the next one.
-func (c *warmConnector) takeStandby() driver.Conn {
+// start opens the pool's connections and begins handing out only warm ones.
+// Connect calls it once the database answered and has the service's schema.
+func (c *warmConnector) start() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	conn := c.standby
-	c.standby = nil
-	if conn != nil {
-		c.taken <- struct{}{}
-	}
-	return conn
-}
-
-// start begins keeping the standby. Connect calls it once the database answered
-// and has the service's schema.
-func (c *warmConnector) start() {
-	ctx, stop := context.WithCancel(context.Background())
-	c.mu.Lock()
-	c.stop, c.stopped = stop, make(chan struct{})
-	c.mu.Unlock()
-	go c.keepStandby(ctx, c.stopped)
-}
-
-func (c *warmConnector) keepStandby(ctx context.Context, stopped chan<- struct{}) {
-	defer close(stopped)
-	retry := standbyRetryMin
-	for ctx.Err() == nil {
-		openCtx, cancel := context.WithTimeout(ctx, standbyOpenTimeout)
-		conn, err := c.open(openCtx)
-		cancel()
-		if err != nil {
-			if ctx.Err() != nil {
-				return
-			}
-			c.logger.WithError(err).WithField("retry_in", retry.String()).Warn("Opening a standby database connection failed")
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(retry):
-			}
-			retry = min(retry*2, standbyRetryMax)
-			continue
-		}
-		retry = standbyRetryMin
-		c.mu.Lock()
-		c.standby = conn
-		c.mu.Unlock()
-		var renew <-chan time.Time
-		if c.renewAfter > 0 {
-			renew = time.After(c.renewAfter)
-		}
-		select {
-		case <-c.taken:
-			continue
-		case <-renew:
-		case <-ctx.Done():
-		}
-		if unused := c.takeStandby(); unused != nil {
-			_ = unused.Close()
-		}
-		// Either this take or a caller's just before it left the signal.
-		<-c.taken
+	c.ctx, c.stop = context.WithCancel(context.Background())
+	for range c.size {
+		c.openOneLocked()
 	}
 }
 
-// Close stops keeping the standby and closes it; database/sql calls it when the
-// pool closes.
+// Close stops opening connections and closes the ready ones; database/sql calls
+// it when the pool closes.
 func (c *warmConnector) Close() error {
 	c.mu.Lock()
-	stop, stopped := c.stop, c.stopped
-	c.stop = nil
-	c.mu.Unlock()
-	if stop != nil {
-		stop()
-		<-stopped
+	if c.stop != nil {
+		c.stop()
 	}
+	if c.retryAt != nil {
+		c.retryAt.Stop()
+	}
+	for _, waiter := range c.waiting {
+		waiter <- openedConn{err: errWarmConnectorClosed}
+	}
+	c.waiting = nil
+	for _, unused := range c.ready {
+		if unused.renew != nil {
+			unused.renew.Stop()
+		}
+		_ = unused.conn.Close()
+	}
+	c.ready = nil
+	c.mu.Unlock()
+	c.openers.Wait()
 	return closeConnector(c.Connector)
 }
 

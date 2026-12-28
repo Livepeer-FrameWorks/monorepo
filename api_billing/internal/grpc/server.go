@@ -336,6 +336,7 @@ type PurserServer struct {
 	// tokenHasher attributes domain events to the calling API token with
 	// Bridge's usage hash, so audit rows join API usage rows.
 	tokenHasher *events.TokenHasher
+	admissionDB *sql.DB
 	// admissionLastGood answers GetTenantAdmissionStatus when the database
 	// read fails or exceeds its budget.
 	admissionLastGood tenantAdmissionLastGood
@@ -668,6 +669,14 @@ func (s *PurserServer) GetTenantAdmissionStatus(ctx context.Context, req *purser
 	return response, nil
 }
 
+// admissionPool is the pool only admission reads use, or the server's one pool.
+func (s *PurserServer) admissionPool() *sql.DB {
+	if s.admissionDB != nil {
+		return s.admissionDB
+	}
+	return s.db
+}
+
 func (s *PurserServer) readTenantAdmissionStatus(ctx context.Context, tenantID string) (*purserpb.GetTenantAdmissionStatusResponse, error) {
 	var row purserdb.GetTenantAdmissionStatusRow
 	err := context.DeadlineExceeded
@@ -676,7 +685,7 @@ func (s *PurserServer) readTenantAdmissionStatus(ctx context.Context, tenantID s
 		defer cancel()
 		err = fwdb.RetryPostgres(queryCtx, fwdb.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 			var queryErr error
-			row, queryErr = purserdb.New(s.db).GetTenantAdmissionStatus(queryCtx, purserdb.GetTenantAdmissionStatusParams{
+			row, queryErr = purserdb.New(s.admissionPool()).GetTenantAdmissionStatus(queryCtx, purserdb.GetTenantAdmissionStatusParams{
 				TenantID: tenantID,
 				Currency: billing.LedgerCurrency,
 			})
@@ -4630,7 +4639,10 @@ const (
 
 // GRPCServerConfig contains configuration for creating a Purser gRPC server
 type GRPCServerConfig struct {
-	DB                   *sql.DB
+	DB *sql.DB
+	// AdmissionDB serves only the admission read, whose deadline is shorter than
+	// a new connection's first use of its tables. Nil reads through DB.
+	AdmissionDB          *sql.DB
 	Logger               logging.Logger
 	ServiceToken         string
 	ServiceTokenAccepted string
@@ -4745,6 +4757,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	}
 	server := grpcutil.NewServer(opts...)
 	purserServer := NewPurserServer(cfg.DB, cfg.Logger, cfg.Metrics, cfg.StripeClient, cfg.MollieClient, cfg.QuartermasterClient, cfg.CommodoreClient, cfg.DecklogClient, cfg.Billing, cfg.GeoIPReader)
+	purserServer.admissionDB = cfg.AdmissionDB
 	purserServer.tokenHasher = cfg.TokenHasher
 	purserServer.walletDiagnosis = cfg.WalletDiagnosis
 	purserServer.x402handler.SetTenantStates(cfg.TenantStates)

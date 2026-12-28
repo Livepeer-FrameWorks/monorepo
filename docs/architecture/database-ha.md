@@ -225,12 +225,15 @@ query errors and must be retried by the caller (`database.RetryPostgres` /
   after a schema or catalog version mismatch. The cost of long lifetimes is slower
   rebalancing: a tserver that rejoins or is added receives connections as the pool
   opens new ones, within the lifetime.
-- Warm connections for deadline-bound reads — jobs that start in the same second take
-  every warm connection at once, so a read with a short deadline can land on a backend
-  that never ran it. A pool with `Config.Warm` runs that read on every connection it
-  opens before a caller gets it, and keeps one warmed connection ready beside the pool
-  (inside `MaxOpenConns`), so a new connection costs the caller nothing. Purser warms
-  the tenant admission read, which has 350 ms.
+- Warm connections for deadline-bound reads — an open connection is not a warm one: it
+  is warm once the read itself ran on it. Purser's tenant admission read has 350 ms, and
+  the periodic jobs of a process start in the same second, each on a connection of its
+  own. `AdmissionPoolConfigs` therefore gives admission reads 3 of the replica's 25
+  connections as a pool nothing else uses. A pool with `Config.Warm` opens its
+  connections in the background, runs the read on each before a caller gets it, and
+  keeps one ready beside the pool (inside `MaxOpenConns`) that replaces a connection
+  which retires or breaks. A caller whose deadline ends while a connection warms leaves
+  that connection to the next caller. The checks at startup do not wait for warming.
 - Separate pools for requests and background work — Commodore, Quartermaster and Bosun
   run enough background work at once to hold a whole pool, so `TwoPoolConfigs` splits
   the 25 connections of a replica into 15 for requests and 10 for workers; Foghorn has

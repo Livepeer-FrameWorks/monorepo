@@ -113,15 +113,16 @@ func main() {
 	runtimeConfig := config.NewLive(&cfg.PurserRuntime, configOptions)
 	appconfig.InstallRuntime(runtimeConfig)
 
-	// Connect to database
-	dbConfig := database.DefaultConfig()
-	dbConfig.ServiceName = "purser"
-	dbConfig.URL = cfg.DatabaseURL
-	dbConfig.Warm = pursergrpc.WarmTenantAdmission
+	// Connect to database. admissionDB serves only the admission read, so no job
+	// or request takes its connections or leaves it a cold one.
+	dbConfig, admissionDBConfig := database.AdmissionPoolConfigs(pursergrpc.WarmTenantAdmission)
+	dbConfig.ServiceName, admissionDBConfig.ServiceName = "purser", "purser"
+	dbConfig.URL, admissionDBConfig.URL = cfg.DatabaseURL, cfg.DatabaseURL
 	db := database.MustConnect(dbConfig, logger)
+	admissionDB := database.MustConnect(admissionDBConfig, logger)
 	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
 	workers := server.NewWorkers()
-	defer server.StopWorkersThenClose(workers, logger, db.Close)
+	defer server.StopWorkersThenClose(workers, logger, func() error { return errors.Join(admissionDB.Close(), db.Close()) })
 
 	// Setup monitoring
 	healthChecker := monitoring.NewHealthChecker("purser", version.Version)
@@ -170,7 +171,10 @@ func main() {
 	// Register DB connection-pool stats (open/in-use/idle gauges +
 	// wait_count/wait_duration counters) sourced from db.Stats() at
 	// scrape time.
-	metricsCollector.RegisterDBStats(monitoring.DBPool{Name: monitoring.DBPoolPrimary, DB: db})
+	metricsCollector.RegisterDBStats(
+		monitoring.DBPool{Name: monitoring.DBPoolPrimary, DB: db},
+		monitoring.DBPool{Name: monitoring.DBPoolAdmission, DB: admissionDB},
+	)
 
 	// Per-method counts + duration are captured by GRPCMetricsInterceptor on
 	// the GRPCRequests / GRPCDuration vectors; separate per-domain counters
@@ -421,6 +425,7 @@ func main() {
 
 	grpcServerConfig := pursergrpc.GRPCServerConfig{
 		DB:                   db,
+		AdmissionDB:          admissionDB,
 		Logger:               logger,
 		ServiceToken:         cfg.ServiceToken,
 		ServiceTokenAccepted: cfg.ServiceTokenAccepted,
