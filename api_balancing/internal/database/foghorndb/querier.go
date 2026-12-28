@@ -384,6 +384,7 @@ type Querier interface {
 	FailExpiredThumbnailAttempts(ctx context.Context, arg FailExpiredThumbnailAttemptsParams) (int32, error)
 	FailMainArtifactSync(ctx context.Context, arg FailMainArtifactSyncParams) error
 	FailOfflineEffect(ctx context.Context, arg FailOfflineEffectParams) error
+	FailOrphanedProcessingArtifact(ctx context.Context, arg FailOrphanedProcessingArtifactParams) (FailOrphanedProcessingArtifactRow, error)
 	// A queued thumbnail job is claimable only while its asset is published; one whose asset was deleted or
 	// unpublished meanwhile is failed so it neither waits forever nor holds a backfill slot.
 	FailOrphanedThumbnailJobs(ctx context.Context) (int64, error)
@@ -850,6 +851,11 @@ type Querier interface {
 	// Open jobs and jobs finished in the window are read from separate indexes.
 	ListOperatorProcessingHealth(ctx context.Context, sinceAt time.Time) ([]ListOperatorProcessingHealthRow, error)
 	ListOriginNodes(ctx context.Context, artifactHash string) ([]string, error)
+	// A clip or VOD in queued, requested or processing leaves that state only through a processing
+	// job. One with no live job (never created, or failed/completed without settling the artifact)
+	// would never finish, so after the grace period it is failed. The predicate is repeated in the
+	// guarded update so a job that appears between the scan and the update keeps the artifact live.
+	ListOrphanedProcessingArtifacts(ctx context.Context, arg ListOrphanedProcessingArtifactsParams) ([]ListOrphanedProcessingArtifactsRow, error)
 	// Assets this cell stores whose index is older than the version the
 	// MistServers of their cluster write, or of unknown version, newest first.
 	// The three arrays are parallel: each names a cluster's version of a format.
@@ -1205,7 +1211,8 @@ type Querier interface {
 	PurgeTerminalOfflineEffects(ctx context.Context, olderThanMs int64) (int64, error)
 	// A terminal job stays while another job names it as parent, and a clip's job stays while the
 	// clip's creation outcome is unconsumed: the Commodore convergence sweep reads the fulfilled range
-	// from its source params until then.
+	// from its source params until then. A job also stays while its clip or VOD is still in a state only
+	// a job can end: the orphaned-processing reconcile fails that artifact first.
 	PurgeTerminalProcessingJobs(ctx context.Context, arg PurgeTerminalProcessingJobsParams) (int64, error)
 	QuarantineCatalogProjection(ctx context.Context, arg QuarantineCatalogProjectionParams) error
 	QuarantineInvalidConfigSeedApplyAck(ctx context.Context, arg QuarantineInvalidConfigSeedApplyAckParams) (int64, error)

@@ -2469,6 +2469,11 @@ func main() {
 		defer abortingVodRecoveryJob.Stop()
 	}
 
+	// Fail clips and VODs waiting on a processing job that no longer exists.
+	orphanedProcessingJob := jobs.NewOrphanedProcessingArtifactJob(jobs.OrphanedProcessingArtifactConfig{DB: bgDB, Logger: logger})
+	orphanedProcessingJob.Start()
+	defer orphanedProcessingJob.Stop()
+
 	// Start DVR starting-recovery job (converges recordings stranded in 'starting' after a lost node
 	// ack — see StartDVR). Reads the persisted dvr_start_dispatch descriptor to idempotently re-dispatch
 	// the start (or drain a compensating stop / finalize failed) with no external routing dependency.

@@ -46,7 +46,7 @@ func retentionRowExists(t *testing.T, conn *sql.DB, query string, args ...any) b
 
 // One retention pass deletes the history past its horizon that nothing references, across more than one batch,
 // and keeps every row a reader still needs: ended generations bound to a recording or owed an admission effect,
-// terminal jobs that parent another job or whose clip outcome Commodore has not consumed, recent history, live rows
+// terminal jobs that parent another job, whose clip outcome Commodore has not consumed or whose clip is still queued, recent history, live rows
 // and undelivered events.
 func TestRetentionPurgesOnlyUnreferencedHistory_RealPG(t *testing.T) { //nolint:funlen // One fixture covers every kept and deleted class.
 	conn := startRealPGForCleanup(t)
@@ -100,6 +100,10 @@ func TestRetentionPurgesOnlyUnreferencedHistory_RealPG(t *testing.T) { //nolint:
 		INSERT INTO foghorn.artifact_creation_commands (request_id, tenant_id, kind, artifact_hash, status)
 		VALUES (gen_random_uuid(), $1::uuid, 'clip', 'clipunconsumed00000000000000001', 'committed')`, retentionTenant)
 	unconsumedClip := job("completed", "31 days", "clipunconsumed00000000000000001", nil)
+	retentionExec(t, conn, `
+		INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, stream_internal_name, status)
+		VALUES ('clipstillqueued0000000000000001', 'clip', $1::uuid, 's-clip', 'queued')`, retentionTenant)
+	liveArtifact := job("failed", "31 days", "clipstillqueued0000000000000001", nil)
 
 	// Artifact events.
 	event := func(kind, completedAgo string) string {
@@ -160,7 +164,7 @@ func TestRetentionPurgesOnlyUnreferencedHistory_RealPG(t *testing.T) { //nolint:
 			t.Fatalf("%s job survived the pass", name)
 		}
 	}
-	for name, id := range map[string]string{"recent completed": recentCompleted, "old queued": oldQueued, "parent": parent, "child": child, "unconsumed clip": unconsumedClip} {
+	for name, id := range map[string]string{"recent completed": recentCompleted, "old queued": oldQueued, "parent": parent, "child": child, "unconsumed clip": unconsumedClip, "job of a still-queued clip": liveArtifact} {
 		if !jobRow(id) {
 			t.Fatalf("%s job was deleted", name)
 		}

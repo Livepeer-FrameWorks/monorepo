@@ -27,7 +27,8 @@ WHERE s.id = o.id;
 -- name: PurgeTerminalProcessingJobs :execrows
 -- A terminal job stays while another job names it as parent, and a clip's job stays while the
 -- clip's creation outcome is unconsumed: the Commodore convergence sweep reads the fulfilled range
--- from its source params until then.
+-- from its source params until then. A job also stays while its clip or VOD is still in a state only
+-- a job can end: the orphaned-processing reconcile fails that artifact first.
 WITH old_terminal AS (
     SELECT j.job_id, j.tenant_id
     FROM foghorn.processing_jobs j
@@ -41,6 +42,13 @@ WITH old_terminal AS (
           SELECT 1 FROM foghorn.artifact_creation_commands c
           WHERE c.artifact_hash = j.artifact_hash
             AND c.consumed_at IS NULL
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM foghorn.artifacts live
+          WHERE live.artifact_hash = j.artifact_hash
+            AND live.tenant_id = j.tenant_id
+            AND live.artifact_type IN ('clip', 'vod')
+            AND live.status IN ('queued', 'requested', 'processing')
       )
     ORDER BY j.updated_at
     LIMIT sqlc.arg(batch_limit)
