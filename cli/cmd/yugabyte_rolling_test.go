@@ -503,8 +503,8 @@ func TestYugabyteRollWaitsForTheChangedNodeToRecover(t *testing.T) {
 			universe.mu.Lock()
 			universe.serving["yb-1"] = true
 			universe.tserverDead["yb-1"] = false
-			universe.mu.Unlock()
 			close(recovered)
+			universe.mu.Unlock()
 		}()
 		return nil
 	})
