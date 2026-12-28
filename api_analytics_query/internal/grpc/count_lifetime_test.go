@@ -49,7 +49,14 @@ func TestCountQueriesEndWithTheirHandler(t *testing.T) {
 
 				before := goroutinesIn(countFrame)
 				callHandler(ctx, service.impl, method, request)
-				if alive := goroutinesIn(countFrame) - before; alive > 0 {
+				// A count signals its end just before its goroutine exits. One the
+				// handler left behind is held until the test ends.
+				alive := goroutinesIn(countFrame) - before
+				for deadline := time.Now().Add(2 * time.Second); alive > 0 && time.Now().Before(deadline); {
+					time.Sleep(time.Millisecond)
+					alive = goroutinesIn(countFrame) - before
+				}
+				if alive > 0 {
 					t.Errorf("%d count queries still run after %s returned", alive, method.MethodName)
 				}
 			})
