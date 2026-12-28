@@ -16,18 +16,18 @@ import (
 
 const mebibyte = 1 << 20
 
-// localStagingDir is a directory on the operator's machine that a release
-// writes to, with the free space it needs there.
+// localStagingDir is a directory on the operator's machine that a command
+// which installs on hosts writes to, with the free space it needs there.
 type localStagingDir struct {
 	path  string
 	bytes uint64
 }
 
-// releaseLocalStagingDirs lists what a release writes on the operator's
+// localStagingDirs lists what an install on hosts writes on the operator's
 // machine. Hosts download the release archives themselves, so this is only the
 // input of the Ansible runs. The sizes are upper bounds: the installed
 // collections and roles measure about 50 MiB.
-var releaseLocalStagingDirs = func() ([]localStagingDir, error) {
+var localStagingDirs = func() ([]localStagingDir, error) {
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return nil, fmt.Errorf("locate user cache dir: %w", err)
@@ -51,7 +51,7 @@ var releaseLocalStagingDirs = func() ([]localStagingDir, error) {
 }
 
 // localFreeSpaceFn returns the space free to this user on the filesystem of
-// dir, and that filesystem's identity. A directory the release has yet to
+// dir, and that filesystem's identity. A directory the command has yet to
 // create is judged by its nearest existing parent. Tests substitute it.
 var localFreeSpaceFn = func(dir string) (free, filesystem uint64, err error) {
 	for {
@@ -72,12 +72,13 @@ var localFreeSpaceFn = func(dir string) (free, filesystem uint64, err error) {
 	}
 }
 
-// checkReleaseLocalSpace refuses a release the operator's own machine has no
-// room to run to its end. Directories on one filesystem need their space
+// checkLocalSpace refuses a command that installs on hosts when the operator's
+// own machine has no room to run it to its end. The command calls it before it
+// contacts a host. Directories on one filesystem need their space
 // together.
-func checkReleaseLocalSpace(out io.Writer) error {
-	const refusal = "not enough disk space on this machine to run the release, or it could not be checked; nothing was changed"
-	dirs, err := releaseLocalStagingDirs()
+func checkLocalSpace(out io.Writer) error {
+	const refusal = "not enough disk space on this machine to run this command, or it could not be checked; nothing was changed"
+	dirs, err := localStagingDirs()
 	if err != nil {
 		return fmt.Errorf("%s: %w", refusal, err)
 	}
@@ -112,6 +113,6 @@ func checkReleaseLocalSpace(out io.Writer) error {
 	if err := errors.Join(problems...); err != nil {
 		return fmt.Errorf("%s:\n%w", refusal, err)
 	}
-	ux.Success(out, "Disk space to run the release is free on this machine")
+	ux.Success(out, "Disk space to run this command is free on this machine")
 	return nil
 }

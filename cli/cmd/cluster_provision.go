@@ -173,6 +173,10 @@ func runProvision(cmd *cobra.Command, rc *resolvedCluster, only, version string,
 		return fmt.Errorf("invalid phase: %s (must be infrastructure, applications, interfaces, or all)", only)
 	}
 
+	if err := checkLocalSpace(out); err != nil {
+		return err
+	}
+
 	if err := validateProvisionMeshIdentity(manifest, meshIdentityRemediation(rc)); err != nil {
 		return fmt.Errorf("invalid manifest: %w", err)
 	}

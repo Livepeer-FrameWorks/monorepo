@@ -88,6 +88,9 @@ and required data migrations must follow the target release notes.`,
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if spaceErr := checkLocalSpace(cmd.OutOrStdout()); spaceErr != nil {
+				return spaceErr
+			}
 			rc, err := resolveClusterManifest(cmd)
 			if err != nil {
 				return err

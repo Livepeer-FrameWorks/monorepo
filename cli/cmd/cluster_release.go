@@ -618,7 +618,7 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		return envErr
 	}
 
-	if spaceErr := checkReleaseLocalSpace(out); spaceErr != nil {
+	if spaceErr := checkLocalSpace(out); spaceErr != nil {
 		return spaceErr
 	}
 	stagingHosts := releaseStagingHosts(manifest, services, hostSteps, pinnedDependencies)

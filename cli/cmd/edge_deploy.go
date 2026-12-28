@@ -89,6 +89,9 @@ Mode B — Pre-existing token (no login needed):
 				heading = "Deploying edge node (via Bridge — creates cluster + token)"
 			}
 			ux.Heading(out, fmt.Sprintf("%s on %s", heading, target))
+			if spaceErr := checkLocalSpace(out); spaceErr != nil {
+				return spaceErr
+			}
 			if strings.TrimSpace(tokenTTL) != "" {
 				normalizedTTL, ttlErr := normalizeDuration(tokenTTL)
 				if ttlErr != nil {

@@ -436,6 +436,14 @@ second run resumes from where the first stopped.
 
 ## Provisioning Commands
 
+### Disk space on your machine
+
+`cluster provision`, `cluster upgrade`, `cluster release apply`, `edge provision` and `edge deploy`
+first check the machine you run them on, before they contact a host: 256 MiB free in the temporary
+directory, 128 MiB in the user cache directory and 128 MiB in Ansible's local temporary directory
+(`~/.ansible/tmp`), added up when they share a filesystem. If space is short the command stops and
+names the filesystem and what is missing. `--dry-run` runs the same check.
+
 ### frameworks cluster provision
 
 Deploy services to hosts based on the cluster manifest.
@@ -1461,10 +1469,8 @@ expand has been applied (including a `--dry-run` on such a cluster) it prints
 Before it changes anything, `release apply` asks every host it writes to for the free space where
 it stages files: 1 GiB for the archives in `/tmp` and 2 GiB for the files unpacked under `/opt`, or
 3 GiB when both are on one filesystem. If a host is short or does not answer, the release stops and
-lists each such host with the filesystem, the free and the needed space. It checks the machine you
-run it on first: 256 MiB in the temporary directory, 128 MiB in the user cache directory and 128 MiB
-in Ansible's local temporary directory (`~/.ansible/tmp`), added up when they share a filesystem.
-Release archives never pass through that machine. `--dry-run` runs the same checks.
+lists each such host with the filesystem, the free and the needed space. Release archives never pass through the machine you
+run it on, which is [checked](#disk-space-on-your-machine) first. `--dry-run` runs the same checks.
 
 Before it changes anything, `release apply` checks that every earlier release is complete. A
 required data migration of an earlier release that is pending or failed, and that the installed

@@ -930,6 +930,9 @@ Multi-node manifest example:
 				if cmd.Flags().Changed("bandwidth-mbps") {
 					return fmt.Errorf("set bandwidth_mbps in the manifest instead of combining --manifest with --bandwidth-mbps")
 				}
+				if spaceErr := checkLocalSpace(cmd.OutOrStdout()); spaceErr != nil {
+					return spaceErr
+				}
 				return runEdgeProvisionFromManifest(cmd, cliCtx, edgeManifestProvisionOptions{
 					ManifestPath:            manifestPath,
 					ClusterManifestOverride: clusterManifestPath,
@@ -970,6 +973,9 @@ Multi-node manifest example:
 			isLocal := local || sshTarget == "localhost" || sshTarget == "127.0.0.1"
 			if sshTarget == "" && !isLocal {
 				return fmt.Errorf("--ssh is required (user@host), --local for this machine, or --manifest for multi-node")
+			}
+			if spaceErr := checkLocalSpace(cmd.OutOrStdout()); spaceErr != nil {
+				return spaceErr
 			}
 
 			// Already-enrolled detection: a completed install leaves the
