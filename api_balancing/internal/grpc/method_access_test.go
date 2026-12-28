@@ -44,7 +44,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Recorder: recorder, MaxListed: 69,
+		Server: server, Recorder: recorder, MaxListed: 71,
 		Proofs: map[string]func(*testing.T){
 			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:       TestEraseTenantDataRefusesEveryCustomer,
 			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:  TestSetNodeOperationalMode_ForeignTenantDenied,
@@ -56,6 +56,10 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 			foghornpb.TenantControlService_EraseTenantMedia_FullMethodName:      TestEraseTenantMediaKeepsCustomersApart,
 		},
 		Listed: []methodaccess.Listed{
+			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
+				erasurepb.TenantErasureService_EraseOutsideSystem_FullMethodName,
+				erasurepb.TenantErasureService_ListTenantAddresses_FullMethodName,
+			}},
 			{Kind: methodaccess.ServiceOnly, Reason: "called by Commodore, Purser, Quartermaster, Bridge and other Foghorns with the service token; the listener refuses every user token", Methods: []string{
 				foghornfederationpb.FoghornFederation_CreateRemoteClip_FullMethodName,
 				foghornfederationpb.FoghornFederation_CreateRemoteDVR_FullMethodName,

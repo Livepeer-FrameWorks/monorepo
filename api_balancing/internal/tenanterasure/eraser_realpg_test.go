@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -29,6 +30,21 @@ type bucket struct {
 	// list them.
 	versions       map[string]bool
 	versionsHidden bool
+	// versioned is a bucket with versioning switched on.
+	versioned bool
+}
+
+func (b *bucket) KeepsVersions(context.Context) (bool, error) { return b.versioned, nil }
+func (b *bucket) VisitVersions(_ context.Context, prefix string, visit func(string)) error {
+	if b.versionsHidden {
+		return storage.ErrVersionsNotListed
+	}
+	for key := range b.versions {
+		if strings.HasPrefix(key, prefix) {
+			visit(key)
+		}
+	}
+	return nil
 }
 
 func (b *bucket) Bucket() string { return "media-bucket" }
@@ -344,6 +360,30 @@ func TestErasureDeletesOldVersionsOrNamesTheBucket_RealPG(t *testing.T) {
 	c.bucket.versionsHidden = true
 	expect(t, c.pass(t))
 	expect(t, c.unconfirmed, "object_versions media-bucket")
+}
+
+// A thumbnail key names only its asset. An asset whose row is gone is found
+// through the old versions under the account's own prefixes; what is left is
+// reported.
+func TestErasureFindsThumbnailVersionsOfPurgedAssets_RealPG(t *testing.T) {
+	c := newCell(t)
+	c.artifact(t, "shared-name", "vod", otherTenant)
+	c.bucket.versioned = true
+	for _, key := range []string{
+		"clips/" + erasedTenant + "/show/old-clip.mp4", "dvr/" + erasedTenant + "/show/old-dvr/segments/1.ts", "vod/" + erasedTenant + "/old-vod/old-vod.mov",
+		"vod/" + erasedTenant + "/shared-name/x.mp4",
+		"thumbnails/old-clip/v/1/poster.jpg", "thumbnails/old-dvr/poster.jpg", "thumbnails/old-vod/.staging/a/poster.jpg",
+		"thumbnails/shared-name/poster.jpg", "thumbnails/unknown/poster.jpg",
+	} {
+		c.bucket.versions[key] = true
+	}
+	c.pass(t)
+	c.uploadsExpire(t)
+	expect(t, c.pass(t))
+	if want := map[string]bool{"thumbnails/shared-name/poster.jpg": true, "thumbnails/unknown/poster.jpg": true}; !maps.Equal(c.bucket.versions, want) {
+		t.Errorf("versions left: %v, want %v", c.bucket.versions, want)
+	}
+	expect(t, c.unconfirmed, "thumbnail_versions media-bucket")
 }
 
 // Pointers and chapters have no delete call of their own.

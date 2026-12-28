@@ -54,6 +54,11 @@ type ObjectStore interface {
 	// left behind. storage.ErrVersionsNotListed says that the store does not show
 	// whether it has any.
 	DeleteVersions(ctx context.Context, prefix string) (int, error)
+	// VisitVersions calls visit with the key of every version under prefix, also
+	// of deleted objects. storage.ErrVersionsNotListed is as for DeleteVersions.
+	VisitVersions(ctx context.Context, prefix string, visit func(key string)) error
+	// KeepsVersions reports whether the bucket keeps, or once kept, old versions.
+	KeepsVersions(ctx context.Context) (bool, error)
 	Bucket() string
 	ListMultipartUploads(ctx context.Context, prefix string) ([]storage.OpenUpload, error)
 	AbortMultipartUpload(ctx context.Context, key, uploadID string) error
@@ -364,10 +369,18 @@ func (p *pass) sweepObjects(ctx context.Context) {
 	if p.Objects != nil {
 		for _, kind := range []string{"clips", "dvr", "vod"} {
 			prefix := kind + "/" + p.tenant + "/"
-			if err := p.sweepPrefix(ctx, prefix); err != nil {
+			// The names are recorded first: the sweep removes what carries them.
+			err := p.recordStoredAssets(ctx, kind, prefix)
+			if err == nil {
+				err = p.sweepPrefix(ctx, prefix)
+			}
+			if err != nil {
 				p.failed("object", prefix, err)
 			}
 		}
+	}
+	if err := p.nameUnnamedThumbnails(ctx); err != nil {
+		p.failed("object", "thumbnails", err)
 	}
 	assets, err := p.queries.ListUnsweptTenantErasureAssets(ctx, foghorndb.ListUnsweptTenantErasureAssetsParams{TenantID: p.tenant, PageSize: sweepsPerPass})
 	if err != nil {
@@ -399,6 +412,69 @@ func (p *pass) sweepObjects(ctx context.Context) {
 	} else if left > 0 {
 		p.remains("object", "thumbnails", left, "thumbnail directories that are not swept yet")
 	}
+}
+
+// recordStoredAssets records the assets that keys under the tenant's own prefix
+// name, old versions included. Their rows can be gone since long before the
+// erasure, while a thumbnail's key names only the asset.
+func (p *pass) recordStoredAssets(ctx context.Context, kind, prefix string) error {
+	assets := map[string]struct{}{}
+	visit := func(key string) {
+		if asset := assetOfKey(kind, strings.TrimPrefix(key, prefix)); asset != "" {
+			assets[asset] = struct{}{}
+		}
+	}
+	current, err := p.Objects.ListPrefix(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, key := range current {
+		visit(key)
+	}
+	if err = p.Objects.VisitVersions(ctx, prefix, visit); err != nil && !errors.Is(err, storage.ErrVersionsNotListed) {
+		return err
+	}
+	if len(assets) == 0 {
+		return nil
+	}
+	_, err = p.queries.RecordTenantErasureStoredAssets(ctx, foghorndb.RecordTenantErasureStoredAssetsParams{
+		TenantID: p.tenant, ArtifactType: strings.TrimSuffix(kind, "s"), AssetKeys: slices.Sorted(maps.Keys(assets)),
+	})
+	return err
+}
+
+// assetOfKey reads the asset from a key without its tenant prefix:
+// clips {stream}/{asset}.{format}, dvr {stream}/{asset}/…, vod {asset}/….
+func assetOfKey(kind, rest string) string {
+	parts := strings.Split(rest, "/")
+	switch {
+	case kind == "clips" && len(parts) == 2:
+		asset, _, _ := strings.Cut(parts[1], ".")
+		return asset
+	case kind == "dvr" && len(parts) > 2:
+		return parts[1]
+	case kind == "vod" && len(parts) > 1:
+		return parts[0]
+	}
+	return ""
+}
+
+// nameUnnamedThumbnails reports what no row and no key can lead to: thumbnail
+// versions of a stream or asset that was deleted before the erasure and left
+// nothing under the tenant's prefixes.
+func (p *pass) nameUnnamedThumbnails(ctx context.Context) error {
+	if p.Objects == nil {
+		return nil
+	}
+	keeps, err := p.Objects.KeepsVersions(ctx)
+	if err != nil && !errors.Is(err, storage.ErrVersionsNotListed) {
+		return err
+	}
+	if err == nil && !keeps {
+		return nil
+	}
+	return p.unconfirmed(ctx, "thumbnail_versions", p.Objects.Bucket(), 1,
+		"the bucket can keep old versions; thumbnails of streams and assets that were deleted before the erasure carry no account name")
 }
 
 func (p *pass) sweepPrefix(ctx context.Context, prefix string) error {

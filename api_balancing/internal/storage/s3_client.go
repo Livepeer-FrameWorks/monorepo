@@ -38,6 +38,7 @@ type s3API interface {
 	ListParts(ctx context.Context, params *s3.ListPartsInput, optFns ...func(*s3.Options)) (*s3.ListPartsOutput, error)
 	ListMultipartUploads(ctx context.Context, params *s3.ListMultipartUploadsInput, optFns ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error)
 	ListObjectVersions(ctx context.Context, params *s3.ListObjectVersionsInput, optFns ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error)
+	GetBucketVersioning(ctx context.Context, params *s3.GetBucketVersioningInput, optFns ...func(*s3.Options)) (*s3.GetBucketVersioningOutput, error)
 }
 
 // s3Presigner is the minimal presign surface S3Client depends on.
@@ -1025,17 +1026,61 @@ func (c *S3Client) DeleteVersions(ctx context.Context, prefix string) (int, erro
 	return 0, c.confirmVersionListing(ctx)
 }
 
-func (c *S3Client) listVersions(ctx context.Context, input *s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error) {
-	page, err := c.client.ListObjectVersions(ctx, input)
+// VisitVersions calls visit with the key of every version and delete marker
+// under prefix, without the client's own prefix.
+func (c *S3Client) VisitVersions(ctx context.Context, prefix string, visit func(key string)) error {
+	fullPrefix, own := c.fullKey(prefix), c.fullKey("")
+	input := &s3.ListObjectVersionsInput{Bucket: aws.String(c.config.Bucket), Prefix: aws.String(fullPrefix)}
+	for {
+		page, err := c.listVersions(ctx, input)
+		if err != nil {
+			return err
+		}
+		for _, version := range page.Versions {
+			visit(strings.TrimPrefix(aws.ToString(version.Key), own))
+		}
+		for _, marker := range page.DeleteMarkers {
+			visit(strings.TrimPrefix(aws.ToString(marker.Key), own))
+		}
+		if !aws.ToBool(page.IsTruncated) {
+			return nil
+		}
+		if page.NextKeyMarker == nil || aws.ToString(page.NextKeyMarker) == aws.ToString(input.KeyMarker) &&
+			aws.ToString(page.NextVersionIdMarker) == aws.ToString(input.VersionIdMarker) {
+			return fmt.Errorf("storage returned a truncated version listing without a next page")
+		}
+		input.KeyMarker, input.VersionIdMarker = page.NextKeyMarker, page.NextVersionIdMarker
+	}
+}
+
+// KeepsVersions reports whether the bucket keeps old versions, or did before
+// versioning was suspended. ErrVersionsNotListed means that the store does not
+// tell.
+func (c *S3Client) KeepsVersions(ctx context.Context) (bool, error) {
+	out, err := c.client.GetBucketVersioning(ctx, &s3.GetBucketVersioningInput{Bucket: aws.String(c.config.Bucket)})
+	if err != nil {
+		return false, versionRefusal(err)
+	}
+	return out.Status != "", nil
+}
+
+// versionRefusal tells a store that does not answer about versions from a
+// failure that is worth another try.
+func versionRefusal(err error) error {
 	var refusal smithy.APIError
 	if errors.As(err, &refusal) {
 		switch refusal.ErrorCode() {
 		case "NotImplemented", "MethodNotAllowed", "AccessDenied":
-			return nil, fmt.Errorf("%w: %s", ErrVersionsNotListed, refusal.ErrorCode())
+			return fmt.Errorf("%w: %s", ErrVersionsNotListed, refusal.ErrorCode())
 		}
 	}
+	return fmt.Errorf("failed to read object versions: %w", err)
+}
+
+func (c *S3Client) listVersions(ctx context.Context, input *s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error) {
+	page, err := c.client.ListObjectVersions(ctx, input)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list object versions: %w", err)
+		return nil, versionRefusal(err)
 	}
 	return page, nil
 }

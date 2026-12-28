@@ -46,6 +46,13 @@ type fakeS3API struct {
 	uploadsErr   error
 	uploadsIn    []*s3.ListMultipartUploadsInput
 	versions     func(*s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error)
+
+	versioning    types.BucketVersioningStatus
+	versioningErr error
+}
+
+func (f *fakeS3API) GetBucketVersioning(context.Context, *s3.GetBucketVersioningInput, ...func(*s3.Options)) (*s3.GetBucketVersioningOutput, error) {
+	return &s3.GetBucketVersioningOutput{Status: f.versioning}, f.versioningErr
 }
 
 func (f *fakeS3API) ListObjectVersions(_ context.Context, params *s3.ListObjectVersionsInput, _ ...func(*s3.Options)) (*s3.ListObjectVersionsOutput, error) {

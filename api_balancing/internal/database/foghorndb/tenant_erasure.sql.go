@@ -694,6 +694,33 @@ func (q *Queries) RecordTenantErasureAssets(ctx context.Context, tenantID string
 	return result.RowsAffected()
 }
 
+const recordTenantErasureStoredAssets = `-- name: RecordTenantErasureStoredAssets :execrows
+INSERT INTO foghorn.tenant_erasure_assets (asset_key, tenant_id, artifact_type)
+SELECT stored.asset_key, $1::uuid, $2::text
+FROM (SELECT DISTINCT unnest($3::text[]) AS asset_key) AS stored
+WHERE NOT EXISTS (
+    SELECT 1 FROM foghorn.artifacts artifact
+    WHERE artifact.artifact_hash = stored.asset_key AND artifact.tenant_id <> $1::uuid
+)
+ON CONFLICT (asset_key) DO NOTHING
+`
+
+type RecordTenantErasureStoredAssetsParams struct {
+	TenantID     string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactType string   `db:"artifact_type" json:"artifact_type"`
+	AssetKeys    []string `db:"asset_keys" json:"asset_keys"`
+}
+
+// Records assets that only an object key under the tenant's own prefix still
+// names. One that another tenant's row names stays out.
+func (q *Queries) RecordTenantErasureStoredAssets(ctx context.Context, arg RecordTenantErasureStoredAssetsParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordTenantErasureStoredAssets, arg.TenantID, arg.ArtifactType, pq.Array(arg.AssetKeys))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const recordTenantErasureUnconfirmed = `-- name: RecordTenantErasureUnconfirmed :exec
 INSERT INTO foghorn.tenant_erasure_unconfirmed AS unconfirmed (tenant_id, kind, name, copies, detail)
 VALUES ($1::uuid, $2, $3, $4, $5)

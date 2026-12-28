@@ -1452,6 +1452,9 @@ type Querier interface {
 	// Records every asset key of the tenant that a row still names. Thumbnails of a
 	// live stream are kept under the stream's ID.
 	RecordTenantErasureAssets(ctx context.Context, tenantID string) (int64, error)
+	// Records assets that only an object key under the tenant's own prefix still
+	// names. One that another tenant's row names stays out.
+	RecordTenantErasureStoredAssets(ctx context.Context, arg RecordTenantErasureStoredAssetsParams) (int64, error)
 	RecordTenantErasureUnconfirmed(ctx context.Context, arg RecordTenantErasureUnconfirmedParams) error
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
 	// Refreshes presence for the copies unchanged inventory snapshots of several

@@ -36,6 +36,18 @@ WHERE asset.asset_key <> ''
 GROUP BY asset.asset_key
 ON CONFLICT (asset_key) DO NOTHING;
 
+-- name: RecordTenantErasureStoredAssets :execrows
+-- Records assets that only an object key under the tenant's own prefix still
+-- names. One that another tenant's row names stays out.
+INSERT INTO foghorn.tenant_erasure_assets (asset_key, tenant_id, artifact_type)
+SELECT stored.asset_key, sqlc.arg(tenant_id)::uuid, sqlc.arg(artifact_type)::text
+FROM (SELECT DISTINCT unnest(sqlc.arg(asset_keys)::text[]) AS asset_key) AS stored
+WHERE NOT EXISTS (
+    SELECT 1 FROM foghorn.artifacts artifact
+    WHERE artifact.artifact_hash = stored.asset_key AND artifact.tenant_id <> sqlc.arg(tenant_id)::uuid
+)
+ON CONFLICT (asset_key) DO NOTHING;
+
 -- name: ListTenantArtifactsToErase :many
 SELECT artifact_hash, artifact_type, COALESCE(status, '')::text AS status,
        COALESCE(origin_type, '')::text AS origin_type, federated_pointer

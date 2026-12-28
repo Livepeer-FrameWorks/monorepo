@@ -3054,7 +3054,7 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_tenant_erasure_assets_tenant
 -- store does not list them.
 CREATE TABLE IF NOT EXISTS foghorn.tenant_erasure_unconfirmed (
     tenant_id   UUID NOT NULL,
-    kind        TEXT NOT NULL,          -- edge_copy or object_versions
+    kind        TEXT NOT NULL,          -- edge_copy, object_versions or thumbnail_versions
     name        TEXT NOT NULL,          -- the node or the bucket
     copies      BIGINT NOT NULL,
     detail      TEXT NOT NULL,

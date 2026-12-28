@@ -97,3 +97,38 @@ func TestDeleteVersionsReportsAVersionTheStoreKept(t *testing.T) {
 		t.Fatalf("err = %v, want the store's refusal", err)
 	}
 }
+
+func TestVisitVersionsNamesDeletedObjectsOfEveryPage(t *testing.T) {
+	api := &fakeS3API{versions: func(in *s3.ListObjectVersionsInput) (*s3.ListObjectVersionsOutput, error) {
+		if in.KeyMarker == nil {
+			return &s3.ListObjectVersionsOutput{
+				Versions:    []types.ObjectVersion{{Key: aws.String("cell-a/vod/t/a"), VersionId: aws.String("v1")}},
+				IsTruncated: aws.Bool(true), NextKeyMarker: aws.String("cell-a/vod/t/a"), NextVersionIdMarker: aws.String("v1"),
+			}, nil
+		}
+		return &s3.ListObjectVersionsOutput{DeleteMarkers: []types.DeleteMarkerEntry{{Key: aws.String("cell-a/vod/t/b"), VersionId: aws.String("v3")}}}, nil
+	}}
+	var keys []string
+	if err := versionedClient(api).VisitVersions(t.Context(), "vod/t/", func(key string) { keys = append(keys, key) }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"vod/t/a", "vod/t/b"}; !slices.Equal(keys, want) {
+		t.Errorf("keys = %v, want %v", keys, want)
+	}
+}
+
+func TestKeepsVersions(t *testing.T) {
+	for name, tc := range map[string]struct {
+		api            *fakeS3API
+		keeps, unknown bool
+	}{
+		"never versioned": {api: &fakeS3API{}},
+		"enabled":         {api: &fakeS3API{versioning: types.BucketVersioningStatusEnabled}, keeps: true},
+		"suspended":       {api: &fakeS3API{versioning: types.BucketVersioningStatusSuspended}, keeps: true},
+		"not told":        {api: &fakeS3API{versioningErr: &smithy.GenericAPIError{Code: "AccessDenied"}}, unknown: true},
+	} {
+		if keeps, err := versionedClient(tc.api).KeepsVersions(t.Context()); keeps != tc.keeps || errors.Is(err, ErrVersionsNotListed) != tc.unknown {
+			t.Errorf("%s: %v, %v", name, keeps, err)
+		}
+	}
+}
