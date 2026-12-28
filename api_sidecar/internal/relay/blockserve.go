@@ -143,6 +143,7 @@ func (s *Server) serveBlocksFrom(c *gin.Context, kind, hash, ext, localPath stri
 	if strictCache {
 		inputRead = newProcessingInputRead(c.Writer, hash)
 		body = inputRead
+		defer inputRead.watch()()
 	}
 	noteUpstreamFailure := func(err error) {
 		if inputRead != nil {

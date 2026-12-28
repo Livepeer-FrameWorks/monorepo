@@ -219,6 +219,41 @@ func TestProcessingInputMidBodyStallIsNoted(t *testing.T) {
 	})
 }
 
+// Storage that goes silent while Mist still waits for the next byte is noted
+// once Mist's read timeout has passed, while the read is still open and the
+// relay's own upstream attempt keeps waiting: Mist may give the silent source
+// up and end its stream as finished before that attempt runs out.
+func TestProcessingInputSilenceIsNotedWhileTheReadIsOpen(t *testing.T) {
+	const size, sent = 64 * 1024, 16 * 1024
+	bounds := testUpstreamBounds
+	bounds.responseHeader = 20 * time.Second
+	withUpstreamBounds(t, bounds)
+	ts := processingInputRelay(t, newStallUpstream(t, patternBody(size), func(n int, _ *http.Request) int {
+		if n == 1 {
+			return sent
+		}
+		return 0
+	}), "silentopen", size, size)
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		_, _, _, _ = getWithin(t, ts.URL+"/internal/artifact/upload/silentopen.mp4", "bytes=0-", 3*mistSourceReadTimeout)
+	}()
+	deadline := time.Now().Add(mistSourceReadTimeout + 2*time.Second)
+	for !ProcessingInputFailing("silentopen") {
+		select {
+		case <-readDone:
+			t.Fatal("the read ended before the relay noted its silent source")
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no failure noted %s into an open read of a silent source", mistSourceReadTimeout+2*time.Second)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	<-readDone
+}
+
 // A reader that closes a response it is being served, as Mist does to read
 // elsewhere in the file, says nothing about storage.
 func TestProcessingInputReaderLeavingEarlyIsNotAStall(t *testing.T) {

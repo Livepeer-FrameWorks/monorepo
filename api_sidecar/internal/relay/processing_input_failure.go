@@ -131,6 +131,7 @@ func noteProcessingInputServed(assetHash string, from, to int64) {
 type processingInputRead struct {
 	gin.ResponseWriter
 	hash string
+	mu   sync.Mutex
 	// next is the source offset of the next byte to write, or
 	// sourceOffsetUnknown until the response's range is known.
 	next      int64
@@ -144,6 +145,8 @@ func newProcessingInputRead(w gin.ResponseWriter, hash string) *processingInputR
 
 func (r *processingInputRead) Write(p []byte) (int, error) {
 	n, err := r.ResponseWriter.Write(p)
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if n > 0 {
 		noteProcessingInputServed(r.hash, r.next, r.next+int64(n))
 		r.next += int64(n)
@@ -159,6 +162,8 @@ func (r *processingInputRead) Write(p []byte) (int, error) {
 // write it did not take, or a request it closed before the source kept it
 // waiting for processingInputReaderPatience.
 func (r *processingInputRead) failed(ctx context.Context, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.writeErr != nil {
 		return
 	}
@@ -166,6 +171,44 @@ func (r *processingInputRead) failed(ctx context.Context, err error) {
 		return
 	}
 	noteProcessingInputFailure(r.hash, r.next, upstreamFailureCause(ctx, err))
+}
+
+// processingInputSilenceCheck is how often watch looks at a read's silence.
+var processingInputSilenceCheck = 250 * time.Millisecond
+
+// watch notes the source as failing once the upstream has kept the reader
+// waiting mistSourceReadTimeout for its next byte, while the read is still
+// open: Mist gives a silent source up and may end its stream as finished
+// long before the relay's own upstream attempt runs out. A byte served later
+// ends the note (noteProcessingInputServed). The returned func ends the watch.
+func (r *processingInputRead) watch() func() {
+	done := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(processingInputSilenceCheck)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				r.mu.Lock()
+				silent := time.Since(r.waitSince)
+				if r.writeErr == nil && silent >= mistSourceReadTimeout {
+					noteProcessingInputFailure(r.hash, r.next, upstreamSilenceError{silent: silent.Round(time.Second)})
+				}
+				r.mu.Unlock()
+			}
+		}
+	}()
+	return func() { close(done) }
+}
+
+// upstreamSilenceError is an upstream that delivered no byte of an open read
+// for silent.
+type upstreamSilenceError struct{ silent time.Duration }
+
+func (e upstreamSilenceError) Error() string {
+	return fmt.Sprintf("upstream delivered no byte for %s", e.silent)
 }
 
 // TakeProcessingInputDefect returns and forgets the source defect recorded for
