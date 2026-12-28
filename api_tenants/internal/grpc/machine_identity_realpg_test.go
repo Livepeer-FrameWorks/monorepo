@@ -133,8 +133,8 @@ func verifyMachineIdentity(t *testing.T, db *sql.DB) {
 		if err := registerService("10.88.4.9", "commodore"); err != nil {
 			t.Fatalf("a machine without a list: %v", err)
 		}
-		if _, err := quartermasterdb.New(db).SetNodePlatformServices(t.Context(), quartermasterdb.SetNodePlatformServicesParams{
-			NodeID: "core-l", PlatformServices: []string{"commodore", "privateer"},
+		if _, err := quartermasterdb.New(db).SetNodesPlatformServices(t.Context(), quartermasterdb.SetNodesPlatformServicesParams{
+			NodeIds: []string{"core-l"}, Services: []string{`["commodore","privateer"]`},
 		}); err != nil {
 			t.Fatal(err)
 		}

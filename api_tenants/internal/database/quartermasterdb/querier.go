@@ -14,12 +14,13 @@ type Querier interface {
 	AcceptClusterInviteRecord(ctx context.Context, inviteID string) (int64, error)
 	ActivateBootstrapTenantClusterAccess(ctx context.Context, arg ActivateBootstrapTenantClusterAccessParams) error
 	// Explicit inventory evidence is required; an instance ID format proves no ownership.
-	AdoptLegacyManifestRegistryInstance(ctx context.Context, arg AdoptLegacyManifestRegistryInstanceParams) (sql.Result, error)
+	AdoptLegacyManifestRegistryInstances(ctx context.Context, arg AdoptLegacyManifestRegistryInstancesParams) ([]string, error)
 	ApplyTenantBillingEntitlements(ctx context.Context, arg ApplyTenantBillingEntitlementsParams) (int64, error)
 	ApproveClusterSubscriptionRecord(ctx context.Context, arg ApproveClusterSubscriptionRecordParams) error
 	BootstrapTenantClusterAccess(ctx context.Context, arg BootstrapTenantClusterAccessParams) error
+	BumpDeferredMeshTopology(ctx context.Context) error
 	ClaimIdleFoghornsForCluster(ctx context.Context, arg ClaimIdleFoghornsForClusterParams) (int64, error)
-	ClaimManifestRegistryInstance(ctx context.Context, arg ClaimManifestRegistryInstanceParams) (sql.Result, error)
+	ClaimManifestRegistryInstances(ctx context.Context, arg ClaimManifestRegistryInstancesParams) ([]string, error)
 	ClaimMediaAuthorityRefreshBatch(ctx context.Context, arg ClaimMediaAuthorityRefreshBatchParams) ([]ClaimMediaAuthorityRefreshBatchRow, error)
 	ClaimNavigatorCustomDomainOutboxBatch(ctx context.Context, arg ClaimNavigatorCustomDomainOutboxBatchParams) ([]ClaimNavigatorCustomDomainOutboxBatchRow, error)
 	ClaimNavigatorTenantAliasOutboxBatch(ctx context.Context, arg ClaimNavigatorTenantAliasOutboxBatchParams) ([]ClaimNavigatorTenantAliasOutboxBatchRow, error)
@@ -52,6 +53,11 @@ type Querier interface {
 	DeactivateTenant(ctx context.Context, tenantID string) (int64, error)
 	DeactivateTenantClusterAccess(ctx context.Context, arg DeactivateTenantClusterAccessParams) (int64, error)
 	DeclareClusterTLSBundle(ctx context.Context, arg DeclareClusterTLSBundleParams) error
+	// Topology writes of a transaction that called DeferMeshTopologyBump only
+	// record that the topology changed; BumpDeferredMeshTopology then moves the
+	// revision once. Called last, it holds the revision row, which every node
+	// enrollment and service registration also writes, just until the commit.
+	DeferMeshTopologyBump(ctx context.Context) error
 	EnqueueMediaAuthorityRefresh(ctx context.Context, arg EnqueueMediaAuthorityRefreshParams) (int64, error)
 	EnqueueNavigatorCustomDomain(ctx context.Context, arg EnqueueNavigatorCustomDomainParams) (string, error)
 	EnqueueNavigatorTenantAlias(ctx context.Context, arg EnqueueNavigatorTenantAliasParams) (string, error)
@@ -79,14 +85,6 @@ type Querier interface {
 	GetActiveClusterSubscriptionPolicy(ctx context.Context, clusterID string) (GetActiveClusterSubscriptionPolicyRow, error)
 	GetActiveTenantClusterRecord(ctx context.Context, tenantID string) (GetActiveTenantClusterRecordRow, error)
 	GetBootstrapCluster(ctx context.Context, clusterID string) (GetBootstrapClusterRow, error)
-	GetBootstrapIngressSite(ctx context.Context, siteID string) (GetBootstrapIngressSiteRow, error)
-	GetBootstrapNode(ctx context.Context, nodeID string) (GetBootstrapNodeRow, error)
-	// The lock keeps the node's status until the reconcile's transaction has
-	// written its instances.
-	GetBootstrapNodeAdvertiseHost(ctx context.Context, nodeID string) (GetBootstrapNodeAdvertiseHostRow, error)
-	GetBootstrapServiceCatalog(ctx context.Context, serviceID string) (string, error)
-	GetBootstrapServiceInstance(ctx context.Context, arg GetBootstrapServiceInstanceParams) (GetBootstrapServiceInstanceRow, error)
-	GetBootstrapTLSBundle(ctx context.Context, bundleID string) (GetBootstrapTLSBundleRow, error)
 	GetBootstrapTenant(ctx context.Context, id string) (GetBootstrapTenantRow, error)
 	GetBootstrapTenantClusterAccess(ctx context.Context, arg GetBootstrapTenantClusterAccessParams) (GetBootstrapTenantClusterAccessRow, error)
 	GetClusterAccessMaterializationPolicy(ctx context.Context, clusterID string) (GetClusterAccessMaterializationPolicyRow, error)
@@ -150,13 +148,14 @@ type Querier interface {
 	HasBillingEntitlementHandoff(ctx context.Context, handoffKey string) (bool, error)
 	IncrementReferralCodeUsage(ctx context.Context, code string) error
 	InsertBootstrapCluster(ctx context.Context, arg InsertBootstrapClusterParams) error
-	InsertBootstrapIngressSite(ctx context.Context, arg InsertBootstrapIngressSiteParams) error
-	InsertBootstrapNode(ctx context.Context, arg InsertBootstrapNodeParams) error
-	// A running service's BootstrapService may create the row between the probe
-	// and this insert; the caller then converges that row with the update query.
+	InsertBootstrapIngressSites(ctx context.Context, arg InsertBootstrapIngressSitesParams) error
+	// Coordinates are text so that an unknown one can be passed as an empty string.
+	InsertBootstrapNodes(ctx context.Context, arg InsertBootstrapNodesParams) error
+	// A running service's BootstrapService may create a row between the probe and
+	// this insert; the caller then converges that row with the update query.
 	InsertBootstrapServiceCatalog(ctx context.Context, arg InsertBootstrapServiceCatalogParams) error
-	InsertBootstrapServiceInstance(ctx context.Context, arg InsertBootstrapServiceInstanceParams) error
-	InsertBootstrapTLSBundle(ctx context.Context, arg InsertBootstrapTLSBundleParams) error
+	InsertBootstrapServiceInstances(ctx context.Context, arg InsertBootstrapServiceInstancesParams) ([]InsertBootstrapServiceInstancesRow, error)
+	InsertBootstrapTLSBundles(ctx context.Context, arg InsertBootstrapTLSBundlesParams) error
 	InsertBootstrapTenant(ctx context.Context, arg InsertBootstrapTenantParams) (string, error)
 	InsertBootstrapTenantClusterAccess(ctx context.Context, arg InsertBootstrapTenantClusterAccessParams) error
 	InsertMediaCapacityConsentChange(ctx context.Context, arg InsertMediaCapacityConsentChangeParams) (QuartermasterMediaCapacityConsentChange, error)
@@ -170,7 +169,19 @@ type Querier interface {
 	ListAliasedTenantsForCluster(ctx context.Context, clusterID string) ([]ListAliasedTenantsForClusterRow, error)
 	ListBootstrapDefaultAccessClusters(ctx context.Context) ([]string, error)
 	ListBootstrapDefaultOrOfficialAccessClusters(ctx context.Context) ([]string, error)
+	ListBootstrapIngressSites(ctx context.Context, siteIds []string) ([]ListBootstrapIngressSitesRow, error)
+	// The lock keeps each node's status until the reconcile's transaction has
+	// written its instances.
+	ListBootstrapNodeAdvertiseHosts(ctx context.Context, nodeIds []string) ([]ListBootstrapNodeAdvertiseHostsRow, error)
+	// Every bootstrap statement takes the whole section's rows as parallel arrays:
+	// the transaction's length, and with it the time its row locks are held, does
+	// not grow with the number of nodes or services.
+	ListBootstrapNodes(ctx context.Context, nodeIds []string) ([]ListBootstrapNodesRow, error)
 	ListBootstrapOfficialAccessClusters(ctx context.Context) ([]string, error)
+	ListBootstrapServiceCatalog(ctx context.Context, names []string) ([]ListBootstrapServiceCatalogRow, error)
+	// The newest row comes first for each (service, cluster, node, protocol, port).
+	ListBootstrapServiceInstances(ctx context.Context, arg ListBootstrapServiceInstancesParams) ([]ListBootstrapServiceInstancesRow, error)
+	ListBootstrapTLSBundles(ctx context.Context, bundleIds []string) ([]ListBootstrapTLSBundlesRow, error)
 	ListBootstrapTenantAliases(ctx context.Context) ([]ListBootstrapTenantAliasesRow, error)
 	ListContainmentAccess(ctx context.Context, arg ListContainmentAccessParams) ([]ListContainmentAccessRow, error)
 	ListContainmentClusters(ctx context.Context, tenantID string) ([]ListContainmentClustersRow, error)
@@ -247,10 +258,10 @@ type Querier interface {
 	// Returns the access row's ID when the insert or update applied, and no row
 	// when the conflict guard kept the existing access.
 	MaterializeTenantClusterAccess(ctx context.Context, arg MaterializeTenantClusterAccessParams) ([]string, error)
-	MoveBootstrapNode(ctx context.Context, arg MoveBootstrapNodeParams) error
-	MoveBootstrapNodeIngressSites(ctx context.Context, arg MoveBootstrapNodeIngressSitesParams) error
-	MoveBootstrapNodeServiceInstances(ctx context.Context, arg MoveBootstrapNodeServiceInstancesParams) error
-	MoveBootstrapNodeTLSBundles(ctx context.Context, arg MoveBootstrapNodeTLSBundlesParams) error
+	MoveBootstrapNodes(ctx context.Context, arg MoveBootstrapNodesParams) error
+	MoveBootstrapNodesIngressSites(ctx context.Context, arg MoveBootstrapNodesIngressSitesParams) error
+	MoveBootstrapNodesServiceInstances(ctx context.Context, arg MoveBootstrapNodesServiceInstancesParams) error
+	MoveBootstrapNodesTLSBundles(ctx context.Context, arg MoveBootstrapNodesTLSBundlesParams) error
 	OperatorTenantAuditExists(ctx context.Context, arg OperatorTenantAuditExistsParams) (bool, error)
 	// Pausing again replaces the reason and expiry; a pause still in force keeps
 	// its start.
@@ -293,7 +304,8 @@ type Querier interface {
 	// Covers invites the tenant issued and invites it received.
 	RevokeTenantPendingClusterInvites(ctx context.Context, tenantID string) ([]RevokeTenantPendingClusterInvitesRow, error)
 	SetGeneratedTenantSubdomain(ctx context.Context, arg SetGeneratedTenantSubdomainParams) error
-	SetNodePlatformServices(ctx context.Context, arg SetNodePlatformServicesParams) (int64, error)
+	// Each list arrives as the JSON text of a string array.
+	SetNodesPlatformServices(ctx context.Context, arg SetNodesPlatformServicesParams) ([]string, error)
 	SetTenantOfficialCluster(ctx context.Context, arg SetTenantOfficialClusterParams) error
 	SetTenantOperatorSuspension(ctx context.Context, arg SetTenantOperatorSuspensionParams) error
 	// Manifest inventory is cluster-scoped, not tenant resource data.
@@ -307,11 +319,11 @@ type Querier interface {
 	TenantSubdomainExists(ctx context.Context, subdomain sql.NullString) (bool, error)
 	UnsubscribeTenantFromCluster(ctx context.Context, arg UnsubscribeTenantFromClusterParams) (int64, error)
 	UpdateBootstrapCluster(ctx context.Context, arg UpdateBootstrapClusterParams) error
-	UpdateBootstrapIngressSite(ctx context.Context, arg UpdateBootstrapIngressSiteParams) error
-	UpdateBootstrapNodeMutableFields(ctx context.Context, arg UpdateBootstrapNodeMutableFieldsParams) error
+	UpdateBootstrapIngressSites(ctx context.Context, arg UpdateBootstrapIngressSitesParams) error
+	UpdateBootstrapNodesMutableFields(ctx context.Context, arg UpdateBootstrapNodesMutableFieldsParams) error
 	UpdateBootstrapServiceCatalog(ctx context.Context, arg UpdateBootstrapServiceCatalogParams) error
-	UpdateBootstrapServiceInstance(ctx context.Context, arg UpdateBootstrapServiceInstanceParams) error
-	UpdateBootstrapTLSBundle(ctx context.Context, arg UpdateBootstrapTLSBundleParams) error
+	UpdateBootstrapServiceInstances(ctx context.Context, arg UpdateBootstrapServiceInstancesParams) error
+	UpdateBootstrapTLSBundles(ctx context.Context, arg UpdateBootstrapTLSBundlesParams) error
 	UpdateBootstrapTenant(ctx context.Context, arg UpdateBootstrapTenantParams) error
 	UpdateClusterMeshConfig(ctx context.Context, arg UpdateClusterMeshConfigParams) (int64, error)
 	UpdateOwnedMediaCapacityConsent(ctx context.Context, arg UpdateOwnedMediaCapacityConsentParams) (int64, error)

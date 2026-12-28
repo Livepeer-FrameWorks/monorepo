@@ -2,15 +2,20 @@ package bootstrap
 
 import (
 	"context"
-	"database/sql"
 	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 )
+
+var bootstrapNodeColumns = []string{
+	"node_id", "node_name", "node_type", "cluster_id", "external_ip", "wireguard_ip",
+	"wireguard_public_key", "wireguard_listen_port", "enrollment_origin", "latitude", "longitude",
+}
 
 type fakeGeoLookup struct {
 	data *geoip.GeoData
@@ -40,12 +45,12 @@ func TestReconcileNodesInsertsGeoCoordinates(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta("FROM quartermaster.infrastructure_nodes")).
-		WithArgs(node.ID).
-		WillReturnError(sql.ErrNoRows)
+		WithArgs(pq.Array([]string{node.ID})).
+		WillReturnRows(sqlmock.NewRows(bootstrapNodeColumns))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO quartermaster.infrastructure_nodes")).
 		WithArgs(
-			node.ID, node.ClusterID, node.ID, node.Type,
-			node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port,
+			pq.Array([]string{node.ID}), pq.Array([]string{node.ClusterID}), pq.Array([]string{node.ID}), pq.Array([]string{node.Type}),
+			pq.Array([]string{node.ExternalIP}), pq.Array([]string{node.WireGuard.IP}), pq.Array([]string{node.WireGuard.PublicKey}), pq.Array([]int32{int32(node.WireGuard.Port)}),
 			sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -84,14 +89,11 @@ func TestReconcileNodesBackfillsMissingGeoCoordinates(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta("FROM quartermaster.infrastructure_nodes")).
-		WithArgs(node.ID).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"node_name", "node_type", "cluster_id", "external_ip", "wireguard_ip",
-			"wireguard_public_key", "wireguard_listen_port", "enrollment_origin", "latitude", "longitude",
-		}).AddRow(node.ID, node.Type, node.ClusterID, node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "gitops_seed", nil, nil))
+		WithArgs(pq.Array([]string{node.ID})).
+		WillReturnRows(sqlmock.NewRows(bootstrapNodeColumns).AddRow(node.ID, node.ID, node.Type, node.ClusterID, node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "gitops_seed", nil, nil))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE quartermaster.infrastructure_nodes")).
 		WithArgs(
-			node.ID, node.ID, node.Type, node.WireGuard.Port,
+			pq.Array([]string{node.ID}), pq.Array([]string{node.ID}), pq.Array([]string{node.Type}), pq.Array([]int32{int32(node.WireGuard.Port)}),
 			sqlmock.AnyArg(), sqlmock.AnyArg(),
 		).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -130,24 +132,21 @@ func TestReconcileNodesMovesGitOpsOwnedCluster(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta("FROM quartermaster.infrastructure_nodes")).
-		WithArgs(node.ID).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"node_name", "node_type", "cluster_id", "external_ip", "wireguard_ip",
-			"wireguard_public_key", "wireguard_listen_port", "enrollment_origin", "latitude", "longitude",
-		}).AddRow(node.ID, node.Type, "core-central-primary", node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "gitops_seed", nil, nil))
+		WithArgs(pq.Array([]string{node.ID})).
+		WillReturnRows(sqlmock.NewRows(bootstrapNodeColumns).AddRow(node.ID, node.ID, node.Type, "core-central-primary", node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "gitops_seed", nil, nil))
 	mock.ExpectExec(regexp.QuoteMeta("SET CONSTRAINTS quartermaster.fk_qm_service_instances_node_cluster, quartermaster.fk_qm_ingress_sites_node_cluster DEFERRED")).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE quartermaster.service_instances")).
-		WithArgs(node.ID, node.ClusterID, "core-central-primary").
+		WithArgs(pq.Array([]string{node.ID}), pq.Array([]string{node.ClusterID}), pq.Array([]string{"core-central-primary"})).
 		WillReturnResult(sqlmock.NewResult(0, 6))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE quartermaster.ingress_sites")).
-		WithArgs(node.ID, node.ClusterID, "core-central-primary").
+		WithArgs(pq.Array([]string{node.ID}), pq.Array([]string{node.ClusterID}), pq.Array([]string{"core-central-primary"})).
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE quartermaster.tls_bundles")).
-		WithArgs(node.ID, node.ClusterID, "core-central-primary").
+		WithArgs(pq.Array([]string{node.ID}), pq.Array([]string{node.ClusterID}), pq.Array([]string{"core-central-primary"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("UPDATE quartermaster.infrastructure_nodes")).
-		WithArgs(node.ID, node.ClusterID, "core-central-primary").
+		WithArgs(pq.Array([]string{node.ID}), pq.Array([]string{node.ClusterID}), pq.Array([]string{"core-central-primary"})).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	res, err := ReconcileNodesWithOptions(context.Background(), db, []Node{node}, NodeOptions{})
@@ -182,11 +181,8 @@ func TestReconcileNodesRejectsRuntimeClusterMove(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta("FROM quartermaster.infrastructure_nodes")).
-		WithArgs(node.ID).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"node_name", "node_type", "cluster_id", "external_ip", "wireguard_ip",
-			"wireguard_public_key", "wireguard_listen_port", "enrollment_origin", "latitude", "longitude",
-		}).AddRow(node.ID, node.Type, "core-central-primary", node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "runtime_enrolled", nil, nil))
+		WithArgs(pq.Array([]string{node.ID})).
+		WillReturnRows(sqlmock.NewRows(bootstrapNodeColumns).AddRow(node.ID, node.ID, node.Type, "core-central-primary", node.ExternalIP, node.WireGuard.IP, node.WireGuard.PublicKey, node.WireGuard.Port, "runtime_enrolled", nil, nil))
 
 	_, err = ReconcileNodesWithOptions(context.Background(), db, []Node{node}, NodeOptions{})
 	if err == nil {

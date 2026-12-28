@@ -142,19 +142,25 @@ func reconcileQuartermasterInTransaction(t *testing.T, ctx context.Context, db *
 
 func startQuartermasterBootstrapRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	db, _ := startQuartermasterBootstrapRealPGWithDSN(t)
+	return db
+}
+
+func startQuartermasterBootstrapRealPGWithDSN(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	if strings.Contains(t.Name(), "_RealYugabyte") {
 		db, ok := dockerpg.OpenSharedYugabyteBaseline(t, "manifest_registry", "quartermaster")
 		if !ok {
 			t.Skip("requires the shared Yugabyte fixture")
 		}
-		return db
+		return db, ""
 	}
 	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "qm_bootstrap", schema); ok {
-		return db
+	if db, dsn, ok := dockerpg.OpenNativePostgresBaseline(t, "qm_bootstrap", schema); ok {
+		return db, dsn
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
@@ -172,7 +178,8 @@ func startQuartermasterBootstrapRealPG(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +190,7 @@ func startQuartermasterBootstrapRealPG(t *testing.T) *sql.DB {
 	if _, err := db.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	return db
+	return db, dsn
 }
 
 func TestManifestRegistryRetiresOnlyOwnedScope_RealPG(t *testing.T) {

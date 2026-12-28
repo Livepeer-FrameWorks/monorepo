@@ -15,28 +15,7 @@ import (
 )
 
 func TestServiceCatalogWritersConverge_RealPG(t *testing.T) {
-	name := fmt.Sprintf("fw-qm-service-catalog-writers-%d", time.Now().UnixNano())
-	t.Cleanup(func() { _, _ = dockerpg.CLI("rm", "-fv", name) })
-	image, err := dockerpg.PostgresImage()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if output, err := dockerpg.Run("run", "-d", "--name", name, "-P", "-e", "POSTGRES_PASSWORD=harness", image); err != nil {
-		t.Fatalf("start PostgreSQL: %v\n%s", err, output)
-	}
-	port, err := dockerpg.DiscoverPublishedHostPort(name, "5432/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	applyQuartermasterBaseline(t, db)
+	db := openQuartermasterRealPG(t, "fw-qm-service-catalog-writers")
 	verifyServiceCatalogWritersConverge(t, db)
 }
 

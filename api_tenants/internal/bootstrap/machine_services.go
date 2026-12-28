@@ -2,6 +2,7 @@ package bootstrap
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -18,20 +19,29 @@ func ReconcileMachineServices(ctx context.Context, exec DBTX, nodes []Node, mach
 		slices.Sort(list)
 		services[machine.NodeID] = slices.Compact(list)
 	}
-	res := Result{}
-	queries := quartermasterdb.New(exec)
+	if len(nodes) == 0 {
+		return Result{}, nil
+	}
+	var params quartermasterdb.SetNodesPlatformServicesParams
 	for _, node := range nodes {
 		list := services[node.ID]
 		if list == nil {
 			list = []string{}
 		}
-		changed, err := queries.SetNodePlatformServices(ctx, quartermasterdb.SetNodePlatformServicesParams{
-			NodeID: node.ID, PlatformServices: list,
-		})
+		encoded, err := json.Marshal(list)
 		if err != nil {
-			return Result{}, fmt.Errorf("node %q: %w", node.ID, err)
+			return Result{}, fmt.Errorf("node %q: encode services: %w", node.ID, err)
 		}
-		if changed > 0 {
+		params.NodeIds = append(params.NodeIds, node.ID)
+		params.Services = append(params.Services, string(encoded))
+	}
+	changed, err := quartermasterdb.New(exec).SetNodesPlatformServices(ctx, params)
+	if err != nil {
+		return Result{}, fmt.Errorf("set platform services: %w", err)
+	}
+	res := Result{}
+	for _, node := range nodes {
+		if slices.Contains(changed, node.ID) {
 			res.Updated = append(res.Updated, node.ID)
 		} else {
 			res.Noop = append(res.Noop, node.ID)

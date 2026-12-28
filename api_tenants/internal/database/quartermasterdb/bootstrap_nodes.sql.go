@@ -12,8 +12,64 @@ import (
 	"github.com/lib/pq"
 )
 
-const getBootstrapNode = `-- name: GetBootstrapNode :one
-SELECT node_name,
+const insertBootstrapNodes = `-- name: InsertBootstrapNodes :exec
+INSERT INTO quartermaster.infrastructure_nodes (
+    node_id, cluster_id, node_name, node_type,
+    external_ip, wireguard_ip, wireguard_public_key, wireguard_listen_port,
+    latitude, longitude,
+    enrollment_origin, status,
+    created_at, updated_at
+)
+SELECT input.node_id, input.cluster_id, input.node_name, input.node_type,
+       NULLIF(input.external_ip, '')::inet, NULLIF(input.wireguard_ip, '')::inet,
+       input.wireguard_public_key, NULLIF(input.wireguard_listen_port, 0),
+       NULLIF(input.latitude, '')::double precision, NULLIF(input.longitude, '')::double precision,
+       'gitops_seed', 'offline', NOW(), NOW()
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS cluster_id,
+             unnest($3::text[]) AS node_name,
+             unnest($4::text[]) AS node_type,
+             unnest($5::text[]) AS external_ip,
+             unnest($6::text[]) AS wireguard_ip,
+             unnest($7::text[]) AS wireguard_public_key,
+             unnest($8::integer[]) AS wireguard_listen_port,
+             unnest($9::text[]) AS latitude,
+             unnest($10::text[]) AS longitude) AS input
+`
+
+type InsertBootstrapNodesParams struct {
+	NodeIds              []string `db:"node_ids" json:"node_ids"`
+	ClusterIds           []string `db:"cluster_ids" json:"cluster_ids"`
+	NodeNames            []string `db:"node_names" json:"node_names"`
+	NodeTypes            []string `db:"node_types" json:"node_types"`
+	ExternalIps          []string `db:"external_ips" json:"external_ips"`
+	WireguardIps         []string `db:"wireguard_ips" json:"wireguard_ips"`
+	WireguardPublicKeys  []string `db:"wireguard_public_keys" json:"wireguard_public_keys"`
+	WireguardListenPorts []int32  `db:"wireguard_listen_ports" json:"wireguard_listen_ports"`
+	Latitudes            []string `db:"latitudes" json:"latitudes"`
+	Longitudes           []string `db:"longitudes" json:"longitudes"`
+}
+
+// Coordinates are text so that an unknown one can be passed as an empty string.
+func (q *Queries) InsertBootstrapNodes(ctx context.Context, arg InsertBootstrapNodesParams) error {
+	_, err := q.db.ExecContext(ctx, insertBootstrapNodes,
+		pq.Array(arg.NodeIds),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.NodeNames),
+		pq.Array(arg.NodeTypes),
+		pq.Array(arg.ExternalIps),
+		pq.Array(arg.WireguardIps),
+		pq.Array(arg.WireguardPublicKeys),
+		pq.Array(arg.WireguardListenPorts),
+		pq.Array(arg.Latitudes),
+		pq.Array(arg.Longitudes),
+	)
+	return err
+}
+
+const listBootstrapNodes = `-- name: ListBootstrapNodes :many
+SELECT node_id,
+       node_name,
        node_type,
        cluster_id,
        COALESCE(host(external_ip), '')::text AS external_ip,
@@ -24,10 +80,11 @@ SELECT node_name,
        latitude,
        longitude
 FROM quartermaster.infrastructure_nodes
-WHERE node_id = $1
+WHERE node_id = ANY($1::text[])
 `
 
-type GetBootstrapNodeRow struct {
+type ListBootstrapNodesRow struct {
+	NodeID              string          `db:"node_id" json:"node_id"`
 	NodeName            string          `db:"node_name" json:"node_name"`
 	NodeType            string          `db:"node_type" json:"node_type"`
 	ClusterID           string          `db:"cluster_id" json:"cluster_id"`
@@ -40,239 +97,211 @@ type GetBootstrapNodeRow struct {
 	Longitude           sql.NullFloat64 `db:"longitude" json:"longitude"`
 }
 
-func (q *Queries) GetBootstrapNode(ctx context.Context, nodeID string) (GetBootstrapNodeRow, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapNode, nodeID)
-	var i GetBootstrapNodeRow
-	err := row.Scan(
-		&i.NodeName,
-		&i.NodeType,
-		&i.ClusterID,
-		&i.ExternalIp,
-		&i.WireguardIp,
-		&i.WireguardPublicKey,
-		&i.WireguardListenPort,
-		&i.EnrollmentOrigin,
-		&i.Latitude,
-		&i.Longitude,
-	)
-	return i, err
+// Every bootstrap statement takes the whole section's rows as parallel arrays:
+// the transaction's length, and with it the time its row locks are held, does
+// not grow with the number of nodes or services.
+func (q *Queries) ListBootstrapNodes(ctx context.Context, nodeIds []string) ([]ListBootstrapNodesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapNodes, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapNodesRow{}
+	for rows.Next() {
+		var i ListBootstrapNodesRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.NodeName,
+			&i.NodeType,
+			&i.ClusterID,
+			&i.ExternalIp,
+			&i.WireguardIp,
+			&i.WireguardPublicKey,
+			&i.WireguardListenPort,
+			&i.EnrollmentOrigin,
+			&i.Latitude,
+			&i.Longitude,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const insertBootstrapNode = `-- name: InsertBootstrapNode :exec
-INSERT INTO quartermaster.infrastructure_nodes (
-    node_id, cluster_id, node_name, node_type,
-    external_ip, wireguard_ip, wireguard_public_key, wireguard_listen_port,
-    latitude, longitude,
-    enrollment_origin, status,
-    created_at, updated_at
-) VALUES (
-    $1::text,
-    $2::text,
-    $3::text,
-    $4::text,
-    NULLIF($5::text, '')::inet,
-    NULLIF($6::text, '')::inet,
-    $7::text,
-    NULLIF($8::integer, 0),
-    $9::double precision,
-    $10::double precision,
-    'gitops_seed', 'offline',
-    NOW(), NOW()
-)
-`
-
-type InsertBootstrapNodeParams struct {
-	NodeID              string          `db:"node_id" json:"node_id"`
-	ClusterID           string          `db:"cluster_id" json:"cluster_id"`
-	NodeName            string          `db:"node_name" json:"node_name"`
-	NodeType            string          `db:"node_type" json:"node_type"`
-	ExternalIp          string          `db:"external_ip" json:"external_ip"`
-	WireguardIp         string          `db:"wireguard_ip" json:"wireguard_ip"`
-	WireguardPublicKey  string          `db:"wireguard_public_key" json:"wireguard_public_key"`
-	WireguardListenPort int32           `db:"wireguard_listen_port" json:"wireguard_listen_port"`
-	Latitude            sql.NullFloat64 `db:"latitude" json:"latitude"`
-	Longitude           sql.NullFloat64 `db:"longitude" json:"longitude"`
-}
-
-func (q *Queries) InsertBootstrapNode(ctx context.Context, arg InsertBootstrapNodeParams) error {
-	_, err := q.db.ExecContext(ctx, insertBootstrapNode,
-		arg.NodeID,
-		arg.ClusterID,
-		arg.NodeName,
-		arg.NodeType,
-		arg.ExternalIp,
-		arg.WireguardIp,
-		arg.WireguardPublicKey,
-		arg.WireguardListenPort,
-		arg.Latitude,
-		arg.Longitude,
-	)
-	return err
-}
-
-const moveBootstrapNode = `-- name: MoveBootstrapNode :exec
-WITH input AS (
-    SELECT $1::text AS node_id,
-           $2::text AS to_cluster_id,
-           $3::text AS from_cluster_id
-)
-UPDATE quartermaster.infrastructure_nodes
+const moveBootstrapNodes = `-- name: MoveBootstrapNodes :exec
+UPDATE quartermaster.infrastructure_nodes AS nodes
 SET cluster_id = input.to_cluster_id,
     updated_at = NOW()
-FROM input
-WHERE infrastructure_nodes.node_id = input.node_id
-  AND infrastructure_nodes.cluster_id = input.from_cluster_id
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS to_cluster_id,
+             unnest($3::text[]) AS from_cluster_id) AS input
+WHERE nodes.node_id = input.node_id
+  AND nodes.cluster_id = input.from_cluster_id
 `
 
-type MoveBootstrapNodeParams struct {
-	NodeID        string `db:"node_id" json:"node_id"`
-	ToClusterID   string `db:"to_cluster_id" json:"to_cluster_id"`
-	FromClusterID string `db:"from_cluster_id" json:"from_cluster_id"`
+type MoveBootstrapNodesParams struct {
+	NodeIds        []string `db:"node_ids" json:"node_ids"`
+	ToClusterIds   []string `db:"to_cluster_ids" json:"to_cluster_ids"`
+	FromClusterIds []string `db:"from_cluster_ids" json:"from_cluster_ids"`
 }
 
-func (q *Queries) MoveBootstrapNode(ctx context.Context, arg MoveBootstrapNodeParams) error {
-	_, err := q.db.ExecContext(ctx, moveBootstrapNode, arg.NodeID, arg.ToClusterID, arg.FromClusterID)
+func (q *Queries) MoveBootstrapNodes(ctx context.Context, arg MoveBootstrapNodesParams) error {
+	_, err := q.db.ExecContext(ctx, moveBootstrapNodes, pq.Array(arg.NodeIds), pq.Array(arg.ToClusterIds), pq.Array(arg.FromClusterIds))
 	return err
 }
 
-const moveBootstrapNodeIngressSites = `-- name: MoveBootstrapNodeIngressSites :exec
-WITH input AS (
-    SELECT $1::text AS node_id,
-           $2::text AS to_cluster_id,
-           $3::text AS from_cluster_id
-)
-UPDATE quartermaster.ingress_sites
+const moveBootstrapNodesIngressSites = `-- name: MoveBootstrapNodesIngressSites :exec
+UPDATE quartermaster.ingress_sites AS sites
 SET cluster_id = input.to_cluster_id,
     updated_at = NOW()
-FROM input
-WHERE ingress_sites.node_id = input.node_id
-  AND ingress_sites.cluster_id = input.from_cluster_id
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS to_cluster_id,
+             unnest($3::text[]) AS from_cluster_id) AS input
+WHERE sites.node_id = input.node_id
+  AND sites.cluster_id = input.from_cluster_id
 `
 
-type MoveBootstrapNodeIngressSitesParams struct {
-	NodeID        string `db:"node_id" json:"node_id"`
-	ToClusterID   string `db:"to_cluster_id" json:"to_cluster_id"`
-	FromClusterID string `db:"from_cluster_id" json:"from_cluster_id"`
+type MoveBootstrapNodesIngressSitesParams struct {
+	NodeIds        []string `db:"node_ids" json:"node_ids"`
+	ToClusterIds   []string `db:"to_cluster_ids" json:"to_cluster_ids"`
+	FromClusterIds []string `db:"from_cluster_ids" json:"from_cluster_ids"`
 }
 
-func (q *Queries) MoveBootstrapNodeIngressSites(ctx context.Context, arg MoveBootstrapNodeIngressSitesParams) error {
-	_, err := q.db.ExecContext(ctx, moveBootstrapNodeIngressSites, arg.NodeID, arg.ToClusterID, arg.FromClusterID)
+func (q *Queries) MoveBootstrapNodesIngressSites(ctx context.Context, arg MoveBootstrapNodesIngressSitesParams) error {
+	_, err := q.db.ExecContext(ctx, moveBootstrapNodesIngressSites, pq.Array(arg.NodeIds), pq.Array(arg.ToClusterIds), pq.Array(arg.FromClusterIds))
 	return err
 }
 
-const moveBootstrapNodeServiceInstances = `-- name: MoveBootstrapNodeServiceInstances :exec
-WITH input AS (
-    SELECT $1::text AS node_id,
-           $2::text AS to_cluster_id,
-           $3::text AS from_cluster_id
-)
-UPDATE quartermaster.service_instances
+const moveBootstrapNodesServiceInstances = `-- name: MoveBootstrapNodesServiceInstances :exec
+UPDATE quartermaster.service_instances AS instances
 SET cluster_id = input.to_cluster_id,
     updated_at = NOW()
-FROM input
-WHERE service_instances.node_id = input.node_id
-  AND service_instances.cluster_id = input.from_cluster_id
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS to_cluster_id,
+             unnest($3::text[]) AS from_cluster_id) AS input
+WHERE instances.node_id = input.node_id
+  AND instances.cluster_id = input.from_cluster_id
 `
 
-type MoveBootstrapNodeServiceInstancesParams struct {
-	NodeID        string `db:"node_id" json:"node_id"`
-	ToClusterID   string `db:"to_cluster_id" json:"to_cluster_id"`
-	FromClusterID string `db:"from_cluster_id" json:"from_cluster_id"`
+type MoveBootstrapNodesServiceInstancesParams struct {
+	NodeIds        []string `db:"node_ids" json:"node_ids"`
+	ToClusterIds   []string `db:"to_cluster_ids" json:"to_cluster_ids"`
+	FromClusterIds []string `db:"from_cluster_ids" json:"from_cluster_ids"`
 }
 
-func (q *Queries) MoveBootstrapNodeServiceInstances(ctx context.Context, arg MoveBootstrapNodeServiceInstancesParams) error {
-	_, err := q.db.ExecContext(ctx, moveBootstrapNodeServiceInstances, arg.NodeID, arg.ToClusterID, arg.FromClusterID)
+func (q *Queries) MoveBootstrapNodesServiceInstances(ctx context.Context, arg MoveBootstrapNodesServiceInstancesParams) error {
+	_, err := q.db.ExecContext(ctx, moveBootstrapNodesServiceInstances, pq.Array(arg.NodeIds), pq.Array(arg.ToClusterIds), pq.Array(arg.FromClusterIds))
 	return err
 }
 
-const moveBootstrapNodeTLSBundles = `-- name: MoveBootstrapNodeTLSBundles :exec
-WITH input AS (
-    SELECT $1::text AS node_id,
-           $2::text AS to_cluster_id,
-           $3::text AS from_cluster_id
-)
+const moveBootstrapNodesTLSBundles = `-- name: MoveBootstrapNodesTLSBundles :exec
 UPDATE quartermaster.tls_bundles AS bundles
 SET cluster_id = input.to_cluster_id,
     updated_at = NOW()
-FROM input
-WHERE bundles.cluster_id = input.from_cluster_id
-  AND bundles.bundle_id IN (
-      SELECT tls_bundle_id
-      FROM quartermaster.ingress_sites
-      WHERE node_id = input.node_id
-        AND kind = 'physical'
-  )
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS to_cluster_id,
+             unnest($3::text[]) AS from_cluster_id) AS input
+JOIN quartermaster.ingress_sites AS sites
+  ON sites.node_id = input.node_id
+ AND sites.kind = 'physical'
+WHERE bundles.bundle_id = sites.tls_bundle_id
+  AND bundles.cluster_id = input.from_cluster_id
 `
 
-type MoveBootstrapNodeTLSBundlesParams struct {
-	NodeID        string `db:"node_id" json:"node_id"`
-	ToClusterID   string `db:"to_cluster_id" json:"to_cluster_id"`
-	FromClusterID string `db:"from_cluster_id" json:"from_cluster_id"`
+type MoveBootstrapNodesTLSBundlesParams struct {
+	NodeIds        []string `db:"node_ids" json:"node_ids"`
+	ToClusterIds   []string `db:"to_cluster_ids" json:"to_cluster_ids"`
+	FromClusterIds []string `db:"from_cluster_ids" json:"from_cluster_ids"`
 }
 
-func (q *Queries) MoveBootstrapNodeTLSBundles(ctx context.Context, arg MoveBootstrapNodeTLSBundlesParams) error {
-	_, err := q.db.ExecContext(ctx, moveBootstrapNodeTLSBundles, arg.NodeID, arg.ToClusterID, arg.FromClusterID)
+func (q *Queries) MoveBootstrapNodesTLSBundles(ctx context.Context, arg MoveBootstrapNodesTLSBundlesParams) error {
+	_, err := q.db.ExecContext(ctx, moveBootstrapNodesTLSBundles, pq.Array(arg.NodeIds), pq.Array(arg.ToClusterIds), pq.Array(arg.FromClusterIds))
 	return err
 }
 
-const setNodePlatformServices = `-- name: SetNodePlatformServices :execrows
-UPDATE quartermaster.infrastructure_nodes
-SET platform_services = $1::text[],
+const setNodesPlatformServices = `-- name: SetNodesPlatformServices :many
+UPDATE quartermaster.infrastructure_nodes AS nodes
+SET platform_services = input.services,
     updated_at = NOW()
-WHERE node_id = $2::text
-  AND platform_services IS DISTINCT FROM $1::text[]
+FROM (SELECT lists.node_id,
+             ARRAY(SELECT jsonb_array_elements_text(lists.services::jsonb))::text[] AS services
+      FROM (SELECT unnest($1::text[]) AS node_id,
+                   unnest($2::text[]) AS services) AS lists) AS input
+WHERE nodes.node_id = input.node_id
+  AND nodes.platform_services IS DISTINCT FROM input.services
+RETURNING nodes.node_id
 `
 
-type SetNodePlatformServicesParams struct {
-	PlatformServices []string `db:"platform_services" json:"platform_services"`
-	NodeID           string   `db:"node_id" json:"node_id"`
+type SetNodesPlatformServicesParams struct {
+	NodeIds  []string `db:"node_ids" json:"node_ids"`
+	Services []string `db:"services" json:"services"`
 }
 
-func (q *Queries) SetNodePlatformServices(ctx context.Context, arg SetNodePlatformServicesParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, setNodePlatformServices, pq.Array(arg.PlatformServices), arg.NodeID)
+// Each list arrives as the JSON text of a string array.
+func (q *Queries) SetNodesPlatformServices(ctx context.Context, arg SetNodesPlatformServicesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, setNodesPlatformServices, pq.Array(arg.NodeIds), pq.Array(arg.Services))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected()
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const updateBootstrapNodeMutableFields = `-- name: UpdateBootstrapNodeMutableFields :exec
-WITH input AS (
-    SELECT $1::text AS node_id,
-           $2::text AS node_name,
-           $3::text AS node_type,
-           $4::integer AS wireguard_listen_port,
-           $5::double precision AS latitude,
-           $6::double precision AS longitude
-)
-UPDATE quartermaster.infrastructure_nodes
+const updateBootstrapNodesMutableFields = `-- name: UpdateBootstrapNodesMutableFields :exec
+UPDATE quartermaster.infrastructure_nodes AS nodes
 SET node_name = input.node_name,
     node_type = input.node_type,
     wireguard_listen_port = NULLIF(input.wireguard_listen_port, 0),
-    latitude = COALESCE(infrastructure_nodes.latitude, input.latitude),
-    longitude = COALESCE(infrastructure_nodes.longitude, input.longitude),
+    latitude = COALESCE(nodes.latitude, NULLIF(input.latitude, '')::double precision),
+    longitude = COALESCE(nodes.longitude, NULLIF(input.longitude, '')::double precision),
     updated_at = NOW()
-FROM input
-WHERE infrastructure_nodes.node_id = input.node_id
+FROM (SELECT unnest($1::text[]) AS node_id,
+             unnest($2::text[]) AS node_name,
+             unnest($3::text[]) AS node_type,
+             unnest($4::integer[]) AS wireguard_listen_port,
+             unnest($5::text[]) AS latitude,
+             unnest($6::text[]) AS longitude) AS input
+WHERE nodes.node_id = input.node_id
 `
 
-type UpdateBootstrapNodeMutableFieldsParams struct {
-	NodeID              string          `db:"node_id" json:"node_id"`
-	NodeName            string          `db:"node_name" json:"node_name"`
-	NodeType            string          `db:"node_type" json:"node_type"`
-	WireguardListenPort int32           `db:"wireguard_listen_port" json:"wireguard_listen_port"`
-	Latitude            sql.NullFloat64 `db:"latitude" json:"latitude"`
-	Longitude           sql.NullFloat64 `db:"longitude" json:"longitude"`
+type UpdateBootstrapNodesMutableFieldsParams struct {
+	NodeIds              []string `db:"node_ids" json:"node_ids"`
+	NodeNames            []string `db:"node_names" json:"node_names"`
+	NodeTypes            []string `db:"node_types" json:"node_types"`
+	WireguardListenPorts []int32  `db:"wireguard_listen_ports" json:"wireguard_listen_ports"`
+	Latitudes            []string `db:"latitudes" json:"latitudes"`
+	Longitudes           []string `db:"longitudes" json:"longitudes"`
 }
 
-func (q *Queries) UpdateBootstrapNodeMutableFields(ctx context.Context, arg UpdateBootstrapNodeMutableFieldsParams) error {
-	_, err := q.db.ExecContext(ctx, updateBootstrapNodeMutableFields,
-		arg.NodeID,
-		arg.NodeName,
-		arg.NodeType,
-		arg.WireguardListenPort,
-		arg.Latitude,
-		arg.Longitude,
+func (q *Queries) UpdateBootstrapNodesMutableFields(ctx context.Context, arg UpdateBootstrapNodesMutableFieldsParams) error {
+	_, err := q.db.ExecContext(ctx, updateBootstrapNodesMutableFields,
+		pq.Array(arg.NodeIds),
+		pq.Array(arg.NodeNames),
+		pq.Array(arg.NodeTypes),
+		pq.Array(arg.WireguardListenPorts),
+		pq.Array(arg.Latitudes),
+		pq.Array(arg.Longitudes),
 	)
 	return err
 }

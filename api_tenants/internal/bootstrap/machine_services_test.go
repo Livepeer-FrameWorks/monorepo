@@ -15,11 +15,10 @@ func TestReconcileMachineServicesStoresTheListOfEveryNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	mock.ExpectExec("UPDATE quartermaster.infrastructure_nodes").
-		WithArgs(pq.Array([]string{"commodore", "privateer"}), "core-1").WillReturnResult(sqlmock.NewResult(0, 1))
 	// A node the file has no list for loses the one it had.
-	mock.ExpectExec("UPDATE quartermaster.infrastructure_nodes").
-		WithArgs(pq.Array([]string{}), "core-2").WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectQuery("UPDATE quartermaster.infrastructure_nodes").
+		WithArgs(pq.Array([]string{"core-1", "core-2"}), pq.Array([]string{`["commodore","privateer"]`, `[]`})).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("core-1"))
 
 	res, err := ReconcileMachineServices(context.Background(), db, []Node{{ID: "core-1"}, {ID: "core-2"}},
 		[]MachineServices{{NodeID: "core-1", Services: []string{"privateer", "commodore", "privateer"}}})

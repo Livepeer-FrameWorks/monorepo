@@ -2,10 +2,10 @@ package bootstrap
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -28,41 +28,201 @@ func ReconcileServiceRegistry(ctx context.Context, exec DBTX, entries []ServiceR
 		return Result{}, errors.New("ReconcileServiceRegistry: nil executor")
 	}
 
-	res := Result{}
+	res, _, err := reconcileRegistryEntries(ctx, exec, entries)
+	return res, err
+}
+
+// registryKey is the stable key of a service instance.
+type registryKey struct {
+	serviceID, clusterID, nodeID, protocol string
+	port                                   int32
+}
+
+// reconcileRegistryEntries reads every row the entries name, decides in memory
+// and writes each kind of change in one statement. It also returns the IDs of
+// the instances the entries with a registry owner stand for, including the
+// ones on evicted or retired nodes that it left alone.
+func reconcileRegistryEntries(ctx context.Context, exec DBTX, entries []ServiceRegistryEntry) (Result, []string, error) {
 	for _, e := range entries {
 		if err := validateServiceEntry(e); err != nil {
-			return Result{}, err
+			return Result{}, nil, err
 		}
-		serviceID, err := ensureServiceCatalogRow(ctx, exec, e)
-		if err != nil {
-			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
-		}
-		advHost, terminal, err := resolveNodeAdvertiseHost(ctx, exec, e.ClusterID, e.NodeID)
-		if err != nil {
-			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
-		}
-		key := fmt.Sprintf("%s@%s/%s", e.ServiceName, e.NodeID, e.ClusterID)
-		if terminal {
-			// A manifest that still names an evicted or retired node does not
-			// return its services to operation.
-			res.Noop = append(res.Noop, key)
-			continue
-		}
-		action, err := upsertServiceInstance(ctx, exec, serviceID, advHost, e)
-		if err != nil {
-			return Result{}, fmt.Errorf("service %q: %w", e.ServiceName, err)
-		}
-		switch action {
-		case "created":
-			res.Created = append(res.Created, key)
-		case "updated":
-			res.Updated = append(res.Updated, key)
-		case "noop":
-			res.Noop = append(res.Noop, key)
+	}
+	if len(entries) == 0 {
+		return Result{}, nil, nil
+	}
+	queries := quartermasterdb.New(exec)
+	serviceIDs, err := ensureServiceCatalog(ctx, queries, entries)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	nodeIDs := make([]string, 0, len(entries))
+	catalogIDs := make([]string, 0, len(serviceIDs))
+	for _, e := range entries {
+		nodeIDs = append(nodeIDs, e.NodeID)
+	}
+	for _, id := range serviceIDs {
+		catalogIDs = append(catalogIDs, id)
+	}
+	slices.Sort(nodeIDs)
+	slices.Sort(catalogIDs)
+	nodeIDs, catalogIDs = slices.Compact(nodeIDs), slices.Compact(catalogIDs)
+
+	nodeRows, err := queries.ListBootstrapNodeAdvertiseHosts(ctx, nodeIDs)
+	if err != nil {
+		return Result{}, nil, fmt.Errorf("probe nodes: %w", err)
+	}
+	nodes := make(map[string]quartermasterdb.ListBootstrapNodeAdvertiseHostsRow, len(nodeRows))
+	for _, row := range nodeRows {
+		nodes[row.NodeID] = row
+	}
+	instanceRows, err := queries.ListBootstrapServiceInstances(ctx, quartermasterdb.ListBootstrapServiceInstancesParams{NodeIds: nodeIDs, ServiceIds: catalogIDs})
+	if err != nil {
+		return Result{}, nil, fmt.Errorf("probe service_instances: %w", err)
+	}
+	instances := make(map[registryKey]quartermasterdb.ListBootstrapServiceInstancesRow, len(instanceRows))
+	for _, row := range instanceRows {
+		key := registryKey{row.ServiceID, row.ClusterID, row.NodeID, row.Protocol, row.Port}
+		if _, newer := instances[key]; !newer {
+			instances[key] = row
 		}
 	}
 
-	return res, nil
+	// An instance declared more than once gets its last entry's values.
+	last := make(map[registryKey]int, len(entries))
+	keyOf := func(e ServiceRegistryEntry) registryKey {
+		return registryKey{serviceIDs[e.ServiceName], e.ClusterID, e.NodeID, serviceEntryProtocol(e), int32(e.Port)}
+	}
+	for i, e := range entries {
+		last[keyOf(e)] = i
+	}
+
+	res := Result{}
+	var writes registryWrites
+	var ownedIDs []string
+	for i, e := range entries {
+		key := keyOf(e)
+		if last[key] != i {
+			continue
+		}
+		advHost, terminal, nodeErr := nodeAdvertiseHost(nodes, e.ClusterID, e.NodeID)
+		if nodeErr != nil {
+			return Result{}, nil, fmt.Errorf("service %q: %w", e.ServiceName, nodeErr)
+		}
+		name := fmt.Sprintf("%s@%s/%s", e.ServiceName, e.NodeID, e.ClusterID)
+		row, exists := instances[key]
+		if exists && e.registryOwner != "" {
+			ownedIDs = append(ownedIDs, row.ID)
+		}
+		if terminal {
+			// A manifest that still names an evicted or retired node does not
+			// return its services to operation.
+			res.Noop = append(res.Noop, name)
+			continue
+		}
+		metadataJSON, encodeErr := encodeMetadata(e.Metadata)
+		if encodeErr != nil {
+			return Result{}, nil, fmt.Errorf("service %q: encode metadata: %w", e.ServiceName, encodeErr)
+		}
+		if !exists {
+			writes.insert(key, advHost, metadataJSON, e)
+			res.Created = append(res.Created, name)
+			continue
+		}
+		if e.registryOwner != "" && row.RegistryOwner != e.registryOwner {
+			writes.claim(row, e)
+		}
+		if row.AdvertiseHost == advHost && row.HealthEndpoint == e.HealthEndpoint && jsonObjectEq(row.Metadata, metadataJSON) && row.Status != "stopped" && row.Status != "offline" {
+			res.Noop = append(res.Noop, name)
+			continue
+		}
+		writes.update(row.ID, advHost, metadataJSON, e)
+		res.Updated = append(res.Updated, name)
+	}
+	insertedIDs, err := writes.apply(ctx, queries)
+	if err != nil {
+		return Result{}, nil, err
+	}
+	return res, append(ownedIDs, insertedIDs...), nil
+}
+
+// registryWrites collects the instance rows one reconcile writes.
+type registryWrites struct {
+	inserts quartermasterdb.InsertBootstrapServiceInstancesParams
+	updates quartermasterdb.UpdateBootstrapServiceInstancesParams
+	claims  quartermasterdb.ClaimManifestRegistryInstancesParams
+	// claimNames holds the service of each claimed row, for errors.
+	claimNames map[string]string
+}
+
+func (w *registryWrites) insert(key registryKey, advHost, metadataJSON string, e ServiceRegistryEntry) {
+	// instance_id is UNIQUE in quartermaster.service_instances. Two rows
+	// for the same (service, node) but different protocol or port are
+	// legal under the row-level stable key, so the instance_id has to
+	// distinguish them too — otherwise the second insert collides.
+	instanceID := fmt.Sprintf("inst-%s-%s-%s-%d", e.ServiceName, e.NodeID, key.protocol, e.Port)
+	w.inserts.InstanceIds = append(w.inserts.InstanceIds, instanceID)
+	w.inserts.ClusterIds = append(w.inserts.ClusterIds, key.clusterID)
+	w.inserts.NodeIds = append(w.inserts.NodeIds, key.nodeID)
+	w.inserts.ServiceIds = append(w.inserts.ServiceIds, key.serviceID)
+	w.inserts.Protocols = append(w.inserts.Protocols, key.protocol)
+	w.inserts.AdvertiseHosts = append(w.inserts.AdvertiseHosts, advHost)
+	w.inserts.HealthEndpoints = append(w.inserts.HealthEndpoints, e.HealthEndpoint)
+	w.inserts.Ports = append(w.inserts.Ports, key.port)
+	w.inserts.Metadata = append(w.inserts.Metadata, metadataJSON)
+	w.inserts.RegistryOwners = append(w.inserts.RegistryOwners, e.registryOwner)
+}
+
+func (w *registryWrites) update(id, advHost, metadataJSON string, e ServiceRegistryEntry) {
+	w.updates.Ids = append(w.updates.Ids, id)
+	w.updates.AdvertiseHosts = append(w.updates.AdvertiseHosts, advHost)
+	w.updates.HealthEndpoints = append(w.updates.HealthEndpoints, e.HealthEndpoint)
+	w.updates.Metadata = append(w.updates.Metadata, metadataJSON)
+}
+
+func (w *registryWrites) claim(row quartermasterdb.ListBootstrapServiceInstancesRow, e ServiceRegistryEntry) {
+	if w.claimNames == nil {
+		w.claimNames = map[string]string{}
+	}
+	// One reconcile runs for one manifest, so every claim has the same owner.
+	w.claims.Owner = e.registryOwner
+	w.claims.Ids = append(w.claims.Ids, row.ID)
+	w.claims.ClusterIds = append(w.claims.ClusterIds, e.ClusterID)
+	w.claimNames[row.ID] = e.ServiceName
+}
+
+// apply returns the IDs of the inserted rows that have a registry owner.
+func (w *registryWrites) apply(ctx context.Context, queries *quartermasterdb.Queries) ([]string, error) {
+	if len(w.claims.Ids) > 0 {
+		claimed, err := queries.ClaimManifestRegistryInstances(ctx, w.claims)
+		if err != nil {
+			return nil, fmt.Errorf("claim service_instances: %w", err)
+		}
+		for _, id := range w.claims.Ids {
+			if !slices.Contains(claimed, id) {
+				return nil, fmt.Errorf("service %q: service instance is owned by another manifest or a runtime registrar", w.claimNames[id])
+			}
+		}
+	}
+	if len(w.updates.Ids) > 0 {
+		if err := queries.UpdateBootstrapServiceInstances(ctx, w.updates); err != nil {
+			return nil, fmt.Errorf("update service_instances: %w", err)
+		}
+	}
+	if len(w.inserts.InstanceIds) == 0 {
+		return nil, nil
+	}
+	inserted, err := queries.InsertBootstrapServiceInstances(ctx, w.inserts)
+	if err != nil {
+		return nil, fmt.Errorf("insert service_instances: %w", err)
+	}
+	var owned []string
+	for _, row := range inserted {
+		if i := slices.Index(w.inserts.InstanceIds, row.InstanceID); i >= 0 && w.inserts.RegistryOwners[i] != "" {
+			owned = append(owned, row.ID)
+		}
+	}
+	return owned, nil
 }
 
 func validateServiceEntry(e ServiceRegistryEntry) error {
@@ -84,35 +244,68 @@ func validateServiceEntry(e ServiceRegistryEntry) error {
 	return nil
 }
 
-// ensureServiceCatalogRow inserts or converges the catalog row and returns its
-// service_id. A service that is both declared here and self-bootstrapping
-// (purser) can create the same row through BootstrapService while this runs,
-// so the insert keeps a concurrently committed row and the update then brings
-// that row to the declared plane, type and protocol.
-func ensureServiceCatalogRow(ctx context.Context, exec DBTX, e ServiceRegistryEntry) (string, error) {
-	queries := quartermasterdb.New(exec)
-	serviceID, err := queries.GetBootstrapServiceCatalog(ctx, e.ServiceName)
-	protocol := e.Protocol
-	if protocol == "" {
-		protocol = "http"
+// ensureServiceCatalog inserts or converges the catalog rows of the entries and
+// returns the service_id per service name. A service that is both declared
+// here and self-bootstrapping (purser) can create the same row through
+// BootstrapService while this runs, so the insert keeps a concurrently
+// committed row and the update then brings that row to the declared plane,
+// type and protocol. A service declared more than once gets its last entry's
+// values.
+func ensureServiceCatalog(ctx context.Context, queries *quartermasterdb.Queries, entries []ServiceRegistryEntry) (map[string]string, error) {
+	declared := make(map[string]ServiceRegistryEntry, len(entries))
+	for _, e := range entries {
+		declared[e.ServiceName] = e
 	}
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		serviceID = e.ServiceName
-		if insertErr := queries.InsertBootstrapServiceCatalog(ctx, quartermasterdb.InsertBootstrapServiceCatalogParams{
-			ServiceID: serviceID, Name: e.ServiceName, Plane: serviceEntryPlane(e), Type: e.Type, Protocol: protocol,
-		}); insertErr != nil {
-			return "", fmt.Errorf("insert service catalog: %w", insertErr)
+	names := slices.Sorted(maps.Keys(declared))
+	rows, err := queries.ListBootstrapServiceCatalog(ctx, names)
+	if err != nil {
+		return nil, fmt.Errorf("probe service catalog: %w", err)
+	}
+	serviceIDs := make(map[string]string, len(names))
+	for _, row := range rows {
+		if _, ok := declared[row.Name]; ok && serviceIDs[row.Name] == "" {
+			serviceIDs[row.Name] = row.ServiceID
 		}
-	case err != nil:
-		return "", fmt.Errorf("probe service catalog: %w", err)
+		if _, ok := declared[row.ServiceID]; ok {
+			serviceIDs[row.ServiceID] = row.ServiceID
+		}
 	}
-	if updateErr := queries.UpdateBootstrapServiceCatalog(ctx, quartermasterdb.UpdateBootstrapServiceCatalogParams{
-		ServiceID: serviceID, Name: e.ServiceName, Plane: serviceEntryPlane(e), Type: e.Type, Protocol: protocol,
-	}); updateErr != nil {
-		return "", fmt.Errorf("update service catalog: %w", updateErr)
+	var inserts quartermasterdb.InsertBootstrapServiceCatalogParams
+	var updates quartermasterdb.UpdateBootstrapServiceCatalogParams
+	for _, name := range names {
+		e := declared[name]
+		id, exists := serviceIDs[name]
+		if !exists {
+			id = name
+			serviceIDs[name] = id
+			inserts.ServiceIds = append(inserts.ServiceIds, id)
+			inserts.Names = append(inserts.Names, name)
+			inserts.Planes = append(inserts.Planes, serviceEntryPlane(e))
+			inserts.Types = append(inserts.Types, e.Type)
+			inserts.Protocols = append(inserts.Protocols, serviceEntryProtocol(e))
+		}
+		updates.ServiceIds = append(updates.ServiceIds, id)
+		updates.Names = append(updates.Names, name)
+		updates.Planes = append(updates.Planes, serviceEntryPlane(e))
+		updates.Types = append(updates.Types, e.Type)
+		updates.Protocols = append(updates.Protocols, serviceEntryProtocol(e))
 	}
-	return serviceID, nil
+	if len(inserts.ServiceIds) > 0 {
+		if err := queries.InsertBootstrapServiceCatalog(ctx, inserts); err != nil {
+			return nil, fmt.Errorf("insert service catalog: %w", err)
+		}
+	}
+	if err := queries.UpdateBootstrapServiceCatalog(ctx, updates); err != nil {
+		return nil, fmt.Errorf("update service catalog: %w", err)
+	}
+	return serviceIDs, nil
+}
+
+func serviceEntryProtocol(e ServiceRegistryEntry) string {
+	if e.Protocol == "" {
+		return "http"
+	}
+	return e.Protocol
 }
 
 func serviceEntryPlane(e ServiceRegistryEntry) string {
@@ -122,17 +315,14 @@ func serviceEntryPlane(e ServiceRegistryEntry) string {
 	return "control"
 }
 
-// resolveNodeAdvertiseHost resolves the node's WireGuard IP for use as
-// advertise_host, the same convention BootstrapService uses when node_id is
-// supplied, or reports that the node is evicted or retired. Fails loud if any
-// other node lacks a registered mesh address.
-func resolveNodeAdvertiseHost(ctx context.Context, exec DBTX, clusterID, nodeID string) (string, bool, error) {
-	row, err := quartermasterdb.New(exec).GetBootstrapNodeAdvertiseHost(ctx, nodeID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+// nodeAdvertiseHost returns the node's WireGuard IP for use as advertise_host,
+// the same convention BootstrapService uses when node_id is supplied, or
+// reports that the node is evicted or retired. Fails loud if any other node
+// lacks a registered mesh address.
+func nodeAdvertiseHost(nodes map[string]quartermasterdb.ListBootstrapNodeAdvertiseHostsRow, clusterID, nodeID string) (string, bool, error) {
+	row, ok := nodes[nodeID]
+	if !ok {
 		return "", false, fmt.Errorf("node %q not found (run nodes reconcile first)", nodeID)
-	case err != nil:
-		return "", false, fmt.Errorf("probe node: %w", err)
 	}
 	if row.ClusterID != clusterID {
 		return "", false, fmt.Errorf("node %q belongs to cluster %q, not %q", nodeID, row.ClusterID, clusterID)
@@ -144,62 +334,6 @@ func resolveNodeAdvertiseHost(ctx context.Context, exec DBTX, clusterID, nodeID 
 		return "", false, fmt.Errorf("node %q has no wireguard_ip", nodeID)
 	}
 	return row.WireguardIp, false, nil
-}
-
-func upsertServiceInstance(ctx context.Context, exec DBTX, serviceID, advHost string, e ServiceRegistryEntry) (string, error) {
-	protocol := e.Protocol
-	if protocol == "" {
-		protocol = "http"
-	}
-	metadataJSON, err := encodeMetadata(e.Metadata)
-	if err != nil {
-		return "", fmt.Errorf("encode metadata: %w", err)
-	}
-
-	queries := quartermasterdb.New(exec)
-	current, err := queries.GetBootstrapServiceInstance(ctx, quartermasterdb.GetBootstrapServiceInstanceParams{
-		ServiceID: serviceID, ClusterID: e.ClusterID, NodeID: e.NodeID,
-		Protocol: protocol, Port: int32(e.Port),
-	})
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		// instance_id is UNIQUE in quartermaster.service_instances. Two rows
-		// for the same (service, node) but different protocol or port are
-		// legal under the row-level stable key, so the instance_id has to
-		// distinguish them too — otherwise the second insert collides.
-		instanceID := fmt.Sprintf("inst-%s-%s-%s-%d", e.ServiceName, e.NodeID, protocol, e.Port)
-		if insertErr := queries.InsertBootstrapServiceInstance(ctx, quartermasterdb.InsertBootstrapServiceInstanceParams{
-			InstanceID: instanceID, ClusterID: e.ClusterID,
-			NodeID: e.NodeID, ServiceID: serviceID,
-			Protocol: protocol, AdvertiseHost: advHost, HealthEndpoint: e.HealthEndpoint,
-			Port: int32(e.Port), Metadata: metadataJSON,
-			RegistryOwner: e.registryOwner,
-		}); insertErr != nil {
-			return "", fmt.Errorf("insert service_instance: %w", insertErr)
-		}
-		return "created", nil
-	case err != nil:
-		return "", fmt.Errorf("probe service_instance: %w", err)
-	}
-	if e.registryOwner != "" && current.RegistryOwner != e.registryOwner {
-		result, err := queries.ClaimManifestRegistryInstance(ctx, quartermasterdb.ClaimManifestRegistryInstanceParams{ID: current.ID, ClusterID: e.ClusterID, Owner: e.registryOwner})
-		if err != nil {
-			return "", err
-		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return "", fmt.Errorf("service instance is owned by another manifest or a runtime registrar")
-		}
-	}
-
-	if current.AdvertiseHost == advHost && current.HealthEndpoint == e.HealthEndpoint && jsonObjectEq(current.Metadata, metadataJSON) && current.Status != "stopped" && current.Status != "offline" {
-		return "noop", nil
-	}
-	if err := queries.UpdateBootstrapServiceInstance(ctx, quartermasterdb.UpdateBootstrapServiceInstanceParams{
-		ID: current.ID, AdvertiseHost: advHost, HealthEndpoint: e.HealthEndpoint, Metadata: metadataJSON,
-	}); err != nil {
-		return "", fmt.Errorf("update service_instance: %w", err)
-	}
-	return "updated", nil
 }
 
 func validateRegistryScope(scope *ServiceRegistryScope, clusters []Cluster) error {
@@ -239,15 +373,24 @@ func ReconcileManagedServiceRegistry(ctx context.Context, exec DBTX, entries []S
 	if err := q.LockManifestRegistryOwner(ctx, scope.Owner); err != nil {
 		return Result{}, err
 	}
-	for _, item := range scope.Adopt {
-		result, err := q.AdoptLegacyManifestRegistryInstance(ctx, quartermasterdb.AdoptLegacyManifestRegistryInstanceParams{
-			Owner: scope.Owner, InstanceID: item.InstanceID, ServiceName: item.ServiceName, ClusterID: item.ClusterID, NodeID: item.NodeID, Protocol: item.Protocol, Port: int32(item.Port),
-		})
+	if len(scope.Adopt) > 0 {
+		params := quartermasterdb.AdoptLegacyManifestRegistryInstancesParams{Owner: scope.Owner}
+		for _, item := range scope.Adopt {
+			params.InstanceIds = append(params.InstanceIds, item.InstanceID)
+			params.ServiceNames = append(params.ServiceNames, item.ServiceName)
+			params.ClusterIds = append(params.ClusterIds, item.ClusterID)
+			params.NodeIds = append(params.NodeIds, item.NodeID)
+			params.Protocols = append(params.Protocols, item.Protocol)
+			params.Ports = append(params.Ports, int32(item.Port))
+		}
+		adopted, err := q.AdoptLegacyManifestRegistryInstances(ctx, params)
 		if err != nil {
 			return Result{}, err
 		}
-		if count, err := result.RowsAffected(); err != nil || count != 1 {
-			return Result{}, fmt.Errorf("legacy instance %q does not match adoption evidence or belongs to another registrar", item.InstanceID)
+		for _, item := range scope.Adopt {
+			if !slices.Contains(adopted, item.InstanceID) {
+				return Result{}, fmt.Errorf("legacy instance %q does not match adoption evidence or belongs to another registrar", item.InstanceID)
+			}
 		}
 	}
 	owned := append([]ServiceRegistryEntry(nil), entries...)
@@ -256,32 +399,12 @@ func ReconcileManagedServiceRegistry(ctx context.Context, exec DBTX, entries []S
 			owned[i].registryOwner = scope.Owner
 		}
 	}
-	result, err := ReconcileServiceRegistry(ctx, exec, owned)
+	result, desiredIDs, err := reconcileRegistryEntries(ctx, exec, owned)
 	if err != nil || !scope.Complete {
 		return result, err
 	}
-	desiredIDs := make([]string, 0, len(owned))
-	for _, entry := range owned {
-		if entry.registryOwner == "" {
-			continue
-		}
-		service, catalogErr := q.GetBootstrapServiceCatalog(ctx, entry.ServiceName)
-		if catalogErr != nil {
-			return Result{}, catalogErr
-		}
-		protocol := entry.Protocol
-		if protocol == "" {
-			protocol = "http"
-		}
-		row, instanceErr := q.GetBootstrapServiceInstance(ctx, quartermasterdb.GetBootstrapServiceInstanceParams{ServiceID: service, ClusterID: entry.ClusterID, NodeID: entry.NodeID, Protocol: protocol, Port: int32(entry.Port)})
-		if errors.Is(instanceErr, sql.ErrNoRows) {
-			// An entry on an evicted or retired node gets no instance.
-			continue
-		}
-		if instanceErr != nil {
-			return Result{}, instanceErr
-		}
-		desiredIDs = append(desiredIDs, row.ID)
+	if desiredIDs == nil {
+		desiredIDs = []string{}
 	}
 	result.Stopped, err = q.StopRemovedManifestRegistryInstances(ctx, quartermasterdb.StopRemovedManifestRegistryInstancesParams{Owner: scope.Owner, ClusterIds: scope.Clusters, DesiredIds: desiredIDs})
 	return result, err

@@ -7,235 +7,398 @@ package quartermasterdb
 
 import (
 	"context"
-	"database/sql"
 
 	"github.com/lib/pq"
 )
 
-const adoptLegacyManifestRegistryInstance = `-- name: AdoptLegacyManifestRegistryInstance :execresult
-UPDATE quartermaster.service_instances instance
+const adoptLegacyManifestRegistryInstances = `-- name: AdoptLegacyManifestRegistryInstances :many
+UPDATE quartermaster.service_instances AS instance
 SET registration_source='manifest', registry_owner=$1::text, updated_at=NOW()
-FROM quartermaster.services service
-WHERE instance.instance_id=$2::text AND instance.service_id=service.service_id
- AND service.name=$3::text AND instance.cluster_id=$4::text
- AND instance.node_id=$5::text AND instance.protocol=$6::text AND instance.port=$7::integer
+FROM (SELECT unnest($2::text[]) AS instance_id,
+             unnest($3::text[]) AS service_name,
+             unnest($4::text[]) AS cluster_id,
+             unnest($5::text[]) AS node_id,
+             unnest($6::text[]) AS protocol,
+             unnest($7::integer[]) AS port) AS input
+JOIN quartermaster.services AS service ON service.name=input.service_name
+WHERE instance.instance_id=input.instance_id AND instance.service_id=service.service_id
+ AND instance.cluster_id=input.cluster_id
+ AND instance.node_id=input.node_id AND instance.protocol=input.protocol AND instance.port=input.port
  AND (instance.registration_source='legacy' OR (instance.registration_source='manifest' AND instance.registry_owner=$1::text))
+RETURNING instance.instance_id
 `
 
-type AdoptLegacyManifestRegistryInstanceParams struct {
-	Owner       string `db:"owner" json:"owner"`
-	InstanceID  string `db:"instance_id" json:"instance_id"`
-	ServiceName string `db:"service_name" json:"service_name"`
-	ClusterID   string `db:"cluster_id" json:"cluster_id"`
-	NodeID      string `db:"node_id" json:"node_id"`
-	Protocol    string `db:"protocol" json:"protocol"`
-	Port        int32  `db:"port" json:"port"`
+type AdoptLegacyManifestRegistryInstancesParams struct {
+	Owner        string   `db:"owner" json:"owner"`
+	InstanceIds  []string `db:"instance_ids" json:"instance_ids"`
+	ServiceNames []string `db:"service_names" json:"service_names"`
+	ClusterIds   []string `db:"cluster_ids" json:"cluster_ids"`
+	NodeIds      []string `db:"node_ids" json:"node_ids"`
+	Protocols    []string `db:"protocols" json:"protocols"`
+	Ports        []int32  `db:"ports" json:"ports"`
 }
 
 // Explicit inventory evidence is required; an instance ID format proves no ownership.
-func (q *Queries) AdoptLegacyManifestRegistryInstance(ctx context.Context, arg AdoptLegacyManifestRegistryInstanceParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, adoptLegacyManifestRegistryInstance,
+func (q *Queries) AdoptLegacyManifestRegistryInstances(ctx context.Context, arg AdoptLegacyManifestRegistryInstancesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, adoptLegacyManifestRegistryInstances,
 		arg.Owner,
-		arg.InstanceID,
-		arg.ServiceName,
-		arg.ClusterID,
-		arg.NodeID,
-		arg.Protocol,
-		arg.Port,
+		pq.Array(arg.InstanceIds),
+		pq.Array(arg.ServiceNames),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.NodeIds),
+		pq.Array(arg.Protocols),
+		pq.Array(arg.Ports),
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var instance_id string
+		if err := rows.Scan(&instance_id); err != nil {
+			return nil, err
+		}
+		items = append(items, instance_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const claimManifestRegistryInstance = `-- name: ClaimManifestRegistryInstance :execresult
-UPDATE quartermaster.service_instances
+const bumpDeferredMeshTopology = `-- name: BumpDeferredMeshTopology :exec
+INSERT INTO quartermaster.mesh_topology_state (id, revision, updated_at)
+SELECT TRUE, 1, NOW()
+WHERE current_setting('quartermaster.mesh_topology_bump', true) = 'changed'
+ON CONFLICT (id)
+DO UPDATE SET revision = quartermaster.mesh_topology_state.revision + 1,
+              updated_at = NOW()
+`
+
+func (q *Queries) BumpDeferredMeshTopology(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, bumpDeferredMeshTopology)
+	return err
+}
+
+const claimManifestRegistryInstances = `-- name: ClaimManifestRegistryInstances :many
+UPDATE quartermaster.service_instances AS instances
 SET registration_source='manifest', registry_owner=$1::text, updated_at=NOW()
-WHERE id=$2::text::uuid AND cluster_id=$3::text
- AND (registration_source='legacy' OR (registration_source='manifest' AND (registry_owner IS NULL OR registry_owner=$1::text)))
+FROM (SELECT unnest($2::text[])::uuid AS id,
+             unnest($3::text[]) AS cluster_id) AS input
+WHERE instances.id=input.id AND instances.cluster_id=input.cluster_id
+ AND (instances.registration_source='legacy' OR (instances.registration_source='manifest' AND (instances.registry_owner IS NULL OR instances.registry_owner=$1::text)))
+RETURNING instances.id::text AS id
 `
 
-type ClaimManifestRegistryInstanceParams struct {
-	Owner     string `db:"owner" json:"owner"`
-	ID        string `db:"id" json:"id"`
-	ClusterID string `db:"cluster_id" json:"cluster_id"`
+type ClaimManifestRegistryInstancesParams struct {
+	Owner      string   `db:"owner" json:"owner"`
+	Ids        []string `db:"ids" json:"ids"`
+	ClusterIds []string `db:"cluster_ids" json:"cluster_ids"`
 }
 
-func (q *Queries) ClaimManifestRegistryInstance(ctx context.Context, arg ClaimManifestRegistryInstanceParams) (sql.Result, error) {
-	return q.db.ExecContext(ctx, claimManifestRegistryInstance, arg.Owner, arg.ID, arg.ClusterID)
+func (q *Queries) ClaimManifestRegistryInstances(ctx context.Context, arg ClaimManifestRegistryInstancesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, claimManifestRegistryInstances, arg.Owner, pq.Array(arg.Ids), pq.Array(arg.ClusterIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const getBootstrapNodeAdvertiseHost = `-- name: GetBootstrapNodeAdvertiseHost :one
-SELECT cluster_id,
-       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
-       (COALESCE(status, '') IN ('retired', 'evicted'))::boolean AS terminal
-FROM quartermaster.infrastructure_nodes
-WHERE node_id = $1::text
-FOR SHARE
+const deferMeshTopologyBump = `-- name: DeferMeshTopologyBump :exec
+SELECT set_config('quartermaster.mesh_topology_bump', 'deferred', true)
 `
 
-type GetBootstrapNodeAdvertiseHostRow struct {
-	ClusterID   string `db:"cluster_id" json:"cluster_id"`
-	WireguardIp string `db:"wireguard_ip" json:"wireguard_ip"`
-	Terminal    bool   `db:"terminal" json:"terminal"`
-}
-
-// The lock keeps the node's status until the reconcile's transaction has
-// written its instances.
-func (q *Queries) GetBootstrapNodeAdvertiseHost(ctx context.Context, nodeID string) (GetBootstrapNodeAdvertiseHostRow, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapNodeAdvertiseHost, nodeID)
-	var i GetBootstrapNodeAdvertiseHostRow
-	err := row.Scan(&i.ClusterID, &i.WireguardIp, &i.Terminal)
-	return i, err
-}
-
-const getBootstrapServiceCatalog = `-- name: GetBootstrapServiceCatalog :one
-SELECT service_id
-FROM quartermaster.services
-WHERE service_id = $1
-   OR name = $1
-`
-
-func (q *Queries) GetBootstrapServiceCatalog(ctx context.Context, serviceID string) (string, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapServiceCatalog, serviceID)
-	var service_id string
-	err := row.Scan(&service_id)
-	return service_id, err
-}
-
-const getBootstrapServiceInstance = `-- name: GetBootstrapServiceInstance :one
-SELECT id::text AS id,
-       COALESCE(advertise_host, '')::text AS advertise_host,
-       COALESCE(health_endpoint_override, '')::text AS health_endpoint,
-       COALESCE(metadata::text, '{}')::text AS metadata,
-       registration_source, COALESCE(registry_owner, '')::text AS registry_owner, COALESCE(status, '')::text AS status
-FROM quartermaster.service_instances
-WHERE service_id = $1::text
-  AND cluster_id = $2::text
-  AND node_id = $3::text
-  AND protocol = $4::text
-  AND port = $5::integer
-ORDER BY updated_at DESC NULLS LAST
-LIMIT 1
-`
-
-type GetBootstrapServiceInstanceParams struct {
-	ServiceID string `db:"service_id" json:"service_id"`
-	ClusterID string `db:"cluster_id" json:"cluster_id"`
-	NodeID    string `db:"node_id" json:"node_id"`
-	Protocol  string `db:"protocol" json:"protocol"`
-	Port      int32  `db:"port" json:"port"`
-}
-
-type GetBootstrapServiceInstanceRow struct {
-	ID                 string `db:"id" json:"id"`
-	AdvertiseHost      string `db:"advertise_host" json:"advertise_host"`
-	HealthEndpoint     string `db:"health_endpoint" json:"health_endpoint"`
-	Metadata           string `db:"metadata" json:"metadata"`
-	RegistrationSource string `db:"registration_source" json:"registration_source"`
-	RegistryOwner      string `db:"registry_owner" json:"registry_owner"`
-	Status             string `db:"status" json:"status"`
-}
-
-func (q *Queries) GetBootstrapServiceInstance(ctx context.Context, arg GetBootstrapServiceInstanceParams) (GetBootstrapServiceInstanceRow, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapServiceInstance,
-		arg.ServiceID,
-		arg.ClusterID,
-		arg.NodeID,
-		arg.Protocol,
-		arg.Port,
-	)
-	var i GetBootstrapServiceInstanceRow
-	err := row.Scan(
-		&i.ID,
-		&i.AdvertiseHost,
-		&i.HealthEndpoint,
-		&i.Metadata,
-		&i.RegistrationSource,
-		&i.RegistryOwner,
-		&i.Status,
-	)
-	return i, err
+// Topology writes of a transaction that called DeferMeshTopologyBump only
+// record that the topology changed; BumpDeferredMeshTopology then moves the
+// revision once. Called last, it holds the revision row, which every node
+// enrollment and service registration also writes, just until the commit.
+func (q *Queries) DeferMeshTopologyBump(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deferMeshTopologyBump)
+	return err
 }
 
 const insertBootstrapServiceCatalog = `-- name: InsertBootstrapServiceCatalog :exec
 INSERT INTO quartermaster.services (
     service_id, name, plane, type, protocol, is_active, created_at, updated_at
-) VALUES (
-    $1::text,
-    $2::text,
-    $3::text,
-    $4::text,
-    $5::text,
-    true, NOW(), NOW()
 )
+SELECT input.service_id, input.name, input.plane, input.type, input.protocol, true, NOW(), NOW()
+FROM (SELECT unnest($1::text[]) AS service_id,
+             unnest($2::text[]) AS name,
+             unnest($3::text[]) AS plane,
+             unnest($4::text[]) AS type,
+             unnest($5::text[]) AS protocol) AS input
+ORDER BY input.service_id
 ON CONFLICT (service_id) DO NOTHING
 `
 
 type InsertBootstrapServiceCatalogParams struct {
-	ServiceID string `db:"service_id" json:"service_id"`
-	Name      string `db:"name" json:"name"`
-	Plane     string `db:"plane" json:"plane"`
-	Type      string `db:"type" json:"type"`
-	Protocol  string `db:"protocol" json:"protocol"`
+	ServiceIds []string `db:"service_ids" json:"service_ids"`
+	Names      []string `db:"names" json:"names"`
+	Planes     []string `db:"planes" json:"planes"`
+	Types      []string `db:"types" json:"types"`
+	Protocols  []string `db:"protocols" json:"protocols"`
 }
 
-// A running service's BootstrapService may create the row between the probe
-// and this insert; the caller then converges that row with the update query.
+// A running service's BootstrapService may create a row between the probe and
+// this insert; the caller then converges that row with the update query.
 func (q *Queries) InsertBootstrapServiceCatalog(ctx context.Context, arg InsertBootstrapServiceCatalogParams) error {
 	_, err := q.db.ExecContext(ctx, insertBootstrapServiceCatalog,
-		arg.ServiceID,
-		arg.Name,
-		arg.Plane,
-		arg.Type,
-		arg.Protocol,
+		pq.Array(arg.ServiceIds),
+		pq.Array(arg.Names),
+		pq.Array(arg.Planes),
+		pq.Array(arg.Types),
+		pq.Array(arg.Protocols),
 	)
 	return err
 }
 
-const insertBootstrapServiceInstance = `-- name: InsertBootstrapServiceInstance :exec
+const insertBootstrapServiceInstances = `-- name: InsertBootstrapServiceInstances :many
 INSERT INTO quartermaster.service_instances (
     instance_id, cluster_id, node_id, service_id, protocol, advertise_host,
     health_endpoint_override, port, metadata, status, health_status,
     registration_source, registry_owner, created_at, updated_at
-) VALUES (
-    $1::text,
-    $2::text,
-    $3::text,
-    $4::text,
-    $5::text,
-    $6::text,
-    $7::text,
-    $8::integer,
-    $9::text::jsonb,
-    'running', 'unknown', 'manifest', NULLIF($10::text, ''), NOW(), NOW()
 )
+SELECT input.instance_id, input.cluster_id, input.node_id, input.service_id, input.protocol,
+       input.advertise_host, input.health_endpoint, input.port, input.metadata::jsonb,
+       'running', 'unknown', 'manifest', NULLIF(input.registry_owner, ''), NOW(), NOW()
+FROM (SELECT unnest($1::text[]) AS instance_id,
+             unnest($2::text[]) AS cluster_id,
+             unnest($3::text[]) AS node_id,
+             unnest($4::text[]) AS service_id,
+             unnest($5::text[]) AS protocol,
+             unnest($6::text[]) AS advertise_host,
+             unnest($7::text[]) AS health_endpoint,
+             unnest($8::integer[]) AS port,
+             unnest($9::text[]) AS metadata,
+             unnest($10::text[]) AS registry_owner) AS input
+RETURNING id::text AS id, instance_id
 `
 
-type InsertBootstrapServiceInstanceParams struct {
-	InstanceID     string `db:"instance_id" json:"instance_id"`
-	ClusterID      string `db:"cluster_id" json:"cluster_id"`
-	NodeID         string `db:"node_id" json:"node_id"`
-	ServiceID      string `db:"service_id" json:"service_id"`
-	Protocol       string `db:"protocol" json:"protocol"`
-	AdvertiseHost  string `db:"advertise_host" json:"advertise_host"`
-	HealthEndpoint string `db:"health_endpoint" json:"health_endpoint"`
-	Port           int32  `db:"port" json:"port"`
-	Metadata       string `db:"metadata" json:"metadata"`
-	RegistryOwner  string `db:"registry_owner" json:"registry_owner"`
+type InsertBootstrapServiceInstancesParams struct {
+	InstanceIds     []string `db:"instance_ids" json:"instance_ids"`
+	ClusterIds      []string `db:"cluster_ids" json:"cluster_ids"`
+	NodeIds         []string `db:"node_ids" json:"node_ids"`
+	ServiceIds      []string `db:"service_ids" json:"service_ids"`
+	Protocols       []string `db:"protocols" json:"protocols"`
+	AdvertiseHosts  []string `db:"advertise_hosts" json:"advertise_hosts"`
+	HealthEndpoints []string `db:"health_endpoints" json:"health_endpoints"`
+	Ports           []int32  `db:"ports" json:"ports"`
+	Metadata        []string `db:"metadata" json:"metadata"`
+	RegistryOwners  []string `db:"registry_owners" json:"registry_owners"`
 }
 
-func (q *Queries) InsertBootstrapServiceInstance(ctx context.Context, arg InsertBootstrapServiceInstanceParams) error {
-	_, err := q.db.ExecContext(ctx, insertBootstrapServiceInstance,
-		arg.InstanceID,
-		arg.ClusterID,
-		arg.NodeID,
-		arg.ServiceID,
-		arg.Protocol,
-		arg.AdvertiseHost,
-		arg.HealthEndpoint,
-		arg.Port,
-		arg.Metadata,
-		arg.RegistryOwner,
+type InsertBootstrapServiceInstancesRow struct {
+	ID         string `db:"id" json:"id"`
+	InstanceID string `db:"instance_id" json:"instance_id"`
+}
+
+func (q *Queries) InsertBootstrapServiceInstances(ctx context.Context, arg InsertBootstrapServiceInstancesParams) ([]InsertBootstrapServiceInstancesRow, error) {
+	rows, err := q.db.QueryContext(ctx, insertBootstrapServiceInstances,
+		pq.Array(arg.InstanceIds),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.NodeIds),
+		pq.Array(arg.ServiceIds),
+		pq.Array(arg.Protocols),
+		pq.Array(arg.AdvertiseHosts),
+		pq.Array(arg.HealthEndpoints),
+		pq.Array(arg.Ports),
+		pq.Array(arg.Metadata),
+		pq.Array(arg.RegistryOwners),
 	)
-	return err
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []InsertBootstrapServiceInstancesRow{}
+	for rows.Next() {
+		var i InsertBootstrapServiceInstancesRow
+		if err := rows.Scan(&i.ID, &i.InstanceID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBootstrapNodeAdvertiseHosts = `-- name: ListBootstrapNodeAdvertiseHosts :many
+SELECT node_id,
+       cluster_id,
+       COALESCE(host(wireguard_ip), '')::text AS wireguard_ip,
+       (COALESCE(status, '') IN ('retired', 'evicted'))::boolean AS terminal
+FROM quartermaster.infrastructure_nodes
+WHERE node_id = ANY($1::text[])
+ORDER BY node_id
+FOR SHARE
+`
+
+type ListBootstrapNodeAdvertiseHostsRow struct {
+	NodeID      string `db:"node_id" json:"node_id"`
+	ClusterID   string `db:"cluster_id" json:"cluster_id"`
+	WireguardIp string `db:"wireguard_ip" json:"wireguard_ip"`
+	Terminal    bool   `db:"terminal" json:"terminal"`
+}
+
+// The lock keeps each node's status until the reconcile's transaction has
+// written its instances.
+func (q *Queries) ListBootstrapNodeAdvertiseHosts(ctx context.Context, nodeIds []string) ([]ListBootstrapNodeAdvertiseHostsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapNodeAdvertiseHosts, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapNodeAdvertiseHostsRow{}
+	for rows.Next() {
+		var i ListBootstrapNodeAdvertiseHostsRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.ClusterID,
+			&i.WireguardIp,
+			&i.Terminal,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBootstrapServiceCatalog = `-- name: ListBootstrapServiceCatalog :many
+SELECT service_id, name
+FROM quartermaster.services
+WHERE service_id = ANY($1::text[])
+   OR name = ANY($1::text[])
+`
+
+type ListBootstrapServiceCatalogRow struct {
+	ServiceID string `db:"service_id" json:"service_id"`
+	Name      string `db:"name" json:"name"`
+}
+
+func (q *Queries) ListBootstrapServiceCatalog(ctx context.Context, names []string) ([]ListBootstrapServiceCatalogRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapServiceCatalog, pq.Array(names))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapServiceCatalogRow{}
+	for rows.Next() {
+		var i ListBootstrapServiceCatalogRow
+		if err := rows.Scan(&i.ServiceID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listBootstrapServiceInstances = `-- name: ListBootstrapServiceInstances :many
+SELECT instances.id::text AS id,
+       COALESCE(instances.service_id, '')::text AS service_id,
+       instances.cluster_id,
+       COALESCE(instances.node_id, '')::text AS node_id,
+       COALESCE(instances.protocol, '')::text AS protocol,
+       COALESCE(instances.port, 0)::integer AS port,
+       COALESCE(instances.advertise_host, '')::text AS advertise_host,
+       COALESCE(instances.health_endpoint_override, '')::text AS health_endpoint,
+       COALESCE(instances.metadata::text, '{}')::text AS metadata,
+       COALESCE(instances.registry_owner, '')::text AS registry_owner,
+       COALESCE(instances.status, '')::text AS status
+FROM quartermaster.service_instances AS instances
+WHERE instances.node_id = ANY($1::text[])
+  AND instances.service_id = ANY($2::text[])
+ORDER BY instances.updated_at DESC NULLS LAST
+`
+
+type ListBootstrapServiceInstancesParams struct {
+	NodeIds    []string `db:"node_ids" json:"node_ids"`
+	ServiceIds []string `db:"service_ids" json:"service_ids"`
+}
+
+type ListBootstrapServiceInstancesRow struct {
+	ID             string `db:"id" json:"id"`
+	ServiceID      string `db:"service_id" json:"service_id"`
+	ClusterID      string `db:"cluster_id" json:"cluster_id"`
+	NodeID         string `db:"node_id" json:"node_id"`
+	Protocol       string `db:"protocol" json:"protocol"`
+	Port           int32  `db:"port" json:"port"`
+	AdvertiseHost  string `db:"advertise_host" json:"advertise_host"`
+	HealthEndpoint string `db:"health_endpoint" json:"health_endpoint"`
+	Metadata       string `db:"metadata" json:"metadata"`
+	RegistryOwner  string `db:"registry_owner" json:"registry_owner"`
+	Status         string `db:"status" json:"status"`
+}
+
+// The newest row comes first for each (service, cluster, node, protocol, port).
+func (q *Queries) ListBootstrapServiceInstances(ctx context.Context, arg ListBootstrapServiceInstancesParams) ([]ListBootstrapServiceInstancesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapServiceInstances, pq.Array(arg.NodeIds), pq.Array(arg.ServiceIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapServiceInstancesRow{}
+	for rows.Next() {
+		var i ListBootstrapServiceInstancesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ServiceID,
+			&i.ClusterID,
+			&i.NodeID,
+			&i.Protocol,
+			&i.Port,
+			&i.AdvertiseHost,
+			&i.HealthEndpoint,
+			&i.Metadata,
+			&i.RegistryOwner,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockManifestRegistryOwner = `-- name: LockManifestRegistryOwner :exec
@@ -287,20 +450,17 @@ func (q *Queries) StopRemovedManifestRegistryInstances(ctx context.Context, arg 
 }
 
 const updateBootstrapServiceCatalog = `-- name: UpdateBootstrapServiceCatalog :exec
-WITH input AS (
-    SELECT $1::text AS service_id,
-           $2::text AS name,
-           $3::text AS plane,
-           $4::text AS type,
-           $5::text AS protocol
-)
-UPDATE quartermaster.services
+UPDATE quartermaster.services AS services
 SET name = input.name,
     plane = input.plane,
     type = input.type,
     protocol = input.protocol,
     updated_at = NOW()
-FROM input
+FROM (SELECT unnest($1::text[]) AS service_id,
+             unnest($2::text[]) AS name,
+             unnest($3::text[]) AS plane,
+             unnest($4::text[]) AS type,
+             unnest($5::text[]) AS protocol) AS input
 WHERE services.service_id = input.service_id
   AND (
       services.name <> input.name
@@ -311,55 +471,52 @@ WHERE services.service_id = input.service_id
 `
 
 type UpdateBootstrapServiceCatalogParams struct {
-	ServiceID string `db:"service_id" json:"service_id"`
-	Name      string `db:"name" json:"name"`
-	Plane     string `db:"plane" json:"plane"`
-	Type      string `db:"type" json:"type"`
-	Protocol  string `db:"protocol" json:"protocol"`
+	ServiceIds []string `db:"service_ids" json:"service_ids"`
+	Names      []string `db:"names" json:"names"`
+	Planes     []string `db:"planes" json:"planes"`
+	Types      []string `db:"types" json:"types"`
+	Protocols  []string `db:"protocols" json:"protocols"`
 }
 
 func (q *Queries) UpdateBootstrapServiceCatalog(ctx context.Context, arg UpdateBootstrapServiceCatalogParams) error {
 	_, err := q.db.ExecContext(ctx, updateBootstrapServiceCatalog,
-		arg.ServiceID,
-		arg.Name,
-		arg.Plane,
-		arg.Type,
-		arg.Protocol,
+		pq.Array(arg.ServiceIds),
+		pq.Array(arg.Names),
+		pq.Array(arg.Planes),
+		pq.Array(arg.Types),
+		pq.Array(arg.Protocols),
 	)
 	return err
 }
 
-const updateBootstrapServiceInstance = `-- name: UpdateBootstrapServiceInstance :exec
-WITH input AS (
-    SELECT $1::uuid AS id,
-           $2::text AS advertise_host,
-           $3::text AS health_endpoint,
-           $4::text AS metadata
-)
-UPDATE quartermaster.service_instances
-SET status = CASE WHEN registration_source = 'manifest' THEN 'running' ELSE status END,
-    stopped_at = CASE WHEN registration_source = 'manifest' THEN NULL ELSE stopped_at END,
+const updateBootstrapServiceInstances = `-- name: UpdateBootstrapServiceInstances :exec
+UPDATE quartermaster.service_instances AS instances
+SET status = CASE WHEN instances.registration_source = 'manifest' THEN 'running' ELSE instances.status END,
+    stopped_at = CASE WHEN instances.registration_source = 'manifest' THEN NULL ELSE instances.stopped_at END,
     advertise_host = input.advertise_host,
     health_endpoint_override = input.health_endpoint,
     metadata = input.metadata::jsonb,
     updated_at = NOW()
-FROM input
-WHERE service_instances.id = input.id
+FROM (SELECT unnest($1::text[])::uuid AS id,
+             unnest($2::text[]) AS advertise_host,
+             unnest($3::text[]) AS health_endpoint,
+             unnest($4::text[]) AS metadata) AS input
+WHERE instances.id = input.id
 `
 
-type UpdateBootstrapServiceInstanceParams struct {
-	ID             string `db:"id" json:"id"`
-	AdvertiseHost  string `db:"advertise_host" json:"advertise_host"`
-	HealthEndpoint string `db:"health_endpoint" json:"health_endpoint"`
-	Metadata       string `db:"metadata" json:"metadata"`
+type UpdateBootstrapServiceInstancesParams struct {
+	Ids             []string `db:"ids" json:"ids"`
+	AdvertiseHosts  []string `db:"advertise_hosts" json:"advertise_hosts"`
+	HealthEndpoints []string `db:"health_endpoints" json:"health_endpoints"`
+	Metadata        []string `db:"metadata" json:"metadata"`
 }
 
-func (q *Queries) UpdateBootstrapServiceInstance(ctx context.Context, arg UpdateBootstrapServiceInstanceParams) error {
-	_, err := q.db.ExecContext(ctx, updateBootstrapServiceInstance,
-		arg.ID,
-		arg.AdvertiseHost,
-		arg.HealthEndpoint,
-		arg.Metadata,
+func (q *Queries) UpdateBootstrapServiceInstances(ctx context.Context, arg UpdateBootstrapServiceInstancesParams) error {
+	_, err := q.db.ExecContext(ctx, updateBootstrapServiceInstances,
+		pq.Array(arg.Ids),
+		pq.Array(arg.AdvertiseHosts),
+		pq.Array(arg.HealthEndpoints),
+		pq.Array(arg.Metadata),
 	)
 	return err
 }

@@ -2,10 +2,10 @@ package bootstrap
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -20,41 +20,13 @@ func ReconcileIngress(ctx context.Context, exec DBTX, ingress IngressSection) (R
 	}
 
 	res := Result{}
-
-	for _, b := range ingress.TLSBundles {
-		if err := validateTLSBundle(b); err != nil {
-			return Result{}, err
-		}
-		action, err := upsertTLSBundle(ctx, exec, b)
-		if err != nil {
-			return Result{}, fmt.Errorf("tls_bundle %q: %w", b.ID, err)
-		}
-		appendBundleAction(&res, "tls_bundle:"+b.ID, action)
+	if err := reconcileTLSBundles(ctx, exec, ingress.TLSBundles, &res); err != nil {
+		return Result{}, err
 	}
-
-	for _, s := range ingress.Sites {
-		if err := validateIngressSite(s); err != nil {
-			return Result{}, err
-		}
-		action, err := upsertIngressSite(ctx, exec, s)
-		if err != nil {
-			return Result{}, fmt.Errorf("ingress_site %q: %w", s.ID, err)
-		}
-		appendBundleAction(&res, "ingress_site:"+s.ID, action)
+	if err := reconcileIngressSites(ctx, exec, ingress.Sites, &res); err != nil {
+		return Result{}, err
 	}
-
 	return res, nil
-}
-
-func appendBundleAction(r *Result, key, action string) {
-	switch action {
-	case "created":
-		r.Created = append(r.Created, key)
-	case "updated":
-		r.Updated = append(r.Updated, key)
-	case "noop":
-		r.Noop = append(r.Noop, key)
-	}
 }
 
 func validateTLSBundle(b TLSBundle) error {
@@ -73,42 +45,74 @@ func validateTLSBundle(b TLSBundle) error {
 	return nil
 }
 
-func upsertTLSBundle(ctx context.Context, exec DBTX, b TLSBundle) (string, error) {
-	domainsJSON, err := marshalSortedDomains(b.Domains)
-	if err != nil {
-		return "", fmt.Errorf("encode domains: %w", err)
-	}
-	issuer := b.Issuer
-	if issuer == "" {
-		issuer = "navigator"
-	}
-
-	queries := quartermasterdb.New(exec)
-	current, err := queries.GetBootstrapTLSBundle(ctx, b.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		if insertErr := queries.InsertBootstrapTLSBundle(ctx, quartermasterdb.InsertBootstrapTLSBundleParams{
-			BundleID: b.ID, ClusterID: b.ClusterID, Domains: domainsJSON, Issuer: issuer, Email: b.Email,
-		}); insertErr != nil {
-			return "", fmt.Errorf("insert: %w", insertErr)
+func reconcileTLSBundles(ctx context.Context, exec DBTX, bundles []TLSBundle, res *Result) error {
+	ids := make([]string, 0, len(bundles))
+	for _, b := range bundles {
+		if err := validateTLSBundle(b); err != nil {
+			return err
 		}
-		return "created", nil
-	case err != nil:
-		return "", fmt.Errorf("probe: %w", err)
+		if slices.Contains(ids, b.ID) {
+			return fmt.Errorf("tls_bundle id %q duplicated", b.ID)
+		}
+		ids = append(ids, b.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	queries := quartermasterdb.New(exec)
+	rows, err := queries.ListBootstrapTLSBundles(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("probe tls_bundles: %w", err)
+	}
+	current := make(map[string]quartermasterdb.ListBootstrapTLSBundlesRow, len(rows))
+	for _, row := range rows {
+		current[row.BundleID] = row
 	}
 
-	if current.ClusterID != b.ClusterID {
-		return "", fmt.Errorf("cluster_id drift: db=%q desired=%q (stable; refusing rewrite)", current.ClusterID, b.ClusterID)
+	var inserts quartermasterdb.InsertBootstrapTLSBundlesParams
+	var updates quartermasterdb.UpdateBootstrapTLSBundlesParams
+	for _, b := range bundles {
+		key := "tls_bundle:" + b.ID
+		domainsJSON, err := marshalSortedDomains(b.Domains)
+		if err != nil {
+			return fmt.Errorf("tls_bundle %q: encode domains: %w", b.ID, err)
+		}
+		issuer := b.Issuer
+		if issuer == "" {
+			issuer = "navigator"
+		}
+		row, exists := current[b.ID]
+		switch {
+		case !exists:
+			inserts.BundleIds = append(inserts.BundleIds, b.ID)
+			inserts.ClusterIds = append(inserts.ClusterIds, b.ClusterID)
+			inserts.Domains = append(inserts.Domains, domainsJSON)
+			inserts.Issuers = append(inserts.Issuers, issuer)
+			inserts.Emails = append(inserts.Emails, b.Email)
+			res.Created = append(res.Created, key)
+		case row.ClusterID != b.ClusterID:
+			return fmt.Errorf("tls_bundle %q: cluster_id drift: db=%q desired=%q (stable; refusing rewrite)", b.ID, row.ClusterID, b.ClusterID)
+		case jsonArrayEq(row.Domains, domainsJSON) && row.Issuer == issuer && row.Email == b.Email:
+			res.Noop = append(res.Noop, key)
+		default:
+			updates.BundleIds = append(updates.BundleIds, b.ID)
+			updates.Domains = append(updates.Domains, domainsJSON)
+			updates.Issuers = append(updates.Issuers, issuer)
+			updates.Emails = append(updates.Emails, b.Email)
+			res.Updated = append(res.Updated, key)
+		}
 	}
-	if jsonArrayEq(current.Domains, domainsJSON) && current.Issuer == issuer && current.Email == b.Email {
-		return "noop", nil
+	if len(inserts.BundleIds) > 0 {
+		if err := queries.InsertBootstrapTLSBundles(ctx, inserts); err != nil {
+			return fmt.Errorf("insert tls_bundles %v: %w", inserts.BundleIds, err)
+		}
 	}
-	if err := queries.UpdateBootstrapTLSBundle(ctx, quartermasterdb.UpdateBootstrapTLSBundleParams{
-		BundleID: b.ID, Domains: domainsJSON, Issuer: issuer, Email: b.Email,
-	}); err != nil {
-		return "", fmt.Errorf("update: %w", err)
+	if len(updates.BundleIds) > 0 {
+		if err := queries.UpdateBootstrapTLSBundles(ctx, updates); err != nil {
+			return fmt.Errorf("update tls_bundles %v: %w", updates.BundleIds, err)
+		}
 	}
-	return "updated", nil
+	return nil
 }
 
 func validateIngressSite(s IngressSite) error {
@@ -136,43 +140,76 @@ func validateIngressSite(s IngressSite) error {
 	return nil
 }
 
-func upsertIngressSite(ctx context.Context, exec DBTX, s IngressSite) (string, error) {
-	domainsJSON, err := marshalSortedDomains(s.Domains)
-	if err != nil {
-		return "", fmt.Errorf("encode domains: %w", err)
-	}
-	upstream := s.Upstream.Host + ":" + strconv.Itoa(s.Upstream.Port)
-
-	queries := quartermasterdb.New(exec)
-	current, err := queries.GetBootstrapIngressSite(ctx, s.ID)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		if insertErr := queries.InsertBootstrapIngressSite(ctx, quartermasterdb.InsertBootstrapIngressSiteParams{
-			SiteID: s.ID, ClusterID: s.ClusterID, NodeID: s.NodeID, Domains: domainsJSON,
-			TlsBundleID: s.TLSBundleID, Kind: s.Kind, Upstream: upstream,
-		}); insertErr != nil {
-			return "", fmt.Errorf("insert: %w", insertErr)
+func reconcileIngressSites(ctx context.Context, exec DBTX, sites []IngressSite, res *Result) error {
+	ids := make([]string, 0, len(sites))
+	for _, s := range sites {
+		if err := validateIngressSite(s); err != nil {
+			return err
 		}
-		return "created", nil
-	case err != nil:
-		return "", fmt.Errorf("probe: %w", err)
+		if slices.Contains(ids, s.ID) {
+			return fmt.Errorf("ingress_site id %q duplicated", s.ID)
+		}
+		ids = append(ids, s.ID)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	queries := quartermasterdb.New(exec)
+	rows, err := queries.ListBootstrapIngressSites(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("probe ingress_sites: %w", err)
+	}
+	current := make(map[string]quartermasterdb.ListBootstrapIngressSitesRow, len(rows))
+	for _, row := range rows {
+		current[row.SiteID] = row
 	}
 
-	if current.ClusterID != s.ClusterID {
-		return "", fmt.Errorf("cluster_id drift: db=%q desired=%q (stable; refusing rewrite)", current.ClusterID, s.ClusterID)
+	var inserts quartermasterdb.InsertBootstrapIngressSitesParams
+	var updates quartermasterdb.UpdateBootstrapIngressSitesParams
+	for _, s := range sites {
+		key := "ingress_site:" + s.ID
+		domainsJSON, err := marshalSortedDomains(s.Domains)
+		if err != nil {
+			return fmt.Errorf("ingress_site %q: encode domains: %w", s.ID, err)
+		}
+		upstream := s.Upstream.Host + ":" + strconv.Itoa(s.Upstream.Port)
+		row, exists := current[s.ID]
+		switch {
+		case !exists:
+			inserts.SiteIds = append(inserts.SiteIds, s.ID)
+			inserts.ClusterIds = append(inserts.ClusterIds, s.ClusterID)
+			inserts.NodeIds = append(inserts.NodeIds, s.NodeID)
+			inserts.Domains = append(inserts.Domains, domainsJSON)
+			inserts.TlsBundleIds = append(inserts.TlsBundleIds, s.TLSBundleID)
+			inserts.Kinds = append(inserts.Kinds, s.Kind)
+			inserts.Upstreams = append(inserts.Upstreams, upstream)
+			res.Created = append(res.Created, key)
+		case row.ClusterID != s.ClusterID:
+			return fmt.Errorf("ingress_site %q: cluster_id drift: db=%q desired=%q (stable; refusing rewrite)", s.ID, row.ClusterID, s.ClusterID)
+		case row.NodeID != s.NodeID:
+			return fmt.Errorf("ingress_site %q: node_id drift: db=%q desired=%q (stable; refusing rewrite)", s.ID, row.NodeID, s.NodeID)
+		case jsonArrayEq(row.Domains, domainsJSON) && row.TlsBundleID == s.TLSBundleID && row.Kind == s.Kind && row.Upstream == upstream:
+			res.Noop = append(res.Noop, key)
+		default:
+			updates.SiteIds = append(updates.SiteIds, s.ID)
+			updates.Domains = append(updates.Domains, domainsJSON)
+			updates.TlsBundleIds = append(updates.TlsBundleIds, s.TLSBundleID)
+			updates.Kinds = append(updates.Kinds, s.Kind)
+			updates.Upstreams = append(updates.Upstreams, upstream)
+			res.Updated = append(res.Updated, key)
+		}
 	}
-	if current.NodeID != s.NodeID {
-		return "", fmt.Errorf("node_id drift: db=%q desired=%q (stable; refusing rewrite)", current.NodeID, s.NodeID)
+	if len(inserts.SiteIds) > 0 {
+		if err := queries.InsertBootstrapIngressSites(ctx, inserts); err != nil {
+			return fmt.Errorf("insert ingress_sites %v: %w", inserts.SiteIds, err)
+		}
 	}
-	if jsonArrayEq(current.Domains, domainsJSON) && current.TlsBundleID == s.TLSBundleID && current.Kind == s.Kind && current.Upstream == upstream {
-		return "noop", nil
+	if len(updates.SiteIds) > 0 {
+		if err := queries.UpdateBootstrapIngressSites(ctx, updates); err != nil {
+			return fmt.Errorf("update ingress_sites %v: %w", updates.SiteIds, err)
+		}
 	}
-	if err := queries.UpdateBootstrapIngressSite(ctx, quartermasterdb.UpdateBootstrapIngressSiteParams{
-		SiteID: s.ID, Domains: domainsJSON, TlsBundleID: s.TLSBundleID, Kind: s.Kind, Upstream: upstream,
-	}); err != nil {
-		return "", fmt.Errorf("update: %w", err)
-	}
-	return "updated", nil
+	return nil
 }
 
 // marshalSortedDomains returns a canonical JSON array of domain names so the

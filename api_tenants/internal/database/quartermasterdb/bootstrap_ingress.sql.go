@@ -7,6 +7,8 @@ package quartermasterdb
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
 
 const declareClusterTLSBundle = `-- name: DeclareClusterTLSBundle :exec
@@ -24,68 +26,6 @@ type DeclareClusterTLSBundleParams struct {
 func (q *Queries) DeclareClusterTLSBundle(ctx context.Context, arg DeclareClusterTLSBundleParams) error {
 	_, err := q.db.ExecContext(ctx, declareClusterTLSBundle, arg.BundleID, arg.ClusterID, arg.Domains)
 	return err
-}
-
-const getBootstrapIngressSite = `-- name: GetBootstrapIngressSite :one
-SELECT cluster_id,
-       node_id,
-       COALESCE(domains::text, '[]')::text AS domains,
-       tls_bundle_id,
-       kind,
-       upstream
-FROM quartermaster.ingress_sites
-WHERE site_id = $1::text
-`
-
-type GetBootstrapIngressSiteRow struct {
-	ClusterID   string `db:"cluster_id" json:"cluster_id"`
-	NodeID      string `db:"node_id" json:"node_id"`
-	Domains     string `db:"domains" json:"domains"`
-	TlsBundleID string `db:"tls_bundle_id" json:"tls_bundle_id"`
-	Kind        string `db:"kind" json:"kind"`
-	Upstream    string `db:"upstream" json:"upstream"`
-}
-
-func (q *Queries) GetBootstrapIngressSite(ctx context.Context, siteID string) (GetBootstrapIngressSiteRow, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapIngressSite, siteID)
-	var i GetBootstrapIngressSiteRow
-	err := row.Scan(
-		&i.ClusterID,
-		&i.NodeID,
-		&i.Domains,
-		&i.TlsBundleID,
-		&i.Kind,
-		&i.Upstream,
-	)
-	return i, err
-}
-
-const getBootstrapTLSBundle = `-- name: GetBootstrapTLSBundle :one
-SELECT cluster_id,
-       COALESCE(domains::text, '[]')::text AS domains,
-       issuer,
-       email
-FROM quartermaster.tls_bundles
-WHERE bundle_id = $1::text
-`
-
-type GetBootstrapTLSBundleRow struct {
-	ClusterID string `db:"cluster_id" json:"cluster_id"`
-	Domains   string `db:"domains" json:"domains"`
-	Issuer    string `db:"issuer" json:"issuer"`
-	Email     string `db:"email" json:"email"`
-}
-
-func (q *Queries) GetBootstrapTLSBundle(ctx context.Context, bundleID string) (GetBootstrapTLSBundleRow, error) {
-	row := q.db.QueryRowContext(ctx, getBootstrapTLSBundle, bundleID)
-	var i GetBootstrapTLSBundleRow
-	err := row.Scan(
-		&i.ClusterID,
-		&i.Domains,
-		&i.Issuer,
-		&i.Email,
-	)
-	return i, err
 }
 
 const getUndeclaredPrivateClusterBaseURL = `-- name: GetUndeclaredPrivateClusterBaseURL :one
@@ -106,22 +46,88 @@ func (q *Queries) GetUndeclaredPrivateClusterBaseURL(ctx context.Context, cluste
 	return base_url, err
 }
 
-const insertBootstrapIngressSite = `-- name: InsertBootstrapIngressSite :exec
+const insertBootstrapIngressSites = `-- name: InsertBootstrapIngressSites :exec
 INSERT INTO quartermaster.ingress_sites (
     site_id, cluster_id, node_id, domains, tls_bundle_id, kind, upstream, updated_at
-) VALUES (
-    $1::text,
-    $2::text,
-    $3::text,
-    $4::text::jsonb,
-    $5::text,
-    $6::text,
-    $7::text,
-    NOW()
 )
+SELECT input.site_id, input.cluster_id, input.node_id, input.domains::jsonb,
+       input.tls_bundle_id, input.kind, input.upstream, NOW()
+FROM (SELECT unnest($1::text[]) AS site_id,
+             unnest($2::text[]) AS cluster_id,
+             unnest($3::text[]) AS node_id,
+             unnest($4::text[]) AS domains,
+             unnest($5::text[]) AS tls_bundle_id,
+             unnest($6::text[]) AS kind,
+             unnest($7::text[]) AS upstream) AS input
 `
 
-type InsertBootstrapIngressSiteParams struct {
+type InsertBootstrapIngressSitesParams struct {
+	SiteIds      []string `db:"site_ids" json:"site_ids"`
+	ClusterIds   []string `db:"cluster_ids" json:"cluster_ids"`
+	NodeIds      []string `db:"node_ids" json:"node_ids"`
+	Domains      []string `db:"domains" json:"domains"`
+	TlsBundleIds []string `db:"tls_bundle_ids" json:"tls_bundle_ids"`
+	Kinds        []string `db:"kinds" json:"kinds"`
+	Upstreams    []string `db:"upstreams" json:"upstreams"`
+}
+
+func (q *Queries) InsertBootstrapIngressSites(ctx context.Context, arg InsertBootstrapIngressSitesParams) error {
+	_, err := q.db.ExecContext(ctx, insertBootstrapIngressSites,
+		pq.Array(arg.SiteIds),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.NodeIds),
+		pq.Array(arg.Domains),
+		pq.Array(arg.TlsBundleIds),
+		pq.Array(arg.Kinds),
+		pq.Array(arg.Upstreams),
+	)
+	return err
+}
+
+const insertBootstrapTLSBundles = `-- name: InsertBootstrapTLSBundles :exec
+INSERT INTO quartermaster.tls_bundles (
+    bundle_id, cluster_id, domains, issuer, email, updated_at
+)
+SELECT input.bundle_id, input.cluster_id, input.domains::jsonb, input.issuer, input.email, NOW()
+FROM (SELECT unnest($1::text[]) AS bundle_id,
+             unnest($2::text[]) AS cluster_id,
+             unnest($3::text[]) AS domains,
+             unnest($4::text[]) AS issuer,
+             unnest($5::text[]) AS email) AS input
+`
+
+type InsertBootstrapTLSBundlesParams struct {
+	BundleIds  []string `db:"bundle_ids" json:"bundle_ids"`
+	ClusterIds []string `db:"cluster_ids" json:"cluster_ids"`
+	Domains    []string `db:"domains" json:"domains"`
+	Issuers    []string `db:"issuers" json:"issuers"`
+	Emails     []string `db:"emails" json:"emails"`
+}
+
+func (q *Queries) InsertBootstrapTLSBundles(ctx context.Context, arg InsertBootstrapTLSBundlesParams) error {
+	_, err := q.db.ExecContext(ctx, insertBootstrapTLSBundles,
+		pq.Array(arg.BundleIds),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.Domains),
+		pq.Array(arg.Issuers),
+		pq.Array(arg.Emails),
+	)
+	return err
+}
+
+const listBootstrapIngressSites = `-- name: ListBootstrapIngressSites :many
+SELECT site_id,
+       cluster_id,
+       node_id,
+       COALESCE(domains::text, '[]')::text AS domains,
+       tls_bundle_id,
+       kind,
+       upstream
+FROM quartermaster.ingress_sites
+WHERE site_id = ANY($1::text[])
+`
+
+type ListBootstrapIngressSitesRow struct {
 	SiteID      string `db:"site_id" json:"site_id"`
 	ClusterID   string `db:"cluster_id" json:"cluster_id"`
 	NodeID      string `db:"node_id" json:"node_id"`
@@ -131,33 +137,48 @@ type InsertBootstrapIngressSiteParams struct {
 	Upstream    string `db:"upstream" json:"upstream"`
 }
 
-func (q *Queries) InsertBootstrapIngressSite(ctx context.Context, arg InsertBootstrapIngressSiteParams) error {
-	_, err := q.db.ExecContext(ctx, insertBootstrapIngressSite,
-		arg.SiteID,
-		arg.ClusterID,
-		arg.NodeID,
-		arg.Domains,
-		arg.TlsBundleID,
-		arg.Kind,
-		arg.Upstream,
-	)
-	return err
+func (q *Queries) ListBootstrapIngressSites(ctx context.Context, siteIds []string) ([]ListBootstrapIngressSitesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapIngressSites, pq.Array(siteIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapIngressSitesRow{}
+	for rows.Next() {
+		var i ListBootstrapIngressSitesRow
+		if err := rows.Scan(
+			&i.SiteID,
+			&i.ClusterID,
+			&i.NodeID,
+			&i.Domains,
+			&i.TlsBundleID,
+			&i.Kind,
+			&i.Upstream,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const insertBootstrapTLSBundle = `-- name: InsertBootstrapTLSBundle :exec
-INSERT INTO quartermaster.tls_bundles (
-    bundle_id, cluster_id, domains, issuer, email, updated_at
-) VALUES (
-    $1::text,
-    $2::text,
-    $3::text::jsonb,
-    $4::text,
-    $5::text,
-    NOW()
-)
+const listBootstrapTLSBundles = `-- name: ListBootstrapTLSBundles :many
+SELECT bundle_id,
+       cluster_id,
+       COALESCE(domains::text, '[]')::text AS domains,
+       issuer,
+       email
+FROM quartermaster.tls_bundles
+WHERE bundle_id = ANY($1::text[])
 `
 
-type InsertBootstrapTLSBundleParams struct {
+type ListBootstrapTLSBundlesRow struct {
 	BundleID  string `db:"bundle_id" json:"bundle_id"`
 	ClusterID string `db:"cluster_id" json:"cluster_id"`
 	Domains   string `db:"domains" json:"domains"`
@@ -165,83 +186,95 @@ type InsertBootstrapTLSBundleParams struct {
 	Email     string `db:"email" json:"email"`
 }
 
-func (q *Queries) InsertBootstrapTLSBundle(ctx context.Context, arg InsertBootstrapTLSBundleParams) error {
-	_, err := q.db.ExecContext(ctx, insertBootstrapTLSBundle,
-		arg.BundleID,
-		arg.ClusterID,
-		arg.Domains,
-		arg.Issuer,
-		arg.Email,
-	)
-	return err
+func (q *Queries) ListBootstrapTLSBundles(ctx context.Context, bundleIds []string) ([]ListBootstrapTLSBundlesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBootstrapTLSBundles, pq.Array(bundleIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBootstrapTLSBundlesRow{}
+	for rows.Next() {
+		var i ListBootstrapTLSBundlesRow
+		if err := rows.Scan(
+			&i.BundleID,
+			&i.ClusterID,
+			&i.Domains,
+			&i.Issuer,
+			&i.Email,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const updateBootstrapIngressSite = `-- name: UpdateBootstrapIngressSite :exec
-WITH input AS (
-    SELECT $1::text AS site_id,
-           $2::text AS domains,
-           $3::text AS tls_bundle_id,
-           $4::text AS kind,
-           $5::text AS upstream
-)
-UPDATE quartermaster.ingress_sites
+const updateBootstrapIngressSites = `-- name: UpdateBootstrapIngressSites :exec
+UPDATE quartermaster.ingress_sites AS sites
 SET domains = input.domains::jsonb,
     tls_bundle_id = input.tls_bundle_id,
     kind = input.kind,
     upstream = input.upstream,
     updated_at = NOW()
-FROM input
-WHERE ingress_sites.site_id = input.site_id
+FROM (SELECT unnest($1::text[]) AS site_id,
+             unnest($2::text[]) AS domains,
+             unnest($3::text[]) AS tls_bundle_id,
+             unnest($4::text[]) AS kind,
+             unnest($5::text[]) AS upstream) AS input
+WHERE sites.site_id = input.site_id
 `
 
-type UpdateBootstrapIngressSiteParams struct {
-	SiteID      string `db:"site_id" json:"site_id"`
-	Domains     string `db:"domains" json:"domains"`
-	TlsBundleID string `db:"tls_bundle_id" json:"tls_bundle_id"`
-	Kind        string `db:"kind" json:"kind"`
-	Upstream    string `db:"upstream" json:"upstream"`
+type UpdateBootstrapIngressSitesParams struct {
+	SiteIds      []string `db:"site_ids" json:"site_ids"`
+	Domains      []string `db:"domains" json:"domains"`
+	TlsBundleIds []string `db:"tls_bundle_ids" json:"tls_bundle_ids"`
+	Kinds        []string `db:"kinds" json:"kinds"`
+	Upstreams    []string `db:"upstreams" json:"upstreams"`
 }
 
-func (q *Queries) UpdateBootstrapIngressSite(ctx context.Context, arg UpdateBootstrapIngressSiteParams) error {
-	_, err := q.db.ExecContext(ctx, updateBootstrapIngressSite,
-		arg.SiteID,
-		arg.Domains,
-		arg.TlsBundleID,
-		arg.Kind,
-		arg.Upstream,
+func (q *Queries) UpdateBootstrapIngressSites(ctx context.Context, arg UpdateBootstrapIngressSitesParams) error {
+	_, err := q.db.ExecContext(ctx, updateBootstrapIngressSites,
+		pq.Array(arg.SiteIds),
+		pq.Array(arg.Domains),
+		pq.Array(arg.TlsBundleIds),
+		pq.Array(arg.Kinds),
+		pq.Array(arg.Upstreams),
 	)
 	return err
 }
 
-const updateBootstrapTLSBundle = `-- name: UpdateBootstrapTLSBundle :exec
-WITH input AS (
-    SELECT $1::text AS bundle_id,
-           $2::text AS domains,
-           $3::text AS issuer,
-           $4::text AS email
-)
-UPDATE quartermaster.tls_bundles
+const updateBootstrapTLSBundles = `-- name: UpdateBootstrapTLSBundles :exec
+UPDATE quartermaster.tls_bundles AS bundles
 SET domains = input.domains::jsonb,
     issuer = input.issuer,
     email = input.email,
     updated_at = NOW()
-FROM input
-WHERE tls_bundles.bundle_id = input.bundle_id
+FROM (SELECT unnest($1::text[]) AS bundle_id,
+             unnest($2::text[]) AS domains,
+             unnest($3::text[]) AS issuer,
+             unnest($4::text[]) AS email) AS input
+WHERE bundles.bundle_id = input.bundle_id
 `
 
-type UpdateBootstrapTLSBundleParams struct {
-	BundleID string `db:"bundle_id" json:"bundle_id"`
-	Domains  string `db:"domains" json:"domains"`
-	Issuer   string `db:"issuer" json:"issuer"`
-	Email    string `db:"email" json:"email"`
+type UpdateBootstrapTLSBundlesParams struct {
+	BundleIds []string `db:"bundle_ids" json:"bundle_ids"`
+	Domains   []string `db:"domains" json:"domains"`
+	Issuers   []string `db:"issuers" json:"issuers"`
+	Emails    []string `db:"emails" json:"emails"`
 }
 
-func (q *Queries) UpdateBootstrapTLSBundle(ctx context.Context, arg UpdateBootstrapTLSBundleParams) error {
-	_, err := q.db.ExecContext(ctx, updateBootstrapTLSBundle,
-		arg.BundleID,
-		arg.Domains,
-		arg.Issuer,
-		arg.Email,
+func (q *Queries) UpdateBootstrapTLSBundles(ctx context.Context, arg UpdateBootstrapTLSBundlesParams) error {
+	_, err := q.db.ExecContext(ctx, updateBootstrapTLSBundles,
+		pq.Array(arg.BundleIds),
+		pq.Array(arg.Domains),
+		pq.Array(arg.Issuers),
+		pq.Array(arg.Emails),
 	)
 	return err
 }

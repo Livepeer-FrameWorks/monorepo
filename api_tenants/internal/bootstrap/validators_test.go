@@ -2,8 +2,9 @@ package bootstrap
 
 import (
 	"context"
-	"database/sql"
 	"testing"
+
+	"frameworks/api_tenants/internal/database/quartermasterdb"
 
 	"github.com/DATA-DOG/go-sqlmock"
 )
@@ -232,70 +233,28 @@ func TestSelectMatchingClusters(t *testing.T) {
 	}
 }
 
-func TestResolveNodeAdvertiseHost(t *testing.T) {
-	t.Run("returns_wireguard_ip", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock: %v", err)
-		}
-		defer db.Close() //nolint:errcheck
-		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
-			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("c1", "10.0.0.2", false))
-
-		got, terminal, err := resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
-		if err != nil {
-			t.Fatalf("resolveNodeAdvertiseHost: %v", err)
-		}
-		if got != "10.0.0.2" || terminal {
-			t.Fatalf("host = %q terminal = %v, want 10.0.0.2 on a usable node", got, terminal)
-		}
-	})
-
-	t.Run("not_found", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock: %v", err)
-		}
-		defer db.Close() //nolint:errcheck
-		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
-			WithArgs("n1").
-			WillReturnError(sql.ErrNoRows)
-		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
-		if err == nil {
-			t.Fatal("expected error when node missing")
-		}
-	})
-
-	t.Run("cluster_mismatch", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock: %v", err)
-		}
-		defer db.Close() //nolint:errcheck
-		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
-			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("other", "10.0.0.2", false))
-
-		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
-		if err == nil {
-			t.Fatal("expected error for cluster mismatch")
-		}
-	})
-
-	t.Run("empty_wireguard_ip", func(t *testing.T) {
-		db, mock, err := sqlmock.New()
-		if err != nil {
-			t.Fatalf("sqlmock: %v", err)
-		}
-		defer db.Close() //nolint:errcheck
-		mock.ExpectQuery("FROM quartermaster.infrastructure_nodes").
-			WithArgs("n1").
-			WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "wireguard_ip", "terminal"}).AddRow("c1", "", false))
-
-		_, _, err = resolveNodeAdvertiseHost(context.Background(), db, "c1", "n1")
-		if err == nil {
-			t.Fatal("expected error when wireguard_ip empty")
-		}
-	})
+func TestNodeAdvertiseHost(t *testing.T) {
+	nodes := map[string]quartermasterdb.ListBootstrapNodeAdvertiseHostsRow{
+		"usable":   {NodeID: "usable", ClusterID: "c1", WireguardIp: "10.0.0.2"},
+		"no-mesh":  {NodeID: "no-mesh", ClusterID: "c1"},
+		"terminal": {NodeID: "terminal", ClusterID: "c1", Terminal: true},
+	}
+	for _, tt := range []struct {
+		name, cluster, node, wantHost string
+		wantTerminal, wantErr         bool
+	}{
+		{name: "usable node", cluster: "c1", node: "usable", wantHost: "10.0.0.2"},
+		{name: "terminal node", cluster: "c1", node: "terminal", wantTerminal: true},
+		{name: "unknown node", cluster: "c1", node: "unknown", wantErr: true},
+		{name: "node of another cluster", cluster: "c2", node: "usable", wantErr: true},
+		{name: "terminal node of another cluster", cluster: "c2", node: "terminal", wantErr: true},
+		{name: "node without mesh address", cluster: "c1", node: "no-mesh", wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			host, terminal, err := nodeAdvertiseHost(nodes, tt.cluster, tt.node)
+			if (err != nil) != tt.wantErr || host != tt.wantHost || terminal != tt.wantTerminal {
+				t.Fatalf("host=%q terminal=%v err=%v", host, terminal, err)
+			}
+		})
+	}
 }
