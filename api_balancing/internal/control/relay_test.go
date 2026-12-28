@@ -828,6 +828,7 @@ func TestSendRelayCoverageMatchesForwardCommandOneof(t *testing.T) {
 			return SendDrainStream(context.Background(), "node-1", &ipcpb.DrainStreamRequest{RuntimeName: "live+demo"})
 		},
 		"reclaim_dvr_segment": func() error { return SendReclaimDVRSegment("node-1", &ipcpb.ReclaimDVRSegment{}) },
+		"dvr_repair_list":     func() error { return SendDVRRepairList("node-1", &ipcpb.DVRRepairListRequest{}) },
 	}
 
 	oneofFields := foghornrelaypb.File_foghorn_relay_proto.Messages().ByName("ForwardCommandRequest").Oneofs().ByName("command").Fields()
