@@ -1440,11 +1440,11 @@ func TestReconciliationReservesSinglePeerRunnerBeforeLaunch(t *testing.T) {
 func TestStalePeerRunnerCleanupCannotClearSuccessorConnection(t *testing.T) {
 	pm := newTestPeerManager(t, "cluster-a", nil, true)
 	successorStream := &capturePeerChannelStream{}
-	successorSendCh := make(chan *foghornfederationpb.PeerMessage, 1)
+	successorMailbox := newPeerMailbox()
 	canceled := false
 	ps := &peerState{
 		addr: "remote-1:18029", runnerToken: 2, connected: true,
-		stream: successorStream, sendCh: successorSendCh, cancel: func() { canceled = true },
+		stream: successorStream, mailbox: successorMailbox, cancel: func() { canceled = true },
 	}
 	pm.mu.Lock()
 	pm.peers["remote-1"] = ps
@@ -1453,7 +1453,7 @@ func TestStalePeerRunnerCleanupCannotClearSuccessorConnection(t *testing.T) {
 	pm.releasePeerRunner(peerConnectRequest{clusterID: "remote-1", state: ps, token: 1})
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	if canceled || ps.runnerToken != 2 || !ps.connected || ps.stream != successorStream || ps.sendCh != successorSendCh || ps.cancel == nil {
+	if canceled || ps.runnerToken != 2 || !ps.connected || ps.stream != successorStream || ps.mailbox != successorMailbox || ps.cancel == nil {
 		t.Fatalf("stale runner cleanup mutated successor state: %+v", ps)
 	}
 }

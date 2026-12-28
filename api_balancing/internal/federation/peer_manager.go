@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"frameworks/api_balancing/internal/artifactoutbox"
@@ -96,8 +95,7 @@ type peerState struct {
 	lifecycle     peerLifecycleType
 	cancel        context.CancelFunc
 	stream        foghornfederationpb.FoghornFederation_PeerChannelClient
-	sendCh        chan *foghornfederationpb.PeerMessage // owned by the per-peer writer goroutine; producers enqueue, never Send directly
-	dropped       atomic.Uint64                         // frames evicted (drop-oldest) because the mailbox was full (backpressured peer)
+	mailbox       *peerMailbox // frames for the per-peer writer goroutine; producers enqueue, never Send directly
 	lastRefresh   time.Time
 	connected     bool
 	runnerToken   uint64
@@ -1011,11 +1009,6 @@ const (
 	// and leader connectivity from Redis, independent of the lease poll.
 	standbySyncInterval = 5 * time.Second
 	leaderRole          = "peer_manager"
-	// peerSendQueueSize bounds the per-peer writer mailbox. Every federation frame
-	// is best-effort with its own backstop (periodic re-push, or a TTL on the
-	// receiver's cache), so on overflow the oldest frame is evicted (latest-wins)
-	// rather than stalling a producer that may hold pm.mu.
-	peerSendQueueSize = 256
 )
 
 // run is the main goroutine. It loops trying to acquire the leader lease;
@@ -1784,18 +1777,32 @@ func (pm *PeerManager) connectPeer(request peerConnectRequest) {
 			continue
 		}
 		ps.stream = stream
-		ps.sendCh = make(chan *foghornfederationpb.PeerMessage, peerSendQueueSize)
+		if ps.mailbox == nil {
+			ps.mailbox = newPeerMailbox()
+		}
+		// What an earlier connection left here are ends of streams. They are only
+		// for a peer that still carries their tenant.
+		ps.mailbox.retainTenants(func(tenantID string) bool {
+			if len(ps.tenantIDs) == 0 {
+				return ps.lifecycle != peerStreamScoped
+			}
+			return peerHasTenant(ps, tenantID)
+		})
 		ps.connected = true
-		sendCh := ps.sendCh
+		mailbox := ps.mailbox
 		pm.mu.Unlock()
 		pm.publishPeerConnectivity()
 
 		// One writer goroutine per connection. Every producer — the leader push
-		// loops and the trigger-path BroadcastStreamLifecycle — enqueues onto
-		// sendCh; only this goroutine calls stream.Send. That keeps gRPC Sends
+		// loops and the trigger-path BroadcastStreamLifecycle — enqueues into
+		// the mailbox; only this goroutine calls stream.Send. That keeps gRPC Sends
 		// non-concurrent and stops a wedged peer from stalling a producer that
 		// holds pm.mu.
-		go pm.peerWriteLoop(ctx, clusterID, sendCh, stream, cancel)
+		written := make(chan struct{})
+		go func() {
+			defer close(written)
+			pm.peerWriteLoop(ctx, clusterID, mailbox, stream, cancel)
+		}()
 
 		pm.logger.WithFields(logging.Fields{"peer_cluster": clusterID, "peer_addr": addr}).Info("PeerChannel connected")
 		pm.emitFederationEvent(&ipcpb.FederationEventData{
@@ -1807,20 +1814,21 @@ func (pm *PeerManager) connectPeer(request peerConnectRequest) {
 		// Receive loop — processes incoming messages until the stream closes
 		pm.recvLoop(clusterID, stream)
 
+		cancel() // also ends peerWriteLoop, which must be done with the mailbox before the next connection
+		<-written
 		pm.mu.Lock()
 		current, ok = pm.peers[clusterID]
 		owned := ok && current == ps && ps.runnerToken == token
 		if owned {
 			ps.connected = false
 			ps.stream = nil
-			ps.sendCh = nil
+			ps.mailbox.keepRemovals()
 		}
 		pm.mu.Unlock()
 		if owned {
 			pm.publishPeerConnectivity()
 		}
 
-		cancel() // also unblocks peerWriteLoop via ctx
 		if !owned {
 			return
 		}
@@ -1847,7 +1855,6 @@ func (pm *PeerManager) releasePeerRunner(request peerConnectRequest) {
 	current.cancel = nil
 	current.connected = false
 	current.stream = nil
-	current.sendCh = nil
 	current.runnerToken = 0
 }
 
@@ -1872,68 +1879,32 @@ func (pm *PeerManager) touchConnectedPeers() {
 	}
 }
 
-// enqueue offers a frame to a peer's writer goroutine without blocking. Callers
-// may hold pm.mu (R or W): the channel op never blocks. Producers must never call
-// stream.Send directly — the single-writer invariant is what keeps gRPC Sends
-// non-concurrent and keeps a backpressured peer from stalling the leader loop.
+// enqueue hands a frame to a peer's writer goroutine without blocking. Callers
+// may hold pm.mu (R or W). Producers must never call stream.Send directly — the
+// single-writer invariant is what keeps gRPC Sends non-concurrent and keeps a
+// backpressured peer from stalling the leader loop.
 //
-// Backpressure policy is latest-wins (drop-oldest). Every federation frame is
-// best-effort with its own backstop, so evicting one under load is safe and
-// dropping the newest (letting a stale frame drain later) would be worse:
-//   - live StreamAds, artifact ads, and live-lifecycle events re-push every
-//     periodic tick;
-//   - an offline-lifecycle event is backstopped by the receiver's RemoteLiveStream
-//     30s TTL, which expires on its own once the live re-push stops;
-//   - a ReplicationEvent is an ephemeral loop-prevention hint (RemoteReplication
-//     5min TTL, never refreshed) — losing it only risks a redundant origin pull.
-//
-// No frame needs guaranteed delivery, so there is deliberately one mailbox.
-func (pm *PeerManager) enqueue(peerID string, ps *peerState, msg *foghornfederationpb.PeerMessage) bool {
-	if !ps.connected || ps.sendCh == nil {
+// A frame waiting for a slow peer is replaced by a newer one about the same
+// stream and never by one about another stream (peerMailbox).
+func (pm *PeerManager) enqueue(ps *peerState, msg *foghornfederationpb.PeerMessage) bool {
+	if !ps.connected || ps.mailbox == nil {
 		return false
 	}
-	// Fast path: room in the mailbox.
-	select {
-	case ps.sendCh <- msg:
-		return true
-	default:
-	}
-	// Full: evict the oldest queued frame to make room for the fresher one.
-	select {
-	case <-ps.sendCh:
-		if n := ps.dropped.Add(1); n%peerSendQueueSize == 1 {
-			pm.logger.WithFields(logging.Fields{"peer_cluster": peerID, "dropped_total": n}).Debug("peer send queue full; evicting oldest frame (latest-wins)")
-		}
-	default:
-	}
-	// Enqueue the fresh frame; if a concurrent producer refilled the slot, drop
-	// this one rather than block.
-	select {
-	case ps.sendCh <- msg:
-		return true
-	default:
-		ps.dropped.Add(1)
-		return false
-	}
+	ps.mailbox.put(msg)
+	return true
 }
 
 // peerWriteLoop is the sole sender on a peer's stream. It drains the mailbox
 // until the connection context is cancelled or a Send fails; a Send failure
-// cancels the context so recvLoop unwinds and connectPeer reconnects.
-func (pm *PeerManager) peerWriteLoop(ctx context.Context, peerID string, sendCh <-chan *foghornfederationpb.PeerMessage, stream foghornfederationpb.FoghornFederation_PeerChannelClient, cancel context.CancelFunc) {
-	for {
-		select {
-		case <-ctx.Done():
+// cancels the context so recvLoop unwinds and connectPeer reconnects. The frame
+// that failed goes back into the mailbox, where the reconnect decides about it.
+func (pm *PeerManager) peerWriteLoop(ctx context.Context, peerID string, mailbox *peerMailbox, stream foghornfederationpb.FoghornFederation_PeerChannelClient, cancel context.CancelFunc) {
+	for msg := mailbox.next(ctx); msg != nil; msg = mailbox.next(ctx) {
+		if err := stream.Send(msg); err != nil {
+			pm.logger.WithError(err).WithField("peer_cluster", peerID).Debug("peer writer Send failed; tearing down connection")
+			mailbox.put(msg)
+			cancel()
 			return
-		case msg, ok := <-sendCh:
-			if !ok {
-				return
-			}
-			if err := stream.Send(msg); err != nil {
-				pm.logger.WithError(err).WithField("peer_cluster", peerID).Debug("peer writer Send failed; tearing down connection")
-				cancel()
-				return
-			}
 		}
 	}
 }
@@ -2159,7 +2130,7 @@ func (pm *PeerManager) pushArtifacts() {
 			},
 		}
 		pm.touchPool(peerID)
-		pm.enqueue(peerID, ps, msg)
+		pm.enqueue(ps, msg)
 	}
 }
 
@@ -2481,7 +2452,7 @@ func (pm *PeerManager) sendStreamAdsToPeerLocked(peerID string, ps *peerState, m
 		if !pm.shouldSendStreamToPeer(peerID, ps, ad.InternalName, ad.TenantId) {
 			continue
 		}
-		pm.enqueue(peerID, ps, msg)
+		pm.enqueue(ps, msg)
 	}
 }
 
@@ -2528,7 +2499,7 @@ func (pm *PeerManager) refreshRemoteLiveStreams(sm *state.StreamStateManager, on
 			if !pm.shouldSendStreamToPeer(peerID, ps, ss.InternalName, membership.TenantID) {
 				continue
 			}
-			pm.enqueue(peerID, ps, lifecycle)
+			pm.enqueue(ps, lifecycle)
 		}
 	}
 }
@@ -2637,15 +2608,15 @@ func originPullCompletedEvent(streamName string, loc control.Location, originClu
 // broadcastToPeers sends a message to all connected peer channels. Used for
 // replication-complete events — a best-effort loop-prevention hint (the
 // receiver's RemoteReplication entry is a 5min TTL, never refreshed), so it
-// rides the same best-effort mailbox as everything else.
+// rides the same mailbox as everything else.
 func (pm *PeerManager) broadcastToPeers(msg *foghornfederationpb.PeerMessage) {
 	pm.mu.RLock()
 	defer pm.mu.RUnlock()
-	for peerID, ps := range pm.peers {
+	for _, ps := range pm.peers {
 		if !ps.connected || ps.stream == nil {
 			continue
 		}
-		pm.enqueue(peerID, ps, msg)
+		pm.enqueue(ps, msg)
 	}
 }
 
@@ -2732,12 +2703,12 @@ func (pm *PeerManager) BroadcastStreamLifecycle(ctx context.Context, internalNam
 			}
 			return fmt.Errorf("required federation peer %s is not authorized for tenant lifecycle", peerID)
 		}
-		if !ps.connected || ps.stream == nil || ps.sendCh == nil {
+		if !ps.connected || ps.stream == nil || ps.mailbox == nil {
 			return fmt.Errorf("required federation peer %s is not connected", peerID)
 		}
 	}
 	for peerID, ps := range required {
-		if !pm.enqueue(peerID, ps, msg) {
+		if !pm.enqueue(ps, msg) {
 			return fmt.Errorf("required federation peer %s lifecycle mailbox is unavailable", peerID)
 		}
 	}

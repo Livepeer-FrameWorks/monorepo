@@ -52,6 +52,9 @@ replica takes its 15s lease within a second of expiry and advertises on each
 PeerChannel as soon as it connects, without waiting for the 5s push. A peer's
 30s window starts at the edge report an advertisement carries, which is up to
 one 10s report interval old when sent, so the handoff has to fit in what is left.
+Frames for a peer that reads slowly wait as one newest version per stream and kind,
+so no stream's refresh displaces another stream's advertisement. The end of a stream
+that could not be sent is kept for the next connection.
 
 **Legacy `/source` (Mist source resolution).** This path does not read the
 federated directory at all. It resolves `origin_cluster_id` for the stream — from

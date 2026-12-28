@@ -33,16 +33,16 @@ const (
 
 // presencePeer attaches a connected, tenant-authorized peer with a mailbox, so
 // enqueued frames can be read without a writer goroutine.
-func presencePeer(pm *PeerManager, peerID string) chan *foghornfederationpb.PeerMessage {
-	ch := make(chan *foghornfederationpb.PeerMessage, peerSendQueueSize)
+func presencePeer(pm *PeerManager, peerID string) *peerMailbox {
+	ch := newPeerMailbox()
 	pm.mu.Lock()
-	pm.peers[peerID] = &peerState{connected: true, stream: &capturePeerChannelStream{}, sendCh: ch,
+	pm.peers[peerID] = &peerState{connected: true, stream: &capturePeerChannelStream{}, mailbox: ch,
 		lifecycle: peerAlwaysOn, tenantIDs: []string{presenceTenant}}
 	pm.mu.Unlock()
 	return ch
 }
 
-func presenceLeader(t *testing.T, sm *state.StreamStateManager, registry *control.StreamRegistry) chan *foghornfederationpb.PeerMessage {
+func presenceLeader(t *testing.T, sm *state.StreamStateManager, registry *control.StreamRegistry) *peerMailbox {
 	t.Helper()
 	pm := newTestPeerManager(t, presenceCluster, nil, true)
 	pm.controlCellID = presenceCell
@@ -78,19 +78,19 @@ func flipPresencePlayable(t *testing.T, sm *state.StreamStateManager) {
 	}
 }
 
-func awaitPresenceAd(t *testing.T, ch chan *foghornfederationpb.PeerMessage) *foghornfederationpb.StreamAdvertisement {
+func awaitPresenceAd(t *testing.T, ch *peerMailbox) *foghornfederationpb.StreamAdvertisement {
 	t.Helper()
-	select {
-	case msg := <-ch:
-		ad := msg.GetStreamAd()
-		if ad == nil {
-			t.Fatalf("expected a stream advertisement, got %#v", msg.GetPayload())
-		}
-		return ad
-	case <-time.After(presenceWait):
+	ctx, cancel := context.WithTimeout(context.Background(), presenceWait)
+	defer cancel()
+	msg := ch.next(ctx)
+	if msg == nil {
 		t.Fatalf("no stream advertisement within %s of the origin becoming present", presenceWait)
-		return nil
 	}
+	ad := msg.GetStreamAd()
+	if ad == nil {
+		t.Fatalf("expected a stream advertisement, got %#v", msg.GetPayload())
+	}
+	return ad
 }
 
 func assertPresentOriginAd(t *testing.T, ad *foghornfederationpb.StreamAdvertisement) {
@@ -164,20 +164,18 @@ func TestStreamPresenceAdvertisesWhenOriginBecomesPlayable(t *testing.T) {
 
 	// Only the leader holds PeerChannels in production; a follower with a peer
 	// attached still must not send.
-	select {
-	case msg := <-followerPeer:
+	time.Sleep(300 * time.Millisecond)
+	if msg := followerPeer.take(); msg != nil {
 		t.Fatalf("non-leader replica advertised: %#v", msg.GetPayload())
-	case <-time.After(300 * time.Millisecond):
 	}
 
 	// Further writes that leave the same origin present are coalesced into the
 	// advertisement already sent.
 	flipPresencePlayable(t, sm)
 	sm.UpdateNodeStats(presenceStream, presenceNode, 12, 1, 0, 0, false)
-	select {
-	case msg := <-leaderPeer:
+	time.Sleep(300 * time.Millisecond)
+	if msg := leaderPeer.take(); msg != nil {
 		t.Fatalf("unchanged presence was advertised again: %#v", msg.GetPayload())
-	case <-time.After(300 * time.Millisecond):
 	}
 
 	assertPeerResolvesPresenceGeneration(t, ad)
@@ -318,10 +316,9 @@ func TestStreamPresenceWaitsForNodeClusterIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	confirmPresenceBinding(t, registry)
-	select {
-	case message := <-messages:
+	time.Sleep(100 * time.Millisecond)
+	if message := messages.take(); message != nil {
 		t.Errorf("advertised a publisher before its node cluster identity: %v", message.GetStreamAd())
-	case <-time.After(100 * time.Millisecond):
 	}
 	sm.SetNodeConnectionInfo(context.Background(), presenceNode, "", presenceTenant, presenceCluster, nil)
 	assertPresentOriginAd(t, awaitPresenceAd(t, messages))
