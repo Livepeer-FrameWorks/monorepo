@@ -1120,6 +1120,34 @@ func ApplyAudioChannelPolicy(raw string) string {
 	return string(encoded)
 }
 
+// LiveThumbsInconsequential marks every Thumbs process of a live config inconsequential. Mist
+// marks a live stream READY only once each of its processes that is not inconsequential runs, so a
+// Thumbs process that fails or restarts would hold back playback; thumbnails never gate it. The
+// flag changes nothing else for a live stream: Mist restarts the process as before, and the feed
+// rate and buffer holds it also exempts apply to processing streams only.
+func LiveThumbsInconsequential(raw string) string {
+	var processes []map[string]any
+	if json.Unmarshal([]byte(raw), &processes) != nil {
+		return raw
+	}
+	changed := false
+	for _, p := range processes {
+		if p["process"] != "Thumbs" || p["inconsequential"] == true {
+			continue
+		}
+		p["inconsequential"] = true
+		changed = true
+	}
+	if !changed {
+		return raw
+	}
+	out, err := json.Marshal(processes)
+	if err != nil {
+		return raw
+	}
+	return string(out)
+}
+
 // BoundLiveProcessRestarts prevents an unavailable live decoder from respawning
 // continuously. Deliberately disabled or explicitly delayed restarts are kept.
 func BoundLiveProcessRestarts(raw string) string {

@@ -132,7 +132,7 @@ func TestResolveProcessesAppliesTheTranscodeLadder(t *testing.T) {
 			if names := renditionNames(t, got); strings.Join(names, ",") != strings.Join(test.want, ",") {
 				t.Fatalf("renditions %v, want %v (config %s)", names, test.want, got)
 			}
-			if test.streamOverride != "" && got != mist.NormalizeProcessConfigSelectors(test.streamOverride) {
+			if test.streamOverride != "" && got != mist.LiveThumbsInconsequential(mist.NormalizeProcessConfigSelectors(test.streamOverride)) {
 				t.Fatalf("operator policy changed: %s", got)
 			}
 			if test.abr != "OFF" && test.streamOverride == "" && !strings.Contains(got, `"x-LSP-name"`) && !strings.Contains(got, `"Thumbs"`) {

@@ -1682,7 +1682,7 @@ func (s *CommodoreServer) resolveProcessesJSONWithLadder(ctx context.Context, te
 	// Signed authority compilation still rejects the accompanying error.
 	fallback := mist.ApplyAudioChannelPolicy(mist.NormalizeProcessConfigSelectors(processesJSON))
 	if lifecycle == "live" {
-		fallback = mist.BoundLiveProcessRestarts(fallback)
+		fallback = mist.LiveThumbsInconsequential(mist.BoundLiveProcessRestarts(fallback))
 	}
 	var streamChoice string
 	liveVideoABR := "INHERIT"
@@ -1730,7 +1730,7 @@ func (s *CommodoreServer) resolveProcessesJSONWithLadder(ctx context.Context, te
 	// cache/dispatch time.
 	normalized := mist.ApplyAudioChannelPolicy(mist.NormalizeProcessConfigSelectors(processesJSON))
 	if lifecycle == "live" {
-		normalized = mist.BoundLiveProcessRestarts(normalized)
+		normalized = mist.LiveThumbsInconsequential(mist.BoundLiveProcessRestarts(normalized))
 	}
 	return normalized, nil
 }
