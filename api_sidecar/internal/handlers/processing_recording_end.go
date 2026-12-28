@@ -22,6 +22,21 @@ import (
 // 3-minute stall timeout would only delay its retry.
 var processingRecordingEndGrace = 20 * time.Second
 
+// recordingEndOutcome is what a received RECORDING_END leaves a processing
+// job's signal loop to do.
+type recordingEndOutcome int
+
+const (
+	// recordingEndIgnored: the event belongs to a retired push.
+	recordingEndIgnored recordingEndOutcome = iota
+	// recordingEndPending: the job still waits for other terminal signals.
+	recordingEndPending
+	// recordingEndComplete: every terminal signal is in.
+	recordingEndComplete
+	// recordingEndReported: the job has sent its result.
+	recordingEndReported
+)
+
 // recordingEndWait holds a push that ended before its recording reported its
 // end, and the grace timer for that report.
 type recordingEndWait struct {

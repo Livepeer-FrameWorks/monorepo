@@ -76,6 +76,9 @@ type recordingGeometry struct {
 	// onNuke runs when the job tears its processing stream down, where Mist
 	// closes the stream's reads.
 	onNuke func()
+	// onActiveStreams runs before the fake Mist answers an active_streams
+	// request made once the recording push has started.
+	onActiveStreams func()
 }
 
 const (
@@ -187,6 +190,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			if hx.pushStarted.Load() && shape.completedEnd > 0 {
 				active[hx.streamName].(map[string]any)["lastms"] = shape.completedEnd
 			}
+		}
+		if shape.onActiveStreams != nil && hx.pushStarted.Load() && strings.Contains(request, "active_streams") {
+			shape.onActiveStreams()
 		}
 		response := map[string]any{"authorize": map[string]any{"status": "OK"}, "active_streams": active}
 		// Like Mist, push_list names the started recording push by its id.
@@ -622,5 +628,43 @@ func TestLocalVODRefusesUnknownSourceEnd(t *testing.T) {
 	result := hx.awaitResult(t, 30*time.Second)
 	if result.GetStatus() != "failed" || !strings.Contains(result.GetError(), "renditions incomplete") {
 		t.Fatalf("status = %q (%s), want incomplete", result.GetStatus(), result.GetError())
+	}
+}
+
+// A recording whose RECORDING_END the job had already received when the
+// grace window for it closed is published: select picks at random among
+// ready cases, and the window's timer firing in the same instant does not
+// make a delivered report a vanished output. The job's loop is held in a
+// progress sample while a retired push's RECORDING_ENDs, the recording's own
+// and its PUSH_END queue up, so the window closes with the report waiting.
+func TestRecordingEndQueuedWhenGraceCloses(t *testing.T) {
+	setRecordingEndGraceForTest(t, 0)
+	const hash = "recordingendqueued"
+	var hx *recordingGraceHarness
+	var armed, fired atomic.Bool
+	geometry := recordingGeometry{width: 640, height: 360, sourceEnd: 1000, completedEnd: 10000}
+	geometry.onActiveStreams = func() {
+		if !armed.Load() || !fired.CompareAndSwap(false, true) {
+			return
+		}
+		retired := hx.cleanRecordingEnd()
+		retired.TimeStarted = time.Now().Add(-time.Hour).Unix()
+		for range recordingEndListenerBuffer - 1 {
+			SignalProcessingRecordingEnd(retired)
+		}
+		SignalProcessingRecordingEnd(hx.cleanRecordingEnd())
+		hx.pushEnd(`{"active_seconds":10}`)
+	}
+	hx = startRecordingGraceJob(t, "vod", hash, geometry)
+	if err := os.WriteFile(hx.outputPath, []byte("mkv bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	armed.Store(true)
+	result := hx.awaitResult(t, 45*time.Second)
+	if !fired.Load() {
+		t.Fatal("the job's loop never sampled the stream, so the signals were never queued")
+	}
+	if result.GetStatus() != "completed" {
+		t.Fatalf("status = %q (%s), want completed", result.GetStatus(), result.GetError())
 	}
 }

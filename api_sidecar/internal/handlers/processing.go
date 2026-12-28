@@ -1539,6 +1539,34 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		}
 		return true, false
 	}
+	acceptRecordingEnd := func(recEnd ProcessingRecordingEndEvent) recordingEndOutcome {
+		if recordingEndIsStale(recEnd) {
+			log.WithFields(logging.Fields{
+				"time_started":    recEnd.TimeStarted,
+				"push_started_at": currentPushStartedAt,
+				"file_path":       recEnd.FilePath,
+			}).Warn("Ignoring stale RECORDING_END from a retired push")
+			return recordingEndIgnored
+		}
+		recordingEnd = &recEnd
+		log.WithFields(logging.Fields{
+			"bytes":             recEnd.BytesWritten,
+			"media_duration_ms": recEnd.MediaDurationMs,
+			"file_path":         recEnd.FilePath,
+			"exit_reason":       recEnd.ExitReason,
+		}).Info("Processing RECORDING_END received")
+		if pushEnd, failed := awaitRecordingEnd.failedPush(); failed {
+			h.reportFailedPushWithRecording(log, mistClient, send, req.GetJobId(), streamName, outputPath, pushEnd, recEnd)
+			return recordingEndReported
+		}
+		awaitRecordingEnd.stop()
+		if ready, failed := terminalSignalsReady(); failed {
+			return recordingEndReported
+		} else if !ready {
+			return recordingEndPending
+		}
+		return recordingEndComplete
+	}
 
 loop:
 	for {
@@ -1563,35 +1591,36 @@ loop:
 			}
 			break loop
 		case <-awaitRecordingEnd.expired():
-			h.reportRecordingOutputVanished(log, mistClient, send, req.GetJobId(), streamName, outputPath, *awaitRecordingEnd.pushEnd)
-			return
+			// select picks at random among ready cases, so the window can close
+			// with the recording's RECORDING_END already delivered; that report
+			// is the recording's end, not a vanished output.
+			for {
+				select {
+				case recEnd := <-recordingEndCh:
+					switch acceptRecordingEnd(recEnd) {
+					case recordingEndIgnored:
+						continue
+					case recordingEndPending:
+						continue loop
+					case recordingEndComplete:
+						break loop
+					default:
+						return
+					}
+				default:
+					h.reportRecordingOutputVanished(log, mistClient, send, req.GetJobId(), streamName, outputPath, *awaitRecordingEnd.pushEnd)
+					return
+				}
+			}
 		case recEnd := <-recordingEndCh:
-			if recordingEndIsStale(recEnd) {
-				log.WithFields(logging.Fields{
-					"time_started":    recEnd.TimeStarted,
-					"push_started_at": currentPushStartedAt,
-					"file_path":       recEnd.FilePath,
-				}).Warn("Ignoring stale RECORDING_END from a retired push")
+			switch acceptRecordingEnd(recEnd) {
+			case recordingEndIgnored, recordingEndPending:
 				continue loop
-			}
-			recordingEnd = &recEnd
-			log.WithFields(logging.Fields{
-				"bytes":             recEnd.BytesWritten,
-				"media_duration_ms": recEnd.MediaDurationMs,
-				"file_path":         recEnd.FilePath,
-				"exit_reason":       recEnd.ExitReason,
-			}).Info("Processing RECORDING_END received")
-			if pushEnd, failed := awaitRecordingEnd.failedPush(); failed {
-				h.reportFailedPushWithRecording(log, mistClient, send, req.GetJobId(), streamName, outputPath, pushEnd, recEnd)
+			case recordingEndComplete:
+				break loop
+			default:
 				return
 			}
-			awaitRecordingEnd.stop()
-			if ready, failed := terminalSignalsReady(); failed {
-				return
-			} else if !ready {
-				continue loop
-			}
-			break loop
 
 		case evt := <-processExitCh:
 			evtFields := processExitFields(evt)
