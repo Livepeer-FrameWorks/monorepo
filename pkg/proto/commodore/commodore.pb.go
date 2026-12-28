@@ -5901,9 +5901,15 @@ type RegisterDVRResponse struct {
 	// Creation-intent request_id minted with the intent+business row. Foghorn keys
 	// its command ledger on this id so the DVR create attempt is reconcilable by the
 	// same request_id the intent carries.
-	RequestId     string `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	RequestId string `protobuf:"bytes,6,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	// Post-end retention of this recording, resolved for its stream: per-stream
+	// override, account default for recordings, system default, plan cap.
+	// 0 = keep forever, >0 = days. Unset means it could not be resolved (or the
+	// sender does not resolve it): the recording must then not get a shorter
+	// expiry than its start request proves.
+	RecordingRetentionDays *int32 `protobuf:"varint,7,opt,name=recording_retention_days,json=recordingRetentionDays,proto3,oneof" json:"recording_retention_days,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *RegisterDVRResponse) Reset() {
@@ -5976,6 +5982,13 @@ func (x *RegisterDVRResponse) GetRequestId() string {
 		return x.RequestId
 	}
 	return ""
+}
+
+func (x *RegisterDVRResponse) GetRecordingRetentionDays() int32 {
+	if x != nil && x.RecordingRetentionDays != nil {
+		return *x.RecordingRetentionDays
+	}
+	return 0
 }
 
 // Back-fill retention_until on a DVR recording at finalize time.
@@ -24737,7 +24750,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\x0fretention_until\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampH\x00R\x0eretentionUntil\x88\x01\x01\x12*\n" +
 	"\x11origin_cluster_id\x18\x06 \x01(\tR\x0foriginClusterId\x12,\n" +
 	"\x12storage_cluster_id\x18\a \x01(\tR\x10storageClusterIdB\x12\n" +
-	"\x10_retention_until\"\xc9\x01\n" +
+	"\x10_retention_until\"\xa5\x02\n" +
 	"\x13RegisterDVRResponse\x12\x19\n" +
 	"\bdvr_hash\x18\x01 \x01(\tR\advrHash\x12\x15\n" +
 	"\x06dvr_id\x18\x02 \x01(\tR\x05dvrId\x12\x1f\n" +
@@ -24746,7 +24759,9 @@ const file_commodore_proto_rawDesc = "" +
 	"\rinternal_name\x18\x04 \x01(\tR\finternalName\x12\x1b\n" +
 	"\tstream_id\x18\x05 \x01(\tR\bstreamId\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x06 \x01(\tR\trequestId\"\xb1\x01\n" +
+	"request_id\x18\x06 \x01(\tR\trequestId\x12=\n" +
+	"\x18recording_retention_days\x18\a \x01(\x05H\x00R\x16recordingRetentionDays\x88\x01\x01B\x1b\n" +
+	"\x19_recording_retention_days\"\xb1\x01\n" +
 	"\x19UpdateDVRRetentionRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12H\n" +
@@ -27858,6 +27873,7 @@ func file_commodore_proto_init() {
 	file_commodore_proto_msgTypes[50].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[60].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[72].OneofWrappers = []any{}
+	file_commodore_proto_msgTypes[73].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[74].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[76].OneofWrappers = []any{}
 	file_commodore_proto_msgTypes[77].OneofWrappers = []any{}

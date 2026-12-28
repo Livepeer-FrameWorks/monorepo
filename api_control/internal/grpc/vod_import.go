@@ -76,8 +76,8 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 	}
 	resolvedDays, retentionErr := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
 	if retentionErr != nil {
-		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("VOD retention resolution failed; falling back to 30-day horizon for safety")
-		resolvedDays = 30
+		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("Import could not resolve retention policy")
+		return nil, status.Error(codes.Unavailable, "import retention policy unavailable")
 	}
 	var retentionUntil sql.NullTime
 	if resolvedDays > 0 {

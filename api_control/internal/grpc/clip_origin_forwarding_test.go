@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"net"
 	"testing"
 	"time"
@@ -73,12 +74,13 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 	unregistered.registered = false
 
 	for _, tc := range []struct {
-		name        string
-		wantCluster string
-		wantErr     codes.Code
-		activeAt    *time.Time
-		relative    bool
-		absolute    bool
+		name            string
+		wantCluster     string
+		wantErr         codes.Code
+		unreadRetention bool
+		activeAt        *time.Time
+		relative        bool
+		absolute        bool
 		// origins are the DVR origin cells Commodore's catalog lists for the
 		// range; nil means the lookup is not expected at all.
 		origins  []string
@@ -136,6 +138,10 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 			chapters: map[string]clipOriginChapter{"archive-a": covering("dvr-a")}, lookups: []string{"archive-a"},
 		},
 		{
+			name: "an unread retention choice creates no clip", wantErr: codes.Unavailable, unreadRetention: true,
+			activeAt: new(time.Now().Add(-time.Hour)), relative: true,
+		},
+		{
 			name: "media-relative requests keep the tenant route", wantCluster: "platform-cell",
 			activeAt: new(time.Now().Add(-time.Hour)), relative: true,
 		},
@@ -143,6 +149,7 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, mock, closeDB := newMockServer(t)
 			t.Cleanup(closeDB)
+			s.purserClient = startPurserEntitlementFake(t, &purserEntitlementFake{})
 			owners := map[string]*clipOriginOwner{}
 			ledgers := map[string]*clipOriginLedger{}
 			route := &clusterRoute{clusterID: "platform-cell", resolvedAt: time.Now(), admissionResolvedAt: time.Now()}
@@ -223,11 +230,16 @@ func TestCreateClipForwardsResolvedOriginToPooledFoghorn(t *testing.T) {
 					WithArgs(tenant, stream, chapter.dvrHash, cluster, chapter.chapterHash).
 					WillReturnRows(sqlmock.NewRows([]string{"registered"}).AddRow(chapter.registered))
 			}
-			if tc.wantErr == codes.OK {
+			if tc.wantErr == codes.OK || tc.unreadRetention {
 				for range 2 {
 					mock.ExpectQuery("ArtifactIdentifierExists").WithArgs(sqlmock.AnyArg()).
 						WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 				}
+			}
+			if tc.unreadRetention {
+				mock.ExpectQuery("GetStreamRetentionOverrides").WithArgs(stream, tenant).WillReturnError(errors.New("override read failed"))
+			}
+			if tc.wantErr == codes.OK {
 				mock.ExpectQuery("GetStreamRetentionOverrides").WithArgs(stream, tenant).
 					WillReturnRows(sqlmock.NewRows([]string{"stream_id", "dvr_retention_days_override", "clip_retention_days_override"}).AddRow(stream, nil, 30))
 				mock.ExpectQuery("UpsertArtifactCreationIntent").

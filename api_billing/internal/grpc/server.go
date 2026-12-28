@@ -803,12 +803,9 @@ func (s *PurserServer) GetTenantBillingStatus(ctx context.Context, req *purserpb
 	resourceLimitsRaw := sql.NullString{String: billingStatus.ResourceLimits, Valid: billingStatus.ResourceLimits != ""}
 	retentionDays := parseRetentionDays(retentionRaw)
 	dvrPolicy := parseDVRPolicy(dvrEntitlements)
-	// Stamp the tier cap onto DVRPolicy.recording_retention_days so any
-	// direct-Foghorn caller (bypassing Commodore's per-class cascade) still
-	// gets a sensible horizon. Commodore.StartDVR overrides this with the
-	// fully-resolved value via resolveInitialRetention. Tier cap of 0
-	// (uncapped, paid baseline) leaves the field unset — Foghorn falls back
-	// to its 30-day system default.
+	// Stamp the tier cap onto DVRPolicy.recording_retention_days. It is the
+	// cap, not the customer's choice: Commodore resolves that for the stream
+	// when the recording is registered. An uncapped tier leaves it unset.
 	if retentionDays > 0 {
 		if dvrPolicy == nil {
 			dvrPolicy = &sharedpb.DVRPolicy{}

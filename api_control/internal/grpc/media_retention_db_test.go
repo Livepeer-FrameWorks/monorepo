@@ -11,6 +11,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 )
 
 // newRetentionServer builds a CommodoreServer wired to a mock DB and a nil
@@ -26,6 +27,19 @@ func newRetentionServer(t *testing.T) (*CommodoreServer, sqlmock.Sqlmock, func()
 	}
 	s := &CommodoreServer{db: db, logger: logrus.New()}
 	return s, mock, func() { _ = db.Close() }
+}
+
+// newCappedRetentionServer is newRetentionServer on a plan that caps retention
+// at 30 days.
+func newCappedRetentionServer(t *testing.T) (*CommodoreServer, sqlmock.Sqlmock, func()) {
+	t.Helper()
+	s, mock, done := newRetentionServer(t)
+	s.purserClient = startPurserEntitlementFake(t, &purserEntitlementFake{
+		billingStatus: func(context.Context, *purserpb.GetTenantBillingStatusRequest) (*purserpb.GetTenantBillingStatusResponse, error) {
+			return &purserpb.GetTenantBillingStatusResponse{BillingModel: "postpaid", RecordingRetentionDays: 30}, nil
+		},
+	})
+	return s, mock, done
 }
 
 const (
@@ -138,13 +152,13 @@ func TestReadStreamRetentionOverride(t *testing.T) {
 
 // TestResolveInitialRetention_Cascade pins the resolution precedence:
 // per-stream override > tenant per-class default > system default, then the
-// tier cap clamps. purserClient is nil so the cap is the 30-day safe fallback.
+// tier cap (30 days here) clamps.
 func TestResolveInitialRetention_Cascade(t *testing.T) {
 	const tenant = "44444444-4444-4444-4444-444444444444"
 	const stream = "55555555-5555-5555-5555-555555555555"
 
 	t.Run("stream override wins and short-circuits", func(t *testing.T) {
-		s, mock, done := newRetentionServer(t)
+		s, mock, done := newCappedRetentionServer(t)
 		defer done()
 		// Only the stream-override read should fire; tenant default must not.
 		mock.ExpectQuery(`FROM commodore\.streams WHERE id`).
@@ -162,7 +176,7 @@ func TestResolveInitialRetention_Cascade(t *testing.T) {
 	})
 
 	t.Run("falls through to tenant default", func(t *testing.T) {
-		s, mock, done := newRetentionServer(t)
+		s, mock, done := newCappedRetentionServer(t)
 		defer done()
 		mock.ExpectQuery(`FROM commodore\.streams WHERE id`).
 			WithArgs(stream, tenant).
@@ -184,7 +198,7 @@ func TestResolveInitialRetention_Cascade(t *testing.T) {
 	})
 
 	t.Run("falls through to system default then clamps to cap", func(t *testing.T) {
-		s, mock, done := newRetentionServer(t)
+		s, mock, done := newCappedRetentionServer(t)
 		defer done()
 		// Both reads unset → DVR system default 30, cap 30 → 30.
 		mock.ExpectQuery(`FROM commodore\.streams WHERE id`).
@@ -199,7 +213,7 @@ func TestResolveInitialRetention_Cascade(t *testing.T) {
 	})
 
 	t.Run("over-cap tenant default is clamped down", func(t *testing.T) {
-		s, mock, done := newRetentionServer(t)
+		s, mock, done := newCappedRetentionServer(t)
 		defer done()
 		mock.ExpectQuery(`FROM commodore\.streams WHERE id`).
 			WithArgs(stream, tenant).
@@ -217,8 +231,8 @@ func TestResolveInitialRetention_Cascade(t *testing.T) {
 		}
 	})
 
-	t.Run("VOD forever clamps to cap under nil-purser fallback", func(t *testing.T) {
-		s, mock, done := newRetentionServer(t)
+	t.Run("VOD forever clamps to cap", func(t *testing.T) {
+		s, mock, done := newCappedRetentionServer(t)
 		defer done()
 		// VOD has no stream column → stream read short-circuits (no query).
 		// Tenant default unset → VOD system default 0 (forever) → clamp to 30.

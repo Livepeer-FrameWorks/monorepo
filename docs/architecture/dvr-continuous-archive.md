@@ -385,8 +385,11 @@ Mist's `append=1 + noendlist=1` keeps the local rolling playlist appendable acro
 ## Retention model (post-end only)
 
 - An active DVR is **never killed** by retention. While `status IN ('starting', 'recording', 'finalizing')` the row is invisible to the retention job.
-- `retention_until` for a DVR is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`. The persisted `dvr_retention_days` column on `foghorn.artifacts` (snapshotted at DVR start from the tier policy) drives the days. The live tier is **never re-resolved at end**.
-- Chapter retention follows the chapter VOD artifact's own retention horizon (resolved per VOD class).
+- `retention_until` for a DVR is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`. The persisted `dvr_retention_days` column on `foghorn.artifacts`, snapshotted at DVR start, drives the days. The live tier is **never re-resolved at end**.
+- Every start, whether manual, automatic, replayed from a durable intent or for a managed source, in any cell, registers the recording with Commodore, and `RegisterDVRResponse.recording_retention_days` carries the retention Commodore resolved for that stream: stream override → account default for recordings → system default → plan cap. Foghorn stores that value. The `dvr_policy` in a stream context or a signed tenant authority holds the plan's cap only.
+- When registration carries no retention (the plan or the choice could not be read, or Commodore does not send it), the value in the start request bounds the recording: the plan's cap, or the resolved value of a manual start. If that is absent too, the recording gets no expiry. An unknown retention never becomes a number of days.
+- A resumed or handed-over recording continues its artifact and keeps the retention snapshotted at its start.
+- Chapters carry the recording's `retention_until`; it is written to them when the recording finalizes and whenever the recording's retention is overridden.
 
 ## Pointers
 

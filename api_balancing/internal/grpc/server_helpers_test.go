@@ -7,27 +7,28 @@ import (
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 )
 
-// TestDVRRetentionDays pins the retention default applied when a DVR policy (or
-// its retention field) is absent. The proto contract is: unset → 30-day
-// default. Getting this wrong means artifacts either never expire or expire
-// against the wrong window, so the nil paths must resolve to 30, not 0.
+// The registered retention wins, the start request bounds a recording without
+// one, and a retention nobody named is unknown rather than a default.
 func TestDVRRetentionDays(t *testing.T) {
-	days := int32(7)
-	zero := int32(0)
+	seven, zero := int32(7), int32(0)
 	cases := []struct {
-		name   string
-		policy *sharedpb.DVRPolicy
-		want   int32
+		name       string
+		registered *int32
+		policy     *sharedpb.DVRPolicy
+		want       int32
+		known      bool
 	}{
-		{"nil policy", nil, 30},
-		{"nil retention field", &sharedpb.DVRPolicy{}, 30},
-		{"explicit value passes through", &sharedpb.DVRPolicy{RecordingRetentionDays: &days}, 7},
-		{"explicit zero (keep forever) passes through", &sharedpb.DVRPolicy{RecordingRetentionDays: &zero}, 0},
+		{"nothing named", nil, nil, 0, false},
+		{"policy without retention", nil, &sharedpb.DVRPolicy{}, 0, false},
+		{"policy value", nil, &sharedpb.DVRPolicy{RecordingRetentionDays: &seven}, 7, true},
+		{"policy keep forever", nil, &sharedpb.DVRPolicy{RecordingRetentionDays: &zero}, 0, true},
+		{"registered value wins", &seven, &sharedpb.DVRPolicy{RecordingRetentionDays: &zero}, 7, true},
+		{"registered keep forever wins", &zero, &sharedpb.DVRPolicy{RecordingRetentionDays: &seven}, 0, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := dvrRetentionDays(tc.policy); got != tc.want {
-				t.Fatalf("dvrRetentionDays = %d, want %d", got, tc.want)
+			if got, known := dvrRetentionDays(tc.registered, tc.policy); got != tc.want || known != tc.known {
+				t.Fatalf("dvrRetentionDays = %d, %v, want %d, %v", got, known, tc.want, tc.known)
 			}
 		})
 	}

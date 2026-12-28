@@ -348,8 +348,8 @@ type CreateClipRequest struct {
 	ClusterId          string                 `protobuf:"bytes,18,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`                // Cluster this stream belongs to (set by caller)
 	// Retention horizon resolved by Commodore from the per-class cascade
 	// (per-stream override → tenant default → system default) and clamped by
-	// the Free-tier cap. 0 = no auto-expire. Unset = Foghorn falls back to a
-	// 30-day system default.
+	// the Free-tier cap. 0 = no auto-expire. Unset = unknown: Foghorn applies
+	// the tier cap if there is one and otherwise no expiry.
 	RetentionDays *int32 `protobuf:"varint,19,opt,name=retention_days,json=retentionDays,proto3,oneof" json:"retention_days,omitempty"`
 	ProcessesJson string `protobuf:"bytes,20,opt,name=processes_json,json=processesJson,proto3" json:"processes_json,omitempty"` // Pre-computed MistServer process config for artifact processing
 	// Commodore creation-intent request_id. Foghorn keys its durable command ledger
@@ -1222,18 +1222,18 @@ func (x *DeleteStreamThumbnailsResponse) GetMessage() string {
 // Three concepts that must NOT be conflated:
 //   - max_window_seconds:  rolling live seekback window (Mist targetAge)
 //   - default_window_seconds: live window default if caller didn't pick
-//   - recording_retention_days: post-end retention horizon Commodore has
-//     already resolved (per-asset override → per-stream override → tenant
-//     per-class default → system default → tier cap). Snapshotted onto
-//     foghorn.artifacts at DVR start. FinalizeDVR computes
-//     retention_until = ended_at + dvr_retention_days*24h.
+//   - recording_retention_days: post-end retention horizon. In a stream
+//     context it is the plan's cap, not the customer's choice; a start sent by
+//     Commodore carries the resolved value.
 //
-// recording_retention_days is optional. Unset means "Foghorn falls back
-// to its 30-day system default" (direct-Foghorn callers that don't run
-// the per-class cascade). Set to 0 means "no auto-expire" (Commodore
-// resolved an infinite horizon — keep forever). Set to a positive int
-// sets that many days. The tenant's plan is never re-resolved at finalize
-// (mid-stream tier changes don't retroactively apply).
+// The retention a recording gets is the one RegisterDVRResponse resolves for
+// its stream (per-stream override, account default, system default, plan cap).
+// Foghorn snapshots it onto foghorn.artifacts at DVR start, and FinalizeDVR
+// computes retention_until = ended_at + dvr_retention_days*24h. The value here
+// applies only when that response carries none: a positive value is the longest
+// the plan allows, 0 keeps the recording forever, and unset proves nothing, so
+// the recording gets no expiry. The tenant's plan is never re-resolved at
+// finalize (mid-stream tier changes don't retroactively apply).
 type DVRPolicy struct {
 	state                         protoimpl.MessageState `protogen:"open.v1"`
 	DefaultWindowSeconds          int32                  `protobuf:"varint,1,opt,name=default_window_seconds,json=defaultWindowSeconds,proto3" json:"default_window_seconds,omitempty"`                              // Tier default if caller doesn't specify a window
@@ -1241,7 +1241,7 @@ type DVRPolicy struct {
 	DefaultSegmentDurationSeconds int32                  `protobuf:"varint,3,opt,name=default_segment_duration_seconds,json=defaultSegmentDurationSeconds,proto3" json:"default_segment_duration_seconds,omitempty"` // Mist split for this tier (6/12/24)
 	MaxEntries                    int32                  `protobuf:"varint,4,opt,name=max_entries,json=maxEntries,proto3" json:"max_entries,omitempty"`                                                              // Max HLS playlist entries (manifest size cap)
 	AllowClusterExtension         bool                   `protobuf:"varint,5,opt,name=allow_cluster_extension,json=allowClusterExtension,proto3" json:"allow_cluster_extension,omitempty"`                           // Cluster may raise max_window for this tenant (Enterprise)
-	RecordingRetentionDays        *int32                 `protobuf:"varint,6,opt,name=recording_retention_days,json=recordingRetentionDays,proto3,oneof" json:"recording_retention_days,omitempty"`                  // Unset = 30d default; 0 = keep forever; >0 = days.
+	RecordingRetentionDays        *int32                 `protobuf:"varint,6,opt,name=recording_retention_days,json=recordingRetentionDays,proto3,oneof" json:"recording_retention_days,omitempty"`                  // 0 = keep forever; >0 = days; unset = unknown, never a default.
 	unknownFields                 protoimpl.UnknownFields
 	sizeCache                     protoimpl.SizeCache
 }
@@ -3302,8 +3302,8 @@ type CreateVodUploadRequest struct {
 	ClusterId    string                 `protobuf:"bytes,11,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`                // Cluster for this tenant's context (set by caller)
 	// Retention horizon resolved by Commodore from the per-class cascade
 	// (tenant default → system default) and clamped by the Free-tier cap.
-	// 0 = no auto-expire (paid-tier infinite VOD default). Unset = Foghorn
-	// falls back to its own resolver which only knows the tier cap.
+	// 0 = no auto-expire (paid-tier infinite VOD default). Unset = unknown:
+	// Foghorn applies the tier cap if there is one and otherwise no expiry.
 	RetentionDays *int32 `protobuf:"varint,12,opt,name=retention_days,json=retentionDays,proto3,oneof" json:"retention_days,omitempty"`
 	// Commodore creation-intent request_id. Foghorn keys its durable command ledger
 	// (foghorn.artifact_creation_commands) on this id so GetArtifactCreationStatus can

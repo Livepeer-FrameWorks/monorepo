@@ -198,7 +198,7 @@ Don't manually manipulate any of these prefixes; let the chapter finalization + 
 
 Retention only acts on terminal artifacts. An active DVR (status `recording` / `finalizing`) is never deleted by the retention job, regardless of age.
 
-`retention_until` is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`, where `dvr_retention_days` is snapshotted on `foghorn.artifacts` at DVR start. Commodore resolves that value through the per-class cascade (per-stream override → tenant per-class default → 30-day system default → tier cap) before passing it to Foghorn; once stamped, the tenant's plan is **never** re-resolved at end. A `dvr_retention_days` of `0` or NULL means "keep forever" and the retention job skips the artifact entirely.
+`retention_until` is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`, where `dvr_retention_days` is snapshotted on `foghorn.artifacts` at DVR start. Commodore resolves that value through the per-class cascade (per-stream override → tenant per-class default → 30-day system default → tier cap) when Foghorn registers the recording, for manual and automatic starts alike; once stamped, the tenant's plan is **never** re-resolved at end. A `dvr_retention_days` of `0` or NULL means "keep forever" and the retention job skips the artifact entirely.
 
 To extend or shorten retention on a specific finalized recording, apply a per-asset override with the `updateMediaRetention` mutation (`targetType: DVR`, `targetId: "<dvr_hash>"`, and `retentionDays` or `retentionUntil`); `resetMediaRetentionOverride` clears it. See [Storage and retention](/builders/storage-and-retention#per-asset-override). Active recordings are rejected.
 

@@ -42,8 +42,8 @@ message CreateClipRequest {
   string cluster_id = 18;                      // Cluster this stream belongs to (set by caller)
   // Retention horizon resolved by Commodore from the per-class cascade
   // (per-stream override → tenant default → system default) and clamped by
-  // the Free-tier cap. 0 = no auto-expire. Unset = Foghorn falls back to a
-  // 30-day system default.
+  // the Free-tier cap. 0 = no auto-expire. Unset = unknown: Foghorn applies
+  // the tier cap if there is one and otherwise no expiry.
   optional int32 retention_days = 19;
   string processes_json = 20;     // Pre-computed MistServer process config for artifact processing
   // Commodore creation-intent request_id. Foghorn keys its durable command ledger
@@ -167,25 +167,25 @@ message DeleteStreamThumbnailsResponse {
 // Three concepts that must NOT be conflated:
 //   - max_window_seconds:  rolling live seekback window (Mist targetAge)
 //   - default_window_seconds: live window default if caller didn't pick
-//   - recording_retention_days: post-end retention horizon Commodore has
-//     already resolved (per-asset override → per-stream override → tenant
-//     per-class default → system default → tier cap). Snapshotted onto
-//     foghorn.artifacts at DVR start. FinalizeDVR computes
-//     retention_until = ended_at + dvr_retention_days*24h.
+//   - recording_retention_days: post-end retention horizon. In a stream
+//     context it is the plan's cap, not the customer's choice; a start sent by
+//     Commodore carries the resolved value.
 //
-// recording_retention_days is optional. Unset means "Foghorn falls back
-// to its 30-day system default" (direct-Foghorn callers that don't run
-// the per-class cascade). Set to 0 means "no auto-expire" (Commodore
-// resolved an infinite horizon — keep forever). Set to a positive int
-// sets that many days. The tenant's plan is never re-resolved at finalize
-// (mid-stream tier changes don't retroactively apply).
+// The retention a recording gets is the one RegisterDVRResponse resolves for
+// its stream (per-stream override, account default, system default, plan cap).
+// Foghorn snapshots it onto foghorn.artifacts at DVR start, and FinalizeDVR
+// computes retention_until = ended_at + dvr_retention_days*24h. The value here
+// applies only when that response carries none: a positive value is the longest
+// the plan allows, 0 keeps the recording forever, and unset proves nothing, so
+// the recording gets no expiry. The tenant's plan is never re-resolved at
+// finalize (mid-stream tier changes don't retroactively apply).
 message DVRPolicy {
   int32 default_window_seconds = 1;     // Tier default if caller doesn't specify a window
   int32 max_window_seconds = 2;         // Tier ceiling on live DVR window (Mist targetAge)
   int32 default_segment_duration_seconds = 3; // Mist split for this tier (6/12/24)
   int32 max_entries = 4;                // Max HLS playlist entries (manifest size cap)
   bool allow_cluster_extension = 5;     // Cluster may raise max_window for this tenant (Enterprise)
-  optional int32 recording_retention_days = 6; // Unset = 30d default; 0 = keep forever; >0 = days.
+  optional int32 recording_retention_days = 6; // 0 = keep forever; >0 = days; unset = unknown, never a default.
 }
 
 // StartDVRRequest - request to start DVR recording
@@ -530,8 +530,8 @@ message CreateVodUploadRequest {
   string cluster_id = 11;                      // Cluster for this tenant's context (set by caller)
   // Retention horizon resolved by Commodore from the per-class cascade
   // (tenant default → system default) and clamped by the Free-tier cap.
-  // 0 = no auto-expire (paid-tier infinite VOD default). Unset = Foghorn
-  // falls back to its own resolver which only knows the tier cap.
+  // 0 = no auto-expire (paid-tier infinite VOD default). Unset = unknown:
+  // Foghorn applies the tier cap if there is one and otherwise no expiry.
   optional int32 retention_days = 12;
   // Commodore creation-intent request_id. Foghorn keys its durable command ledger
   // (foghorn.artifact_creation_commands) on this id so GetArtifactCreationStatus can

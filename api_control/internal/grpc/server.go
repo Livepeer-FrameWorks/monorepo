@@ -3913,6 +3913,8 @@ func (s *CommodoreServer) RegisterDVR(ctx context.Context, req *commodorepb.Regi
 		return nil, status.Errorf(codes.Internal, "database error looking up stream: %v", err)
 	}
 
+	retentionDays := s.registeredRecordingRetention(ctx, tenantID, streamID)
+
 	// Insert into business registry. DVR callers normally leave
 	// retention_until NULL at start; Foghorn back-fills it at FinalizeDVR
 	// after the stream session ends.
@@ -3990,6 +3992,8 @@ func (s *CommodoreServer) RegisterDVR(ctx context.Context, req *commodorepb.Regi
 		InternalName: artifactInternalName,
 		StreamId:     streamID,
 		RequestId:    intentRequestID,
+
+		RecordingRetentionDays: retentionDays,
 	}, nil
 }
 
@@ -9624,8 +9628,8 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 		s.logger.WithError(retentionErr).WithFields(logging.Fields{
 			"tenant_id": tenantID,
 			"stream_id": streamID,
-		}).Warn("Clip retention resolution failed; falling back to 30-day system default")
-		resolvedDays = 30
+		}).Warn("Clip creation could not resolve retention policy")
+		return nil, status.Error(codes.Unavailable, "clip retention policy unavailable")
 	}
 	var retentionUntil *time.Time
 	if req.ExpiresAt != nil {
@@ -10650,8 +10654,8 @@ func (s *CommodoreServer) CreateVodUpload(ctx context.Context, req *sharedpb.Cre
 	}
 	resolvedDays, retentionErr := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_VOD, tenantID, "")
 	if retentionErr != nil {
-		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("VOD retention resolution failed; falling back to 30-day horizon for safety")
-		resolvedDays = 30
+		s.logger.WithError(retentionErr).WithField("tenant_id", tenantID).Warn("Upload could not resolve retention policy")
+		return nil, status.Error(codes.Unavailable, "upload retention policy unavailable")
 	}
 	var retentionUntil sql.NullTime
 	if resolvedDays > 0 {

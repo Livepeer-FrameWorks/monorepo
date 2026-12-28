@@ -276,7 +276,10 @@ func finalizeClaimedDVR(ctx context.Context, dvrHash string, claimed foghorndb.C
 	// The claim persists the stop boundary before upload retries. Chapter IDs,
 	// retention and API listings must all use that same boundary.
 	endedAt := time.UnixMilli(claimed.EndedAtMs).UTC()
-	retentionDays := readPersistedRetentionDays(ctx, dvrHash)
+	retentionDays, err := readPersistedRetentionDays(ctx, dvrHash)
+	if err != nil {
+		return FinalizeResult{}, err
+	}
 	var retentionUntilArg interface{}
 	if retentionDays > 0 {
 		retentionUntilArg = endedAt.Add(time.Duration(retentionDays) * 24 * time.Hour)
@@ -787,20 +790,17 @@ func classifyFinalCounts(ctx context.Context, dvrHash string) (dvrFinalCounts, e
 	return dvrFinalCounts{Uploaded: int(row.UploadedCount), Reclaimed: int(row.ReclaimedCount), Lost: int(row.LostCount)}, nil
 }
 
-// readPersistedRetentionDays reads the snapshot taken at DVR start.
-// Returns 0 if not set; caller treats 0 as "no auto-expire".
-func readPersistedRetentionDays(ctx context.Context, dvrHash string) int {
+// readPersistedRetentionDays reads the snapshot taken at DVR start. 0 means
+// no auto-expire.
+func readPersistedRetentionDays(ctx context.Context, dvrHash string) (int, error) {
 	if db == nil {
-		return 0
+		return 0, sql.ErrConnDone
 	}
 	days, err := foghorndb.New(db).GetDVRRetentionDays(ctx, dvrHash)
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("read recording retention: %w", err)
 	}
-	if !days.Valid {
-		return 0
-	}
-	return int(days.Int32)
+	return int(days.Int32), nil
 }
 
 func waitForOutstandingUploads(ctx context.Context, dvrHash, preferNodeID string, logger logging.Logger) error {

@@ -779,65 +779,50 @@ func sourceNodeFromHint(sourceNodeHint string) (nodeID string, baseURL string, o
 	return sourceNodeHint, ns.BaseURL, true
 }
 
-// dvrRetentionDays extracts the post-end retention days to snapshot onto
-// foghorn.artifacts.dvr_retention_days at DVR start. FinalizeDVR reads this
-// snapshot months later, never re-resolving a tenant tier that may have
-// changed. Commodore has already run the per-class cascade and stamped the
-// optional field; we trust it. Unset means a direct-Foghorn caller (test
-// path, or a caller bypassing Commodore) — fall back to the 30-day system
-// default.
+// dvrRetentionDays returns the post-end retention days to snapshot onto
+// foghorn.artifacts.dvr_retention_days at DVR start; FinalizeDVR reads that
+// snapshot and never re-resolves it. 0 means the recording gets no expiry.
 //
-// Return semantics: 0 means "keep forever" (FinalizeDVR writes NULL
-// retention_until); >0 sets that many days.
-func dvrRetentionDays(p *sharedpb.DVRPolicy) int32 {
-	if p == nil || p.RecordingRetentionDays == nil {
-		return 30
+// registered is the retention Commodore resolved for the recording's stream
+// when it was registered, and always wins. Without it the start request's
+// policy bounds the recording: it holds the plan's cap, or the resolved value
+// of a start Commodore sent. known is false when neither names a retention;
+// the recording then gets no expiry, since nothing shows that it may be deleted.
+func dvrRetentionDays(registered *int32, policy *sharedpb.DVRPolicy) (days int32, known bool) {
+	switch {
+	case registered != nil:
+		return *registered, true
+	case policy != nil && policy.RecordingRetentionDays != nil:
+		return *policy.RecordingRetentionDays, true
 	}
-	return *p.RecordingRetentionDays
+	return 0, false
 }
 
 // resolveArtifactInitialRetention computes the retention_until column for
 // a new artifact insert (clip / VOD). When commodoreDays is non-nil, the
 // upstream Commodore call has already run the full cascade (per-asset →
 // per-stream → per-class tenant → system default → tier cap); we trust it.
-// Otherwise (direct-Foghorn callers — tests, internal retries) we resolve
-// locally against the tier cap and the per-class system default.
+// Otherwise the customer's choice is unknown and only the tier cap may set an
+// expiry: a default would delete media the customer may have chosen to keep.
 //
 // Returned NullTime: Valid=false means write NULL retention_until (artifact
 // never auto-expires).
-func resolveArtifactInitialRetention(ctx context.Context, purser *purserclient.GRPCClient, tenantID string, commodoreDays *int32, systemDefaultDays int32, logger logging.Logger) sql.NullTime {
-	const safeFallbackDays = 30
-
-	if commodoreDays != nil {
-		days := *commodoreDays
-		if days <= 0 {
-			return sql.NullTime{Valid: false}
-		}
-		return sql.NullTime{Valid: true, Time: time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)}
-	}
-
-	cap := int32(0)
-	if purser != nil && tenantID != "" {
+func resolveArtifactInitialRetention(ctx context.Context, purser *purserclient.GRPCClient, tenantID string, commodoreDays *int32, logger logging.Logger) sql.NullTime {
+	var days int32
+	switch {
+	case commodoreDays != nil:
+		days = *commodoreDays
+	case purser != nil && tenantID != "":
 		bs, err := purser.GetTenantBillingStatus(ctx, tenantID)
 		if err != nil {
-			logger.WithError(err).WithField("tenant_id", tenantID).Warn("Artifact retention: Purser billing status lookup failed; falling back to 30-day horizon")
-			return sql.NullTime{Valid: true, Time: time.Now().UTC().Add(safeFallbackDays * 24 * time.Hour)}
+			logger.WithError(err).WithField("tenant_id", tenantID).Warn("Artifact retention unknown and the plan cap could not be read; storing the artifact without an expiry")
 		}
-		if bs != nil {
-			cap = bs.GetRecordingRetentionDays()
-		}
+		days = bs.GetRecordingRetentionDays()
 	}
-	intended := systemDefaultDays
-	if intended <= 0 {
-		if cap <= 0 {
-			return sql.NullTime{Valid: false}
-		}
-		return sql.NullTime{Valid: true, Time: time.Now().UTC().Add(time.Duration(cap) * 24 * time.Hour)}
+	if days <= 0 {
+		return sql.NullTime{}
 	}
-	if cap > 0 && intended > cap {
-		intended = cap
-	}
-	return sql.NullTime{Valid: true, Time: time.Now().UTC().Add(time.Duration(intended) * 24 * time.Hour)}
+	return sql.NullTime{Valid: true, Time: time.Now().UTC().Add(time.Duration(days) * 24 * time.Hour)}
 }
 
 // dvrClusterPolicy returns the per-cluster DVR ceiling, if configured.
@@ -1395,7 +1380,7 @@ resolve:
 	}).Info("Selected clip source dispatch")
 
 	storagePath := clips.BuildClipStoragePath(req.StreamInternalName, clipHash, format)
-	clipRetentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, req.TenantId, req.RetentionDays, 30 /* clip system default */, s.logger)
+	clipRetentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, req.TenantId, req.RetentionDays, s.logger)
 
 	// Resolve the source stream name and base URL BEFORE creating any artifact row. The LIVE case
 	// can fail (unroutable source); resolving it here means a rejected request never leaves an
@@ -2112,6 +2097,7 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	// intentRequestID keys Foghorn's command ledger for this DVR create attempt (distinct
 	// from the tracing requestID below). See docs/architecture/creation-saga.md.
 	var intentRequestID string
+	var registeredRetentionDays *int32
 	// Guarantee a terminal ledger outcome for every exit past the intent mint: the defer
 	// records 'rejected' only if 'accepted' ran but the artifact insert did not commit
 	// (finalizeCreationCommand's own guard). Closes over intentRequestID + dvrHash.
@@ -2138,6 +2124,7 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 		playbackID = regResp.GetPlaybackId()
 		streamID = regResp.GetStreamId()
 		intentRequestID = regResp.GetRequestId()
+		registeredRetentionDays = regResp.RecordingRetentionDays
 	} else {
 		return nil, status.Error(codes.Unavailable, "Commodore not available")
 	}
@@ -2185,7 +2172,12 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 	// mode, which the sweeper and finalizer skip, so the recording keeps live
 	// rewind only. A request without a mode records window-sized chapters.
 	chapterMode, chapterInterval := control.ResolveRecordingChapterPolicy(req.GetDvrChapterMode(), req.GetDvrChapterIntervalSeconds())
-	retentionDays := dvrRetentionDays(req.GetDvrPolicy())
+	retentionDays, retentionKnown := dvrRetentionDays(registeredRetentionDays, req.GetDvrPolicy())
+	if !retentionKnown {
+		s.logger.WithFields(logging.Fields{
+			"tenant_id": req.GetTenantId(), "stream_id": streamID, "dvr_hash": dvrHash,
+		}).Warn("Recording retention is unknown at start; the recording gets no expiry")
+	}
 	// Persist Commodore's resolved DVR process snapshot so the
 	// rolling-DVR surface (dvr+<internal>) keeps serving lifecycle-specific
 	// thumbnails/sprites across Foghorn restarts and process-cache TTL expiry.
@@ -2287,7 +2279,7 @@ func (s *FoghornGRPCServer) startDVR(ctx context.Context, req *sharedpb.StartDVR
 			InternalName: sql.NullString{String: artifactInternalName, Valid: artifactInternalName != ""}, StreamID: streamID,
 			TenantID: req.TenantId, UserID: req.GetUserId(), RequestID: sql.NullString{String: requestID, Valid: true},
 			OriginClusterID: sql.NullString{String: dvrCluster, Valid: true}, DvrWindowSeconds: int32(effective.DVRWindowSeconds),
-			DvrChapterMode: chapterMode, DvrChapterInterval: int32(chapterInterval), DvrRetentionDays: int32(retentionDays),
+			DvrChapterMode: chapterMode, DvrChapterInterval: int32(chapterInterval), DvrRetentionDays: retentionDays,
 			DvrProcessesJson: dvrProcessesJSON, DispatchJson: string(dispatchJSON), IngestGeneration: req.GetIngestGeneration(),
 		}); execErr != nil {
 			return execErr
@@ -3821,7 +3813,7 @@ func (s *FoghornGRPCServer) createVodUploadImpl(ctx context.Context, req *shared
 	// VOD system default is infinite (Mux / Cloudflare Stream baseline).
 	// Commodore-supplied retention_days takes precedence; the tier cap
 	// (0=uncapped on paid, finite on Free) clamps the result.
-	vodRetentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, req.TenantId, req.RetentionDays, 0 /* infinite VOD default */, s.logger)
+	vodRetentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, req.TenantId, req.RetentionDays, s.logger)
 	uploadExpiresAt := time.Now().Add(2 * time.Hour)
 
 	// The REQUESTED event MUST carry the tenant id: the outbox rejects an empty-tenant lifecycle

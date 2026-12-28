@@ -100,7 +100,7 @@ func (s *FoghornGRPCServer) importVodAssetImpl(ctx context.Context, req *sharedp
 	if s.s3Client == nil {
 		return nil, status.Error(codes.FailedPrecondition, "S3 storage not configured")
 	}
-	retentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, tenantID, req.RetentionDays, 0 /* infinite VOD default */, s.logger)
+	retentionUntil := resolveArtifactInitialRetention(ctx, s.purserClient, tenantID, req.RetentionDays, s.logger)
 	contentType := importContentType(format)
 
 	requested := &ipcpb.VodLifecycleData{

@@ -574,8 +574,9 @@ For DVR, `retention_until` is written by `FinalizeDVR` as
 retention and are not expired based on `started_at`. The full continuous
 archive model is documented in
 [`docs/architecture/dvr-continuous-archive.md`](./dvr-continuous-archive.md).
-For clips and VOD, callers may still set `retention_until` at creation time;
-rows without an explicit value use the retention job's fallback.
+For clips and VOD, Commodore resolves the retention at creation; creation fails
+when it cannot be resolved. A `NULL` `retention_until` keeps the artifact, except
+a failed clip or VOD, which expires by age.
 
 ```sql
 UPDATE foghorn.artifacts
@@ -584,7 +585,8 @@ WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
   AND (
     (retention_until IS NOT NULL AND retention_until < NOW())
     OR
-    (retention_until IS NULL AND created_at < NOW() - make_interval(days => $retention_days))
+    (retention_until IS NULL AND status = 'failed' AND artifact_type <> 'dvr'
+     AND created_at < NOW() - make_interval(days => $retention_days))
   )
 ```
 

@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -27,7 +28,7 @@ import (
 //   - commodore.{dvr_recordings,clips,vod_assets}.{retention_override_days,
 //     retention_override_until,retention_source} — per-asset.
 //
-// Resolution cascade at artifact create / DVR start:
+// Resolution cascade at artifact create / DVR registration:
 //   per-asset override → per-stream override (DVR/clip only) →
 //     per-class tenant default → system default (VOD: keep forever,
 //     DVR/clip: 30d) → tier cap (0 = no cap, paid; Free has a finite cap).
@@ -37,9 +38,9 @@ import (
 // ResetAsset rewrite an existing artifact's snapshot.
 
 const (
-	// safeFallbackRetentionDays is the Free-equivalent horizon used only
-	// when the Purser tier-cap lookup fails — never the system default for
-	// new artifacts (those come from systemRetentionDefault).
+	// safeFallbackRetentionDays is the Free-equivalent cap shown and enforced
+	// on settings while the tier cap is unknown. It never becomes the
+	// retention of an artifact: resolving one fails without the tier cap.
 	safeFallbackRetentionDays = 30
 
 	retentionSourceTenant = "tenant_default"
@@ -199,18 +200,38 @@ func (s *CommodoreServer) readStreamRetentionOverride(ctx context.Context, tenan
 //  3. per-class system default (VOD: 0/forever, DVR/clip: 30).
 //
 // The tier cap (Purser.recording_retention_days; 0 = no cap) clamps the
-// resolved value. Returns int32 days; 0 means "keep forever" (artifact
-// retention_until written as NULL).
+// resolved value; without it the retention is unknown and this fails, since a
+// substitute would delete media the customer chose to keep. Returns int32
+// days; 0 means "keep forever" (artifact retention_until written as NULL).
 func (s *CommodoreServer) resolveInitialRetention(ctx context.Context, target commodorepb.MediaRetentionTarget, tenantID, streamID string) (int32, error) {
-	days, err := s.initialRetentionChoice(ctx, target, tenantID, streamID)
+	if s.purserClient == nil {
+		return 0, errors.New("plan retention cap unavailable: billing is not configured")
+	}
+	billing, err := s.purserClient.GetTenantBillingStatus(ctx, tenantID)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("plan retention cap: %w", err)
 	}
-	cap, capErr := s.fetchEntitlementBound(ctx, tenantID)
-	if capErr != nil {
-		cap = safeFallbackRetentionDays
+	return s.resolveInitialRetentionWithBound(ctx, target, tenantID, streamID, billing.GetRecordingRetentionDays())
+}
+
+// registeredRecordingRetentionTimeout bounds the plan lookup while a recording
+// waits to start.
+const registeredRecordingRetentionTimeout = 2 * time.Second
+
+// registeredRecordingRetention resolves the retention of a recording being
+// registered. nil means it is unknown: the recording starts all the same, and
+// Foghorn gives it no expiry its start request does not prove.
+func (s *CommodoreServer) registeredRecordingRetention(ctx context.Context, tenantID, streamID string) *int32 {
+	ctx, cancel := context.WithTimeout(clients.WithSingleAttempt(ctx), registeredRecordingRetentionTimeout)
+	defer cancel()
+	days, err := s.resolveInitialRetention(ctx, commodorepb.MediaRetentionTarget_MEDIA_RETENTION_TARGET_DVR, tenantID, streamID)
+	if err != nil {
+		s.logger.WithError(err).WithFields(logging.Fields{
+			"tenant_id": tenantID, "stream_id": streamID,
+		}).Warn("Recording retention could not be resolved; registering the recording without it")
+		return nil
 	}
-	return clampInitialRetention(days, cap), nil
+	return &days
 }
 
 func (s *CommodoreServer) initialRetentionChoice(ctx context.Context, target commodorepb.MediaRetentionTarget, tenantID, streamID string) (int32, error) {

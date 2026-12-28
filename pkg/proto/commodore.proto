@@ -1306,6 +1306,12 @@ message RegisterDVRResponse {
   // its command ledger on this id so the DVR create attempt is reconcilable by the
   // same request_id the intent carries.
   string request_id = 6;
+  // Post-end retention of this recording, resolved for its stream: per-stream
+  // override, account default for recordings, system default, plan cap.
+  // 0 = keep forever, >0 = days. Unset means it could not be resolved (or the
+  // sender does not resolve it): the recording must then not get a shorter
+  // expiry than its start request proves.
+  optional int32 recording_retention_days = 7;
 }
 
 // Back-fill retention_until on a DVR recording at finalize time.

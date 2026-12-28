@@ -32,7 +32,7 @@ func TestResolveArtifactInitialRetention_CommodoreTrusted(t *testing.T) {
 	t.Run("positive commodore days sets that horizon", func(t *testing.T) {
 		days := int32(45)
 		// Purser is nil; the commodore-trusted branch must not touch it.
-		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &days, 30, log)
+		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &days, log)
 		if !got.Valid {
 			t.Fatal("positive commodore days must yield a valid retention_until")
 		}
@@ -41,7 +41,7 @@ func TestResolveArtifactInitialRetention_CommodoreTrusted(t *testing.T) {
 
 	t.Run("zero commodore days means keep forever (NULL)", func(t *testing.T) {
 		zero := int32(0)
-		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &zero, 30, log)
+		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &zero, log)
 		if got.Valid {
 			t.Fatalf("zero commodore days must yield NULL retention_until, got %v", got.Time)
 		}
@@ -49,46 +49,9 @@ func TestResolveArtifactInitialRetention_CommodoreTrusted(t *testing.T) {
 
 	t.Run("negative commodore days also means keep forever", func(t *testing.T) {
 		neg := int32(-5)
-		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &neg, 30, log)
+		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", &neg, log)
 		if got.Valid {
 			t.Fatalf("negative commodore days must yield NULL retention_until, got %v", got.Time)
 		}
-	})
-}
-
-// TestResolveArtifactInitialRetention_LocalFallback covers the direct-Foghorn
-// path (commodoreDays == nil): no Commodore cascade ran, so Foghorn resolves
-// locally. With a nil Purser client the tier cap is unavailable (cap = 0), so
-// the system default governs: a positive default sets that horizon, and a
-// non-positive default with no cap means "never expire" (NULL). This is the
-// path internal retries / tests hit, and it must degrade safely rather than
-// defaulting artifacts to immediate expiry.
-func TestResolveArtifactInitialRetention_LocalFallback(t *testing.T) {
-	ctx := context.Background()
-	log := logging.NewLogger()
-
-	t.Run("system default applies when no cap available", func(t *testing.T) {
-		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", nil, 30, log)
-		if !got.Valid {
-			t.Fatal("positive system default must yield a valid retention_until")
-		}
-		approxDaysFromNow(t, got.Time, 30)
-	})
-
-	t.Run("no default and no cap means keep forever (NULL)", func(t *testing.T) {
-		got := resolveArtifactInitialRetention(ctx, nil, "tenant-1", nil, 0, log)
-		if got.Valid {
-			t.Fatalf("no default + no cap must yield NULL retention_until, got %v", got.Time)
-		}
-	})
-
-	t.Run("empty tenant skips purser lookup and uses system default", func(t *testing.T) {
-		// tenantID == "" short-circuits the billing lookup guard; behaviour
-		// must match the nil-purser fallback.
-		got := resolveArtifactInitialRetention(ctx, nil, "", nil, 14, log)
-		if !got.Valid {
-			t.Fatal("empty tenant with positive default must still set a horizon")
-		}
-		approxDaysFromNow(t, got.Time, 14)
 	})
 }
