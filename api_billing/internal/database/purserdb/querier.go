@@ -1124,6 +1124,7 @@ type Querier interface {
 	ReadPlacementSnapshotTime(ctx context.Context) (time.Time, error)
 	ReadPlacementSubscriptionContext(ctx context.Context, arg ReadPlacementSubscriptionContextParams) (ReadPlacementSubscriptionContextRow, error)
 	ReadPlacementUsageCoverage(ctx context.Context, arg ReadPlacementUsageCoverageParams) (ReadPlacementUsageCoverageRow, error)
+	ReadTenantVerificationEvidence(ctx context.Context, tenantID uuid.UUID) (string, error)
 	// A confirmed receipt is evidence of capture even when the API response was lost.
 	// Match the recorded owner, invoice, provider, currency and original minor amount.
 	ReconcileConfirmedInvoiceIntents(ctx context.Context, tenantID string) (int64, error)

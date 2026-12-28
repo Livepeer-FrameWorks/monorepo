@@ -591,6 +591,17 @@ func (q *Queries) ListTenantBillingSnapshots(ctx context.Context, arg ListTenant
 	return items, nil
 }
 
+const readTenantVerificationEvidence = `-- name: ReadTenantVerificationEvidence :one
+SELECT purser.tenant_verification_evidence($1::uuid)::text AS evidence
+`
+
+func (q *Queries) ReadTenantVerificationEvidence(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	row := q.db.QueryRowContext(ctx, readTenantVerificationEvidence, tenantID)
+	var evidence string
+	err := row.Scan(&evidence)
+	return evidence, err
+}
+
 const sumAllowanceUsage = `-- name: SumAllowanceUsage :one
 SELECT COALESCE(SUM(value), 0)::double precision AS used
 FROM (

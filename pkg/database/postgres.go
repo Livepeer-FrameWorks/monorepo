@@ -46,6 +46,11 @@ type Config struct {
 	// PingTimeout bounds the startup connectivity probe. Zero uses
 	// defaultPingTimeout so a hung node fails fast instead of blocking startup.
 	PingTimeout time.Duration
+	// Warm runs the pool's deadline-bound queries on every new connection
+	// before a caller gets it, and has the pool keep one such connection ready
+	// (warmConnector), which counts toward MaxOpenConns. The *sql.DB it gets is
+	// that one connection.
+	Warm func(context.Context, *sql.DB) error
 }
 
 const (
@@ -148,6 +153,21 @@ func LivePoolConfig() Config {
 	return live
 }
 
+// openPool opens a pool over connector. The returned function is called once the
+// database is known to answer and starts what the pool keeps in the background.
+func openPool(connector driver.Connector, cfg Config, holds *connectionHolds, logger logging.Logger) (*sql.DB, func()) {
+	ready := func() {}
+	if cfg.Warm != nil {
+		warm := newWarmConnector(connector, cfg, logger)
+		connector, ready = warm, warm.start
+		cfg.MaxOpenConns--
+		cfg.MaxIdleConns = min(cfg.MaxIdleConns, cfg.MaxOpenConns)
+	}
+	db := sql.OpenDB(validatingConnector{Connector: connector, holds: holds})
+	configurePool(db, cfg)
+	return db, ready
+}
+
 func configurePool(db *sql.DB, cfg Config) {
 	db.SetMaxOpenConns(cfg.MaxOpenConns)
 	db.SetMaxIdleConns(cfg.MaxIdleConns)
@@ -222,6 +242,9 @@ func (c validatingConnector) Connect(ctx context.Context) (driver.Conn, error) {
 	}
 	return conn, nil
 }
+
+// Close passes the pool's close on to the connector it wraps.
+func (c validatingConnector) Close() error { return closeConnector(c.Connector) }
 
 // validatingConn is a pgx database/sql connection; embedding keeps every optional driver interface it implements.
 type validatingConn struct {
@@ -368,11 +391,9 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 		pgxConfig.Tracer = postgresContractTracer{service: cfg.ServiceName}
 	}
 	holds := newConnectionHolds(cfg.ServiceName, cfg.Pool)
-	db := sql.OpenDB(validatingConnector{Connector: stdlib.GetConnector(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...), holds: holds})
-
-	// Apply pool settings before probing so the probe borrows a connection
+	// The pool settings apply before probing, so the probe borrows a connection
 	// under the same limits the service will use.
-	configurePool(db, cfg)
+	db, ready := openPool(stdlib.GetConnector(*pgxConfig, lifetimeOptions(cfg.ConnMaxLifetime)...), cfg, holds, logger)
 
 	pingTimeout := cfg.PingTimeout
 	if pingTimeout <= 0 {
@@ -402,6 +423,7 @@ func Connect(cfg Config, logger logging.Logger) (PostgresConn, error) {
 		}
 	}
 	poolHolds.Store(db, holds)
+	ready()
 
 	logger.WithFields(logging.Fields{
 		"max_open_conns":     cfg.MaxOpenConns,

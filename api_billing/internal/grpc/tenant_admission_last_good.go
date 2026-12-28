@@ -2,10 +2,15 @@ package grpc
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"sync"
 	"time"
 
+	"frameworks/api_billing/internal/database/purserdb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -99,4 +104,19 @@ func tenantAdmissionQueryBudget(ctx context.Context) time.Duration {
 		}
 	}
 	return budget
+}
+
+// WarmTenantAdmission runs everything an admission read can run on db, so a
+// connection it ran on has the catalog entries loaded that the read needs
+// inside tenantAdmissionQueryTimeout. It reads no tenant.
+func WarmTenantAdmission(ctx context.Context, db *sql.DB) error {
+	queries := purserdb.New(db)
+	if _, err := queries.GetTenantAdmissionStatus(ctx, purserdb.GetTenantAdmissionStatusParams{
+		TenantID: uuid.Nil.String(), Currency: billing.LedgerCurrency,
+	}); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	// The admission read calls this only for a tenant without a verification row.
+	_, err := queries.ReadTenantVerificationEvidence(ctx, uuid.Nil)
+	return err
 }

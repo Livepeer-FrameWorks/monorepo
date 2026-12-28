@@ -49,6 +49,9 @@ WHERE ts.tenant_id = sqlc.arg(tenant_id)::text::uuid AND ts.status != 'cancelled
 ORDER BY ts.created_at DESC
 LIMIT 1;
 
+-- name: ReadTenantVerificationEvidence :one
+SELECT purser.tenant_verification_evidence(sqlc.arg(tenant_id)::uuid)::text AS evidence;
+
 -- name: GetTenantBillingStatus :one
 -- grant_expires_at follows GetTenantAdmissionStatus.
 SELECT

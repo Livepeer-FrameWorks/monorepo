@@ -225,6 +225,12 @@ query errors and must be retried by the caller (`database.RetryPostgres` /
   after a schema or catalog version mismatch. The cost of long lifetimes is slower
   rebalancing: a tserver that rejoins or is added receives connections as the pool
   opens new ones, within the lifetime.
+- Warm connections for deadline-bound reads — jobs that start in the same second take
+  every warm connection at once, so a read with a short deadline can land on a backend
+  that never ran it. A pool with `Config.Warm` runs that read on every connection it
+  opens before a caller gets it, and keeps one warmed connection ready beside the pool
+  (inside `MaxOpenConns`), so a new connection costs the caller nothing. Purser warms
+  the tenant admission read, which has 350 ms.
 - Caller context deadlines on queries.
 
 ## Client round trips and regional latency

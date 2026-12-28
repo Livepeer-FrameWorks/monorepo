@@ -21,6 +21,14 @@ import (
 
 func startPurserTransitionRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	db, _ := startPurserTransitionRealPGWithDSN(t)
+	return db
+}
+
+// startPurserTransitionRealPGWithDSN is startPurserTransitionRealPG for a test
+// that also opens its own pool on the same database.
+func startPurserTransitionRealPGWithDSN(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -37,7 +45,8 @@ func startPurserTransitionRealPG(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +61,7 @@ func startPurserTransitionRealPG(t *testing.T) *sql.DB {
 	if _, err := db.Exec(string(schema)); err != nil {
 		t.Fatal(err)
 	}
-	return db
+	return db, dsn
 }
 
 func TestBillingTransitionsSerializeAndPreserveCredit_RealPG(t *testing.T) { //nolint:funlen // One database exercises the complete transition race matrix.

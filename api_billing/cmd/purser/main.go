@@ -117,6 +117,7 @@ func main() {
 	dbConfig := database.DefaultConfig()
 	dbConfig.ServiceName = "purser"
 	dbConfig.URL = cfg.DatabaseURL
+	dbConfig.Warm = pursergrpc.WarmTenantAdmission
 	db := database.MustConnect(dbConfig, logger)
 	// Every background worker that uses the pool runs in workers, which stop before the pool closes.
 	workers := server.NewWorkers()
