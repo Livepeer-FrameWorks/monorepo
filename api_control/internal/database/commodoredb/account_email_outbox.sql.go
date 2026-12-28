@@ -133,7 +133,7 @@ SELECT user_id::text AS user_id,
 FROM commodore.account_email_outbox
 WHERE status IN ('pending', 'security_pending')
   AND next_attempt_at <= NOW()::timestamp
-ORDER BY attempts, next_attempt_at
+ORDER BY (purpose = 'password_reset') DESC, attempts, next_attempt_at
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
@@ -146,8 +146,10 @@ type ClaimAccountEmailBatchRow struct {
 	Payload  json.RawMessage `db:"payload" json:"payload"`
 }
 
-// One SMTP send and settlement must finish inside the row lease. Mail that
-// never failed goes before mail that keeps failing.
+// One SMTP send and settlement must finish inside the row lease. A password
+// reset is worth sending for an hour only and goes first; its own backoff spaces
+// its attempts. Of the rest, mail that never failed goes before mail that keeps
+// failing.
 func (q *Queries) ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error) {
 	rows, err := q.db.QueryContext(ctx, claimAccountEmailBatch)
 	if err != nil {

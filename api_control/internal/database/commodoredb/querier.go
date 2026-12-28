@@ -43,8 +43,10 @@ type Querier interface {
 	ChangeSessionPassword(ctx context.Context, arg ChangeSessionPasswordParams) error
 	// The one mail that was just requested, when it is due and no worker has it.
 	ClaimAccountEmail(ctx context.Context, arg ClaimAccountEmailParams) ([]ClaimAccountEmailRow, error)
-	// One SMTP send and settlement must finish inside the row lease. Mail that
-	// never failed goes before mail that keeps failing.
+	// One SMTP send and settlement must finish inside the row lease. A password
+	// reset is worth sending for an hour only and goes first; its own backoff spaces
+	// its attempts. Of the rest, mail that never failed goes before mail that keeps
+	// failing.
 	ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error)
 	ClaimArtifactCreationCommandAcks(ctx context.Context, arg ClaimArtifactCreationCommandAcksParams) ([]ClaimArtifactCreationCommandAcksRow, error)
 	ClaimArtifactCreationIntents(ctx context.Context, arg ClaimArtifactCreationIntentsParams) ([]ClaimArtifactCreationIntentsRow, error)

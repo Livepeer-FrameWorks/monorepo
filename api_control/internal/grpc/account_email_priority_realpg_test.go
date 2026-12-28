@@ -74,6 +74,30 @@ func TestAccountEmailOutbox_RequestedMailGoesOutPastFailingMail_RealPG(t *testin
 	}
 }
 
+// A password reset is worth sending for an hour only: after a failed attempt it
+// does not wait behind all the other mail that is due.
+func TestAccountEmailOutbox_FailedResetGoesBeforeOtherMail_RealPG(t *testing.T) {
+	db := startCommodoreRealPG(t)
+	ctx := t.Context()
+	tenant := uuid.NewString()
+	if _, err := db.ExecContext(ctx, `INSERT INTO commodore.account_email_outbox(user_id,tenant_id,purpose,next_attempt_at)
+		SELECT gen_random_uuid(),$1,'verification',NOW()-INTERVAL '1 hour' FROM generate_series(1,20)`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, `INSERT INTO commodore.account_email_outbox(user_id,tenant_id,purpose,status,attempts,next_attempt_at,payload)
+		VALUES(gen_random_uuid(),$1,'password_reset','security_pending',2,NOW()-INTERVAL '1 second','{}')`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	s := &CommodoreServer{db: db, logger: logrus.New()}
+	claimed, err := s.claimAccountEmailOutboxBatch(ctx)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claimed %+v %v", claimed, err)
+	}
+	if claimed[0].purpose != accountEmailPurposePasswordReset {
+		t.Fatalf("the worker sends %s before a password reset that failed twice", claimed[0].purpose)
+	}
+}
+
 // One pass of the polling worker reaches every due mail: a failed mail waits
 // out its own backoff and ends neither the pass nor the turn of the others,
 // and mail that never failed goes first.
