@@ -466,6 +466,27 @@ func (c *GRPCClient) CompleteAssetRestore(ctx context.Context, req *foghornpb.Co
 	return c.dvr.CompleteAssetRestore(ctx, req)
 }
 
+// PlanDVRSegmentRepair, CommitDVRSegmentRepair and SettleDVRSegmentRepairChapter
+// are the operator segment-ledger repair of a recording; they need a
+// platform-operator JWT.
+func (c *GRPCClient) PlanDVRSegmentRepair(ctx context.Context, req *foghornpb.PlanDVRSegmentRepairRequest) (*foghornpb.PlanDVRSegmentRepairResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.PlanDVRSegmentRepair(ctx, req)
+}
+
+func (c *GRPCClient) CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegmentRepairRequest) (*foghornpb.CommitDVRSegmentRepairResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.CommitDVRSegmentRepair(ctx, req)
+}
+
+func (c *GRPCClient) SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.SettleDVRSegmentRepairChapter(ctx, req)
+}
+
 // ResetFailedDVRChapters returns a tenant recording's failed chapters to the
 // finalization queue. Like DiagnoseDVR it needs a platform-operator JWT.
 func (c *GRPCClient) ResetFailedDVRChapters(ctx context.Context, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {

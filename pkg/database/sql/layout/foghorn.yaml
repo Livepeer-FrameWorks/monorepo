@@ -32,6 +32,8 @@ colocated_tables:
   - foghorn.tenant_erasure_unconfirmed
   - foghorn.tenant_erasures
   - foghorn.tenant_erasure_assets
+  - foghorn.operator_dvr_segment_repairs
+  - foghorn.dvr_segment_repair_edge_requests
   - public._schema_baseline
 distributed_tables:
   - foghorn.node_update_results

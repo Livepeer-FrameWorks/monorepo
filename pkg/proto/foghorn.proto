@@ -142,6 +142,141 @@ service DVRControlService {
   // Requires a platform-operator JWT; service and tenant credentials are
   // refused.
   rpc RefinalizeDVR(RefinalizeDVRRequest) returns (RefinalizeDVRResponse);
+
+  // Operator repair of a recording whose segment ledger lacks segments whose
+  // media still exists, on the recording's node or in an operator's copies.
+  // PlanDVRSegmentRepair changes no ledger row, chapter or node file: it
+  // returns the ledger's gaps, the source files without a ledger row with a
+  // URL to read or upload each, and the recording's chapters with the stored
+  // repaired segments their media lacks. With from_edge the recording's node
+  // lists its segment files and uploads those without a ledger row to the
+  // storage keys they would be stored under, where no ledger row points until
+  // a commit; the plan answers edge_pending until the node reported.
+  // CommitDVRSegmentRepair checks again that the segments fill ledger gaps,
+  // that storage holds each, inserts their rows as stored and records the
+  // repair; chapters that can be finalized again from stored segments are
+  // queued. SettleDVRSegmentRepairChapter is called after a reclaimed
+  // chapter's media was rebuilt with the segments and published through
+  // BeginAssetRestore/CompleteAssetRestore: the segments become reclaimed,
+  // as their chapter now holds them, and their storage objects are deleted.
+  // All three require a platform-operator JWT.
+  rpc PlanDVRSegmentRepair(PlanDVRSegmentRepairRequest) returns (PlanDVRSegmentRepairResponse);
+  rpc CommitDVRSegmentRepair(CommitDVRSegmentRepairRequest) returns (CommitDVRSegmentRepairResponse);
+  rpc SettleDVRSegmentRepairChapter(SettleDVRSegmentRepairChapterRequest) returns (SettleDVRSegmentRepairChapterResponse);
+}
+
+message DVRSegmentRepairFile {
+  string segment_name = 1;
+  int64 size_bytes = 2;
+}
+
+message PlanDVRSegmentRepairRequest {
+  string tenant_id = 1;
+  string dvr_hash = 2;
+  // The recording's node supplies the files; files must be empty.
+  bool from_edge = 3;
+  // The edge request a previous plan started; empty starts a new one.
+  string edge_request_id = 4;
+  // The operator's copies, without from_edge.
+  repeated DVRSegmentRepairFile files = 5;
+}
+
+// A span of the recording's timeline no ledger row covers, in Unix ms,
+// between the rows named before and after.
+message DVRLedgerGap {
+  int64 start_ms = 1;
+  int64 end_ms = 2;
+  string before = 3;
+  string after = 4;
+}
+
+// A ledger row whose stored media ties the media timeline to the wall clock.
+message DVRSegmentRepairAnchor {
+  string segment_name = 1;
+  int64 media_start_ms = 2;
+  string download_url = 3;
+}
+
+message DVRSegmentRepairCandidate {
+  string segment_name = 1;
+  int64 size_bytes = 2;
+  // Storage holds the file under its key, with this size.
+  bool stored = 3;
+  // A presigned GET of the stored file, when stored.
+  string download_url = 4;
+  // A presigned PUT of the file's key, for the operator's copies.
+  string upload_url = 5;
+}
+
+// A ledger row an operator repair added that the chapter's media lacks.
+message DVRSegmentRepairRow {
+  string segment_name = 1;
+  int64 media_start_ms = 2;
+  int64 media_end_ms = 3;
+  string download_url = 4;
+}
+
+message DVRSegmentRepairChapter {
+  string chapter_id = 1;
+  string playback_id = 2;
+  string playback_artifact_hash = 3;
+  string state = 4;
+  int64 start_ms = 5;
+  int64 end_ms = 6;
+  int64 actual_media_start_ms = 7;
+  int64 actual_media_end_ms = 8;
+  int64 duration_ms = 9;  // The published media's catalog duration
+  // Stored repaired rows the media of a reclaimed chapter lacks; its media is
+  // rebuilt from its published file and these.
+  repeated DVRSegmentRepairRow lacking = 10;
+}
+
+message PlanDVRSegmentRepairResponse {
+  bool edge_pending = 1;
+  string edge_request_id = 2;
+  string edge_node_id = 3;
+  string edge_error = 4;
+  repeated DVRLedgerGap gaps = 5;  // In time order, at most 10000
+  repeated string in_ledger = 6;   // Source files the ledger has a row for
+  repeated DVRSegmentRepairCandidate candidates = 7;
+  repeated DVRSegmentRepairAnchor anchors = 8;
+  repeated DVRSegmentRepairChapter chapters = 9;
+  int64 ledger_rows = 10;
+}
+
+message DVRSegmentRepairPlacement {
+  string segment_name = 1;
+  int64 media_start_ms = 2;
+  int64 media_end_ms = 3;
+  int64 duration_ms = 4;
+  int64 size_bytes = 5;
+}
+
+message CommitDVRSegmentRepairRequest {
+  string tenant_id = 1;
+  string dvr_hash = 2;
+  bool from_edge = 3;
+  string edge_request_id = 4;
+  repeated DVRSegmentRepairPlacement segments = 5;
+}
+
+message CommitDVRSegmentRepairResponse {
+  string repair_id = 1;  // Empty when every segment already had a row
+  repeated string inserted = 2;
+  repeated string requeued_chapter_ids = 3;
+}
+
+message SettleDVRSegmentRepairChapterRequest {
+  string tenant_id = 1;
+  string dvr_hash = 2;
+  string chapter_id = 3;
+  repeated string segment_names = 4;
+  // Ledger gaps the rebuilt media still has in the chapter's range.
+  int32 remaining_gaps = 5;
+}
+
+message SettleDVRSegmentRepairChapterResponse {
+  int64 reclaimed = 1;
 }
 
 message ListTenantMediaExportRequest {

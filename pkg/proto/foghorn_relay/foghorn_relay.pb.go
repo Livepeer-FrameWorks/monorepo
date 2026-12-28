@@ -46,6 +46,7 @@ type ForwardCommandRequest struct {
 	//	*ForwardCommandRequest_ReclaimDvrSegment
 	//	*ForwardCommandRequest_StopClaimedSessions
 	//	*ForwardCommandRequest_ProcessingMemoryReservation
+	//	*ForwardCommandRequest_DvrRepairList
 	Command       isForwardCommandRequest_Command `protobuf_oneof:"command"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -266,6 +267,15 @@ func (x *ForwardCommandRequest) GetProcessingMemoryReservation() *ipc.Processing
 	return nil
 }
 
+func (x *ForwardCommandRequest) GetDvrRepairList() *ipc.DVRRepairListRequest {
+	if x != nil {
+		if x, ok := x.Command.(*ForwardCommandRequest_DvrRepairList); ok {
+			return x.DvrRepairList
+		}
+	}
+	return nil
+}
+
 type isForwardCommandRequest_Command interface {
 	isForwardCommandRequest_Command()
 }
@@ -360,6 +370,12 @@ type ForwardCommandRequest_ProcessingMemoryReservation struct {
 	ProcessingMemoryReservation *ipc.ProcessingMemoryReservation `protobuf:"bytes,32,opt,name=processing_memory_reservation,json=processingMemoryReservation,proto3,oneof"`
 }
 
+type ForwardCommandRequest_DvrRepairList struct {
+	// Operator segment-ledger repair: the replica serving the operator may not
+	// hold the recording node's stream.
+	DvrRepairList *ipc.DVRRepairListRequest `protobuf:"bytes,33,opt,name=dvr_repair_list,json=dvrRepairList,proto3,oneof"`
+}
+
 func (*ForwardCommandRequest_ConfigSeed) isForwardCommandRequest_Command() {}
 
 func (*ForwardCommandRequest_DvrStart) isForwardCommandRequest_Command() {}
@@ -397,6 +413,8 @@ func (*ForwardCommandRequest_ReclaimDvrSegment) isForwardCommandRequest_Command(
 func (*ForwardCommandRequest_StopClaimedSessions) isForwardCommandRequest_Command() {}
 
 func (*ForwardCommandRequest_ProcessingMemoryReservation) isForwardCommandRequest_Command() {}
+
+func (*ForwardCommandRequest_DvrRepairList) isForwardCommandRequest_Command() {}
 
 type ForwardCommandResponse struct {
 	state               protoimpl.MessageState `protogen:"open.v1"`
@@ -470,7 +488,7 @@ var File_foghorn_relay_proto protoreflect.FileDescriptor
 
 const file_foghorn_relay_proto_rawDesc = "" +
 	"\n" +
-	"\x13foghorn_relay.proto\x12\rfoghorn_relay\x1a\tipc.proto\"\x86\r\n" +
+	"\x13foghorn_relay.proto\x12\rfoghorn_relay\x1a\tipc.proto\"\xd7\r\n" +
 	"\x15ForwardCommandRequest\x12$\n" +
 	"\x0etarget_node_id\x18\x01 \x01(\tR\ftargetNodeId\x12>\n" +
 	"\vconfig_seed\x18\n" +
@@ -496,7 +514,8 @@ const file_foghorn_relay_proto_rawDesc = "" +
 	"\fdrain_stream\x18\x1c \x01(\v2#.helmsmancontrol.DrainStreamRequestH\x00R\vdrainStream\x12T\n" +
 	"\x13reclaim_dvr_segment\x18\x1e \x01(\v2\".helmsmancontrol.ReclaimDVRSegmentH\x00R\x11reclaimDvrSegment\x12Z\n" +
 	"\x15stop_claimed_sessions\x18\x1f \x01(\v2$.helmsmancontrol.StopSessionsRequestH\x00R\x13stopClaimedSessions\x12r\n" +
-	"\x1dprocessing_memory_reservation\x18  \x01(\v2,.helmsmancontrol.ProcessingMemoryReservationH\x00R\x1bprocessingMemoryReservationB\t\n" +
+	"\x1dprocessing_memory_reservation\x18  \x01(\v2,.helmsmancontrol.ProcessingMemoryReservationH\x00R\x1bprocessingMemoryReservation\x12O\n" +
+	"\x0fdvr_repair_list\x18! \x01(\v2%.helmsmancontrol.DVRRepairListRequestH\x00R\rdvrRepairListB\t\n" +
 	"\acommandJ\x04\b\x11\x10\x12J\x04\b\v\x10\fJ\x04\b\x1d\x10\x1eJ\x04\b\x14\x10\x15R\adefrostR\tclip_pullR\x11dvr_update_sourceR\x15activate_push_targets\"\xa5\x01\n" +
 	"\x16ForwardCommandResponse\x12\x1c\n" +
 	"\tdelivered\x18\x01 \x01(\bR\tdelivered\x12\x14\n" +
@@ -540,6 +559,7 @@ var file_foghorn_relay_proto_goTypes = []any{
 	(*ipc.DrainStreamRequest)(nil),          // 17: helmsmancontrol.DrainStreamRequest
 	(*ipc.ReclaimDVRSegment)(nil),           // 18: helmsmancontrol.ReclaimDVRSegment
 	(*ipc.ProcessingMemoryReservation)(nil), // 19: helmsmancontrol.ProcessingMemoryReservation
+	(*ipc.DVRRepairListRequest)(nil),        // 20: helmsmancontrol.DVRRepairListRequest
 }
 var file_foghorn_relay_proto_depIdxs = []int32{
 	2,  // 0: foghorn_relay.ForwardCommandRequest.config_seed:type_name -> helmsmancontrol.ConfigSeed
@@ -561,13 +581,14 @@ var file_foghorn_relay_proto_depIdxs = []int32{
 	18, // 16: foghorn_relay.ForwardCommandRequest.reclaim_dvr_segment:type_name -> helmsmancontrol.ReclaimDVRSegment
 	9,  // 17: foghorn_relay.ForwardCommandRequest.stop_claimed_sessions:type_name -> helmsmancontrol.StopSessionsRequest
 	19, // 18: foghorn_relay.ForwardCommandRequest.processing_memory_reservation:type_name -> helmsmancontrol.ProcessingMemoryReservation
-	0,  // 19: foghorn_relay.FoghornRelay.ForwardCommand:input_type -> foghorn_relay.ForwardCommandRequest
-	1,  // 20: foghorn_relay.FoghornRelay.ForwardCommand:output_type -> foghorn_relay.ForwardCommandResponse
-	20, // [20:21] is the sub-list for method output_type
-	19, // [19:20] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	20, // 19: foghorn_relay.ForwardCommandRequest.dvr_repair_list:type_name -> helmsmancontrol.DVRRepairListRequest
+	0,  // 20: foghorn_relay.FoghornRelay.ForwardCommand:input_type -> foghorn_relay.ForwardCommandRequest
+	1,  // 21: foghorn_relay.FoghornRelay.ForwardCommand:output_type -> foghorn_relay.ForwardCommandResponse
+	21, // [21:22] is the sub-list for method output_type
+	20, // [20:21] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_foghorn_relay_proto_init() }
@@ -595,6 +616,7 @@ func file_foghorn_relay_proto_init() {
 		(*ForwardCommandRequest_ReclaimDvrSegment)(nil),
 		(*ForwardCommandRequest_StopClaimedSessions)(nil),
 		(*ForwardCommandRequest_ProcessingMemoryReservation)(nil),
+		(*ForwardCommandRequest_DvrRepairList)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

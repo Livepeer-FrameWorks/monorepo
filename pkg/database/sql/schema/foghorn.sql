@@ -642,6 +642,43 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_version_fanouts (
 CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_fanouts_pending
     ON foghorn.replaced_version_fanouts(updated_at ASC) WHERE state = 'pending';
 
+-- One row per applied operator repair that added segments whose media still
+-- existed to a recording's segment ledger: who ran it, where the media came
+-- from, and the rows it inserted. chapter_ids lists the chapters whose media
+-- was rebuilt with those segments.
+CREATE TABLE IF NOT EXISTS foghorn.operator_dvr_segment_repairs (
+    repair_id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    artifact_hash VARCHAR(32) NOT NULL,
+    actor_user_id TEXT NOT NULL,
+    source TEXT NOT NULL CHECK (source IN ('edge', 'folder')),
+    source_node_id TEXT,
+    segment_names TEXT[] NOT NULL,
+    segment_sequences BIGINT[] NOT NULL,
+    filled_ms BIGINT NOT NULL,
+    chapter_ids TEXT[] NOT NULL DEFAULT '{}',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_foghorn_operator_dvr_segment_repairs_artifact
+    ON foghorn.operator_dvr_segment_repairs(tenant_id, artifact_hash, created_at);
+
+-- An operator's request that a recording's node list the segment files it
+-- holds and upload those without a ledger row to their storage keys. Any
+-- Foghorn replica may receive the node's report; the replica serving the
+-- operator reads it here.
+CREATE TABLE IF NOT EXISTS foghorn.dvr_segment_repair_edge_requests (
+    request_id UUID PRIMARY KEY,
+    tenant_id UUID NOT NULL,
+    artifact_hash VARCHAR(32) NOT NULL,
+    node_id TEXT NOT NULL,
+    files JSONB NOT NULL DEFAULT '[]',
+    error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    reported_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segment_repair_edge_requests_created
+    ON foghorn.dvr_segment_repair_edge_requests(created_at);
+
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;
 -- Idempotent chapter finalization: at most one chapter-origin artifact
 -- per chapter_id. Retries reuse the existing row via ON CONFLICT.

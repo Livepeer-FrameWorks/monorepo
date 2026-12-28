@@ -499,6 +499,15 @@ message ControlMessage {
     // not answer; the cuts then go at their job's deadline.
     HeldClipCutsRequest held_clip_cuts_request = 195;
     HeldClipCutsResponse held_clip_cuts_response = 196;
+    // Operator segment-ledger repair of a recording (see DVRRepairListRequest).
+    // Foghorn -> Helmsman: list the recording's segment files.
+    DVRRepairListRequest dvr_repair_list_request = 210;
+    // Helmsman -> Foghorn: the files, answered with the uploads to make.
+    DVRRepairFiles dvr_repair_files = 211;
+    // Foghorn -> Helmsman: upload these files to these presigned URLs.
+    DVRRepairUploadOrder dvr_repair_upload_order = 212;
+    // Helmsman -> Foghorn: how each upload ended.
+    DVRRepairUploadResult dvr_repair_upload_result = 213;
   }
 }
 
@@ -1770,6 +1779,58 @@ message ReleaseDVRSegmentHolds {
   repeated string segment_names = 3;
   // Operator-supplied reason, logged by Helmsman.
   string reason = 4;
+}
+
+// Foghorn -> Helmsman: an operator repairs the segment ledger of a recording
+// this node wrote. Helmsman answers with DVRRepairFiles listing every segment
+// file in the recording's segments directory. Listing deletes nothing and
+// changes no local state. A Helmsman that predates the message ignores it.
+message DVRRepairListRequest {
+  string request_id = 1;
+  string dvr_hash = 2;
+}
+
+message DVRRepairFile {
+  string segment_name = 1;
+  int64 size_bytes = 2;
+}
+
+// Helmsman -> Foghorn: the segment files of the recording named by a
+// DVRRepairListRequest; error says why it could not list them. Foghorn
+// answers with a DVRRepairUploadOrder for the files without a ledger row.
+message DVRRepairFiles {
+  string request_id = 1;
+  string dvr_hash = 2;
+  repeated DVRRepairFile files = 3;
+  string error = 4;
+}
+
+message DVRRepairUpload {
+  string segment_name = 1;
+  string presigned_put_url = 2;
+}
+
+// Foghorn -> Helmsman: upload each named segment file of the recording to its
+// URL, the storage key a recorded segment of that name is stored under, then
+// report with DVRRepairUploadResult. The upload neither records nor deletes
+// the file; it stays on the node.
+message DVRRepairUploadOrder {
+  string request_id = 1;
+  string dvr_hash = 2;
+  repeated DVRRepairUpload uploads = 3;
+}
+
+message DVRRepairUploadOutcome {
+  string segment_name = 1;
+  int64 size_bytes = 2;
+  string error = 3;
+}
+
+// Helmsman -> Foghorn: one outcome per upload of a DVRRepairUploadOrder.
+message DVRRepairUploadResult {
+  string request_id = 1;
+  string dvr_hash = 2;
+  repeated DVRRepairUploadOutcome outcomes = 3;
 }
 
 // Sidecar -> Foghorn: restart reconciliation. After a sidecar restart, the

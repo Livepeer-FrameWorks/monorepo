@@ -1295,6 +1295,8 @@ func RelayCommandType(req *foghornrelaypb.ForwardCommandRequest) string {
 		return "retract_managed_stream"
 	case *foghornrelaypb.ForwardCommandRequest_ReclaimDvrSegment:
 		return "reclaim_dvr_segment"
+	case *foghornrelaypb.ForwardCommandRequest_DvrRepairList:
+		return "dvr_repair_list"
 	default:
 		return "unknown"
 	}
@@ -1322,6 +1324,8 @@ func RelayRequestID(req *foghornrelaypb.ForwardCommandRequest) string {
 		return cmd.Freeze.GetRequestId()
 	case *foghornrelaypb.ForwardCommandRequest_ReclaimDvrSegment:
 		return cmd.ReclaimDvrSegment.GetRequestId()
+	case *foghornrelaypb.ForwardCommandRequest_DvrRepairList:
+		return cmd.DvrRepairList.GetRequestId()
 	default:
 		return ""
 	}
@@ -2759,6 +2763,10 @@ receiveLoop:
 			// grant is minted here and authorized in AuthorizeRelayPull below against the same canonical id —
 			// mint↔authorize bind to one PROVEN identity, and nodeMayServeTenant reads only canonical state.
 			work.run(func() { processRelayResolveRequest(x.RelayResolveRequest, session.NodeID(), stream, registry.log) })
+		case *ipcpb.ControlMessage_DvrRepairFiles:
+			work.run(func() { processDVRRepairFiles(x.DvrRepairFiles, session.NodeID(), stream, registry.log) })
+		case *ipcpb.ControlMessage_DvrRepairUploadResult:
+			work.run(func() { processDVRRepairUploadResult(x.DvrRepairUploadResult, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_DvrSourceRequest:
 			work.run(func() { processDVRSourceRequest(x.DvrSourceRequest, session.NodeID(), stream, registry.log) })
 		case *ipcpb.ControlMessage_AuthorizeRelayPullRequest:
@@ -5338,6 +5346,9 @@ func jwtCapableMethods() []string {
 		foghornpb.DVRControlService_ResetFailedDVRChapters_FullMethodName,
 		foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 		foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
+		foghornpb.DVRControlService_PlanDVRSegmentRepair_FullMethodName,
+		foghornpb.DVRControlService_CommitDVRSegmentRepair_FullMethodName,
+		foghornpb.DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnosePlayback_FullMethodName,
 		erasurepb.TenantErasureService_CountTenantData_FullMethodName,

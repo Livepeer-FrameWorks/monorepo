@@ -103,6 +103,8 @@ func (s *RelayServer) ForwardCommand(ctx context.Context, req *foghornrelaypb.Fo
 		err = control.SendLocalDrainStream(ctx, req.TargetNodeId, cmd.DrainStream)
 	case *foghornrelaypb.ForwardCommandRequest_ReclaimDvrSegment:
 		err = control.SendLocalReclaimDVRSegment(req.TargetNodeId, cmd.ReclaimDvrSegment)
+	case *foghornrelaypb.ForwardCommandRequest_DvrRepairList:
+		err = control.SendLocalDVRRepairList(req.TargetNodeId, cmd.DvrRepairList)
 	default:
 		return nil, status.Error(codes.InvalidArgument, "unknown command type")
 	}

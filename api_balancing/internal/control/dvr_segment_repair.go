@@ -1,0 +1,745 @@
+package control
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"frameworks/api_balancing/internal/database/foghorndb"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	foghornrelaypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_relay"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+)
+
+// Operator segment-ledger repair. A recording's ledger can lack segments
+// whose media still exists, on the node that wrote them or in an operator's
+// copies. The operator CLI derives each segment's timing from its media and
+// checks that it fills a ledger gap (dvrpolicy.FitSegments); these functions
+// give it the ledger's gaps and URLs to read and store the media, insert the
+// rows once storage holds the media, and settle a reclaimed chapter whose
+// media the CLI rebuilt with them.
+
+const (
+	// segmentRepairURLTTL bounds the presigned URLs of a plan: the CLI reads
+	// or uploads every file of a recording with them.
+	segmentRepairURLTTL = 6 * time.Hour
+	// segmentRepairEdgeTimeout is how long a node may take to list and upload
+	// its files before a plan reports the request as failed.
+	segmentRepairEdgeTimeout = 30 * time.Minute
+	segmentRepairMaxGaps     = 10000
+	segmentRepairMaxFiles    = 20000
+	segmentRepairMaxAnchors  = 8
+	segmentRepairHeadTimeout = 10 * time.Second
+	// segmentRepairRangeMarginMs widens the ledger read around the segments a
+	// commit adds, so the rows bounding each gap are read.
+	segmentRepairRangeMarginMs = 10 * 60 * 1000
+)
+
+// segmentRepairEdgeFile is one file of a node's listing, kept with the edge
+// request: in_ledger, stored, uploading or failed.
+type segmentRepairEdgeFile struct {
+	Name  string `json:"name"`
+	Size  int64  `json:"size"`
+	State string `json:"state"`
+	Error string `json:"error,omitempty"`
+}
+
+type segmentRepairRecording struct {
+	tenantID, hash, prefix, node string
+}
+
+func loadSegmentRepairRecording(ctx context.Context, tenantID, hash string) (segmentRepairRecording, error) {
+	if db == nil {
+		return segmentRepairRecording{}, status.Error(codes.Unavailable, "database unavailable")
+	}
+	if _, err := uuid.Parse(tenantID); err != nil || hash == "" || len(hash) > 32 || !dvrpolicy.ValidSegmentName(hash) {
+		return segmentRepairRecording{}, status.Error(codes.InvalidArgument, "invalid tenant or recording")
+	}
+	q := foghorndb.New(db)
+	row, err := q.GetDVRSegmentRepairRecording(ctx, foghorndb.GetDVRSegmentRepairRecordingParams{ArtifactHash: hash, TenantID: tenantID})
+	if errors.Is(err, sql.ErrNoRows) {
+		return segmentRepairRecording{}, status.Error(codes.NotFound, "recording was not found on this cell")
+	}
+	if err != nil {
+		return segmentRepairRecording{}, status.Errorf(codes.Unavailable, "read recording: %v", err)
+	}
+	if s3Client == nil {
+		return segmentRepairRecording{}, status.Error(codes.Unavailable, "media storage unavailable")
+	}
+	if row.StreamInternalName == "" {
+		return segmentRepairRecording{}, status.Error(codes.FailedPrecondition, "recording names no stream, so its storage key is unknown")
+	}
+	rec := segmentRepairRecording{tenantID: tenantID, hash: hash, node: row.RecordingNode,
+		prefix: s3Client.BuildDVRS3Key(tenantID, row.StreamInternalName, hash)}
+	if rec.node == "" {
+		if holders, holderErr := q.ListDVRRecordingHolderNodes(ctx, hash); holderErr == nil && len(holders) > 0 {
+			rec.node = holders[0]
+		}
+	}
+	return rec, nil
+}
+
+func (r segmentRepairRecording) key(name string) string { return r.prefix + "/segments/" + name }
+
+// existingSegmentNames returns which of names have a ledger row.
+func existingSegmentNames(ctx context.Context, q *foghorndb.Queries, hash string, names []string) (map[string]foghorndb.ListExistingDVRSegmentsRow, error) {
+	out := make(map[string]foghorndb.ListExistingDVRSegmentsRow, len(names))
+	for start := 0; start < len(names); start += dvrSegmentLookupChunk {
+		rows, err := q.ListExistingDVRSegments(context.WithoutCancel(ctx), foghorndb.ListExistingDVRSegmentsParams{
+			ArtifactHash: hash, SegmentNames: names[start:min(start+dvrSegmentLookupChunk, len(names))],
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out[row.SegmentName] = row
+		}
+	}
+	return out, nil
+}
+
+// storedSize reports whether storage holds key and its size.
+func storedSize(ctx context.Context, key string) (bool, int64, error) {
+	headCtx, cancel := context.WithTimeout(ctx, segmentRepairHeadTimeout)
+	defer cancel()
+	exists, size, _, err := s3Client.HeadObjectInfo(headCtx, key)
+	return exists, size, err
+}
+
+// PlanDVRSegmentRepair answers foghornpb.DVRControlService.PlanDVRSegmentRepair.
+func PlanDVRSegmentRepair(ctx context.Context, req *foghornpb.PlanDVRSegmentRepairRequest) (*foghornpb.PlanDVRSegmentRepairResponse, error) {
+	rec, err := loadSegmentRepairRecording(ctx, req.GetTenantId(), req.GetDvrHash())
+	if err != nil {
+		return nil, err
+	}
+	q := foghorndb.New(db)
+	resp := &foghornpb.PlanDVRSegmentRepairResponse{}
+	var files []*foghornpb.DVRSegmentRepairFile
+	var edgeFiles []segmentRepairEdgeFile
+	if req.GetFromEdge() {
+		if len(req.GetFiles()) > 0 {
+			return nil, status.Error(codes.InvalidArgument, "files come from the recording's node with from_edge")
+		}
+		pending, listed, edgeErr := planEdgeFiles(ctx, rec, req.GetEdgeRequestId(), resp)
+		if edgeErr != nil {
+			return nil, edgeErr
+		}
+		if pending {
+			return resp, nil
+		}
+		edgeFiles = listed
+	} else {
+		files = req.GetFiles()
+	}
+	if len(files) > segmentRepairMaxFiles || len(edgeFiles) > segmentRepairMaxFiles {
+		return nil, status.Errorf(codes.InvalidArgument, "at most %d files per repair", segmentRepairMaxFiles)
+	}
+
+	var failures []string
+	if req.GetFromEdge() {
+		for _, f := range edgeFiles {
+			switch f.State {
+			case "in_ledger":
+				resp.InLedger = append(resp.InLedger, f.Name)
+			case "stored":
+				url, urlErr := s3Client.GeneratePresignedGET(rec.key(f.Name), segmentRepairURLTTL)
+				if urlErr != nil {
+					return nil, status.Errorf(codes.Unavailable, "presign %s: %v", f.Name, urlErr)
+				}
+				resp.Candidates = append(resp.Candidates, &foghornpb.DVRSegmentRepairCandidate{SegmentName: f.Name, SizeBytes: f.Size, Stored: true, DownloadUrl: url})
+			default:
+				failures = append(failures, fmt.Sprintf("%s: %s", f.Name, f.Error))
+			}
+		}
+	} else {
+		names := make([]string, 0, len(files))
+		seen := map[string]bool{}
+		for _, f := range files {
+			if !dvrpolicy.ValidSegmentName(f.GetSegmentName()) || f.GetSizeBytes() <= 0 || seen[f.GetSegmentName()] {
+				return nil, status.Errorf(codes.InvalidArgument, "invalid or repeated segment file %.200q", f.GetSegmentName())
+			}
+			seen[f.GetSegmentName()] = true
+			names = append(names, f.GetSegmentName())
+		}
+		existing, lookupErr := existingSegmentNames(ctx, q, rec.hash, names)
+		if lookupErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read ledger: %v", lookupErr)
+		}
+		for _, f := range files {
+			name := f.GetSegmentName()
+			if _, ok := existing[name]; ok {
+				resp.InLedger = append(resp.InLedger, name)
+				continue
+			}
+			c := &foghornpb.DVRSegmentRepairCandidate{SegmentName: name, SizeBytes: f.GetSizeBytes()}
+			exists, size, headErr := storedSize(ctx, rec.key(name))
+			if headErr != nil {
+				return nil, status.Errorf(codes.Unavailable, "read storage for %s: %v", name, headErr)
+			}
+			if exists && size == f.GetSizeBytes() {
+				c.Stored = true
+				if c.DownloadUrl, err = s3Client.GeneratePresignedGET(rec.key(name), segmentRepairURLTTL); err != nil {
+					return nil, status.Errorf(codes.Unavailable, "presign %s: %v", name, err)
+				}
+			} else if c.UploadUrl, err = s3Client.GeneratePresignedPUT(rec.key(name), segmentRepairURLTTL); err != nil {
+				return nil, status.Errorf(codes.Unavailable, "presign %s: %v", name, err)
+			}
+			resp.Candidates = append(resp.Candidates, c)
+		}
+	}
+	if len(failures) > 0 {
+		resp.EdgeError = "the node did not store: " + strings.Join(failures, "; ")
+	}
+
+	gaps, err := q.ListDVRLedgerGaps(ctx, foghorndb.ListDVRLedgerGapsParams{ArtifactHash: rec.hash, MinGapMs: dvrpolicy.SegmentFitToleranceMs, RowLimit: segmentRepairMaxGaps})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read ledger gaps: %v", err)
+	}
+	var gapStarts, gapEnds []int64
+	for _, g := range gaps {
+		resp.Gaps = append(resp.Gaps, &foghornpb.DVRLedgerGap{StartMs: g.StartMs, EndMs: g.EndMs, Before: g.BeforeName, After: g.AfterName})
+		gapStarts, gapEnds = append(gapStarts, g.StartMs), append(gapEnds, g.EndMs)
+	}
+	if len(gaps) > 0 {
+		anchors, anchorErr := q.ListDVRSegmentRepairAnchors(ctx, foghorndb.ListDVRSegmentRepairAnchorsParams{
+			ArtifactHash: rec.hash, GapStarts: gapStarts, GapEnds: gapEnds, RowLimit: segmentRepairMaxAnchors,
+		})
+		if anchorErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read anchors: %v", anchorErr)
+		}
+		for _, a := range anchors {
+			url, urlErr := s3Client.GeneratePresignedGET(a.S3Key, segmentRepairURLTTL)
+			if urlErr != nil {
+				return nil, status.Errorf(codes.Unavailable, "presign anchor: %v", urlErr)
+			}
+			resp.Anchors = append(resp.Anchors, &foghornpb.DVRSegmentRepairAnchor{SegmentName: a.SegmentName, MediaStartMs: a.MediaStartMs, DownloadUrl: url})
+		}
+	}
+	if resp.Chapters, err = segmentRepairChapters(ctx, q, rec); err != nil {
+		return nil, err
+	}
+	if resp.LedgerRows, err = q.CountDVRLedgerRows(ctx, rec.hash); err != nil {
+		return nil, status.Errorf(codes.Unavailable, "count ledger rows: %v", err)
+	}
+	return resp, nil
+}
+
+// planEdgeFiles starts or reads the edge request of a from_edge plan. It
+// returns pending while the node has not reported, and the node's listing
+// once it has.
+func planEdgeFiles(ctx context.Context, rec segmentRepairRecording, requestID string, resp *foghornpb.PlanDVRSegmentRepairResponse) (bool, []segmentRepairEdgeFile, error) {
+	q := foghorndb.New(db)
+	if requestID == "" {
+		if rec.node == "" {
+			return false, nil, status.Error(codes.FailedPrecondition, "no node is known to hold the recording's files")
+		}
+		requestID = uuid.NewString()
+		if err := q.CreateDVRSegmentRepairEdgeRequest(ctx, foghorndb.CreateDVRSegmentRepairEdgeRequestParams{
+			RequestID: requestID, TenantID: rec.tenantID, ArtifactHash: rec.hash, NodeID: rec.node,
+		}); err != nil {
+			return false, nil, status.Errorf(codes.Unavailable, "record edge request: %v", err)
+		}
+		if _, err := q.DeleteExpiredDVRSegmentRepairEdgeRequests(ctx); err != nil {
+			return false, nil, status.Errorf(codes.Unavailable, "expire edge requests: %v", err)
+		}
+		if err := SendDVRRepairList(rec.node, &ipcpb.DVRRepairListRequest{RequestId: requestID, DvrHash: rec.hash}); err != nil {
+			return false, nil, status.Errorf(codes.Unavailable, "node %s is not connected: %v", rec.node, err)
+		}
+		resp.EdgePending, resp.EdgeRequestId, resp.EdgeNodeId = true, requestID, rec.node
+		return true, nil, nil
+	}
+	row, err := q.GetDVRSegmentRepairEdgeRequest(ctx, requestID)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && (row.TenantID != rec.tenantID || row.ArtifactHash != rec.hash)) {
+		return false, nil, status.Error(codes.NotFound, "edge request was not found for this recording")
+	}
+	if err != nil {
+		return false, nil, status.Errorf(codes.Unavailable, "read edge request: %v", err)
+	}
+	resp.EdgeRequestId, resp.EdgeNodeId = requestID, row.NodeID
+	if row.Error != "" {
+		return false, nil, status.Errorf(codes.FailedPrecondition, "node %s could not list the recording's files: %s", row.NodeID, row.Error)
+	}
+	if !row.ReportedAt.Valid {
+		if time.Since(row.CreatedAt) > segmentRepairEdgeTimeout {
+			return false, nil, status.Errorf(codes.DeadlineExceeded, "node %s did not report its files within %s", row.NodeID, segmentRepairEdgeTimeout)
+		}
+		resp.EdgePending = true
+		return true, nil, nil
+	}
+	var files []segmentRepairEdgeFile
+	if err = json.Unmarshal(row.Files, &files); err != nil {
+		return false, nil, status.Errorf(codes.Internal, "read node listing: %v", err)
+	}
+	return false, files, nil
+}
+
+// segmentRepairChapters lists the recording's chapters, each reclaimed one
+// with the stored rows its media lacks.
+func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmentRepairRecording) ([]*foghornpb.DVRSegmentRepairChapter, error) {
+	rows, err := q.ListDVRSegmentRepairChapters(ctx, foghorndb.ListDVRSegmentRepairChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read chapters: %v", err)
+	}
+	lacking, err := q.ListDVRSegmentsLackedByReclaimedChapters(ctx, rec.hash)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read repaired segments: %v", err)
+	}
+	byChapter := map[string][]*foghornpb.DVRSegmentRepairRow{}
+	for _, l := range lacking {
+		url, urlErr := s3Client.GeneratePresignedGET(l.S3Key, segmentRepairURLTTL)
+		if urlErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "presign %s: %v", l.SegmentName, urlErr)
+		}
+		byChapter[l.ChapterID] = append(byChapter[l.ChapterID], &foghornpb.DVRSegmentRepairRow{
+			SegmentName: l.SegmentName, MediaStartMs: l.MediaStartMs, MediaEndMs: l.MediaEndMs, DownloadUrl: url,
+		})
+	}
+	out := make([]*foghornpb.DVRSegmentRepairChapter, 0, len(rows))
+	for _, c := range rows {
+		out = append(out, &foghornpb.DVRSegmentRepairChapter{
+			ChapterId: c.ChapterID, PlaybackId: c.PlaybackID, PlaybackArtifactHash: c.PlaybackArtifactHash, State: c.State,
+			StartMs: c.StartMs, EndMs: c.EndMs, ActualMediaStartMs: c.ActualMediaStartMs, ActualMediaEndMs: c.ActualMediaEndMs,
+			DurationMs: c.DurationMs, Lacking: byChapter[c.ChapterID],
+		})
+	}
+	return out, nil
+}
+
+// CommitDVRSegmentRepair answers foghornpb.DVRControlService.CommitDVRSegmentRepair.
+// Every segment is checked before any row is written: storage holds its
+// object with the planned size, and together with the ledger's rows the
+// segments fill whole gaps without overlap (dvrpolicy.CheckPlacements). A
+// segment the ledger already holds with the same timing is skipped, so a
+// repeated commit inserts nothing.
+func CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegmentRepairRequest, actor string) (*foghornpb.CommitDVRSegmentRepairResponse, error) {
+	rec, err := loadSegmentRepairRecording(ctx, req.GetTenantId(), req.GetDvrHash())
+	if err != nil {
+		return nil, err
+	}
+	segments := req.GetSegments()
+	if len(segments) == 0 || len(segments) > segmentRepairMaxFiles {
+		return nil, status.Errorf(codes.InvalidArgument, "a repair adds 1 to %d segments", segmentRepairMaxFiles)
+	}
+	q := foghorndb.New(db)
+	source, sourceNode := "folder", ""
+	edgeStored := map[string]int64{}
+	if req.GetFromEdge() {
+		row, rowErr := q.GetDVRSegmentRepairEdgeRequest(ctx, req.GetEdgeRequestId())
+		if rowErr != nil || row.TenantID != rec.tenantID || row.ArtifactHash != rec.hash || !row.ReportedAt.Valid {
+			return nil, status.Error(codes.FailedPrecondition, "the edge request is not reported for this recording")
+		}
+		var files []segmentRepairEdgeFile
+		if err = json.Unmarshal(row.Files, &files); err != nil {
+			return nil, status.Errorf(codes.Internal, "read node listing: %v", err)
+		}
+		for _, f := range files {
+			if f.State == "stored" {
+				edgeStored[f.Name] = f.Size
+			}
+		}
+		source, sourceNode = "edge", row.NodeID
+	}
+	names := make([]string, 0, len(segments))
+	seen := map[string]bool{}
+	for _, s := range segments {
+		name := s.GetSegmentName()
+		if !dvrpolicy.ValidSegmentName(name) || seen[name] || s.GetSizeBytes() <= 0 || s.GetDurationMs() <= 0 ||
+			s.GetMediaEndMs() != s.GetMediaStartMs()+s.GetDurationMs() || s.GetMediaStartMs() < unixEpochMsFloor {
+			return nil, status.Errorf(codes.InvalidArgument, "invalid segment %.200q", name)
+		}
+		if size, ok := edgeStored[name]; req.GetFromEdge() && (!ok || size != s.GetSizeBytes()) {
+			return nil, status.Errorf(codes.FailedPrecondition, "the node did not store %s with %d bytes", name, s.GetSizeBytes())
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	existing, err := existingSegmentNames(ctx, q, rec.hash, names)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read ledger: %v", err)
+	}
+	var add []*foghornpb.DVRSegmentRepairPlacement
+	var placed []dvrpolicy.LedgerSpan
+	lo, hi := int64(1<<62), int64(0)
+	for _, s := range segments {
+		if row, ok := existing[s.GetSegmentName()]; ok {
+			if row.MediaStartMs != s.GetMediaStartMs() || row.MediaEndMs != s.GetMediaEndMs() {
+				return nil, status.Errorf(codes.FailedPrecondition, "%s has a ledger row with other timing", s.GetSegmentName())
+			}
+			continue
+		}
+		exists, size, headErr := storedSize(ctx, rec.key(s.GetSegmentName()))
+		if headErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read storage for %s: %v", s.GetSegmentName(), headErr)
+		}
+		if !exists || size != s.GetSizeBytes() {
+			return nil, status.Errorf(codes.FailedPrecondition, "storage does not hold %s with %d bytes", s.GetSegmentName(), s.GetSizeBytes())
+		}
+		add = append(add, s)
+		placed = append(placed, dvrpolicy.LedgerSpan{Name: s.GetSegmentName(), StartMs: s.GetMediaStartMs(), EndMs: s.GetMediaEndMs()})
+		lo, hi = min(lo, s.GetMediaStartMs()), max(hi, s.GetMediaEndMs())
+	}
+	if len(add) == 0 {
+		return &foghornpb.CommitDVRSegmentRepairResponse{}, nil
+	}
+	rows, err := ListDVRSegmentsForRange(ctx, rec.hash, lo-segmentRepairRangeMarginMs, hi+segmentRepairRangeMarginMs)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read ledger: %v", err)
+	}
+	spans := make([]dvrpolicy.LedgerSpan, len(rows))
+	for i, r := range rows {
+		spans[i] = dvrpolicy.LedgerSpan{Name: r.SegmentName, StartMs: r.MediaStartMs, EndMs: r.MediaEndMs}
+	}
+	if refused := dvrpolicy.CheckPlacements(spans, placed); len(refused) > 0 {
+		reasons := make([]string, len(refused))
+		for i, r := range refused {
+			reasons[i] = r.Name + ": " + r.Reason
+		}
+		return nil, status.Errorf(codes.FailedPrecondition, "segments do not fill ledger gaps: %s", strings.Join(reasons, "; "))
+	}
+
+	repairID := uuid.NewString()
+	var inserted []string
+	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		qtx := foghorndb.New(tx)
+		if _, lockErr := qtx.LockDVRSegmentParent(ctx, foghorndb.LockDVRSegmentParentParams{ArtifactHash: rec.hash, TenantID: rec.tenantID}); lockErr != nil {
+			return fmt.Errorf("lock recording: %w", lockErr)
+		}
+		addNames := make([]string, len(add))
+		for i, s := range add {
+			addNames[i] = s.GetSegmentName()
+		}
+		raced, lookupErr := existingSegmentNames(ctx, qtx, rec.hash, addNames)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if len(raced) > 0 {
+			return status.Error(codes.Aborted, "the ledger changed during the repair; run it again")
+		}
+		next, seqErr := qtx.GetNextDVRSegmentSequence(ctx, rec.hash)
+		if seqErr != nil {
+			return seqErr
+		}
+		params := foghorndb.InsertRepairedDVRSegmentsParams{ArtifactHash: rec.hash, NodeID: sourceNode}
+		var filled int64
+		for i, s := range add {
+			params.SegmentNames = append(params.SegmentNames, s.GetSegmentName())
+			params.Sequences = append(params.Sequences, next+int64(i))
+			params.MediaStartMs = append(params.MediaStartMs, s.GetMediaStartMs())
+			params.MediaEndMs = append(params.MediaEndMs, s.GetMediaEndMs())
+			params.DurationMs = append(params.DurationMs, s.GetDurationMs())
+			params.SizeBytes = append(params.SizeBytes, s.GetSizeBytes())
+			params.S3Keys = append(params.S3Keys, rec.key(s.GetSegmentName()))
+			filled += s.GetDurationMs()
+		}
+		if insertErr := qtx.InsertRepairedDVRSegments(ctx, params); insertErr != nil {
+			return insertErr
+		}
+		inserted = params.SegmentNames
+		return qtx.RecordOperatorDVRSegmentRepair(ctx, foghorndb.RecordOperatorDVRSegmentRepairParams{
+			RepairID: repairID, TenantID: rec.tenantID, ArtifactHash: rec.hash, ActorUserID: actor, Source: source,
+			SourceNodeID: sourceNode, SegmentNames: params.SegmentNames, SegmentSequences: params.Sequences, FilledMs: filled,
+		})
+	})
+	if err != nil {
+		if _, ok := status.FromError(err); ok && status.Code(err) != codes.Unknown {
+			return nil, err
+		}
+		return nil, status.Errorf(codes.Unavailable, "insert segments: %v", err)
+	}
+	resp := &foghornpb.CommitDVRSegmentRepairResponse{RepairId: repairID, Inserted: inserted}
+
+	// Chapters that are not reclaimed are finalized again from their stored
+	// segments by the normal path. A reclaimed chapter's other segments are
+	// gone; its media is rebuilt by the operator from its published file, so
+	// its segments are kept out of that path, which would reopen it.
+	chapters, err := foghorndb.New(db).ListDVRSegmentRepairChapters(ctx, foghorndb.ListDVRSegmentRepairChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
+	if err != nil {
+		return resp, status.Errorf(codes.Unavailable, "segments added; read chapters: %v", err)
+	}
+	var refinalize []string
+	for _, s := range add {
+		owner := ""
+		for _, c := range chapters {
+			if c.StartMs <= s.GetMediaStartMs() && s.GetMediaStartMs() < c.EndMs {
+				owner = c.State
+			}
+		}
+		if owner != ChapterStateReclaimed {
+			refinalize = append(refinalize, s.GetSegmentName())
+		}
+	}
+	if len(refinalize) > 0 {
+		requeued, requeueErr := RefinalizeChaptersForStoredSegments(ctx, rec.tenantID, rec.hash, "", refinalize)
+		if requeueErr != nil {
+			return resp, status.Errorf(codes.Unavailable, "segments added; requeue chapters: %v", requeueErr)
+		}
+		for _, c := range requeued {
+			resp.RequeuedChapterIds = append(resp.RequeuedChapterIds, c.ChapterID)
+		}
+	}
+	return resp, nil
+}
+
+// SettleDVRSegmentRepairChapter answers
+// foghornpb.DVRControlService.SettleDVRSegmentRepairChapter. The chapter must
+// be reclaimed and its playback artifact's media published by an operator
+// restore after every named segment was stored; the segments are then held
+// by the chapter, so they are reclaimed as reclaim would: object deleted,
+// row reclaimed.
+func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
+	rec, err := loadSegmentRepairRecording(ctx, req.GetTenantId(), req.GetDvrHash())
+	if err != nil {
+		return nil, err
+	}
+	names := req.GetSegmentNames()
+	if req.GetChapterId() == "" || len(names) == 0 || len(names) > segmentRepairMaxFiles {
+		return nil, status.Error(codes.InvalidArgument, "a chapter and its repaired segments are required")
+	}
+	q := foghorndb.New(db)
+	chapter, err := q.GetChapterRepairPublication(ctx, foghorndb.GetChapterRepairPublicationParams{TenantID: rec.tenantID, ArtifactHash: rec.hash, ChapterID: req.GetChapterId()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "chapter was not found in this recording")
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read chapter: %v", err)
+	}
+	if chapter.State != ChapterStateReclaimed {
+		return nil, status.Errorf(codes.FailedPrecondition, "chapter is %s; only a reclaimed chapter's media is rebuilt by the operator", chapter.State)
+	}
+	stored, err := q.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
+		ArtifactHash: rec.hash, SegmentNames: names, StartMs: chapter.StartMs, EndMs: chapter.EndMs,
+	})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read segments: %v", err)
+	}
+	if len(stored) == 0 {
+		return &foghornpb.SettleDVRSegmentRepairChapterResponse{}, nil
+	}
+	keys := make([]string, 0, len(stored))
+	settle := make([]string, 0, len(stored))
+	for _, s := range stored {
+		if !s.UploadedAt.Valid || !chapter.PublishedAt.After(s.UploadedAt.Time) {
+			return nil, status.Errorf(codes.FailedPrecondition, "the chapter's media was not published after %s was stored", s.SegmentName)
+		}
+		keys = append(keys, s.S3Key)
+		settle = append(settle, s.SegmentName)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if delErr := s3Client.Delete(ctx, key); delErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "delete %s: %v", key, delErr)
+		}
+	}
+	var reclaimed int64
+	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		qtx := foghorndb.New(tx)
+		var markErr error
+		if reclaimed, markErr = qtx.MarkRepairedDVRSegmentsReclaimed(ctx, foghorndb.MarkRepairedDVRSegmentsReclaimedParams{ArtifactHash: rec.hash, SegmentNames: settle}); markErr != nil {
+			return markErr
+		}
+		if markErr = qtx.RecordRepairedChapterRebuilt(ctx, foghorndb.RecordRepairedChapterRebuiltParams{
+			Added: int32(reclaimed), HasGaps: req.GetRemainingGaps() > 0, ArtifactHash: rec.hash, ChapterID: req.GetChapterId(), //nolint:gosec // bounded by segmentRepairMaxFiles
+		}); markErr != nil {
+			return markErr
+		}
+		return qtx.RecordOperatorDVRSegmentRepairChapter(ctx, foghorndb.RecordOperatorDVRSegmentRepairChapterParams{
+			ChapterID: req.GetChapterId(), TenantID: rec.tenantID, ArtifactHash: rec.hash, SegmentNames: settle,
+		})
+	})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "settle segments: %v", err)
+	}
+	return &foghornpb.SettleDVRSegmentRepairChapterResponse{Reclaimed: reclaimed}, nil
+}
+
+// SendDVRRepairList asks a node to list a recording's segment files, relaying
+// to the replica that holds the node's stream when this one does not.
+func SendDVRRepairList(nodeID string, req *ipcpb.DVRRepairListRequest) error {
+	err := SendLocalDVRRepairList(nodeID, req)
+	if nodeID == "" || !shouldRelay(nodeID, err) {
+		return err
+	}
+	if commandRelay == nil {
+		return ErrNotConnected
+	}
+	return relayFailure(err, commandRelay.forward(context.Background(), &foghornrelaypb.ForwardCommandRequest{
+		TargetNodeId: nodeID,
+		Command:      &foghornrelaypb.ForwardCommandRequest_DvrRepairList{DvrRepairList: req},
+	}))
+}
+
+// SendLocalDVRRepairList delivers a DVRRepairListRequest on this replica's
+// stream for nodeID, or returns ErrNotConnected.
+func SendLocalDVRRepairList(nodeID string, req *ipcpb.DVRRepairListRequest) error {
+	if nodeID == "" {
+		return ErrNotConnected
+	}
+	registry.mu.RLock()
+	c := registry.conns[nodeID]
+	registry.mu.RUnlock()
+	if c == nil {
+		return ErrNotConnected
+	}
+	return c.stream.Send(&ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_DvrRepairListRequest{DvrRepairListRequest: req}})
+}
+
+// segmentRepairReportTimeout bounds the handling of one node report.
+const segmentRepairReportTimeout = 2 * time.Minute
+
+// processDVRRepairFiles records a node's listing for an edge request it was
+// sent, and orders the upload of the files that have no ledger row and that
+// storage does not already hold with their size.
+func processDVRRepairFiles(msg *ipcpb.DVRRepairFiles, nodeID string, stream ipcpb.HelmsmanControl_ConnectServer, logger logging.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), segmentRepairReportTimeout)
+	defer cancel()
+	log := logger.WithFields(logging.Fields{"dvr_hash": msg.GetDvrHash(), "node_id": nodeID, "request_id": msg.GetRequestId()})
+	if db == nil || s3Client == nil {
+		return
+	}
+	q := foghorndb.New(db)
+	row, err := q.GetDVRSegmentRepairEdgeRequest(ctx, msg.GetRequestId())
+	if err != nil || row.NodeID != nodeID || row.ArtifactHash != msg.GetDvrHash() || row.ReportedAt.Valid {
+		log.WithError(err).Warn("Ignoring DVR repair file listing: no open request of this node for the recording")
+		return
+	}
+	rec, err := loadSegmentRepairRecording(ctx, row.TenantID, row.ArtifactHash)
+	record := func(files []segmentRepairEdgeFile, failure string, reported bool) {
+		body, _ := json.Marshal(files) //nolint:errcheck // a slice of plain structs always encodes
+		if _, setErr := q.SetDVRSegmentRepairEdgeFiles(ctx, foghorndb.SetDVRSegmentRepairEdgeFilesParams{
+			Files: body, Error: failure, Reported: reported, RequestID: row.RequestID, ArtifactHash: row.ArtifactHash, NodeID: nodeID,
+		}); setErr != nil {
+			log.WithError(setErr).Warn("Failed to record DVR repair file listing")
+		}
+	}
+	if err != nil {
+		record(nil, err.Error(), true)
+		return
+	}
+	if msg.GetError() != "" {
+		record(nil, msg.GetError(), true)
+		return
+	}
+	names, files := segmentRepairListedFiles(msg.GetFiles())
+	existing, err := existingSegmentNames(ctx, q, rec.hash, names)
+	if err != nil {
+		record(nil, "read ledger: "+err.Error(), true)
+		return
+	}
+	order := &ipcpb.DVRRepairUploadOrder{RequestId: row.RequestID, DvrHash: rec.hash}
+	for i := range files {
+		f := &files[i]
+		if _, ok := existing[f.Name]; ok {
+			f.State = "in_ledger"
+			continue
+		}
+		exists, size, headErr := storedSize(ctx, rec.key(f.Name))
+		if headErr == nil && exists && size == f.Size {
+			f.State = "stored"
+			continue
+		}
+		url, urlErr := s3Client.GeneratePresignedPUT(rec.key(f.Name), segmentRepairURLTTL)
+		if urlErr != nil {
+			f.State, f.Error = "failed", "presign: "+urlErr.Error()
+			continue
+		}
+		f.State = "uploading"
+		order.Uploads = append(order.Uploads, &ipcpb.DVRRepairUpload{SegmentName: f.Name, PresignedPutUrl: url})
+	}
+	record(files, "", len(order.Uploads) == 0)
+	if len(order.Uploads) == 0 {
+		return
+	}
+	if err = stream.Send(&ipcpb.ControlMessage{SentAt: timestamppb.Now(), Payload: &ipcpb.ControlMessage_DvrRepairUploadOrder{DvrRepairUploadOrder: order}}); err != nil {
+		log.WithError(err).Warn("Failed to send DVR repair upload order")
+	}
+}
+
+// segmentRepairListedFiles keeps the files of a node's listing that can be
+// repair candidates: valid segment names of a positive size, each name once,
+// at most segmentRepairMaxFiles of them. The commit refuses a repair that
+// holds two candidates of one name.
+func segmentRepairListedFiles(listed []*ipcpb.DVRRepairFile) ([]string, []segmentRepairEdgeFile) {
+	var names []string
+	var files []segmentRepairEdgeFile
+	seen := make(map[string]bool, len(listed))
+	for _, f := range listed {
+		if !dvrpolicy.ValidSegmentName(f.GetSegmentName()) || f.GetSizeBytes() <= 0 || seen[f.GetSegmentName()] || len(files) >= segmentRepairMaxFiles {
+			continue
+		}
+		seen[f.GetSegmentName()] = true
+		names = append(names, f.GetSegmentName())
+		files = append(files, segmentRepairEdgeFile{Name: f.GetSegmentName(), Size: f.GetSizeBytes()})
+	}
+	return names, files
+}
+
+// processDVRRepairUploadResult records how a node's repair uploads ended. An
+// upload counts as stored only when storage holds the object with the size
+// the node listed.
+func processDVRRepairUploadResult(msg *ipcpb.DVRRepairUploadResult, nodeID string, logger logging.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), segmentRepairReportTimeout)
+	defer cancel()
+	log := logger.WithFields(logging.Fields{"dvr_hash": msg.GetDvrHash(), "node_id": nodeID, "request_id": msg.GetRequestId()})
+	if db == nil || s3Client == nil {
+		return
+	}
+	q := foghorndb.New(db)
+	row, err := q.GetDVRSegmentRepairEdgeRequest(ctx, msg.GetRequestId())
+	if err != nil || row.NodeID != nodeID || row.ArtifactHash != msg.GetDvrHash() || row.ReportedAt.Valid {
+		log.WithError(err).Warn("Ignoring DVR repair upload result: no open request of this node for the recording")
+		return
+	}
+	rec, err := loadSegmentRepairRecording(ctx, row.TenantID, row.ArtifactHash)
+	if err != nil {
+		log.WithError(err).Warn("Ignoring DVR repair upload result: recording unavailable")
+		return
+	}
+	var files []segmentRepairEdgeFile
+	if err = json.Unmarshal(row.Files, &files); err != nil {
+		log.WithError(err).Warn("Ignoring DVR repair upload result: unreadable listing")
+		return
+	}
+	outcomes := map[string]*ipcpb.DVRRepairUploadOutcome{}
+	for _, o := range msg.GetOutcomes() {
+		outcomes[o.GetSegmentName()] = o
+	}
+	for i := range files {
+		f := &files[i]
+		if f.State != "uploading" {
+			continue
+		}
+		o := outcomes[f.Name]
+		switch {
+		case o == nil:
+			f.State, f.Error = "failed", "the node reported no upload"
+		case o.GetError() != "":
+			f.State, f.Error = "failed", o.GetError()
+		default:
+			exists, size, headErr := storedSize(ctx, rec.key(f.Name))
+			if headErr != nil || !exists || size != f.Size {
+				f.State, f.Error = "failed", fmt.Sprintf("storage does not hold %d bytes after the upload", f.Size)
+			} else {
+				f.State = "stored"
+			}
+		}
+	}
+	body, _ := json.Marshal(files) //nolint:errcheck // a slice of plain structs always encodes
+	if _, err = q.SetDVRSegmentRepairEdgeUploads(ctx, foghorndb.SetDVRSegmentRepairEdgeUploadsParams{
+		Files: body, RequestID: row.RequestID, ArtifactHash: row.ArtifactHash, NodeID: nodeID,
+	}); err != nil {
+		log.WithError(err).Warn("Failed to record DVR repair upload result")
+	}
+}

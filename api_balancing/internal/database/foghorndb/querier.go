@@ -254,6 +254,7 @@ type Querier interface {
 	// the segments freed after the finalized chapter that owns them took their
 	// media: stored, though no longer as segment objects.
 	CountDVRFinalSegments(ctx context.Context, artifactHash string) (CountDVRFinalSegmentsRow, error)
+	CountDVRLedgerRows(ctx context.Context, artifactHash string) (int64, error)
 	// Counts the rows the next BackfillFederatedArtifactLifecycleBatch would
 	// select, without locking them, for a dry run's read-only transaction.
 	CountFederatedArtifactLifecycleBatch(ctx context.Context, batchSize int32) (int64, error)
@@ -289,6 +290,7 @@ type Querier interface {
 	// key and catalog duration, and those stored without a media identity.
 	CountUnverifiedStoredIndexes(ctx context.Context, tenantID string) (CountUnverifiedStoredIndexesRow, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)
+	CreateDVRSegmentRepairEdgeRequest(ctx context.Context, arg CreateDVRSegmentRepairEdgeRequestParams) error
 	DVRHasStoredSegments(ctx context.Context, artifactHash string) (bool, error)
 	// dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
 	// recording to; it is kept after the recording ends.
@@ -335,6 +337,7 @@ type Querier interface {
 	DeleteDeliveredPushTargetStatus(ctx context.Context, arg DeleteDeliveredPushTargetStatusParams) (int64, error)
 	DeleteDeliveredSigningKeyUse(ctx context.Context, arg DeleteDeliveredSigningKeyUseParams) (int64, error)
 	DeleteErasedAssetCleanupRows(ctx context.Context, assetKey string) error
+	DeleteExpiredDVRSegmentRepairEdgeRequests(ctx context.Context) (int64, error)
 	DeleteExpiredNodeAdmissionProofNonces(ctx context.Context) error
 	DeleteFencedFederatedArtifactPointer(ctx context.Context, arg DeleteFencedFederatedArtifactPointerParams) (int64, error)
 	DeleteFreezePublicationLedgerKeys(ctx context.Context, objectKeys []string) error
@@ -489,6 +492,9 @@ type Querier interface {
 	// replayable_chapters counts the recording's chapters that have been
 	// finalized, including this one once it is marked.
 	GetChapterRecordingContext(ctx context.Context, chapterID string) (GetChapterRecordingContextRow, error)
+	// The chapter, and when an operator restore last published its playback
+	// artifact's media, or a zero time.
+	GetChapterRepairPublication(ctx context.Context, arg GetChapterRepairPublicationParams) (GetChapterRepairPublicationRow, error)
 	GetClipForDeletion(ctx context.Context, arg GetClipForDeletionParams) (GetClipForDeletionRow, error)
 	GetClipFulfilledSourceParams(ctx context.Context, arg GetClipFulfilledSourceParamsParams) (sql.NullString, error)
 	GetCompletableVodUpload(ctx context.Context, arg GetCompletableVodUploadParams) (GetCompletableVodUploadRow, error)
@@ -523,6 +529,10 @@ type Querier interface {
 	GetDVRRetentionDays(ctx context.Context, artifactHash string) (sql.NullInt32, error)
 	GetDVRRetentionUntil(ctx context.Context, artifactHash string) (sql.NullTime, error)
 	GetDVRSegmentProgress(ctx context.Context, arg GetDVRSegmentProgressParams) (GetDVRSegmentProgressRow, error)
+	GetDVRSegmentRepairEdgeRequest(ctx context.Context, requestID string) (GetDVRSegmentRepairEdgeRequestRow, error)
+	// The recording an operator segment repair applies to: a local, tenant-owned
+	// recording that is not deleted. s3_url is its storage prefix.
+	GetDVRSegmentRepairRecording(ctx context.Context, arg GetDVRSegmentRepairRecordingParams) (GetDVRSegmentRepairRecordingRow, error)
 	GetDVRStartDispatch(ctx context.Context, arg GetDVRStartDispatchParams) (string, error)
 	GetDVRStatus(ctx context.Context, arg GetDVRStatusParams) (sql.NullString, error)
 	GetDVRTenantAndStream(ctx context.Context, artifactHash string) (GetDVRTenantAndStreamRow, error)
@@ -692,6 +702,8 @@ type Querier interface {
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
 	InsertProcessingJob(ctx context.Context, arg InsertProcessingJobParams) error
 	InsertQueuedClipArtifact(ctx context.Context, arg InsertQueuedClipArtifactParams) error
+	// One stored row per array position; the arrays have equal length.
+	InsertRepairedDVRSegments(ctx context.Context, arg InsertRepairedDVRSegmentsParams) error
 	InsertRequestedDVRArtifact(ctx context.Context, arg InsertRequestedDVRArtifactParams) error
 	InsertStreamCleanupObligation(ctx context.Context, arg InsertStreamCleanupObligationParams) (int64, error)
 	InsertTenantAuthorityGrant(ctx context.Context, arg InsertTenantAuthorityGrantParams) error
@@ -805,13 +817,27 @@ type Querier interface {
 	ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error)
 	ListDVRCoverageSegments(ctx context.Context, arg ListDVRCoverageSegmentsParams) ([]ListDVRCoverageSegmentsRow, error)
 	ListDVRDispatchNodes(ctx context.Context, artifactHash string) ([]ListDVRDispatchNodesRow, error)
+	// The spans longer than min_gap_ms between one row's end (the furthest end of
+	// the rows before it in media order) and the next row's start, in time order.
+	ListDVRLedgerGaps(ctx context.Context, arg ListDVRLedgerGapsParams) ([]ListDVRLedgerGapsRow, error)
+	// The nodes that held the recording's segments, most segments first.
+	ListDVRRecordingHolderNodes(ctx context.Context, artifactHash string) ([]string, error)
 	// Every node that has held the recording's files.
 	ListDVRRecordingNodeIDs(ctx context.Context, artifactHash string) ([]string, error)
 	// The node holding each named segment of the recording; '' stands for a row
 	// recorded before segments carried their node. Names without a ledger row are
 	// absent. s3_key is where the segment's upload writes its object.
 	ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error)
+	// Stored rows that end where a ledger gap starts or start where one ends:
+	// their media ties the recording's media timeline to the wall clock.
+	ListDVRSegmentRepairAnchors(ctx context.Context, arg ListDVRSegmentRepairAnchorsParams) ([]ListDVRSegmentRepairAnchorsRow, error)
+	// The recording's chapters, with their playback artifact's catalog duration.
+	ListDVRSegmentRepairChapters(ctx context.Context, arg ListDVRSegmentRepairChaptersParams) ([]ListDVRSegmentRepairChaptersRow, error)
 	ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmentsForRangeParams) ([]FoghornDvrSegment, error)
+	// Stored rows whose media starts in a reclaimed chapter's range. Reclaim took
+	// every segment the chapter's media holds, so a stored one in its range was
+	// added after: an operator repair whose rebuild of the chapter is pending.
+	ListDVRSegmentsLackedByReclaimedChapters(ctx context.Context, artifactHash string) ([]ListDVRSegmentsLackedByReclaimedChaptersRow, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
 	ListDVRTerminalChapterBackfill(ctx context.Context, batchSize int32) ([]ListDVRTerminalChapterBackfillRow, error)
@@ -1061,6 +1087,8 @@ type Querier interface {
 	ListStaleUploadingVODs(ctx context.Context) ([]ListStaleUploadingVODsRow, error)
 	// The object keys of the recording's segments the ledger records as stored.
 	ListStoredDVRSegmentKeys(ctx context.Context, artifactHash string) ([]string, error)
+	// The named stored rows whose media starts in [start_ms, end_ms).
+	ListStoredDVRSegmentsInRange(ctx context.Context, arg ListStoredDVRSegmentsInRangeParams) ([]ListStoredDVRSegmentsInRangeRow, error)
 	// The stored indexes of one tenant, or of every tenant, that do not describe
 	// their media: found by the verifier, or bound to another media key than the
 	// current one. A retired index whose rebuild has not been stored yet is
@@ -1274,6 +1302,7 @@ type Querier interface {
 	MarkPushBufferEnded(ctx context.Context, arg MarkPushBufferEndedParams) (MarkPushBufferEndedRow, error)
 	MarkQueuedClipArtifact(ctx context.Context, arg MarkQueuedClipArtifactParams) error
 	MarkRemainingDVRSegmentsLost(ctx context.Context, arg MarkRemainingDVRSegmentsLostParams) (int64, error)
+	MarkRepairedDVRSegmentsReclaimed(ctx context.Context, arg MarkRepairedDVRSegmentsReclaimedParams) (int64, error)
 	MarkStoragePairLocallyAttributed(ctx context.Context, arg MarkStoragePairLocallyAttributedParams) (int64, error)
 	MarkTenantAuthorityLocalIngestReady(ctx context.Context, arg MarkTenantAuthorityLocalIngestReadyParams) (int64, error)
 	MarkTenantAuthorityLocalReadReady(ctx context.Context, arg MarkTenantAuthorityLocalReadReadyParams) (int64, error)
@@ -1424,12 +1453,16 @@ type Querier interface {
 	// state it matched was changed. A saved result marks the older results of the
 	// node's attempt superseded; a NULL attempt is one attempt per node.
 	RecordNodeUpdateResult(ctx context.Context, arg RecordNodeUpdateResultParams) error
+	RecordOperatorDVRSegmentRepair(ctx context.Context, arg RecordOperatorDVRSegmentRepairParams) error
+	RecordOperatorDVRSegmentRepairChapter(ctx context.Context, arg RecordOperatorDVRSegmentRepairChapterParams) error
 	RecordOperatorRestoreCandidate(ctx context.Context, arg RecordOperatorRestoreCandidateParams) error
 	// What a published repair changed the asset's duration from and to; 0 leaves
 	// a duration unknown.
 	RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
+	// The chapter's media now holds the repaired segments.
+	RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRepairedChapterRebuiltParams) error
 	// The node's answer to a drop request, or its report of a previous version it
 	// found and dropped itself. An answer about another current version than the
 	// recorded one is out of date and changes nothing.
@@ -1662,6 +1695,10 @@ type Querier interface {
 	// its most recently finalized chapter.
 	SetChapterParentRecordingTracks(ctx context.Context, arg SetChapterParentRecordingTracksParams) error
 	SetDVRChapterPlaybackID(ctx context.Context, arg SetDVRChapterPlaybackIDParams) error
+	// The node's listing, with each file's state: in_ledger, stored, uploading.
+	// reported is set when no upload remains.
+	SetDVRSegmentRepairEdgeFiles(ctx context.Context, arg SetDVRSegmentRepairEdgeFilesParams) (int64, error)
+	SetDVRSegmentRepairEdgeUploads(ctx context.Context, arg SetDVRSegmentRepairEdgeUploadsParams) (int64, error)
 	// A peer cell's pointer takes the size its origin cell answers after a
 	// replace there, so this cell's drop ledger retells at the current size.
 	SetFederatedPointerCurrentSize(ctx context.Context, arg SetFederatedPointerCurrentSizeParams) error

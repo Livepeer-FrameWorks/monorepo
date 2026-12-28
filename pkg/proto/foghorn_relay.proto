@@ -62,6 +62,9 @@ message ForwardCommandRequest {
     helmsmancontrol.ReclaimDVRSegment reclaim_dvr_segment = 30;
     helmsmancontrol.StopSessionsRequest stop_claimed_sessions = 31;
     helmsmancontrol.ProcessingMemoryReservation processing_memory_reservation = 32;
+    // Operator segment-ledger repair: the replica serving the operator may not
+    // hold the recording node's stream.
+    helmsmancontrol.DVRRepairListRequest dvr_repair_list = 33;
   }
 }
 

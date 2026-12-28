@@ -442,29 +442,32 @@ var ClipControlService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	DVRControlService_StartDVR_FullMethodName                  = "/foghorn.DVRControlService/StartDVR"
-	DVRControlService_StopDVR_FullMethodName                   = "/foghorn.DVRControlService/StopDVR"
-	DVRControlService_DeleteDVR_FullMethodName                 = "/foghorn.DVRControlService/DeleteDVR"
-	DVRControlService_RetrieveDVRChapter_FullMethodName        = "/foghorn.DVRControlService/RetrieveDVRChapter"
-	DVRControlService_ListDVRChapters_FullMethodName           = "/foghorn.DVRControlService/ListDVRChapters"
-	DVRControlService_FindClipChapterCoverage_FullMethodName   = "/foghorn.DVRControlService/FindClipChapterCoverage"
-	DVRControlService_OverrideArtifactRetention_FullMethodName = "/foghorn.DVRControlService/OverrideArtifactRetention"
-	DVRControlService_TestPlaybackAccess_FullMethodName        = "/foghorn.DVRControlService/TestPlaybackAccess"
-	DVRControlService_DiagnoseDVR_FullMethodName               = "/foghorn.DVRControlService/DiagnoseDVR"
-	DVRControlService_InspectAsset_FullMethodName              = "/foghorn.DVRControlService/InspectAsset"
-	DVRControlService_ListTenantMediaExport_FullMethodName     = "/foghorn.DVRControlService/ListTenantMediaExport"
-	DVRControlService_RetainAsset_FullMethodName               = "/foghorn.DVRControlService/RetainAsset"
-	DVRControlService_AuditStorageAttempts_FullMethodName      = "/foghorn.DVRControlService/AuditStorageAttempts"
-	DVRControlService_ShareAsset_FullMethodName                = "/foghorn.DVRControlService/ShareAsset"
-	DVRControlService_IssueOperatorViewerGrant_FullMethodName  = "/foghorn.DVRControlService/IssueOperatorViewerGrant"
-	DVRControlService_ReindexAsset_FullMethodName              = "/foghorn.DVRControlService/ReindexAsset"
-	DVRControlService_UndeleteAsset_FullMethodName             = "/foghorn.DVRControlService/UndeleteAsset"
-	DVRControlService_AuditMediaRetention_FullMethodName       = "/foghorn.DVRControlService/AuditMediaRetention"
-	DVRControlService_BeginAssetRestore_FullMethodName         = "/foghorn.DVRControlService/BeginAssetRestore"
-	DVRControlService_CompleteAssetRestore_FullMethodName      = "/foghorn.DVRControlService/CompleteAssetRestore"
-	DVRControlService_ResetFailedDVRChapters_FullMethodName    = "/foghorn.DVRControlService/ResetFailedDVRChapters"
-	DVRControlService_DiagnoseMediaIndexes_FullMethodName      = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
-	DVRControlService_RefinalizeDVR_FullMethodName             = "/foghorn.DVRControlService/RefinalizeDVR"
+	DVRControlService_StartDVR_FullMethodName                      = "/foghorn.DVRControlService/StartDVR"
+	DVRControlService_StopDVR_FullMethodName                       = "/foghorn.DVRControlService/StopDVR"
+	DVRControlService_DeleteDVR_FullMethodName                     = "/foghorn.DVRControlService/DeleteDVR"
+	DVRControlService_RetrieveDVRChapter_FullMethodName            = "/foghorn.DVRControlService/RetrieveDVRChapter"
+	DVRControlService_ListDVRChapters_FullMethodName               = "/foghorn.DVRControlService/ListDVRChapters"
+	DVRControlService_FindClipChapterCoverage_FullMethodName       = "/foghorn.DVRControlService/FindClipChapterCoverage"
+	DVRControlService_OverrideArtifactRetention_FullMethodName     = "/foghorn.DVRControlService/OverrideArtifactRetention"
+	DVRControlService_TestPlaybackAccess_FullMethodName            = "/foghorn.DVRControlService/TestPlaybackAccess"
+	DVRControlService_DiagnoseDVR_FullMethodName                   = "/foghorn.DVRControlService/DiagnoseDVR"
+	DVRControlService_InspectAsset_FullMethodName                  = "/foghorn.DVRControlService/InspectAsset"
+	DVRControlService_ListTenantMediaExport_FullMethodName         = "/foghorn.DVRControlService/ListTenantMediaExport"
+	DVRControlService_RetainAsset_FullMethodName                   = "/foghorn.DVRControlService/RetainAsset"
+	DVRControlService_AuditStorageAttempts_FullMethodName          = "/foghorn.DVRControlService/AuditStorageAttempts"
+	DVRControlService_ShareAsset_FullMethodName                    = "/foghorn.DVRControlService/ShareAsset"
+	DVRControlService_IssueOperatorViewerGrant_FullMethodName      = "/foghorn.DVRControlService/IssueOperatorViewerGrant"
+	DVRControlService_ReindexAsset_FullMethodName                  = "/foghorn.DVRControlService/ReindexAsset"
+	DVRControlService_UndeleteAsset_FullMethodName                 = "/foghorn.DVRControlService/UndeleteAsset"
+	DVRControlService_AuditMediaRetention_FullMethodName           = "/foghorn.DVRControlService/AuditMediaRetention"
+	DVRControlService_BeginAssetRestore_FullMethodName             = "/foghorn.DVRControlService/BeginAssetRestore"
+	DVRControlService_CompleteAssetRestore_FullMethodName          = "/foghorn.DVRControlService/CompleteAssetRestore"
+	DVRControlService_ResetFailedDVRChapters_FullMethodName        = "/foghorn.DVRControlService/ResetFailedDVRChapters"
+	DVRControlService_DiagnoseMediaIndexes_FullMethodName          = "/foghorn.DVRControlService/DiagnoseMediaIndexes"
+	DVRControlService_RefinalizeDVR_FullMethodName                 = "/foghorn.DVRControlService/RefinalizeDVR"
+	DVRControlService_PlanDVRSegmentRepair_FullMethodName          = "/foghorn.DVRControlService/PlanDVRSegmentRepair"
+	DVRControlService_CommitDVRSegmentRepair_FullMethodName        = "/foghorn.DVRControlService/CommitDVRSegmentRepair"
+	DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName = "/foghorn.DVRControlService/SettleDVRSegmentRepairChapter"
 )
 
 // DVRControlServiceClient is the client API for DVRControlService service.
@@ -554,6 +557,26 @@ type DVRControlServiceClient interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	RefinalizeDVR(ctx context.Context, in *RefinalizeDVRRequest, opts ...grpc.CallOption) (*RefinalizeDVRResponse, error)
+	// Operator repair of a recording whose segment ledger lacks segments whose
+	// media still exists, on the recording's node or in an operator's copies.
+	// PlanDVRSegmentRepair changes no ledger row, chapter or node file: it
+	// returns the ledger's gaps, the source files without a ledger row with a
+	// URL to read or upload each, and the recording's chapters with the stored
+	// repaired segments their media lacks. With from_edge the recording's node
+	// lists its segment files and uploads those without a ledger row to the
+	// storage keys they would be stored under, where no ledger row points until
+	// a commit; the plan answers edge_pending until the node reported.
+	// CommitDVRSegmentRepair checks again that the segments fill ledger gaps,
+	// that storage holds each, inserts their rows as stored and records the
+	// repair; chapters that can be finalized again from stored segments are
+	// queued. SettleDVRSegmentRepairChapter is called after a reclaimed
+	// chapter's media was rebuilt with the segments and published through
+	// BeginAssetRestore/CompleteAssetRestore: the segments become reclaimed,
+	// as their chapter now holds them, and their storage objects are deleted.
+	// All three require a platform-operator JWT.
+	PlanDVRSegmentRepair(ctx context.Context, in *PlanDVRSegmentRepairRequest, opts ...grpc.CallOption) (*PlanDVRSegmentRepairResponse, error)
+	CommitDVRSegmentRepair(ctx context.Context, in *CommitDVRSegmentRepairRequest, opts ...grpc.CallOption) (*CommitDVRSegmentRepairResponse, error)
+	SettleDVRSegmentRepairChapter(ctx context.Context, in *SettleDVRSegmentRepairChapterRequest, opts ...grpc.CallOption) (*SettleDVRSegmentRepairChapterResponse, error)
 }
 
 type dVRControlServiceClient struct {
@@ -794,6 +817,36 @@ func (c *dVRControlServiceClient) RefinalizeDVR(ctx context.Context, in *Refinal
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) PlanDVRSegmentRepair(ctx context.Context, in *PlanDVRSegmentRepairRequest, opts ...grpc.CallOption) (*PlanDVRSegmentRepairResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PlanDVRSegmentRepairResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_PlanDVRSegmentRepair_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) CommitDVRSegmentRepair(ctx context.Context, in *CommitDVRSegmentRepairRequest, opts ...grpc.CallOption) (*CommitDVRSegmentRepairResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CommitDVRSegmentRepairResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_CommitDVRSegmentRepair_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dVRControlServiceClient) SettleDVRSegmentRepairChapter(ctx context.Context, in *SettleDVRSegmentRepairChapterRequest, opts ...grpc.CallOption) (*SettleDVRSegmentRepairChapterResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(SettleDVRSegmentRepairChapterResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DVRControlServiceServer is the server API for DVRControlService service.
 // All implementations must embed UnimplementedDVRControlServiceServer
 // for forward compatibility.
@@ -881,6 +934,26 @@ type DVRControlServiceServer interface {
 	// Requires a platform-operator JWT; service and tenant credentials are
 	// refused.
 	RefinalizeDVR(context.Context, *RefinalizeDVRRequest) (*RefinalizeDVRResponse, error)
+	// Operator repair of a recording whose segment ledger lacks segments whose
+	// media still exists, on the recording's node or in an operator's copies.
+	// PlanDVRSegmentRepair changes no ledger row, chapter or node file: it
+	// returns the ledger's gaps, the source files without a ledger row with a
+	// URL to read or upload each, and the recording's chapters with the stored
+	// repaired segments their media lacks. With from_edge the recording's node
+	// lists its segment files and uploads those without a ledger row to the
+	// storage keys they would be stored under, where no ledger row points until
+	// a commit; the plan answers edge_pending until the node reported.
+	// CommitDVRSegmentRepair checks again that the segments fill ledger gaps,
+	// that storage holds each, inserts their rows as stored and records the
+	// repair; chapters that can be finalized again from stored segments are
+	// queued. SettleDVRSegmentRepairChapter is called after a reclaimed
+	// chapter's media was rebuilt with the segments and published through
+	// BeginAssetRestore/CompleteAssetRestore: the segments become reclaimed,
+	// as their chapter now holds them, and their storage objects are deleted.
+	// All three require a platform-operator JWT.
+	PlanDVRSegmentRepair(context.Context, *PlanDVRSegmentRepairRequest) (*PlanDVRSegmentRepairResponse, error)
+	CommitDVRSegmentRepair(context.Context, *CommitDVRSegmentRepairRequest) (*CommitDVRSegmentRepairResponse, error)
+	SettleDVRSegmentRepairChapter(context.Context, *SettleDVRSegmentRepairChapterRequest) (*SettleDVRSegmentRepairChapterResponse, error)
 	mustEmbedUnimplementedDVRControlServiceServer()
 }
 
@@ -959,6 +1032,15 @@ func (UnimplementedDVRControlServiceServer) DiagnoseMediaIndexes(context.Context
 }
 func (UnimplementedDVRControlServiceServer) RefinalizeDVR(context.Context, *RefinalizeDVRRequest) (*RefinalizeDVRResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RefinalizeDVR not implemented")
+}
+func (UnimplementedDVRControlServiceServer) PlanDVRSegmentRepair(context.Context, *PlanDVRSegmentRepairRequest) (*PlanDVRSegmentRepairResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PlanDVRSegmentRepair not implemented")
+}
+func (UnimplementedDVRControlServiceServer) CommitDVRSegmentRepair(context.Context, *CommitDVRSegmentRepairRequest) (*CommitDVRSegmentRepairResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CommitDVRSegmentRepair not implemented")
+}
+func (UnimplementedDVRControlServiceServer) SettleDVRSegmentRepairChapter(context.Context, *SettleDVRSegmentRepairChapterRequest) (*SettleDVRSegmentRepairChapterResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SettleDVRSegmentRepairChapter not implemented")
 }
 func (UnimplementedDVRControlServiceServer) mustEmbedUnimplementedDVRControlServiceServer() {}
 func (UnimplementedDVRControlServiceServer) testEmbeddedByValue()                           {}
@@ -1395,6 +1477,60 @@ func _DVRControlService_RefinalizeDVR_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_PlanDVRSegmentRepair_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PlanDVRSegmentRepairRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).PlanDVRSegmentRepair(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_PlanDVRSegmentRepair_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).PlanDVRSegmentRepair(ctx, req.(*PlanDVRSegmentRepairRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_CommitDVRSegmentRepair_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CommitDVRSegmentRepairRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).CommitDVRSegmentRepair(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_CommitDVRSegmentRepair_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).CommitDVRSegmentRepair(ctx, req.(*CommitDVRSegmentRepairRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _DVRControlService_SettleDVRSegmentRepairChapter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SettleDVRSegmentRepairChapterRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).SettleDVRSegmentRepairChapter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).SettleDVRSegmentRepairChapter(ctx, req.(*SettleDVRSegmentRepairChapterRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DVRControlService_ServiceDesc is the grpc.ServiceDesc for DVRControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1493,6 +1629,18 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RefinalizeDVR",
 			Handler:    _DVRControlService_RefinalizeDVR_Handler,
+		},
+		{
+			MethodName: "PlanDVRSegmentRepair",
+			Handler:    _DVRControlService_PlanDVRSegmentRepair_Handler,
+		},
+		{
+			MethodName: "CommitDVRSegmentRepair",
+			Handler:    _DVRControlService_CommitDVRSegmentRepair_Handler,
+		},
+		{
+			MethodName: "SettleDVRSegmentRepairChapter",
+			Handler:    _DVRControlService_SettleDVRSegmentRepairChapter_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

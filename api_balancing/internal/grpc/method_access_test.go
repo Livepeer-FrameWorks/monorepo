@@ -46,14 +46,17 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Recorder: recorder, MaxListed: 71,
 		Proofs: map[string]func(*testing.T){
-			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:       TestEraseTenantDataRefusesEveryCustomer,
-			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:  TestSetNodeOperationalMode_ForeignTenantDenied,
-			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:           TestGetNodeHealth_ForeignTenantDenied,
-			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:    TestListNodeUpdateStatusHidesOtherTenantsNodes,
-			foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName: TestIssueOperatorViewerGrantKeepsCustomersApart,
-			foghornpb.DVRControlService_UndeleteAsset_FullMethodName:            TestUndeleteAssetKeepsCustomersApart,
-			foghornpb.DVRControlService_AuditMediaRetention_FullMethodName:      TestAuditMediaRetentionKeepsCustomersApart,
-			foghornpb.TenantControlService_EraseTenantMedia_FullMethodName:      TestEraseTenantMediaKeepsCustomersApart,
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:            TestEraseTenantDataRefusesEveryCustomer,
+			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:       TestSetNodeOperationalMode_ForeignTenantDenied,
+			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:                TestGetNodeHealth_ForeignTenantDenied,
+			foghornpb.NodeControlService_ListNodeUpdateStatus_FullMethodName:         TestListNodeUpdateStatusHidesOtherTenantsNodes,
+			foghornpb.DVRControlService_IssueOperatorViewerGrant_FullMethodName:      TestIssueOperatorViewerGrantKeepsCustomersApart,
+			foghornpb.DVRControlService_UndeleteAsset_FullMethodName:                 TestUndeleteAssetKeepsCustomersApart,
+			foghornpb.DVRControlService_AuditMediaRetention_FullMethodName:           TestAuditMediaRetentionKeepsCustomersApart,
+			foghornpb.TenantControlService_EraseTenantMedia_FullMethodName:           TestEraseTenantMediaKeepsCustomersApart,
+			foghornpb.DVRControlService_PlanDVRSegmentRepair_FullMethodName:          TestDVRSegmentRepairKeepsCustomersApart,
+			foghornpb.DVRControlService_CommitDVRSegmentRepair_FullMethodName:        TestDVRSegmentRepairKeepsCustomersApart,
+			foghornpb.DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName: TestDVRSegmentRepairKeepsCustomersApart,
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
