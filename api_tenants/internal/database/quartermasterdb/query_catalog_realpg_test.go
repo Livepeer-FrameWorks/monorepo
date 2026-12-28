@@ -28,6 +28,7 @@ func TestGeneratedQueryCatalogPrepares_RealPG(t *testing.T) {
 	prepareQuartermasterQueryCatalog(t, db)
 	assertHealthCandidatesChooseOneActiveAssignment(t, db)
 	assertGatewayDiscoverySeparatesAssignmentFromAuthOwner(t, db)
+	assertTenantErasureFindsOwnedInfrastructure(t, db)
 }
 
 func TestGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {
@@ -35,6 +36,39 @@ func TestGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {
 	prepareQuartermasterQueryCatalog(t, db)
 	assertHealthCandidatesChooseOneActiveAssignment(t, db)
 	assertGatewayDiscoverySeparatesAssignmentFromAuthOwner(t, db)
+	assertTenantErasureFindsOwnedInfrastructure(t, db)
+}
+
+// An account keeps a cluster that runs or that another account can use, and a
+// node that was not retired or evicted.
+func assertTenantErasureFindsOwnedInfrastructure(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	const owner, guest = "77777777-7777-4777-8777-777777777771", "77777777-7777-4777-8777-777777777772"
+	for _, statement := range []string{
+		`INSERT INTO quartermaster.tenants (id, name) VALUES ('` + owner + `', 'Owner'), ('` + guest + `', 'Guest')`,
+		`INSERT INTO quartermaster.infrastructure_clusters (cluster_id, cluster_name, cluster_type, base_url, owner_tenant_id, is_active) VALUES
+			('erase-active', 'A', 'edge', 'https://ea.example.com', '` + owner + `', true),
+			('erase-idle', 'I', 'edge', 'https://ei.example.com', '` + owner + `', false),
+			('erase-shared', 'S', 'edge', 'https://es.example.com', '` + owner + `', false),
+			('erase-foreign', 'F', 'edge', 'https://ef.example.com', '` + guest + `', true)`,
+		`INSERT INTO quartermaster.tenant_cluster_access (tenant_id, cluster_id, access_source) VALUES ('` + owner + `', 'erase-idle', 'owner'), ('` + guest + `', 'erase-shared', 'private_invite')`,
+		`INSERT INTO quartermaster.infrastructure_nodes (node_id, cluster_id, node_name, node_type, status) VALUES
+			('erase-offline', 'erase-idle', 'erase-offline', 'edge', 'offline'), ('erase-retired', 'erase-idle', 'erase-retired', 'edge', 'retired'),
+			('erase-evicted', 'erase-idle', 'erase-evicted', 'edge', 'evicted'), ('erase-guest', 'erase-foreign', 'erase-guest', 'edge', 'active')`,
+	} {
+		if _, err := db.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clusters, err := New(db).ListTenantErasureClusters(ctx, owner)
+	if err != nil || len(clusters) != 2 || clusters[0].ClusterID != "erase-active" || clusters[0].OtherTenants != 0 || clusters[1].ClusterID != "erase-shared" || clusters[1].OtherTenants != 1 {
+		t.Fatalf("clusters = %+v, %v", clusters, err)
+	}
+	nodes, err := New(db).ListTenantErasureNodes(ctx, owner)
+	if err != nil || len(nodes) != 1 || nodes[0].NodeID != "erase-offline" || nodes[0].ClusterID != "erase-idle" {
+		t.Fatalf("nodes = %+v, %v", nodes, err)
+	}
 }
 
 func assertHealthCandidatesChooseOneActiveAssignment(t *testing.T, db *sql.DB) {

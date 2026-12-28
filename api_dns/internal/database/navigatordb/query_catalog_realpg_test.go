@@ -26,11 +26,46 @@ import (
 )
 
 func TestGeneratedQueryCatalogPrepares_RealPG(t *testing.T) {
-	prepareNavigatorQueryCatalog(t, startNavigatorQueryCatalogRealPG(t))
+	db := startNavigatorQueryCatalogRealPG(t)
+	prepareNavigatorQueryCatalog(t, db)
+	verifyTenantACMEAccountErasure(t, db)
 }
 
 func TestGeneratedQueryCatalogPrepares_RealYugabyte(t *testing.T) {
-	prepareNavigatorQueryCatalog(t, startNavigatorQueryCatalogRealYugabyte(t))
+	db := startNavigatorQueryCatalogRealYugabyte(t)
+	prepareNavigatorQueryCatalog(t, db)
+	verifyTenantACMEAccountErasure(t, db)
+}
+
+// Erasing an account's certificate accounts leaves those of the platform and of
+// other accounts, also when it names one of theirs.
+func verifyTenantACMEAccountErasure(t *testing.T, db *sql.DB) {
+	t.Helper()
+	ctx := context.Background()
+	const erased, other = "77777777-7777-4777-8777-777777777771", "77777777-7777-4777-8777-777777777772"
+	if _, err := db.ExecContext(ctx, `INSERT INTO navigator.acme_accounts (tenant_id, email, registration_json, private_key_pem, ca) VALUES
+		($1::uuid, 'ops@example.test', '{}', 'k', 'letsencrypt'), ($1::uuid, 'ops@example.test', '{}', 'k', 'google-trust'),
+		($2::uuid, 'ops@example.test', '{}', 'k', 'letsencrypt'), (NULL, 'erase-platform@example.test', '{}', 'k', 'letsencrypt')`, erased, other); err != nil {
+		t.Fatal(err)
+	}
+	queries := New(db)
+	accounts, err := queries.ListTenantACMEAccounts(ctx, erased)
+	if err != nil || len(accounts) != 2 {
+		t.Fatalf("accounts = %+v, %v, want the two of the account", accounts, err)
+	}
+	if removed, removeErr := queries.DeleteTenantACMEAccount(ctx, DeleteTenantACMEAccountParams{TenantID: other, ID: accounts[0].ID}); removeErr != nil || removed != 0 {
+		t.Fatalf("another account removed %d rows, %v", removed, removeErr)
+	}
+	for _, account := range accounts {
+		if removed, removeErr := queries.DeleteTenantACMEAccount(ctx, DeleteTenantACMEAccountParams{TenantID: erased, ID: account.ID}); removeErr != nil || removed != 1 {
+			t.Fatalf("removed %d rows, %v", removed, removeErr)
+		}
+	}
+	for id, want := range map[string]int64{erased: 0, other: 1} {
+		if left, countErr := queries.CountTenantACMEAccounts(ctx, id); countErr != nil || left != want {
+			t.Fatalf("account %s has %d certificate accounts, %v, want %d", id, left, countErr, want)
+		}
+	}
 }
 
 func TestTenantEdgeApplyAckDeliveryFence_RealPG(t *testing.T) {
@@ -1132,8 +1167,8 @@ func assertNoTenantEdgeRows(t *testing.T, ctx context.Context, db *sql.DB, tenan
 func prepareNavigatorQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := navigatorGeneratedQueries(t)
-	if len(queries) != 68 {
-		t.Fatalf("found %d generated Navigator queries, want 68", len(queries))
+	if len(queries) != 71 {
+		t.Fatalf("found %d generated Navigator queries, want 71", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)
