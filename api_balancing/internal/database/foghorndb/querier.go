@@ -668,6 +668,11 @@ type Querier interface {
 	// could still: '' stands for rows recorded before segments carried their node.
 	ListAwaitedDVRSegmentHolders(ctx context.Context, artifactHash string) ([]string, error)
 	ListCapacityPendingPushTargetEffectsForRearm(ctx context.Context) ([]ListCapacityPendingPushTargetEffectsForRearmRow, error)
+	// The recording origins, as GetChapterParentDVR names them, of the chapters
+	// that wait for their finalize ('closed'), with the number of those chapters.
+	// A chapter's finalize runs on its recording origin. The chapters are read
+	// from idx_foghorn_dvr_chapters_pending.
+	ListChapterFinalizeSlotDemand(ctx context.Context) ([]ListChapterFinalizeSlotDemandRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
 	ListColdStorageUsage(ctx context.Context) ([]ListColdStorageUsageRow, error)
 	// The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
@@ -795,10 +800,6 @@ type Querier interface {
 	ListNodeProjectedIngestSessionsBefore(ctx context.Context, arg ListNodeProjectedIngestSessionsBeforeParams) ([]ListNodeProjectedIngestSessionsBeforeRow, error)
 	ListNodeUpdateResults(ctx context.Context, arg ListNodeUpdateResultsParams) ([]ListNodeUpdateResultsRow, error)
 	ListNodeUpdateStatuses(ctx context.Context, nodeIds []string) ([]ListNodeUpdateStatusesRow, error)
-	// The recording origins, as GetChapterParentDVR names them, of the chapters
-	// that wait for their finalize ('closed'). A chapter's finalize runs on its
-	// recording origin.
-	ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error)
 	// Legacy edge replies carry the authenticated node and generation, not a tenant.
 	// Resolve only that immutable identity; every following mutation remains tenant-scoped.
 	ListOfflineAcknowledgementTenants(ctx context.Context, arg ListOfflineAcknowledgementTenantsParams) ([]string, error)

@@ -19,7 +19,7 @@ var processingNodeProtocolOK = control.NodeProcessingProtocolOK
 
 var nodeControlFeatures = control.NodeControlFeatures
 
-var nodesAwaitingChapterFinalize = control.ListNodesAwaitingChapterFinalize
+var chapterFinalizeSlotDemand = control.ListChapterFinalizeSlotDemand
 
 type processingClusterInventory struct {
 	ids     []string
@@ -48,9 +48,9 @@ type processingTickInventory struct {
 	protocols map[string]bool
 	// indexJobs caches which nodes declared support for index jobs.
 	indexJobs map[string]bool
-	// finalizeNodes are the recording origins with a chapter awaiting its finalize, read once per
-	// tick; finalizeErr is the error reading them.
-	finalizeNodes map[string]bool
+	// finalizeSlots are the processing slots each recording origin keeps for its chapter
+	// finalizes, read once per tick; finalizeErr is the error reading them.
+	finalizeSlots map[string]int
 	finalizeErr   error
 }
 
@@ -87,18 +87,19 @@ func (t *processingTickInventory) protocolCompatible(ctx context.Context, nodeID
 	return compatible
 }
 
-// awaitsChapterFinalize reports whether a chapter whose recording origin is the node waits for its
-// finalize, or whether that is unknown this tick.
-func (t *processingTickInventory) awaitsChapterFinalize(ctx context.Context, nodeID string) bool {
-	if t.finalizeNodes == nil && t.finalizeErr == nil {
-		nodes, err := nodesAwaitingChapterFinalize(ctx)
+// leavesFinalizeSlots reports whether a job that may run on any node can take one of the node's
+// free slots and still leave one for each chapter waiting there for its finalize, which runs only
+// on its recording origin. It reports false while that demand is unknown this tick.
+func (t *processingTickInventory) leavesFinalizeSlots(ctx context.Context, n *state.NodeState, class string) bool {
+	if t.finalizeSlots == nil && t.finalizeErr == nil {
+		demand, err := chapterFinalizeSlotDemand(ctx)
 		t.finalizeErr = err
-		t.finalizeNodes = make(map[string]bool, len(nodes))
-		for _, id := range nodes {
-			t.finalizeNodes[id] = true
+		t.finalizeSlots = make(map[string]int, len(demand))
+		for _, d := range demand {
+			t.finalizeSlots[d.NodeID] = d.ClosedChapters
 		}
 	}
-	return t.finalizeErr != nil || t.finalizeNodes[nodeID]
+	return t.finalizeErr == nil && n.FreeClassSlots(class) > t.finalizeSlots[n.NodeID]
 }
 
 // runsIndexJobs reports whether the node declared support for index jobs. Unlike protocolCompatible it

@@ -98,8 +98,8 @@ func (q *Queries) GetChapterParentDVR(ctx context.Context, artifactHash string) 
 	return i, err
 }
 
-const listNodesAwaitingChapterFinalize = `-- name: ListNodesAwaitingChapterFinalize :many
-SELECT DISTINCT n.node_id::text AS node_id
+const listChapterFinalizeSlotDemand = `-- name: ListChapterFinalizeSlotDemand :many
+SELECT n.node_id::text AS node_id, COUNT(*)::int AS closed_chapters
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
   AND p.federated_pointer = false AND p.status <> 'deleted'
@@ -108,24 +108,31 @@ CROSS JOIN LATERAL (
   WHERE an.artifact_hash = p.artifact_hash AND an.is_orphaned = false
   ORDER BY an.last_seen_at DESC NULLS LAST LIMIT 1) n
 WHERE c.state = 'closed'
+GROUP BY n.node_id
 `
 
+type ListChapterFinalizeSlotDemandRow struct {
+	NodeID         string `db:"node_id" json:"node_id"`
+	ClosedChapters int32  `db:"closed_chapters" json:"closed_chapters"`
+}
+
 // The recording origins, as GetChapterParentDVR names them, of the chapters
-// that wait for their finalize ('closed'). A chapter's finalize runs on its
-// recording origin.
-func (q *Queries) ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listNodesAwaitingChapterFinalize)
+// that wait for their finalize ('closed'), with the number of those chapters.
+// A chapter's finalize runs on its recording origin. The chapters are read
+// from idx_foghorn_dvr_chapters_pending.
+func (q *Queries) ListChapterFinalizeSlotDemand(ctx context.Context) ([]ListChapterFinalizeSlotDemandRow, error) {
+	rows, err := q.db.QueryContext(ctx, listChapterFinalizeSlotDemand)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListChapterFinalizeSlotDemandRow{}
 	for rows.Next() {
-		var node_id string
-		if err := rows.Scan(&node_id); err != nil {
+		var i ListChapterFinalizeSlotDemandRow
+		if err := rows.Scan(&i.NodeID, &i.ClosedChapters); err != nil {
 			return nil, err
 		}
-		items = append(items, node_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

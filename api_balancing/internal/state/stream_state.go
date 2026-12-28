@@ -414,6 +414,16 @@ func (n *NodeState) CanRunClass(class string) bool {
 	return c.Used < n.processingHost().limit(c)
 }
 
+// FreeClassSlots is the number of jobs of the class the node can still start; 0 when it does
+// not advertise the class.
+func (n *NodeState) FreeClassSlots(class string) int {
+	c, ok := n.ProcessingClasses[class]
+	if !ok {
+		return 0
+	}
+	return max(n.processingHost().limit(c)-c.Used, 0)
+}
+
 // ReserveProcessingSlot counts a job sent to the node against its class
 // capacity until the node's next report, which carries the job in its own
 // count. Jobs sent between two reports therefore cannot exceed the node's free

@@ -15,11 +15,12 @@ SELECT a.tenant_id::text AS tenant_id,
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = $1 AND a.artifact_type = 'dvr';
 
--- name: ListNodesAwaitingChapterFinalize :many
+-- name: ListChapterFinalizeSlotDemand :many
 -- The recording origins, as GetChapterParentDVR names them, of the chapters
--- that wait for their finalize ('closed'). A chapter's finalize runs on its
--- recording origin.
-SELECT DISTINCT n.node_id::text AS node_id
+-- that wait for their finalize ('closed'), with the number of those chapters.
+-- A chapter's finalize runs on its recording origin. The chapters are read
+-- from idx_foghorn_dvr_chapters_pending.
+SELECT n.node_id::text AS node_id, COUNT(*)::int AS closed_chapters
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
   AND p.federated_pointer = false AND p.status <> 'deleted'
@@ -27,7 +28,8 @@ CROSS JOIN LATERAL (
   SELECT an.node_id FROM foghorn.artifact_nodes an
   WHERE an.artifact_hash = p.artifact_hash AND an.is_orphaned = false
   ORDER BY an.last_seen_at DESC NULLS LAST LIMIT 1) n
-WHERE c.state = 'closed';
+WHERE c.state = 'closed'
+GROUP BY n.node_id;
 
 -- name: EnsureChapterPlaybackArtifact :exec
 INSERT INTO foghorn.artifacts (

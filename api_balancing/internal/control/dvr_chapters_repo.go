@@ -607,18 +607,28 @@ func RefuseChapterFinalizeForCapacity(ctx context.Context, chapterID, expectedNo
 	return rows == 1, nil
 }
 
-// ListNodesAwaitingChapterFinalize returns the recording origins of the
-// chapters that wait for their finalize. Backed by
-// idx_foghorn_dvr_chapters_pending.
-func ListNodesAwaitingChapterFinalize(ctx context.Context) ([]string, error) {
+// ChapterFinalizeSlotDemand is the processing slots a node's chapter finalizes need now: one per
+// chapter waiting there for its finalize.
+type ChapterFinalizeSlotDemand struct {
+	NodeID         string
+	ClosedChapters int
+}
+
+// ListChapterFinalizeSlotDemand returns the recording origins of the chapters that wait for
+// their finalize, with the number of those chapters. Backed by idx_foghorn_dvr_chapters_pending.
+func ListChapterFinalizeSlotDemand(ctx context.Context) ([]ChapterFinalizeSlotDemand, error) {
 	if db == nil {
 		return nil, sql.ErrConnDone
 	}
-	nodes, err := foghorndb.New(db).ListNodesAwaitingChapterFinalize(ctx)
+	rows, err := foghorndb.New(db).ListChapterFinalizeSlotDemand(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list nodes awaiting chapter finalize: %w", err)
+		return nil, fmt.Errorf("list chapter finalize slot demand: %w", err)
 	}
-	return nodes, nil
+	demand := make([]ChapterFinalizeSlotDemand, 0, len(rows))
+	for _, row := range rows {
+		demand = append(demand, ChapterFinalizeSlotDemand{NodeID: row.NodeID, ClosedChapters: int(row.ClosedChapters)})
+	}
+	return demand, nil
 }
 
 // ChapterFinalizationListing bounds ListChaptersNeedingFinalization.

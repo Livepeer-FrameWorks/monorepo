@@ -9,7 +9,10 @@ import (
 	"frameworks/api_balancing/internal/state"
 )
 
+// capacityChanged wakes the dispatcher for the node whose processing capacity grew, and the
+// chapter finalization queue, whose finalize may wait for exactly that recording origin's slot.
 func (d *ProcessingDispatcher) capacityChanged(nodeID string) {
+	NotifyChapterFinalizationQueued()
 	select {
 	case d.capacityCh <- nodeID:
 	default:

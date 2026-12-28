@@ -439,11 +439,16 @@ records a failed job instead. An asset gets at most three thumbnail jobs inside 
 retention window, six hours apart, and at most two run cluster-wide at a time.
 
 The dispatcher claims a thumbnail job although its asset is `ready` (and fails a queued one
-whose asset is no longer ready). It does not route a thumbnail job to a node that is the
-recording origin of a chapter awaiting its finalize (`closed`): the finalize runs only there
-and waits for a free processing slot, which a thumbnail job holds for about as long as the
-asset plays. The job waits for a slot (`slots`) or goes to another node of the cluster; when
-the chapter state cannot be read, it waits for the next tick. Helmsman stages the stored media, runs it through
+whose asset is no longer ready). A chapter's finalize runs only on its recording origin and
+waits there for a free processing slot, which a thumbnail job holds for about as long as the
+asset plays. A thumbnail job therefore takes a recording origin's slot only beyond one per
+chapter awaiting its finalize (`closed`) there; otherwise it waits for a slot (`slots`) or goes
+to another node of the cluster, and when the chapter state cannot be read, it waits for the next
+tick. A processing slot that frees wakes the ChapterFinalizationQueue as well as the
+dispatcher, so a waiting finalize takes the freed slot without waiting for the queue's tick.
+Processing jobs are never preempted: a thumbnail job that started before a chapter closed on
+its node delays that finalize by at most the rest of the thumbnail job, which keeps backfill
+running on a one-slot node that records without pause. Helmsman stages the stored media, runs it through
 `processing+<hash>` with only the Thumbs processes into a scratch recording, and waits until
 the thumbnails Mist last announced were uploaded, because Foghorn mints a processing
 stream's thumbnail upload only while its job is active. The result carries no output path;

@@ -7,11 +7,11 @@ import (
 	"testing"
 )
 
-// The nodes a chapter's finalize waits on are the recording origins of the
-// 'closed' chapters, named as GetChapterParentDVR names them: the newest copy
-// of the recording that is not orphaned. A chapter already finalizing, and a
-// chapter of a deleted or federated recording, waits on no node.
-func TestNodesAwaitingChapterFinalize_RealPG(t *testing.T) {
+// A node's chapter finalize slot demand is one slot per 'closed' chapter whose
+// recording origin it is, named as GetChapterParentDVR names it: the newest
+// copy of the recording that is not orphaned. A chapter already finalizing,
+// and a chapter of a deleted or federated recording, needs no slot.
+func TestChapterFinalizeSlotDemand_RealPG(t *testing.T) {
 	conn := startRealPG(t)
 	prev := GetDB()
 	SetDB(conn)
@@ -45,11 +45,11 @@ func TestNodesAwaitingChapterFinalize_RealPG(t *testing.T) {
 		       ('demand-deleted-1', 'demand-deleted', 'fixed_interval', 60, 0, 60000, 'closed'),
 		       ('demand-pointer-1', 'demand-pointer', 'fixed_interval', 60, 0, 60000, 'closed')`)
 
-	nodes, err := ListNodesAwaitingChapterFinalize(ctx)
+	demand, err := ListChapterFinalizeSlotDemand(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(nodes, []string{"edge-origin"}) {
-		t.Fatalf("nodes awaiting chapter finalize = %v, want [edge-origin]", nodes)
+	if want := []ChapterFinalizeSlotDemand{{NodeID: "edge-origin", ClosedChapters: 2}}; !slices.Equal(demand, want) {
+		t.Fatalf("chapter finalize slot demand = %+v, want %+v", demand, want)
 	}
 }
