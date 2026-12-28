@@ -3253,9 +3253,20 @@ of them, and last the copies outside the services. A stage starts when the one b
 `waiting` names what the service waits for, such as open billing, an analytics server that still
 rewrites its files, or a store that nothing erases yet. A failing service is called again after a
 minute, later after up to an hour, and shows its last error. Outside systems such as the
-newsletter, support desk and payment providers, stored media, and backups have no eraser: they
-stay `waiting`, and the request, and the stages after them, stay open. The alert
-`CommodoreTenantErasureStalled` fires after a week without progress.
+newsletter, support desk and payment providers, and backups have no eraser: they stay `waiting`,
+and the request, and the stages after them, stay open. The alert `CommodoreTenantErasureStalled`
+fires after a week without progress.
+
+The `media` step covers every media cell of the account: recordings, clips, uploads, thumbnails, the
+copies on edges, and Foghorn's rows. It takes at least 30 minutes, because an upload that was allowed
+before the deletion can still arrive. Its reason lists what remains per cell and edge. An edge that is
+offline is named and holds the step open until it returns and deletes its files. If it never comes
+back, evict it with `frameworks cluster nodes evict`; that writes its copies off.
+
+`deletion not confirmed` lists what was written off and does not hold the request open: files on an
+edge that was evicted or retired, a cell that was retired and does not answer, and a bucket whose
+store does not show whether it keeps old versions of deleted objects. Wipe those disks and check
+the versioning of those buckets by hand.
 
 ```bash
 frameworks admin tenants erase status <UUID>

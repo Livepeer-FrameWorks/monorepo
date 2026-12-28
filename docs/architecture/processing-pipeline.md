@@ -968,9 +968,11 @@ forced VideoToolbox decoding retain their existing selection rules.
 A deleted artifact normally keeps its bytes and row for 30 days, until the catalog has acknowledged
 the deletion. The erasure of a closed account deletes everything and skips only that wait.
 
-Commodore's `EraseTenantMedia` (`api_control/internal/grpc/tenant_media_erasure.go`) starts the usual
-deletion of every stream and calls `TenantControlService.EraseTenantMedia` in every cell that serves,
-served or stored the account. A cell that does not answer is reported by name. Each call is one
+The media step of Commodore's erasure worker (`api_control/internal/grpc/tenant_media_erasure.go`)
+starts the usual deletion of every stream and calls `TenantControlService.EraseTenantMedia` in every
+cell that serves, served or stored the account. The request stores that list of cells when it is
+recorded, because the erasure deletes the rows that name them. A cell that does not answer is reported
+by name, unless an operator retired it. Each call is one
 bounded pass over the cell (`api_balancing/internal/tenanterasure`) that is safe to repeat and returns
 what is left:
 
@@ -980,10 +982,13 @@ what is left:
 2. Every edge node whose cluster can have the media is told to delete it, also a node with no copy on
    record. An artifact is purged only when the catalog has acknowledged the deletion and each of those
    nodes has confirmed it. A node that is offline stays in the answer by name, however long it is away;
-   the periodic cleanup does not forget its copies meanwhile.
+   the periodic cleanup does not forget its copies meanwhile. A node that Quartermaster lists as evicted
+   or retired can never confirm: its copies are written off in `foghorn.tenant_erasure_unconfirmed`,
+   which every later answer repeats.
 3. Presigned uploads that were allowed before the deletion can arrive for 30 minutes. After that the
    cell aborts open multipart uploads, empties the account's prefixes and each asset's thumbnail
-   prefix, and lists them again. A storage error is a remaining item.
+   prefix, old object versions included, and lists them again. A storage error is a remaining item. A
+   store that does not list versions is recorded as unconfirmed with its bucket.
 4. When Commodore has finished its stream deletions, the cell deletes the Redis keys and closes the
    erasure. Triggers then drop every new row of the account in any table, and the remaining rows are
    deleted by the rules in `pkg/database/sql/erasure/foghorn.yaml` and counted again.

@@ -928,9 +928,8 @@ func (c *GRPCClient) StopEndedTenantPublishers(ctx context.Context, tenantID, st
 // EraseTenantMedia does one pass that erases a closed account from the cell. A
 // pass deletes for up to a minute, so the caller's deadline bounds it and not
 // the client's.
-func (c *GRPCClient) EraseTenantMedia(ctx context.Context, tenantID, requestedBy string, streamsPending bool) ([]*foghornpb.TenantMediaRemaining, error) {
-	response, err := c.tenant.EraseTenantMedia(ctx, &foghornpb.EraseTenantMediaRequest{TenantId: tenantID, RequestedByUserId: requestedBy, StreamsPending: streamsPending})
-	return response.GetRemaining(), err
+func (c *GRPCClient) EraseTenantMedia(ctx context.Context, tenantID, requestedBy string, streamsPending bool) (*foghornpb.EraseTenantMediaResponse, error) {
+	return c.tenant.EraseTenantMedia(ctx, &foghornpb.EraseTenantMediaRequest{TenantId: tenantID, RequestedByUserId: requestedBy, StreamsPending: streamsPending})
 }
 
 // GetTenantMediaFootprint reads the owning cell under service authentication.

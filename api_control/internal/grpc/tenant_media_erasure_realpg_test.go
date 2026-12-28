@@ -10,6 +10,7 @@ import (
 	"time"
 
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -19,13 +20,14 @@ type mediaErasingCell struct {
 	mu       sync.Mutex
 	requests []*foghornpb.EraseTenantMediaRequest
 	left     []*foghornpb.TenantMediaRemaining
+	lost     []*foghornpb.TenantMediaRemaining
 }
 
 func (c *mediaErasingCell) EraseTenantMedia(_ context.Context, req *foghornpb.EraseTenantMediaRequest) (*foghornpb.EraseTenantMediaResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.requests = append(c.requests, req)
-	return &foghornpb.EraseTenantMediaResponse{Remaining: c.left}, nil
+	return &foghornpb.EraseTenantMediaResponse{Remaining: c.left, Unconfirmed: c.lost}, nil
 }
 
 // Every cell that ever served or stored the account takes part, a cell without
@@ -56,12 +58,21 @@ func TestEraseTenantMediaReportsEveryCell_RealPG(t *testing.T) {
 		t.Fatalf("err = %v, want a refusal of an open account", err)
 	}
 	exec(`INSERT INTO commodore.tenant_account_states(tenant_id,closed_at,closed_by) VALUES($1,NOW(),'op') ON CONFLICT (tenant_id) DO UPDATE SET closed_at=NOW(),closed_by='op'`, tenant)
-	erase := func(want ...string) []MediaRemaining {
+	if _, err := server.EraseTenantMedia(t.Context(), tenant, "operator-1"); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("err = %v, want a refusal without an erasure request", err)
+	}
+	exec(`INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by,media_cells) VALUES($1,'T-1','letter','operator-1','{delete-stop-cell,storage-cell}')`, tenant)
+	server.controlRecipientLookup = func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
+		t.Error("the cells were read again")
+		return nil, status.Error(codes.Unavailable, "forgotten")
+	}
+	erase := func(want ...string) MediaErasure {
 		t.Helper()
-		remaining, err := server.EraseTenantMedia(t.Context(), tenant, "operator-1")
+		result, err := server.EraseTenantMedia(t.Context(), tenant, "operator-1")
 		if err != nil {
 			t.Fatal(err)
 		}
+		remaining := result.Remaining
 		var got []string
 		for _, item := range remaining {
 			got = append(got, item.Cell+"/"+item.Kind+"/"+item.Name)
@@ -69,7 +80,7 @@ func TestEraseTenantMediaReportsEveryCell_RealPG(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("remaining = %+v, want %v", remaining, want)
 		}
-		return remaining
+		return result
 	}
 	erase("/stream/", "delete-stop-cell/edge_copy/edge-7", "storage-cell/cell/storage-cell")
 	var obligations, untouched int
@@ -84,14 +95,29 @@ func TestEraseTenantMediaReportsEveryCell_RealPG(t *testing.T) {
 		t.Errorf("request = %v", request)
 	}
 
-	// The catalog replaces a deleted asset's row by a marker.
+	// No row names the storage cell any more.
 	exec(`DELETE FROM commodore.clips WHERE tenant_id=$1`, tenant)
-	exec(`INSERT INTO commodore.artifact_catalog_tombstones(tenant_id,kind,artifact_hash,origin_cluster_id,deletion_revision) VALUES($1,'clip','erased-clip','storage-cell',2)`, tenant)
 	exec(`DELETE FROM commodore.streams WHERE tenant_id=$1`, tenant)
 	server.foghornDiscovery.Store("delete-stop-cell", &foghornDiscoveryEntry{at: time.Now(), addrs: []string{startTenantControlTestServer(t, &mediaErasingCell{})}})
 	server.foghornDiscovery.Store("storage-cell", &foghornDiscoveryEntry{at: time.Now(), addrs: []string{startTenantControlTestServer(t, storage)}})
 	erase()
 	if len(storage.requests) != 1 || storage.requests[0].GetStreamsPending() {
 		t.Errorf("requests of the storage cell = %v, want one without pending streams", storage.requests)
+	}
+
+	// An operator retired a cell that is gone for good: it cannot be asked and
+	// blocks no longer. One that answers is still asked.
+	storage.lost = []*foghornpb.TenantMediaRemaining{{Kind: "object_versions", Name: "bucket-1", Count: 1}}
+	server.foghornDiscovery.Store("delete-stop-cell", &foghornDiscoveryEntry{at: time.Now()})
+	erase("delete-stop-cell/cell/delete-stop-cell")
+	exec(`INSERT INTO commodore.retired_ingest_cells(cell_id,retired_by,reason) VALUES('delete-stop-cell','op','gone'),('storage-cell','op','gone')`)
+	server.foghornDiscovery.Store("delete-stop-cell", &foghornDiscoveryEntry{at: time.Now()})
+	result := erase()
+	var lost []string
+	for _, item := range result.Unconfirmed {
+		lost = append(lost, item.Cell+"/"+item.Kind+"/"+item.Name)
+	}
+	if want := []string{"delete-stop-cell/cell/delete-stop-cell", "storage-cell/object_versions/bucket-1"}; !slices.Equal(lost, want) {
+		t.Errorf("unconfirmed = %v, want %v", lost, want)
 	}
 }

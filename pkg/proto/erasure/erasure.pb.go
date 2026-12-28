@@ -141,7 +141,10 @@ type EraseTenantDataResponse struct {
 	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"` // The latest end date of those rows; unset when none has one.
 	Remaining     []*TenantDataCount     `protobuf:"bytes,8,rep,name=remaining,proto3" json:"remaining,omitempty"`                  // The tables that still hold rows to erase.
 	// Why the service cannot finish now. The caller asks again later.
-	WaitingFor    []*ErasureBlocker `protobuf:"bytes,9,rep,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	WaitingFor []*ErasureBlocker `protobuf:"bytes,9,rep,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	// What was written off, because nobody can confirm any more that it is
+	// deleted. It does not keep the service from being done.
+	Unconfirmed   []string `protobuf:"bytes,10,rep,name=unconfirmed,proto3" json:"unconfirmed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -235,6 +238,13 @@ func (x *EraseTenantDataResponse) GetRemaining() []*TenantDataCount {
 func (x *EraseTenantDataResponse) GetWaitingFor() []*ErasureBlocker {
 	if x != nil {
 		return x.WaitingFor
+	}
+	return nil
+}
+
+func (x *EraseTenantDataResponse) GetUnconfirmed() []string {
+	if x != nil {
+		return x.Unconfirmed
 	}
 	return nil
 }
@@ -489,7 +499,7 @@ const file_erasure_proto_rawDesc = "" +
 	"\x16EraseTenantDataRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
-	"\ttenant_id\x18\x02 \x01(\tR\btenantId\"\x9f\x03\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\"\xc1\x03\n" +
 	"\x17EraseTenantDataResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
 	"\x04done\x18\x02 \x01(\bR\x04done\x12!\n" +
@@ -501,7 +511,9 @@ const file_erasure_proto_rawDesc = "" +
 	"kept_until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\x126\n" +
 	"\tremaining\x18\b \x03(\v2\x18.erasure.TenantDataCountR\tremaining\x128\n" +
 	"\vwaiting_for\x18\t \x03(\v2\x17.erasure.ErasureBlockerR\n" +
-	"waitingForB\x11\n" +
+	"waitingFor\x12 \n" +
+	"\vunconfirmed\x18\n" +
+	" \x03(\tR\vunconfirmedB\x11\n" +
 	"\x0f_rows_remaining\"\x9d\x01\n" +
 	"\x17CountTenantDataResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x120\n" +

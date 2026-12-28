@@ -58,6 +58,8 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 			commodorepb.UserService_UpdateMe_FullMethodName:                           &commodorepb.UpdateMeRequest{FirstName: &firstName},
 		},
 		Proofs: map[string]func(*testing.T){
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:           TestEraseTenantDataRefusesEveryCustomer,
+			commodorepb.UserService_AdminEraseTenant_FullMethodName:                 TestAdminEraseTenantRefusesEveryCustomer,
 			commodorepb.InternalService_ResolveClipHash_FullMethodName:              TestHashLookupsForAForeignViewer,
 			commodorepb.InternalService_ResolveDVRHash_FullMethodName:               TestHashLookupsForAForeignViewer,
 			commodorepb.InternalService_ResolveVodHash_FullMethodName:               TestHashLookupsForAForeignViewer,
@@ -83,7 +85,6 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 				commodorepb.InternalService_GetPublicArtifactTotals_FullMethodName,
 				commodorepb.InternalService_GetPublisherLease_FullMethodName,
 				commodorepb.InternalService_RenewPublisherLeases_FullMethodName,
-				erasurepb.TenantErasureService_EraseTenantData_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform operator action on any tenant", Methods: []string{
 				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
@@ -97,7 +98,6 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 				commodorepb.UserService_AdminBlockTenantIdentifiers_FullMethodName,
 				commodorepb.UserService_AdminCreateOperatorReadToken_FullMethodName,
 				commodorepb.UserService_AdminDeactivateTenant_FullMethodName,
-				commodorepb.UserService_AdminEraseTenant_FullMethodName,
 				commodorepb.UserService_AdminDisableTenantPushTarget_FullMethodName,
 				commodorepb.UserService_AdminGetTenantAccountState_FullMethodName,
 				commodorepb.UserService_AdminGetTenantContainment_FullMethodName,

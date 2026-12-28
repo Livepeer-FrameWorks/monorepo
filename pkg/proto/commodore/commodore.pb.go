@@ -22502,6 +22502,7 @@ type AccountErasureService struct {
 	WaitingFor     string                 `protobuf:"bytes,12,opt,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`                 // Why the service is not erased, while its state is waiting.
 	Stage          int32                  `protobuf:"varint,13,opt,name=stage,proto3" json:"stage,omitempty"`                                            // A service starts when every service of a lower stage has completed.
 	AttemptedAt    *timestamppb.Timestamp `protobuf:"bytes,14,opt,name=attempted_at,json=attemptedAt,proto3" json:"attempted_at,omitempty"`
+	Unconfirmed    string                 `protobuf:"bytes,15,opt,name=unconfirmed,proto3" json:"unconfirmed,omitempty"` // What was written off, because nobody can confirm any more that it is deleted.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -22632,6 +22633,13 @@ func (x *AccountErasureService) GetAttemptedAt() *timestamppb.Timestamp {
 		return x.AttemptedAt
 	}
 	return nil
+}
+
+func (x *AccountErasureService) GetUnconfirmed() string {
+	if x != nil {
+		return x.Unconfirmed
+	}
+	return ""
 }
 
 type AdminSuspendTenantRequest struct {
@@ -27441,7 +27449,7 @@ const file_commodore_proto_rawDesc = "" +
 	"\bservices\x18\b \x03(\v2 .commodore.AccountErasureServiceR\bservices\x12\x0e\n" +
 	"\x02id\x18\t \x01(\tR\x02id\x12?\n" +
 	"\rprogressed_at\x18\n" +
-	" \x01(\v2\x1a.google.protobuf.TimestampR\fprogressedAt\"\xb3\x04\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\fprogressedAt\"\xd5\x04\n" +
 	"\x15AccountErasureService\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x17\n" +
 	"\acell_id\x18\x02 \x01(\tR\x06cellId\x12\x14\n" +
@@ -27460,7 +27468,8 @@ const file_commodore_proto_rawDesc = "" +
 	"\vwaiting_for\x18\f \x01(\tR\n" +
 	"waitingFor\x12\x14\n" +
 	"\x05stage\x18\r \x01(\x05R\x05stage\x12=\n" +
-	"\fattempted_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\vattemptedAtB\x11\n" +
+	"\fattempted_at\x18\x0e \x01(\v2\x1a.google.protobuf.TimestampR\vattemptedAt\x12 \n" +
+	"\vunconfirmed\x18\x0f \x01(\tR\vunconfirmedB\x11\n" +
 	"\x0f_rows_remaining\"P\n" +
 	"\x19AdminSuspendTenantRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +

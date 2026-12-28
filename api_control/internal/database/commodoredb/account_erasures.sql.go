@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const addAccountErasureService = `-- name: AddAccountErasureService :exec
@@ -50,13 +52,14 @@ SET attempted_at = clock_timestamp(), retry_after = NOW() + INTERVAL '5 minutes'
 FROM due, commodore.account_erasures request
 WHERE claimed.tenant_id = due.tenant_id AND claimed.service = due.service AND claimed.cell_id = due.cell_id
   AND request.tenant_id = claimed.tenant_id
-RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, claimed.service, claimed.cell_id,
+RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, request.requested_by, claimed.service, claimed.cell_id,
     claimed.attempted_at, claimed.failures
 `
 
 type ClaimAccountErasureServiceRow struct {
 	TenantID    string       `db:"tenant_id" json:"tenant_id"`
 	RequestID   string       `db:"request_id" json:"request_id"`
+	RequestedBy string       `db:"requested_by" json:"requested_by"`
 	Service     string       `db:"service" json:"service"`
 	CellID      string       `db:"cell_id" json:"cell_id"`
 	AttemptedAt sql.NullTime `db:"attempted_at" json:"attempted_at"`
@@ -77,6 +80,7 @@ func (q *Queries) ClaimAccountErasureService(ctx context.Context) ([]ClaimAccoun
 		if err := rows.Scan(
 			&i.TenantID,
 			&i.RequestID,
+			&i.RequestedBy,
 			&i.Service,
 			&i.CellID,
 			&i.AttemptedAt,
@@ -134,16 +138,17 @@ func (q *Queries) CountOpenAccountErasures(ctx context.Context) (CountOpenAccoun
 }
 
 const createAccountErasure = `-- name: CreateAccountErasure :execrows
-INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by)
-VALUES ($1::uuid, $2, $3, $4)
+INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells)
+VALUES ($1::uuid, $2, $3, $4, $5::text[])
 ON CONFLICT (tenant_id) DO NOTHING
 `
 
 type CreateAccountErasureParams struct {
-	TenantID           string `db:"tenant_id" json:"tenant_id"`
-	Reference          string `db:"reference" json:"reference"`
-	VerificationMethod string `db:"verification_method" json:"verification_method"`
-	RequestedBy        string `db:"requested_by" json:"requested_by"`
+	TenantID           string   `db:"tenant_id" json:"tenant_id"`
+	Reference          string   `db:"reference" json:"reference"`
+	VerificationMethod string   `db:"verification_method" json:"verification_method"`
+	RequestedBy        string   `db:"requested_by" json:"requested_by"`
+	MediaCells         []string `db:"media_cells" json:"media_cells"`
 }
 
 func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountErasureParams) (int64, error) {
@@ -152,6 +157,7 @@ func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountEra
 		arg.Reference,
 		arg.VerificationMethod,
 		arg.RequestedBy,
+		pq.Array(arg.MediaCells),
 	)
 	if err != nil {
 		return 0, err
@@ -160,7 +166,7 @@ func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountEra
 }
 
 const getAccountErasure = `-- name: GetAccountErasure :one
-SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, started_at, progressed_at, completed_at
+SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, started_at, progressed_at, completed_at
 FROM commodore.account_erasures
 WHERE tenant_id = $1::uuid
 `
@@ -172,6 +178,7 @@ type GetAccountErasureRow struct {
 	VerificationMethod string       `db:"verification_method" json:"verification_method"`
 	RequestedBy        string       `db:"requested_by" json:"requested_by"`
 	RequestedAt        time.Time    `db:"requested_at" json:"requested_at"`
+	MediaCells         []string     `db:"media_cells" json:"media_cells"`
 	StartedAt          sql.NullTime `db:"started_at" json:"started_at"`
 	ProgressedAt       time.Time    `db:"progressed_at" json:"progressed_at"`
 	CompletedAt        sql.NullTime `db:"completed_at" json:"completed_at"`
@@ -187,6 +194,7 @@ func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAc
 		&i.VerificationMethod,
 		&i.RequestedBy,
 		&i.RequestedAt,
+		pq.Array(&i.MediaCells),
 		&i.StartedAt,
 		&i.ProgressedAt,
 		&i.CompletedAt,
@@ -196,7 +204,8 @@ func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAc
 
 const listAccountErasureServices = `-- name: ListAccountErasureServices :many
 SELECT service, cell_id, stage, state, rows_deleted, rows_anonymised, rows_remaining, rows_kept, kept_until, failures,
-    COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for, attempted_at, completed_at
+    COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for,
+    COALESCE(unconfirmed, '')::text AS unconfirmed, attempted_at, completed_at
 FROM commodore.account_erasure_services
 WHERE tenant_id = $1::uuid
 ORDER BY stage, service, cell_id
@@ -215,6 +224,7 @@ type ListAccountErasureServicesRow struct {
 	Failures       int32         `db:"failures" json:"failures"`
 	LastError      string        `db:"last_error" json:"last_error"`
 	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
+	Unconfirmed    string        `db:"unconfirmed" json:"unconfirmed"`
 	AttemptedAt    sql.NullTime  `db:"attempted_at" json:"attempted_at"`
 	CompletedAt    sql.NullTime  `db:"completed_at" json:"completed_at"`
 }
@@ -241,6 +251,7 @@ func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID strin
 			&i.Failures,
 			&i.LastError,
 			&i.WaitingFor,
+			&i.Unconfirmed,
 			&i.AttemptedAt,
 			&i.CompletedAt,
 		); err != nil {
@@ -353,15 +364,16 @@ WITH recorded AS (
                      WHEN $4::text <> '' THEN 'waiting' ELSE 'pending' END,
         completed_at = CASE WHEN $1::boolean THEN NOW() END,
         waiting_for = CASE WHEN $1::boolean THEN NULL ELSE NULLIF($4::text, '') END,
+        unconfirmed = COALESCE(NULLIF($5::text, ''), unconfirmed),
         rows_deleted = rows_deleted + $2::bigint,
         rows_anonymised = rows_anonymised + $3::bigint,
-        rows_remaining = COALESCE($5::bigint, rows_remaining),
-        rows_kept = CASE WHEN $5::bigint IS NULL THEN rows_kept ELSE $6::bigint END,
-        kept_until = CASE WHEN $5::bigint IS NULL THEN kept_until ELSE $7::timestamptz END,
+        rows_remaining = COALESCE($6::bigint, rows_remaining),
+        rows_kept = CASE WHEN $6::bigint IS NULL THEN rows_kept ELSE $7::bigint END,
+        kept_until = CASE WHEN $6::bigint IS NULL THEN kept_until ELSE $8::timestamptz END,
         failures = 0, last_error = NULL,
         retry_after = CASE WHEN $4::text <> '' THEN NOW() + INTERVAL '5 minutes' END
-    WHERE tenant_id = $8::uuid AND service = $9 AND cell_id = $10
-      AND attempted_at = $11
+    WHERE tenant_id = $9::uuid AND service = $10 AND cell_id = $11
+      AND attempted_at = $12
     RETURNING tenant_id
 )
 UPDATE commodore.account_erasures request
@@ -375,6 +387,7 @@ type RecordAccountErasureResultParams struct {
 	RowsDeleted    int64         `db:"rows_deleted" json:"rows_deleted"`
 	RowsAnonymised int64         `db:"rows_anonymised" json:"rows_anonymised"`
 	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
+	Unconfirmed    string        `db:"unconfirmed" json:"unconfirmed"`
 	RowsRemaining  sql.NullInt64 `db:"rows_remaining" json:"rows_remaining"`
 	RowsKept       int64         `db:"rows_kept" json:"rows_kept"`
 	KeptUntil      sql.NullTime  `db:"kept_until" json:"kept_until"`
@@ -391,6 +404,7 @@ func (q *Queries) RecordAccountErasureResult(ctx context.Context, arg RecordAcco
 		arg.RowsDeleted,
 		arg.RowsAnonymised,
 		arg.WaitingFor,
+		arg.Unconfirmed,
 		arg.RowsRemaining,
 		arg.RowsKept,
 		arg.KeptUntil,

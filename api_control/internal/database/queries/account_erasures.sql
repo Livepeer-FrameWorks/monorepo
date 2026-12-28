@@ -1,18 +1,19 @@
 -- name: GetAccountErasure :one
-SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, started_at, progressed_at, completed_at
+SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, started_at, progressed_at, completed_at
 FROM commodore.account_erasures
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
 
 -- name: ListAccountErasureServices :many
 SELECT service, cell_id, stage, state, rows_deleted, rows_anonymised, rows_remaining, rows_kept, kept_until, failures,
-    COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for, attempted_at, completed_at
+    COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for,
+    COALESCE(unconfirmed, '')::text AS unconfirmed, attempted_at, completed_at
 FROM commodore.account_erasure_services
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
 ORDER BY stage, service, cell_id;
 
 -- name: CreateAccountErasure :execrows
-INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by)
-VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(reference), sqlc.arg(verification_method), sqlc.arg(requested_by))
+INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells)
+VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(reference), sqlc.arg(verification_method), sqlc.arg(requested_by), sqlc.arg(media_cells)::text[])
 ON CONFLICT (tenant_id) DO NOTHING;
 
 -- name: AddAccountErasureService :exec
@@ -44,7 +45,7 @@ SET attempted_at = clock_timestamp(), retry_after = NOW() + INTERVAL '5 minutes'
 FROM due, commodore.account_erasures request
 WHERE claimed.tenant_id = due.tenant_id AND claimed.service = due.service AND claimed.cell_id = due.cell_id
   AND request.tenant_id = claimed.tenant_id
-RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, claimed.service, claimed.cell_id,
+RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, request.requested_by, claimed.service, claimed.cell_id,
     claimed.attempted_at, claimed.failures;
 
 -- name: RecordAccountErasureResult :execrows
@@ -55,6 +56,7 @@ WITH recorded AS (
                      WHEN sqlc.arg(waiting_for)::text <> '' THEN 'waiting' ELSE 'pending' END,
         completed_at = CASE WHEN sqlc.arg(done)::boolean THEN NOW() END,
         waiting_for = CASE WHEN sqlc.arg(done)::boolean THEN NULL ELSE NULLIF(sqlc.arg(waiting_for)::text, '') END,
+        unconfirmed = COALESCE(NULLIF(sqlc.arg(unconfirmed)::text, ''), unconfirmed),
         rows_deleted = rows_deleted + sqlc.arg(rows_deleted)::bigint,
         rows_anonymised = rows_anonymised + sqlc.arg(rows_anonymised)::bigint,
         rows_remaining = COALESCE(sqlc.narg(rows_remaining)::bigint, rows_remaining),

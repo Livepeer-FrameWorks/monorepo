@@ -3722,6 +3722,7 @@ message AccountErasureService {
   string waiting_for = 12; // Why the service is not erased, while its state is waiting.
   int32 stage = 13; // A service starts when every service of a lower stage has completed.
   google.protobuf.Timestamp attempted_at = 14;
+  string unconfirmed = 15; // What was written off, because nobody can confirm any more that it is deleted.
 }
 
 message AdminSuspendTenantRequest {

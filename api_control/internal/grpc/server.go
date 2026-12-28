@@ -206,6 +206,7 @@ type CommodoreServer struct {
 	suspensionReceiver        tenantSuspensionReceiver // nil selects quartermasterClient
 	erasers                   map[string]TenantEraser  // By step name; Commodore erases its own rows itself.
 	freeTierResources         tenantFreeResourceSource
+	mediaEraser               TenantMediaEraser // Defaults to the server itself.
 	controlRecipientLookup    func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error)
 	navigatorClient           *navigator.Client
 	purserClient              *purserclient.GRPCClient

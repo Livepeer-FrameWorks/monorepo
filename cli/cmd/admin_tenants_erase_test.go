@@ -171,7 +171,7 @@ func erasureRequestFixture() *commodorepb.AccountErasure {
 		Id: "99999999-0000-4000-8000-000000000001", State: "erasing", Reference: "case-17", VerificationMethod: "signed letter", RequestedAt: at, StartedAt: at, ProgressedAt: at,
 		Services: []*commodorepb.AccountErasureService{
 			{Service: "periscope-query", Stage: 1, State: "completed", RowsDeleted: 12, RowsKept: 3, KeptUntil: at, CompletedAt: at},
-			{Service: "media", Stage: 1, State: "waiting", WaitingFor: "not erased: recordings"},
+			{Service: "media", Stage: 1, State: "waiting", WaitingFor: "not erased: recordings", Unconfirmed: "cell-b edge-7: 3 edge_copy, evicted"},
 			{Service: "chatwoot", Stage: 1, State: "waiting", WaitingFor: "not erased: nothing erases this store yet"},
 			{Service: "purser", Stage: 2, State: "pending", RowsRemaining: &remaining, Failures: 3, LastError: "connection refused"},
 		},
@@ -249,7 +249,7 @@ func TestTenantEraseSendsTheTypedNameReferenceAndVerification(t *testing.T) {
 	if !strings.Contains(prompt, "Acme Live") || !strings.Contains(prompt, "cannot be undone") {
 		t.Errorf("prompt = %q", prompt)
 	}
-	for _, want := range []string{"case-17", "not complete", "media", "not erased: recordings", "connection refused", "4"} {
+	for _, want := range []string{"case-17", "not complete", "media", "not erased: recordings", "deletion not confirmed: cell-b edge-7", "connection refused", "4"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

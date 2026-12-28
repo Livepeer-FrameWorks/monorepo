@@ -283,10 +283,11 @@ frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by 
 frameworks admin tenants erase status <UUID>
 ```
 
-The request completes only when every service and store has erased its part. Stored media, outside
-systems and backups have no eraser yet, so a request stays open and its status names them; erase
-those by hand and do not tell the person that everything is gone. Billing, Quartermaster and user
-records are erased after media and outside systems. Billing documents are kept until their
+The request completes only when every service and store has erased its part. Outside systems and
+backups have no eraser yet, so a request stays open and its status names them; erase those by hand
+and do not tell the person that everything is gone. The status also names each edge that still has
+files of the account, and what was written off without a confirmation. Billing, Quartermaster and
+user records are erased after media and outside systems. Billing documents are kept until their
 retention date with the recipient they were issued to.
 
 An account that is suspended, contained, watched or on the platform blocklist is refused, so an

@@ -43,6 +43,9 @@ message EraseTenantDataResponse {
   repeated TenantDataCount remaining = 8; // The tables that still hold rows to erase.
   // Why the service cannot finish now. The caller asks again later.
   repeated ErasureBlocker waiting_for = 9;
+  // What was written off, because nobody can confirm any more that it is
+  // deleted. It does not keep the service from being done.
+  repeated string unconfirmed = 10;
 }
 
 message CountTenantDataResponse {

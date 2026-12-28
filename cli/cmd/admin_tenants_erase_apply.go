@@ -74,8 +74,10 @@ type erasureServiceStatus struct {
 	Kept       int64  `json:"rows_kept"`
 	KeptUntil  string `json:"kept_until,omitempty"`
 	WaitingFor string `json:"waiting_for,omitempty"`
-	Failures   int32  `json:"failures"`
-	LastError  string `json:"last_error,omitempty"`
+	// Unconfirmed is what was written off: nobody can confirm that it is deleted.
+	Unconfirmed string `json:"unconfirmed,omitempty"`
+	Failures    int32  `json:"failures"`
+	LastError   string `json:"last_error,omitempty"`
 }
 
 // runTenantErase records a request to erase a closed account, or shows the one
@@ -174,7 +176,7 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 			Service: service.GetService(), CellID: service.GetCellId(), Stage: service.GetStage(), Erasure: erasureOf(service),
 			Deleted: service.GetRowsDeleted(), Anonymised: service.GetRowsAnonymised(), Remaining: service.RowsRemaining,
 			Kept: service.GetRowsKept(), KeptUntil: erasureTime(service.GetKeptUntil()),
-			WaitingFor: service.GetWaitingFor(), Failures: service.GetFailures(), LastError: service.GetLastError(),
+			WaitingFor: service.GetWaitingFor(), Unconfirmed: service.GetUnconfirmed(), Failures: service.GetFailures(), LastError: service.GetLastError(),
 		})
 	}
 	if asJSON {
@@ -202,6 +204,9 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 		var detail []string
 		if service.WaitingFor != "" {
 			detail = append(detail, ux.Text(service.WaitingFor))
+		}
+		if service.Unconfirmed != "" {
+			detail = append(detail, "deletion not confirmed: "+ux.Text(service.Unconfirmed))
 		}
 		if service.LastError != "" {
 			detail = append(detail, fmt.Sprintf("failed %d times: %s", service.Failures, ux.Text(service.LastError)))

@@ -4,9 +4,9 @@
 # concurrency: exclusive
 # services: bridge chandler cli commodore edge foghorn livepeer purser quartermaster signalman
 # A signed-up account records in both cells, clips one recording and uploads a
-# VOD. The account is closed and both cells erase it while cell B's edge is
-# offline. Cell A finishes. Cell B names the offline edge as remaining and keeps
-# its rows until the edge is back and has deleted its files. Afterwards neither
+# VOD. An operator closes the account and requests its erasure while cell B's
+# edge is offline. Cell A finishes. The status names the offline edge, and cell B
+# keeps its rows until the edge is back and has deleted its files. Afterwards neither
 # cell has a row, a thumbnail row or an edge file of the account, and another
 # account's VOD still plays.
 # Catches: an erasure that counts an unreachable edge as clean, one that waits
@@ -113,29 +113,35 @@ CLOSED=$(operator_cli admin tenants deactivate "$TENANT" --yes --tenant-name "$N
 for p in "${PUBS[@]}"; do kill "$p" 2>/dev/null; done
 PUBS=()
 
-erase() { # <foghorn service>: one pass; its answer, or the error
-  # shellcheck disable=SC2016 # the container's shell expands it
-  jq -cn --arg t "$TENANT" '{tenantId:$t,requestedByUserId:"stack-operator"}' | stack_exec commodore sh -c \
-    'grpcurl -cacert "$GRPC_TLS_CA_PATH" -max-time 100 -H "authorization: Bearer $SERVICE_TOKEN" -d @ "$1:18019" foghorn.TenantControlService/EraseTenantMedia' sh "$1" 2>&1
+log 'request the erasure'
+requested() {
+  operator_cli admin tenants erase "$TENANT" --apply --yes --tenant-name "$NAME" --reference "$RUN" \
+    --verified-by 'stack scenario' --output json >"$WORK/request" 2>"$WORK/refusal" || { echo "    $(tail -1 "$WORK/refusal")"; return 1; }
 }
-pass_leaves() { # <foghorn service> <jq filter>: one pass whose answer the filter accepts
-  local out
-  out=$(erase "$1")
-  echo "    $1: $(jq -c '[.remaining[]? | "\(.kind) \(.name // "") \(.count): \(.detail // "")"]' <<<"$out" 2>/dev/null || echo "$out")"
-  jq -e "$2" <<<"$out" >/dev/null 2>&1
+eventually 300 'the closed account accepts the erasure request' requested || finish
+media() { # <jq filter>: whether the media step of the request satisfies it
+  # The next call is due at once instead of after five minutes.
+  pg_fixture commodore "UPDATE commodore.account_erasure_services SET retry_after = NOW() WHERE tenant_id='$TENANT' AND service='media' AND state='waiting'" >/dev/null
+  operator_cli admin tenants erase status "$TENANT" --output json >"$WORK/status" 2>/dev/null || return 1
+  echo "    media: $(jq -c '.services[] | select(.service=="media") | [.erasure, .waiting_for, .last_error, .unconfirmed]' "$WORK/status")"
+  jq -e --arg edge "$EDGE_B_NODE" ".services[] | select(.service==\"media\") | (.waiting_for // \"\") as \$left | $1" "$WORK/status" >/dev/null 2>&1
 }
-only() { printf '[.remaining[]?.kind] | unique == %s' "$1"; }
 # The cell waits for uploads that were allowed before the deletion. Nothing here
 # uploads any more, so the scenario ends that wait.
 end_upload_window() {
   pg_fixture "$1" "UPDATE foghorn.tenant_erasures SET media_deleted_at = media_deleted_at - INTERVAL '31 minutes' WHERE tenant_id='$TENANT'" >/dev/null
 }
-eventually 420 'cell A deleted all media and waits only for late uploads' pass_leaves foghorn "$(only '["upload"]')" || finish
-end_upload_window "$FOGHORN_A_DB"
-eventually 180 'cell A holds nothing of the account' pass_leaves foghorn "$(only '[]')"
-eventually 420 "cell B waits for $EDGE_B_NODE and names it" pass_leaves foghorn-b \
-  "[.remaining[]? | select(.kind==\"edge_copy\") | .name] == [\"$EDGE_B_NODE\"] and ([.remaining[]? | select(.kind==\"artifact\" or .kind==\"catalog\")] == [])" || finish
 rows() { pg "$1" "SELECT count(*) FROM foghorn.artifacts WHERE tenant_id='$TENANT'"; }
+closed() { [ "$(pg "$1" "SELECT count(*) FROM foghorn.tenant_erasures WHERE tenant_id='$TENANT' AND closed_at IS NOT NULL")" = 1 ]; }
+# shellcheck disable=SC2016 # jq expands $left and $edge
+eventually 600 "only late uploads and $EDGE_B_NODE are left" media \
+  '.erasure=="waiting" and ($left | contains(" " + $edge + ": ")) and ($left | test("[0-9] upload,")) and ($left | test("[0-9] (artifact|catalog|stream|cell),") | not)' || finish
+end_upload_window "$FOGHORN_A_DB"
+erased_in_a() { media 'true' && closed "$FOGHORN_A_DB" && [ "$(rows "$FOGHORN_A_DB")" = 0 ]; }
+eventually 300 'cell A holds nothing of the account' erased_in_a
+# shellcheck disable=SC2016
+eventually 120 "the request still waits for $EDGE_B_NODE without counting it as a failure" media \
+  '.erasure=="waiting" and .failures==0 and ($left | contains(" " + $edge + ": "))'
 check 'cell B keeps the rows of what the offline edge still has' [ "$(rows "$FOGHORN_B_DB")" -gt 0 ]
 LEFT=$(edge_files "$EDGE_B")
 check 'the offline edge still has the files' [ -n "$LEFT" ]
@@ -143,9 +149,13 @@ check 'the offline edge still has the files' [ -n "$LEFT" ]
 log "$EDGE_B returns"
 helmsman_ctl start "$EDGE_B" || { fail "start Helmsman on $EDGE_B"; finish; }
 EDGE_B_DOWN=0
-eventually 420 'cell B deleted all media and waits only for late uploads' pass_leaves foghorn-b "$(only '["upload"]')" || finish
+# shellcheck disable=SC2016
+eventually 420 'cell B deleted all media and waits only for late uploads' media \
+  '($left | test("[0-9] upload,")) and ($left | test("[0-9] (edge_copy|artifact|artifact_purge|catalog),") | not)' || finish
 end_upload_window "$FOGHORN_B_DB"
-eventually 180 'cell B holds nothing of the account' pass_leaves foghorn-b "$(only '[]')"
+eventually 300 'the media of the account are erased and nothing was written off' media '.erasure=="erased" and (.unconfirmed // "")==""'
+check 'the request stays open for the systems nothing erases yet' jq -e '.complete==false' "$WORK/status"
+check 'cell B closed its erasure' closed "$FOGHORN_B_DB"
 
 no_files() {
   local service files
@@ -157,10 +167,8 @@ no_files() {
 check 'no edge has a file of the account' no_files
 # Longer than the reconciliation pass that indexes files edges report.
 sleep 330
-for cell in "foghorn $FOGHORN_A_DB" "foghorn-b $FOGHORN_B_DB"; do
-  read -r service db <<<"$cell"
+for db in "$FOGHORN_A_DB" "$FOGHORN_B_DB"; do
   check "no artifact of the account came back in $db" [ "$(rows "$db")" = 0 ]
-  check "another pass finds nothing in $db" pass_leaves "$service" "$(only '[]')"
 done
 other_plays() { media_at "${FOGHORN_A_URLS%% *}" "$OTHER_PB" && media_at "${FOGHORN_B_URLS%% *}" "$OTHER_PB"; }
 eventually 120 "the other account's VOD plays in both cells" other_plays

@@ -72,6 +72,22 @@ func erasedAll(deleted int64) *erasurepb.EraseTenantDataResponse {
 	return &erasurepb.EraseTenantDataResponse{Done: true, RowsDeleted: deleted, RowsRemaining: &none}
 }
 
+// scriptedMedia answers the media step until left is empty.
+type scriptedMedia struct {
+	calls *[]string
+	left  []MediaRemaining
+	lost  []MediaRemaining
+	err   error
+}
+
+func (m *scriptedMedia) EraseTenantMedia(_ context.Context, tenantID, operatorID string) (MediaErasure, error) {
+	if tenantID == "" || operatorID != "operator-1" {
+		return MediaErasure{}, errors.New("the call names no tenant or not the operator who asked")
+	}
+	*m.calls = append(*m.calls, erasureStepMedia)
+	return MediaErasure{Remaining: m.left, Unconfirmed: m.lost}, m.err
+}
+
 type erasureFixture struct {
 	t        *testing.T
 	db       *sql.DB
@@ -79,6 +95,7 @@ type erasureFixture struct {
 	tenant   string
 	calls    []string
 	services map[string]*scriptedEraser
+	media    *scriptedMedia
 }
 
 const erasureTenantName = "Example Studio"
@@ -88,12 +105,21 @@ const erasureTenantName = "Example Studio"
 func newErasureFixture(t *testing.T) *erasureFixture {
 	f := &erasureFixture{t: t, db: openErasureDatabase(t), tenant: uuid.NewString(), services: map[string]*scriptedEraser{}}
 	f.server = &CommodoreServer{db: f.db, logger: logrus.New(), authorityTenantSource: erasureTenants{erasureTenantName}, erasers: map[string]TenantEraser{}}
+	f.media = &scriptedMedia{calls: &f.calls}
+	f.server.mediaEraser = f.media
+	f.server.controlRecipientLookup = func(_ context.Context, request *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
+		answer := &quartermasterpb.GetTenantControlRecipientsResponse{Complete: true}
+		for _, cell := range request.GetHistoricalClusterIds() {
+			answer.Recipients = append(answer.Recipients, &quartermasterpb.TenantControlRecipient{CellId: cell, SourceClusterIds: []string{cell}})
+		}
+		return answer, nil
+	}
 	steps, err := tenantErasureSteps()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, step := range steps {
-		if name := step.name; name != erasureStepCommodore && name != erasureStepRecount {
+		if name := step.name; name != erasureStepCommodore && name != erasureStepRecount && name != erasureStepMedia {
 			f.services[name] = &scriptedEraser{name: name, calls: &f.calls}
 			f.server.erasers[name] = f.services[name]
 		}
@@ -270,9 +296,10 @@ func TestTenantErasureRunsInOrderAndCompletes_RealPG(t *testing.T) {
 // keeps the billing data, the tenant and the users that those parts need.
 func TestTenantErasureWaitsForWhatCannotBeErased_RealPG(t *testing.T) {
 	f := newErasureFixture(t)
-	for _, name := range []string{"media", "chatwoot", "listmonk", "stripe", "mollie", "backups", "skipper"} {
+	for _, name := range []string{"chatwoot", "listmonk", "stripe", "mollie", "backups", "skipper"} {
 		delete(f.server.erasers, name)
 	}
+	f.media.left = []MediaRemaining{{Cell: "cell-a", Kind: "upload", Count: 1, Detail: "uploads can still arrive"}}
 	f.mustRequest()
 	for range 3 {
 		f.server.continueTenantErasuresOnce(t.Context())
@@ -296,6 +323,67 @@ func TestTenantErasureWaitsForWhatCannotBeErased_RealPG(t *testing.T) {
 	}
 	if n := f.count(`SELECT count(*) FROM commodore.users WHERE tenant_id=$1`, f.tenant); n != 1 {
 		t.Error("the users were erased before the media")
+	}
+}
+
+// Media take longer than the wait between two calls. That is no failure; the
+// status names every cell and edge that holds something, and afterwards what
+// nobody can confirm any more.
+func TestTenantErasureShowsWhatMediaRemain_RealPG(t *testing.T) {
+	f := newErasureFixture(t)
+	f.media.left = []MediaRemaining{
+		{Kind: "stream", Count: 2, Detail: "streams whose deletion has not finished"},
+		{Cell: "cell-b", Kind: "edge_copy", Name: "edge-7", Count: 3, Detail: "not reached: not connected"},
+	}
+	f.mustRequest()
+	for range 3 {
+		f.server.continueTenantErasuresOnce(t.Context())
+		if delay := f.count(`SELECT extract(epoch FROM retry_after-NOW())::int FROM commodore.account_erasure_services WHERE service='media'`); delay < 280 || delay > 300 {
+			t.Fatalf("the next call waits %d seconds, want five minutes every time", delay)
+		}
+		f.due()
+	}
+	media := f.service("media")
+	if media.GetState() != "waiting" || media.GetFailures() != 0 || media.GetLastError() != "" {
+		t.Fatalf("media = %v, want it waiting without a failure", media)
+	}
+	for _, want := range []string{"cell-b", "edge-7", "3", "not reached: not connected", "streams whose deletion has not finished"} {
+		if !strings.Contains(media.GetWaitingFor(), want) {
+			t.Errorf("waiting for %q, want it to name %q", media.GetWaitingFor(), want)
+		}
+	}
+	if slices.Contains(f.calls, "purser") {
+		t.Fatal("billing was erased before the media")
+	}
+
+	f.media.left = nil
+	f.media.lost = []MediaRemaining{{Cell: "cell-b", Kind: "edge_copy", Name: "edge-7", Count: 3, Detail: "the node was evicted or retired"}}
+	f.server.continueTenantErasuresOnce(t.Context())
+	media = f.service("media")
+	if f.state().GetState() != "completed" || media.GetState() != "completed" || media.GetWaitingFor() != "" {
+		t.Fatalf("erasure = %v", f.state())
+	}
+	if !strings.Contains(media.GetUnconfirmed(), "cell-b") || !strings.Contains(media.GetUnconfirmed(), "edge-7") {
+		t.Errorf("unconfirmed = %q, want the edge of the cell", media.GetUnconfirmed())
+	}
+}
+
+// The cells are read once, before the erasure deletes the rows that name them.
+func TestTenantErasureKeepsTheCellsItStartedWith_RealPG(t *testing.T) {
+	f := newErasureFixture(t)
+	f.exec(`INSERT INTO commodore.vod_assets(tenant_id,user_id,vod_hash,internal_name,playback_id,filename,origin_cluster_id,storage_cluster_id,thumbnail_serving_cluster_id)
+		SELECT tenant_id,id,'v1','v1','v1','v.mp4','cell-made','cell-stored','cell-thumbs' FROM commodore.users WHERE tenant_id=$1`, f.tenant)
+	lookup := f.server.controlRecipientLookup
+	f.server.controlRecipientLookup = func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
+		return &quartermasterpb.GetTenantControlRecipientsResponse{UnresolvedClusterIds: []string{"cell-thumbs"}}, nil
+	}
+	if _, err := f.request(nil); status.Code(err) != codes.Unavailable {
+		t.Fatalf("err = %v, want a refusal while a cell is unknown", err)
+	}
+	f.server.controlRecipientLookup = lookup
+	f.mustRequest()
+	if n := f.count(`SELECT count(*) FROM commodore.account_erasures WHERE tenant_id=$1 AND media_cells=ARRAY['cell-made','cell-stored','cell-thumbs']`, f.tenant); n != 1 {
+		t.Error("the request does not hold the cells that made, stored and serve the video")
 	}
 }
 
@@ -404,7 +492,7 @@ func TestTenantErasureReportsAStalledRequest_RealPG(t *testing.T) {
 	}
 	metrics := &ServerMetrics{TenantErasuresOpen: gauge("open"), TenantErasuresStalled: gauge("stalled"), TenantErasureReadFailures: prometheus.NewCounterVec(prometheus.CounterOpts{Name: "failures"}, nil)}
 	f.server.metrics = metrics
-	delete(f.server.erasers, "media")
+	f.media.left = []MediaRemaining{{Cell: "cell-a", Kind: "edge_copy", Name: "edge-7", Count: 1}}
 	f.mustRequest()
 	f.server.continueTenantErasuresOnce(t.Context())
 	if open, stalled := testutil.ToFloat64(metrics.TenantErasuresOpen.WithLabelValues()), testutil.ToFloat64(metrics.TenantErasuresStalled.WithLabelValues()); open != 1 || stalled != 0 {

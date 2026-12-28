@@ -2510,6 +2510,9 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
         CONSTRAINT ck_account_erasures_verification CHECK (length(btrim(verification_method)) BETWEEN 1 AND 128),
     requested_by TEXT NOT NULL,
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- Every media cell that can hold something of the account, read before the
+    -- erasure deletes the rows that name them.
+    media_cells TEXT[] NOT NULL DEFAULT '{}',
     started_at TIMESTAMPTZ,
     -- When a service last erased rows of the account or finished.
     progressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -2545,6 +2548,9 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     last_error TEXT,
     -- What the service waits for, while its state is waiting.
     waiting_for TEXT,
+    -- What was written off, because nobody can confirm any more that it is
+    -- deleted. Stays after the service completed.
+    unconfirmed TEXT,
     completed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (
