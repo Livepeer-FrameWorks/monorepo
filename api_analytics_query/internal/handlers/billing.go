@@ -1617,6 +1617,7 @@ func (bs *BillingSummarizer) sendUsageToPurser(summaries []models.UsageSummary) 
 				"source_id": bs.sourceID,
 				"report_id": summary.ReportID,
 				"type":      "usage_summary",
+				"tenant_id": summary.TenantID,
 			},
 		)
 

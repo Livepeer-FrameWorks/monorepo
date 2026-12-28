@@ -42,13 +42,13 @@ func TestEraseTenantMediaIsBoundedByTheCallerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	answer, err := client.EraseTenantMedia(t.Context(), "tenant", "operator", false)
+	answer, err := client.EraseTenantMedia(t.Context(), "request", "tenant", "operator", false)
 	if err != nil || len(answer.GetRemaining()) != 1 {
 		t.Fatalf("answer = %v, %v", answer, err)
 	}
 	short, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if _, err := client.EraseTenantMedia(short, "tenant", "operator", false); !errors.Is(err, context.DeadlineExceeded) && status.Code(err) != codes.DeadlineExceeded {
+	if _, err := client.EraseTenantMedia(short, "request", "tenant", "operator", false); !errors.Is(err, context.DeadlineExceeded) && status.Code(err) != codes.DeadlineExceeded {
 		t.Errorf("err = %v, want the caller's deadline", err)
 	}
 }

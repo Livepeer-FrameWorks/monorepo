@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"crypto/ed25519"
+	"slices"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -41,6 +42,10 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 
 	tenantScope := &placementpb.Scope{Kind: placementpb.ScopeKind_SCOPE_KIND_TENANT}
 	change := &placementpb.ReviewChangeRequest{Scope: tenantScope, Updates: []*placementpb.VerbUpdate{{Verb: placementpb.Verb_VERB_INGEST, Kind: placementpb.UpdateKind_UPDATE_KIND_CLEAR}}}
+	provedServiceOnly := []string{
+		erasurepb.TenantErasureAuthorityService_ConfirmErasure_FullMethodName,
+		erasurepb.TenantErasureAuthorityService_ListErasedTenants_FullMethodName,
+	}
 	firstName := "A"
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 114,
@@ -58,31 +63,33 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 			commodorepb.UserService_UpdateMe_FullMethodName:                           &commodorepb.UpdateMeRequest{FirstName: &firstName},
 		},
 		Proofs: map[string]func(*testing.T){
-			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:           TestEraseTenantDataRefusesEveryCustomer,
-			commodorepb.UserService_AdminEraseTenant_FullMethodName:                 TestAdminEraseTenantRefusesEveryCustomer,
-			commodorepb.InternalService_ResolveClipHash_FullMethodName:              TestHashLookupsForAForeignViewer,
-			commodorepb.InternalService_ResolveDVRHash_FullMethodName:               TestHashLookupsForAForeignViewer,
-			commodorepb.InternalService_ResolveVodHash_FullMethodName:               TestHashLookupsForAForeignViewer,
-			commodorepb.InternalService_ResolveMediaRetention_FullMethodName:        TestResolveMediaRetentionKeepsCustomersApart,
-			commodorepb.InternalService_RestoreExpiredMedia_FullMethodName:          TestRestoreExpiredMediaKeepsCustomersApart,
-			commodorepb.InternalService_ResolveDeletedArtifact_FullMethodName:       TestResolveDeletedArtifactAnswersServicesOnly,
-			commodorepb.InternalService_CheckStreamKey_FullMethodName:               TestCheckStreamKeyMasksCrossTenantIdentity,
-			commodorepb.InternalService_ValidateStreamKey_FullMethodName:            TestInteractiveValidateStreamKeyMasksCrossTenantIdentity,
-			commodorepb.InternalService_ResolvePlaybackPolicy_FullMethodName:        TestResolvePlaybackPolicyHidesCrossTenantPolicy,
-			commodorepb.InternalService_MintMistAdminSession_FullMethodName:         TestMintMistAdminSession_DeniesOtherTenantOnPrivateCluster,
-			commodorepb.NodeManagementService_GetNodeCapacity_FullMethodName:        TestNodeCapacityActionsCheckActualOwnerAndScope,
-			commodorepb.NodeManagementService_SetNodeCapacity_FullMethodName:        TestNodeCapacityActionsCheckActualOwnerAndScope,
-			commodorepb.NodeManagementService_GetNodeHealth_FullMethodName:          TestNodeManagementAuthorizesActualOwner,
-			commodorepb.NodeManagementService_SetNodeOperationalMode_FullMethodName: TestNodeManagementAuthorizesActualOwner,
-			commodorepb.PushTargetService_CreatePushTarget_FullMethodName:           TestCreatePushTarget,
-			commodorepb.UserService_LinkEmail_FullMethodName:                        TestLinkEmailQueuesAConfirmationWithoutLookingUpTheAddress,
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:            TestEraseTenantDataRefusesEveryCustomer,
+			commodorepb.UserService_AdminEraseTenant_FullMethodName:                  TestAdminEraseTenantRefusesEveryCustomer,
+			commodorepb.InternalService_ResolveClipHash_FullMethodName:               TestHashLookupsForAForeignViewer,
+			commodorepb.InternalService_ResolveDVRHash_FullMethodName:                TestHashLookupsForAForeignViewer,
+			commodorepb.InternalService_ResolveVodHash_FullMethodName:                TestHashLookupsForAForeignViewer,
+			commodorepb.InternalService_ResolveMediaRetention_FullMethodName:         TestResolveMediaRetentionKeepsCustomersApart,
+			commodorepb.InternalService_RestoreExpiredMedia_FullMethodName:           TestRestoreExpiredMediaKeepsCustomersApart,
+			commodorepb.InternalService_ResolveDeletedArtifact_FullMethodName:        TestResolveDeletedArtifactAnswersServicesOnly,
+			commodorepb.InternalService_CheckStreamKey_FullMethodName:                TestCheckStreamKeyMasksCrossTenantIdentity,
+			commodorepb.InternalService_ValidateStreamKey_FullMethodName:             TestInteractiveValidateStreamKeyMasksCrossTenantIdentity,
+			commodorepb.InternalService_ResolvePlaybackPolicy_FullMethodName:         TestResolvePlaybackPolicyHidesCrossTenantPolicy,
+			commodorepb.InternalService_MintMistAdminSession_FullMethodName:          TestMintMistAdminSession_DeniesOtherTenantOnPrivateCluster,
+			commodorepb.NodeManagementService_GetNodeCapacity_FullMethodName:         TestNodeCapacityActionsCheckActualOwnerAndScope,
+			commodorepb.NodeManagementService_SetNodeCapacity_FullMethodName:         TestNodeCapacityActionsCheckActualOwnerAndScope,
+			commodorepb.NodeManagementService_GetNodeHealth_FullMethodName:           TestNodeManagementAuthorizesActualOwner,
+			commodorepb.NodeManagementService_SetNodeOperationalMode_FullMethodName:  TestNodeManagementAuthorizesActualOwner,
+			commodorepb.PushTargetService_CreatePushTarget_FullMethodName:            TestCreatePushTarget,
+			commodorepb.UserService_LinkEmail_FullMethodName:                         TestLinkEmailQueuesAConfirmationWithoutLookingUpTheAddress,
+			erasurepb.TenantErasureAuthorityService_ConfirmErasure_FullMethodName:    TestErasureAuthorityRefusesEveryUserSession,
+			erasurepb.TenantErasureAuthorityService_ListErasedTenants_FullMethodName: TestErasureAuthorityRefusesEveryUserSession,
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
 				erasurepb.TenantErasureService_EraseOutsideSystem_FullMethodName,
 				erasurepb.TenantErasureService_ListTenantAddresses_FullMethodName,
 			}},
-			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; commodoreServiceOnlyMethods refuses every user token", Methods: commodoreServiceOnlyMethods()},
+			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; commodoreServiceOnlyMethods refuses every user token", Methods: slices.DeleteFunc(commodoreServiceOnlyMethods(), func(method string) bool { return slices.Contains(provedServiceOnly, method) })},
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; the handler refuses every user token", Methods: []string{
 				commodorepb.InternalService_AbandonPublisherLease_FullMethodName,
 				commodorepb.InternalService_AcquirePublisherLease_FullMethodName,

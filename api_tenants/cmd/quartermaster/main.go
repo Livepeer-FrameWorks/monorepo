@@ -19,6 +19,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/navigator"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
@@ -266,6 +267,15 @@ func main() {
 		logger.WithField("addr", cfg.CommodoreGRPCAddr).Info("Connected to Commodore gRPC")
 	}
 
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
+
 	sessionFeed, closeSessionFeed, err := revocationkafka.Connect(context.Background(), sessionrevocations.Config{
 		Secret: []byte(cfg.JWTSecret), List: commodoreClient.ListRecentSessionRevocations, Logger: logger,
 	}, revocationkafka.Transport{
@@ -441,6 +451,7 @@ func main() {
 			ConsentReviewPrivateKey:     consentReviewPrivateKey,
 			DB:                          db,
 			BackgroundDB:                bgDB,
+			ConfirmErasure:              erasureAuthority.Confirm,
 			Logger:                      logger,
 			ServiceToken:                cfg.ServiceToken,
 			ServiceTokenAccepted:        cfg.ServiceTokenAccepted,

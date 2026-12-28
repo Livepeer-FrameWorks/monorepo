@@ -929,6 +929,7 @@ message EraseTenantMediaRequest {
   // The catalog still deletes streams of the account and needs this cell's
   // answers for them. The cell keeps its other rows until this is false.
   bool streams_pending = 3;
+  string request_id = 4; // UUID of the erasure request, which the cell has Commodore confirm.
 }
 
 message EraseTenantMediaResponse {

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"frameworks/api_tenants/internal/database/quartermasterdb"
 
@@ -16,6 +17,13 @@ func (s *QuartermasterServer) tenantErasure() *erasureserver.Server {
 	return &erasureserver.Server{
 		Stores:   []erasureserver.Store{{Database: "quartermaster", Conn: s.db}},
 		Blockers: s.erasureBlockers,
+		Confirm:  s.confirmErasure,
+		// Quartermaster names no address of the account, but knows those of the
+		// people who run other clusters.
+		Addresses: func(ctx context.Context, tenantID string, candidates []string) ([]string, []string, error) {
+			elsewhere, err := quartermasterdb.New(s.db).ListClusterCertificateAddresses(ctx, quartermasterdb.ListClusterCertificateAddressesParams{TenantID: tenantID, Addresses: slices.Concat([]string{}, candidates)})
+			return nil, elsewhere, err
+		},
 	}
 }
 

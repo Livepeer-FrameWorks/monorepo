@@ -65,9 +65,10 @@ func (c *HTTPClient) Blockers(context.Context, string) ([]*erasurepb.ErasureBloc
 }
 
 // EraseTenantData erases a bounded part of the account's data in the service.
-// It must be repeated until the response is done.
-func (c *HTTPClient) EraseTenantData(ctx context.Context, requestID, tenantID string) (*erasurepb.EraseTenantDataResponse, error) {
-	body, err := protojson.Marshal(&erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID})
+// It must be repeated, with resume_at of the last response, until the response
+// is done.
+func (c *HTTPClient) EraseTenantData(ctx context.Context, requestID, tenantID, resumeAt string) (*erasurepb.EraseTenantDataResponse, error) {
+	body, err := protojson.Marshal(&erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID, ResumeAt: resumeAt})
 	if err != nil {
 		return nil, err
 	}

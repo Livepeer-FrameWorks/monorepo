@@ -117,6 +117,7 @@ func accountErasure(ctx context.Context, queries *commodoredb.Queries, tenantID 
 		State: request.State, Reference: request.Reference, VerificationMethod: request.VerificationMethod,
 		RequestedBy: request.RequestedBy, RequestedAt: timestamppb.New(request.RequestedAt),
 		StartedAt: optionalTimestamp(request.StartedAt), CompletedAt: optionalTimestamp(request.CompletedAt),
+		FencedAt: optionalTimestamp(request.FencedAt), RepeatedAt: optionalTimestamp(request.RepeatedAt), RepeatedBy: request.RepeatedBy,
 	}
 	settlements, err := parseErasureSettlements(request.SettledBlockers)
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 	"frameworks/api_balancing/internal/storage"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -71,8 +72,11 @@ type KeyStore interface {
 
 // Eraser erases accounts from one cell.
 type Eraser struct {
-	DB      *sql.DB
-	Logger  logging.Logger
+	DB     *sql.DB
+	Logger logging.Logger
+	// Confirm asks Commodore whether the request to erase the account is open.
+	// The cell's own copy of the account's state can be missing or old.
+	Confirm erasureserver.Confirm
 	Deleter Deleter
 	Cleaner *artifacts.Cleaner
 	// Objects is nil in a cell without storage of its own.

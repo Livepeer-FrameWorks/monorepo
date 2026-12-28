@@ -383,7 +383,7 @@ END $$`)
 				exec(`CREATE TRIGGER hold_mollie_upgrade_boundary BEFORE UPDATE ON purser.tenant_subscriptions FOR EACH ROW EXECUTE FUNCTION purser.hold_mollie_upgrade_boundary()`)
 			}
 			service := handlers.NewService(db, logger, nil, nil, mollieClient, stripeClient, nil)
-			handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil)
+			handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil, nil)
 			server := &PurserServer{db: db, logger: logger, billing: service, mollieClient: mollieClient}
 			request := &purserpb.ChangeBillingTierRequest{TenantId: tenant, TierId: newTier}
 			response, err := server.ChangeBillingTier(ctx, request)

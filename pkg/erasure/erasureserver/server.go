@@ -53,6 +53,11 @@ type Server struct {
 	erasurepb.UnimplementedTenantErasureServiceServer
 
 	Stores []Store
+	// Confirm asks Commodore, which owns the closed state of accounts and the
+	// erasure requests, whether this request to erase the account is open, and
+	// returns what else stands against it. Without it, or without an answer, the
+	// service erases nothing.
+	Confirm Confirm
 	// Blockers names why the service refuses to erase the account now. A
 	// service that knows no such reason leaves it nil.
 	Blockers func(ctx context.Context, tenantID string) ([]*erasurepb.ErasureBlocker, error)
@@ -65,9 +70,49 @@ type Server struct {
 	// Outside erases the account in the outside systems the service has access
 	// to, by their name in the registry.
 	Outside map[string]OutsideEraser
-	// Addresses names the e-mail addresses held for the account and no other, and
-	// counts those that another account also has.
-	Addresses func(ctx context.Context, tenantID string) (own []string, shared int64, err error)
+	// Addresses names the e-mail addresses held for the account, in lower case,
+	// and which of them and of the candidates are held for another account too.
+	Addresses func(ctx context.Context, tenantID string, candidates []string) (held, elsewhere []string, err error)
+}
+
+// Confirm confirms an open erasure request. An error or a blocker refuses it.
+type Confirm func(ctx context.Context, requestID, tenantID string) ([]*erasurepb.ErasureBlocker, error)
+
+// parseID accepts no nil UUID, which names every row without an account.
+func parseID(field, value string) (string, error) {
+	id, err := uuid.Parse(strings.TrimSpace(value))
+	if err != nil || id == uuid.Nil {
+		return "", status.Errorf(codes.InvalidArgument, "%s must be a UUID other than the nil UUID", field)
+	}
+	return id.String(), nil
+}
+
+func parseRequest(requestID, tenantID string) (erasure.Request, error) {
+	tenant, err := parseID("tenant_id", tenantID)
+	if err != nil {
+		return erasure.Request{}, err
+	}
+	request, err := parseID("request_id", requestID)
+	return erasure.Request{ID: request, TenantID: tenant}, err
+}
+
+// Refused asks Commodore and then the service itself what stands against the
+// erasure. The account may be erased only when it returns neither a blocker nor
+// an error.
+func (s *Server) Refused(ctx context.Context, request erasure.Request) ([]*erasurepb.ErasureBlocker, error) {
+	if s.Confirm == nil {
+		return nil, status.Error(codes.FailedPrecondition, "this service cannot ask Commodore to confirm the erasure request")
+	}
+	blockers, err := s.Confirm(ctx, request.ID, request.TenantID)
+	switch {
+	case status.Code(err) == codes.FailedPrecondition:
+		return nil, status.Errorf(codes.FailedPrecondition, "Commodore refuses the erasure: %s", status.Convert(err).Message())
+	case err != nil:
+		return nil, status.Errorf(codes.Unavailable, "ask Commodore to confirm the erasure request: %v", err)
+	case len(blockers) > 0:
+		return blockers, nil
+	}
+	return s.blockers(ctx, request.TenantID)
 }
 
 func (s *Server) authorize(ctx context.Context) error {
@@ -86,11 +131,11 @@ func (s *Server) CountTenantData(ctx context.Context, req *erasurepb.CountTenant
 	if err := s.authorize(ctx); err != nil {
 		return nil, err
 	}
-	tenant, err := uuid.Parse(strings.TrimSpace(req.GetTenantId()))
+	tenant, err := parseID("tenant_id", req.GetTenantId())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+		return nil, err
 	}
-	out := &erasurepb.CountTenantDataResponse{TenantId: tenant.String()}
+	out := &erasurepb.CountTenantDataResponse{TenantId: tenant}
 	for _, store := range s.Stores {
 		if req.GetBlockersOnly() {
 			break
@@ -144,15 +189,12 @@ func (s *Server) EraseTenantData(ctx context.Context, req *erasurepb.EraseTenant
 	if !middleware.IsServiceCall(ctx) {
 		return nil, status.Error(codes.PermissionDenied, "service token required")
 	}
-	tenant, err := uuid.Parse(strings.TrimSpace(req.GetTenantId()))
+	request, err := parseRequest(req.GetRequestId(), req.GetTenantId())
 	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+		return nil, err
 	}
-	request, err := uuid.Parse(strings.TrimSpace(req.GetRequestId()))
-	if err != nil {
-		return nil, status.Error(codes.InvalidArgument, "request_id must be a UUID")
-	}
-	return s.Erase(ctx, erasure.Request{ID: request.String(), TenantID: tenant.String()})
+	request.ResumeAt = req.GetResumeAt()
+	return s.Erase(ctx, request)
 }
 
 // Erase is EraseTenantData for a caller inside the service.
@@ -163,21 +205,34 @@ func (s *Server) Erase(ctx context.Context, request erasure.Request) (*erasurepb
 		return out, nil
 	}
 	var err error
-	if out.WaitingFor, err = s.blockers(ctx, request.TenantID); err != nil || len(out.WaitingFor) > 0 {
-		return out, err
+	if out.WaitingFor, err = s.Refused(ctx, request); err != nil {
+		return nil, err
 	}
-	counted, remaining, until := true, int64(0), time.Time{}
+	if len(out.WaitingFor) > 0 {
+		return out, nil
+	}
+	counted, remaining, until, next := true, int64(0), time.Time{}, time.Time{}
+	stopped := map[string]string{}
+	for _, at := range strings.Split(request.ResumeAt, ",") {
+		database, table, _ := strings.Cut(at, "/")
+		stopped[database] = table
+	}
+	var resume []string
 	for _, store := range s.Stores {
 		registry, loadErr := erasure.Load(store.Database)
 		if loadErr != nil {
 			return nil, status.Errorf(codes.Internal, "read erasure rules: %v", loadErr)
 		}
+		request.ResumeAt = stopped[store.Database]
 		result, eraseErr := erasure.Erase(ctx, store.Conn, registry, request)
 		if eraseErr != nil {
 			return nil, status.Errorf(codes.Internal, "erase tenant data in %s: %v", store.Database, eraseErr)
 		}
 		out.RowsDeleted += result.Deleted
 		out.RowsAnonymised += result.Anonymised
+		if result.ResumeAt != "" {
+			resume = append(resume, store.Database+"/"+result.ResumeAt)
+		}
 		if result.Waiting != "" {
 			out.WaitingFor = append(out.WaitingFor, &erasurepb.ErasureBlocker{Code: WaitingAnalytics, Detail: result.Waiting})
 		}
@@ -188,6 +243,10 @@ func (s *Server) Erase(ctx context.Context, request erasure.Request) (*erasurepb
 			if count.Until.After(until) {
 				until = count.Until
 			}
+			// Other rows with a date are deleted by the service itself.
+			if count.Rule == erasure.RuleKeep && !count.Next.IsZero() && (next.IsZero() || count.Next.Before(next)) {
+				next = count.Next
+			}
 			if count.Remaining() > 0 {
 				out.Remaining = append(out.Remaining, tableCount(store.Database, count))
 			}
@@ -196,6 +255,10 @@ func (s *Server) Erase(ctx context.Context, request erasure.Request) (*erasurepb
 	if !until.IsZero() {
 		out.KeptUntil = timestamppb.New(until)
 	}
+	if !next.IsZero() {
+		out.KeptNext = timestamppb.New(next)
+	}
+	out.ResumeAt = strings.Join(resume, ",")
 	if counted {
 		out.RowsRemaining = &remaining
 	}

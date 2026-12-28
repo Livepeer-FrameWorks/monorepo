@@ -8,12 +8,16 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 // Request names one erasure and the account it erases.
 type Request struct {
 	ID       string
 	TenantID string
+	// ResumeAt is ResumeAt of the last call's result, or empty.
+	ResumeAt string
 }
 
 // Result is what one call of Erase did and what is left.
@@ -26,6 +30,8 @@ type Result struct {
 	Counts []TableCount
 	// Waiting says what the database still carries out, or is empty.
 	Waiting string
+	// ResumeAt is the table at which the call reached its limit, or empty.
+	ResumeAt string
 }
 
 // Remaining is the number of rows the recount found outside keep and expires.
@@ -41,20 +47,27 @@ func (r Result) Remaining() int64 {
 // and nothing is still being carried out.
 func (r Result) Done() bool { return r.Counted && r.Remaining() == 0 && r.Waiting == "" }
 
-const (
-	// eraseBatch bounds one transaction.
-	eraseBatch = 500
+var (
 	// eraseTime bounds the deletions of one call. The caller repeats the call
 	// until it reports that the account is erased.
 	eraseTime = 20 * time.Second
+	// erasePage is how many keys one search reads.
+	erasePage = 10000
+)
+
+const (
+	// eraseBatch bounds one transaction.
+	eraseBatch = 500
+	// eraseLongestPause bounds the pause after a transaction.
+	eraseLongestPause = 250 * time.Millisecond
 	// erasingSetting names the tenant whose rows this transaction erases. The
 	// triggers that refuse deletion compare it with the row.
 	erasingSetting = "frameworks.erasing_tenant"
 )
 
 // Erase deletes and anonymises rows of one account, in PostgreSQL in batches
-// that commit on their own, and recounts the account when it finds no more. Repeating a call
-// is safe.
+// that commit on their own, and recounts the account when it finds no more.
+// Repeating a call is safe.
 //
 // A row stays, and is reported as remaining, while it also leads to another
 // account, or while a row that stays still points at it.
@@ -78,43 +91,107 @@ func Erase(ctx context.Context, conn *sql.DB, db *Database, request Request) (Re
 		}
 	}
 	order := db.eraseOrder(b.catalog)
+	start := max(0, slices.Index(order, request.ResumeAt))
 	deadline := time.Now().Add(eraseTime)
 	// A pass that changes a row can free the rows it pointed at, so passes repeat
 	// until one changes nothing.
-	for changed := true; changed; {
-		changed = false
-		for _, name := range order {
-			for _, statement := range []func(string) (string, []any, error){b.deletion, b.anonymisation} {
-				query, args, buildErr := statement(name)
-				if buildErr != nil {
-					return result, buildErr
+	for {
+		changed := false
+		for _, name := range order[start:] {
+			for _, erase := range []struct {
+				build func(name string, page bool) (string, []any, error)
+				rows  *int64
+			}{{b.deletion, &result.Deleted}, {b.anonymisation, &result.Anonymised}} {
+				affected, finished, runErr := b.eraseTable(ctx, conn, name, erase.build, deadline)
+				*erase.rows += affected
+				changed = changed || affected > 0
+				if runErr != nil {
+					return result, fmt.Errorf("erase %s: %w", name, runErr)
 				}
-				for query != "" {
-					if time.Now().After(deadline) {
-						return result, nil
-					}
-					affected, runErr := b.run(ctx, conn, query, args)
-					if runErr != nil {
-						return result, fmt.Errorf("erase %s: %w", name, runErr)
-					}
-					if strings.HasPrefix(query, "DELETE") {
-						result.Deleted += affected
-					} else {
-						result.Anonymised += affected
-					}
-					changed = changed || affected > 0
-					if affected < eraseBatch {
-						break
-					}
+				if !finished {
+					result.ResumeAt = name
+					return result, nil
 				}
 			}
 		}
-	}
-	if result.Counts, err = b.count(ctx, conn); err != nil {
-		return result, err
+		if changed {
+			start = 0
+			continue
+		}
+		if result.Counts, err = b.count(ctx, conn); err != nil {
+			return result, err
+		}
+		if start == 0 || result.Remaining() == 0 {
+			break
+		}
+		// The tables before the one it resumed at were not looked at again.
+		start = 0
 	}
 	result.Counted = true
 	return result, nil
+}
+
+// eraseTable deletes or anonymises the account's rows of one table. It reads the
+// keys of many rows at once and changes them in batches, because a search for
+// each batch would pass every row that is already done again. It reports
+// finished as false when it reached the deadline.
+func (b *sqlBuilder) eraseTable(ctx context.Context, conn *sql.DB, name string, build func(name string, page bool) (string, []any, error), deadline time.Time) (total int64, finished bool, err error) {
+	for {
+		if time.Now().After(deadline) {
+			return total, false, nil
+		}
+		query, args, err := build(name, true)
+		if err != nil || query == "" {
+			return total, true, err
+		}
+		page := make([][]string, len(b.catalog.keyOf(name)))
+		read := 0
+		if err = eachRow(ctx, conn, query, func(rows *sql.Rows) error {
+			key, into := make([]string, len(page)), make([]any, len(page))
+			for i := range key {
+				into[i] = &key[i]
+			}
+			if scanErr := rows.Scan(into...); scanErr != nil {
+				return scanErr
+			}
+			for i := range key {
+				page[i] = append(page[i], key[i])
+			}
+			read++
+			return nil
+		}, args...); err != nil {
+			return total, true, err
+		}
+		if query, args, err = build(name, false); err != nil {
+			return total, true, err
+		}
+		changed := int64(0)
+		for from := 0; from < read; from += eraseBatch {
+			if time.Now().After(deadline) {
+				return total, false, nil
+			}
+			batch := slices.Clone(args)
+			for _, values := range page {
+				batch = append(batch, pq.Array(values[from:min(from+eraseBatch, read)]))
+			}
+			began := time.Now()
+			affected, runErr := b.run(ctx, conn, query, batch)
+			if runErr != nil {
+				return total, true, runErr
+			}
+			total, changed = total+affected, changed+affected
+			// The database serves live traffic for at least as long as it erased.
+			select {
+			case <-ctx.Done():
+				return total, true, ctx.Err()
+			case <-time.After(min(time.Since(began), eraseLongestPause)):
+			}
+		}
+		// Without a change the same keys would come back.
+		if read < erasePage || changed == 0 {
+			return total, true, nil
+		}
+	}
 }
 
 func (b *sqlBuilder) run(ctx context.Context, conn *sql.DB, statement string, args []any) (affected int64, err error) {
@@ -193,7 +270,9 @@ func (db *Database) eraseOrder(c *catalog) []string {
 	return order
 }
 
-func (b *sqlBuilder) deletion(name string) (string, []any, error) {
+// deletion builds the search for keys to delete, or the statement that deletes a
+// batch of them.
+func (b *sqlBuilder) deletion(name string, page bool) (string, []any, error) {
 	b.args, b.aliases = nil, 0
 	table := b.db.Tables[name]
 	due := "true"
@@ -204,22 +283,30 @@ func (b *sqlBuilder) deletion(name string) (string, []any, error) {
 	default:
 		return "", nil, nil
 	}
-	chosen, err := b.chosen(name, due+b.unreferenced(name, "t"))
+	chosen, err := b.chosen(name, due+b.unreferenced(name, "t"), page)
+	if page {
+		return chosen, b.args, err
+	}
 	return fmt.Sprintf("DELETE FROM %s WHERE %s", name, chosen), b.args, err
 }
 
-func (b *sqlBuilder) anonymisation(name string) (string, []any, error) {
+func (b *sqlBuilder) anonymisation(name string, page bool) (string, []any, error) {
 	b.args, b.aliases = nil, 0
 	assignments, pending, err := b.catalog.toClear(name, "t", b.db.Tables[name], b.tenant)
 	if err != nil || len(assignments) == 0 {
 		return "", nil, err
 	}
-	chosen, err := b.chosen(name, pending)
+	chosen, err := b.chosen(name, pending, page)
+	if page {
+		return chosen, b.args, err
+	}
 	return fmt.Sprintf("UPDATE %s SET %s WHERE %s", name, strings.Join(assignments, ", "), chosen), b.args, err
 }
 
-// chosen limits a statement to one batch of the account's own rows.
-func (b *sqlBuilder) chosen(name, condition string) (string, error) {
+// chosen finds the account's own rows that meet the condition: a page of their
+// keys, or, among the keys of a batch, those that still do. The batch follows
+// the other arguments as one array for each column of the key.
+func (b *sqlBuilder) chosen(name, condition string, page bool) (string, error) {
 	keys := b.catalog.keyOf(name)
 	if len(keys) == 0 {
 		return "", errors.New("the table has no primary key and a column that can be NULL, so its rows cannot be told apart")
@@ -234,8 +321,23 @@ func (b *sqlBuilder) chosen(name, condition string) (string, error) {
 			own += " AND NOT " + foreign
 		}
 	}
-	return fmt.Sprintf("(%s) IN (SELECT %s FROM %s AS t WHERE %s AND %s LIMIT %d)",
-		strings.Join(keys, ", "), strings.Join(aliased, ", "), name, own, condition, eraseBatch), nil
+	if page {
+		return fmt.Sprintf("SELECT %s FROM %s AS t WHERE %s AND %s LIMIT %d", strings.Join(aliased, "::text, ")+"::text", name, own, condition, erasePage), nil
+	}
+	arrays := make([]string, len(keys))
+	for i, key := range keys {
+		kind := b.catalog.columns[name][key].name
+		if kind == "character" {
+			kind = "bpchar" // Without a length, character means one character.
+		}
+		arrays[i] = fmt.Sprintf("$%d::%s[]", len(b.args)+i+1, kind)
+	}
+	batch := aliased[0] + " = ANY (" + arrays[0] + ")"
+	if len(keys) > 1 {
+		batch = fmt.Sprintf("(%s) IN (SELECT * FROM unnest(%s))", strings.Join(aliased, ", "), strings.Join(arrays, ", "))
+	}
+	return fmt.Sprintf("(%s) IN (SELECT %s FROM %s AS t WHERE %s AND %s AND %s)",
+		strings.Join(keys, ", "), strings.Join(aliased, ", "), name, batch, own, condition), nil
 }
 
 // foreign is the condition under which the row also leads to another tenant, or

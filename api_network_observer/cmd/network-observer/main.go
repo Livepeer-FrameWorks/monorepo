@@ -11,6 +11,7 @@ import (
 	"frameworks/api_network_observer/internal/store"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -213,7 +214,15 @@ func main() {
 		}
 	}()
 
-	tenantErasure := &erasureserver.Server{Stores: []erasureserver.Store{{Database: "network_observer", Conn: db}}}
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
+	tenantErasure := &erasureserver.Server{Confirm: erasureAuthority.Confirm, Stores: []erasureserver.Store{{Database: "network_observer", Conn: db}}}
 	api.Erasure = tenantErasure.HTTPHandler(auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted})
 	handler := api.Handler()
 	plainListener, err := server.ListenAddrs(cfg.BindAddrs, cfg.HTTPPort)

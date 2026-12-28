@@ -15,6 +15,7 @@ func (s *CommodoreServer) tenantErasure() *erasureserver.Server {
 	return &erasureserver.Server{
 		Stores:   []erasureserver.Store{{Database: "commodore", Conn: s.db}},
 		Blockers: s.erasureBlockers,
+		Confirm:  s.confirmErasure,
 	}
 }
 

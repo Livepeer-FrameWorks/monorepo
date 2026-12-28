@@ -6,6 +6,7 @@ import (
 
 	"frameworks/api_balancing/internal/tenanterasure"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
@@ -27,8 +28,13 @@ func (s *FoghornGRPCServer) SetTenantEraser(eraser *tenanterasure.Eraser) {
 // tenantErasure counts the account's rows. They are erased only by
 // EraseTenantMedia, because they name the media and the edges that hold it.
 func (s *FoghornGRPCServer) tenantErasure() *erasureserver.Server {
+	var confirm erasureserver.Confirm
+	if s.tenantEraser != nil {
+		confirm = s.tenantEraser.Confirm
+	}
 	return &erasureserver.Server{
 		Stores:    []erasureserver.Store{{Database: "foghorn", Conn: s.db}},
+		Confirm:   confirm,
 		NotErased: &erasurepb.ErasureBlocker{Code: erasureserver.WaitingMedia, Detail: "a cell erases its rows together with the media, by EraseTenantMedia"},
 	}
 }
@@ -42,8 +48,19 @@ func (s *FoghornGRPCServer) EraseTenantMedia(ctx context.Context, req *foghornpb
 	if err != nil || tenantID == uuid.Nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
+	requestID, err := uuid.Parse(req.GetRequestId())
+	if err != nil || requestID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "request_id must be a UUID")
+	}
 	if s.tenantEraser == nil {
 		return nil, status.Error(codes.Unavailable, "this cell cannot erase tenants yet")
+	}
+	blockers, err := s.tenantErasure().Refused(ctx, erasure.Request{ID: requestID.String(), TenantID: tenantID.String()})
+	if err != nil {
+		return nil, err
+	}
+	if len(blockers) > 0 {
+		return nil, status.Errorf(codes.FailedPrecondition, "the account must not be erased now: %s", blockers[0].GetDetail())
 	}
 	result, err := s.tenantEraser.Run(ctx, tenantID.String(), req.GetRequestedByUserId(), req.GetStreamsPending())
 	if errors.Is(err, tenanterasure.ErrTenantOpen) {

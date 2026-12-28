@@ -6,6 +6,34 @@ option go_package = "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure;e
 
 import "google/protobuf/timestamp.proto";
 
+// Served by Commodore, which owns the closed state of an account and the request
+// to erase it. Requires the service token.
+service TenantErasureAuthorityService {
+  // Confirms that a request to erase the account is open. A service asks before
+  // it erases anything. Fails with FAILED_PRECONDITION without such a request.
+  rpc ConfirmErasure(ConfirmErasureRequest) returns (ConfirmErasureResponse);
+  // Lists the accounts whose events are refused, because their data was erased.
+  // Consumers of events read it again every minute.
+  rpc ListErasedTenants(ListErasedTenantsRequest) returns (ListErasedTenantsResponse);
+}
+
+message ConfirmErasureRequest {
+  string request_id = 1; // UUID of the erasure request.
+  string tenant_id = 2; // Tenant UUID.
+}
+
+message ConfirmErasureResponse {
+  // Why the account must not be erased now, for example because it is open. The
+  // erasure is confirmed only without any.
+  repeated ErasureBlocker blockers = 1;
+}
+
+message ListErasedTenantsRequest {}
+
+message ListErasedTenantsResponse {
+  repeated string tenant_ids = 1;
+}
+
 // Served by every service that stores data of customer accounts.
 service TenantErasureService {
   // Counts what erasing one account would do in this service's databases. It
@@ -29,11 +57,16 @@ service TenantErasureService {
 
 message ListTenantAddressesRequest {
   string tenant_id = 1; // Tenant UUID.
+  string request_id = 2; // UUID of the erasure request.
+  // Addresses of the account that other services named, in lower case.
+  repeated string candidates = 3;
 }
 
 message ListTenantAddressesResponse {
-  repeated string email_addresses = 1; // Held for this account and no other.
-  int64 shared = 2; // Addresses that another account also has.
+  repeated string email_addresses = 1; // Held for this account, in lower case.
+  // Those of email_addresses and candidates that the service also holds for
+  // another account.
+  repeated string used_elsewhere = 2;
 }
 
 message CountTenantDataRequest {
@@ -44,6 +77,7 @@ message CountTenantDataRequest {
 message EraseTenantDataRequest {
   string request_id = 1; // UUID of the erasure request.
   string tenant_id = 2; // Tenant UUID.
+  string resume_at = 3; // resume_at of the last response; empty starts at the first table.
 }
 
 message EraseOutsideSystemRequest {
@@ -78,6 +112,10 @@ message EraseTenantDataResponse {
   bool not_applicable = 11;
   // What the outside system must keep or gives no way to delete.
   repeated string kept_outside = 12;
+  // Only a person can confirm what unconfirmed or waiting_for names.
+  bool needs_confirmation = 13;
+  string resume_at = 14; // The table at which the call reached its limit; empty when it reached the end.
+  google.protobuf.Timestamp kept_next = 15; // When the first of the rows kept until a date can be deleted.
 }
 
 message CountTenantDataResponse {

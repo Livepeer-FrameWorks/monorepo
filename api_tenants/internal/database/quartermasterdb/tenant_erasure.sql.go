@@ -7,7 +7,47 @@ package quartermasterdb
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
+
+const listClusterCertificateAddresses = `-- name: ListClusterCertificateAddresses :many
+SELECT DISTINCT lower(btrim(bundle.email))::text AS address
+FROM quartermaster.tls_bundles bundle
+JOIN quartermaster.infrastructure_clusters cluster ON cluster.cluster_id = bundle.cluster_id
+WHERE cluster.owner_tenant_id IS DISTINCT FROM $1::text::uuid AND lower(btrim(bundle.email)) = ANY($2::text[])
+ORDER BY address
+`
+
+type ListClusterCertificateAddressesParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	Addresses []string `db:"addresses" json:"addresses"`
+}
+
+// Which of the addresses a certificate of a cluster of another owner was
+// requested with.
+func (q *Queries) ListClusterCertificateAddresses(ctx context.Context, arg ListClusterCertificateAddressesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listClusterCertificateAddresses, arg.TenantID, pq.Array(arg.Addresses))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
 
 const listTenantErasureClusters = `-- name: ListTenantErasureClusters :many
 SELECT cluster_id, other_tenants

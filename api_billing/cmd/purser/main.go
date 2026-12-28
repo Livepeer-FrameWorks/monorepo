@@ -21,6 +21,7 @@ import (
 	"frameworks/api_billing/internal/tieraccess"
 	commodoreclnt "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	periscopeclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -231,6 +232,14 @@ func main() {
 	defer func() { _ = qmGRPCClient.Close() }()
 
 	// Create Commodore gRPC client for stream termination on suspension
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 	commodoreClient, err := commodoreclnt.NewGRPCClient(commodoreclnt.GRPCConfig{
 		GRPCAddr:      cfg.CommodoreGRPCAddr,
 		Timeout:       30 * time.Second,
@@ -375,9 +384,11 @@ func main() {
 	})
 
 	// Initialize and start JobManager for background billing tasks
-	jobManager := handlers.NewJobManager(db, logger, commodoreClient, decklogClient, periscopeClient, tierReconciler, billingSvc, geoipReader)
+	fence := erasureclient.NewFence(erasureAuthority, logger)
+	jobManager := handlers.NewJobManager(db, logger, commodoreClient, decklogClient, periscopeClient, tierReconciler, billingSvc, geoipReader, fence)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	go fence.Run(ctx)
 
 	jobManager.Start(workers)
 	// The workers stop in Run's shutdown hook, before Stop closes the Kafka client, so the consumer sees shutdown.
@@ -438,6 +449,7 @@ func main() {
 		QuartermasterClient:  qmGRPCClient,
 		TenantStates:         tenantStates,
 		CommodoreClient:      commodoreClient,
+		ConfirmErasure:       erasureAuthority.Confirm,
 		ValidateSession:      sessionFeed.CheckSession,
 		DecklogClient:        decklogClient,
 		Billing:              billingSvc,

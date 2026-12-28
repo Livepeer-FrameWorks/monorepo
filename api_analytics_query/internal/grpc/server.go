@@ -60,6 +60,7 @@ type PeriscopeServer struct {
 	clickhouse       database.ClickHouseConn
 	postgres         *sql.DB
 	clusterOwnership ClusterOwnership
+	confirmErasure   erasureserver.Confirm
 	logger           logging.Logger
 	metrics          *metrics.Metrics
 }
@@ -8401,6 +8402,7 @@ type GRPCServerConfig struct {
 	ClickHouse           database.ClickHouseConn
 	ReplayDB             *sql.DB
 	ClusterOwnership     ClusterOwnership
+	ConfirmErasure       erasureserver.Confirm
 	Logger               logging.Logger
 	ServiceToken         string
 	ServiceTokenAccepted string
@@ -8477,6 +8479,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 		clickhouse:       cfg.ClickHouse,
 		postgres:         cfg.ReplayDB,
 		clusterOwnership: cfg.ClusterOwnership,
+		confirmErasure:   cfg.ConfirmErasure,
 		logger:           cfg.Logger,
 		metrics:          cfg.Metrics,
 	}
@@ -8508,7 +8511,7 @@ func registerPeriscopeServices(server grpc.ServiceRegistrar, periscopeServer *Pe
 }
 
 func (s *PeriscopeServer) tenantErasure() *erasureserver.Server {
-	return &erasureserver.Server{Stores: []erasureserver.Store{
+	return &erasureserver.Server{Confirm: s.confirmErasure, Stores: []erasureserver.Store{
 		{Database: "periscope", Conn: s.postgres},
 		{Database: erasure.ClickHouseDatabase, Conn: s.clickhouse},
 	}}

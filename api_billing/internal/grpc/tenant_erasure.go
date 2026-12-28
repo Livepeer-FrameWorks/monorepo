@@ -14,6 +14,7 @@ func (s *PurserServer) tenantErasure() *erasureserver.Server {
 	return &erasureserver.Server{
 		Stores:    []erasureserver.Store{{Database: "purser", Conn: s.db}},
 		Blockers:  s.erasureBlockers,
+		Confirm:   s.confirmErasure,
 		Outside:   s.outsideErasers(),
 		Addresses: s.billingAddresses,
 	}
@@ -39,6 +40,12 @@ func (s *PurserServer) erasureBlockers(ctx context.Context, tenantID string) ([]
 	}
 	if open.OpenPayments > 0 {
 		billing("top-ups or crypto deposits that are not finished: %d", open.OpenPayments)
+	}
+	if open.OpenCredits > 0 {
+		billing("credits of the account as cluster operator that are not paid out: %d", open.OpenCredits)
+	}
+	if open.OpenPayouts > 0 {
+		billing("payouts to the account as cluster operator that are not finished: %d", open.OpenPayouts)
 	}
 	if open.ClosureUnfinished {
 		billing("closing the billing account has not finished")

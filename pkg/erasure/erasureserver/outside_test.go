@@ -12,7 +12,7 @@ import (
 
 func TestEraseOutsideSystemRefusesBeforeItCallsTheSystem(t *testing.T) {
 	called := false
-	server := &Server{Outside: map[string]OutsideEraser{"stripe": func(context.Context, OutsideRequest) (OutsideResult, error) {
+	server := &Server{Confirm: confirmed, Outside: map[string]OutsideEraser{"stripe": func(context.Context, OutsideRequest) (OutsideResult, error) {
 		called = true
 		return OutsideResult{}, nil
 	}}}
@@ -54,7 +54,7 @@ func TestEraseOutsideSystemReportsWhatTheSystemAnswered(t *testing.T) {
 		"does not respond": {err: errors.New("timeout"), want: codes.Unavailable},
 	} {
 		t.Run(name, func(t *testing.T) {
-			server := &Server{Outside: map[string]OutsideEraser{"stripe": func(_ context.Context, r OutsideRequest) (OutsideResult, error) {
+			server := &Server{Confirm: confirmed, Outside: map[string]OutsideEraser{"stripe": func(_ context.Context, r OutsideRequest) (OutsideResult, error) {
 				if r.TenantID != tenant || len(r.Emails) != 1 {
 					t.Errorf("request = %+v", r)
 				}
@@ -72,12 +72,14 @@ func TestEraseOutsideSystemReportsWhatTheSystemAnswered(t *testing.T) {
 }
 
 func TestListTenantAddressesAnswersOnlyAService(t *testing.T) {
-	server := &Server{Addresses: func(context.Context, string) ([]string, int64, error) { return []string{"a@example.com"}, 1, nil }}
-	if _, err := server.ListTenantAddresses(callerContext("jwt", true), &erasurepb.ListTenantAddressesRequest{TenantId: tenant}); status.Code(err) != codes.PermissionDenied {
+	server := &Server{Confirm: confirmed, Addresses: func(_ context.Context, _ string, candidates []string) ([]string, []string, error) {
+		return []string{"a@example.com"}, candidates, nil
+	}}
+	if _, err := server.ListTenantAddresses(callerContext("jwt", true), &erasurepb.ListTenantAddressesRequest{RequestId: request, TenantId: tenant, Candidates: []string{"b@example.com"}}); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("operator session: %v", err)
 	}
-	got, err := server.ListTenantAddresses(callerContext("service", false), &erasurepb.ListTenantAddressesRequest{TenantId: tenant})
-	if err != nil || len(got.GetEmailAddresses()) != 1 || got.GetShared() != 1 {
+	got, err := server.ListTenantAddresses(callerContext("service", false), &erasurepb.ListTenantAddressesRequest{RequestId: request, TenantId: tenant, Candidates: []string{"b@example.com"}})
+	if err != nil || len(got.GetEmailAddresses()) != 1 || len(got.GetUsedElsewhere()) != 1 {
 		t.Fatalf("response = %v, %v", got, err)
 	}
 }

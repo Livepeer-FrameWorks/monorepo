@@ -25,6 +25,8 @@ type TableCount struct {
 	Undated int64
 	// Until is the latest date of the other held rows, or the zero time.
 	Until time.Time
+	// Next is the first date on which one of the other held rows goes.
+	Next time.Time
 	// Pending is the number of rows that stay and still need to be anonymised.
 	Pending int64
 	// Anonymised lists the columns that are cleared in rows that stay.
@@ -98,12 +100,12 @@ func (b *sqlBuilder) count(ctx context.Context, conn Querier) ([]TableCount, err
 		if err != nil {
 			return nil, err
 		}
-		var until sql.NullTime
-		if err := conn.QueryRowContext(ctx, query, args...).Scan(&count.Rows, &count.Held, &count.Undated, &until, &count.Pending); err != nil {
+		var until, next sql.NullTime
+		if err := conn.QueryRowContext(ctx, query, args...).Scan(&count.Rows, &count.Held, &count.Undated, &until, &next, &count.Pending); err != nil {
 			return nil, fmt.Errorf("count %s: %w", name, err)
 		}
 		if count.Held > count.Undated {
-			count.Until = until.Time.UTC()
+			count.Until, count.Next = until.Time.UTC(), next.Time.UTC()
 		}
 		counts = append(counts, count)
 	}
@@ -151,7 +153,7 @@ func (b *sqlBuilder) countQuery(name string) (string, []any, error) {
 			pending, held = b.foreign(name, "t"), "pending"
 		}
 		from := fmt.Sprintf("FROM (SELECT %s AS until, %s AS pending FROM %s AS t WHERE %s) AS r", until, pending, name, b.owned(name, "t"))
-		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), toInt64(countIf(pending)) %s", held, from), b.args, nil
+		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), minIf(until, until > now()), toInt64(countIf(pending)) %s", held, from), b.args, nil
 	}
 	_, pending, err := b.catalog.toClear(name, "t", table, b.tenant)
 	if err != nil {
@@ -162,7 +164,7 @@ func (b *sqlBuilder) countQuery(name string) (string, []any, error) {
 		stays = held
 	}
 	from := fmt.Sprintf("FROM (SELECT %s AS until, %s AS pending FROM %s AS t WHERE %s) AS r", until, pending, name, b.owned(name, "t"))
-	return fmt.Sprintf("SELECT count(*), count(*) FILTER (WHERE %[1]s), count(*) FILTER (WHERE %[1]s AND until IS NULL), max(until) FILTER (WHERE until > now()), count(*) FILTER (WHERE pending AND %[2]s) %[3]s", held, stays, from), b.args, nil
+	return fmt.Sprintf("SELECT count(*), count(*) FILTER (WHERE %[1]s), count(*) FILTER (WHERE %[1]s AND until IS NULL), max(until) FILTER (WHERE until > now()), min(until) FILTER (WHERE until > now()), count(*) FILTER (WHERE pending AND %[2]s) %[3]s", held, stays, from), b.args, nil
 }
 
 // held is the condition under which a row with this end date stays for now.

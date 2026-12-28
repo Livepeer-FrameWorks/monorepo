@@ -34,7 +34,7 @@ func TestHTTPHandlerErasesOnlyForTheServiceToken(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
-			server := &Server{Stores: []Store{{Database: "network_observer", Conn: db}}, Blockers: blocked}
+			server := &Server{Confirm: confirmed, Stores: []Store{{Database: "network_observer", Conn: db}}, Blockers: blocked}
 			handler := server.HTTPHandler(auth.ServiceTokens{Current: "service-token", Accepted: "next-token"})
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, HTTPPath, strings.NewReader(tc.body))
 			if tc.authorization != "" {

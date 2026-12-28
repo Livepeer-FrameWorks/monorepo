@@ -19,7 +19,11 @@ SELECT
      SELECT 1 FROM purser.tenant_billing_closures c
      WHERE c.tenant_id = sqlc.arg(tenant_id)::text::uuid
        AND c.finalized_at IS NOT NULL AND c.providers_cancelled_at IS NOT NULL
-   ))::boolean AS closure_unfinished;
+   ))::boolean AS closure_unfinished,
+  (SELECT COUNT(*) FROM purser.operator_credit_ledger l
+   WHERE l.cluster_owner_tenant_id = sqlc.arg(tenant_id)::text::uuid AND l.status IN ('accruing', 'eligible', 'held'))::bigint AS open_credits,
+  (SELECT COUNT(*) FROM purser.operator_payouts p
+   WHERE p.cluster_owner_tenant_id = sqlc.arg(tenant_id)::text::uuid AND p.status IN ('pending', 'processing', 'failed'))::bigint AS open_payouts;
 
 -- name: ListTenantNonZeroBalances :many
 SELECT currency::text AS currency, balance_cents
@@ -28,8 +32,9 @@ WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND balance_cents <> 0
 ORDER BY currency;
 
 -- name: ListTenantProviderCustomers :many
--- Every customer the tenant has or had at a payment provider. A customer that
--- another tenant also uses is shared and must stay.
+-- Every customer the tenant has or had at a payment provider, and those of the
+-- found ones that another tenant has. A customer of another tenant is shared and
+-- must stay.
 WITH customers AS (
   SELECT 'stripe' AS provider, stripe_customer_id::text AS customer_id, tenant_id FROM purser.tenant_subscriptions
   UNION SELECT 'stripe', stripe_customer_id::text, tenant_id FROM purser.cluster_subscriptions
@@ -40,20 +45,28 @@ WITH customers AS (
   UNION SELECT provider::text, provider_customer_id::text, tenant_id FROM purser.payment_provider_intents
   UNION SELECT provider::text, provider_object_id::text, tenant_id FROM purser.provider_payment_objects WHERE object_type = 'customer'
 )
-SELECT c.customer_id::text AS customer_id,
-  EXISTS (SELECT 1 FROM customers o WHERE o.provider = c.provider AND o.customer_id = c.customer_id AND o.tenant_id <> c.tenant_id)::boolean AS shared
+SELECT c.customer_id::text AS customer_id, bool_or(c.tenant_id <> sqlc.arg(tenant_id)::text::uuid)::boolean AS shared
 FROM customers c
-WHERE c.tenant_id = sqlc.arg(tenant_id)::text::uuid AND c.provider = sqlc.arg(provider)::text AND COALESCE(c.customer_id, '') <> ''
+WHERE c.provider = sqlc.arg(provider)::text AND COALESCE(c.customer_id, '') <> ''
+  AND (c.customer_id = ANY(sqlc.arg(found)::text[])
+       OR c.customer_id IN (SELECT own.customer_id FROM customers own WHERE own.provider = sqlc.arg(provider)::text AND own.tenant_id = sqlc.arg(tenant_id)::text::uuid))
+GROUP BY c.customer_id
 ORDER BY c.customer_id;
 
 -- name: ListTenantBillingAddresses :many
--- The addresses that billing mail of the tenant went to.
+-- Every address that Purser holds for the tenant or, when elsewhere is set, those
+-- of the candidates that it holds for another tenant.
 WITH addresses AS (
-  SELECT lower(btrim(billing_email)) AS address, tenant_id FROM purser.tenant_subscriptions WHERE COALESCE(btrim(billing_email), '') <> ''
-  UNION SELECT lower(btrim(customer_email)), tenant_id FROM purser.crypto_invoices WHERE btrim(customer_email) <> ''
+  SELECT billing_email AS address, tenant_id FROM purser.tenant_subscriptions
+  UNION ALL SELECT billing_email, tenant_id FROM purser.pending_topups
+  UNION ALL SELECT customer_email, tenant_id FROM purser.crypto_invoices
+  UNION ALL SELECT recipient, tenant_id FROM purser.invoice_email_outbox
+  UNION ALL SELECT contact_email, tenant_id FROM purser.cluster_owners
 )
-SELECT a.address::text AS address,
-  EXISTS (SELECT 1 FROM addresses o WHERE o.address = a.address AND o.tenant_id <> a.tenant_id)::boolean AS shared
+SELECT DISTINCT lower(btrim(a.address))::text AS address
 FROM addresses a
-WHERE a.tenant_id = sqlc.arg(tenant_id)::text::uuid
-ORDER BY a.address;
+WHERE COALESCE(btrim(a.address), '') <> ''
+  AND CASE WHEN sqlc.arg(elsewhere)::boolean
+           THEN a.tenant_id <> sqlc.arg(tenant_id)::text::uuid AND lower(btrim(a.address)) = ANY(sqlc.arg(candidates)::text[])
+           ELSE a.tenant_id = sqlc.arg(tenant_id)::text::uuid END
+ORDER BY address;

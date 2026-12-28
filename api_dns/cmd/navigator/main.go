@@ -20,6 +20,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
@@ -165,6 +166,15 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Quartermaster gRPC client")
 	}
 	defer qmClient.Close()
+
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 
 	// Decklog receives the custom domain events Navigator commits to its
 	// domain event outbox.
@@ -349,6 +359,8 @@ func main() {
 		erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{
 			Stores:           []erasureserver.Store{{Database: "navigator", Conn: db}},
 			ServiceTokenOnly: true,
+			Confirm:          erasureAuthority.Confirm,
+			Addresses:        certStore.OtherCertificateAddresses,
 			Outside: map[string]erasureserver.OutsideEraser{
 				"certificate authorities": nameEraser.EraseCertificateAccounts,
 				"dns providers":           nameEraser.EraseDNSNames,

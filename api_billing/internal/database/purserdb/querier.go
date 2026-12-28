@@ -955,14 +955,16 @@ type Querier interface {
 	// Eligible subscriptions and their exclusion keys share one statement snapshot.
 	// Batch key lookups avoid a distributed read per tenant or per catalog join.
 	ListSubscriptionsDueForInvoice(ctx context.Context, now time.Time) ([]ListSubscriptionsDueForInvoiceRow, error)
-	// The addresses that billing mail of the tenant went to.
-	ListTenantBillingAddresses(ctx context.Context, tenantID string) ([]ListTenantBillingAddressesRow, error)
+	// Every address that Purser holds for the tenant or, when elsewhere is set, those
+	// of the candidates that it holds for another tenant.
+	ListTenantBillingAddresses(ctx context.Context, arg ListTenantBillingAddressesParams) ([]string, error)
 	ListTenantBillingSnapshots(ctx context.Context, arg ListTenantBillingSnapshotsParams) ([]ListTenantBillingSnapshotsRow, error)
 	ListTenantDimensionedUsage(ctx context.Context, arg ListTenantDimensionedUsageParams) ([]ListTenantDimensionedUsageRow, error)
 	ListTenantMollieTaxSubscriptions(ctx context.Context, tenantID string) ([]ListTenantMollieTaxSubscriptionsRow, error)
 	ListTenantNonZeroBalances(ctx context.Context, tenantID string) ([]ListTenantNonZeroBalancesRow, error)
-	// Every customer the tenant has or had at a payment provider. A customer that
-	// another tenant also uses is shared and must stay.
+	// Every customer the tenant has or had at a payment provider, and those of the
+	// found ones that another tenant has. A customer of another tenant is shared and
+	// must stay.
 	ListTenantProviderCustomers(ctx context.Context, arg ListTenantProviderCustomersParams) ([]ListTenantProviderCustomersRow, error)
 	ListTenantStripeTaxSubscriptions(ctx context.Context, tenantID string) ([]ListTenantStripeTaxSubscriptionsRow, error)
 	ListTenantUsageTotals(ctx context.Context, arg ListTenantUsageTotalsParams) ([]ListTenantUsageTotalsRow, error)

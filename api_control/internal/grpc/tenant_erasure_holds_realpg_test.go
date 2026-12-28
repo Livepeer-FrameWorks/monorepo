@@ -40,7 +40,7 @@ func (f *erasureFixture) closeWithWallet() {
 func (f *erasureFixture) runToEnd() {
 	f.t.Helper()
 	for range 6 {
-		f.server.continueTenantErasuresOnce(f.t.Context())
+		f.run()
 		f.due()
 	}
 	if got := f.state().GetState(); got != "completed" {
@@ -82,7 +82,7 @@ func TestTenantErasureSettlesAbuseDecisionsOneByOne_RealPG(t *testing.T) {
 	f.exec(`UPDATE commodore.tenant_account_states SET suspended_at=NOW(),suspended_by='op',suspension_reason='abuse' WHERE tenant_id=$1`, f.tenant)
 	entry := func(kind, value string, source any) (id string) {
 		t.Helper()
-		if err := f.db.QueryRowContext(t.Context(), `INSERT INTO commodore.platform_blocklist(entry_type,value,reason,created_by,source_tenant_id) VALUES($1,$2,'abuse','op',$3) RETURNING id::text`, kind, value, source).Scan(&id); err != nil {
+		if err := f.db.QueryRowContext(t.Context(), `INSERT INTO commodore.platform_blocklist(entry_type,value,reason,created_by,source_tenant_id) VALUES($1,$2,'abuse','op',$3) RETURNING id::text || '/' || left(md5('abuse op'),8)`, kind, value, source).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		return id
@@ -98,19 +98,19 @@ func TestTenantErasureSettlesAbuseDecisionsOneByOne_RealPG(t *testing.T) {
 		return &commodorepb.ErasureSettlement{Blocker: blocker, Reason: reason, SettledBy: "someone else"}
 	}
 	_, err := f.request(nil)
-	for _, name := range []string{"suspended", "blocklisted:" + mailbox, "blocklisted:" + card} {
+	for _, name := range []string{"suspended:1", "blocklisted:" + mailbox, "blocklisted:" + card} {
 		if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "("+name+")") {
 			t.Fatalf("request without settlements = %v, want a refusal that names %s", err, name)
 		}
 	}
-	suspended, blockedMailbox, blockedCard := one("suspended", "case closed"), one("blocklisted:"+mailbox, "the block stays"), one("blocklisted:"+card, "the block stays")
+	suspended, blockedMailbox, blockedCard := one("suspended:1", "case closed"), one("blocklisted:"+mailbox, "the block stays"), one("blocklisted:"+card, "the block stays")
 	for name, tc := range map[string]struct {
 		settlements []*commodorepb.ErasureSettlement
 		want        codes.Code
 	}{
 		"one of three":                   {[]*commodorepb.ErasureSettlement{suspended}, codes.FailedPrecondition},
-		"without a reason":               {[]*commodorepb.ErasureSettlement{one("suspended", " "), blockedMailbox, blockedCard}, codes.InvalidArgument},
-		"with an address as a reason":    {[]*commodorepb.ErasureSettlement{one("suspended", "asked by a@b.test"), blockedMailbox, blockedCard}, codes.InvalidArgument},
+		"without a reason":               {[]*commodorepb.ErasureSettlement{one("suspended:1", " "), blockedMailbox, blockedCard}, codes.InvalidArgument},
+		"with an address as a reason":    {[]*commodorepb.ErasureSettlement{one("suspended:1", "asked by a@b.test"), blockedMailbox, blockedCard}, codes.InvalidArgument},
 		"every entry at once":            {[]*commodorepb.ErasureSettlement{suspended, one("blocklisted", "all of them")}, codes.InvalidArgument},
 		"a decision that does not exist": {[]*commodorepb.ErasureSettlement{one("watched", "ended"), suspended, blockedMailbox, blockedCard}, codes.InvalidArgument},
 		"the same decision twice":        {[]*commodorepb.ErasureSettlement{suspended, suspended, blockedMailbox, blockedCard}, codes.InvalidArgument},
@@ -130,27 +130,36 @@ func TestTenantErasureSettlesAbuseDecisionsOneByOne_RealPG(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first := got.GetSettlements(); len(first) != 3 || first[0].GetBlocker() != "suspended" || first[0].GetReason() != "case closed" ||
+	if first := got.GetSettlements(); len(first) != 3 || first[0].GetBlocker() != "suspended:1" || first[0].GetReason() != "case closed" ||
 		first[0].GetSettledBy() != "operator-1" || first[0].GetSettledAt() == nil {
 		t.Fatalf("settlements = %v", first)
 	}
 	// A decision made afterwards is a new case.
 	late := entry("signup_cidr", "203.0.113.0/24", f.tenant)
 	f.server.continueTenantErasuresOnce(t.Context())
-	if service := f.service("commodore"); service.GetState() != "waiting" || !strings.Contains(service.GetWaitingFor(), "blocked this signup cidr") {
-		t.Fatalf("commodore = %v, want it waiting for the new entry", service)
+	if service := f.service("bosun"); service.GetState() != "waiting" || !strings.Contains(service.GetWaitingFor(), "blocked this signup cidr") {
+		t.Fatalf("bosun = %v, want it waiting for the new entry", service)
 	}
 	if got, err = f.request(settle(one("blocklisted:"+late, "same case"))); err != nil || len(got.GetSettlements()) != 4 {
 		t.Fatalf("settling it with the recorded request = %v, %v", got.GetSettlements(), err)
+	}
+	// So is an entry that an operator adds again for a new reason.
+	f.exec(`UPDATE commodore.platform_blocklist SET reason='abuse again' WHERE id=$1`, strings.Split(late, "/")[0])
+	blockers, err := f.server.erasureBlockers(t.Context(), f.tenant)
+	if err != nil || len(blockers) != 1 {
+		t.Fatalf("blockers after the entry was added again = %v, %v", blockers, err)
+	}
+	if got, err = f.request(settle(one(blockers[0].GetName(), "same case"))); err != nil {
+		t.Fatal(err)
 	}
 	f.runToEnd()
 	if n := f.count(`SELECT count(*) FROM commodore.platform_blocklist WHERE cause IS NULL`); n != 4 {
 		t.Errorf("%d blocks for abuse are left, want all 4", n)
 	}
-	if len(f.state().GetSettlements()) != 4 {
+	if len(f.state().GetSettlements()) != 5 {
 		t.Errorf("the finished request lists %v", f.state().GetSettlements())
 	}
-	if _, err = f.request(settle(one("suspended", "late"))); status.Code(err) != codes.FailedPrecondition {
+	if _, err = f.request(settle(one("suspended:1", "late"))); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("settling after the erasure: %v", err)
 	}
 }
@@ -174,7 +183,7 @@ func TestClosingKeepsAnOperatorsWalletBlockAsAbuse_RealPG(t *testing.T) {
 	f := newErasureFixture(t)
 	f.exec(`INSERT INTO commodore.platform_blocklist(entry_type,value,reason,created_by) VALUES('wallet_address',$1,'fraud','op')`, erasureWallet)
 	f.closeWithWallet()
-	if n := f.count(`SELECT count(*) FROM commodore.platform_blocklist WHERE value=$1 AND cause='abuse' AND reason='fraud'`, erasureWallet); n != 1 {
+	if n := f.count(`SELECT count(*) FROM commodore.platform_blocklist WHERE value=$1 AND commodore.blocklist_cause(cause,entry_type,reason)='abuse' AND reason='fraud'`, erasureWallet); n != 1 {
 		t.Fatal("closing replaced the operator's block")
 	}
 	blockers, err := f.server.erasureBlockers(t.Context(), f.tenant)

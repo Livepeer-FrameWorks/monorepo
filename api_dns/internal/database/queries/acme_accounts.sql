@@ -47,3 +47,11 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND id = sqlc.arg(id)::uuid;
 
 -- name: CountTenantACMEAccounts :one
 SELECT COUNT(*) FROM navigator.acme_accounts WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
+
+-- name: ListCertificateAddressesOfOthers :many
+-- Which of the addresses belong to a certificate account of another tenant or of
+-- the platform.
+SELECT DISTINCT lower(btrim(email))::text AS address
+FROM navigator.acme_accounts
+WHERE tenant_id IS DISTINCT FROM sqlc.arg(tenant_id)::text::uuid AND lower(btrim(email)) = ANY(sqlc.arg(addresses)::text[])
+ORDER BY address;

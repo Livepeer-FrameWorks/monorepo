@@ -46,7 +46,7 @@ func (s *PurserServer) outsideErasers() map[string]erasureserver.OutsideEraser {
 // that Purser recorded and those the provider found. Purser's own rows stay.
 func (s *PurserServer) eraseProviderCustomers(ctx context.Context, provider, kept, tenantID string, found []string, erase customerEraser) (erasureserver.OutsideResult, error) {
 	var result erasureserver.OutsideResult
-	recorded, err := purserdb.New(s.db).ListTenantProviderCustomers(ctx, purserdb.ListTenantProviderCustomersParams{TenantID: tenantID, Provider: provider})
+	recorded, err := purserdb.New(s.db).ListTenantProviderCustomers(ctx, purserdb.ListTenantProviderCustomersParams{TenantID: tenantID, Provider: provider, Found: found})
 	if err != nil {
 		return result, fmt.Errorf("list the customers at %s: %w", provider, err)
 	}
@@ -65,6 +65,7 @@ func (s *PurserServer) eraseProviderCustomers(ctx context.Context, provider, kep
 	}
 	if erase == nil {
 		if len(own) > 0 {
+			result.NeedsConfirmation = true
 			result.Unconfirmed = append(result.Unconfirmed, fmt.Sprintf("%s is no longer configured and may still hold the customers %s", provider, strings.Join(own, ", ")))
 		}
 		result.NotApplicable = len(recorded) == 0
@@ -85,18 +86,13 @@ func (s *PurserServer) eraseProviderCustomers(ctx context.Context, provider, kep
 	return result, errors.Join(failures...)
 }
 
-// billingAddresses names the addresses that billing mail of the account went to.
-func (s *PurserServer) billingAddresses(ctx context.Context, tenantID string) (own []string, shared int64, err error) {
-	rows, err := purserdb.New(s.db).ListTenantBillingAddresses(ctx, tenantID)
-	if err != nil {
-		return nil, 0, err
+// billingAddresses names the addresses that Purser holds for the account, and
+// which of them and of the candidates it holds for another one.
+func (s *PurserServer) billingAddresses(ctx context.Context, tenantID string, candidates []string) (held, elsewhere []string, err error) {
+	queries := purserdb.New(s.db)
+	if held, err = queries.ListTenantBillingAddresses(ctx, purserdb.ListTenantBillingAddressesParams{TenantID: tenantID, Candidates: []string{}}); err != nil {
+		return nil, nil, err
 	}
-	for _, row := range rows {
-		if row.Shared {
-			shared++
-			continue
-		}
-		own = append(own, row.Address)
-	}
-	return own, shared, nil
+	elsewhere, err = queries.ListTenantBillingAddresses(ctx, purserdb.ListTenantBillingAddressesParams{TenantID: tenantID, Elsewhere: true, Candidates: slices.Concat(held, candidates)})
+	return held, elsewhere, err
 }

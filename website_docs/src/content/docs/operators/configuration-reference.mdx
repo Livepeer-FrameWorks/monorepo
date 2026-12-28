@@ -612,6 +612,8 @@ Read by `api_network_observer/cmd/network-observer`.
 | `NETWORK_OBSERVER_PORT` | string | `18024` |  | v0.3.13 | HTTP port for observer ingest, assignments and candidate feeds. |
 | `NETWORK_OBSERVER_INTERNAL_PORT` | string | `18034` |  | v0.3.13 | HTTPS port serving the same API to mesh callers such as Bridge with the internal-CA certificate in GRPC_TLS_CERT_PATH/GRPC_TLS_KEY_PATH; not opened when those are unset. |
 | `NETWORK_OBSERVER_HOST` | string | `network-observer` |  | v0.3.13 | Host name this instance advertises when it registers with Quartermaster. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string |  |  | v0.3.13 | Quartermaster gRPC address for service registration, which publishes the observer's mesh DNS name to Bridge. Empty skips registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.13 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `NETWORK_OBSERVER_TENANT_ID` | string |  | required | v0.3.13 | Server-owned platform tenant scope for inventory and prober observations. |
@@ -688,6 +690,8 @@ Read by `api_analytics_ingest/cmd/periscope`.
 | `DECKLOG_DLQ_KAFKA_TOPIC` | string | `decklog_events_dlq` |  | v0.3.0 | Kafka topic that receives analytics and service events whose handler failed with a non-retryable error. |
 | `RAW_MIST_TRIGGERS_KAFKA_TOPIC` | string | `analytics.raw_mist_triggers` |  | v0.3.0 | Kafka topic of raw MistTrigger envelopes projected into raw_mist_triggers. - disables consumption on this instance. |
 | `MIRROR_REGION_PREFIXES` | list |  |  | v0.3.0 | Comma-separated MirrorMaker2 source cluster aliases. The mirrored copy of every consumed topic, including the raw MistTrigger topic, is also consumed for each alias. Empty consumes only local topics. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that lists erased accounts, whose late events are not stored. Events wait in Kafka while the list is older than eight minutes. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address used for service registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `PERISCOPE_INGEST_HOST` | string | `periscope-ingest` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
@@ -1095,6 +1099,8 @@ Read by `api_dns/cmd/navigator`.
 | `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token. Authenticates gRPC callers, the internal TLS bundle endpoint, and Navigator calls to Quartermaster. |
 | `FIELD_ENCRYPTION_KEY` | string |  | required, secret | v0.3.0 | Key material from which Navigator derives the encryption key for stored certificate and CA private keys. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address for cluster, node, and bootstrap token lookups and self-registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.11 | Decklog gRPC address that receives custom domain domain events from Navigator's outbox. Events wait in the outbox while Decklog is unreachable. |
@@ -1208,6 +1214,8 @@ Read by `api_ticketing/cmd/deckhand`.
 | `DECKHAND_WEBHOOK_RATE_LIMIT_PER_MIN` | integer | `600` |  | v0.3.0 | Chatwoot webhook requests allowed per client per minute. 0 or less disables the limit. |
 | `REDIS_ADDR` | string |  |  | v0.3.0 | Redis address for Chatwoot webhook deduplication. Empty or unreachable disables deduplication. |
 | `REGION` | string |  |  | v0.3.0 | Region label attached to service events sent to Decklog. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address for tenant lookups, service events, and registration. |
 | `PURSER_GRPC_ADDR` | string | `purser:19003` |  | v0.3.0 | Purser gRPC address for billing context lookups. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.0 | Decklog gRPC address for realtime service events. |

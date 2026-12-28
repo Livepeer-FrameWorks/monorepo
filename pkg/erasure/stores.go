@@ -27,6 +27,9 @@ type Store struct {
 	After Duration `yaml:"after"`
 	// Code lists the files, relative to the repository, that write to the store.
 	Code []string `yaml:"code"`
+	// Check says where a person looks before confirming that an outside system
+	// holds nothing of an account any more.
+	Check string `yaml:"check"`
 	// Hosts lists the API hosts of an outside system that the code names.
 	Hosts []string `yaml:"hosts"`
 }
@@ -67,6 +70,9 @@ func parseStores(content []byte) (*Stores, error) {
 			}
 			if kind == "outside" && len(store.Code) == 0 {
 				fail("names no code that writes to it")
+			}
+			if store.Check != "" && (kind != "outside" || store.Rule != RuleDelete) {
+				fail("says where to look, but nobody confirms it")
 			}
 		}
 	}

@@ -39,6 +39,8 @@ type Deckhand struct {
 	RedisAddr              string `env:"REDIS_ADDR" desc:"Redis address for Chatwoot webhook deduplication. Empty or unreachable disables deduplication." introduced:"v0.3.0"`
 	Region                 string `env:"REGION" desc:"Region label attached to service events sent to Decklog." introduced:"v0.3.0"`
 
+	CommodoreGRPCAddr              string `env:"COMMODORE_GRPC_ADDR" default:"commodore:@port(commodore.grpc)" desc:"Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased." introduced:"v0.3.26"`
+	CommodoreGRPCTLSServerName     string `env:"COMMODORE_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Commodore connection. Empty uses the canonical internal name." introduced:"v0.3.26"`
 	QuartermasterGRPCAddr          string `env:"QUARTERMASTER_GRPC_ADDR" default:"quartermaster:@port(quartermaster.grpc)" desc:"Quartermaster gRPC address for tenant lookups, service events, and registration." introduced:"v0.3.0"`
 	PurserGRPCAddr                 string `env:"PURSER_GRPC_ADDR" default:"purser:@port(purser.grpc)" desc:"Purser gRPC address for billing context lookups." introduced:"v0.3.0"`
 	DecklogGRPCAddr                string `env:"DECKLOG_GRPC_ADDR" default:"decklog:@port(decklog.grpc)" desc:"Decklog gRPC address for realtime service events." introduced:"v0.3.0"`

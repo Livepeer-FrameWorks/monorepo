@@ -199,15 +199,17 @@ type CommodoreServer struct {
 	db *sql.DB
 	// backgroundDB serves the workers' queries, so work that holds every one of
 	// its connections cannot make a request wait. Nil uses db for both.
-	backgroundDB              *sql.DB
-	logger                    logging.Logger
-	foghornPool               *foghornclient.FoghornPool
-	quartermasterClient       *qmclient.GRPCClient
-	suspensionReceiver        tenantSuspensionReceiver // nil selects quartermasterClient
-	cardFingerprints          cardFingerprintSource
-	erasers                   map[string]TenantEraser // By step name; Commodore erases its own rows itself.
-	outsideErasers            map[string]TenantOutsideEraser
-	billingAddresses          TenantAddressSource
+	backgroundDB        *sql.DB
+	logger              logging.Logger
+	foghornPool         *foghornclient.FoghornPool
+	quartermasterClient *qmclient.GRPCClient
+	suspensionReceiver  tenantSuspensionReceiver // nil selects quartermasterClient
+	cardFingerprints    cardFingerprintSource
+	erasers             map[string]TenantEraser // By step name; Commodore erases its own rows itself.
+	outsideErasers      map[string]TenantOutsideEraser
+	addressSources      map[string]TenantAddressSource
+	// closeAtQuartermaster replaces finishTenantAccountClosure in tests.
+	closeAtQuartermaster      func(ctx context.Context, tenantID string) error
 	freeTierResources         tenantFreeResourceSource
 	mediaEraser               TenantMediaEraser // Defaults to the server itself.
 	controlRecipientLookup    func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error)
@@ -931,10 +933,10 @@ type CommodoreServerConfig struct {
 	// name in the erasure registry.
 	TenantOutsideErasers map[string]TenantOutsideEraser
 	// TenantBillingAddresses is Purser, which knows where billing mail went.
-	TenantBillingAddresses TenantAddressSource
-	ListmonkClient         *listmonk.Client
-	DecklogClient          *decklogclient.BatchedClient
-	TokenHasher            *events.TokenHasher
+	TenantAddressSources map[string]TenantAddressSource
+	ListmonkClient       *listmonk.Client
+	DecklogClient        *decklogclient.BatchedClient
+	TokenHasher          *events.TokenHasher
 	// ElectedJobs records the media authority sweep election and finished
 	// sweeps in the elected-job store. Nil records nothing.
 	ElectedJobs *electedjob.Reporter
@@ -1063,7 +1065,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		electedJobs:              cfg.ElectedJobs,
 		erasers:                  cfg.TenantErasers,
 		outsideErasers:           cfg.TenantOutsideErasers,
-		billingAddresses:         cfg.TenantBillingAddresses,
+		addressSources:           cfg.TenantAddressSources,
 		tokenHasher:              cfg.TokenHasher,
 		domainEventsCommitted:    cfg.DomainEventsCommitted,
 		clusterURLs:              cfg.ClusterURLs,
@@ -10412,6 +10414,8 @@ func commodoreServiceOnlyMethods() []string {
 		commodorepb.InternalService_ListWithheldAssetKeys_FullMethodName,
 		commodorepb.PushTargetService_GetStreamPushTargets_FullMethodName,
 		commodorepb.PushTargetService_UpdatePushTargetStatus_FullMethodName,
+		erasurepb.TenantErasureAuthorityService_ConfirmErasure_FullMethodName,
+		erasurepb.TenantErasureAuthorityService_ListErasedTenants_FullMethodName,
 	}
 }
 
@@ -10512,6 +10516,7 @@ func registerCommodoreServices(server *grpc.Server, commodoreServer *CommodoreSe
 	commodorepb.RegisterPushTargetServiceServer(server, commodoreServer)
 	commodorepb.RegisterPlaybackAccessControlServiceServer(server, commodoreServer)
 	erasurepb.RegisterTenantErasureServiceServer(server, commodoreServer.tenantErasure())
+	erasurepb.RegisterTenantErasureAuthorityServiceServer(server, erasureAuthority{server: commodoreServer})
 }
 
 // startWorkers runs the server's background workers in workers, so the process can stop them before it closes the

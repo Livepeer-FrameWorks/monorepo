@@ -43,6 +43,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	foghornpool "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	navclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/navigator"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
@@ -2191,9 +2192,18 @@ func main() {
 		}
 		foghornServer.SetArtifactCleaner(artifactCleaner)
 	}
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: serviceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 	tenantEraser := &tenanterasure.Eraser{
 		DB:       db,
 		Logger:   logger,
+		Confirm:  erasureAuthority.Confirm,
 		Cleaner:  artifactCleaner,
 		Cells:    slices.Compact([]string{controlCellID, foghornCfg.ClusterID}),
 		Nodes:    func() (map[string]string, error) { return erasureNodes(placementMembership) },

@@ -31,10 +31,6 @@ type Querier interface {
 	AdoptLegacyMediaAuthorityRefreshInbox(ctx context.Context, batchSize int32) ([]AdoptLegacyMediaAuthorityRefreshInboxRow, error)
 	AdvanceTenantSuspensionRevision(ctx context.Context, arg AdvanceTenantSuspensionRevisionParams) error
 	AllocateMediaAuthorityVersion(ctx context.Context, arg AllocateMediaAuthorityVersionParams) (int64, error)
-	// A snapshot whose retention falls short of the recorded choice, or of a
-	// retention the customer set on this asset, clears retention_settled_at: the
-	// retention sweep then corrects the media cell. Same for DVRs and VODs; a DVR
-	// ends no earlier than its registration plus its media duration.
 	ApplyClipCatalogSnapshot(ctx context.Context, arg ApplyClipCatalogSnapshotParams) (ApplyClipCatalogSnapshotRow, error)
 	ApplyClipRetentionState(ctx context.Context, arg ApplyClipRetentionStateParams) error
 	ApplyDVRCatalogSnapshot(ctx context.Context, arg ApplyDVRCatalogSnapshotParams) (ApplyDVRCatalogSnapshotRow, error)
@@ -54,11 +50,15 @@ type Querier interface {
 	// failing.
 	ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error)
 	// Platform-wide queue. Claims one call for five minutes, longer than the call
-	// can take. A service waits for every service of an earlier stage.
-	ClaimAccountErasureService(ctx context.Context) ([]ClaimAccountErasureServiceRow, error)
+	// can take. A service waits for every service of an earlier stage, and the
+	// recount also until every consumer refuses events of the account.
+	ClaimAccountErasureService(ctx context.Context, arg ClaimAccountErasureServiceParams) ([]ClaimAccountErasureServiceRow, error)
 	ClaimArtifactCreationCommandAcks(ctx context.Context, arg ClaimArtifactCreationCommandAcksParams) ([]ClaimArtifactCreationCommandAcksRow, error)
 	ClaimArtifactCreationIntents(ctx context.Context, arg ClaimArtifactCreationIntentsParams) ([]ClaimArtifactCreationIntentsRow, error)
 	ClaimInvalidationBatch(ctx context.Context, batchSize int32) ([]ClaimInvalidationBatchRow, error)
+	// Platform-wide queue. Claims a completed service whose first kept rows have
+	// reached their date.
+	ClaimKeptErasureRows(ctx context.Context) ([]ClaimKeptErasureRowsRow, error)
 	// short_lease is recorded on the delivery when it is enqueued. Deriving it here
 	// from the version's validity would join the queue to the whole version
 	// history on an expression no index can serve, inside a claim budget of a
@@ -124,6 +124,8 @@ type Querier interface {
 	CloseTenantAccount(ctx context.Context, arg CloseTenantAccountParams) error
 	// A settled request for an address keeps no copy of the address.
 	CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error
+	// What only a person can confirm needs a confirmation by name that a later run
+	// did not supersede.
 	CompleteAccountErasure(ctx context.Context, tenantID string) (int64, error)
 	CompleteInvalidation(ctx context.Context, id string) error
 	CompleteMediaAuthorityObligation(ctx context.Context, arg CompleteMediaAuthorityObligationParams) (int64, error)
@@ -249,6 +251,9 @@ type Querier interface {
 	FailMediaAuthorityObligation(ctx context.Context, arg FailMediaAuthorityObligationParams) (int64, error)
 	FailServiceEventOutbox(ctx context.Context, arg FailServiceEventOutboxParams) error
 	FailStreamCleanup(ctx context.Context, arg FailStreamCleanupParams) error
+	// Consumers refuse events of the account from now on, once every service of the
+	// stages before the recount has erased it.
+	FenceAccountErasure(ctx context.Context, arg FenceAccountErasureParams) (int64, error)
 	FenceParentStreamLive(ctx context.Context, arg FenceParentStreamLiveParams) (bool, error)
 	// The unexpired entry of this exact type and canonical value. An email value
 	// is compared as the mailbox it delivers to.
@@ -276,8 +281,6 @@ type Querier interface {
 	GetArtifactCatalogTombstoneForUpdate(ctx context.Context, arg GetArtifactCatalogTombstoneForUpdateParams) (GetArtifactCatalogTombstoneForUpdateRow, error)
 	GetArtifactCatalogTombstoneOrigin(ctx context.Context, arg GetArtifactCatalogTombstoneOriginParams) (string, error)
 	GetArtifactDeletionMarkerForUpdate(ctx context.Context, arg GetArtifactDeletionMarkerForUpdateParams) (int64, error)
-	// A restored artifact is as young as its restore: cells that hold its deleted
-	// predecessor refuse it without asking, so the new authority goes to them.
 	GetArtifactMediaAuthoritySource(ctx context.Context, authorityID string) (GetArtifactMediaAuthoritySourceRow, error)
 	GetArtifactRouteByContent(ctx context.Context, dollar_1 string) (GetArtifactRouteByContentRow, error)
 	GetAuthSession(ctx context.Context, arg GetAuthSessionParams) (CommodoreAuthSession, error)
@@ -365,7 +368,6 @@ type Querier interface {
 	GetRefreshTokenSuccessorState(ctx context.Context, id string) (bool, error)
 	// is_active is false for every user of a suspended tenant.
 	GetRefreshUser(ctx context.Context, arg GetRefreshUserParams) (GetRefreshUserRow, error)
-	GetRegisteredMediaPlaybackID(ctx context.Context, arg GetRegisteredMediaPlaybackIDParams) (string, error)
 	// An activation supersedes a pending user stop; a permanently closed tenant does not.
 	GetRevokedStreamIngest(ctx context.Context, arg GetRevokedStreamIngestParams) (string, error)
 	GetSessionPasswordHash(ctx context.Context, arg GetSessionPasswordHashParams) (string, error)
@@ -469,6 +471,8 @@ type Querier interface {
 	InsertWalletChallenge(ctx context.Context, arg InsertWalletChallengeParams) error
 	InsertWalletIdentity(ctx context.Context, arg InsertWalletIdentityParams) error
 	InsertWalletUser(ctx context.Context, arg InsertWalletUserParams) error
+	// A completed request is open again while rows it kept have reached their date.
+	IsAccountErasureOpen(ctx context.Context, arg IsAccountErasureOpenParams) (bool, error)
 	IsDVRChapterPlaybackTarget(ctx context.Context, arg IsDVRChapterPlaybackTargetParams) (bool, error)
 	IsStreamOperatorBlocked(ctx context.Context, arg IsStreamOperatorBlockedParams) (bool, error)
 	IsTenantAccountClosed(ctx context.Context, tenantID string) (bool, error)
@@ -497,7 +501,8 @@ type Querier interface {
 	ListActiveBlocklistValues(ctx context.Context, arg ListActiveBlocklistValuesParams) ([]ListActiveBlocklistValuesRow, error)
 	ListActiveMediaAuthorityCells(ctx context.Context, arg ListActiveMediaAuthorityCellsParams) ([]string, error)
 	ListActivePlaybackSigningKeys(ctx context.Context, tenantID string) ([]ListActivePlaybackSigningKeysRow, error)
-	// Which of the addresses are the sign-in of a user of another tenant.
+	// Which of the addresses Commodore also holds for another account, as a sign-in
+	// or as one that a user is about to add.
 	ListAddressesOfOtherTenants(ctx context.Context, arg ListAddressesOfOtherTenantsParams) ([]string, error)
 	// Reads every tenant's deletions of a hash on purpose: a media cell asks for an object key, and thumbnails/<asset>/
 	// names no tenant. Only services call it (ResolveDeletedArtifact), and its answer only ever keeps objects, so a
@@ -551,6 +556,8 @@ type Querier interface {
 	ListCurrentMediaAuthorityRollout(ctx context.Context, arg ListCurrentMediaAuthorityRolloutParams) ([]ListCurrentMediaAuthorityRolloutRow, error)
 	ListCurrentTenantAuthorityIDs(ctx context.Context) ([]string, error)
 	ListEnabledPushTargets(ctx context.Context, arg ListEnabledPushTargetsParams) ([]ListEnabledPushTargetsRow, error)
+	// Platform-wide: the accounts whose events consumers refuse.
+	ListErasedTenants(ctx context.Context) ([]string, error)
 	// Global read-only discovery; each delete is scoped to the returned owner/key.
 	ListExpiredAuthorizationCodeKeys(ctx context.Context, batchSize int32) ([]ListExpiredAuthorizationCodeKeysRow, error)
 	// NULL tenant_id identifies a device code not yet approved by a user.
@@ -597,7 +604,6 @@ type Querier interface {
 	// for every published authority, nearly all of them scheduled for later.
 	// Session-stop delivery also counts work waiting in backoff, by its first enqueue.
 	ListMediaAuthorityObligationStats(ctx context.Context) ([]ListMediaAuthorityObligationStatsRow, error)
-	ListMediaAuthorityPayloads(ctx context.Context, authorityID string) ([][]byte, error)
 	ListMediaAuthorityPriorCells(ctx context.Context, arg ListMediaAuthorityPriorCellsParams) ([]string, error)
 	// What each cell's replicas do with media authority, independent of placement.
 	// A cell with no row has attested nothing.
@@ -623,9 +629,6 @@ type Querier interface {
 	// tenant_id after them. Without statistics YugabyteDB otherwise reads a whole
 	// tenant for every chapter. ARRAY(SELECT ...) keeps a long list a key lookup.
 	ListRecordingChapterHashes(ctx context.Context, arg ListRecordingChapterHashesParams) ([]string, error)
-	ListRetentionChoiceClips(ctx context.Context, arg ListRetentionChoiceClipsParams) ([]ListRetentionChoiceClipsRow, error)
-	ListRetentionChoiceDVRs(ctx context.Context, arg ListRetentionChoiceDVRsParams) ([]ListRetentionChoiceDVRsRow, error)
-	ListRetentionChoiceVODs(ctx context.Context, arg ListRetentionChoiceVODsParams) ([]ListRetentionChoiceVODsRow, error)
 	ListRevokedSessionRetentionKeys(ctx context.Context, arg ListRevokedSessionRetentionKeysParams) ([]ListRevokedSessionRetentionKeysRow, error)
 	// Platform-wide by design: Gateway replicas refuse every tenant's signed-out
 	// session tokens, so this read spans tenants. is_active is false for every
@@ -658,8 +661,10 @@ type Querier interface {
 	ListStreamsForward(ctx context.Context, arg ListStreamsForwardParams) ([]ListStreamsForwardRow, error)
 	ListStreamsForwardAfter(ctx context.Context, arg ListStreamsForwardAfterParams) ([]ListStreamsForwardAfterRow, error)
 	// Decisions about abuse that erasing the account would end, one row for each,
-	// with the ID that tells it from others of its kind. A blocklist entry counts
-	// when it came from the account or names one of its wallets, mailboxes or cards.
+	// with an ID of that very decision, so that settling it settles no later one of
+	// its kind. An entry that is added again keeps its row, so its reason, author and
+	// end belong to the ID. A blocklist entry counts when it came from the
+	// account or names one of its wallets, mailboxes or cards.
 	// A block that closing the account placed is no such decision.
 	ListTenantAbuseHolds(ctx context.Context, arg ListTenantAbuseHoldsParams) ([]ListTenantAbuseHoldsRow, error)
 	ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error)
@@ -722,10 +727,6 @@ type Querier interface {
 	// The stream's chapters that no recording row decides: a chapter with no link
 	// follows the stream, and one whose recording row is gone fails closed.
 	ListUnownedStreamChapters(ctx context.Context, arg ListUnownedStreamChaptersParams) ([]ListUnownedStreamChaptersRow, error)
-	ListUnsettledRetentionClips(ctx context.Context, arg ListUnsettledRetentionClipsParams) ([]ListUnsettledRetentionClipsRow, error)
-	// anchor_at is the earliest the recording can have ended; its cell knows the exact end.
-	ListUnsettledRetentionDVRs(ctx context.Context, arg ListUnsettledRetentionDVRsParams) ([]ListUnsettledRetentionDVRsRow, error)
-	ListUnsettledRetentionVODs(ctx context.Context, arg ListUnsettledRetentionVODsParams) ([]ListUnsettledRetentionVODsRow, error)
 	ListUserLiveStreamAuthorityTargets(ctx context.Context, arg ListUserLiveStreamAuthorityTargetsParams) ([]string, error)
 	ListUserWallets(ctx context.Context, arg ListUserWalletsParams) ([]ListUserWalletsRow, error)
 	ListVerifiedAdminEmails(ctx context.Context, tenantID string) ([]string, error)
@@ -740,6 +741,8 @@ type Querier interface {
 	// operator blocked with the clips, DVR recordings, DVR chapters and VOD assets
 	// made from it, and the streams and every asset of every suspended tenant.
 	ListWithheldAssetKeys(ctx context.Context) ([]string, error)
+	// Settling and repeating read the request, decide and write in one transaction.
+	LockAccountErasure(ctx context.Context, tenantID string) (LockAccountErasureRow, error)
 	LockArtifactCatalogKey(ctx context.Context, hashtext string) error
 	LockArtifactCreationIdentity(ctx context.Context, lockKey string) error
 	LockAuthSession(ctx context.Context, arg LockAuthSessionParams) (CommodoreAuthSession, error)
@@ -822,7 +825,6 @@ type Querier interface {
 	MarkMediaAuthorityVersionTombstone(ctx context.Context, arg MarkMediaAuthorityVersionTombstoneParams) (int64, error)
 	MarkMediaCellPlacementActivated(ctx context.Context, arg MarkMediaCellPlacementActivatedParams) error
 	MarkMediaPlacementChangesEffective(ctx context.Context, arg MarkMediaPlacementChangesEffectiveParams) (int64, error)
-	MarkRestoredChapter(ctx context.Context, arg MarkRestoredChapterParams) (int64, error)
 	MarkServiceEventOutboxClaimed(ctx context.Context, arg MarkServiceEventOutboxClaimedParams) error
 	MarkStreamThumbnailCleanupAcked(ctx context.Context, arg MarkStreamThumbnailCleanupAckedParams) error
 	MediaAuthorityRecoveryTime(ctx context.Context) (time.Time, error)
@@ -854,7 +856,9 @@ type Querier interface {
 	ReconcileMediaAuthorityPage(ctx context.Context, arg ReconcileMediaAuthorityPageParams) ([]ReconcileMediaAuthorityPageRow, error)
 	// Retries after a minute, doubling up to an hour.
 	RecordAccountErasureFailure(ctx context.Context, arg RecordAccountErasureFailureParams) error
-	// Changes nothing when another worker claimed the service meanwhile.
+	// Changes nothing when another worker claimed the service meanwhile. A completed
+	// service that deletes rows whose date passed stays completed, and is due until
+	// it has deleted all of them.
 	RecordAccountErasureResult(ctx context.Context, arg RecordAccountErasureResultParams) (int64, error)
 	RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistAuditParams) error
 	RecordManagedStreamActiveCluster(ctx context.Context, arg RecordManagedStreamActiveClusterParams) (int64, error)
@@ -901,12 +905,10 @@ type Querier interface {
 	// pause keeps a store that lists what it already deleted from being called
 	// without end.
 	ReopenAccountErasureService(ctx context.Context, arg ReopenAccountErasureServiceParams) error
-	// The customer changed the retention while the sweep wrote its own to the cell.
-	ReopenRetentionClips(ctx context.Context, arg ReopenRetentionClipsParams) error
-	// The customer changed the retention while the sweep wrote its own to the cell.
-	ReopenRetentionDVRs(ctx context.Context, arg ReopenRetentionDVRsParams) error
-	// The customer changed the retention while the sweep wrote its own to the cell.
-	ReopenRetentionVODs(ctx context.Context, arg ReopenRetentionVODsParams) error
+	// Starts a recorded erasure again. Consumers keep refusing events of the account.
+	RepeatAccountErasure(ctx context.Context, arg RepeatAccountErasureParams) error
+	// Keeps what earlier runs deleted and what nobody could confirm.
+	RepeatAccountErasureService(ctx context.Context, arg RepeatAccountErasureServiceParams) error
 	// One row per user_id and purpose: a request inside the cooldown of the last
 	// one changes nothing, a later one starts delivery again.
 	RequestAccountEmail(ctx context.Context, arg RequestAccountEmailParams) (int64, error)
@@ -925,8 +927,6 @@ type Querier interface {
 	ResolveDVRByInternalName(ctx context.Context, internalName string) (ResolveDVRByInternalNameRow, error)
 	ResolveDVRByPlaybackID(ctx context.Context, dollar_1 string) (ResolveDVRByPlaybackIDRow, error)
 	ResolveDVRTenantArtifact(ctx context.Context, arg ResolveDVRTenantArtifactParams) (ResolveDVRTenantArtifactRow, error)
-	// A chapter's artifact hash follows from its chapter ID.
-	ResolveDeletedAssetIdentity(ctx context.Context, arg ResolveDeletedAssetIdentityParams) ([]ResolveDeletedAssetIdentityRow, error)
 	// Operator-only identity resolution; subsequent diagnostic reads are tenant-filtered.
 	ResolveDiagnosticStreamTenant(ctx context.Context, arg ResolveDiagnosticStreamTenantParams) (string, error)
 	ResolveIdentifierCatalog(ctx context.Context, arg ResolveIdentifierCatalogParams) (ResolveIdentifierCatalogRow, error)
@@ -951,12 +951,6 @@ type Querier interface {
 	ResolveVODByInternalName(ctx context.Context, internalName string) (ResolveVODByInternalNameRow, error)
 	ResolveVODByPlaybackID(ctx context.Context, dollar_1 string) (ResolveVODByPlaybackIDRow, error)
 	ResolveVODTenantArtifact(ctx context.Context, arg ResolveVODTenantArtifactParams) (ResolveVODTenantArtifactRow, error)
-	RestoreClipRegistration(ctx context.Context, arg RestoreClipRegistrationParams) (int64, error)
-	// Access is the stream's, as when the recording started. restrict keeps media
-	// that was protected from becoming public with it: a signed token is needed
-	// until the customer sets a policy.
-	RestoreDVRRegistration(ctx context.Context, arg RestoreDVRRegistrationParams) (int64, error)
-	RestoreVODRegistration(ctx context.Context, arg RestoreVODRegistrationParams) (int64, error)
 	ResumeSignups(ctx context.Context, method string) (ResumeSignupsRow, error)
 	RetainDeletedStreamMediaPlacementPolicy(ctx context.Context, arg RetainDeletedStreamMediaPlacementPolicyParams) (int64, error)
 	// Freeze the horizon on departure, including unacknowledged and restored
@@ -1015,8 +1009,8 @@ type Querier interface {
 	// stored hash before handing the raw token to SMTP.
 	SetUnverifiedUserVerificationToken(ctx context.Context, arg SetUnverifiedUserVerificationTokenParams) (int64, error)
 	SetVODPlaybackPolicy(ctx context.Context, arg SetVODPlaybackPolicyParams) (SetVODPlaybackPolicyRow, error)
-	// Adds what an operator settled after the request, for blockers that were not
-	// settled before, and lets the waiting services ask again at once.
+	// Stores what an operator settled or confirmed after the request, and lets the
+	// waiting services ask again at once.
 	SettleAccountErasureBlockers(ctx context.Context, arg SettleAccountErasureBlockersParams) error
 	// The renewal of an object nobody uses. Dormant is not claimable, is not
 	// re-armed by reconciliation, and still counts as the authority's renewal, so
@@ -1025,12 +1019,6 @@ type Querier interface {
 	// A delivery whose version ran out before it could be made has nothing left to
 	// say and would only be refused. It leaves the queue.
 	SettleExpiredMediaAuthorityDeliveries(ctx context.Context, batchSize int32) (int64, error)
-	// Applies only while the row still says what the sweep decided from.
-	SettleRetentionClips(ctx context.Context, arg SettleRetentionClipsParams) (int64, error)
-	// Applies only while the row still says what the sweep decided from.
-	SettleRetentionDVRs(ctx context.Context, arg SettleRetentionDVRsParams) (int64, error)
-	// Applies only while the row still says what the sweep decided from.
-	SettleRetentionVODs(ctx context.Context, arg SettleRetentionVODsParams) (int64, error)
 	SettleStreamCleanupForFinalization(ctx context.Context, arg SettleStreamCleanupForFinalizationParams) (string, error)
 	SignupsPaused(ctx context.Context, method string) (bool, error)
 	SoftDeleteStream(ctx context.Context, arg SoftDeleteStreamParams) error

@@ -29,6 +29,7 @@ type ingestConsumerConfig struct {
 	mirrorPrefixes []string
 	dlqTopic       string
 	auth           kafka.Auth
+	erased         func(tenantID string) (bool, error)
 }
 
 // newIngestConsumer builds the Kafka consumer that projects every subscribed
@@ -37,10 +38,12 @@ type ingestConsumerConfig struct {
 func newIngestConsumer(cfg ingestConsumerConfig, analyticsHandler *handlers.AnalyticsHandler, metrics *handlers.PeriscopeMetrics, dlq dlqPublisher, logger logging.Logger) (*kafka.Consumer, []string, error) {
 	failures := consumerFailurePolicy{dlq: dlq, dlqTopic: cfg.dlqTopic, metrics: metrics, logger: logger}
 	flusher := &ingestBatchFlusher{newBuffer: analyticsHandler.NewWriteBuffer, failures: failures, metrics: metrics, logger: logger}
+	analyticsHandler.SkipErasedStreams(cfg.erased)
 	consumer, err := kafka.NewConsumer(cfg.brokers, cfg.groupID, cfg.clusterID, cfg.clientID, logger,
 		kafka.WithLagTracker(kafka.LagTrackerConfig{Gauge: metrics.KafkaLag}),
 		kafka.WithBatchFlusher(flusher),
 		kafka.WithAuth(cfg.auth),
+		kafka.WithoutErasedTenants(cfg.erased),
 	)
 	if err != nil {
 		return nil, nil, err

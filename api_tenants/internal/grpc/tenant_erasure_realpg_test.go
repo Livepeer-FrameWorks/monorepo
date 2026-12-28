@@ -65,4 +65,10 @@ func TestTenantErasureBlockers_RealPG(t *testing.T) {
 	exec(`UPDATE quartermaster.tenant_cluster_access SET is_active=false WHERE tenant_id=$1`, otherTenant)
 	exec(`UPDATE quartermaster.infrastructure_nodes SET status='retired' WHERE node_id='left'`)
 	expect(tenantID)
+
+	exec(`INSERT INTO quartermaster.tls_bundles(bundle_id,cluster_id,email) VALUES('own','retired','own@example.test'),('theirs','other','Ops@example.test')`)
+	held, elsewhere, err := server.tenantErasure().Addresses(t.Context(), tenantID, []string{"own@example.test", "ops@example.test"})
+	if err != nil || len(held) != 0 || !slices.Equal(elsewhere, []string{"ops@example.test"}) {
+		t.Fatalf("addresses = %v, elsewhere %v, %v", held, elsewhere, err)
+	}
 }

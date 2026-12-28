@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"testing"
@@ -433,5 +434,36 @@ func TestRunLagTrackerStopsWhenContextIsCancelled(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("lag tracker did not stop after context cancellation")
+	}
+}
+
+// A late event of an erased account must not reach a handler, and one whose
+// account cannot be checked must be read again.
+func TestConsumerRefusesEventsOfErasedTenants(t *testing.T) {
+	record := func(offset int64, tenant string) *kgo.Record {
+		return &kgo.Record{Topic: "t", Partition: int32(offset % 2), Offset: offset, Headers: []kgo.RecordHeader{{Key: "tenant_id", Value: []byte(tenant)}}}
+	}
+	var handled []int64
+	unknown := errors.New("list not read yet")
+	var options consumerOptions
+	WithoutErasedTenants(func(tenant string) (bool, error) {
+		if tenant == "unknown" {
+			return false, unknown
+		}
+		return tenant == "erased", nil
+	})(&options)
+	consumer := &Consumer{logger: logrus.New(), erased: options.erased, handlers: map[string]Handler{"t": func(_ context.Context, msg Message) error {
+		handled = append(handled, msg.Offset)
+		return nil
+	}}}
+	commit, failedAt := consumer.handleRecords(t.Context(), []*kgo.Record{record(0, "live"), record(2, "erased"), record(4, ""), record(6, "erased"), record(1, "unknown"), record(3, "live")})
+	if !slices.Equal(handled, []int64{0, 4}) {
+		t.Errorf("handled %v, want 0 and 4", handled)
+	}
+	if len(commit) != 1 || commit[0].Offset != 6 {
+		t.Errorf("commit = %v, want offset 6", commit)
+	}
+	if want := map[topicPartition]int64{{topic: "t", partition: 1}: 1}; len(failedAt) != 1 || failedAt[topicPartition{topic: "t", partition: 1}] != want[topicPartition{topic: "t", partition: 1}] {
+		t.Errorf("failed = %v, want %v", failedAt, want)
 	}
 }

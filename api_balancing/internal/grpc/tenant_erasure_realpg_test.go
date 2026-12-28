@@ -13,6 +13,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -35,11 +36,12 @@ func TestEraseTenantMediaDeletesEveryKind_RealPG(t *testing.T) {
 	server := &FoghornGRPCServer{db: db, logger: logger, lb: balancer.NewLoadBalancer(logger)}
 	const tenant, other = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 	service := context.WithValue(t.Context(), ctxkeys.KeyAuthType, "service")
-	request := &foghornpb.EraseTenantMediaRequest{TenantId: tenant, RequestedByUserId: "33333333-3333-4333-8333-333333333333"}
+	request := &foghornpb.EraseTenantMediaRequest{TenantId: tenant, RequestId: "44444444-4444-4444-8444-444444444444", RequestedByUserId: "33333333-3333-4333-8333-333333333333"}
 	if _, err := server.EraseTenantMedia(service, request); status.Code(err) != codes.Unavailable {
 		t.Fatalf("err = %v, want Unavailable without an eraser", err)
 	}
-	server.SetTenantEraser(&tenanterasure.Eraser{DB: db, Logger: logger, Nodes: func() (map[string]string, error) { return map[string]string{}, nil }})
+	server.SetTenantEraser(&tenanterasure.Eraser{DB: db, Logger: logger, Nodes: func() (map[string]string, error) { return map[string]string{}, nil },
+		Confirm: func(context.Context, string, string) ([]*erasurepb.ErasureBlocker, error) { return nil, nil }})
 
 	for _, row := range []struct{ hash, kind, status, origin, tenant string }{
 		{"clip-ready", "clip", "ready", "", tenant},

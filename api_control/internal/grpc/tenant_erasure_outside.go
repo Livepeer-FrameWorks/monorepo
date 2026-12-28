@@ -15,11 +15,16 @@ import (
 // The addresses belong to that account only. Repeating it is always safe.
 type TenantOutsideEraser func(ctx context.Context, requestID, tenantID string, addresses []string) (*erasurepb.EraseTenantDataResponse, error)
 
-// TenantAddressSource names the e-mail addresses a service holds for an account
-// and no other, and counts those that another account also has.
+// TenantAddressSource names the e-mail addresses a service holds for an account,
+// and which of them and of the candidates it holds for another one.
 type TenantAddressSource interface {
-	ListTenantAddresses(ctx context.Context, tenantID string) (own []string, shared int64, err error)
+	ListTenantAddresses(ctx context.Context, requestID, tenantID string, candidates []string) (held, elsewhere []string, err error)
 }
+
+// tenantAddressServices are the services besides Commodore that store addresses.
+// An address can be a sign-in here and belong to another account there, so an
+// outside system is called only after each of them answered.
+var tenantAddressServices = []string{"navigator", "purser", "quartermaster"}
 
 // OutsideSystemNotInUse is the eraser of a system that is not configured.
 func OutsideSystemNotInUse(_ context.Context, _, tenantID string, _ []string) (*erasurepb.EraseTenantDataResponse, error) {
@@ -37,17 +42,9 @@ func OutsideSystem(erase erasureserver.OutsideEraser) TenantOutsideEraser {
 	}
 }
 
-// eraseTenantOutside erases the account in one outside system, unless something
-// blocks the erasure as a whole.
+// eraseTenantOutside erases the account in one outside system.
 func (s *CommodoreServer) eraseTenantOutside(ctx context.Context, claim tenantErasureClaim, erase TenantOutsideEraser) (*erasurepb.EraseTenantDataResponse, error) {
-	blockers, err := s.erasureBlockers(ctx, claim.TenantID)
-	if err != nil {
-		return nil, fmt.Errorf("check what blocks the erasure: %w", err)
-	}
-	if len(blockers) > 0 {
-		return &erasurepb.EraseTenantDataResponse{TenantId: claim.TenantID, WaitingFor: blockers}, nil
-	}
-	addresses, shared, err := s.tenantAddresses(ctx, claim.TenantID)
+	addresses, shared, err := s.tenantAddresses(ctx, claim)
 	if err != nil {
 		return nil, err
 	}
@@ -61,27 +58,48 @@ func (s *CommodoreServer) eraseTenantOutside(ctx context.Context, claim tenantEr
 	return result, nil
 }
 
-// tenantAddresses lists the sign-in and billing addresses of the account, and
-// counts those that stay because another account uses them as well.
-func (s *CommodoreServer) tenantAddresses(ctx context.Context, tenantID string) ([]string, int64, error) {
+// tenantAddresses lists the addresses of the account that nobody else uses, and
+// counts the others, which stay. It first collects what every service holds for
+// the account, and then asks each about all of them.
+func (s *CommodoreServer) tenantAddresses(ctx context.Context, claim tenantErasureClaim) (own []string, shared int, err error) {
 	queries := commodoredb.New(s.db)
-	addresses, err := queries.ListTenantUserAddresses(ctx, tenantID)
+	addresses, err := queries.ListTenantUserAddresses(ctx, claim.TenantID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list the account's addresses: %w", err)
 	}
-	if s.billingAddresses == nil {
-		return nil, 0, fmt.Errorf("purser must name the account's billing addresses")
+	ask := func(service string, candidates []string) (held, elsewhere []string, askErr error) {
+		source := s.addressSources[service]
+		if source == nil {
+			return nil, nil, fmt.Errorf("%s must say which accounts use the addresses, and Commodore has no connection to it", service)
+		}
+		if held, elsewhere, askErr = source.ListTenantAddresses(ctx, claim.RequestID, claim.TenantID, candidates); askErr != nil {
+			return nil, nil, fmt.Errorf("ask %s which accounts use the addresses: %w", service, askErr)
+		}
+		return held, elsewhere, nil
 	}
-	billing, shared, err := s.billingAddresses.ListTenantAddresses(ctx, tenantID)
-	if err != nil {
-		return nil, 0, fmt.Errorf("ask purser for the account's billing addresses: %w", err)
+	for _, service := range tenantAddressServices {
+		held, _, askErr := ask(service, nil)
+		if askErr != nil {
+			return nil, 0, askErr
+		}
+		addresses = append(addresses, held...)
 	}
-	addresses = append(addresses, billing...)
 	slices.Sort(addresses)
 	addresses = slices.Compact(addresses)
-	others, err := queries.ListAddressesOfOtherTenants(ctx, commodoredb.ListAddressesOfOtherTenantsParams{TenantID: tenantID, Addresses: addresses})
+	if len(addresses) == 0 {
+		return nil, 0, nil
+	}
+	others, err := queries.ListAddressesOfOtherTenants(ctx, commodoredb.ListAddressesOfOtherTenantsParams{TenantID: claim.TenantID, Addresses: addresses})
 	if err != nil {
 		return nil, 0, fmt.Errorf("compare the account's addresses with other accounts: %w", err)
 	}
-	return slices.DeleteFunc(addresses, func(address string) bool { return slices.Contains(others, address) }), shared + int64(len(others)), nil
+	for _, service := range tenantAddressServices {
+		_, elsewhere, askErr := ask(service, addresses)
+		if askErr != nil {
+			return nil, 0, askErr
+		}
+		others = append(others, elsewhere...)
+	}
+	own = slices.DeleteFunc(slices.Clone(addresses), func(address string) bool { return slices.Contains(others, address) })
+	return own, len(addresses) - len(own), nil
 }

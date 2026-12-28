@@ -481,7 +481,7 @@ func main() {
 			PurserClient:                    purserGRPCClient,
 			TenantErasers:                   tenantErasers,
 			TenantOutsideErasers:            newTenantOutsideErasers(cfg, tenantEraserClients, listmonkClient, logger),
-			TenantBillingAddresses:          tenantBillingAddresses(tenantEraserClients),
+			TenantAddressSources:            tenantAddressSources(tenantEraserClients),
 			ListmonkClient:                  listmonkClient,
 			DecklogClient:                   decklogClient,
 			TokenHasher:                     tokenHasher,

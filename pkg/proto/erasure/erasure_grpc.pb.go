@@ -19,6 +19,161 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
+	TenantErasureAuthorityService_ConfirmErasure_FullMethodName    = "/erasure.TenantErasureAuthorityService/ConfirmErasure"
+	TenantErasureAuthorityService_ListErasedTenants_FullMethodName = "/erasure.TenantErasureAuthorityService/ListErasedTenants"
+)
+
+// TenantErasureAuthorityServiceClient is the client API for TenantErasureAuthorityService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+//
+// Served by Commodore, which owns the closed state of an account and the request
+// to erase it. Requires the service token.
+type TenantErasureAuthorityServiceClient interface {
+	// Confirms that a request to erase the account is open. A service asks before
+	// it erases anything. Fails with FAILED_PRECONDITION without such a request.
+	ConfirmErasure(ctx context.Context, in *ConfirmErasureRequest, opts ...grpc.CallOption) (*ConfirmErasureResponse, error)
+	// Lists the accounts whose events are refused, because their data was erased.
+	// Consumers of events read it again every minute.
+	ListErasedTenants(ctx context.Context, in *ListErasedTenantsRequest, opts ...grpc.CallOption) (*ListErasedTenantsResponse, error)
+}
+
+type tenantErasureAuthorityServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewTenantErasureAuthorityServiceClient(cc grpc.ClientConnInterface) TenantErasureAuthorityServiceClient {
+	return &tenantErasureAuthorityServiceClient{cc}
+}
+
+func (c *tenantErasureAuthorityServiceClient) ConfirmErasure(ctx context.Context, in *ConfirmErasureRequest, opts ...grpc.CallOption) (*ConfirmErasureResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ConfirmErasureResponse)
+	err := c.cc.Invoke(ctx, TenantErasureAuthorityService_ConfirmErasure_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *tenantErasureAuthorityServiceClient) ListErasedTenants(ctx context.Context, in *ListErasedTenantsRequest, opts ...grpc.CallOption) (*ListErasedTenantsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListErasedTenantsResponse)
+	err := c.cc.Invoke(ctx, TenantErasureAuthorityService_ListErasedTenants_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// TenantErasureAuthorityServiceServer is the server API for TenantErasureAuthorityService service.
+// All implementations must embed UnimplementedTenantErasureAuthorityServiceServer
+// for forward compatibility.
+//
+// Served by Commodore, which owns the closed state of an account and the request
+// to erase it. Requires the service token.
+type TenantErasureAuthorityServiceServer interface {
+	// Confirms that a request to erase the account is open. A service asks before
+	// it erases anything. Fails with FAILED_PRECONDITION without such a request.
+	ConfirmErasure(context.Context, *ConfirmErasureRequest) (*ConfirmErasureResponse, error)
+	// Lists the accounts whose events are refused, because their data was erased.
+	// Consumers of events read it again every minute.
+	ListErasedTenants(context.Context, *ListErasedTenantsRequest) (*ListErasedTenantsResponse, error)
+	mustEmbedUnimplementedTenantErasureAuthorityServiceServer()
+}
+
+// UnimplementedTenantErasureAuthorityServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedTenantErasureAuthorityServiceServer struct{}
+
+func (UnimplementedTenantErasureAuthorityServiceServer) ConfirmErasure(context.Context, *ConfirmErasureRequest) (*ConfirmErasureResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ConfirmErasure not implemented")
+}
+func (UnimplementedTenantErasureAuthorityServiceServer) ListErasedTenants(context.Context, *ListErasedTenantsRequest) (*ListErasedTenantsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListErasedTenants not implemented")
+}
+func (UnimplementedTenantErasureAuthorityServiceServer) mustEmbedUnimplementedTenantErasureAuthorityServiceServer() {
+}
+func (UnimplementedTenantErasureAuthorityServiceServer) testEmbeddedByValue() {}
+
+// UnsafeTenantErasureAuthorityServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to TenantErasureAuthorityServiceServer will
+// result in compilation errors.
+type UnsafeTenantErasureAuthorityServiceServer interface {
+	mustEmbedUnimplementedTenantErasureAuthorityServiceServer()
+}
+
+func RegisterTenantErasureAuthorityServiceServer(s grpc.ServiceRegistrar, srv TenantErasureAuthorityServiceServer) {
+	// If the following call panics, it indicates UnimplementedTenantErasureAuthorityServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&TenantErasureAuthorityService_ServiceDesc, srv)
+}
+
+func _TenantErasureAuthorityService_ConfirmErasure_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ConfirmErasureRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantErasureAuthorityServiceServer).ConfirmErasure(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantErasureAuthorityService_ConfirmErasure_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantErasureAuthorityServiceServer).ConfirmErasure(ctx, req.(*ConfirmErasureRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TenantErasureAuthorityService_ListErasedTenants_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListErasedTenantsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantErasureAuthorityServiceServer).ListErasedTenants(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantErasureAuthorityService_ListErasedTenants_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantErasureAuthorityServiceServer).ListErasedTenants(ctx, req.(*ListErasedTenantsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+// TenantErasureAuthorityService_ServiceDesc is the grpc.ServiceDesc for TenantErasureAuthorityService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var TenantErasureAuthorityService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "erasure.TenantErasureAuthorityService",
+	HandlerType: (*TenantErasureAuthorityServiceServer)(nil),
+	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ConfirmErasure",
+			Handler:    _TenantErasureAuthorityService_ConfirmErasure_Handler,
+		},
+		{
+			MethodName: "ListErasedTenants",
+			Handler:    _TenantErasureAuthorityService_ListErasedTenants_Handler,
+		},
+	},
+	Streams:  []grpc.StreamDesc{},
+	Metadata: "erasure.proto",
+}
+
+const (
 	TenantErasureService_CountTenantData_FullMethodName     = "/erasure.TenantErasureService/CountTenantData"
 	TenantErasureService_EraseTenantData_FullMethodName     = "/erasure.TenantErasureService/EraseTenantData"
 	TenantErasureService_EraseOutsideSystem_FullMethodName  = "/erasure.TenantErasureService/EraseOutsideSystem"

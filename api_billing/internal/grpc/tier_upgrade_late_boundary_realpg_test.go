@@ -71,7 +71,7 @@ VALUES($1,'paid',20,20,NOW(),$2,$3,2000,'EUR',1,CURRENT_DATE,NOW())`, tenant, st
 			logger := logging.NewLogger()
 			client := billingstripe.NewClient(billingstripe.Config{SecretKey: "sk_fixture", Logger: logger})
 			service := handlers.NewService(db, logger, nil, nil, mollieClient, client, nil)
-			handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil)
+			handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil, nil)
 			stageErr := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
 				_, err := service.StageTierUpgradeTx(ctx, tx, tenant, target, start, end)
 				return err

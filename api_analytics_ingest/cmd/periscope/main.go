@@ -14,6 +14,7 @@ import (
 	"frameworks/api_analytics_ingest/internal/appconfig"
 	"frameworks/api_analytics_ingest/internal/database/periscopeingestdb"
 	"frameworks/api_analytics_ingest/internal/handlers"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -111,6 +112,19 @@ func main() {
 		dlq = dlqProducer
 	}
 
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that lists erased accounts")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
+	fence := erasureclient.NewFence(erasureAuthority, logger)
+	fenceCtx, stopFence := context.WithCancel(context.Background())
+	defer stopFence()
+	go fence.Run(fenceCtx)
+
 	// domain.events has one canonical name and no setting.
 	consumer, subscribedTopics, err := newIngestConsumer(ingestConsumerConfig{
 		brokers:   cfg.KafkaBrokers,
@@ -126,6 +140,7 @@ func main() {
 		},
 		mirrorPrefixes: cfg.MirrorRegionPrefixes,
 		dlqTopic:       dlqTopic,
+		erased:         fence.Erased,
 	}, analyticsHandler, metrics, dlq, logger)
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create Kafka consumer")

@@ -48,7 +48,7 @@ base_fee_period_start,base_fee_period_end,presentment_amount_cents,presentment_c
 VALUES ($1,'paid',20,20,NOW(),$2,$3,2500,'USD',1.25,CURRENT_DATE,NOW())`, tenant, start, end)
 	logger := logging.NewLogger()
 	service := handlers.NewService(db, logger, nil, nil, nil, nil, nil)
-	handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil)
+	handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil, nil)
 	server := &PurserServer{db: db, logger: logger, billing: service}
 	response, err := server.ChangeBillingTier(ctx, &purserpb.ChangeBillingTierRequest{TenantId: tenant, TierId: newTier})
 	if err != nil {

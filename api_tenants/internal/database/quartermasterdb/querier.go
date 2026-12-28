@@ -184,6 +184,9 @@ type Querier interface {
 	ListBootstrapServiceInstances(ctx context.Context, arg ListBootstrapServiceInstancesParams) ([]ListBootstrapServiceInstancesRow, error)
 	ListBootstrapTLSBundles(ctx context.Context, bundleIds []string) ([]ListBootstrapTLSBundlesRow, error)
 	ListBootstrapTenantAliases(ctx context.Context) ([]ListBootstrapTenantAliasesRow, error)
+	// Which of the addresses a certificate of a cluster of another owner was
+	// requested with.
+	ListClusterCertificateAddresses(ctx context.Context, arg ListClusterCertificateAddressesParams) ([]string, error)
 	ListContainmentAccess(ctx context.Context, arg ListContainmentAccessParams) ([]ListContainmentAccessRow, error)
 	ListContainmentClusters(ctx context.Context, tenantID string) ([]ListContainmentClustersRow, error)
 	// Tokens that can still enroll, issued to the tenant or for a cluster it owns.

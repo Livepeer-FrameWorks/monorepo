@@ -159,7 +159,7 @@ func TestOperatorTierChangeCacheFailure_RealPG(t *testing.T) {
 				t.Cleanup(func() { stripeapi.SetBackend(stripeapi.APIBackend, previous) })
 				client := billingstripe.NewClient(billingstripe.Config{SecretKey: "sk_test_fixture", Logger: server.logger})
 				server.billing = handlers.NewService(db, server.logger, nil, nil, nil, client, nil)
-				handlers.NewJobManager(db, server.logger, nil, nil, nil, nil, server.billing, nil)
+				handlers.NewJobManager(db, server.logger, nil, nil, nil, nil, server.billing, nil, nil)
 			}
 			var err error
 			switch operation {

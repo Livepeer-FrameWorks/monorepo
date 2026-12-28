@@ -9,6 +9,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 const countTenantACMEAccounts = `-- name: CountTenantACMEAccounts :one
@@ -91,6 +93,43 @@ func (q *Queries) GetTenantACMEAccount(ctx context.Context, arg GetTenantACMEAcc
 		&i.Ca,
 	)
 	return i, err
+}
+
+const listCertificateAddressesOfOthers = `-- name: ListCertificateAddressesOfOthers :many
+SELECT DISTINCT lower(btrim(email))::text AS address
+FROM navigator.acme_accounts
+WHERE tenant_id IS DISTINCT FROM $1::text::uuid AND lower(btrim(email)) = ANY($2::text[])
+ORDER BY address
+`
+
+type ListCertificateAddressesOfOthersParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	Addresses []string `db:"addresses" json:"addresses"`
+}
+
+// Which of the addresses belong to a certificate account of another tenant or of
+// the platform.
+func (q *Queries) ListCertificateAddressesOfOthers(ctx context.Context, arg ListCertificateAddressesOfOthersParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listCertificateAddressesOfOthers, arg.TenantID, pq.Array(arg.Addresses))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTenantACMEAccounts = `-- name: ListTenantACMEAccounts :many

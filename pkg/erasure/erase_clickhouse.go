@@ -16,6 +16,8 @@ var (
 	analyticsTime = eraseTime
 	// analyticsPoll is the time between two looks at their progress.
 	analyticsPoll = 250 * time.Millisecond
+	// analyticsAtOnce bounds the tables that are rewritten at the same time.
+	analyticsAtOnce = 2
 )
 
 // eraseAnalytics deletes rows of one account in ClickHouse, empties what rows of
@@ -35,7 +37,13 @@ func (b *sqlBuilder) eraseAnalytics(ctx context.Context, conn *sql.DB) (Result, 
 	if err != nil {
 		return result, err
 	}
-	for _, name := range tables {
+	var left []string
+	for i, name := range tables {
+		// Each one rewrites every part of its table that holds a row, on every server.
+		if len(pending) >= analyticsAtOnce {
+			left = tables[i:]
+			break
+		}
 		if _, running := pending[name]; running {
 			continue
 		}
@@ -55,6 +63,9 @@ func (b *sqlBuilder) eraseAnalytics(ctx context.Context, conn *sql.DB) (Result, 
 			return result, fmt.Errorf("blank %s: %w", name, blankErr)
 		}
 		result.Anonymised += blanked
+		if rows+blanked > 0 {
+			pending[name] = nil
+		}
 	}
 	for deadline := time.Now().Add(analyticsTime); ; {
 		if result.Waiting, err = b.analyticsWaiting(ctx, conn); err != nil {
@@ -62,6 +73,10 @@ func (b *sqlBuilder) eraseAnalytics(ctx context.Context, conn *sql.DB) (Result, 
 		}
 		if result.Waiting == "" {
 			break
+		}
+		if len(left) > 0 {
+			result.Waiting += fmt.Sprintf("; tables that follow after it: %d", len(left))
+			return result, nil
 		}
 		if time.Now().After(deadline) {
 			return result, nil
@@ -71,6 +86,10 @@ func (b *sqlBuilder) eraseAnalytics(ctx context.Context, conn *sql.DB) (Result, 
 			return result, ctx.Err()
 		case <-time.After(analyticsPoll):
 		}
+	}
+	if len(left) > 0 {
+		result.Waiting = fmt.Sprintf("tables that follow: %d", len(left))
+		return result, nil
 	}
 	// Rows that another server took in count too.
 	for _, name := range tables {

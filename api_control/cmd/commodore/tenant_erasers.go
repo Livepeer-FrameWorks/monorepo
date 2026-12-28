@@ -73,12 +73,14 @@ func newTenantErasers(cfg *appconfig.Commodore, logger logging.Logger) (map[stri
 const deckhand = "deckhand"
 
 // newTenantOutsideErasers names what erases an account in each outside system.
-// Purser, Navigator and Deckhand hold the access to theirs; without one of the
-// first two, erasure requests stay open.
+// Purser, Navigator and Deckhand hold the access to theirs, and Skipper and
+// Lookout know which of theirs are configured. A system without its service
+// needs an operator's confirmation.
 func newTenantOutsideErasers(cfg *appconfig.Commodore, clients map[string]*erasureclient.GRPCClient, subscribers *listmonk.Client, logger logging.Logger) map[string]commodoregrpc.TenantOutsideEraser {
 	erasers := map[string]commodoregrpc.TenantOutsideEraser{}
 	for system, service := range map[string]string{
 		"stripe": "purser", "mollie": "purser", "dns providers": "navigator", "certificate authorities": "navigator", "chatwoot": deckhand,
+		"language models": "skipper", "search providers": "skipper", "operator notifications": "lookout",
 	} {
 		client := clients[service]
 		if client == nil {
@@ -104,7 +106,7 @@ func newsletterEraser(configured bool, subscribers *listmonk.Client) erasureserv
 	if subscribers == nil {
 		return func(context.Context, erasureserver.OutsideRequest) (erasureserver.OutsideResult, error) {
 			if configured {
-				return erasureserver.OutsideResult{Unconfirmed: []string{"newsletter subscribers in Listmonk, because Commodore has an address of it but no credentials"}}, nil
+				return erasureserver.OutsideResult{NeedsConfirmation: true, Unconfirmed: []string{"newsletter subscribers in Listmonk, because Commodore has an address of it but no credentials"}}, nil
 			}
 			return erasureserver.OutsideResult{NotApplicable: true}, nil
 		}
@@ -147,7 +149,7 @@ func sentMailEraser(cfg *appconfig.Commodore, logger logging.Logger) erasureserv
 		if cfg.SMTPHost == "" {
 			return erasureserver.OutsideResult{NotApplicable: true}, nil
 		}
-		return erasureserver.OutsideResult{Unconfirmed: []string{"copies of sent mail at the mail provider, because SMTP offers no way to delete them; delete them there or set EMAIL_JMAP_SESSION_URL and EMAIL_JMAP_TOKEN"}}, nil
+		return erasureserver.OutsideResult{NeedsConfirmation: true, Unconfirmed: []string{"copies of sent mail at the mail provider, because SMTP offers no way to delete them; delete them there or set EMAIL_JMAP_SESSION_URL and EMAIL_JMAP_TOKEN"}}, nil
 	}
 }
 
@@ -165,10 +167,11 @@ func eraseSentMail(mailbox sentMailDeleter, fromDomain string) erasureserver.Out
 	}
 }
 
-// tenantBillingAddresses is Purser, or nil without a connection to it.
-func tenantBillingAddresses(clients map[string]*erasureclient.GRPCClient) commodoregrpc.TenantAddressSource {
-	if purser := clients["purser"]; purser != nil {
-		return purser
+// tenantAddressSources are the services that say which accounts use an address.
+func tenantAddressSources(clients map[string]*erasureclient.GRPCClient) map[string]commodoregrpc.TenantAddressSource {
+	sources := map[string]commodoregrpc.TenantAddressSource{}
+	for service, client := range clients {
+		sources[service] = client
 	}
-	return nil
+	return sources
 }

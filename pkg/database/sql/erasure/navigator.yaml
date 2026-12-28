@@ -12,6 +12,14 @@ tables:
       - prefix:
           lease_key: ["certificate:{tenant}:"]
     columns: lease_key lease_owner lease_until updated_at
+  # A key names the CA account of a tenant, or a digest of domain names, which tells
+  # nothing about the account and goes seven days after its date.
+  navigator.certificate_order_retries:
+    rule: delete
+    tenant:
+      - prefix:
+          order_key: ["ca:letsencrypt:{tenant}", "ca:google-trust:{tenant}"]
+    columns: order_key failures next_attempt_at updated_at
   navigator.certificates:
     rule: delete
     tenant: tenant_id

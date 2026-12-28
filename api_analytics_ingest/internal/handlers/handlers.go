@@ -84,6 +84,21 @@ type AnalyticsHandler struct {
 	clickhouse    clickhouseConn
 	logger        logging.Logger
 	metrics       *PeriscopeMetrics
+	erased        func(tenantID string) (bool, error)
+}
+
+// SkipErasedStreams makes the handler drop events about streams of erased
+// accounts. The consumer drops those whose own account was erased; an event of
+// another account can still name such a stream.
+func (h *AnalyticsHandler) SkipErasedStreams(erased func(tenantID string) (bool, error)) {
+	h.erased = erased
+}
+
+func (h *AnalyticsHandler) streamErased(tenantID string) (bool, error) {
+	if h.erased == nil || tenantID == "" {
+		return false, nil
+	}
+	return h.erased(tenantID)
 }
 
 type clickhouseBatch = periscopeingestdb.Batch
@@ -1977,6 +1992,9 @@ func (h *AnalyticsHandler) processLoadBalancing(ctx context.Context, event kafka
 	if err := h.parseProtobufData(event, &mt); err != nil {
 		return fmt.Errorf("failed to parse MistTrigger: %w", err)
 	}
+	if erased, err := h.streamErased(mt.GetLoadBalancingData().GetStreamTenantId()); err != nil || erased {
+		return err
+	}
 	if err := h.requireContentIdentity(ctx, event, mistTriggerStreamID(&mt), mistTriggerArtifactHash(&mt)); err != nil {
 		return err
 	}
@@ -3649,6 +3667,9 @@ func (h *AnalyticsHandler) processFederationEvent(ctx context.Context, event kaf
 		return fmt.Errorf("unexpected payload for federation_event")
 	}
 	fed := tp.FederationEventData
+	if erased, err := h.streamErased(fed.GetStreamTenantId()); err != nil || erased {
+		return err
+	}
 
 	eventType := strings.ToLower(fed.GetEventType().String())
 	env := analyticsEnvelopeColumns(event)

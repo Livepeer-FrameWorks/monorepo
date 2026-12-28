@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"frameworks/api_balancing/internal/tenanterasure"
@@ -26,7 +27,13 @@ func TestEraseTenantMediaKeepsCustomersApart(t *testing.T) {
 	}
 	defer db.Close()
 	server := &FoghornGRPCServer{db: db, logger: logging.NewLogger()}
-	server.SetTenantEraser(&tenanterasure.Eraser{DB: db, Logger: server.logger})
+	request, unconfirmed := "33333333-3333-3333-3333-333333333333", error(nil)
+	server.SetTenantEraser(&tenanterasure.Eraser{DB: db, Logger: server.logger, Confirm: func(_ context.Context, requestID, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
+		if requestID != request || tenantID != tenantA {
+			t.Errorf("asked to confirm %s for %s", requestID, tenantID)
+		}
+		return nil, unconfirmed
+	}})
 
 	customer := context.WithValue(context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "user-b"), ctxkeys.KeyTenantID, tenantB)
 	for _, tenant := range []string{tenantA, tenantB} {
@@ -35,9 +42,17 @@ func TestEraseTenantMediaKeepsCustomersApart(t *testing.T) {
 		}
 	}
 	service := context.WithValue(t.Context(), ctxkeys.KeyAuthType, "service")
+	// Without a row here the cell knows nothing of the account; Commodore does.
+	for failure, want := range map[error]codes.Code{status.Error(codes.FailedPrecondition, "no request"): codes.FailedPrecondition, errors.New("offline"): codes.Unavailable} {
+		unconfirmed = failure
+		if _, err := server.EraseTenantMedia(service, &foghornpb.EraseTenantMediaRequest{RequestId: request, TenantId: tenantA}); status.Code(err) != want {
+			t.Errorf("Commodore answers %v: %v, want %s", failure, err, want)
+		}
+	}
+	unconfirmed = nil
 	mock.ExpectQuery("GetTenantAuthorityForErasure").WithArgs(tenantA).
 		WillReturnRows(sqlmock.NewRows([]string{"decision_reason", "expired"}).AddRow("", false))
-	if _, err := server.EraseTenantMedia(service, &foghornpb.EraseTenantMediaRequest{TenantId: tenantA}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := server.EraseTenantMedia(service, &foghornpb.EraseTenantMediaRequest{RequestId: request, TenantId: tenantA}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("open account: %v, want FailedPrecondition", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

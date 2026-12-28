@@ -7,6 +7,8 @@ package purserdb
 
 import (
 	"context"
+
+	"github.com/lib/pq"
 )
 
 const getTenantErasureBlockers = `-- name: GetTenantErasureBlockers :one
@@ -28,7 +30,11 @@ SELECT
      SELECT 1 FROM purser.tenant_billing_closures c
      WHERE c.tenant_id = $1::text::uuid
        AND c.finalized_at IS NOT NULL AND c.providers_cancelled_at IS NOT NULL
-   ))::boolean AS closure_unfinished
+   ))::boolean AS closure_unfinished,
+  (SELECT COUNT(*) FROM purser.operator_credit_ledger l
+   WHERE l.cluster_owner_tenant_id = $1::text::uuid AND l.status IN ('accruing', 'eligible', 'held'))::bigint AS open_credits,
+  (SELECT COUNT(*) FROM purser.operator_payouts p
+   WHERE p.cluster_owner_tenant_id = $1::text::uuid AND p.status IN ('pending', 'processing', 'failed'))::bigint AS open_payouts
 `
 
 type GetTenantErasureBlockersRow struct {
@@ -36,6 +42,8 @@ type GetTenantErasureBlockersRow struct {
 	OpenSubscriptions int32 `db:"open_subscriptions" json:"open_subscriptions"`
 	OpenPayments      int32 `db:"open_payments" json:"open_payments"`
 	ClosureUnfinished bool  `db:"closure_unfinished" json:"closure_unfinished"`
+	OpenCredits       int64 `db:"open_credits" json:"open_credits"`
+	OpenPayouts       int64 `db:"open_payouts" json:"open_payouts"`
 }
 
 // The billing work that still needs the tenant's billing data. An account
@@ -48,41 +56,50 @@ func (q *Queries) GetTenantErasureBlockers(ctx context.Context, tenantID string)
 		&i.OpenSubscriptions,
 		&i.OpenPayments,
 		&i.ClosureUnfinished,
+		&i.OpenCredits,
+		&i.OpenPayouts,
 	)
 	return i, err
 }
 
 const listTenantBillingAddresses = `-- name: ListTenantBillingAddresses :many
 WITH addresses AS (
-  SELECT lower(btrim(billing_email)) AS address, tenant_id FROM purser.tenant_subscriptions WHERE COALESCE(btrim(billing_email), '') <> ''
-  UNION SELECT lower(btrim(customer_email)), tenant_id FROM purser.crypto_invoices WHERE btrim(customer_email) <> ''
+  SELECT billing_email AS address, tenant_id FROM purser.tenant_subscriptions
+  UNION ALL SELECT billing_email, tenant_id FROM purser.pending_topups
+  UNION ALL SELECT customer_email, tenant_id FROM purser.crypto_invoices
+  UNION ALL SELECT recipient, tenant_id FROM purser.invoice_email_outbox
+  UNION ALL SELECT contact_email, tenant_id FROM purser.cluster_owners
 )
-SELECT a.address::text AS address,
-  EXISTS (SELECT 1 FROM addresses o WHERE o.address = a.address AND o.tenant_id <> a.tenant_id)::boolean AS shared
+SELECT DISTINCT lower(btrim(a.address))::text AS address
 FROM addresses a
-WHERE a.tenant_id = $1::text::uuid
-ORDER BY a.address
+WHERE COALESCE(btrim(a.address), '') <> ''
+  AND CASE WHEN $1::boolean
+           THEN a.tenant_id <> $2::text::uuid AND lower(btrim(a.address)) = ANY($3::text[])
+           ELSE a.tenant_id = $2::text::uuid END
+ORDER BY address
 `
 
-type ListTenantBillingAddressesRow struct {
-	Address string `db:"address" json:"address"`
-	Shared  bool   `db:"shared" json:"shared"`
+type ListTenantBillingAddressesParams struct {
+	Elsewhere  bool     `db:"elsewhere" json:"elsewhere"`
+	TenantID   string   `db:"tenant_id" json:"tenant_id"`
+	Candidates []string `db:"candidates" json:"candidates"`
 }
 
-// The addresses that billing mail of the tenant went to.
-func (q *Queries) ListTenantBillingAddresses(ctx context.Context, tenantID string) ([]ListTenantBillingAddressesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTenantBillingAddresses, tenantID)
+// Every address that Purser holds for the tenant or, when elsewhere is set, those
+// of the candidates that it holds for another tenant.
+func (q *Queries) ListTenantBillingAddresses(ctx context.Context, arg ListTenantBillingAddressesParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantBillingAddresses, arg.Elsewhere, arg.TenantID, pq.Array(arg.Candidates))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListTenantBillingAddressesRow{}
+	items := []string{}
 	for rows.Next() {
-		var i ListTenantBillingAddressesRow
-		if err := rows.Scan(&i.Address, &i.Shared); err != nil {
+		var address string
+		if err := rows.Scan(&address); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, address)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -139,16 +156,19 @@ WITH customers AS (
   UNION SELECT provider::text, provider_customer_id::text, tenant_id FROM purser.payment_provider_intents
   UNION SELECT provider::text, provider_object_id::text, tenant_id FROM purser.provider_payment_objects WHERE object_type = 'customer'
 )
-SELECT c.customer_id::text AS customer_id,
-  EXISTS (SELECT 1 FROM customers o WHERE o.provider = c.provider AND o.customer_id = c.customer_id AND o.tenant_id <> c.tenant_id)::boolean AS shared
+SELECT c.customer_id::text AS customer_id, bool_or(c.tenant_id <> $1::text::uuid)::boolean AS shared
 FROM customers c
-WHERE c.tenant_id = $1::text::uuid AND c.provider = $2::text AND COALESCE(c.customer_id, '') <> ''
+WHERE c.provider = $2::text AND COALESCE(c.customer_id, '') <> ''
+  AND (c.customer_id = ANY($3::text[])
+       OR c.customer_id IN (SELECT own.customer_id FROM customers own WHERE own.provider = $2::text AND own.tenant_id = $1::text::uuid))
+GROUP BY c.customer_id
 ORDER BY c.customer_id
 `
 
 type ListTenantProviderCustomersParams struct {
-	TenantID string `db:"tenant_id" json:"tenant_id"`
-	Provider string `db:"provider" json:"provider"`
+	TenantID string   `db:"tenant_id" json:"tenant_id"`
+	Provider string   `db:"provider" json:"provider"`
+	Found    []string `db:"found" json:"found"`
 }
 
 type ListTenantProviderCustomersRow struct {
@@ -156,10 +176,11 @@ type ListTenantProviderCustomersRow struct {
 	Shared     bool   `db:"shared" json:"shared"`
 }
 
-// Every customer the tenant has or had at a payment provider. A customer that
-// another tenant also uses is shared and must stay.
+// Every customer the tenant has or had at a payment provider, and those of the
+// found ones that another tenant has. A customer of another tenant is shared and
+// must stay.
 func (q *Queries) ListTenantProviderCustomers(ctx context.Context, arg ListTenantProviderCustomersParams) ([]ListTenantProviderCustomersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTenantProviderCustomers, arg.TenantID, arg.Provider)
+	rows, err := q.db.QueryContext(ctx, listTenantProviderCustomers, arg.TenantID, arg.Provider, pq.Array(arg.Found))
 	if err != nil {
 		return nil, err
 	}

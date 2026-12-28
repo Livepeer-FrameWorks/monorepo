@@ -58,6 +58,14 @@ func authInterceptor(serviceToken string) grpc.UnaryClientInterceptor {
 
 // NewGRPCClient dials the service.
 func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
+	conn, err := dial(config, authInterceptor(config.ServiceToken))
+	if err != nil {
+		return nil, err
+	}
+	return &GRPCClient{conn: conn, client: erasurepb.NewTenantErasureServiceClient(conn), timeout: config.Timeout}, nil
+}
+
+func dial(config GRPCConfig, authorize grpc.UnaryClientInterceptor) (*grpc.ClientConn, error) {
 	if config.Service == "" || config.Timeout <= 0 {
 		return nil, errors.New("erasure client needs a service and a timeout")
 	}
@@ -74,14 +82,14 @@ func NewGRPCClient(config GRPCConfig) (*GRPCClient, error) {
 	target, opts := grpcutil.ReplicaTarget(config.GRPCAddr)
 	opts = append(opts, transport, grpcutil.WithReconnectBackoff(), grpcutil.ReplicaClientKeepalive(),
 		grpc.WithChainUnaryInterceptor(
-			authInterceptor(config.ServiceToken),
+			authorize,
 			clients.FailsafeUnaryInterceptor(config.Service, config.Logger, clients.WithRPCTimeout(config.Timeout)),
 		))
 	conn, err := grpc.NewClient(target, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("connect to %s gRPC: %w", config.Service, err)
 	}
-	return &GRPCClient{conn: conn, client: erasurepb.NewTenantErasureServiceClient(conn), timeout: config.Timeout}, nil
+	return conn, nil
 }
 
 // Close closes the connection.
@@ -104,11 +112,12 @@ func (c *GRPCClient) Blockers(ctx context.Context, tenantID string) ([]*erasurep
 }
 
 // EraseTenantData erases a bounded part of the account's data in the service.
-// It must be repeated until the response is done.
-func (c *GRPCClient) EraseTenantData(ctx context.Context, requestID, tenantID string) (*erasurepb.EraseTenantDataResponse, error) {
+// It must be repeated, with resume_at of the last response, until the response
+// is done.
+func (c *GRPCClient) EraseTenantData(ctx context.Context, requestID, tenantID, resumeAt string) (*erasurepb.EraseTenantDataResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	return c.client.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID})
+	return c.client.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID, ResumeAt: resumeAt})
 }
 
 // EraseOutsideSystem erases the account in one outside system that the service
@@ -119,11 +128,14 @@ func (c *GRPCClient) EraseOutsideSystem(ctx context.Context, requestID, tenantID
 	return c.client.EraseOutsideSystem(ctx, &erasurepb.EraseOutsideSystemRequest{RequestId: requestID, TenantId: tenantID, System: system, EmailAddresses: emails})
 }
 
+// addressTimeout bounds one lookup of addresses, which reads a few rows.
+const addressTimeout = 15 * time.Second
+
 // ListTenantAddresses names the e-mail addresses that the service holds for the
-// account and no other, and counts those that another account also has.
-func (c *GRPCClient) ListTenantAddresses(ctx context.Context, tenantID string) ([]string, int64, error) {
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+// account, and which of them and of the candidates it also holds for another.
+func (c *GRPCClient) ListTenantAddresses(ctx context.Context, requestID, tenantID string, candidates []string) (held, elsewhere []string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, min(c.timeout, addressTimeout))
 	defer cancel()
-	response, err := c.client.ListTenantAddresses(ctx, &erasurepb.ListTenantAddressesRequest{TenantId: tenantID})
-	return response.GetEmailAddresses(), response.GetShared(), err
+	response, err := c.client.ListTenantAddresses(ctx, &erasurepb.ListTenantAddressesRequest{RequestId: requestID, TenantId: tenantID, Candidates: candidates})
+	return response.GetEmailAddresses(), response.GetUsedElsewhere(), err
 }

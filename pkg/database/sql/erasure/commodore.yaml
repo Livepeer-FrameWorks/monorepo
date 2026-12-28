@@ -20,12 +20,13 @@ tables:
     columns:
       tenant_id service cell_id stage state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
       attempted_at
-      retry_after failures last_error waiting_for unconfirmed kept_outside not_applicable completed_at
+      retry_after failures last_error waiting_for unconfirmed kept_outside not_applicable
+      needs_confirmation resume_at kept_next completed_at
   commodore.account_erasures:
     rule: not_personal
     tenant: tenant_id
     columns: tenant_id id state reference verification_method requested_by requested_at media_cells
-      settled_blockers started_at progressed_at completed_at
+      settled_blockers started_at progressed_at completed_at fenced_at repeated_at repeated_by
   commodore.account_email_outbox:
     rule: delete
     tenant: tenant_id

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,23 +39,29 @@ func (erasureTenants) ListActiveTenants(context.Context) ([]string, error) {
 	return nil, errors.New("not used")
 }
 
-// scriptedEraser answers its calls in order and repeats the last answer.
+// scriptedEraser answers its calls in order and repeats the last answer. The
+// recount calls all of them at the same time.
 type scriptedEraser struct {
+	mu       *sync.Mutex
 	name     string
 	calls    *[]string
 	blockers []*erasurepb.ErasureBlocker
 	answers  []any // *erasurepb.EraseTenantDataResponse or error
+	resumed  []string
 }
 
 func (e *scriptedEraser) Blockers(context.Context, string) ([]*erasurepb.ErasureBlocker, error) {
 	return e.blockers, nil
 }
 
-func (e *scriptedEraser) EraseTenantData(_ context.Context, requestID, tenantID string) (*erasurepb.EraseTenantDataResponse, error) {
+func (e *scriptedEraser) EraseTenantData(_ context.Context, requestID, tenantID, resumeAt string) (*erasurepb.EraseTenantDataResponse, error) {
 	if _, err := uuid.Parse(requestID); err != nil || tenantID == "" {
 		return nil, errors.New("the call names no request or tenant")
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	*e.calls = append(*e.calls, e.name)
+	e.resumed = append(e.resumed, resumeAt)
 	if len(e.answers) == 0 {
 		return erasedAll(0), nil
 	}
@@ -75,6 +82,7 @@ func erasedAll(deleted int64) *erasurepb.EraseTenantDataResponse {
 
 // scriptedMedia answers the media step until left is empty.
 type scriptedMedia struct {
+	mu    *sync.Mutex
 	calls *[]string
 	left  []MediaRemaining
 	lost  []MediaRemaining
@@ -85,6 +93,8 @@ func (m *scriptedMedia) EraseTenantMedia(_ context.Context, tenantID, operatorID
 	if tenantID == "" || operatorID != "operator-1" {
 		return MediaErasure{}, errors.New("the call names no tenant or not the operator who asked")
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	*m.calls = append(*m.calls, erasureStepMedia)
 	return MediaErasure{Remaining: m.left, Unconfirmed: m.lost}, m.err
 }
@@ -94,6 +104,7 @@ type erasureFixture struct {
 	db       *sql.DB
 	server   *CommodoreServer
 	tenant   string
+	mu       sync.Mutex
 	calls    []string
 	services map[string]*scriptedEraser
 	media    *scriptedMedia
@@ -116,9 +127,12 @@ const erasureTenantName = "Example Studio"
 // Commodore does not carry out itself.
 func newErasureFixture(t *testing.T) *erasureFixture {
 	f := &erasureFixture{t: t, db: openErasureDatabase(t), tenant: uuid.NewString(), services: map[string]*scriptedEraser{}}
-	f.server = &CommodoreServer{db: f.db, logger: logrus.New(), authorityTenantSource: erasureTenants{erasureTenantName}, erasers: map[string]TenantEraser{}, outsideErasers: map[string]TenantOutsideEraser{}, billingAddresses: &fakeBillingAddresses{}}
+	f.server = &CommodoreServer{db: f.db, logger: logrus.New(), authorityTenantSource: erasureTenants{erasureTenantName}, erasers: map[string]TenantEraser{}, outsideErasers: map[string]TenantOutsideEraser{}, addressSources: map[string]TenantAddressSource{}}
+	for _, service := range tenantAddressServices {
+		f.server.addressSources[service] = &fakeAddresses{}
+	}
 	f.server.cardFingerprints = &f.cards
-	f.media = &scriptedMedia{calls: &f.calls}
+	f.media = &scriptedMedia{mu: &f.mu, calls: &f.calls}
 	f.server.mediaEraser = f.media
 	f.server.controlRecipientLookup = func(_ context.Context, request *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
 		answer := &quartermasterpb.GetTenantControlRecipientsResponse{Complete: true}
@@ -133,7 +147,7 @@ func newErasureFixture(t *testing.T) *erasureFixture {
 	}
 	for _, step := range steps {
 		if name := step.name; name != erasureStepCommodore && name != erasureStepRecount && name != erasureStepMedia {
-			f.services[name] = &scriptedEraser{name: name, calls: &f.calls}
+			f.services[name] = &scriptedEraser{mu: &f.mu, name: name, calls: &f.calls}
 			f.server.erasers[name] = f.services[name]
 		}
 	}
@@ -205,6 +219,15 @@ func (f *erasureFixture) due() {
 	f.exec(`UPDATE commodore.account_erasure_services SET retry_after=NOW()-INTERVAL '1 second' WHERE retry_after IS NOT NULL`)
 }
 
+// run carries out what is due, lets the time pass in which every consumer learns
+// to refuse events of the account, and carries out the rest.
+func (f *erasureFixture) run() {
+	f.t.Helper()
+	f.server.continueTenantErasuresOnce(f.t.Context())
+	f.exec(`UPDATE commodore.account_erasures SET fenced_at=NOW()-INTERVAL '1 hour' WHERE fenced_at IS NOT NULL`)
+	f.server.continueTenantErasuresOnce(f.t.Context())
+}
+
 func TestTenantErasureRequestRefusals_RealPG(t *testing.T) {
 	f := newErasureFixture(t)
 	refused := func(name string, want codes.Code, change func(*commodorepb.AdminEraseTenantRequest)) {
@@ -262,7 +285,7 @@ func TestTenantErasureRunsInOrderAndCompletes_RealPG(t *testing.T) {
 	f.exec(`INSERT INTO commodore.users(tenant_id,email,is_active,verified) VALUES($1,'other@erasure.test',true,true)`, other)
 	f.services["bosun"].answers = []any{&erasurepb.EraseTenantDataResponse{RowsDeleted: 500}, erasedAll(3), erasedAll(0)}
 	f.mustRequest()
-	f.server.continueTenantErasuresOnce(t.Context())
+	f.run()
 
 	got := f.state()
 	if got.GetState() != "completed" || got.GetCompletedAt() == nil {
@@ -371,7 +394,7 @@ func TestTenantErasureShowsWhatMediaRemain_RealPG(t *testing.T) {
 
 	f.media.left = nil
 	f.media.lost = []MediaRemaining{{Cell: "cell-b", Kind: "edge_copy", Name: "edge-7", Count: 3, Detail: "the node was evicted or retired"}}
-	f.server.continueTenantErasuresOnce(t.Context())
+	f.run()
 	media = f.service("media")
 	if f.state().GetState() != "completed" || media.GetState() != "completed" || media.GetWaitingFor() != "" {
 		t.Fatalf("erasure = %v", f.state())
@@ -476,7 +499,7 @@ func TestTenantErasureRecountReopensAService_RealPG(t *testing.T) {
 	f := newErasureFixture(t)
 	f.services["periscope-query"].answers = []any{erasedAll(10), erasedAll(4), erasedAll(0)}
 	f.mustRequest()
-	f.server.continueTenantErasuresOnce(t.Context())
+	f.run()
 	for range 3 {
 		if f.state().GetState() == "completed" {
 			break
@@ -606,8 +629,8 @@ func TestTenantErasureIsBlockedByAbuseDecisions_RealPG(t *testing.T) {
 	f.mustRequest()
 	block("email", "owner@erasure.test", nil, "NULL")
 	f.server.continueTenantErasuresOnce(t.Context())
-	if got := f.service("commodore"); got.GetState() != "waiting" || !strings.Contains(got.GetWaitingFor(), erasureserver.BlockerBlocklisted) {
-		t.Errorf("commodore = %v, want it waiting for the blocklist entry", got)
+	if got := f.service("bosun"); got.GetState() != "waiting" || !strings.Contains(got.GetWaitingFor(), erasureserver.BlockerBlocklisted) {
+		t.Errorf("bosun = %v, want it waiting for the blocklist entry", got)
 	}
 	if n := f.count(`SELECT count(*) FROM commodore.users WHERE tenant_id=$1`, f.tenant); n != 2 {
 		t.Errorf("users = %d, want both kept", n)

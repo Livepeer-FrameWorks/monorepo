@@ -53,6 +53,9 @@ type Querier interface {
 	InsertTenantAliasRetirement(ctx context.Context, arg InsertTenantAliasRetirementParams) error
 	ListAllCertificates(ctx context.Context) ([]ListAllCertificatesRow, error)
 	ListAllTLSBundles(ctx context.Context) ([]ListAllTLSBundlesRow, error)
+	// Which of the addresses belong to a certificate account of another tenant or of
+	// the platform.
+	ListCertificateAddressesOfOthers(ctx context.Context, arg ListCertificateAddressesOfOthersParams) ([]string, error)
 	ListCertificateOrderRetries(ctx context.Context, orderKeys []string) ([]ListCertificateOrderRetriesRow, error)
 	ListExpiringTLSBundles(ctx context.Context, expiresAt time.Time) ([]NavigatorTlsBundle, error)
 	ListPendingTenantAliases(ctx context.Context) ([]NavigatorTenantAlias, error)

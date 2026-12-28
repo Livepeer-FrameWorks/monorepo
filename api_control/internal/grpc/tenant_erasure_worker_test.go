@@ -19,3 +19,29 @@ func TestStoresErasedByIdentityAreRegistered(t *testing.T) {
 		}
 	}
 }
+
+// An operator can only confirm a store without an eraser when the registry says
+// where to look.
+func TestEveryStoreWithoutAnEraserSaysWhereToLook(t *testing.T) {
+	stores, err := erasure.LoadStores()
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := tenantErasureSteps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	copies := 0
+	for _, step := range steps {
+		if step.stage != erasureStageCopies {
+			continue
+		}
+		copies++
+		if store := stores.Outside[step.name]; store == nil || store.Check == "" {
+			t.Errorf("%s has no check in stores.yaml", step.name)
+		}
+	}
+	if copies != 6 {
+		t.Errorf("%d stores without an eraser, want 6", copies)
+	}
+}

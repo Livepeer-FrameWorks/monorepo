@@ -9,6 +9,7 @@ import (
 	periscopegrpc "frameworks/api_analytics_query/internal/grpc"
 	"frameworks/api_analytics_query/internal/metrics"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
@@ -52,6 +53,15 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Commodore session-validation client")
 	}
 	defer func() { _ = commodoreClient.Close() }()
+
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 
 	sessionFeed, closeSessionFeed, err := revocationkafka.Connect(context.Background(), sessionrevocations.Config{
 		Secret: []byte(cfg.JWTSecret), List: commodoreClient.ListRecentSessionRevocations, Logger: logger,
@@ -148,6 +158,7 @@ func main() {
 			ClickHouse:           clickhouse,
 			ReplayDB:             replayDB,
 			ClusterOwnership:     clusterOwnership,
+			ConfirmErasure:       erasureAuthority.Confirm,
 			Logger:               logger,
 			ServiceToken:         cfg.ServiceToken,
 			ServiceTokenAccepted: cfg.ServiceTokenAccepted,

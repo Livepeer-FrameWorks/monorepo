@@ -20,6 +20,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklistcache"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
@@ -86,6 +87,14 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Commodore session-validation client")
 	}
 	defer func() { _ = commodoreClient.Close() }()
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 	sessionFeed, closeSessionFeed, err := revocationkafka.Connect(context.Background(), sessionrevocations.Config{
 		Secret: []byte(cfg.JWTSecret), List: commodoreClient.ListRecentSessionRevocations, Logger: logger,
 	}, revocationkafka.Transport{
@@ -190,11 +199,16 @@ func main() {
 	}
 	defer func() { _ = dlqProducer.Close() }()
 
+	fence := erasureclient.NewFence(erasureAuthority, logger)
+	fenceCtx, stopFence := context.WithCancel(context.Background())
+	defer stopFence()
+	go fence.Run(fenceCtx)
 	eventConsumer, err := kafka.NewConsumer(cfg.KafkaBrokers, consumer.GroupID, cfg.KafkaClusterID, "bosun", logger,
 		kafka.WithAuth(kafka.Auth{Username: cfg.KafkaSASLUsername, Password: cfg.KafkaSASLPassword}),
 		kafka.WithLagTracker(kafka.LagTrackerConfig{
 			Gauge: domainMetrics.KafkaLag,
 		}),
+		kafka.WithoutErasedTenants(fence.Erased),
 	)
 	if err != nil {
 		logger.WithError(err).Fatal("Failed to create Kafka consumer")
@@ -312,7 +326,7 @@ func main() {
 		// The gRPC server is built after the port is bound, so HTTP health
 		// serves while the TLS files are still being synced.
 		GRPC: []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCPort, Build: func(buildCtx context.Context) (*grpc.Server, error) {
-			return newGRPCServer(buildCtx, cfg, logger, db, api, domainMetrics.GRPCRequests, domainMetrics.GRPCDuration, sessionFeed.CheckSession)
+			return newGRPCServer(buildCtx, cfg, logger, db, api, domainMetrics.GRPCRequests, domainMetrics.GRPCDuration, sessionFeed.CheckSession, erasureAuthority.Confirm)
 		}}},
 		OnDrain: []func(context.Context){func(ctx context.Context) {
 			stopWork()
@@ -346,7 +360,7 @@ func webhookDestinationPolicy(allowPrivate bool, blocked *blocklistcache.Cache) 
 
 // newGRPCServer builds the Bosun gRPC server. It waits up to two minutes for
 // the TLS files, and stops waiting when ctx ends.
-func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Logger, db *sql.DB, srv bosunpb.BosunServiceServer, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error) (*grpc.Server, error) {
+func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Logger, db *sql.DB, srv bosunpb.BosunServiceServer, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error, confirmErasure erasureserver.Confirm) (*grpc.Server, error) {
 	metadataPolicy, policyErr := middleware.ParseMetadataPolicy(cfg.MetadataPolicy)
 	if policyErr != nil {
 		return nil, policyErr
@@ -392,7 +406,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Log
 	}
 	grpcServer := grpcutil.NewServer(serverOpts...)
 	bosunpb.RegisterBosunServiceServer(grpcServer, srv)
-	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "bosun", Conn: db}}})
+	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "bosun", Conn: db}}, Confirm: confirmErasure})
 	hs := health.NewServer()
 	hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(bosunpb.BosunService_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)

@@ -45,7 +45,7 @@ func newServer(t *testing.T) (*Server, sqlmock.Sqlmock, time.Time) {
 		if name == "bosun.webhook_endpoints" {
 			rows, held, date, undated, pending = 5, 3, until, 1, 2
 		}
-		mock.ExpectQuery("FROM " + regexp.QuoteMeta(name) + " AS t ").WillReturnRows(sqlmock.NewRows([]string{"rows", "held", "undated", "until", "pending"}).AddRow(rows, held, undated, date, pending))
+		mock.ExpectQuery("FROM " + regexp.QuoteMeta(name) + " AS t ").WillReturnRows(sqlmock.NewRows([]string{"rows", "held", "undated", "until", "next", "pending"}).AddRow(rows, held, undated, date, date, pending))
 	}
 	return &Server{Stores: []Store{{Database: "bosun", Conn: db}}}, mock, until
 }
@@ -144,6 +144,9 @@ func TestCountTenantDataChecksOnlyTheBlockersWhenAsked(t *testing.T) {
 	}
 }
 
+// confirmed stands for Commodore confirming the request.
+func confirmed(context.Context, string, string) ([]*erasurepb.ErasureBlocker, error) { return nil, nil }
+
 func blocked(context.Context, string) ([]*erasurepb.ErasureBlocker, error) {
 	return []*erasurepb.ErasureBlocker{{Code: BlockerOpenBilling}}, nil
 }
@@ -188,6 +191,7 @@ func TestEraseTenantDataWaitsWithoutTouchingRows(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer db.Close()
+			server.Confirm = confirmed
 			server.Stores = []Store{{Database: "bosun", Conn: db}}
 			got, err := server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant})
 			if err != nil || got.GetDone() || got.RowsRemaining != nil || len(got.GetWaitingFor()) != 1 {
@@ -203,8 +207,80 @@ func TestEraseTenantDataFailsWhenTheDatabaseDoes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	server := &Server{Stores: []Store{{Database: "bosun", Conn: db}}}
+	server := &Server{Confirm: confirmed, Stores: []Store{{Database: "bosun", Conn: db}}}
 	if got, err := server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant}); status.Code(err) != codes.Internal {
 		t.Fatalf("response = %v, %v; want Internal", got, err)
 	}
+}
+
+// A service token alone erases nothing: the owner of the account and of the
+// request must confirm both.
+func TestEraseRefusesWithoutAConfirmedRequest(t *testing.T) {
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	called := false
+	server := &Server{Stores: []Store{{Database: "bosun", Conn: db}}, Outside: map[string]OutsideEraser{"stripe": func(context.Context, OutsideRequest) (OutsideResult, error) {
+		called = true
+		return OutsideResult{}, nil
+	}}}
+	if _, err = server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant}); status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("rows: %v, want FailedPrecondition", err)
+	}
+	if _, err = server.EraseOutsideSystem(callerContext("service", false), &erasurepb.EraseOutsideSystemRequest{RequestId: request, TenantId: tenant, System: "stripe"}); status.Code(err) != codes.FailedPrecondition || called {
+		t.Errorf("outside system: %v, called %v; want FailedPrecondition", err, called)
+	}
+	const none = "00000000-0000-0000-0000-000000000000"
+	if _, err = server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: none}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("nil tenant: %v, want InvalidArgument", err)
+	}
+}
+
+// Commodore's refusal, or its silence, stops every kind of erasure.
+func TestEraseStopsWhenCommodoreRefuses(t *testing.T) {
+	for name, tc := range map[string]struct {
+		confirm Confirm
+		want    codes.Code
+	}{
+		"no such request": {func(context.Context, string, string) ([]*erasurepb.ErasureBlocker, error) {
+			return nil, status.Error(codes.FailedPrecondition, "no request")
+		}, codes.FailedPrecondition},
+		"no answer": {func(context.Context, string, string) ([]*erasurepb.ErasureBlocker, error) {
+			return nil, errors.New("offline")
+		}, codes.Unavailable},
+		"a blocker": {refusedByCommodore, codes.OK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			server := &Server{Confirm: tc.confirm, Stores: []Store{{Database: "bosun", Conn: db}}, Outside: map[string]OutsideEraser{"stripe": func(context.Context, OutsideRequest) (OutsideResult, error) {
+				t.Error("the outside system was called")
+				return OutsideResult{}, nil
+			}}, Addresses: func(context.Context, string, []string) ([]string, []string, error) {
+				t.Error("the addresses were read")
+				return nil, nil, nil
+			}}
+			ctx := callerContext("service", false)
+			rows, rowsErr := server.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant})
+			outside, outsideErr := server.EraseOutsideSystem(ctx, &erasurepb.EraseOutsideSystemRequest{RequestId: request, TenantId: tenant, System: "stripe"})
+			if status.Code(rowsErr) != tc.want || status.Code(outsideErr) != tc.want {
+				t.Fatalf("errors = %v and %v, want %s", rowsErr, outsideErr, tc.want)
+			}
+			if tc.want == codes.OK && (len(rows.GetWaitingFor()) != 1 || len(outside.GetWaitingFor()) != 1 || rows.GetDone() || outside.GetDone()) {
+				t.Fatalf("responses = %v and %v, want both to wait", rows, outside)
+			}
+			if _, err = server.ListTenantAddresses(ctx, &erasurepb.ListTenantAddressesRequest{RequestId: request, TenantId: tenant}); err == nil {
+				t.Fatal("addresses were listed")
+			}
+		})
+	}
+}
+
+func refusedByCommodore(ctx context.Context, _, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
+	return blocked(ctx, tenantID)
 }

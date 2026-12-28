@@ -26,6 +26,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	lookoutclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/lookout"
 	periscopeclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
@@ -158,6 +159,14 @@ func main() {
 		defer func() { _ = purserClient.Close() }()
 	}
 
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: appCfg.CommodoreGRPCAddr, ServerName: appCfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: serviceToken, AllowInsecure: appCfg.AllowInsecure, CACertFile: appCfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 	commodoreClient, err := commodoreclient.NewGRPCClient(commodoreclient.GRPCConfig{
 		GRPCAddr:      appCfg.CommodoreGRPCAddr,
 		Timeout:       10 * time.Second,
@@ -575,7 +584,8 @@ func main() {
 			logger.WithError(lookoutErr).Warn("Failed to create Lookout gRPC client - Lookout investigations disabled")
 		} else {
 			defer func() { _ = lookoutClient.Close() }()
-			lookoutConsumer, consumerErr := kafka.NewConsumer(appCfg.KafkaBrokers, "skipper-lookout", appCfg.KafkaClusterID, "skipper", logger, kafka.WithAuth(kafka.Auth{Username: appCfg.KafkaSASLUsername, Password: appCfg.KafkaSASLPassword}))
+			fence := erasureclient.NewFence(erasureAuthority, logger)
+			lookoutConsumer, consumerErr := kafka.NewConsumer(appCfg.KafkaBrokers, "skipper-lookout", appCfg.KafkaClusterID, "skipper", logger, kafka.WithAuth(kafka.Auth{Username: appCfg.KafkaSASLUsername, Password: appCfg.KafkaSASLPassword}), kafka.WithoutErasedTenants(fence.Erased))
 			if consumerErr != nil {
 				logger.WithError(consumerErr).Warn("Failed to create Lookout Kafka consumer - Lookout investigations disabled")
 			} else {
@@ -584,6 +594,7 @@ func main() {
 				defer func() { _ = lookoutConsumer.Close() }()
 				defer stopLookout()
 				healthChecker.AddCheck("kafka", monitoring.KafkaConsumerHealthCheck(lookoutConsumer))
+				go fence.Run(lookoutCtx)
 				lookoutTrigger := &heartbeat.LookoutTrigger{
 					Consumer: lookoutConsumer,
 					Agent:    heartbeatAgent,
@@ -709,7 +720,9 @@ func main() {
 		}
 		grpcSrv := grpcutil.NewServer(opts...)
 		skipperpb.RegisterSkipperChatServiceServer(grpcSrv, grpcChatServer)
-		erasurepb.RegisterTenantErasureServiceServer(grpcSrv, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "skipper", Conn: db}}})
+		erasurepb.RegisterTenantErasureServiceServer(grpcSrv, &erasureserver.Server{
+			Stores: []erasureserver.Store{{Database: "skipper", Conn: db}}, Confirm: erasureAuthority.Confirm, Outside: consultantOutsideErasers(appCfg),
+		})
 		server.RegisterHealthServer(grpcSrv, health.NewServer())
 		reflection.Register(grpcSrv)
 		return grpcSrv, nil

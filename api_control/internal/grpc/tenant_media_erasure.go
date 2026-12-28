@@ -109,7 +109,7 @@ func (s *CommodoreServer) EraseTenantMedia(ctx context.Context, tenantID, operat
 	var called sync.Map
 	answers := dispatchTenantControlTargets(ctx, s, cells, func(ctx context.Context, client *foghornclient.GRPCClient, target clusterFanoutTarget) (*foghornpb.EraseTenantMediaResponse, error) {
 		called.Store(target.clusterID, true)
-		return client.EraseTenantMedia(ctx, tenantID, operatorID, pending > 0)
+		return client.EraseTenantMedia(ctx, request.ID, tenantID, operatorID, pending > 0)
 	})
 	var silent []string
 	for i, answer := range answers {

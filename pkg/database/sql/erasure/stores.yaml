@@ -29,6 +29,7 @@ redis:
   "{cell}:bw_resv_revision": { rule: not_personal, holds: "A revision number" }
   "{cell}:conn_owner:{node}": { rule: not_personal, holds: "The replica that holds a node" }
   "{cell}:conn_reap_guard:{node}": { rule: not_personal, holds: "A fence for lost connections" }
+  "{cell}:conn_returning:{node}": { rule: not_personal, holds: "A node that reconnected" }
   "{cell}:inventory_diagnostics": { rule: not_personal, holds: "Inventory health per replica" }
   "{cell}:leader:{role}": { rule: not_personal, holds: "The replica that leads a task" }
   "{cell}:leader_progress:{role}": { rule: not_personal, holds: "Progress of a task" }
@@ -77,6 +78,7 @@ outside:
   backups:
     rule: delete
     holds: Copies of every database. No code expires them.
+    check: "Every location that holds backups of this platform, with the old object versions a bucket keeps, also copies made by hand, snapshots of disks and databases that a restore set aside (named __prerestore). None may be older than the end of the erasure."
     code: [cli/pkg/backup/s3.go]
   blockchain networks:
     rule: not_personal
@@ -105,15 +107,18 @@ outside:
   email provider:
     rule: delete
     holds: Sent account, billing and contact mail
+    check: "The sent mail folder of the platform's sending address, searched for each address of the account."
     code: [pkg/email/sender.go, pkg/email/jmap.go]
   language models:
     rule: delete
     holds: Conversations with the assistant that were sent for an answer
+    check: "The data retention setting or contract of each configured provider, and that its period has passed since the account was closed."
     code: [pkg/llm]
     hosts: [api.anthropic.com, api.cohere.com, api.jina.ai, api.openai.com, api.voyageai.com]
   listmonk:
     rule: delete
     holds: The newsletter subscriber with name and address
+    check: "The subscriber list, searched for each address of the account."
     code: [pkg/clients/listmonk]
   mollie:
     rule: delete
@@ -123,19 +128,23 @@ outside:
   metrics:
     rule: delete
     holds: Series labelled with a tenant ID. The operator sets how long they stay.
+    check: "The retention of the metrics store and of its remote copies, and that it has passed since the account was closed, or that its series with this tenant ID are deleted."
     code: [api_balancing/cmd/foghorn/main.go]
   operator notifications:
     rule: delete
     holds: Tenant and user IDs in chat and mail messages to operators
+    check: "The mailbox and each chat channel that receives incidents and activity, searched for the tenant ID."
     code: [api_incidents/internal/notify]
   search providers:
     rule: delete
     holds: Search queries derived from conversations with the assistant
+    check: "The data retention setting or contract of each configured provider, and that its period has passed since the account was closed."
     code: [pkg/search]
     hosts: [api.search.brave.com, api.tavily.com]
   service logs:
     rule: delete
     holds: Tenant and user IDs and client addresses. Logs rotate by size, not by date.
+    check: "The logs of every host and any place they are collected, and that the oldest line is newer than the closure of the account."
     code: [pkg/logging]
   stripe:
     rule: delete

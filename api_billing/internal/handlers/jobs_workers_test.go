@@ -20,7 +20,7 @@ func TestStoppedWorkersLeaveNoBillingJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = db.Close() })
-	jm := NewJobManager(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil)
+	jm := NewJobManager(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil, nil)
 	workers := fwserver.NewWorkers()
 	jm.Start(workers)
 	markers := []string{"handlers.(*JobManager).", "handlers.(*CryptoMonitor).", "handlers.(*GasWalletMonitor).",

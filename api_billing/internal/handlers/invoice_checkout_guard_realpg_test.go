@@ -365,7 +365,7 @@ func newCheckoutGuard(t *testing.T, db *sql.DB, name string) *checkoutGuard {
 	g := &checkoutGuard{
 		db: db, provider: provider, name: name, tenant: uuid.NewString(),
 		server: pursergrpc.NewPurserServer(db, logger, nil, stripeClient, mollieClient, nil, nil, nil, service, nil), service: service,
-		jobs: handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil),
+		jobs: handlers.NewJobManager(db, logger, nil, nil, nil, nil, service, nil, nil),
 	}
 	tier := uuid.NewString()
 	g.exec(t, `INSERT INTO purser.billing_tiers (id, tier_name, display_name, base_price, currency, metering_enabled, tier_level)

@@ -49,6 +49,10 @@ func verifyTenantACMEAccountErasure(t *testing.T, db *sql.DB) {
 		t.Fatal(err)
 	}
 	queries := New(db)
+	elsewhere, err := queries.ListCertificateAddressesOfOthers(ctx, ListCertificateAddressesOfOthersParams{TenantID: erased, Addresses: []string{"ops@example.test", "erase-platform@example.test", "own@example.test"}})
+	if err != nil || strings.Join(elsewhere, " ") != "erase-platform@example.test ops@example.test" {
+		t.Fatalf("addresses of others = %v, %v", elsewhere, err)
+	}
 	accounts, err := queries.ListTenantACMEAccounts(ctx, erased)
 	if err != nil || len(accounts) != 2 {
 		t.Fatalf("accounts = %+v, %v, want the two of the account", accounts, err)
@@ -1167,8 +1171,8 @@ func assertNoTenantEdgeRows(t *testing.T, ctx context.Context, db *sql.DB, tenan
 func prepareNavigatorQueryCatalog(t *testing.T, db *sql.DB) {
 	t.Helper()
 	queries := navigatorGeneratedQueries(t)
-	if len(queries) != 71 {
-		t.Fatalf("found %d generated Navigator queries, want 71", len(queries))
+	if len(queries) != 72 {
+		t.Fatalf("found %d generated Navigator queries, want 72", len(queries))
 	}
 	ctx := context.Background()
 	conn, err := db.Conn(ctx)

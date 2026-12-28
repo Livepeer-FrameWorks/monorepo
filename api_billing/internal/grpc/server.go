@@ -34,6 +34,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/countries"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -333,6 +334,7 @@ type PurserServer struct {
 	mollieCustomers     mollieCustomerEraser
 	quartermasterClient commercialQuartermasterClient
 	commodoreClient     handlers.CommodoreClient
+	confirmErasure      erasureserver.Confirm
 	hdwallet            *handlers.HDWallet
 	rpcClient           *handlers.RPCClient
 	priceFeed           *handlers.PriceFeed
@@ -4713,6 +4715,7 @@ type GRPCServerConfig struct {
 	// suspension-guarded method is refused.
 	TenantStates    *tenantstate.Guard
 	CommodoreClient handlers.CommodoreClient
+	ConfirmErasure  erasureserver.Confirm
 	DecklogClient   *decklogclient.BatchedClient
 	Billing         *handlers.Service
 	WalletDiagnosis func(context.Context) (*purserpb.DiagnoseWalletsResponse, error)
@@ -4823,6 +4826,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	}
 	purserServer.startWorkers(ctx, workers)
 
+	purserServer.confirmErasure = cfg.ConfirmErasure
 	registerPurserServices(server, purserServer)
 
 	// Register gRPC health checking service

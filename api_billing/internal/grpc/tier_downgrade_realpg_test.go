@@ -51,7 +51,7 @@ func TestTierDowngradeRecoveryRecordsAndReleasesTheHold_RealPG(t *testing.T) {
 
 	logger := logging.NewLogger()
 	billingService := handlers.NewService(db, logger, nil, nil, nil, nil, nil)
-	handlers.NewJobManager(db, logger, &recordingCommodoreCache{}, nil, nil, &downgradeRecoveryReconciler{}, billingService, nil)
+	handlers.NewJobManager(db, logger, &recordingCommodoreCache{}, nil, nil, &downgradeRecoveryReconciler{}, billingService, nil, nil)
 	server := &PurserServer{db: db, logger: logger, billing: billingService}
 	op := operatorAssignCtx(operatorID)
 	recoveryEvents := func() []*internalv1.SubscriptionUpdated {

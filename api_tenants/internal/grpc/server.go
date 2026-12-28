@@ -38,6 +38,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -97,6 +98,7 @@ type QuartermasterServer struct {
 	decklogClient               *decklogclient.BatchedClient
 	purserClient                *purserclient.GRPCClient // For billing status lookups (cross-service via gRPC, not DB)
 	mediaAuthorityRefreshClient mediaAuthorityRefreshClient
+	confirmErasure              erasureserver.Confirm
 	tenantMailbox               tenantMailboxClient
 	consentReviewKeyID          string
 	consentReviewPrivateKey     ed25519.PrivateKey
@@ -11718,6 +11720,7 @@ type GRPCServerConfig struct {
 	DB                      *sql.DB
 	// BackgroundDB is the pool of the workers; nil uses DB.
 	BackgroundDB                *sql.DB
+	ConfirmErasure              erasureserver.Confirm
 	Logger                      logging.Logger
 	ServiceToken                string
 	ServiceTokenAccepted        string
@@ -11874,6 +11877,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	qmServer.SetClusterAccessMaterializationSecret(cfg.ClusterAccessMaterializationSecret)
 	qmServer.SetEventTokenHasher(cfg.EventTokenHasher)
 	qmServer.SetInstanceHealthProber(cfg.InstanceHealthProber)
+	qmServer.confirmErasure = cfg.ConfirmErasure
 	qmServer.mediaAuthorityRefreshClient = cfg.MediaAuthorityRefreshClient
 	if cfg.TenantMailbox != nil {
 		qmServer.tenantMailbox = cfg.TenantMailbox

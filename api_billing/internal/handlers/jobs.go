@@ -27,6 +27,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
 	decklog "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	periscope "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/periscope"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
@@ -417,6 +418,7 @@ type JobManager struct {
 	x402Reconciler    *X402Reconciler
 	taxHandler        *X402Handler
 	kafkaConsumer     *kafka.Consumer
+	erased            func(tenantID string) (bool, error)
 	stopCh            chan struct{}
 	billingTopic      string
 	commodoreClient   CommodoreClient
@@ -437,7 +439,7 @@ type TierReconciler interface {
 }
 
 // NewJobManager creates a new job manager
-func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient CommodoreClient, decklogSvc *decklog.BatchedClient, periscopeSvc *periscope.GRPCClient, tierReconciler TierReconciler, billing *Service, geoipReader *geoip.Reader) *JobManager {
+func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient CommodoreClient, decklogSvc *decklog.BatchedClient, periscopeSvc *periscope.GRPCClient, tierReconciler TierReconciler, billing *Service, geoipReader *geoip.Reader, fence *erasureclient.Fence) *JobManager {
 	// Initialize Kafka consumer
 	rt := appconfig.Runtime()
 	brokers := rt.KafkaBrokers
@@ -449,7 +451,7 @@ func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient Commodo
 
 	// Consumer group for billing reports
 	// Note: We reuse KAFKA_BROKERS but use a unique group ID to avoid collision with analytics consumers
-	consumer, err := kafka.NewConsumer(brokers, groupID, clusterID, clientID, kLogger, kafka.WithAuth(kafka.Auth{Username: rt.KafkaSASLUsername, Password: rt.KafkaSASLPassword}))
+	consumer, err := kafka.NewConsumer(brokers, groupID, clusterID, clientID, kLogger, kafka.WithAuth(kafka.Auth{Username: rt.KafkaSASLUsername, Password: rt.KafkaSASLPassword}), kafka.WithoutErasedTenants(fence.Erased))
 	if err != nil {
 		log.WithError(err).Error("Failed to create Kafka consumer for billing")
 		// Don't fatal here, allow API to start without consumer if needed
@@ -476,6 +478,7 @@ func NewJobManager(database *sql.DB, log logging.Logger, commodoreClient Commodo
 		x402Reconciler:    NewX402Reconciler(database, log, includeTestnets, x402Submitter),
 		taxHandler:        x402Submitter,
 		kafkaConsumer:     consumer,
+		erased:            fence.Erased,
 		stopCh:            make(chan struct{}),
 		billingTopic:      billingTopic,
 		commodoreClient:   commodoreClient,
@@ -716,6 +719,17 @@ func (jm *JobManager) handleBillingMessage(ctx context.Context, msg kafka.Messag
 			return fmt.Errorf("quarantine malformed usage report: %w", quarantineErr)
 		}
 		return nil
+	}
+	// Reports of older releases name their account only in the payload, and stay
+	// in Kafka for a year.
+	if jm.erased != nil && summary.TenantID != "" {
+		erased, fenceErr := jm.erased(summary.TenantID)
+		if fenceErr != nil {
+			return fenceErr
+		}
+		if erased {
+			return nil
+		}
 	}
 	if envelopeErr := validateUsageSummaryEnvelope(summary); envelopeErr != nil {
 		if quarantineErr := jm.quarantineUsageReport(ctx, msg, &summary, envelopeErr.Error()); quarantineErr != nil {

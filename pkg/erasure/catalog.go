@@ -127,8 +127,8 @@ func (c *catalog) keyOf(name string) []string {
 	return columns
 }
 
-func eachRow(ctx context.Context, conn Querier, query string, read func(*sql.Rows) error) error {
-	rows, err := conn.QueryContext(ctx, query)
+func eachRow(ctx context.Context, conn Querier, query string, read func(*sql.Rows) error, args ...any) error {
+	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}

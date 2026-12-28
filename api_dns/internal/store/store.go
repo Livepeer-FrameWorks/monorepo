@@ -768,6 +768,14 @@ func (s *Store) SaveInternalCertificate(ctx context.Context, cert *InternalCerti
 	})
 }
 
+// OtherCertificateAddresses returns which of the addresses belong to a
+// certificate account of another tenant or of the platform. It names none of the
+// tenant's own: the contact of its certificate accounts is the platform's.
+func (s *Store) OtherCertificateAddresses(ctx context.Context, tenantID string, addresses []string) (held, elsewhere []string, err error) {
+	elsewhere, err = s.q.ListCertificateAddressesOfOthers(ctx, navigatordb.ListCertificateAddressesOfOthersParams{TenantID: tenantID, Addresses: append([]string{}, addresses...)})
+	return nil, elsewhere, err
+}
+
 // ListTenantACMEAccounts returns the certificate authority accounts of a tenant.
 func (s *Store) ListTenantACMEAccounts(ctx context.Context, tenantID string) ([]ACMEAccount, error) {
 	rows, err := s.q.ListTenantACMEAccounts(ctx, tenantID)

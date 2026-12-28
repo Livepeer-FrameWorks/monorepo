@@ -5920,7 +5920,8 @@ type EraseTenantMediaRequest struct {
 	RequestedByUserId string `protobuf:"bytes,2,opt,name=requested_by_user_id,json=requestedByUserId,proto3" json:"requested_by_user_id,omitempty"`
 	// The catalog still deletes streams of the account and needs this cell's
 	// answers for them. The cell keeps its other rows until this is false.
-	StreamsPending bool `protobuf:"varint,3,opt,name=streams_pending,json=streamsPending,proto3" json:"streams_pending,omitempty"`
+	StreamsPending bool   `protobuf:"varint,3,opt,name=streams_pending,json=streamsPending,proto3" json:"streams_pending,omitempty"`
+	RequestId      string `protobuf:"bytes,4,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // UUID of the erasure request, which the cell has Commodore confirm.
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -5974,6 +5975,13 @@ func (x *EraseTenantMediaRequest) GetStreamsPending() bool {
 		return x.StreamsPending
 	}
 	return false
+}
+
+func (x *EraseTenantMediaRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
 }
 
 type EraseTenantMediaResponse struct {
@@ -8143,11 +8151,13 @@ const file_foghorn_proto_rawDesc = "" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\"e\n" +
 	"\x18PushNodeCapacityResponse\x12+\n" +
 	"\x11composed_revision\x18\x01 \x01(\x04R\x10composedRevision\x12\x1c\n" +
-	"\tdelivered\x18\x02 \x01(\bR\tdelivered\"\x90\x01\n" +
+	"\tdelivered\x18\x02 \x01(\bR\tdelivered\"\xaf\x01\n" +
 	"\x17EraseTenantMediaRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12/\n" +
 	"\x14requested_by_user_id\x18\x02 \x01(\tR\x11requestedByUserId\x12'\n" +
-	"\x0fstreams_pending\x18\x03 \x01(\bR\x0estreamsPending\"\x98\x01\n" +
+	"\x0fstreams_pending\x18\x03 \x01(\bR\x0estreamsPending\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x04 \x01(\tR\trequestId\"\x98\x01\n" +
 	"\x18EraseTenantMediaResponse\x12;\n" +
 	"\tremaining\x18\x01 \x03(\v2\x1d.foghorn.TenantMediaRemainingR\tremaining\x12?\n" +
 	"\vunconfirmed\x18\x02 \x03(\v2\x1d.foghorn.TenantMediaRemainingR\vunconfirmed\"l\n" +

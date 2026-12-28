@@ -63,6 +63,7 @@ type Consumer struct {
 	resetAtEnd bool
 	lagSeries  map[string]struct{}
 	flusher    BatchFlusher
+	erased     func(tenantID string) (bool, error)
 
 	// stopRun cancels the running Start loop and runDone closes when it has
 	// returned, so Close can stop polling before it leaves the group.
@@ -119,9 +120,16 @@ type consumerOptions struct {
 	lagTracker  *LagTrackerConfig
 	flusher     BatchFlusher
 	auth        Auth
+	erased      func(tenantID string) (bool, error)
 
 	sessionTimeout   time.Duration
 	rebalanceTimeout time.Duration
+}
+
+// WithoutErasedTenants drops messages whose tenant_id header names an erased
+// account. When erased fails, the message is not handled and is fetched again.
+func WithoutErasedTenants(erased func(tenantID string) (bool, error)) ConsumerOption {
+	return func(o *consumerOptions) { o.erased = erased }
 }
 
 // BatchFlusher lets handlers defer side effects to one flush per poll batch.
@@ -304,6 +312,7 @@ func NewConsumer(brokers []string, groupID string, clusterID string, clientID st
 		resetAtEnd:    cfg.resetAtEnd,
 		lagSeries:     make(map[string]struct{}),
 		flusher:       cfg.flusher,
+		erased:        cfg.erased,
 		stallBound:    consumerStallBound(cfg.sessionTimeout, cfg.rebalanceTimeout),
 		lastConsuming: time.Now(),
 	}, nil
@@ -728,6 +737,20 @@ func (c *Consumer) handleRecords(ctx context.Context, records []*kgo.Record) ([]
 			Partition: record.Partition,
 			Offset:    record.Offset,
 			Timestamp: record.Timestamp,
+		}
+
+		// An event of an erased account would bring its data back.
+		if tenant := hdrs["tenant_id"]; c.erased != nil && tenant != "" {
+			erased, err := c.erased(tenant)
+			if err != nil {
+				c.logger.WithError(err).WithField("topic", record.Topic).Warn("Cannot tell whether the account of a message was erased; its partition waits")
+				failedAt[tp] = record.Offset
+				continue
+			}
+			if erased {
+				lastSuccess[tp] = record
+				continue
+			}
 		}
 
 		if err := handler(ctx, msg); err != nil {

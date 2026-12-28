@@ -10,6 +10,7 @@ import (
 	deckhandgrpc "frameworks/api_ticketing/internal/grpc"
 	"frameworks/api_ticketing/internal/handlers"
 	decklogclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
+	erasureclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/erasure"
 	purserclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/purser"
 	qmclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	qmevents "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster/events"
@@ -111,6 +112,15 @@ func main() {
 		logger.WithError(err).Fatal("Failed to create Purser gRPC client")
 	}
 	defer func() { _ = purserClient.Close() }()
+
+	erasureAuthority, err := erasureclient.NewAuthority(erasureclient.GRPCConfig{
+		GRPCAddr: cfg.CommodoreGRPCAddr, ServerName: cfg.CommodoreGRPCTLSServerName, Logger: logger,
+		ServiceToken: cfg.ServiceToken, AllowInsecure: cfg.AllowInsecure, CACertFile: cfg.CAPath,
+	})
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create the client that confirms account erasures")
+	}
+	defer func() { _ = erasureAuthority.Close() }()
 
 	// Create Decklog gRPC client (for real-time events)
 	decklogClient, err := decklogclient.NewBatchedClient(decklogclient.BatchedClientConfig{
@@ -226,7 +236,7 @@ func main() {
 		// The gRPC server is built after the port is bound, so HTTP health
 		// and the Chatwoot webhook serve while the TLS files are still being synced.
 		GRPC: []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCPort, Build: func(ctx context.Context) (*grpc.Server, error) {
-			return newGRPCServer(ctx, cfg, logger, deckhandServer, chatwootClient)
+			return newGRPCServer(ctx, cfg, logger, deckhandServer, chatwootClient, erasureAuthority.Confirm)
 		}}},
 	}); runErr != nil {
 		logger.WithError(runErr).Fatal("Server exited with error")
@@ -235,7 +245,7 @@ func main() {
 
 // newGRPCServer builds the Deckhand gRPC server. It waits up to two minutes
 // for the TLS files, and stops waiting when ctx ends.
-func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.Logger, deckhandServer deckhandpb.DeckhandServiceServer, chatwootClient *chatwoot.Client) (*grpc.Server, error) {
+func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.Logger, deckhandServer deckhandpb.DeckhandServiceServer, chatwootClient *chatwoot.Client, confirmErasure erasureserver.Confirm) (*grpc.Server, error) {
 	metadataPolicy, policyErr := middleware.ParseMetadataPolicy(cfg.MetadataPolicy)
 	if policyErr != nil {
 		return nil, policyErr
@@ -279,6 +289,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Deckhand, logger logging.
 	grpcSrv := grpcutil.NewServer(serverOpts...)
 	deckhandpb.RegisterDeckhandServiceServer(grpcSrv, deckhandServer)
 	erasurepb.RegisterTenantErasureServiceServer(grpcSrv, &erasureserver.Server{
+		Confirm: confirmErasure,
 		Outside: map[string]erasureserver.OutsideEraser{"chatwoot": chatwootClient.EraseTenant},
 	})
 

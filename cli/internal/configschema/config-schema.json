@@ -3367,6 +3367,19 @@
           "description": "Host name this instance advertises when it registers with Quartermaster."
         },
         {
+          "key": "COMMODORE_GRPC_ADDR",
+          "type": "string",
+          "default": "commodore:19001",
+          "introduced": "v0.3.26",
+          "description": "Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased."
+        },
+        {
+          "key": "COMMODORE_GRPC_TLS_SERVER_NAME",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "TLS server name override for the Commodore connection. Empty uses the canonical internal name."
+        },
+        {
           "key": "QUARTERMASTER_GRPC_ADDR",
           "type": "string",
           "introduced": "v0.3.13",
@@ -3805,6 +3818,19 @@
           "type": "list",
           "introduced": "v0.3.0",
           "description": "Comma-separated MirrorMaker2 source cluster aliases. The mirrored copy of every consumed topic, including the raw MistTrigger topic, is also consumed for each alias. Empty consumes only local topics."
+        },
+        {
+          "key": "COMMODORE_GRPC_ADDR",
+          "type": "string",
+          "default": "commodore:19001",
+          "introduced": "v0.3.26",
+          "description": "Commodore gRPC address that lists erased accounts, whose late events are not stored. Events wait in Kafka while the list is older than eight minutes."
+        },
+        {
+          "key": "COMMODORE_GRPC_TLS_SERVER_NAME",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "TLS server name override for the Commodore connection. Empty uses the canonical internal name."
         },
         {
           "key": "QUARTERMASTER_GRPC_ADDR",
@@ -6144,6 +6170,19 @@
           "description": "Key material from which Navigator derives the encryption key for stored certificate and CA private keys."
         },
         {
+          "key": "COMMODORE_GRPC_ADDR",
+          "type": "string",
+          "default": "commodore:19001",
+          "introduced": "v0.3.26",
+          "description": "Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased."
+        },
+        {
+          "key": "COMMODORE_GRPC_TLS_SERVER_NAME",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "TLS server name override for the Commodore connection. Empty uses the canonical internal name."
+        },
+        {
           "key": "QUARTERMASTER_GRPC_ADDR",
           "type": "string",
           "default": "quartermaster:19002",
@@ -6804,6 +6843,19 @@
           "type": "string",
           "introduced": "v0.3.0",
           "description": "Region label attached to service events sent to Decklog."
+        },
+        {
+          "key": "COMMODORE_GRPC_ADDR",
+          "type": "string",
+          "default": "commodore:19001",
+          "introduced": "v0.3.26",
+          "description": "Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased."
+        },
+        {
+          "key": "COMMODORE_GRPC_TLS_SERVER_NAME",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "TLS server name override for the Commodore connection. Empty uses the canonical internal name."
         },
         {
           "key": "QUARTERMASTER_GRPC_ADDR",

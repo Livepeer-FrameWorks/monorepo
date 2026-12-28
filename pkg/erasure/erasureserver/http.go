@@ -8,9 +8,9 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
-	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -42,18 +42,22 @@ func (s *Server) HTTPHandler(tokens auth.ServiceTokens) http.Handler {
 			http.Error(w, "invalid request", http.StatusBadRequest)
 			return
 		}
-		tenant, tenantErr := uuid.Parse(req.GetTenantId())
-		request, requestErr := uuid.Parse(req.GetRequestId())
-		if tenantErr != nil || requestErr != nil {
-			http.Error(w, "tenant_id and request_id must be UUIDs", http.StatusBadRequest)
+		request, err := parseRequest(req.GetRequestId(), req.GetTenantId())
+		if err != nil {
+			http.Error(w, status.Convert(err).Message(), http.StatusBadRequest)
 			return
 		}
+		request.ResumeAt = req.GetResumeAt()
 		// A writer without deadlines needs no longer one.
 		if err = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(httpEraseTime)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			http.Error(w, "extend the write deadline", http.StatusInternalServerError)
 			return
 		}
-		result, err := s.Erase(r.Context(), erasure.Request{ID: request.String(), TenantID: tenant.String()})
+		result, err := s.Erase(r.Context(), request)
+		if status.Code(err) == codes.FailedPrecondition {
+			http.Error(w, status.Convert(err).Message(), http.StatusConflict)
+			return
+		}
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return

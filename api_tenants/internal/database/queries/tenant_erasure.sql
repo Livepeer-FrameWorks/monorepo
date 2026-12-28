@@ -21,3 +21,12 @@ JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
 WHERE c.owner_tenant_id = sqlc.arg(tenant_id)::uuid
   AND COALESCE(n.status, '') NOT IN ('retired', 'evicted')
 ORDER BY n.cluster_id, n.node_id;
+
+-- name: ListClusterCertificateAddresses :many
+-- Which of the addresses a certificate of a cluster of another owner was
+-- requested with.
+SELECT DISTINCT lower(btrim(bundle.email))::text AS address
+FROM quartermaster.tls_bundles bundle
+JOIN quartermaster.infrastructure_clusters cluster ON cluster.cluster_id = bundle.cluster_id
+WHERE cluster.owner_tenant_id IS DISTINCT FROM sqlc.arg(tenant_id)::text::uuid AND lower(btrim(bundle.email)) = ANY(sqlc.arg(addresses)::text[])
+ORDER BY address;

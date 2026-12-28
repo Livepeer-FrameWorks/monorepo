@@ -15,14 +15,23 @@ import (
 	"github.com/google/uuid"
 )
 
-type fakeBillingAddresses struct {
-	own    []string
-	shared int64
-	err    error
+// fakeAddresses is a service that holds addresses for the account and for others.
+type fakeAddresses struct {
+	held, elsewhere []string
+	err             error
 }
 
-func (f *fakeBillingAddresses) ListTenantAddresses(context.Context, string) ([]string, int64, error) {
-	return slices.Clone(f.own), f.shared, f.err
+func (f *fakeAddresses) ListTenantAddresses(_ context.Context, requestID, _ string, candidates []string) ([]string, []string, error) {
+	if _, err := uuid.Parse(requestID); err != nil {
+		return nil, nil, err
+	}
+	var elsewhere []string
+	for _, address := range candidates {
+		if slices.Contains(f.elsewhere, address) {
+			elsewhere = append(elsewhere, address)
+		}
+	}
+	return slices.Clone(f.held), elsewhere, f.err
 }
 
 // scriptOutside replaces the eraser of an outside system and records the
@@ -31,8 +40,10 @@ func (f *erasureFixture) scriptOutside(system string, erase erasureserver.Outsid
 	var seen [][]string
 	delete(f.server.erasers, system)
 	f.server.outsideErasers[system] = func(ctx context.Context, requestID, tenantID string, addresses []string) (*erasurepb.EraseTenantDataResponse, error) {
+		f.mu.Lock()
 		f.calls = append(f.calls, system)
 		seen = append(seen, addresses)
+		f.mu.Unlock()
 		return OutsideSystem(erase)(ctx, requestID, tenantID, addresses)
 	}
 	return &seen
@@ -42,7 +53,7 @@ func TestTenantErasureErasesOutsideSystemsByTheAccountsOwnAddresses_RealPG(t *te
 	f := newErasureFixture(t)
 	other := uuid.NewString()
 	f.exec(`INSERT INTO commodore.users(tenant_id,email,is_active,verified) VALUES($1,'accountant@erasure.test',true,true)`, other)
-	f.server.billingAddresses = &fakeBillingAddresses{own: []string{"accountant@erasure.test", "billing@erasure.test"}, shared: 1}
+	f.server.addressSources["purser"] = &fakeAddresses{held: []string{"accountant@erasure.test", "billing@erasure.test", "agency@erasure.test"}, elsewhere: []string{"agency@erasure.test"}}
 	customers := int64(1)
 	stripe := f.scriptOutside("stripe", func(context.Context, erasureserver.OutsideRequest) (erasureserver.OutsideResult, error) {
 		deleted := customers
@@ -55,7 +66,7 @@ func TestTenantErasureErasesOutsideSystemsByTheAccountsOwnAddresses_RealPG(t *te
 	delete(f.server.erasers, "chatwoot")
 	f.server.outsideErasers["chatwoot"] = OutsideSystemNotInUse
 	f.mustRequest()
-	f.server.continueTenantErasuresOnce(t.Context())
+	f.run()
 
 	if want := []string{"billing@erasure.test", "owner@erasure.test"}; !slices.Equal((*mail)[0], want) {
 		t.Errorf("addresses = %v, want %v without the one of another account", (*mail)[0], want)
@@ -106,7 +117,7 @@ func TestTenantErasureKeepsTheIDsUntilTheOutsideSystemsAnswered_RealPG(t *testin
 				t.Fatalf("%s was erased first: %v", holder, f.calls)
 			}
 			fails = false
-			f.server.continueTenantErasuresOnce(t.Context())
+			f.run()
 			if got := f.state(); got.GetState() != "completed" {
 				t.Fatalf("state = %s", got.GetState())
 			}
@@ -121,7 +132,7 @@ func TestTenantErasureDoesNotHammerASystemThatListsDeletedEntries_RealPG(t *test
 		return erasureserver.OutsideResult{Deleted: 1}, nil
 	})
 	f.mustRequest()
-	f.server.continueTenantErasuresOnce(t.Context())
+	f.run()
 	if len(*calls) > 3 {
 		t.Fatalf("stripe was called %d times in one round", len(*calls))
 	}
@@ -144,10 +155,10 @@ func TestTenantErasureCallsNoOutsideSystemWhileSomethingBlocks_RealPG(t *testing
 		t.Fatalf("calls = %v, step = %v", *seen, f.service("listmonk"))
 	}
 	f.exec(`UPDATE commodore.tenant_account_states SET closed_at=NOW() WHERE tenant_id=$1`, f.tenant)
-	f.server.billingAddresses = &fakeBillingAddresses{err: errors.New("offline")}
+	f.server.addressSources["quartermaster"] = &fakeAddresses{err: errors.New("offline")}
 	f.due()
 	f.server.continueTenantErasuresOnce(t.Context())
 	if got := f.service("listmonk"); len(*seen) != 0 || got.GetFailures() == 0 {
-		t.Fatalf("calls = %v, step = %v; without Purser's addresses the step cannot be complete", *seen, got)
+		t.Fatalf("calls = %v, step = %v; without an answer of every service nothing may be deleted outside", *seen, got)
 	}
 }

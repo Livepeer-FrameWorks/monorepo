@@ -39,6 +39,8 @@ type Navigator struct {
 	ServiceToken       string `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Shared service-to-service bearer token. Authenticates gRPC callers, the internal TLS bundle endpoint, and Navigator calls to Quartermaster." introduced:"v0.3.0"`
 	FieldEncryptionKey string `env:"FIELD_ENCRYPTION_KEY" required:"true" secret:"true" desc:"Key material from which Navigator derives the encryption key for stored certificate and CA private keys." introduced:"v0.3.0"`
 
+	CommodoreGRPCAddr              string `env:"COMMODORE_GRPC_ADDR" default:"commodore:@port(commodore.grpc)" desc:"Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased." introduced:"v0.3.26"`
+	CommodoreGRPCTLSServerName     string `env:"COMMODORE_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Commodore connection. Empty uses the canonical internal name." introduced:"v0.3.26"`
 	QuartermasterGRPCAddr          string `env:"QUARTERMASTER_GRPC_ADDR" default:"quartermaster:@port(quartermaster.grpc)" desc:"Quartermaster gRPC address for cluster, node, and bootstrap token lookups and self-registration." introduced:"v0.3.0"`
 	QuartermasterGRPCTLSServerName string `env:"QUARTERMASTER_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Quartermaster connection. Empty uses the canonical internal name." introduced:"v0.3.0"`
 

@@ -9,12 +9,12 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
-	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
@@ -28,8 +28,9 @@ import (
 type TenantEraser interface {
 	// Blockers names why the service would refuse to erase the account.
 	Blockers(ctx context.Context, tenantID string) ([]*erasurepb.ErasureBlocker, error)
-	// EraseTenantData erases a bounded part. Repeating it is always safe.
-	EraseTenantData(ctx context.Context, requestID, tenantID string) (*erasurepb.EraseTenantDataResponse, error)
+	// EraseTenantData erases a bounded part, from resume_at of the last answer.
+	// Repeating it is always safe.
+	EraseTenantData(ctx context.Context, requestID, tenantID, resumeAt string) (*erasurepb.EraseTenantDataResponse, error)
 }
 
 // Steps that are not a service with an eraser of its own.
@@ -71,6 +72,13 @@ const (
 	tenantErasureLease = 4 * time.Minute
 	// tenantErasureCalls bounds one round of the worker.
 	tenantErasureCalls = 1000
+	// tenantRecountCall bounds the call to one service of the recount, which asks
+	// all of them at the same time within one lease.
+	tenantRecountCall = 3 * time.Minute
+	// tenantErasureFence is how long the recount waits after consumers were told
+	// to refuse events of the account. It is longer than a consumer uses an old
+	// list, so no late event can bring rows back after the recount.
+	tenantErasureFence = 10 * time.Minute
 )
 
 type tenantErasureStep struct {
@@ -171,16 +179,15 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 		if existing.GetReference() != reference {
 			return nil, status.Errorf(codes.AlreadyExists, "the account already has an erasure request with reference %s", existing.GetReference())
 		}
-		if len(req.GetSettlements()) == 0 {
-			return existing, nil
+		if !req.GetAgain() {
+			if len(req.GetSettlements()) == 0 {
+				return existing, nil
+			}
+			if err = s.settleRecordedErasure(ctx, tenantID, req.GetSettlements()); err != nil {
+				return nil, err
+			}
+			return accountErasure(ctx, queries, tenantID)
 		}
-		if existing.GetState() == "completed" {
-			return nil, status.Error(codes.FailedPrecondition, "the account is already erased")
-		}
-		if err = s.settleRecordedErasure(ctx, tenantID, req.GetSettlements()); err != nil {
-			return nil, err
-		}
-		return accountErasure(ctx, queries, tenantID)
 	}
 	if req.GetTenantName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_name is required")
@@ -190,7 +197,7 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 		return nil, status.Errorf(codes.Internal, "read the account state: %v", err)
 	}
 	if !account.ClosedAt.Valid {
-		return nil, status.Error(codes.FailedPrecondition, "the account is not closed")
+		return nil, status.Error(codes.FailedPrecondition, "the account is not closed; close it with: frameworks admin tenants deactivate")
 	}
 	if !account.QuartermasterClosedAt.Valid {
 		return nil, status.Error(codes.FailedPrecondition, "Quartermaster has not confirmed that the account is closed")
@@ -209,13 +216,19 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 	if err != nil {
 		return nil, err
 	}
-	settled, err := settleErasureBlockers(req.GetSettlements(), blockers[erasureStepCommodore], middleware.GetUserID(ctx), time.Now())
+	settled, err := settleErasure(req.GetSettlements(), blockers[erasureStepCommodore], nil, nil, middleware.GetUserID(ctx), time.Now())
 	if err != nil {
 		return nil, err
 	}
 	blockers[erasureStepCommodore] = openErasureBlockers(blockers[erasureStepCommodore], settled)
 	if left := describeErasureBlockers(blockers); left != "" {
 		return nil, status.Errorf(codes.FailedPrecondition, "the account cannot be erased: %s", left)
+	}
+	if existing != nil {
+		if err = s.repeatErasure(ctx, tenantID, settled); err != nil {
+			return nil, err
+		}
+		return accountErasure(ctx, queries, tenantID)
 	}
 	settledBlockers, err := json.Marshal(settled)
 	if err != nil {
@@ -272,8 +285,19 @@ func (s *CommodoreServer) runTenantErasures(ctx context.Context) {
 
 type tenantErasureClaim = commodoredb.ClaimAccountErasureServiceRow
 
+// claimTenantErasure claims a step of an open request, or else a completed one
+// that kept rows until a date which has passed.
 func (s *CommodoreServer) claimTenantErasure(ctx context.Context) ([]tenantErasureClaim, error) {
-	return commodoredb.New(s.db).ClaimAccountErasureService(ctx)
+	queries := commodoredb.New(s.db)
+	claims, err := queries.ClaimAccountErasureService(ctx, commodoredb.ClaimAccountErasureServiceParams{RecountStage: erasureStageRecount, FenceSeconds: tenantErasureFence.Seconds()})
+	if err != nil || len(claims) > 0 {
+		return claims, err
+	}
+	kept, err := queries.ClaimKeptErasureRows(ctx)
+	for _, claim := range kept {
+		claims = append(claims, tenantErasureClaim(claim))
+	}
+	return claims, err
 }
 
 // continueTenantErasuresOnce calls every service that is due, each through its
@@ -300,11 +324,19 @@ func (s *CommodoreServer) continueTenantErasuresOnce(ctx context.Context) {
 	s.reportTenantErasures(ctx)
 }
 
-// eraseTenantStep carries out one call of one step.
+// eraseTenantStep carries out one call of one step, unless something stands
+// against the erasure by now.
 func (s *CommodoreServer) eraseTenantStep(ctx context.Context, claim tenantErasureClaim) (*erasurepb.EraseTenantDataResponse, error) {
+	blockers, err := s.erasureBlockers(ctx, claim.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("check what blocks the erasure: %w", err)
+	}
+	if len(blockers) > 0 {
+		return &erasurepb.EraseTenantDataResponse{TenantId: claim.TenantID, WaitingFor: blockers}, nil
+	}
 	switch claim.Service {
 	case erasureStepCommodore:
-		return s.tenantErasure().Erase(ctx, erasure.Request{ID: claim.RequestID, TenantID: claim.TenantID})
+		return s.tenantErasure().Erase(ctx, erasure.Request{ID: claim.RequestID, TenantID: claim.TenantID, ResumeAt: claim.ResumeAt})
 	case erasureStepRecount:
 		return s.recountTenantErasure(ctx, claim)
 	case erasureStepMedia:
@@ -314,10 +346,9 @@ func (s *CommodoreServer) eraseTenantStep(ctx context.Context, claim tenantErasu
 		return s.eraseTenantOutside(ctx, claim, erase)
 	}
 	if eraser := s.erasers[claim.Service]; eraser != nil {
-		return eraser.EraseTenantData(ctx, claim.RequestID, claim.TenantID)
+		return eraser.EraseTenantData(ctx, claim.RequestID, claim.TenantID, claim.ResumeAt)
 	}
-	reason := &erasurepb.ErasureBlocker{Code: erasureserver.WaitingNotAvailable, Detail: "not erased: Commodore has nothing that erases the account there"}
-	return &erasurepb.EraseTenantDataResponse{TenantId: claim.TenantID, WaitingFor: []*erasurepb.ErasureBlocker{reason}}, nil
+	return s.eraseWithoutService(ctx, claim)
 }
 
 // recountTenantErasure asks every completed service once more, because an event
@@ -329,31 +360,44 @@ func (s *CommodoreServer) recountTenantErasure(ctx context.Context, claim tenant
 	if err != nil {
 		return nil, err
 	}
+	services = slices.DeleteFunc(services, func(service commodoredb.ListAccountErasureServicesRow) bool {
+		return service.Stage >= erasureStageRecount
+	})
+	results, failures := make([]*erasurepb.EraseTenantDataResponse, len(services)), make([]error, len(services))
+	var calls sync.WaitGroup
+	for i, service := range services {
+		calls.Go(func() {
+			callCtx, cancel := context.WithTimeout(ctx, tenantRecountCall)
+			defer cancel()
+			var callErr error
+			if results[i], callErr = s.eraseTenantStep(callCtx, tenantErasureClaim{TenantID: claim.TenantID, RequestID: claim.RequestID, RequestedBy: claim.RequestedBy, Service: service.Service, CellID: service.CellID}); callErr != nil {
+				failures[i] = fmt.Errorf("%s: %w", service.Service, callErr)
+			}
+		})
+	}
+	calls.Wait()
 	none := int64(0)
 	out := &erasurepb.EraseTenantDataResponse{TenantId: claim.TenantID, Done: true, RowsRemaining: &none}
-	for _, service := range services {
-		if service.Stage >= erasureStageRecount {
-			continue
-		}
-		result, callErr := s.eraseTenantStep(ctx, tenantErasureClaim{TenantID: claim.TenantID, RequestID: claim.RequestID, RequestedBy: claim.RequestedBy, Service: service.Service, CellID: service.CellID})
-		if callErr != nil {
-			return nil, fmt.Errorf("%s: %w", service.Service, callErr)
-		}
-		if result.GetDone() && result.GetRowsDeleted() == 0 && result.GetRowsAnonymised() == 0 {
+	for i, result := range results {
+		if failures[i] != nil || result.GetDone() && result.GetRowsDeleted() == 0 && result.GetRowsAnonymised() == 0 {
 			continue
 		}
 		out.Done, out.RowsRemaining = false, nil
 		if err = queries.ReopenAccountErasureService(ctx, commodoredb.ReopenAccountErasureServiceParams{
-			TenantID: claim.TenantID, Service: service.Service, RowsDeleted: result.GetRowsDeleted(), RowsAnonymised: result.GetRowsAnonymised(),
+			TenantID: claim.TenantID, Service: services[i].Service, RowsDeleted: result.GetRowsDeleted(), RowsAnonymised: result.GetRowsAnonymised(),
 		}); err != nil {
 			return nil, err
 		}
+	}
+	if err = errors.Join(failures...); err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
 // recordTenantErasure stores the answer of one call. A service that has rows
-// left and changed none cannot finish by itself, so that counts as a failure.
+// left, changed none and got no further cannot finish by itself, so that counts
+// as a failure.
 func (s *CommodoreServer) recordTenantErasure(ctx context.Context, claim tenantErasureClaim, result *erasurepb.EraseTenantDataResponse, callErr error) error {
 	queries := commodoredb.New(s.db)
 	remaining := sql.NullInt64{}
@@ -364,8 +408,14 @@ func (s *CommodoreServer) recordTenantErasure(ctx context.Context, claim tenantE
 	switch {
 	case callErr != nil:
 		failure = callErr.Error()
-	case !result.GetDone() && len(result.GetWaitingFor()) == 0 && result.GetRowsRemaining() > 0 && result.GetRowsDeleted()+result.GetRowsAnonymised() == 0:
+	case result.GetDone() || len(result.GetWaitingFor()) > 0 || result.GetRowsDeleted()+result.GetRowsAnonymised() > 0:
+	case result.GetRowsRemaining() > 0:
 		failure = "rows that cannot be erased: " + remainingTables(result)
+	case claim.Service != erasureStepRecount && !remaining.Valid && result.GetResumeAt() == claim.ResumeAt:
+		failure = "nothing was erased within the time limit"
+		if claim.ResumeAt != "" {
+			failure += ", at " + claim.ResumeAt
+		}
 	}
 	if failure != "" {
 		s.logger.WithField("tenant_id", claim.TenantID).WithField("service", claim.Service).WithField("error", failure).Warn("Erase tenant data")
@@ -381,13 +431,21 @@ func (s *CommodoreServer) recordTenantErasure(ctx context.Context, claim tenantE
 	if result.GetKeptUntil() != nil {
 		keptUntil = sql.NullTime{Time: result.GetKeptUntil().AsTime(), Valid: true}
 	}
+	keptNext := sql.NullTime{}
+	if result.GetKeptNext() != nil {
+		keptNext = sql.NullTime{Time: result.GetKeptNext().AsTime(), Valid: true}
+	}
 	recorded, err := queries.RecordAccountErasureResult(ctx, commodoredb.RecordAccountErasureResultParams{
 		TenantID: claim.TenantID, Service: claim.Service, CellID: claim.CellID, AttemptedAt: claim.AttemptedAt,
 		Done: result.GetDone(), WaitingFor: strings.Join(waiting, "; "), RowsDeleted: result.GetRowsDeleted(), RowsAnonymised: result.GetRowsAnonymised(),
 		RowsRemaining: remaining, RowsKept: result.GetRowsKept(), KeptUntil: keptUntil, Unconfirmed: strings.Join(result.GetUnconfirmed(), "; "),
 		KeptOutside: strings.Join(result.GetKeptOutside(), "; "), NotApplicable: result.GetNotApplicable(),
+		NeedsConfirmation: result.GetNeedsConfirmation(), ResumeAt: result.GetResumeAt(), KeptNext: keptNext,
 	})
 	if err != nil || recorded == 0 || !result.GetDone() {
+		return err
+	}
+	if _, err = queries.FenceAccountErasure(ctx, commodoredb.FenceAccountErasureParams{TenantID: claim.TenantID, RecountStage: erasureStageRecount}); err != nil {
 		return err
 	}
 	completed, err := queries.CompleteAccountErasure(ctx, claim.TenantID)
@@ -425,7 +483,8 @@ func accountErasureService(service commodoredb.ListAccountErasureServicesRow) *c
 		Service: service.Service, CellId: service.CellID, Stage: int32(service.Stage), State: service.State,
 		RowsDeleted: service.RowsDeleted, RowsAnonymised: service.RowsAnonymised, RowsKept: service.RowsKept,
 		KeptUntil: optionalTimestamp(service.KeptUntil), Failures: service.Failures, LastError: service.LastError,
-		WaitingFor: service.WaitingFor, Unconfirmed: service.Unconfirmed, KeptOutside: service.KeptOutside, NotApplicable: service.NotApplicable, AttemptedAt: optionalTimestamp(service.AttemptedAt), CompletedAt: optionalTimestamp(service.CompletedAt),
+		WaitingFor: service.WaitingFor, Unconfirmed: service.Unconfirmed, KeptOutside: service.KeptOutside, NotApplicable: service.NotApplicable, NeedsConfirmation: service.NeedsConfirmation, KeptNext: optionalTimestamp(service.KeptNext),
+		AttemptedAt: optionalTimestamp(service.AttemptedAt), CompletedAt: optionalTimestamp(service.CompletedAt),
 	}
 	if service.RowsRemaining.Valid {
 		out.RowsRemaining = &service.RowsRemaining.Int64

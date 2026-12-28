@@ -2514,14 +2514,22 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     -- Every media cell that can hold something of the account, read before the
     -- erasure deletes the rows that name them.
     media_cells TEXT[] NOT NULL DEFAULT '{}',
-    -- Decisions about abuse that an operator settled for this erasure, one object
-    -- with blocker, reason, settled_by and settled_at for each.
+    -- Decisions about abuse that an operator settled for this erasure, and what an
+    -- operator confirmed by the name of a service below: one object with blocker,
+    -- reason, settled_by and settled_at for each. superseded_at ends a
+    -- confirmation when the account is erased again.
     settled_blockers JSONB NOT NULL DEFAULT '[]'
         CONSTRAINT ck_account_erasures_settled CHECK (jsonb_typeof(settled_blockers) = 'array'),
     started_at TIMESTAMPTZ,
     -- When a service last erased rows of the account or finished.
     progressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ,
+    -- From when consumers refuse events of the account. Set when every service
+    -- has erased it; the recount waits until each consumer knows.
+    fenced_at TIMESTAMPTZ,
+    -- When and by whom the account was last erased again.
+    repeated_at TIMESTAMPTZ,
+    repeated_by TEXT,
     CONSTRAINT ck_account_erasures_progress CHECK (
         (state = 'requested' AND started_at IS NULL AND completed_at IS NULL)
         OR (state = 'erasing' AND started_at IS NOT NULL AND completed_at IS NULL)
@@ -2560,11 +2568,20 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     kept_outside TEXT,
     -- The outside system is not in use here, so it holds nothing of the account.
     not_applicable BOOLEAN NOT NULL DEFAULT false,
+    -- Only a person can confirm that nothing is left. The request then stays open
+    -- until settled_blockers names the service.
+    needs_confirmation BOOLEAN NOT NULL DEFAULT false,
+    -- Where the service continues; empty for its first table.
+    resume_at TEXT NOT NULL DEFAULT '',
+    -- When the first of the kept rows can be deleted, also after the request
+    -- was completed.
+    kept_next TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (
         rows_deleted >= 0 AND rows_anonymised >= 0 AND rows_kept >= 0 AND failures >= 0
         AND (rows_kept > 0 OR kept_until IS NULL)
+        AND (kept_until IS NOT NULL OR kept_next IS NULL)
         AND (state <> 'completed' OR COALESCE(rows_remaining = 0, false))
     ),
     CONSTRAINT ck_account_erasure_services_completed CHECK ((state = 'completed') = (completed_at IS NOT NULL))
@@ -2572,6 +2589,10 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
 CREATE INDEX IF NOT EXISTS idx_account_erasure_services_pending
     ON commodore.account_erasure_services(attempted_at ASC NULLS FIRST, tenant_id ASC, service ASC, cell_id ASC)
     WHERE state <> 'completed';
+-- Kept rows are deleted when their date passes, also in a completed request.
+CREATE INDEX IF NOT EXISTS idx_account_erasure_services_kept
+    ON commodore.account_erasure_services(kept_next ASC, tenant_id ASC, service ASC, cell_id ASC)
+    WHERE state = 'completed' AND kept_next IS NOT NULL;
 
 -- Cells an operator recorded as permanently removed. A session stop that cannot
 -- reach a retired cell counts as delivered there; a retired cell that answers

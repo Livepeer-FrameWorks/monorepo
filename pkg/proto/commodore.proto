@@ -3695,16 +3695,24 @@ message AdminEraseTenantRequest {
   string verification_method = 4; // How the requester was verified.
   // Decisions about abuse that must not hold the erasure up, each named by its
   // blocker. Repeating the request with its reference adds further ones.
+  // A settlement can also confirm by name what no service can check, once every
+  // service has finished.
   repeated ErasureSettlement settlements = 5;
+  // Erases the account once more, for example after a restore brought its data
+  // back. Needs tenant_name. Without a recorded request it makes a new one.
+  bool again = 6;
 }
 
 // An operator's decision to erase an account although a decision about its
-// abuse stands.
+// abuse stands, or an operator's statement that a store no service can check
+// holds nothing of the account any more.
 message ErasureSettlement {
-  string blocker = 1; // ErasureBlocker.name.
+  string blocker = 1; // ErasureBlocker.name, or AccountErasureService.service of what is confirmed.
   string reason = 2; // Kept with the request; an e-mail address is refused.
   string settled_by = 3; // Platform operator user UUID; ignored in a request.
   google.protobuf.Timestamp settled_at = 4; // Ignored in a request.
+  repeated string checked_locations = 5; // Where the CLI found no older backup; required to confirm backups.
+  google.protobuf.Timestamp superseded_at = 6; // When the account had to be erased again, which ended a confirmation.
 }
 
 message AccountErasure {
@@ -3719,6 +3727,9 @@ message AccountErasure {
   string id = 9; // UUID of the request.
   google.protobuf.Timestamp progressed_at = 10; // When a service last erased a row or finished.
   repeated ErasureSettlement settlements = 11;
+  google.protobuf.Timestamp repeated_at = 12; // When the account was last erased again on request.
+  string repeated_by = 13; // Platform operator user UUID.
+  google.protobuf.Timestamp fenced_at = 14; // From when consumers refuse events of the account.
 }
 
 message AccountErasureService {
@@ -3739,6 +3750,8 @@ message AccountErasureService {
   string unconfirmed = 15; // What was written off, because nobody can confirm any more that it is deleted.
   bool not_applicable = 16; // The outside system is not in use here, so it holds nothing of the account.
   string kept_outside = 17; // What an outside system must keep or gives no way to delete.
+  bool needs_confirmation = 18; // Only a person can confirm that nothing is left; see AccountErasure.settlements.
+  google.protobuf.Timestamp kept_next = 19; // When the first of the kept rows is deleted.
 }
 
 message AdminSuspendTenantRequest {
