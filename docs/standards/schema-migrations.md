@@ -36,6 +36,13 @@ YugabyteDB path generates the clause from the layout. Every migration file, incl
 `.notx.sql`, is scanned, and a table-creating form the rewriter cannot place fails
 provisioning and migration item builds.
 
+**Invariant — every table and column has an erasure rule, in the same commit.** List it in
+`pkg/database/sql/erasure/<db>.yaml` with what erasing a customer account does with it
+(`delete`, `anonymise`, `keep` with a date and a reason, `expires`, or `not_personal`) and
+how its rows are traced to a tenant. Kafka topics, object prefixes, Redis key patterns and
+outside systems are listed in `stores.yaml` beside it. `pkg/erasure` describes the format;
+its tests fail on anything that is missing, stale or untraceable.
+
 ## New service databases
 
 A database introduced by a release has a baseline and **no migrations**: its whole

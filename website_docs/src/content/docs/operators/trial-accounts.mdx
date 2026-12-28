@@ -267,6 +267,19 @@ frameworks admin tenants get <UUID>
 frameworks admin tenants history <UUID>
 ```
 
+### Preview an erasure
+
+Closing a tenant does not erase its data. To see what the platform holds of an account, what an
+erasure would delete, anonymise or keep and until when, and what blocks it, run:
+
+```bash
+frameworks admin tenants erase <UUID>
+```
+
+This is a preview only: nothing is erased, and there is no command that erases an account. The
+[CLI reference](/operators/cli-reference/#frameworks-admin-tenants-erase) explains each column and
+blocker.
+
 ## Declare a test account in bootstrap
 
 An operator-owned test account is declared in the cluster's GitOps bootstrap overlay

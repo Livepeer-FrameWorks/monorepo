@@ -3177,6 +3177,47 @@ See [Close a tenant](/operators/trial-accounts/#close-a-tenant).
 frameworks admin tenants deactivate <UUID> --yes --tenant-name "Exact Tenant Name" --reason "Account closed"
 ```
 
+#### frameworks admin tenants erase
+
+Preview what erasing a tenant account would delete, anonymise and keep. The command only
+previews: it erases nothing, and no service erases account data, so every service and store is
+shown as `not erased`. Requires a platform-operator session. The access is appended to the
+operator account's private history before anything is read.
+
+For each service the output counts the rows that belong to the account and says what the erasure
+rules mean for them:
+
+| Column          | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| Would delete    | Rows without a reason to stay, or whose keep date has passed              |
+| Would anonymise | Rows that stay, with the listed columns cleared                           |
+| Kept            | Rows that stay until the shown date, with the reason                      |
+| Expires         | Rows that the database removes by itself, at the latest on the shown date |
+
+Rows can be both kept and anonymised. Foghorn is counted once for each cell. Object storage,
+Kafka topics, Redis keys and outside systems, and tables whose rows name no account, are listed
+without a count. The network observer is shown as not counted.
+
+Blockers are what must be settled first:
+
+| Blocker             | Meaning                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------- |
+| `account_open`      | The account is not closed with `tenants deactivate`                                |
+| `system_tenant`     | The tenant runs the platform                                                       |
+| `platform_operator` | An active user of the account is a platform operator                               |
+| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs |
+| `prepaid_balance`   | The prepaid balance is not zero                                                    |
+| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                    |
+| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                       |
+
+If a service cannot be counted, the output names it and the command exits with an error after
+printing the rest. A service that is not in the manifest is shown as not deployed.
+
+```bash
+frameworks admin tenants erase <UUID>
+frameworks admin tenants erase <UUID> --output json
+```
+
 #### frameworks admin tenants suspend
 
 Reversibly refuse all of a tenant's access without changing its users, wallets, API
@@ -5887,7 +5928,7 @@ frameworks context set-url quartermaster-grpc quartermaster.internal:19002 --all
 frameworks context set-url foghorn-grpc 10.88.0.10:18019 --allow-insecure
 ```
 
-Valid service keys: `bridge`, `signalman-ws`, `commodore-grpc`, `quartermaster-grpc`, `purser-grpc`, `periscope-grpc`, `signalman-grpc`, `foghorn-grpc`, `decklog-grpc`, `navigator-grpc`.
+Valid service keys: `bridge`, `signalman-ws`, `commodore-grpc`, `quartermaster-grpc`, `purser-grpc`, `periscope-grpc`, `signalman-grpc`, `foghorn-grpc`, `decklog-grpc`, `navigator-grpc`, `bosun-grpc`, `lookout-grpc`, `skipper-grpc`.
 Saved non-local gRPC endpoints do not infer transport from hostname or IP shape. Pass `--tls` for TLS endpoints and `--allow-insecure` for plaintext endpoints.
 
 ---
