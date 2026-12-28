@@ -4,7 +4,8 @@
 set -uo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/fw-node-lifecycle-test.XXXXXX")
+# The name holds "-d" and "-u", which the stubs below must not take for options.
+work=$(mktemp -d "${TMPDIR:-/tmp}/fw-node-lifecycle-dev-unit.XXXXXX")
 server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 scenario="$here/scenarios/09-node-lifecycle.sh"
@@ -157,8 +158,8 @@ cleanup_after() (
 #!/bin/sh
 echo "\$*" >>"$root/calls"
 case "\$*" in
-*-d*mistserver) rm -f "$root/proc/7/exe" ;;
-*-[ur]*mistserver) cp "$root/opt/frameworks/mistserver/bin/MistController" "$root/proc/7/exe" ;;
+*"-d "*mistserver) rm -f "$root/proc/7/exe" ;;
+*"-u "*mistserver | *"-r "*mistserver) cp "$root/opt/frameworks/mistserver/bin/MistController" "$root/proc/7/exe" ;;
 esac
 STUB
   printf '#!/bin/sh\nshift\nexec "$@"\n' >"$root/command/s6-setuidgid"
