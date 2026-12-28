@@ -19,6 +19,8 @@ WITH candidates AS (
       AND (e.leased_until IS NULL OR e.leased_until < NOW())
       AND (e.claim_affinity IS NULL OR e.claim_affinity = sqlc.arg(instance_id)
            OR e.updated_at <= NOW() - INTERVAL '10 seconds')
+      -- Streams the caller is still applying an effect of, as tenant/stream keys.
+      AND (e.tenant_id::text || '/' || e.stream_internal_name) <> ALL(sqlc.arg(busy_streams)::text[])
     ORDER BY e.next_attempt_at, e.id
     FOR UPDATE SKIP LOCKED
     LIMIT sqlc.arg(row_limit)
@@ -37,35 +39,64 @@ WITH candidates AS (
 )
 SELECT * FROM leased ORDER BY id;
 
--- name: ReadAdmissionLegsLocked :one
-SELECT drain_done, activation_done, broadcast_done, decklog_done, capacity_pending
-FROM foghorn.ingest_admission_effects
-WHERE id = sqlc.arg(effect_id) AND state IN ('pending', 'pending_v2')
-  AND lease_token = sqlc.arg(lease_token)::text::uuid
-FOR UPDATE;
+-- name: ReadLeasedAdmissionLegs :one
+SELECT e.drain_done, e.activation_done, e.broadcast_done, e.decklog_done, e.capacity_pending,
+       NOT EXISTS (
+           SELECT 1 FROM foghorn.ingest_sessions AS session
+           WHERE session.tenant_id = e.tenant_id
+             AND session.stream_internal_name = e.stream_internal_name
+             AND session.id = e.source_generation AND session.ended_at IS NULL
+       ) AS generation_ended
+FROM foghorn.ingest_admission_effects AS e
+WHERE e.id = sqlc.arg(effect_id) AND e.state IN ('pending', 'pending_v2')
+  AND e.lease_token = sqlc.arg(lease_token)::text::uuid;
 
--- name: SettleAdmissionLegs :execrows
-UPDATE foghorn.ingest_admission_effects
-SET drain_done = sqlc.arg(drain_done), activation_done = sqlc.arg(activation_done),
-    broadcast_done = sqlc.arg(broadcast_done), decklog_done = sqlc.arg(decklog_done),
-    capacity_pending = sqlc.arg(capacity_pending),
-    state = sqlc.arg(new_state)::text, updated_at = NOW(),
-    last_error = COALESCE(NULLIF(sqlc.arg(poison_note)::text, ''), last_error),
-    applied_at = CASE WHEN sqlc.arg(new_state)::text NOT IN ('pending', 'pending_v2') THEN NOW() ELSE applied_at END,
-    leased_until = CASE WHEN sqlc.arg(new_state)::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE leased_until END,
-    lease_token = CASE WHEN sqlc.arg(new_state)::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE lease_token END,
-    push_targets = CASE WHEN sqlc.arg(clear_push_targets)::boolean THEN NULL ELSE push_targets END,
-    decklog_trigger = CASE WHEN sqlc.arg(new_state)::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE decklog_trigger END
-WHERE id = sqlc.arg(effect_id) AND state IN ('pending', 'pending_v2')
-  AND lease_token = sqlc.arg(lease_token)::text::uuid;
-
--- name: AdmissionGenerationActive :one
-SELECT EXISTS (
-    SELECT 1 FROM foghorn.ingest_sessions
-    WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid
-      AND stream_internal_name = sqlc.arg(stream_internal_name)
-      AND id = sqlc.arg(source_generation)::text::uuid AND ended_at IS NULL
-);
+-- SettleAdmissionLegs merges what the callback completed into the flags the locked row holds now, so an
+-- acknowledgement that arrived during the dispatch is kept, and ends the row once every leg is done.
+-- name: SettleAdmissionLegs :one
+WITH held AS (
+    SELECT e.id, e.state, e.drain_done, e.activation_done, e.broadcast_done, e.decklog_done,
+           NOT EXISTS (
+               SELECT 1 FROM foghorn.ingest_sessions AS session
+               WHERE session.tenant_id = e.tenant_id
+                 AND session.stream_internal_name = e.stream_internal_name
+                 AND session.id = e.source_generation AND session.ended_at IS NULL
+           ) AS ended
+    FROM foghorn.ingest_admission_effects AS e
+    WHERE e.id = sqlc.arg(effect_id) AND e.state IN ('pending', 'pending_v2')
+      AND e.lease_token = sqlc.arg(lease_token)::text::uuid
+    FOR UPDATE OF e
+), merged AS (
+    SELECT held.id, held.state, held.ended,
+           held.drain_done OR held.ended AS drain_done,
+           held.activation_done OR held.ended OR sqlc.arg(activation_done)::boolean AS activation_done,
+           held.broadcast_done OR held.ended OR sqlc.arg(broadcast_done)::boolean AS broadcast_done,
+           held.decklog_done OR sqlc.arg(decklog_done)::boolean AS decklog_done
+    FROM held
+), settled AS (
+    SELECT merged.*,
+           merged.drain_done AND merged.activation_done AND merged.broadcast_done AND merged.decklog_done AS terminal
+    FROM merged
+)
+UPDATE foghorn.ingest_admission_effects AS a
+SET drain_done = s.drain_done, activation_done = s.activation_done,
+    broadcast_done = s.broadcast_done, decklog_done = s.decklog_done,
+    capacity_pending = COALESCE(sqlc.narg(capacity_pending)::boolean, a.capacity_pending),
+    state = CASE
+        WHEN NOT s.terminal THEN s.state
+        WHEN s.state = 'pending_v2' THEN CASE WHEN s.ended THEN 'superseded_v2' ELSE 'applied_v2' END
+        ELSE CASE WHEN s.ended THEN 'superseded' ELSE 'applied' END
+    END,
+    updated_at = NOW(),
+    last_error = COALESCE(NULLIF(sqlc.arg(poison_note)::text, ''), a.last_error),
+    applied_at = CASE WHEN s.terminal THEN NOW() ELSE a.applied_at END,
+    leased_until = CASE WHEN s.terminal THEN NULL ELSE a.leased_until END,
+    lease_token = CASE WHEN s.terminal THEN NULL ELSE a.lease_token END,
+    push_targets = CASE WHEN sqlc.arg(clear_push_targets)::boolean THEN NULL ELSE a.push_targets END,
+    decklog_trigger = CASE WHEN s.terminal THEN NULL ELSE a.decklog_trigger END
+FROM settled AS s
+WHERE a.id = s.id
+RETURNING (a.lease_token IS NULL)::boolean AS terminal;
 
 -- name: GetAdmissionEffectSourceRevision :one
 SELECT source_revision
@@ -434,6 +465,15 @@ SET leased_until = NULL, lease_token = NULL, attempts = GREATEST(attempts - 1, 0
     claim_affinity = NULLIF(sqlc.arg(authority_instance)::text, ''), next_attempt_at = NOW(), updated_at = NOW()
 WHERE id = sqlc.arg(effect_id) AND state IN ('pending', 'pending_v2')
   AND lease_token = sqlc.arg(lease_token)::text::uuid;
+
+-- name: ReleaseAdmissionEffects :exec
+UPDATE foghorn.ingest_admission_effects AS e
+SET leased_until = NULL, lease_token = NULL, attempts = GREATEST(e.attempts - 1, 0),
+    claim_affinity = NULL, next_attempt_at = NOW(), updated_at = NOW()
+FROM (SELECT unnest(sqlc.arg(effect_ids)::bigint[]) AS id,
+             unnest(sqlc.arg(lease_tokens)::text[]) AS lease_token) AS held
+WHERE e.id = held.id AND e.state IN ('pending', 'pending_v2')
+  AND e.lease_token = held.lease_token::uuid;
 
 -- name: FailAdmissionEffect :exec
 UPDATE foghorn.ingest_admission_effects

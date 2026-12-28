@@ -158,6 +158,11 @@ type AdmissionEffect struct {
 	LeaseToken      string
 }
 
+// StreamKey identifies the effect's stream across tenants.
+func (e AdmissionEffect) StreamKey() string {
+	return strings.ToLower(e.TenantID) + "/" + e.InternalName
+}
+
 // AdmissionPushTargetIdentity is the restart-safe attribution retained in the
 // encrypted admission obligation for a restream status report.
 type AdmissionPushTargetIdentity struct {
@@ -474,7 +479,10 @@ func enqueueAdmissionEffectTx(ctx context.Context, tx *sql.Tx, tenantID, interna
 // Cell-scoped administrative scan over Foghorn's own schema (the tenant-filter rule's documented
 // exception): each claimed row carries its tenant_id, which scopes the advisory lock and every
 // effect applied under it.
-func ClaimAdmissionEffects(ctx context.Context, limit int, lease time.Duration, instanceID string) ([]AdmissionEffect, error) {
+//
+// busyStreams names, by AdmissionEffect.StreamKey, the streams whose effects this caller is still
+// applying: their next obligations stay unclaimed, so effects of one stream never run side by side.
+func ClaimAdmissionEffects(ctx context.Context, limit int, lease time.Duration, instanceID string, busyStreams ...string) ([]AdmissionEffect, error) {
 	if db == nil || limit <= 0 {
 		return nil, nil
 	}
@@ -483,6 +491,7 @@ func ClaimAdmissionEffects(ctx context.Context, limit int, lease time.Duration, 
 	}
 	rows, err := foghorndb.New(db).ClaimAdmissionEffects(ctx, foghorndb.ClaimAdmissionEffectsParams{
 		InstanceID: sql.NullString{String: instanceID, Valid: instanceID != ""}, LeaseMs: lease.Milliseconds(), RowLimit: int32(limit),
+		BusyStreams: append([]string{}, busyStreams...),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("claim admission effects: %w", err)
@@ -539,57 +548,6 @@ func ClaimAdmissionEffects(ctx context.Context, limit int, lease time.Duration, 
 		out = append(out, e)
 	}
 	return out, nil
-}
-
-// admissionLegFlags is one obligation's per-leg completion snapshot.
-type admissionLegFlags struct {
-	drain, activation, broadcast, decklog bool
-	capacityPending                       bool
-}
-
-func (f admissionLegFlags) allDone() bool {
-	return f.drain && f.activation && f.broadcast && f.decklog
-}
-
-// readAdmissionLegsLocked reads the row's flags under the caller's transaction, guarded by the
-// worker's lease. sql.ErrNoRows means the lease was lost or the row settled elsewhere.
-func readAdmissionLegsLocked(ctx context.Context, tx *sql.Tx, id int64, leaseToken string) (admissionLegFlags, error) {
-	row, err := foghorndb.New(tx).ReadAdmissionLegsLocked(ctx, foghorndb.ReadAdmissionLegsLockedParams{EffectID: id, LeaseToken: leaseToken})
-	return admissionLegFlags{drain: row.DrainDone, activation: row.ActivationDone, broadcast: row.BroadcastDone, decklog: row.DecklogDone, capacityPending: row.CapacityPending}, err
-}
-
-// settleAdmissionLegsLocked persists merged leg flags and, when every leg is done, the terminal
-// transition. A valid push-target payload remains attached to an applied, still-active publisher:
-// it is the exact admitted output authority replayed after a Helmsman/Mist restart. It is cleared
-// when the generation ended or the activation payload was undecodable.
-func settleAdmissionLegsLocked(ctx context.Context, tx *sql.Tx, effect AdmissionEffect, f admissionLegFlags, generationEnded bool, poisonNote string, clearPushTargets bool) (bool, error) {
-	newState := "pending"
-	if effect.EncryptedState {
-		newState = admissionStatePendingV2
-	}
-	if f.allDone() {
-		if generationEnded {
-			newState = "superseded"
-			if effect.EncryptedState {
-				newState = admissionStateSupersededV2
-			}
-		} else {
-			newState = "applied"
-			if effect.EncryptedState {
-				newState = admissionStateAppliedV2
-			}
-		}
-	}
-	n, err := foghorndb.New(tx).SettleAdmissionLegs(ctx, foghorndb.SettleAdmissionLegsParams{
-		DrainDone: f.drain, ActivationDone: f.activation, BroadcastDone: f.broadcast, DecklogDone: f.decklog,
-		CapacityPending: f.capacityPending,
-		NewState:        newState, PoisonNote: poisonNote, ClearPushTargets: clearPushTargets,
-		EffectID: effect.ID, LeaseToken: effect.LeaseToken,
-	})
-	if err != nil {
-		return false, fmt.Errorf("settle admission effect legs: %w", err)
-	}
-	return f.allDone() && n == 1, nil
 }
 
 // RunAdmissionEffectEncryptionMigration continuously converts legacy
@@ -668,41 +626,26 @@ func migrateAdmissionEffectEncryptionBatch(ctx context.Context, limit int32) (in
 	return len(migratedFormats), nil
 }
 
-func probeAdmissionGeneration(ctx context.Context, tx *sql.Tx, effect AdmissionEffect) (ended bool, err error) {
-	active, probeErr := foghorndb.New(tx).AdmissionGenerationActive(ctx, foghorndb.AdmissionGenerationActiveParams{
-		TenantID: effect.TenantID, StreamInternalName: effect.InternalName, SourceGeneration: effect.SourceGeneration,
-	})
-	if probeErr != nil {
-		return false, fmt.Errorf("recheck admission effect generation: %w", probeErr)
-	}
-	return !active, nil
-}
-
-// ApplyClaimedAdmissionEffect drives one obligation one step forward in three phases, so that NO
-// row lock or stream advisory lock is ever held across external network I/O — an acknowledgement
-// arriving while a slow leg dispatches must complete immediately, not time out behind the worker's
-// transaction:
+// ApplyClaimedAdmissionEffect drives one obligation one step forward in three phases. No row lock or
+// stream advisory lock is held across external network I/O, so an acknowledgement arriving while a
+// slow leg dispatches completes immediately:
 //
-//	PHASE 1 (tx + stream advisory lock, no I/O): verify the lease, refresh the leg flags (earlier
-//	acknowledgements may have landed), resolve generation liveness and MOOT the generation-bound
-//	legs (activation, broadcast, drain — a late drain could nuke a successor session's buffer),
-//	persist, commit. If nothing is owed the row settles here.
+//	PHASE 1 (one read): verify the lease, read the leg flags (earlier acknowledgements may have
+//	landed) and the generation's liveness. The generation-bound legs of an ended generation
+//	(activation, broadcast, drain) are moot: a late drain could nuke a successor session's buffer.
 //
-//	PHASE 2 (no locks): the apply callback dispatches remote legs and completes local ones.
-//	Acknowledgements update the unlocked row freely.
+//	PHASE 2 (no locks): the apply callback dispatches remote legs and completes local ones. It does
+//	not run when nothing is owed. Acknowledgements update the unlocked row freely.
 //
-//	PHASE 3 (tx + stream advisory lock, no I/O): re-read the flags (merging any acknowledgements
-//	that landed during phase 2), merge the callback's results, re-resolve generation liveness for
-//	the terminal label (and late moots), settle.
+//	PHASE 3 (tx + stream advisory lock, no I/O): in one statement, merge the callback's results into
+//	the flags the row holds now, re-resolve generation liveness for the moots and the terminal
+//	label, and settle under the lease token.
 //
-// Leg semantics are unchanged: the Decklog leg is owed regardless of generation liveness (the
-// admission is a historical fact); drain/activation/broadcast moot when the generation ends; remote
-// legs complete only via Helmsman's generation-correlated acknowledgements — dispatch is not
-// completion. Committing the moots BEFORE the dispatches widens the documented in-flight drain
-// residual from network-flight to the phase-2 window (bounded by the per-effect budget the worker
-// applies, a few seconds worst-case, with the receiver-side SentAt acceptance window fencing a
-// late-delivered drain); that is the accepted cost of never pinning the stream's admission path
-// behind a stalled send.
+// The Decklog leg is owed regardless of generation liveness (the admission is a historical fact);
+// remote legs complete only via Helmsman's generation-correlated acknowledgements, so dispatch is not
+// completion. A generation that ends after the phase 1 read can still receive a dispatched drain; the
+// per-effect budget bounds that window and the receiver-side SentAt acceptance window fences a
+// late-delivered drain.
 func ApplyClaimedAdmissionEffect(ctx context.Context, effect AdmissionEffect, apply func(context.Context, AdmissionEffect) (AdmissionEffectLegResults, error)) (bool, error) {
 	if db == nil {
 		return false, fmt.Errorf("apply admission effect: no database configured")
@@ -712,87 +655,62 @@ func ApplyClaimedAdmissionEffect(ctx context.Context, effect AdmissionEffect, ap
 	}
 
 	// PHASE 1
-	var (
-		leaseLost bool
-		terminal  bool
-	)
-	txErr := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		leaseLost, terminal = false, false
-		if lockErr := foghorndb.New(tx).AcquireDVRStartLock(ctx, ingestStreamAdvisoryLockKey(effect.TenantID, effect.InternalName)); lockErr != nil {
-			return fmt.Errorf("lock admission effect stream: %w", lockErr)
-		}
-		flags, err := readAdmissionLegsLocked(ctx, tx, effect.ID, effect.LeaseToken)
-		if errors.Is(err, sql.ErrNoRows) {
-			leaseLost = true
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("lock admission effect lease: %w", err)
-		}
-		generationEnded, err := probeAdmissionGeneration(ctx, tx, effect)
-		if err != nil {
-			return err
-		}
-		if generationEnded {
-			flags.activation, flags.broadcast, flags.drain = true, true, true
-		}
-		effect.DrainDone, effect.ActivationDone, effect.BroadcastDone, effect.DecklogDone = flags.drain, flags.activation, flags.broadcast, flags.decklog
-		effect.CapacityPending = flags.capacityPending
-		effect.GenerationEnded = generationEnded
-		terminal, err = settleAdmissionLegsLocked(ctx, tx, effect, flags, generationEnded, "", false)
-		return err
-	})
-	if txErr != nil {
-		return false, txErr
+	row, err := foghorndb.New(db).ReadLeasedAdmissionLegs(ctx, foghorndb.ReadLeasedAdmissionLegsParams{EffectID: effect.ID, LeaseToken: effect.LeaseToken})
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil // the lease was lost or the row settled elsewhere
 	}
-	if leaseLost {
-		return false, nil
+	if err != nil {
+		return false, fmt.Errorf("read admission effect legs: %w", err)
 	}
-	if terminal {
-		return true, nil
-	}
+	effect.GenerationEnded = row.GenerationEnded
+	effect.DrainDone = row.DrainDone || row.GenerationEnded
+	effect.ActivationDone = row.ActivationDone || row.GenerationEnded
+	effect.BroadcastDone = row.BroadcastDone || row.GenerationEnded
+	effect.DecklogDone = row.DecklogDone
+	effect.CapacityPending = row.CapacityPending
 
-	// PHASE 2 — no locks held.
-	if apply == nil {
-		return false, errors.New("apply admission effect callback is nil")
+	// PHASE 2
+	var legs AdmissionEffectLegResults
+	var applyErr error
+	if !effect.DrainDone || !effect.ActivationDone || !effect.BroadcastDone || !effect.DecklogDone {
+		if apply == nil {
+			return false, errors.New("apply admission effect callback is nil")
+		}
+		legs, applyErr = apply(ctx, effect)
 	}
-	legs, applyErr := apply(ctx, effect)
 
 	// PHASE 3
-	leaseLost, terminal = false, false
-	txErr = database.WithRetryablePostgresTx(ctx, db, nil, func(tx3 *sql.Tx) error {
-		leaseLost, terminal = false, false
-		if lockErr := foghorndb.New(tx3).AcquireDVRStartLock(ctx, ingestStreamAdvisoryLockKey(effect.TenantID, effect.InternalName)); lockErr != nil {
+	params := foghorndb.SettleAdmissionLegsParams{
+		EffectID: effect.ID, LeaseToken: effect.LeaseToken,
+		ActivationDone: legs.ActivationDone || legs.ActivationPoisoned,
+		BroadcastDone:  legs.BroadcastDone || legs.BroadcastPoisoned,
+		DecklogDone:    legs.DecklogDone,
+		PoisonNote:     legs.PoisonNote, ClearPushTargets: legs.ActivationPoisoned,
+	}
+	if legs.CapacityPending != nil {
+		params.CapacityPending = sql.NullBool{Bool: *legs.CapacityPending, Valid: true}
+	}
+	terminal := false
+	txErr := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		terminal = false
+		queries := foghorndb.New(tx)
+		if lockErr := queries.AcquireDVRStartLock(ctx, ingestStreamAdvisoryLockKey(effect.TenantID, effect.InternalName)); lockErr != nil {
 			return fmt.Errorf("lock admission effect stream for settle: %w", lockErr)
 		}
-		current, err := readAdmissionLegsLocked(ctx, tx3, effect.ID, effect.LeaseToken)
-		if errors.Is(err, sql.ErrNoRows) {
-			leaseLost = true
-			return nil
+		settled, settleErr := queries.SettleAdmissionLegs(ctx, params)
+		if errors.Is(settleErr, sql.ErrNoRows) {
+			return nil // the lease was lost during the dispatch
 		}
-		if err != nil {
-			return fmt.Errorf("re-read admission effect legs: %w", err)
+		if settleErr != nil {
+			return fmt.Errorf("settle admission effect legs: %w", settleErr)
 		}
-		current.broadcast = current.broadcast || legs.BroadcastDone || legs.BroadcastPoisoned
-		current.decklog = current.decklog || legs.DecklogDone
-		current.activation = current.activation || legs.ActivationDone || legs.ActivationPoisoned
-		if legs.CapacityPending != nil {
-			current.capacityPending = *legs.CapacityPending
-		}
-		generationEnded, err := probeAdmissionGeneration(ctx, tx3, effect)
-		if err != nil {
-			return err
-		}
-		if generationEnded {
-			current.activation, current.broadcast, current.drain = true, true, true
-		}
-		terminal, err = settleAdmissionLegsLocked(ctx, tx3, effect, current, generationEnded, legs.PoisonNote, legs.ActivationPoisoned)
-		return err
+		terminal = settled
+		return nil
 	})
 	if txErr != nil {
 		return false, errors.Join(applyErr, txErr)
 	}
-	if leaseLost || applyErr != nil {
+	if applyErr != nil {
 		return false, applyErr
 	}
 	return terminal, nil
@@ -1335,6 +1253,23 @@ func ReleaseAdmissionEffectNotOwner(ctx context.Context, effect AdmissionEffect,
 	return nil
 }
 
+// ReleaseAdmissionEffects hands claimed obligations that were not applied back in one statement,
+// without a failure penalty and claimable by any instance.
+func ReleaseAdmissionEffects(ctx context.Context, effects []AdmissionEffect) error {
+	if db == nil || len(effects) == 0 {
+		return nil
+	}
+	params := foghorndb.ReleaseAdmissionEffectsParams{}
+	for _, effect := range effects {
+		params.EffectIds = append(params.EffectIds, effect.ID)
+		params.LeaseTokens = append(params.LeaseTokens, effect.LeaseToken)
+	}
+	if err := foghorndb.New(db).ReleaseAdmissionEffects(ctx, params); err != nil {
+		return fmt.Errorf("release admission effects: %w", err)
+	}
+	return nil
+}
+
 // FailAdmissionEffect releases a claimed obligation after a transient apply failure with
 // exponential backoff, so another pass (on any replica) re-drives the owed legs.
 func FailAdmissionEffect(ctx context.Context, effect AdmissionEffect, cause error) error {
@@ -1366,7 +1301,7 @@ func PurgeTerminalAdmissionEffects(ctx context.Context, olderThan time.Duration)
 	if olderThan <= 0 {
 		olderThan = 24 * time.Hour
 	}
-	queries := foghorndb.New(db)
+	queries := foghorndb.New(backgroundDB())
 	n, err := queries.PurgeTerminalAdmissionEffects(ctx, olderThan.Milliseconds())
 	if err != nil {
 		return 0, fmt.Errorf("purge terminal admission effects: %w", err)

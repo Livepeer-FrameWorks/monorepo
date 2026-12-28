@@ -19,12 +19,20 @@ import (
 
 func startRealPGForCleanup(t *testing.T) *sql.DB {
 	t.Helper()
+	conn, _ := startRealPGForCleanupWithDSN(t)
+	return conn
+}
+
+// startRealPGForCleanupWithDSN is startRealPGForCleanup that also returns the database's DSN, for a test that opens
+// its own connections to it.
+func startRealPGForCleanupWithDSN(t *testing.T) (*sql.DB, string) {
+	t.Helper()
 	schema, err := dbsql.Content.ReadFile("schema/foghorn.sql")
 	if err != nil {
 		t.Fatalf("read foghorn.sql: %v", err)
 	}
-	if conn, _, ok := dockerpg.OpenNativePostgresBaseline(t, "jobs", schema); ok {
-		return conn
+	if conn, dsn, ok := dockerpg.OpenNativePostgresBaseline(t, "jobs", schema); ok {
+		return conn, dsn
 	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
@@ -47,7 +55,8 @@ func startRealPGForCleanup(t *testing.T) *sql.DB {
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
-	conn, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	conn, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatalf("sql.Open: %v", err)
 	}
@@ -58,7 +67,7 @@ func startRealPGForCleanup(t *testing.T) *sql.DB {
 	if _, err := conn.Exec(string(schema)); err != nil {
 		t.Fatalf("apply foghorn.sql: %v", err)
 	}
-	return conn
+	return conn, dsn
 }
 
 // TestStaleFreezeCleanup_RealPG drives the ACTUAL production StaleFreezeCleanupJob.cleanup() against the

@@ -22,7 +22,6 @@ type Querier interface {
 	ActiveLiveProcessConfig(ctx context.Context, streamInternalName string) (string, error)
 	ActiveLiveTranscodeJobContext(ctx context.Context, streamInternalName string) (ActiveLiveTranscodeJobContextRow, error)
 	ActiveProcessingTranscodeJobContext(ctx context.Context, artifactHash string) (ActiveProcessingTranscodeJobContextRow, error)
-	AdmissionGenerationActive(ctx context.Context, arg AdmissionGenerationActiveParams) (bool, error)
 	AdmissionPushTargetAttemptCurrent(ctx context.Context, arg AdmissionPushTargetAttemptCurrentParams) (bool, error)
 	AdmitPullUpstream(ctx context.Context, arg AdmitPullUpstreamParams) (json.RawMessage, error)
 	// One Foghorn database has one immutable store, cell_storage_identity, which
@@ -1152,9 +1151,9 @@ type Querier interface {
 	RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifactReportStatsParams) error
 	// A new restore invalidates confirmations begun before this raise.
 	RaiseMediaAuthorityRestoreFence(ctx context.Context) error
-	ReadAdmissionLegsLocked(ctx context.Context, arg ReadAdmissionLegsLockedParams) (ReadAdmissionLegsLockedRow, error)
 	ReadArtifactCreationCommandIdentity(ctx context.Context, arg ReadArtifactCreationCommandIdentityParams) (ReadArtifactCreationCommandIdentityRow, error)
 	ReadControlCellPlacementCapability(ctx context.Context, livenessSeconds int32) (ReadControlCellPlacementCapabilityRow, error)
+	ReadLeasedAdmissionLegs(ctx context.Context, arg ReadLeasedAdmissionLegsParams) (ReadLeasedAdmissionLegsRow, error)
 	ReadOfflineEffectLegsLocked(ctx context.Context, arg ReadOfflineEffectLegsLockedParams) (ReadOfflineEffectLegsLockedRow, error)
 	ReapExactMissingIngestSession(ctx context.Context, arg ReapExactMissingIngestSessionParams) (ReapExactMissingIngestSessionRow, error)
 	// Mist fires STREAM_END once its controller counts no session for the stream, which trails the
@@ -1243,6 +1242,7 @@ type Querier interface {
 	RefuseDVRChapterFinalizeForCapacity(ctx context.Context, arg RefuseDVRChapterFinalizeForCapacityParams) (int64, error)
 	RejectArtifactCreationCommand(ctx context.Context, arg RejectArtifactCreationCommandParams) (int64, error)
 	ReleaseAdmissionEffectNotOwner(ctx context.Context, arg ReleaseAdmissionEffectNotOwnerParams) error
+	ReleaseAdmissionEffects(ctx context.Context, arg ReleaseAdmissionEffectsParams) error
 	ReleaseConfigSeedApplyAckLease(ctx context.Context, arg ReleaseConfigSeedApplyAckLeaseParams) (int64, error)
 	// Keep the token as evidence that the pointer is inside the ordered cleanup
 	// saga, but make the lease immediately reclaimable. Active authority must not
@@ -1409,7 +1409,9 @@ type Querier interface {
 	SetNodeMaintenanceIfOwned(ctx context.Context, arg SetNodeMaintenanceIfOwnedParams) (int64, error)
 	SetOperatorRestoreUpload(ctx context.Context, arg SetOperatorRestoreUploadParams) (int64, error)
 	SetOperatorRestoreVODDuration(ctx context.Context, arg SetOperatorRestoreVODDurationParams) error
-	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (int64, error)
+	// SettleAdmissionLegs merges what the callback completed into the flags the locked row holds now, so an
+	// acknowledgement that arrived during the dispatch is kept, and ends the row once every leg is done.
+	SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (bool, error)
 	SettleDeliveredConfigSeedApplyAck(ctx context.Context, arg SettleDeliveredConfigSeedApplyAckParams) (int64, error)
 	// Adopted rows are a local routing pointer, not this cell's authoritative
 	// catalog source. Mark their local revision covered so deletion does not wait

@@ -9,29 +9,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/lib/pq"
 )
-
-const admissionGenerationActive = `-- name: AdmissionGenerationActive :one
-SELECT EXISTS (
-    SELECT 1 FROM foghorn.ingest_sessions
-    WHERE tenant_id = $1::text::uuid
-      AND stream_internal_name = $2
-      AND id = $3::text::uuid AND ended_at IS NULL
-)
-`
-
-type AdmissionGenerationActiveParams struct {
-	TenantID           string `db:"tenant_id" json:"tenant_id"`
-	StreamInternalName string `db:"stream_internal_name" json:"stream_internal_name"`
-	SourceGeneration   string `db:"source_generation" json:"source_generation"`
-}
-
-func (q *Queries) AdmissionGenerationActive(ctx context.Context, arg AdmissionGenerationActiveParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, admissionGenerationActive, arg.TenantID, arg.StreamInternalName, arg.SourceGeneration)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
-}
 
 const admissionPushTargetAttemptCurrent = `-- name: AdmissionPushTargetAttemptCurrent :one
 SELECT EXISTS (
@@ -149,13 +129,15 @@ WITH candidates AS (
       AND (e.leased_until IS NULL OR e.leased_until < NOW())
       AND (e.claim_affinity IS NULL OR e.claim_affinity = $1
            OR e.updated_at <= NOW() - INTERVAL '10 seconds')
+      -- Streams the caller is still applying an effect of, as tenant/stream keys.
+      AND (e.tenant_id::text || '/' || e.stream_internal_name) <> ALL($2::text[])
     ORDER BY e.next_attempt_at, e.id
     FOR UPDATE SKIP LOCKED
-    LIMIT $2
+    LIMIT $3
 ), leased AS (
     UPDATE foghorn.ingest_admission_effects a
     SET lease_token = gen_random_uuid(),
-        leased_until = NOW() + ($3::bigint * INTERVAL '1 millisecond'),
+        leased_until = NOW() + ($4::bigint * INTERVAL '1 millisecond'),
         attempts = attempts + 1, claim_affinity = NULL, updated_at = NOW()
     FROM candidates c WHERE a.id = c.id
     RETURNING a.id, a.tenant_id::text AS tenant_id, a.stream_internal_name, a.node_id,
@@ -169,9 +151,10 @@ SELECT id, tenant_id, stream_internal_name, node_id, source_generation, source_r
 `
 
 type ClaimAdmissionEffectsParams struct {
-	InstanceID sql.NullString `db:"instance_id" json:"instance_id"`
-	RowLimit   int32          `db:"row_limit" json:"row_limit"`
-	LeaseMs    int64          `db:"lease_ms" json:"lease_ms"`
+	InstanceID  sql.NullString `db:"instance_id" json:"instance_id"`
+	BusyStreams []string       `db:"busy_streams" json:"busy_streams"`
+	RowLimit    int32          `db:"row_limit" json:"row_limit"`
+	LeaseMs     int64          `db:"lease_ms" json:"lease_ms"`
 }
 
 type ClaimAdmissionEffectsRow struct {
@@ -198,7 +181,12 @@ type ClaimAdmissionEffectsRow struct {
 }
 
 func (q *Queries) ClaimAdmissionEffects(ctx context.Context, arg ClaimAdmissionEffectsParams) ([]ClaimAdmissionEffectsRow, error) {
-	rows, err := q.db.QueryContext(ctx, claimAdmissionEffects, arg.InstanceID, arg.RowLimit, arg.LeaseMs)
+	rows, err := q.db.QueryContext(ctx, claimAdmissionEffects,
+		arg.InstanceID,
+		pq.Array(arg.BusyStreams),
+		arg.RowLimit,
+		arg.LeaseMs,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -997,36 +985,43 @@ func (q *Queries) PurgeTerminalAdmissionEffects(ctx context.Context, olderThanMs
 	return result.RowsAffected()
 }
 
-const readAdmissionLegsLocked = `-- name: ReadAdmissionLegsLocked :one
-SELECT drain_done, activation_done, broadcast_done, decklog_done, capacity_pending
-FROM foghorn.ingest_admission_effects
-WHERE id = $1 AND state IN ('pending', 'pending_v2')
-  AND lease_token = $2::text::uuid
-FOR UPDATE
+const readLeasedAdmissionLegs = `-- name: ReadLeasedAdmissionLegs :one
+SELECT e.drain_done, e.activation_done, e.broadcast_done, e.decklog_done, e.capacity_pending,
+       NOT EXISTS (
+           SELECT 1 FROM foghorn.ingest_sessions AS session
+           WHERE session.tenant_id = e.tenant_id
+             AND session.stream_internal_name = e.stream_internal_name
+             AND session.id = e.source_generation AND session.ended_at IS NULL
+       ) AS generation_ended
+FROM foghorn.ingest_admission_effects AS e
+WHERE e.id = $1 AND e.state IN ('pending', 'pending_v2')
+  AND e.lease_token = $2::text::uuid
 `
 
-type ReadAdmissionLegsLockedParams struct {
+type ReadLeasedAdmissionLegsParams struct {
 	EffectID   int64  `db:"effect_id" json:"effect_id"`
 	LeaseToken string `db:"lease_token" json:"lease_token"`
 }
 
-type ReadAdmissionLegsLockedRow struct {
+type ReadLeasedAdmissionLegsRow struct {
 	DrainDone       bool `db:"drain_done" json:"drain_done"`
 	ActivationDone  bool `db:"activation_done" json:"activation_done"`
 	BroadcastDone   bool `db:"broadcast_done" json:"broadcast_done"`
 	DecklogDone     bool `db:"decklog_done" json:"decklog_done"`
 	CapacityPending bool `db:"capacity_pending" json:"capacity_pending"`
+	GenerationEnded bool `db:"generation_ended" json:"generation_ended"`
 }
 
-func (q *Queries) ReadAdmissionLegsLocked(ctx context.Context, arg ReadAdmissionLegsLockedParams) (ReadAdmissionLegsLockedRow, error) {
-	row := q.db.QueryRowContext(ctx, readAdmissionLegsLocked, arg.EffectID, arg.LeaseToken)
-	var i ReadAdmissionLegsLockedRow
+func (q *Queries) ReadLeasedAdmissionLegs(ctx context.Context, arg ReadLeasedAdmissionLegsParams) (ReadLeasedAdmissionLegsRow, error) {
+	row := q.db.QueryRowContext(ctx, readLeasedAdmissionLegs, arg.EffectID, arg.LeaseToken)
+	var i ReadLeasedAdmissionLegsRow
 	err := row.Scan(
 		&i.DrainDone,
 		&i.ActivationDone,
 		&i.BroadcastDone,
 		&i.DecklogDone,
 		&i.CapacityPending,
+		&i.GenerationEnded,
 	)
 	return i, err
 }
@@ -1213,6 +1208,26 @@ func (q *Queries) ReleaseAdmissionEffectNotOwner(ctx context.Context, arg Releas
 	return err
 }
 
+const releaseAdmissionEffects = `-- name: ReleaseAdmissionEffects :exec
+UPDATE foghorn.ingest_admission_effects AS e
+SET leased_until = NULL, lease_token = NULL, attempts = GREATEST(e.attempts - 1, 0),
+    claim_affinity = NULL, next_attempt_at = NOW(), updated_at = NOW()
+FROM (SELECT unnest($1::bigint[]) AS id,
+             unnest($2::text[]) AS lease_token) AS held
+WHERE e.id = held.id AND e.state IN ('pending', 'pending_v2')
+  AND e.lease_token = held.lease_token::uuid
+`
+
+type ReleaseAdmissionEffectsParams struct {
+	EffectIds   []int64  `db:"effect_ids" json:"effect_ids"`
+	LeaseTokens []string `db:"lease_tokens" json:"lease_tokens"`
+}
+
+func (q *Queries) ReleaseAdmissionEffects(ctx context.Context, arg ReleaseAdmissionEffectsParams) error {
+	_, err := q.db.ExecContext(ctx, releaseAdmissionEffects, pq.Array(arg.EffectIds), pq.Array(arg.LeaseTokens))
+	return err
+}
+
 const repairAdmissionPushTargetRevision = `-- name: RepairAdmissionPushTargetRevision :execrows
 UPDATE foghorn.admission_push_target_revisions
 SET push_targets = $1,
@@ -1311,52 +1326,79 @@ func (q *Queries) RotateAdmissionPushTargetRuntimeAttempt(ctx context.Context, a
 	return result.RowsAffected()
 }
 
-const settleAdmissionLegs = `-- name: SettleAdmissionLegs :execrows
-UPDATE foghorn.ingest_admission_effects
-SET drain_done = $1, activation_done = $2,
-    broadcast_done = $3, decklog_done = $4,
-    capacity_pending = $5,
-    state = $6::text, updated_at = NOW(),
-    last_error = COALESCE(NULLIF($7::text, ''), last_error),
-    applied_at = CASE WHEN $6::text NOT IN ('pending', 'pending_v2') THEN NOW() ELSE applied_at END,
-    leased_until = CASE WHEN $6::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE leased_until END,
-    lease_token = CASE WHEN $6::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE lease_token END,
-    push_targets = CASE WHEN $8::boolean THEN NULL ELSE push_targets END,
-    decklog_trigger = CASE WHEN $6::text NOT IN ('pending', 'pending_v2') THEN NULL ELSE decklog_trigger END
-WHERE id = $9 AND state IN ('pending', 'pending_v2')
-  AND lease_token = $10::text::uuid
+const settleAdmissionLegs = `-- name: SettleAdmissionLegs :one
+WITH held AS (
+    SELECT e.id, e.state, e.drain_done, e.activation_done, e.broadcast_done, e.decklog_done,
+           NOT EXISTS (
+               SELECT 1 FROM foghorn.ingest_sessions AS session
+               WHERE session.tenant_id = e.tenant_id
+                 AND session.stream_internal_name = e.stream_internal_name
+                 AND session.id = e.source_generation AND session.ended_at IS NULL
+           ) AS ended
+    FROM foghorn.ingest_admission_effects AS e
+    WHERE e.id = $4 AND e.state IN ('pending', 'pending_v2')
+      AND e.lease_token = $5::text::uuid
+    FOR UPDATE OF e
+), merged AS (
+    SELECT held.id, held.state, held.ended,
+           held.drain_done OR held.ended AS drain_done,
+           held.activation_done OR held.ended OR $6::boolean AS activation_done,
+           held.broadcast_done OR held.ended OR $7::boolean AS broadcast_done,
+           held.decklog_done OR $8::boolean AS decklog_done
+    FROM held
+), settled AS (
+    SELECT merged.id, merged.state, merged.ended, merged.drain_done, merged.activation_done, merged.broadcast_done, merged.decklog_done,
+           merged.drain_done AND merged.activation_done AND merged.broadcast_done AND merged.decklog_done AS terminal
+    FROM merged
+)
+UPDATE foghorn.ingest_admission_effects AS a
+SET drain_done = s.drain_done, activation_done = s.activation_done,
+    broadcast_done = s.broadcast_done, decklog_done = s.decklog_done,
+    capacity_pending = COALESCE($1::boolean, a.capacity_pending),
+    state = CASE
+        WHEN NOT s.terminal THEN s.state
+        WHEN s.state = 'pending_v2' THEN CASE WHEN s.ended THEN 'superseded_v2' ELSE 'applied_v2' END
+        ELSE CASE WHEN s.ended THEN 'superseded' ELSE 'applied' END
+    END,
+    updated_at = NOW(),
+    last_error = COALESCE(NULLIF($2::text, ''), a.last_error),
+    applied_at = CASE WHEN s.terminal THEN NOW() ELSE a.applied_at END,
+    leased_until = CASE WHEN s.terminal THEN NULL ELSE a.leased_until END,
+    lease_token = CASE WHEN s.terminal THEN NULL ELSE a.lease_token END,
+    push_targets = CASE WHEN $3::boolean THEN NULL ELSE a.push_targets END,
+    decklog_trigger = CASE WHEN s.terminal THEN NULL ELSE a.decklog_trigger END
+FROM settled AS s
+WHERE a.id = s.id
+RETURNING (a.lease_token IS NULL)::boolean AS terminal
 `
 
 type SettleAdmissionLegsParams struct {
-	DrainDone        bool   `db:"drain_done" json:"drain_done"`
-	ActivationDone   bool   `db:"activation_done" json:"activation_done"`
-	BroadcastDone    bool   `db:"broadcast_done" json:"broadcast_done"`
-	DecklogDone      bool   `db:"decklog_done" json:"decklog_done"`
-	CapacityPending  bool   `db:"capacity_pending" json:"capacity_pending"`
-	NewState         string `db:"new_state" json:"new_state"`
-	PoisonNote       string `db:"poison_note" json:"poison_note"`
-	ClearPushTargets bool   `db:"clear_push_targets" json:"clear_push_targets"`
-	EffectID         int64  `db:"effect_id" json:"effect_id"`
-	LeaseToken       string `db:"lease_token" json:"lease_token"`
+	CapacityPending  sql.NullBool `db:"capacity_pending" json:"capacity_pending"`
+	PoisonNote       string       `db:"poison_note" json:"poison_note"`
+	ClearPushTargets bool         `db:"clear_push_targets" json:"clear_push_targets"`
+	EffectID         int64        `db:"effect_id" json:"effect_id"`
+	LeaseToken       string       `db:"lease_token" json:"lease_token"`
+	ActivationDone   bool         `db:"activation_done" json:"activation_done"`
+	BroadcastDone    bool         `db:"broadcast_done" json:"broadcast_done"`
+	DecklogDone      bool         `db:"decklog_done" json:"decklog_done"`
 }
 
-func (q *Queries) SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, settleAdmissionLegs,
-		arg.DrainDone,
-		arg.ActivationDone,
-		arg.BroadcastDone,
-		arg.DecklogDone,
+// SettleAdmissionLegs merges what the callback completed into the flags the locked row holds now, so an
+// acknowledgement that arrived during the dispatch is kept, and ends the row once every leg is done.
+func (q *Queries) SettleAdmissionLegs(ctx context.Context, arg SettleAdmissionLegsParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, settleAdmissionLegs,
 		arg.CapacityPending,
-		arg.NewState,
 		arg.PoisonNote,
 		arg.ClearPushTargets,
 		arg.EffectID,
 		arg.LeaseToken,
+		arg.ActivationDone,
+		arg.BroadcastDone,
+		arg.DecklogDone,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var terminal bool
+	err := row.Scan(&terminal)
+	return terminal, err
 }
 
 const skipReconnectPushTargetActivationByID = `-- name: SkipReconnectPushTargetActivationByID :execrows
