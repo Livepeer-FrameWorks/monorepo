@@ -1157,8 +1157,9 @@ func TestCountAsync(t *testing.T) {
 			WithArgs("tenant-1").
 			WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(int32(42)))
 
-		ch := server.countAsync(context.Background(), "SELECT count(*) FROM test_table WHERE tenant_id = ?", "tenant-1")
-		if got := <-ch; got != 42 {
+		count := server.countAsync(context.Background(), "SELECT count(*) FROM test_table WHERE tenant_id = ?", "tenant-1")
+		defer count.Close()
+		if got := count.Total(); got != 42 {
 			t.Fatalf("expected count 42, got %d", got)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -1183,12 +1184,33 @@ func TestCountAsync(t *testing.T) {
 			WithArgs("tenant-1").
 			WillReturnError(errors.New("db error"))
 
-		ch := server.countAsync(context.Background(), "SELECT count(*) FROM test_table WHERE tenant_id = ?", "tenant-1")
-		if got := <-ch; got != 0 {
+		count := server.countAsync(context.Background(), "SELECT count(*) FROM test_table WHERE tenant_id = ?", "tenant-1")
+		defer count.Close()
+		if got := count.Total(); got != 0 {
 			t.Fatalf("expected count fallback 0, got %d", got)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("unmet mock expectations: %v", err)
+		}
+	})
+
+	t.Run("close cancels a running count and waits for it", func(t *testing.T) {
+		countFrame := countAsyncFrame()
+		server := &PeriscopeServer{
+			clickhouse: sql.OpenDB(heldCountConnector{countFrame}),
+			logger:     logging.NewLoggerWithService("periscope-query-test"),
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		before := goroutinesIn(countFrame)
+		count := server.countAsync(ctx, "SELECT count(*) FROM test_table WHERE tenant_id = ?", "tenant-1")
+		count.Close()
+		if alive := goroutinesIn(countFrame) - before; alive > 0 {
+			t.Fatalf("%d count queries still run after Close returned", alive)
+		}
+		if got := count.Total(); got != 0 {
+			t.Fatalf("expected a cancelled count to be 0, got %d", got)
 		}
 	})
 }

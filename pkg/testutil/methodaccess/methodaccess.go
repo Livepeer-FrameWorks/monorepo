@@ -270,13 +270,23 @@ func request(t *testing.T, check Check, method, tenantID string) proto.Message {
 		setTenant(message, tenantID)
 		return message
 	}
-	message, err := newMessage(method, protoreflect.MethodDescriptor.Input)
+	message, err := Request(method, tenantID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return message
+}
+
+// Request is the generated request Run sends to method, naming tenantID, or no
+// tenant when tenantID is empty.
+func Request(method, tenantID string) (proto.Message, error) {
+	message, err := newMessage(method, protoreflect.MethodDescriptor.Input)
+	if err != nil {
+		return nil, err
+	}
 	fill(message.ProtoReflect(), 0)
 	setTenant(message, tenantID)
-	return message
+	return message, nil
 }
 
 func newMessage(method string, side func(protoreflect.MethodDescriptor) protoreflect.MessageDescriptor) (proto.Message, error) {

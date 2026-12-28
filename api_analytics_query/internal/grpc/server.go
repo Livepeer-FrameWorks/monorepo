@@ -430,20 +430,42 @@ func (s *PeriscopeServer) logCursorCollisions(label string, keys []cursorCollisi
 	}
 }
 
-// countAsync runs a COUNT query in a goroutine and returns the result via channel.
-// This allows the count query to run in parallel with the main data query,
-// cutting total latency roughly in half for paginated queries.
-func (s *PeriscopeServer) countAsync(ctx context.Context, query string, args ...any) <-chan int32 {
-	ch := make(chan int32, 1)
+// pendingCount is a COUNT query running beside its handler's main query.
+type pendingCount struct {
+	cancel context.CancelFunc
+	done   chan struct{}
+	total  int32
+}
+
+// countAsync starts a COUNT query beside the handler's main query, so a
+// paginated answer costs the slower of the two instead of their sum. The
+// handler defers Close right after the call: the query runs on the request
+// context and never outlives the handler that started it.
+func (s *PeriscopeServer) countAsync(ctx context.Context, query string, args ...any) *pendingCount {
+	ctx, cancel := context.WithCancel(ctx)
+	count := &pendingCount{cancel: cancel, done: make(chan struct{})}
 	go func() {
-		var count int32
-		if err := periscopequerydb.QueryRow(ctx, s.clickhouse, query, args...).Scan(&count); err != nil {
-			s.logger.WithError(err).Info("Async count query failed")
-			count = 0
+		defer close(count.done)
+		if err := periscopequerydb.QueryRow(ctx, s.clickhouse, query, args...).Scan(&count.total); err != nil {
+			count.total = 0
+			if ctx.Err() == nil {
+				s.logger.WithError(err).Info("Async count query failed")
+			}
 		}
-		ch <- count
 	}()
-	return ch
+	return count
+}
+
+// Total waits for the count and returns it, or 0 when the query failed.
+func (c *pendingCount) Total() int32 {
+	<-c.done
+	return c.total
+}
+
+// Close cancels the count if it still runs and waits for it to end.
+func (c *pendingCount) Close() {
+	c.cancel()
+	<-c.done
 }
 
 // ============================================================================
@@ -1302,7 +1324,8 @@ func (s *PeriscopeServer) GetViewerMetrics(ctx context.Context, req *periscopepb
 	overlapWhere := "lifecycle_started_at <= ? AND lifecycle_ended_at >= ?"
 	countQuery := withLifecycles + `SELECT count(*) FROM viewer_lifecycles WHERE ` + overlapWhere
 	countArgs := append(append([]any{}, filterArgs...), endTime, startTime)
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := withLifecycles + `
 		SELECT session_id, lifecycle_started_at AS session_start,
@@ -1375,7 +1398,7 @@ func (s *PeriscopeServer) GetViewerMetrics(ctx context.Context, req *periscopepb
 	}
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(sessions) > 0 {
@@ -1635,10 +1658,11 @@ func (s *PeriscopeServer) GetTrackListEvents(ctx context.Context, req *periscope
 	}
 
 	// Start count query in parallel
-	countCh := s.countAsync(ctx, `
+	count := s.countAsync(ctx, `
 		SELECT count(*) FROM track_list_events
 		WHERE tenant_id = ? AND stream_id = ? AND timestamp >= ? AND timestamp <= ?
 	`, tenantID, streamID, startTime, endTime)
+	defer count.Close()
 
 	query := `
 		SELECT event_id, timestamp, node_id, track_list, track_count, stream_id
@@ -1708,7 +1732,7 @@ func (s *PeriscopeServer) GetTrackListEvents(ctx context.Context, req *periscope
 	s.logCursorCollisions("track_list_events", collisionKeys)
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(events) > 0 {
@@ -1750,7 +1774,8 @@ func (s *PeriscopeServer) GetConnectionEvents(ctx context.Context, req *periscop
 		countQuery += " AND stream_id = ?"
 		countArgs = append(countArgs, streamID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT event_id, timestamp, tenant_id, stream_id, session_id,
@@ -1856,7 +1881,7 @@ func (s *PeriscopeServer) GetConnectionEvents(ctx context.Context, req *periscop
 	s.logCursorCollisions("connection_events", collisionKeys)
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(events) > 0 {
@@ -1898,7 +1923,8 @@ func (s *PeriscopeServer) GetNodeMetrics(ctx context.Context, req *periscopepb.G
 		countQuery += " AND node_id = ?"
 		countArgs = append(countArgs, nodeID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp, cluster_id, node_id, cpu_usage,
@@ -1967,7 +1993,7 @@ func (s *PeriscopeServer) GetNodeMetrics(ctx context.Context, req *periscopepb.G
 	}
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(metrics) > 0 {
@@ -2006,7 +2032,8 @@ func (s *PeriscopeServer) GetNodeMetrics1H(ctx context.Context, req *periscopepb
 		countArgs = append(countArgs, nodeID)
 	}
 	countQuery += " GROUP BY timestamp_1h, cluster_id, node_id) sub"
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp_1h, cluster_id, node_id,
@@ -2076,7 +2103,7 @@ func (s *PeriscopeServer) GetNodeMetrics1H(ctx context.Context, req *periscopepb
 	}
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(metrics) > 0 {
@@ -3419,7 +3446,8 @@ func (s *PeriscopeServer) GetClipEvents(ctx context.Context, req *periscopepb.Ge
 		countQuery += " AND stage = ?"
 		countArgs = append(countArgs, stage)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// List from the same deduped surface as the count; keyset pagination,
 	// ordering, and LIMIT all run after the artifact-event identity is stable.
@@ -3506,7 +3534,7 @@ func (s *PeriscopeServer) GetClipEvents(ctx context.Context, req *periscopepb.Ge
 	}
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(events) > 0 {
@@ -3755,7 +3783,8 @@ func (s *PeriscopeServer) GetArtifactStates(ctx context.Context, req *periscopep
 		countQuery += " AND request_id IN (?)"
 		countArgs = append(countArgs, requestIDs)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// has_local_copy derives from current node-copy presence. The subquery's
 	// tenant filter is the first bind parameter, so args lead with tenantID twice.
@@ -3892,7 +3921,7 @@ func (s *PeriscopeServer) GetArtifactStates(ctx context.Context, req *periscopep
 	}
 
 	// Wait for parallel count query
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(artifacts) > 0 {
@@ -3975,7 +4004,8 @@ func (s *PeriscopeServer) GetStreamConnectionHourly(ctx context.Context, req *pe
 		countQuery += " AND stream_id = ?"
 		countArgs = append(countArgs, streamID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// AggregatingMergeTree requires Merge functions to read aggregated values
 	query := `
@@ -4049,7 +4079,7 @@ func (s *PeriscopeServer) GetStreamConnectionHourly(ctx context.Context, req *pe
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -4095,7 +4125,8 @@ func (s *PeriscopeServer) GetClientMetrics5M(ctx context.Context, req *periscope
 		args = append(args, nodeID)
 	}
 	buckets := clientQoeBuckets(where)
-	countCh := s.countAsync(ctx, `SELECT count(*) FROM (`+buckets+`)`, append([]any{}, args...)...)
+	count := s.countAsync(ctx, `SELECT count(*) FROM (`+buckets+`)`, append([]any{}, args...)...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp_5m, tenant_id, stream_id, node_id, bucket_active_sessions,
@@ -4176,7 +4207,7 @@ func (s *PeriscopeServer) GetClientMetrics5M(ctx context.Context, req *periscope
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -4217,7 +4248,8 @@ func (s *PeriscopeServer) GetQualityTierDaily(ctx context.Context, req *periscop
 		countQuery += " AND stream_id = ?"
 		countArgs = append(countArgs, streamID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// SummingMergeTree sums numeric columns - need to SUM in query
 	query := `
@@ -4305,7 +4337,7 @@ func (s *PeriscopeServer) GetQualityTierDaily(ctx context.Context, req *periscop
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -4852,7 +4884,8 @@ func (s *PeriscopeServer) GetStorageUsage(ctx context.Context, req *periscopepb.
 		countQuery += " AND storage_scope = ?"
 		countArgs = append(countArgs, storageScope)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp, tenant_id, node_id, storage_scope, total_bytes, file_count,
@@ -4932,7 +4965,7 @@ func (s *PeriscopeServer) GetStorageUsage(ctx context.Context, req *periscopepb.
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -4979,7 +5012,8 @@ func (s *PeriscopeServer) GetStorageEvents(ctx context.Context, req *periscopepb
 		countQuery += " AND asset_type = ?"
 		countArgs = append(countArgs, assetType)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp, tenant_id, stream_id, asset_hash, action, asset_type,
@@ -5079,7 +5113,7 @@ func (s *PeriscopeServer) GetStorageEvents(ctx context.Context, req *periscopepb
 		slices.Reverse(events)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(events) > 0 {
@@ -5122,7 +5156,8 @@ func (s *PeriscopeServer) GetStreamHealth5M(ctx context.Context, req *periscopep
 	// Count query
 	buckets := streamHealthBuckets(`tenant_id = ? AND stream_id = ? AND timestamp_5m >= ? AND timestamp_5m <= ?`)
 	countQuery := `SELECT count(*) FROM (` + buckets + `)`
-	countCh := s.countAsync(ctx, countQuery, tenantID, streamID, startTime, endTime)
+	count := s.countAsync(ctx, countQuery, tenantID, streamID, startTime, endTime)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp_5m, tenant_id, stream_id, node_id, bucket_rebuffer_count, bucket_issue_count,
@@ -5202,7 +5237,7 @@ func (s *PeriscopeServer) GetStreamHealth5M(ctx context.Context, req *periscopep
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -6360,11 +6395,12 @@ func (s *PeriscopeServer) ListVodRetentionAssets(ctx context.Context, req *peris
 	}
 
 	const eligible = `tenant_id = ? AND content_type IN ('vod', 'clip') AND bucket_width_s > 0 AND timestamp >= ? AND timestamp < ?`
-	countCh := s.countAsync(ctx, fmt.Sprintf(`
+	count := s.countAsync(ctx, fmt.Sprintf(`
 		SELECT toInt32(uniqExact(artifact_hash))
 		FROM client_qoe_session_deltas FINAL
 		WHERE %s
 	`, eligible), tenantID, startTime, endTime)
+	defer count.Close()
 
 	query := fmt.Sprintf(`
 		SELECT artifact_hash, total_sessions, duration_s, last_seen FROM (
@@ -6424,7 +6460,7 @@ func (s *PeriscopeServer) ListVodRetentionAssets(ctx context.Context, req *peris
 		slices.Reverse(assets)
 	}
 
-	total := <-countCh
+	total := count.Total()
 	var startCursor, endCursor string
 	if len(assets) > 0 {
 		startCursor = pagination.EncodeCursor(assets[0].LastSeen.AsTime(), assets[0].ArtifactHash)
@@ -6476,7 +6512,8 @@ func (s *PeriscopeServer) GetNodePerformance5M(ctx context.Context, req *perisco
 		countArgs = append(countArgs, nodeID)
 	}
 	countQuery += " GROUP BY timestamp_5m, cluster_id, node_id) sub"
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT timestamp_5m, cluster_id, node_id,
@@ -6553,7 +6590,7 @@ func (s *PeriscopeServer) GetNodePerformance5M(ctx context.Context, req *perisco
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -6597,7 +6634,8 @@ func (s *PeriscopeServer) GetViewerHoursHourly(ctx context.Context, req *perisco
 		countQuery += " AND stream_id = ?"
 		countArgs = append(countArgs, streamID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// total_session_seconds and total_bytes are scalar in the rollup;
 	// unique_viewers_state is the aggregate state column.
@@ -6668,7 +6706,7 @@ func (s *PeriscopeServer) GetViewerHoursHourly(ctx context.Context, req *perisco
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -6707,7 +6745,8 @@ func (s *PeriscopeServer) GetViewerGeoHourly(ctx context.Context, req *periscope
 
 	// Count query
 	countQuery := `SELECT count(*) FROM viewer_geo_hourly WHERE tenant_id = ? AND hour >= ? AND hour <= ?`
-	countCh := s.countAsync(ctx, countQuery, tenantID, startTime, endTime)
+	count := s.countAsync(ctx, countQuery, tenantID, startTime, endTime)
+	defer count.Close()
 
 	query := `
 		SELECT hour, tenant_id, country_code, viewer_count, viewer_hours, egress_gb
@@ -6764,7 +6803,7 @@ func (s *PeriscopeServer) GetViewerGeoHourly(ctx context.Context, req *periscope
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -7017,7 +7056,8 @@ func (s *PeriscopeServer) GetProcessingUsage(ctx context.Context, req *periscope
 		countQuery += " AND process_type = ?"
 		countArgs = append(countArgs, processType)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// Query detailed records from the additive topology projection over
 	// finalized processing facts. Raw
@@ -7215,7 +7255,7 @@ func (s *PeriscopeServer) GetProcessingUsage(ctx context.Context, req *periscope
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -7686,7 +7726,8 @@ func (s *PeriscopeServer) GetRebufferingEvents(ctx context.Context, req *perisco
 
 	countQuery := `SELECT count(*) FROM (` + transitions + `)` + outerFilter
 	countArgs := append(append([]any{}, transitionArgs...), outerArgs...)
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := `
 		SELECT edge_at, tenant_id, stream_id, node_id, ingest_id, buffer_state, prev_state, rebuffer_start, rebuffer_end
@@ -7763,7 +7804,7 @@ func (s *PeriscopeServer) GetRebufferingEvents(ctx context.Context, req *perisco
 		slices.Reverse(events)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(events) > 0 {
@@ -7816,7 +7857,8 @@ func (s *PeriscopeServer) GetTenantAnalyticsDaily(ctx context.Context, req *peri
 				  AND source_started_at_ms > 0 AND source_ended_at_ms > source_started_at_ms
 			)
 		)`
-	countCh := s.countAsync(ctx, countQuery, tenantID, startMillis, endMillis, tenantID, startMillis, endMillis)
+	count := s.countAsync(ctx, countQuery, tenantID, startMillis, endMillis, tenantID, startMillis, endMillis)
+	defer count.Close()
 
 	query := `
 		WITH viewer AS (
@@ -7909,7 +7951,7 @@ func (s *PeriscopeServer) GetTenantAnalyticsDaily(ctx context.Context, req *peri
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -7972,7 +8014,8 @@ func (s *PeriscopeServer) GetStreamAnalyticsDaily(ctx context.Context, req *peri
 		countQuery += ` AND stream_id = ?`
 		countArgs = append(countArgs, streamID)
 	}
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	query := dailySource + `
 		SELECT
@@ -8045,7 +8088,7 @@ func (s *PeriscopeServer) GetStreamAnalyticsDaily(ctx context.Context, req *peri
 		slices.Reverse(records)
 	}
 
-	total := <-countCh
+	total := count.Total()
 
 	var startCursor, endCursor string
 	if len(records) > 0 {
@@ -8223,7 +8266,8 @@ func (s *PeriscopeServer) GetAPIUsage(ctx context.Context, req *periscopepb.GetA
 		countArgs = append(countArgs, operationName)
 	}
 	countQuery += " GROUP BY window_start, auth_type, operation_type, operation_name)"
-	countCh := s.countAsync(ctx, countQuery, countArgs...)
+	count := s.countAsync(ctx, countQuery, countArgs...)
+	defer count.Close()
 
 	// Query 5-minute records — requests/errors/duration_ms/complexity are
 	// scalar; uniques are AggregateFunction(uniqCombined, …) states.
@@ -8321,7 +8365,7 @@ func (s *PeriscopeServer) GetAPIUsage(ctx context.Context, req *periscopepb.GetA
 	}
 
 	// Handle pagination
-	total := <-countCh
+	total := count.Total()
 	resultsLen := len(records)
 	if resultsLen > params.Limit {
 		records = records[:params.Limit]
@@ -8438,7 +8482,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	return server, nil
 }
 
-func registerPeriscopeServices(server *grpc.Server, periscopeServer *PeriscopeServer) {
+func registerPeriscopeServices(server grpc.ServiceRegistrar, periscopeServer *PeriscopeServer) {
 	periscopepb.RegisterStreamAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterViewerAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterTrackAnalyticsServiceServer(server, periscopeServer)
