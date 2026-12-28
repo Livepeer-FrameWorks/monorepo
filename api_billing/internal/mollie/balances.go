@@ -144,7 +144,7 @@ func (c *Client) getJSON(ctx context.Context, rawURL string) ([]byte, error) {
 		return nil, fmt.Errorf("read Mollie response: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("mollie status %d: %s", resp.StatusCode, string(body))
+		return nil, &APIError{StatusCode: resp.StatusCode, Message: string(body)}
 	}
 	return body, nil
 }
