@@ -8,20 +8,18 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 var postgresRowSystemColumn = regexp.MustCompile(`(?i)\b(ctid|xmin|xmax|tableoid)\b`)
 
 func TestRuntimeSQLAvoidsPostgresRowSystemColumns(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Clean(filepath.Join(packageDir, "..", ".."))
 	matches, err := filepath.Glob(filepath.Join(repoRoot, "api_*", "internal", "database", "queries"))
 	if err != nil {
 		t.Fatal(err)

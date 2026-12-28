@@ -5,20 +5,18 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func monorepoRoot(t *testing.T) string {
 	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
+	packageDir := sourcedir.Package(t)
 	// cli/internal/runtimeassets/runtimeassets_test.go -> repo root
-	return filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", ".."))
+	return filepath.Clean(filepath.Join(packageDir, "..", "..", ".."))
 }
 
 func TestConcurrentCLIAssetStaging(t *testing.T) {

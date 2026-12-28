@@ -5,10 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"frameworks/cli/internal/releases"
 	"frameworks/cli/pkg/gitops"
@@ -21,11 +22,8 @@ var crossVersionMoleculeRoles = []string{"node_tuning"}
 // Every role with a molecule default scenario runs in CI and in
 // make ansible-molecule-all, and neither list names a role without one.
 func TestAnsibleMoleculeRoleListsMatchScenarios(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	scenarios, err := filepath.Glob(filepath.Join(root, "ansible/collections/ansible_collections/frameworks/infra/roles/*/molecule/default/molecule.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -83,11 +81,8 @@ var moleculeArtifactLookup = regexp.MustCompile(`lookup\('(?:ansible\.builtin\.)
 // host packages the release names for that tarball, as edge provisioning
 // does; the role's own default list is not what production installs.
 func TestMoleculeMistServerScenariosTakeTheReleaseRuntimePackages(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	scenarios, err := filepath.Glob(filepath.Join(root, "ansible/collections/ansible_collections/frameworks/infra/roles/*/molecule/default/molecule.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -126,11 +121,8 @@ func TestMoleculeMistServerScenariosTakeTheReleaseRuntimePackages(t *testing.T) 
 // names a released artifact for each, and the molecule job exports them
 // before it runs the scenario. Otherwise the artifact cases skip in CI.
 func TestCIMoleculeJobSetsEveryArtifactVariable(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	scenarios, err := filepath.Glob(filepath.Join(root, "ansible/collections/ansible_collections/frameworks/infra/roles/*/molecule/default/molecule.yml"))
 	if err != nil {
 		t.Fatal(err)

@@ -4,14 +4,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func TestRemoteDevRunPreservesRemoteEnvironmentAndArguments(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	bin := t.TempDir()
 	// Unpack the remote shell argument without executing it or contacting a host.
 	stub := "#!/bin/bash\nfor arg; do last=$arg; done\neval \"set -- $last\"\nprintf '%s' \"$3\"\n"
@@ -40,8 +41,8 @@ func TestRemoteDevRunPreservesRemoteEnvironmentAndArguments(t *testing.T) {
 }
 
 func TestRemoteDevHelpNeedsNoSecrets(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	cmd := exec.CommandContext(t.Context(), "bash", "scripts/remote-dev.sh", "--help")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "FRAMEWORKS_GITOPS_DIR="+t.TempDir(), "REMOTE_DEV_HOST=", "REMOTE_DEV_PORT=")

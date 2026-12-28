@@ -4,19 +4,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // The notification names every topic the contact form offers, and only those.
 func TestContactTopicLabelsMatchTheForm(t *testing.T) {
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate test source")
-	}
-	source, err := os.ReadFile(filepath.Join(filepath.Dir(filename), "../../../website_marketing/src/lib/contactTopics.js"))
+	packageDir := sourcedir.Package(t)
+	source, err := os.ReadFile(filepath.Join(packageDir, "../../../website_marketing/src/lib/contactTopics.js"))
 	if err != nil {
 		t.Fatalf("read contact topics: %v", err)
 	}

@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -42,11 +41,7 @@ var allowedServiceEdges = map[string]bool{
 // Layer-2 service proto except via the explicit allowlist. New legitimate edges
 // must be added to allowedServiceEdges deliberately; that friction is the point.
 func TestProtoLayering(t *testing.T) {
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot resolve test file path")
-	}
-	protoDir := filepath.Join(filepath.Dir(thisFile), "..", "..", "pkg", "proto")
+	protoDir := filepath.Join("..", "..", "pkg", "proto")
 	entries, err := os.ReadDir(protoDir)
 	if err != nil {
 		t.Fatalf("read %s: %v", protoDir, err)

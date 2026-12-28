@@ -3,18 +3,16 @@ package provisioner
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func databaseRoleTaskFile(t *testing.T, engine, file string) string {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	path := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", engine, "tasks", file)
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", engine, "tasks", file)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

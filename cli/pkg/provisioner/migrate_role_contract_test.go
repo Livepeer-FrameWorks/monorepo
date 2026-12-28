@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"gopkg.in/yaml.v3"
 )
@@ -303,11 +304,8 @@ func namedRoleTask(t *testing.T, role, file, name string) map[string]any {
 
 func yugabyteMigrationModuleSource(t *testing.T) string {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	path := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "plugins", "modules", "yugabyte_migration_apply.py")
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "plugins", "modules", "yugabyte_migration_apply.py")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

@@ -3,20 +3,18 @@ package provisioner
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"gopkg.in/yaml.v3"
 )
 
 func roleFile(t *testing.T, role, rel string) string {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	path := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", role, rel)
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", role, rel)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v", path, err)

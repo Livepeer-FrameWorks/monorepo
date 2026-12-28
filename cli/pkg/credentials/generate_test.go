@@ -9,9 +9,10 @@ import (
 	"encoding/pem"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func TestIsMissing(t *testing.T) {
@@ -98,11 +99,8 @@ func TestDeriveMediaAuthoritySealMaterialIsCellScopedAndStable(t *testing.T) {
 func TestSecretsTemplateCoversGeneratableSharedSecrets(t *testing.T) {
 	t.Parallel()
 
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve credentials test path")
-	}
-	templatePath := filepath.Join(filepath.Dir(currentFile), "..", "..", "..", "config", "env", "secrets.env.example")
+	packageDir := sourcedir.Package(t)
+	templatePath := filepath.Join(packageDir, "..", "..", "..", "config", "env", "secrets.env.example")
 	contents, err := os.ReadFile(templatePath)
 	if err != nil {
 		t.Fatalf("read shared secret template: %v", err)

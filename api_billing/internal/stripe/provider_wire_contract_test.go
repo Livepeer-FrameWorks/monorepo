@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 	api "github.com/stripe/stripe-go/v85"
 	"github.com/stripe/stripe-go/v85/checkout/session"
 	"github.com/stripe/stripe-go/v85/customer"
@@ -263,11 +263,8 @@ func providerWireControl(t *testing.T, baseURL, path string, body, target any) {
 
 func startPythonBillingProvider(t *testing.T) string {
 	t.Helper()
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate provider wire fixture")
-	}
-	path := filepath.Join(filepath.Dir(source), "..", "..", "..", "scripts", "stack", "billing-provider.py")
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "..", "..", "..", "scripts", "stack", "billing-provider.py")
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	program := `import importlib.util,sys
 spec=importlib.util.spec_from_file_location("provider_wire",sys.argv[1])

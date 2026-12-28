@@ -5,10 +5,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	fwcfg "frameworks/cli/internal/config"
 )
@@ -20,11 +21,8 @@ import (
 
 func stackRepoPath(t *testing.T, name string) string {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	return filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))), name)
+	packageDir := sourcedir.Package(t)
+	return filepath.Join(filepath.Dir(filepath.Dir(packageDir)), name)
 }
 
 // writeStackCLIContext sources cli-context.sh with a stub CLI binary, runs

@@ -8,8 +8,9 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"gopkg.in/yaml.v3"
 )
@@ -18,11 +19,8 @@ import (
 // install.yml, in file order, as YAML nodes for a test playbook.
 func goServiceInstallTasks(t *testing.T, names ...string) []any {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate test file")
-	}
-	path := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", "go_service", "tasks", "install.yml")
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", "go_service", "tasks", "install.yml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)

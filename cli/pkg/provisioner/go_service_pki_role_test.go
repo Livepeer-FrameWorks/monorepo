@@ -13,10 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 type testCA struct {
@@ -89,11 +90,8 @@ func TestGoServicePKIKeepsValidPrivateerMaterial(t *testing.T) {
 	if _, err := exec.LookPath("ansible-playbook"); err != nil {
 		t.Skip("ansible-playbook not available")
 	}
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate test file")
-	}
-	pkiTasks := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", "go_service", "tasks", "pki.yml")
+	packageDir := sourcedir.Package(t)
+	pkiTasks := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles", "go_service", "tasks", "pki.yml")
 
 	root := newTestCA(t, "root", nil)
 	intermediate := newTestCA(t, "intermediate", root)

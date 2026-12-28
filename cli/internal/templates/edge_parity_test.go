@@ -5,9 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // TestEdgeTemplateParity asserts the operator-local renderer in this
@@ -289,12 +290,9 @@ func readFile(t *testing.T, path string) string {
 // to the test file, so the parity test works from any CWD.
 func ansibleTemplatePath(t *testing.T, name string) string {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
+	packageDir := sourcedir.Package(t)
 	// cli/internal/templates/edge_parity_test.go → repo root
-	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
+	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(packageDir)))
 	p := filepath.Join(repoRoot, "ansible/collections/ansible_collections/frameworks/infra/roles/edge/templates", name)
 	if _, err := os.Stat(p); err != nil {
 		t.Fatalf("missing jinja template %s: %v", p, err)
@@ -304,11 +302,8 @@ func ansibleTemplatePath(t *testing.T, name string) string {
 
 func ansibleEdgeRolePath(t *testing.T, name string) string {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(packageDir)))
 	p := filepath.Join(repoRoot, "ansible/collections/ansible_collections/frameworks/infra/roles/edge", name)
 	if _, err := os.Stat(p); err != nil {
 		t.Fatalf("missing edge role file %s: %v", p, err)
@@ -318,11 +313,8 @@ func ansibleEdgeRolePath(t *testing.T, name string) string {
 
 func repositoryPath(t *testing.T, name string) string {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(thisFile))))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Dir(filepath.Dir(filepath.Dir(packageDir)))
 	return filepath.Join(repoRoot, name)
 }
 

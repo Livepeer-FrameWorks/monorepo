@@ -3,8 +3,9 @@ package provisioner
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"gopkg.in/yaml.v3"
 )
@@ -13,11 +14,8 @@ import (
 // an option cannot be both required and defaulted. Ansible rejects such a spec before running any task, so a single
 // bad entry stops every run of the role.
 func TestRoleArgumentSpecsAreValidForAnsible(t *testing.T) {
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	roles := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
+	packageDir := sourcedir.Package(t)
+	roles := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
 	specs, err := filepath.Glob(filepath.Join(roles, "*", "meta", "main.yml"))
 	if err != nil || len(specs) == 0 {
 		t.Fatalf("find role argument specs: %v (%d files)", err, len(specs))

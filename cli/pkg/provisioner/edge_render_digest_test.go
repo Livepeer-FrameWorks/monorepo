@@ -3,10 +3,11 @@ package provisioner
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 
 	"frameworks/cli/pkg/gitops"
 )
@@ -165,11 +166,8 @@ func TestEdgeRenderDigestFailsWithoutTheEdgeRole(t *testing.T) {
 // The checkout's edge role resolves to a digest that includes the roles it
 // runs: a change to the helmsman role's files changes it.
 func TestEdgeRenderDigestFollowsCheckoutRoleReferences(t *testing.T) {
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	ansibleDir := filepath.Clean(filepath.Join(filepath.Dir(file), "..", "..", "..", "ansible"))
+	packageDir := sourcedir.Package(t)
+	ansibleDir := filepath.Clean(filepath.Join(packageDir, "..", "..", "..", "ansible"))
 	tree := fstest.MapFS{}
 	if err := filepath.WalkDir(ansibleDir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {

@@ -3,20 +3,18 @@ package hostbaseline
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func repoAnsible(t *testing.T) string {
 	t.Helper()
-	_, file, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
+	packageDir := sourcedir.Package(t)
 	// cli/internal/hostbaseline/hostbaseline_test.go -> repo root
-	return filepath.Join(filepath.Dir(file), "..", "..", "..", "ansible")
+	return filepath.Join(packageDir, "..", "..", "..", "ansible")
 }
 
 func repoBaseline(t *testing.T) Baseline {

@@ -7,19 +7,17 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func ansibleTreePath(t *testing.T, parts ...string) string {
 	t.Helper()
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	return filepath.Join(append([]string{filepath.Dir(current), "..", "..", "..", "ansible"}, parts...)...)
+	packageDir := sourcedir.Package(t)
+	return filepath.Join(append([]string{packageDir, "..", "..", "..", "ansible"}, parts...)...)
 }
 
 func composeStackRolePath(t *testing.T, parts ...string) string {

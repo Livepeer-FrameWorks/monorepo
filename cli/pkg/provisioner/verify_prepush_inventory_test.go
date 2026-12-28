@@ -4,10 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // prepushStageOfCIJob names the verify-prepush stage that runs each job of
@@ -40,11 +41,8 @@ var ciJobsWithoutPrepushStage = []string{"changes", "go-test", "release-toolchai
 // Every CI job has a verify-prepush stage, and a stage runs each pnpm step of
 // its job, so a push cannot fail a job that nothing local ran.
 func TestEveryCIJobHasAPrepushStage(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
 	if err != nil {
 		t.Fatal(err)

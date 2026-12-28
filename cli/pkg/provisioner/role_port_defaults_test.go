@@ -5,13 +5,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/servicedefs"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 	"gopkg.in/yaml.v3"
 )
 
@@ -78,11 +78,8 @@ var rolePortNumber = regexp.MustCompile(`:(\d{2,5})(?:$|/)`)
 // a port servicedefs registers without an entry in rolePortDefaults, or when
 // an entry's value differs from the registry.
 func TestRolePortDefaultsMatchTheRegistry(t *testing.T) {
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	roles := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
+	packageDir := sourcedir.Package(t)
+	roles := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
 	files, err := filepath.Glob(filepath.Join(roles, "*", "*", "main.yml"))
 	if err != nil {
 		t.Fatal(err)

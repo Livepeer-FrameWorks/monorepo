@@ -4,10 +4,11 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // The release precheck runs every role under --check and converges a host only
@@ -17,11 +18,8 @@ import (
 // otherwise the precheck decides on empty output and reports drift the real
 // run never applies, or misses drift it would.
 func TestReadOnlyProbesDecidingChangesRunUnderCheckMode(t *testing.T) {
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate test file")
-	}
-	roles := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
+	packageDir := sourcedir.Package(t)
+	roles := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
 	var violations []string
 	for _, file := range loadRoleTaskFiles(t, roles) {
 		for _, v := range checkModeProbeViolations(flattenTasksWithConditions(file.tasks, "")) {

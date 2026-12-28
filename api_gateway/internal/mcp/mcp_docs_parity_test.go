@@ -3,10 +3,11 @@ package mcp
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func TestMCPReferenceMatchesRegisteredSurface(t *testing.T) {
@@ -53,11 +54,8 @@ func TestMCPReferenceMatchesRegisteredSurface(t *testing.T) {
 
 func readMCPReference(t *testing.T) string {
 	t.Helper()
-	_, filename, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("locate parity test source")
-	}
-	path := filepath.Join(filepath.Dir(filename), "../../../website_docs/src/content/docs/agents/mcp.mdx")
+	packageDir := sourcedir.Package(t)
+	path := filepath.Join(packageDir, "../../../website_docs/src/content/docs/agents/mcp.mdx")
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read MCP reference %s: %v", path, err)

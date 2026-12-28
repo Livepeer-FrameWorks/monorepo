@@ -4,18 +4,16 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func TestYugabyteVerificationCoversEveryServiceQueryCatalog(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", "..", ".."))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Clean(filepath.Join(packageDir, "..", "..", ".."))
 	makefile, err := os.ReadFile(filepath.Join(repoRoot, "Makefile"))
 	if err != nil {
 		t.Fatal(err)
@@ -82,11 +80,8 @@ func TestYugabyteVerificationCoversEveryServiceQueryCatalog(t *testing.T) {
 }
 
 func TestYugabyteCIJobChecksOutTagHistory(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", "..", ".."))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Clean(filepath.Join(packageDir, "..", "..", ".."))
 	workflow, err := os.ReadFile(filepath.Join(repoRoot, ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)

@@ -4,20 +4,18 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // Database entries carry their owner and runtime passwords, and every task
 // result echoes its loop item, so a task may loop over the raw entries only
 // under no_log. Otherwise it loops over the fields it needs.
 func TestRoleTasksNeverEchoDatabaseEntries(t *testing.T) {
-	_, current, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("cannot locate test file")
-	}
-	roles := filepath.Join(filepath.Dir(current), "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
+	packageDir := sourcedir.Package(t)
+	roles := filepath.Join(packageDir, "..", "..", "..", "ansible", "collections", "ansible_collections", "frameworks", "infra", "roles")
 	rawLoop := regexp.MustCompile(`^\s*loop:\s*"\{\{\s*[a-z_]+_databases\s*(\||\}\})`)
 	files, err := filepath.Glob(filepath.Join(roles, "*", "tasks", "*.yml"))
 	if err != nil || len(files) == 0 {

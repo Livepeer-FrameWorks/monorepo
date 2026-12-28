@@ -5,8 +5,9 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
-	"runtime"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // runSpecWithoutBindAddrs are services whose listeners bind their own
@@ -18,8 +19,8 @@ var runSpecWithoutBindAddrs = map[string]bool{"api_sidecar/cmd/helmsman/main.go"
 // WireGuard addresses provisioning sets reach every listener. A RunSpec
 // without BindAddrs binds every interface whatever the env file says.
 func TestEveryServiceRunSpecPassesBindAddrs(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	repoRoot := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	packageDir := sourcedir.Package(t)
+	repoRoot := filepath.Clean(filepath.Join(packageDir, "..", ".."))
 	mains, err := filepath.Glob(filepath.Join(repoRoot, "api_*", "cmd", "*", "main.go"))
 	if err != nil {
 		t.Fatal(err)

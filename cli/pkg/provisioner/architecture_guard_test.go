@@ -4,9 +4,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 // Architecture guards: enforce invariants the audit kept re-surfacing. Each
@@ -19,16 +20,10 @@ import (
 // no ExecuteScript-for-install, no running-state skip gate) stay scoped.
 
 // repoSourceRoots returns the absolute paths of the trees this guard walks.
-// Derived from runtime.Caller so the tests work regardless of CWD. All
-// Ansible content now lives in the repo-root ansible/ collection tree; the
-// former cli/pkg/ansible Go-side task layer has been deleted.
+// All Ansible content lives in the repo-root ansible/ collection tree.
 func repoSourceRoots(t *testing.T) (provisionerDir string, ansibleDirs []string) {
 	t.Helper()
-	_, thisFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("runtime.Caller failed")
-	}
-	provisionerDir = filepath.Dir(thisFile)
+	provisionerDir = sourcedir.Package(t)
 	cliPkgDir := filepath.Dir(provisionerDir)
 
 	// Walk up from cli/pkg to find the monorepo root (holds the top-level

@@ -4,19 +4,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func readCIWorkflow(t *testing.T) string {
 	t.Helper()
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	workflow, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -58,8 +56,8 @@ func TestCIPassedNeedsEveryJob(t *testing.T) {
 // and the release service image builds run in it, and CI passed waits for them.
 func TestCIVerdictCoversAnsibleAndReleaseImages(t *testing.T) {
 	workflow := readCIWorkflow(t)
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	if _, err := os.Stat(filepath.Join(root, ".github/workflows/ansible.yml")); err == nil {
 		t.Error("the Ansible checks run in a workflow of their own, whose result no release reads")
 	}
@@ -129,8 +127,8 @@ func TestGoJobsKeepABuildCacheOfTheirOwn(t *testing.T) {
 // The release builds restore the zig archive the CI workflow caches on master,
 // which only matches when both install the same zig.
 func TestReleaseZigIsTheOneCIKeepsCached(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	release, err := os.ReadFile(filepath.Join(filepath.Dir(source), "../../../.github/workflows/release.yml"))
+	packageDir := sourcedir.Package(t)
+	release, err := os.ReadFile(filepath.Join(packageDir, "../../../.github/workflows/release.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,8 +203,8 @@ func TestFrontendLintRunsForEveryLintedFileType(t *testing.T) {
 // upload-artifact leaves out hidden files and directories by default, so an upload whose path names one keeps them
 // explicitly; otherwise the artifact is silently empty.
 func TestArtifactUploadsOfHiddenPathsKeepThem(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	workflows, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
 	if err != nil {
 		t.Fatal(err)

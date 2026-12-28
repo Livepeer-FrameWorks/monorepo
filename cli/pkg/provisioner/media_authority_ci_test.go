@@ -5,17 +5,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/sourcedir"
 )
 
 func TestMediaAuthorityRegressionsAreCIGates(t *testing.T) {
-	_, source, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("resolve source path")
-	}
-	root := filepath.Clean(filepath.Join(filepath.Dir(source), "../../.."))
+	packageDir := sourcedir.Package(t)
+	root := filepath.Clean(filepath.Join(packageDir, "../../.."))
 	makefile, err := os.ReadFile(filepath.Join(root, "Makefile"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,8 +89,8 @@ func TestMediaAuthorityRegressionsAreCIGates(t *testing.T) {
 }
 
 func TestContractCoverageRequiresRecords(t *testing.T) {
-	_, source, _, _ := runtime.Caller(0)
-	wrapper := filepath.Clean(filepath.Join(filepath.Dir(source), "../../../scripts/run-go-contract-test.sh"))
+	packageDir := sourcedir.Package(t)
+	wrapper := filepath.Clean(filepath.Join(packageDir, "../../../scripts/run-go-contract-test.sh"))
 	for _, tt := range []struct {
 		name, profile string
 		wantOK        bool
