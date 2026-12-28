@@ -97,6 +97,7 @@ func (cm *CleanupMonitor) start() {
 	defer ticker.Stop()
 
 	cm.logger.Info("Cleanup monitor started")
+	cm.removeRetiredDVRs()
 
 	for {
 		select {
@@ -104,10 +105,18 @@ func (cm *CleanupMonitor) start() {
 			cm.running = false
 			return
 		case <-ticker.C:
+			cm.removeRetiredDVRs()
 			if err := cm.checkAndCleanup(); err != nil {
 				cm.logger.WithError(err).Error("Cleanup check failed")
 			}
 		}
+	}
+}
+
+// removeRetiredDVRs finishes evictions that a restart or a disk error interrupted.
+func (cm *CleanupMonitor) removeRetiredDVRs() {
+	if err := leases.RemoveRetiredDVRs(cm.basePath); err != nil {
+		cm.logger.WithError(err).Warn("Failed to remove evicted recordings left on disk")
 	}
 }
 
@@ -531,7 +540,12 @@ func (cm *CleanupMonitor) cleanupClip(artifact ClipCleanupInfo) error {
 	switch artifact.AssetType {
 	case "dvr":
 		// DVR is a directory - remove the entire recording directory
-		if err := leases.DeleteDVRDirIfUnleased(artifact.FilePath, artifact.ClipHash); err != nil {
+		err := leases.DeleteDVRDirIfUnleased(artifact.FilePath, artifact.ClipHash)
+		if errors.Is(err, leases.ErrRetiredDVRRemains) {
+			cm.logger.WithError(err).WithField("dvr_hash", artifact.ClipHash).Warn("Evicted recording is not fully removed from disk; the next cleanup check retries")
+			err = nil
+		}
+		if err != nil {
 			if errors.Is(err, leases.ErrLeaseHeld) {
 				cm.logger.WithField("dvr_hash", artifact.ClipHash).Info("Cleanup skipped: DVR chapter lease held")
 				return errCleanupSkip

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -114,7 +115,7 @@ func TestRebuildSourceLeasesFromMist_DVRDegradedPauseLiftsOnRelease(t *testing.T
 	}
 	// Fail-closed cleanup is the production-observable signal; once the pause
 	// lifts, an unrelated DVR dir delete succeeds again.
-	if err := tracker.DeleteDVRDirIfUnleased(t.TempDir(), "unrelated"); err != nil {
+	if err := tracker.DeleteDVRDirIfUnleased(filepath.Join(t.TempDir(), "dvr", "stream", "unrelated"), "unrelated"); err != nil {
 		t.Fatalf("DVR dir delete must succeed after the degraded lease is released, got %v", err)
 	}
 }

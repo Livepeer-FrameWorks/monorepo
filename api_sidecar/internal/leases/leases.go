@@ -473,8 +473,7 @@ func (t *Tracker) releaseViewerLocked(sessionID string) {
 //
 // Trade-off: the tracker mutex is held during a small synchronous unlink. For
 // clip/VOD this is a single file system call. DVR directory removal uses
-// DeleteDVRDirIfUnleased instead, which may take longer on big trees; callers
-// should not invoke that while time-sensitive lease ops are in flight.
+// DeleteDVRDirIfUnleased instead.
 func (t *Tracker) DeletePathIfUnleased(absPath string) error {
 	if t == nil {
 		return os.Remove(absPath)
@@ -493,9 +492,11 @@ func (t *Tracker) DeletePathIfUnleased(absPath string) error {
 	return os.Remove(absPath)
 }
 
-// DeleteDVRDirIfUnleased is the TOCTOU-safe DVR directory removal. Tracker
-// mutex is held during the recursive remove; callers should not be holding it
-// elsewhere. Refuses when degraded-cleanup is active (any DVR source lease
+// DeleteDVRDirIfUnleased is the TOCTOU-safe DVR directory removal. The lease
+// check and one rename out of the dvr tree run under the tracker mutex; the
+// recursive remove, which can take long on big trees, runs after it, so
+// STREAM_SOURCE and USER_NEW never wait for it. ErrRetiredDVRRemains means the
+// recording is gone from the dvr tree but not yet from disk. Refuses when degraded-cleanup is active (any DVR source lease
 // without a resolved hash exists) so an unresolved chapter cannot lose its
 // backing tree.
 func (t *Tracker) DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
@@ -505,17 +506,25 @@ func (t *Tracker) DeleteDVRDirIfUnleased(dvrDir, dvrHash string) error {
 	if dvrDir == "" {
 		return errors.New("empty dvr dir")
 	}
+	retired, err := t.retireUnleasedDVRDir(dvrDir, dvrHash)
+	if err != nil {
+		return err
+	}
+	return removeRetiredDVR(retired)
+}
+
+func (t *Tracker) retireUnleasedDVRDir(dvrDir, dvrHash string) (string, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.degradedDvrCount > 0 {
-		return ErrLeaseHeld
+		return "", ErrLeaseHeld
 	}
 	for k := range t.assetSource {
 		if k.Type == "dvr" && k.Hash == dvrHash {
-			return ErrLeaseHeld
+			return "", ErrLeaseHeld
 		}
 	}
-	return os.RemoveAll(dvrDir)
+	return retireDVRDir(dvrDir)
 }
 
 // IsPathLeased returns true when at least one source or viewer lease pins path.

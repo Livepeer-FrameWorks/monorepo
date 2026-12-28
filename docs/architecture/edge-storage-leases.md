@@ -76,7 +76,7 @@ Destructive cleanup starts **paused** (`StateBootPaused`) and unpauses only afte
 
 ### TOCTOU-Safe Deletion
 
-`DeletePathIfUnleased` / `DeleteDVRDirIfUnleased` run the lease check and the `os.Remove`/`os.RemoveAll` under the tracker mutex, so a STREAM_SOURCE arriving between check and remove blocks until the delete returns — it then either leases a still-present file or a gone path (Mist's resolution then lands elsewhere). Trade-off: the mutex is held during the unlink; DVR directory removal can take longer on big trees.
+`DeletePathIfUnleased` / `DeleteDVRDirIfUnleased` run the lease check and one file system call under the tracker mutex, so a STREAM_SOURCE arriving between check and delete blocks until that call returns — it then either leases a still-present file or a gone path (Mist's resolution then lands elsewhere). For a file the call is the unlink. For a DVR directory it is a rename to `<storage>/.retired-dvr/`, outside the tree that recording scans read; the recursive remove runs after the mutex is released, so it never holds up viewers or publishers. The cleanup monitor removes what an interrupted removal left there at start and before each check (`RemoveRetiredDVRs`).
 
 ### "Never Delete the Last Copy" (eviction safety)
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -578,5 +579,70 @@ func TestDeleteDVRDirIfUnleased(t *testing.T) {
 
 	if err := tr.DeleteDVRDirIfUnleased("", "h"); err == nil {
 		t.Fatal("empty dvr dir must error")
+	}
+}
+
+// Removing a large recording must not hold up lease calls: they serve viewers and publishers.
+func TestDeletingARecordingDoesNotHoldUpLeases(t *testing.T) {
+	const segments = 8000
+	base := t.TempDir()
+	dvrDir := filepath.Join(base, "dvr", "stream", "h")
+	if err := os.MkdirAll(filepath.Join(dvrDir, "segments"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range segments {
+		if err := os.WriteFile(filepath.Join(dvrDir, "segments", strconv.Itoa(i)+".ts"), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	remaining := func() (n int) {
+		_ = filepath.WalkDir(base, func(_ string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				n++
+			}
+			return nil
+		})
+		return n
+	}
+
+	tr := NewTracker(nil, NewHeatTracker())
+	done := make(chan error, 1)
+	go func() { done <- tr.DeleteDVRDirIfUnleased(dvrDir, "h") }()
+	for remaining() == segments {
+		time.Sleep(time.Millisecond)
+	}
+	tr.AcquireViewer("viewer", "live+other", filepath.Join(base, "clips", "other.mp4"))
+	left := remaining()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if left == 0 {
+		t.Fatal("a viewer waited until the whole recording was removed")
+	}
+	if n := remaining(); n != 0 {
+		t.Fatalf("%d files of the recording were left", n)
+	}
+}
+
+// Files that an interrupted removal left behind are removed later, and recordings in the dvr tree stay.
+func TestRemoveRetiredDVRs(t *testing.T) {
+	base := t.TempDir()
+	for _, stream := range []string{"evicted", "kept"} {
+		if err := os.MkdirAll(filepath.Join(base, "dvr", stream, "h", "segments"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retired, err := retireDVRDir(filepath.Join(base, "dvr", "evicted", "h"))
+	if err != nil || retired == "" {
+		t.Fatalf("retire = %q, %v", retired, err)
+	}
+	if err := RemoveRetiredDVRs(base); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(retired); !os.IsNotExist(err) {
+		t.Fatalf("the interrupted removal was not finished: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "dvr", "kept", "h", "segments")); err != nil {
+		t.Fatalf("a recording in the dvr tree was removed: %v", err)
 	}
 }

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 
 	"frameworks/api_sidecar/internal/leases"
@@ -62,7 +63,7 @@ func TestRebuildSourceLeasesFromMist_DegradedDVRUpgradesWhileStreamPresent(t *te
 	// Index/counter consistency: the global pause is gone, so an UNRELATED DVR
 	// dir delete now succeeds, while a delete of the RESOLVED hash is refused
 	// by its asset-keyed lease (not by the lifted global degraded pause).
-	if err := tracker.DeleteDVRDirIfUnleased(t.TempDir(), "unrelated-hash"); err != nil {
+	if err := tracker.DeleteDVRDirIfUnleased(filepath.Join(t.TempDir(), "dvr", "stream", "unrelated"), "unrelated-hash"); err != nil {
 		t.Fatalf("unrelated DVR dir delete must succeed after the pause lifts, got %v", err)
 	}
 	if err := tracker.DeleteDVRDirIfUnleased(t.TempDir(), dvrHash); !errors.Is(err, leases.ErrLeaseHeld) {
