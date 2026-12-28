@@ -14,8 +14,8 @@ source_build_tag=${5:-}
 build_tags=${FRAMEWORKS_TEST_SELECTION_TAGS:-schema_verify}
 actual_file=$(mktemp)
 selected_file=$(mktemp)
-# The user's own Go cache: a separate one would hold a second copy of every package.
-selection_cache=${FRAMEWORKS_TEST_SELECTION_GOCACHE:-$(go env GOCACHE)}
+# The configured Go cache, or else the user's own: a separate one would hold a second copy of every package.
+selection_cache=${FRAMEWORKS_TEST_SELECTION_GOCACHE:-${GOCACHE:-$(go env GOCACHE)}}
 mkdir -p "$selection_cache"
 trap 'rm -f "$actual_file" "$selected_file"' EXIT
 
