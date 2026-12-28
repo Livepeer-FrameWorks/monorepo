@@ -343,8 +343,8 @@ loop:
 			}
 
 			switch {
-			case evt.Status == "unrecoverable" && isCriticalProcess(evt):
-				log.WithFields(evtFields).Error("Chapter finalize: critical process unrecoverable")
+			case criticalProcessFailed(evt):
+				log.WithFields(evtFields).Error("Chapter finalize: critical process failed and will not be restarted")
 				h.cleanupFailedProcessing(log, mistClient, streamName, stagedPath)
 				h.sendResult(send, req.GetJobId(), "failed",
 					fmt.Sprintf("%s process failed: %s", evt.ProcessType, evt.Reason), nil, "", 0)

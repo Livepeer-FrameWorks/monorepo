@@ -65,3 +65,34 @@ func TestTranscodeJobCompletesAfterVideoAVEndsWithItsSource(t *testing.T) {
 		t.Fatalf("status = %q (%s), want completed", result.GetStatus(), result.GetError())
 	}
 }
+
+// A DVR chapter finalize or clip job keeps a raw video AV process of its config. When that process
+// exits with an error Mist will not restart, the job fails at once naming the process instead of
+// driving the whole source through the stream.
+func assertJobFailsWhenVideoAVExitsForGood(t *testing.T, kind string) {
+	t.Helper()
+	for _, tc := range []struct {
+		code   int
+		status string
+	}{
+		{127, "disabled"},
+		{2, "unrecoverable"},
+	} {
+		t.Run(fmt.Sprintf("exit %d %s", tc.code, tc.status), func(t *testing.T) {
+			hx := startRecordingGraceJob(t, kind, fmt.Sprintf("avgonepush%s%d", kind, tc.code), recordingGeometry{width: 640, height: 360, sourceEnd: 10000, processes: criticalExitLadder})
+			RouteProcessExit(videoAVExit(hx.streamName, tc.code, tc.status))
+			result := hx.awaitResult(t, 10*time.Second)
+			if result.GetStatus() != "failed" || !strings.Contains(result.GetError(), "AV") {
+				t.Fatalf("result %q (%s), want failed naming the AV process", result.GetStatus(), result.GetError())
+			}
+		})
+	}
+}
+
+func TestChapterJobFailsWhenVideoAVExitsForGood(t *testing.T) {
+	assertJobFailsWhenVideoAVExitsForGood(t, "chapter")
+}
+
+func TestClipJobFailsWhenVideoAVExitsForGood(t *testing.T) {
+	assertJobFailsWhenVideoAVExitsForGood(t, "clip")
+}

@@ -232,6 +232,10 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 		}
 	}
 
+	jobProcesses := "[]"
+	if shape.processes != "" {
+		jobProcesses = shape.processes
+	}
 	switch kind {
 	case "vod":
 		req := &ipcpb.ProcessingJobRequest{
@@ -256,7 +260,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			JobType:           "clip",
 			ArtifactHash:      artifactHash,
 			SourceUrl:         srv.URL + "/source.mkv",
-			ProcessesJson:     "[]",
+			ProcessesJson:     jobProcesses,
 			OutputRuntimeName: "vod+" + artifactHash,
 			Params:            map[string]string{"output_stream_name": "clipstream"},
 		}
@@ -281,7 +285,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			ArtifactHash:    artifactHash,
 			SourceDvrHash:   "dvr-" + artifactHash,
 			SourceChapterId: "chapter-" + artifactHash,
-			ProcessesJson:   "[]",
+			ProcessesJson:   jobProcesses,
 			SourceSegments: []*ipcpb.DVRChapterSegmentRef{
 				{SegmentName: "seg_1.ts", MediaStartMs: base, MediaEndMs: base + 10000, DurationMs: 10000, PresignedRecoveryUrl: srv.URL + "/source.mkv"},
 			},
