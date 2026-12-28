@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,10 +44,13 @@ func TestDVRStopDrainReachesEveryObligationPastOldOnes_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	var sendsMu sync.Mutex // one pass sends several stops at once
 	sends := map[string]int{}
 	j := NewDVRStartingRecoveryJob(DVRStartingRecoveryConfig{DB: conn, Logger: logging.NewLogger()})
 	j.now = func() time.Time { return clock }
 	j.sendStop = func(_ string, req *ipcpb.DVRStopRequest) error {
+		sendsMu.Lock()
+		defer sendsMu.Unlock()
 		sends[req.GetDvrHash()]++
 		return control.ErrNotConnected
 	}

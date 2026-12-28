@@ -3278,6 +3278,9 @@ func retireStalledConn(nodeID string, c *conn) {
 // node. Gated to THIS connection generation: the superseded check and the Send are atomic under
 // sendGate, so a command is never transmitted over a stream a reconnect already retired.
 func SendLocalDrainStream(ctx context.Context, nodeID string, req *ipcpb.DrainStreamRequest) error {
+	if registry == nil {
+		return ErrNotConnected
+	}
 	registry.mu.RLock()
 	c := registry.conns[nodeID]
 	registry.mu.RUnlock()
