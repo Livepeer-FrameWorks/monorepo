@@ -120,6 +120,8 @@ api_ticketing/deckhand
 api_assets/chandler
 scripts/registry/registry
 tools/release-plan/release-plan
+tools/release-notes/release-notes
+scripts/configref/configref
 
 # Security & Sensitive
 *.pem
