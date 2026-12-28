@@ -50,6 +50,9 @@ func (h *releaseApplyHarness) install(t *testing.T) {
 		releaseNewHostConvergenceFn, releaseRunMigrateFn, priorPostgresDigestsFn, backupNowFn = origHostConvergence, origMigrate, origDigests, origNow
 	})
 	backupNowFn = func() time.Time { return gateNow }
+	origLocalSpace := localFreeSpaceFn
+	t.Cleanup(func() { localFreeSpaceFn = origLocalSpace })
+	localFreeSpaceFn = func(string) (uint64, uint64, error) { return 100 * gibibyte, 1, nil }
 	origHostCommand := releaseHostCommandFn
 	t.Cleanup(func() { releaseHostCommandFn = origHostCommand })
 	releaseHostCommandFn = func(context.Context, *ssh.Pool, inventory.Host, string) (string, error) {

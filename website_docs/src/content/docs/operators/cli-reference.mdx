@@ -1461,8 +1461,10 @@ expand has been applied (including a `--dry-run` on such a cluster) it prints
 Before it changes anything, `release apply` asks every host it writes to for the free space where
 it stages files: 1 GiB for the archives in `/tmp` and 2 GiB for the files unpacked under `/opt`, or
 3 GiB when both are on one filesystem. If a host is short or does not answer, the release stops and
-lists each such host with the filesystem, the free and the needed space. `--dry-run` runs the same
-check.
+lists each such host with the filesystem, the free and the needed space. It checks the machine you
+run it on first: 256 MiB in the temporary directory, 128 MiB in the user cache directory and 128 MiB
+in Ansible's local temporary directory (`~/.ansible/tmp`), added up when they share a filesystem.
+Release archives never pass through that machine. `--dry-run` runs the same checks.
 
 Before it changes anything, `release apply` checks that every earlier release is complete. A
 required data migration of an earlier release that is pending or failed, and that the installed

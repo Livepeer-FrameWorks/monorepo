@@ -618,6 +618,9 @@ func runReleaseApply(cmd *cobra.Command, rc *resolvedCluster, opts releaseApplyO
 		return envErr
 	}
 
+	if spaceErr := checkReleaseLocalSpace(out); spaceErr != nil {
+		return spaceErr
+	}
 	stagingHosts := releaseStagingHosts(manifest, services, hostSteps, pinnedDependencies)
 	if spaceErr := checkReleaseStagingSpace(cmd.Context(), out, stagingHosts, func(ctx context.Context, host inventory.Host, command string) (string, error) {
 		return releaseHostCommandFn(ctx, sshPool, host, command)
