@@ -50,3 +50,23 @@ func TestIsRetryablePostgresErrorAcrossDrivers(t *testing.T) {
 		t.Error("unique violation must not be retryable")
 	}
 }
+
+func TestUniqueViolationOnNamesTheConstraintAcrossDrivers(t *testing.T) {
+	const want = "uq_example"
+	for name, tc := range map[string]struct {
+		err  error
+		want bool
+	}{
+		"pgx on the constraint":     {&pgconn.PgError{Code: "23505", ConstraintName: want}, true},
+		"pq on the constraint":      {&pq.Error{Code: "23505", Constraint: want}, true},
+		"wrapped pgx":               {fmt.Errorf("insert: %w", &pgconn.PgError{Code: "23505", ConstraintName: want}), true},
+		"another unique constraint": {&pgconn.PgError{Code: "23505", ConstraintName: "other"}, false},
+		"another error code":        {&pgconn.PgError{Code: "23503", ConstraintName: want}, false},
+		"not a server error":        {errors.New("23505 " + want), false},
+		"nil":                       {nil, false},
+	} {
+		if got := UniqueViolationOn(tc.err, want); got != tc.want {
+			t.Errorf("%s: UniqueViolationOn = %v, want %v", name, got, tc.want)
+		}
+	}
+}

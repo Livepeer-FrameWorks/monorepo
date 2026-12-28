@@ -24,3 +24,15 @@ func SQLState(err error) string {
 	}
 	return ""
 }
+
+// UniqueViolationOn reports whether err is a unique violation (SQLSTATE 23505)
+// of the named constraint or unique index.
+func UniqueViolationOn(err error, constraint string) bool {
+	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok {
+		return pgErr.Code == "23505" && pgErr.ConstraintName == constraint
+	}
+	if pqErr, ok := errors.AsType[*pq.Error](err); ok {
+		return pqErr.Code == "23505" && pqErr.Constraint == constraint
+	}
+	return false
+}

@@ -1333,3 +1333,27 @@ func overlayMaterializedChapters(ctx context.Context, rows []DVRChapterRow) ([]D
 	}
 	return rows, nil
 }
+
+// chapterPlaybackAllocationCollided runs when an allocation lost the insert to
+// another replica's allocation of the same chapter.
+var chapterPlaybackAllocationCollided = func() {}
+
+// EnsureChapterPlaybackArtifact allocates a chapter's playback artifact row,
+// or keeps the existing one. The row's hash derives from the chapter, so the
+// chapter-origin unique index and the artifact_hash arbiter name the same row.
+// Two Foghorn replicas released together (FinalizeDVR holds the recording's
+// row their FOR SHARE waits on) can both pass the arbiter's pre-check, and the
+// later insert then fails on the chapter-origin index once the earlier
+// commits; that row is this allocation, so it runs once more and takes the ON
+// CONFLICT path against it. It runs on the pool, never in a caller's
+// transaction, which the failed insert would leave aborted. Any other unique
+// violation, or this one again (a row of another hash holding the chapter),
+// is returned.
+func EnsureChapterPlaybackArtifact(ctx context.Context, pool *sql.DB, params foghorndb.EnsureChapterPlaybackArtifactParams) error {
+	err := foghorndb.New(pool).EnsureChapterPlaybackArtifact(ctx, params)
+	if database.UniqueViolationOn(err, "uq_foghorn_artifacts_chapter_origin") {
+		chapterPlaybackAllocationCollided()
+		err = foghorndb.New(pool).EnsureChapterPlaybackArtifact(ctx, params)
+	}
+	return err
+}

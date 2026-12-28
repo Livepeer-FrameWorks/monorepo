@@ -712,7 +712,7 @@ func (q *ChapterFinalizationQueue) ensurePlaybackArtifactRow(ctx context.Context
 	// The chapter takes the parent DVR's retention inside the insert, ordered against FinalizeDVR (see
 	// EnsureChapterPlaybackArtifact), so its lifetime tracks the parent whatever the stop order. Later
 	// parent-retention changes are propagated by control.PropagateChapterRetention.
-	return foghorndb.New(q.db).EnsureChapterPlaybackArtifact(ctx, foghorndb.EnsureChapterPlaybackArtifactParams{
+	return control.EnsureChapterPlaybackArtifact(ctx, q.db, foghorndb.EnsureChapterPlaybackArtifactParams{
 		ArtifactHash: hash, TenantID: parent.tenantID, UserID: parent.userID, DvrHash: c.ArtifactHash,
 		InternalName:       sql.NullString{String: internalName, Valid: true},
 		StreamInternalName: sql.NullString{String: parent.streamInternalName, Valid: true},

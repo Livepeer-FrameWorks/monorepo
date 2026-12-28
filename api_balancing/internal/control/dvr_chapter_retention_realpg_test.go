@@ -5,6 +5,9 @@ package control
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -199,5 +202,97 @@ func TestChapterOfARecordingKeptForeverHasNoRetention_RealPG(t *testing.T) {
 	}
 	if got := chapterRetention(t, conn, playback); got.Valid {
 		t.Fatalf("chapter of a recording kept forever has retention %v", got.Time)
+	}
+}
+
+// Foghorn replicas woken together allocate the same chapter's playback artifact at once, and FinalizeDVR
+// holding the recording's row releases them in the same instant. Every allocation succeeds and the chapter
+// keeps one row: the row the others raced to insert is the one they allocate.
+func TestConcurrentChapterPlaybackAllocationsAllSucceed_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	SetDB(conn)
+	t.Cleanup(func() { SetDB(prev) })
+	// Every allocation, the transaction holding the recording and the lock poll each need a connection.
+	conn.SetMaxOpenConns(40)
+	chapterRetentionRecordingAtStop(t, conn, "concurrentallocseed")
+	var collided atomic.Int64
+	prevCollided := chapterPlaybackAllocationCollided
+	chapterPlaybackAllocationCollided = func() { collided.Add(1) }
+	t.Cleanup(func() { chapterPlaybackAllocationCollided = prevCollided })
+	// About one simultaneous insert in a hundred passes the arbiter's pre-check with another; rounds stop
+	// at the first round whose collisions the allocation absorbed.
+	const rounds, replicas = 200, 32
+	for round := range rounds {
+		chapterID := fmt.Sprintf("concurrentalloc%02d", round)
+		playback := fmt.Sprintf("concurrentallocplayback%09d", round)
+		// FinalizeDVR's update holds the recording's row; each allocation's FOR SHARE waits on it.
+		finalize, err := conn.BeginTx(t.Context(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := finalize.ExecContext(t.Context(), `SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = $1 FOR UPDATE`, chapterRetentionRecording); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		errs := make(chan error, replicas)
+		var wg sync.WaitGroup
+		for range replicas {
+			wg.Go(func() {
+				<-start
+				errs <- EnsureChapterPlaybackArtifact(context.Background(), conn, foghorndb.EnsureChapterPlaybackArtifactParams{
+					ArtifactHash: playback, TenantID: domainTenant, DvrHash: chapterRetentionRecording,
+					InternalName:       sql.NullString{String: playback, Valid: true},
+					StreamInternalName: sql.NullString{String: "stream", Valid: true},
+					ChapterID:          sql.NullString{String: chapterID, Valid: true},
+				})
+			})
+		}
+		close(start)
+		waitForLockWaiters(t, conn, replicas)
+		if err := finalize.Commit(); err != nil {
+			t.Fatal(err)
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil {
+				t.Fatalf("round %d: a replica's allocation of a chapter another replica allocated at the same time failed: %v", round, err)
+			}
+		}
+		var rows int
+		if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM foghorn.artifacts WHERE origin_type = 'dvr_chapter' AND origin_id = $1`, chapterID).Scan(&rows); err != nil {
+			t.Fatal(err)
+		}
+		if rows != 1 {
+			t.Fatalf("round %d: chapter has %d playback artifacts, want 1", round, rows)
+		}
+		if collided.Load() > 0 {
+			break
+		}
+	}
+	collisions := collided.Load()
+	t.Logf("%d allocations lost the insert to another replica", collisions)
+	if collisions == 0 {
+		t.Fatal("no allocation lost the insert to another replica, so the race was never exercised")
+	}
+}
+
+// waitForLockWaiters waits until n sessions wait on a row lock.
+func waitForLockWaiters(t *testing.T, conn *sql.DB, n int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d allocations wait on the recording's row lock", waiting, n)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
