@@ -21,10 +21,18 @@ SELECT id::text AS id,line_key,ROUND(amount*100)::bigint AS net_eur_cents
 FROM purser.invoice_line_items WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND invoice_id=sqlc.arg(invoice_id)::text::uuid
 ORDER BY line_key,id;
 
--- name: FreezeInvoiceLineTax :execrows
-UPDATE purser.invoice_line_items SET net_eur_cents=sqlc.arg(net_eur_cents),vat_eur_cents=sqlc.arg(vat_eur_cents),
- gross_eur_cents=sqlc.arg(gross_eur_cents),vat_rate_bps=sqlc.arg(vat_rate_bps),tax_treatment=sqlc.arg(tax_treatment),tax_point_at=sqlc.arg(tax_point_at)
-WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND id=sqlc.arg(id)::text::uuid AND invoice_id=sqlc.arg(invoice_id)::text::uuid;
+-- name: FreezeInvoiceLinesTax :execrows
+UPDATE purser.invoice_line_items item SET net_eur_cents=line.net,vat_eur_cents=line.vat,
+ gross_eur_cents=line.net+line.vat,vat_rate_bps=line.rate_bps,tax_treatment=line.treatment,tax_point_at=sqlc.arg(tax_point_at)
+FROM (
+    SELECT unnest(sqlc.arg(ids)::text[])::uuid AS id,
+           unnest(sqlc.arg(net_eur_cents)::bigint[]) AS net,
+           unnest(sqlc.arg(vat_eur_cents)::bigint[]) AS vat,
+           unnest(sqlc.arg(vat_rate_bps)::integer[]) AS rate_bps,
+           unnest(sqlc.arg(tax_treatments)::text[]) AS treatment
+) line
+WHERE item.tenant_id=sqlc.arg(tenant_id)::text::uuid AND item.invoice_id=sqlc.arg(invoice_id)::text::uuid AND item.id=line.id;
+
 -- name: ResolveInvoiceTaxReview :execrows
 UPDATE purser.crypto_accounting_anomalies
 SET status='resolved',resolved_at=NOW(),resolution_note='Invoice tax assessment completed'

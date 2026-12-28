@@ -232,7 +232,7 @@ func TestNativeMollieUpgradeCreditsOriginalSourceTax_RealPG(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			missingErr := createUpgradeInvoiceTx(ctx, missingTx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: tenant, Provider: "mollie", BaseCents: tc.target}, receipt)
+			missingErr := createUpgradeInvoiceTx(ctx, missingTx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: tenant, Provider: "mollie", BaseCents: tc.target}, receipt, nil)
 			if err = missingTx.Rollback(); err != nil {
 				t.Fatal(err)
 			}
@@ -261,7 +261,7 @@ func TestNativeMollieUpgradeCreditsOriginalSourceTax_RealPG(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = createUpgradeInvoiceTx(ctx, tx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: tenant, Provider: "mollie", BaseCents: tc.target, OldBaseCents: int64(tc.sources) * 10000}, receipt); err != nil {
+			if err = createUpgradeInvoiceTx(ctx, tx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: tenant, Provider: "mollie", BaseCents: tc.target, OldBaseCents: int64(tc.sources) * 10000}, receipt, nil); err != nil {
 				_ = tx.Rollback()
 				t.Fatal(err)
 			}

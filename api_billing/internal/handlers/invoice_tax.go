@@ -49,7 +49,23 @@ func exclusiveTax(net int64, rate int) (vat, gross int64) {
 	return vat, net + vat
 }
 
-func assessInvoiceTaxTx(ctx context.Context, tx *sql.Tx, tenant string, net int64, at time.Time) (invoiceTaxAssessment, error) {
+// invoiceCustomerType is the customer type an invoice assumes: a customer who
+// gave none is a business when a VAT number is saved, else a consumer.
+func invoiceCustomerType(customer CryptoBillingProfile) string {
+	if customer.EffectiveCustomerType() != "" {
+		return customer.CustomerType
+	}
+	if strings.TrimSpace(customer.VATNumber) != "" {
+		return "business"
+	}
+	return "consumer"
+}
+
+// assessInvoiceTaxTx assesses a document's tax inside the transaction that
+// issues it, from stored evidence and what the VAT service answered before it
+// (gatherInvoiceVATEvidence). errVATEvidenceMissing means that answer is about
+// other billing details; the caller gathers again.
+func assessInvoiceTaxTx(ctx context.Context, tx *sql.Tx, tenant string, net int64, at time.Time, answered *vatEvidence) (invoiceTaxAssessment, error) {
 	a := invoiceTaxAssessment{Net: net, TaxPoint: at, Supplier: ConfiguredDocumentSupplier()}
 	if net < 0 {
 		return a, fmt.Errorf("negative invoice tax base")
@@ -69,15 +85,12 @@ func assessInvoiceTaxTx(ctx context.Context, tx *sql.Tx, tenant string, net int6
 	if !a.Customer.Complete() {
 		return a, billingtax.Review("billing_profile_required", "Complete the saved billing name, email and address before invoicing")
 	}
-	if a.Customer.EffectiveCustomerType() == "" {
-		if strings.TrimSpace(a.Customer.VATNumber) != "" {
-			a.Customer.CustomerType = "business"
-		} else {
-			a.Customer.CustomerType = "consumer"
-		}
+	a.Customer.CustomerType = invoiceCustomerType(a.Customer)
+	if answered == nil {
+		answered = &vatEvidence{}
 	}
 	rt := appconfig.Runtime()
-	a.Decision, err = (&taxAssessor{db: tx, supplierCountry: rt.SupplierCountry}).assess(ctx, tenant, a.Customer, "", "", billingtax.Invoice, at)
+	a.Decision, err = (&taxAssessor{db: tx, supplierCountry: rt.SupplierCountry, answered: answered}).assess(ctx, tenant, a.Customer, "", "", billingtax.Invoice, at)
 	if err != nil {
 		return a, err
 	}
@@ -182,7 +195,7 @@ func freezeInvoiceTaxTx(ctx context.Context, tx *sql.Tx, tenant, invoice string,
 		Wording   string `json:"wording"`
 	}
 	groups := map[string]*taxGroup{}
-
+	frozen := purserdb.FreezeInvoiceLinesTaxParams{TenantID: tenant, InvoiceID: invoice, TaxPointAt: sql.NullTime{Time: a.TaxPoint, Valid: true}}
 	for i, line := range lines {
 		rate, treatment := a.Decision.RateBPS, a.Decision.Treatment
 		if advance, ok := overrides[line.LineKey]; ok {
@@ -198,9 +211,18 @@ func freezeInvoiceTaxTx(ctx context.Context, tx *sql.Tx, tenant, invoice string,
 		group.Net += amounts[i]
 		group.VAT += vats[i]
 		group.Gross += amounts[i] + vats[i]
-		if _, err = q.FreezeInvoiceLineTax(ctx, purserdb.FreezeInvoiceLineTaxParams{TenantID: tenant, InvoiceID: invoice, ID: line.ID, NetEurCents: sql.NullInt64{Int64: amounts[i], Valid: true}, VatEurCents: sql.NullInt64{Int64: vats[i], Valid: true}, GrossEurCents: sql.NullInt64{Int64: amounts[i] + vats[i], Valid: true}, VatRateBps: sql.NullInt32{Int32: int32(rate), Valid: true}, TaxTreatment: sql.NullString{String: treatment, Valid: true}, TaxPointAt: sql.NullTime{Time: a.TaxPoint, Valid: true}}); err != nil {
-			return err
-		}
+		frozen.Ids = append(frozen.Ids, line.ID)
+		frozen.NetEurCents = append(frozen.NetEurCents, amounts[i])
+		frozen.VatEurCents = append(frozen.VatEurCents, vats[i])
+		frozen.VatRateBps = append(frozen.VatRateBps, int32(rate))
+		frozen.TaxTreatments = append(frozen.TaxTreatments, treatment)
+	}
+	frozenLines, err := q.FreezeInvoiceLinesTax(ctx, frozen)
+	if err != nil {
+		return err
+	}
+	if frozenLines != int64(len(lines)) {
+		return fmt.Errorf("froze the tax of %d of %d invoice lines", frozenLines, len(lines))
 	}
 	netFX, err := fx.RecordFromEUR(a.Net, record.Rate())
 	if err != nil {

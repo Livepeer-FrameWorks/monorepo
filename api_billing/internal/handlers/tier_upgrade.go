@@ -95,7 +95,11 @@ func (s *Service) ProcessTierUpgrade(ctx context.Context, tenantID, id string) (
 	var receipt billing.TierUpgradeReceipt
 	var rejected error
 	var accountClosed bool
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	answered, err := gatherInvoiceVATEvidence(ctx, s.db, tenantID)
+	if err != nil {
+		return false, err
+	}
+	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		rejected = nil
 		receipt = billing.TierUpgradeReceipt{}
 		locked, err := subscriptions.LockChange(ctx, tx, tenantID, subscriptions.PreservePricing)
@@ -175,7 +179,7 @@ func (s *Service) ProcessTierUpgrade(ctx context.Context, tenantID, id string) (
 			}
 			return setTierUpgradeProgress(ctx, q, row, receipt)
 		}
-		if _, taxErr := assessInvoiceTaxTx(ctx, tx, tenantID, max(row.BaseCents, 0), time.Now().UTC()); taxErr != nil {
+		if _, taxErr := assessInvoiceTaxTx(ctx, tx, tenantID, max(row.BaseCents, 0), time.Now().UTC(), answered); taxErr != nil {
 			if review := permanentInvoiceTaxReview(taxErr); review != nil {
 				if recordErr := recordTierUpgradeTaxReview(ctx, q, row, review); recordErr != nil {
 					return recordErr
@@ -311,7 +315,7 @@ func (s *Service) ProcessTierUpgrade(ctx context.Context, tenantID, id string) (
 				return errors.New("subscription pricing changed before the upgrade boundary committed")
 			}
 			if row.Provider == "mollie" || row.Provider == "advance" {
-				if invoiceErr := createUpgradeInvoiceTx(ctx, tx, row, receipt); invoiceErr != nil {
+				if invoiceErr := createUpgradeInvoiceTx(ctx, tx, row, receipt, answered); invoiceErr != nil {
 					return invoiceErr
 				}
 			}

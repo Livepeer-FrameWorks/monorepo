@@ -21,7 +21,7 @@ import (
 // in the transaction that changes local pricing. Stripe's fixed subscription
 // issues its own replacement invoice; advance collection and fixed Mollie
 // subscriptions use Purser's invoice and existing off-session payment ledger.
-func createUpgradeInvoiceTx(ctx context.Context, tx *sql.Tx, row purserdb.GetTierUpgradeRow, receipt billing.TierUpgradeReceipt) error {
+func createUpgradeInvoiceTx(ctx context.Context, tx *sql.Tx, row purserdb.GetTierUpgradeRow, receipt billing.TierUpgradeReceipt, answered *vatEvidence) error {
 	q := purserdb.New(tx)
 	previous, err := planPreviousBaseFee(ctx, q, row.TenantID, receipt.PeriodStart)
 	if err != nil {
@@ -55,7 +55,7 @@ func createUpgradeInvoiceTx(ctx context.Context, tx *sql.Tx, row purserdb.GetTie
 		collectCents = max(row.BaseCents, 0)
 	}
 	now := time.Now().UTC()
-	taxAssessment, taxErr := assessInvoiceTaxTx(ctx, tx, row.TenantID, collectCents, now)
+	taxAssessment, taxErr := assessInvoiceTaxTx(ctx, tx, row.TenantID, collectCents, now, answered)
 	if taxErr != nil {
 		if review := permanentInvoiceTaxReview(taxErr); review != nil {
 			return &tierUpgradeTaxReviewError{upgrade: row, review: review}

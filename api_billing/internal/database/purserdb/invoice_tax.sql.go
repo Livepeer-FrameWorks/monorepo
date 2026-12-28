@@ -9,37 +9,44 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/lib/pq"
 )
 
-const freezeInvoiceLineTax = `-- name: FreezeInvoiceLineTax :execrows
-UPDATE purser.invoice_line_items SET net_eur_cents=$1,vat_eur_cents=$2,
- gross_eur_cents=$3,vat_rate_bps=$4,tax_treatment=$5,tax_point_at=$6
-WHERE tenant_id=$7::text::uuid AND id=$8::text::uuid AND invoice_id=$9::text::uuid
+const freezeInvoiceLinesTax = `-- name: FreezeInvoiceLinesTax :execrows
+UPDATE purser.invoice_line_items item SET net_eur_cents=line.net,vat_eur_cents=line.vat,
+ gross_eur_cents=line.net+line.vat,vat_rate_bps=line.rate_bps,tax_treatment=line.treatment,tax_point_at=$1
+FROM (
+    SELECT unnest($4::text[])::uuid AS id,
+           unnest($5::bigint[]) AS net,
+           unnest($6::bigint[]) AS vat,
+           unnest($7::integer[]) AS rate_bps,
+           unnest($8::text[]) AS treatment
+) line
+WHERE item.tenant_id=$2::text::uuid AND item.invoice_id=$3::text::uuid AND item.id=line.id
 `
 
-type FreezeInvoiceLineTaxParams struct {
-	NetEurCents   sql.NullInt64  `db:"net_eur_cents" json:"net_eur_cents"`
-	VatEurCents   sql.NullInt64  `db:"vat_eur_cents" json:"vat_eur_cents"`
-	GrossEurCents sql.NullInt64  `db:"gross_eur_cents" json:"gross_eur_cents"`
-	VatRateBps    sql.NullInt32  `db:"vat_rate_bps" json:"vat_rate_bps"`
-	TaxTreatment  sql.NullString `db:"tax_treatment" json:"tax_treatment"`
-	TaxPointAt    sql.NullTime   `db:"tax_point_at" json:"tax_point_at"`
-	TenantID      string         `db:"tenant_id" json:"tenant_id"`
-	ID            string         `db:"id" json:"id"`
-	InvoiceID     string         `db:"invoice_id" json:"invoice_id"`
+type FreezeInvoiceLinesTaxParams struct {
+	TaxPointAt    sql.NullTime `db:"tax_point_at" json:"tax_point_at"`
+	TenantID      string       `db:"tenant_id" json:"tenant_id"`
+	InvoiceID     string       `db:"invoice_id" json:"invoice_id"`
+	Ids           []string     `db:"ids" json:"ids"`
+	NetEurCents   []int64      `db:"net_eur_cents" json:"net_eur_cents"`
+	VatEurCents   []int64      `db:"vat_eur_cents" json:"vat_eur_cents"`
+	VatRateBps    []int32      `db:"vat_rate_bps" json:"vat_rate_bps"`
+	TaxTreatments []string     `db:"tax_treatments" json:"tax_treatments"`
 }
 
-func (q *Queries) FreezeInvoiceLineTax(ctx context.Context, arg FreezeInvoiceLineTaxParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, freezeInvoiceLineTax,
-		arg.NetEurCents,
-		arg.VatEurCents,
-		arg.GrossEurCents,
-		arg.VatRateBps,
-		arg.TaxTreatment,
+func (q *Queries) FreezeInvoiceLinesTax(ctx context.Context, arg FreezeInvoiceLinesTaxParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, freezeInvoiceLinesTax,
 		arg.TaxPointAt,
 		arg.TenantID,
-		arg.ID,
 		arg.InvoiceID,
+		pq.Array(arg.Ids),
+		pq.Array(arg.NetEurCents),
+		pq.Array(arg.VatEurCents),
+		pq.Array(arg.VatRateBps),
+		pq.Array(arg.TaxTreatments),
 	)
 	if err != nil {
 		return 0, err

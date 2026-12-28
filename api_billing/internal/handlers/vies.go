@@ -4,9 +4,7 @@ package handlers
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
@@ -63,29 +61,34 @@ func (e *viesUnavailableError) Error() string { return "VIES verification is tem
 func (e *viesUnavailableError) Unwrap() error { return e.cause }
 
 func (h *taxAssessor) validateVIESVATEvidence(ctx context.Context, tenantID, countryCode, vatNumber string) (vatVerification, error) {
-	canonical, err := billingtax.CanonicalVATNumber(countryCode, vatNumber)
+	countryCode, vatNumber, vatHash, err := vatClaimKey(countryCode, vatNumber)
 	if err != nil {
 		return vatVerification{}, err
 	}
-	countryCode = billingtax.VIESCountryCode(countryCode)
-	vatNumber = strings.TrimPrefix(canonical, countryCode)
-	digest := sha256.Sum256([]byte(canonical))
-	vatHash := hex.EncodeToString(digest[:])
 	grace := viesOutageGraceHours
 	cached, cacheErr := purserdb.New(h.db).GetCachedVATValidation(ctx, purserdb.GetCachedVATValidationParams{TenantID: tenantID, VatNumberHash: vatHash, OutageGraceHours: int32(grace)})
 	if cacheErr == nil && cached.Fresh {
+		if h.answered != nil && h.answered.vatHash == vatHash && h.answered.err == nil && h.answered.verification.Valid == cached.Valid {
+			return h.answered.verification, nil
+		}
 		return vatVerification{Valid: cached.Valid, Snapshot: cached.ValidationSnapshot, Mode: "fresh_cache"}, nil
 	}
 	if cacheErr != nil && !errors.Is(cacheErr, sql.ErrNoRows) {
 		return vatVerification{}, cacheErr
 	}
-	live, refreshErr := h.refreshVIESVAT(ctx, tenantID, countryCode, vatNumber, vatHash)
+	var live vatVerification
+	var refreshErr error
+	if h.answered != nil {
+		live, refreshErr = h.answered.answerFor(vatHash)
+	} else {
+		live, refreshErr = h.refreshVIESVAT(ctx, tenantID, countryCode, vatNumber, vatHash)
+	}
 	if refreshErr == nil {
 		return live, nil
 	}
 	var unavailable *viesUnavailableError
 	if ctx.Err() == nil && errors.As(refreshErr, &unavailable) && grace > 0 && cacheErr == nil && cached.Valid && cached.WithinOutageGrace {
-		proof, _ := json.Marshal(map[string]any{"country": countryCode, "vat_number": canonical, "retained_validation": cached.ValidationSnapshot})
+		proof, _ := json.Marshal(map[string]any{"country": countryCode, "vat_number": countryCode + vatNumber, "retained_validation": cached.ValidationSnapshot})
 		if err := purserdb.New(h.db).RecordCryptoAccountingAnomaly(ctx, purserdb.RecordCryptoAccountingAnomalyParams{TenantID: tenantID, Kind: "vies_revalidation", Network: "vies", ReferenceType: "vat_validation", ReferenceID: tenantID + ":" + vatHash, Detail: "Retained positive VIES evidence used during outage; automatic revalidation pending", EvidenceJson: proof}); err != nil {
 			return vatVerification{}, err
 		}

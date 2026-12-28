@@ -46,16 +46,14 @@ func TestPersistInvoiceLineItems_UpsertsAllLines(t *testing.T) {
 		},
 	}
 
-	// Expect one upsert per line (base + 1 usage line).
+	// Both lines go out in one statement, however many there are.
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
+		WillReturnResult(sqlmock.NewResult(0, 2))
 
-	// Orphan sweep returns no extra rows.
-	mock.ExpectQuery(`SELECT line_key[\s\S]+FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid`).
-		WithArgs("inv-1", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"line_key"}))
+	// Lines the rating no longer has go out in one more.
+	mock.ExpectExec(`DELETE FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid[\s\S]+AND line_key <> ALL\(\$3::text\[\]\)`).
+		WithArgs("inv-1", "tenant-1", `{"base_subscription","meter:delivered_minutes"}`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	if err := persistInvoiceLineItems(context.Background(), mockDB, "inv-1", "tenant-1", res); err != nil {
 		t.Fatalf("persistInvoiceLineItems: %v", err)
@@ -89,14 +87,9 @@ func TestPersistInvoiceLineItems_SweepsStaleLines(t *testing.T) {
 
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`SELECT line_key[\s\S]+FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid`).
-		WithArgs("inv-1", "tenant-1").
-		WillReturnRows(sqlmock.NewRows([]string{"line_key"}).
-			AddRow(rating.LineKeyBaseSubscription).
-			AddRow("meter:legacy_removed_meter")) // stale row from a prior run
-	mock.ExpectExec(`DELETE FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid[\s\S]+AND line_key = \$3`).
-		WithArgs("inv-1", "tenant-1", "meter:legacy_removed_meter").
-		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`DELETE FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid[\s\S]+AND line_key <> ALL\(\$3::text\[\]\)`).
+		WithArgs("inv-1", "tenant-1", `{"base_subscription"}`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 
 	if err := persistInvoiceLineItems(context.Background(), mockDB, "inv-1", "tenant-1", res); err != nil {
 		t.Fatalf("persistInvoiceLineItems: %v", err)

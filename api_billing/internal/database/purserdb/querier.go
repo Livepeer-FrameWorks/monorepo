@@ -240,7 +240,7 @@ type Querier interface {
 	DeleteBootstrapEntitlementOverrides(ctx context.Context, subscriptionID uuid.UUID) error
 	DeleteBootstrapTierEntitlement(ctx context.Context, arg DeleteBootstrapTierEntitlementParams) error
 	DeleteBootstrapTierPricingRule(ctx context.Context, arg DeleteBootstrapTierPricingRuleParams) error
-	DeleteInvoiceLineItem(ctx context.Context, arg DeleteInvoiceLineItemParams) error
+	DeleteOtherInvoiceLineItems(ctx context.Context, arg DeleteOtherInvoiceLineItemsParams) error
 	DeleteSubscriptionEntitlementOverrides(ctx context.Context, subscriptionID uuid.UUID) error
 	DeleteSubscriptionOperatorGrant(ctx context.Context, subscriptionID string) (int64, error)
 	DeleteSubscriptionPricingOverrides(ctx context.Context, subscriptionID uuid.UUID) error
@@ -333,7 +333,7 @@ type Querier interface {
 	// Keep the subscription-before-intent lock order used by checkout reservations.
 	FinishProviderCheckoutIntent(ctx context.Context, arg FinishProviderCheckoutIntentParams) error
 	FreeTierChoiceHasFinancialHold(ctx context.Context, tenantID string) (bool, error)
-	FreezeInvoiceLineTax(ctx context.Context, arg FreezeInvoiceLineTaxParams) (int64, error)
+	FreezeInvoiceLinesTax(ctx context.Context, arg FreezeInvoiceLinesTaxParams) (int64, error)
 	FreezeInvoiceTax(ctx context.Context, arg FreezeInvoiceTaxParams) (int64, error)
 	FreezePendingTopupTax(ctx context.Context, arg FreezePendingTopupTaxParams) (int64, error)
 	// The tenant's newest abandoned notice; its kind and end identify it when the
@@ -867,7 +867,6 @@ type Querier interface {
 	ListHeldTierDowngrades(ctx context.Context, arg ListHeldTierDowngradesParams) ([]string, error)
 	ListInvoiceEmailLineItems(ctx context.Context, arg ListInvoiceEmailLineItemsParams) ([]ListInvoiceEmailLineItemsRow, error)
 	ListInvoiceLineItemsForTenant(ctx context.Context, arg ListInvoiceLineItemsForTenantParams) ([]ListInvoiceLineItemsForTenantRow, error)
-	ListInvoiceLineKeys(ctx context.Context, arg ListInvoiceLineKeysParams) ([]string, error)
 	ListInvoicePaymentsForTenant(ctx context.Context, arg ListInvoicePaymentsForTenantParams) ([]ListInvoicePaymentsForTenantRow, error)
 	ListInvoiceTaxLines(ctx context.Context, arg ListInvoiceTaxLinesParams) ([]ListInvoiceTaxLinesRow, error)
 	// Platform sweep across tenants: marked invoices whose requested charge never created a payment. The cutoff leaves
@@ -1416,7 +1415,10 @@ type Querier interface {
 	UpsertHDWalletState(ctx context.Context, arg UpsertHDWalletStateParams) error
 	UpsertInvoiceDraft(ctx context.Context, arg UpsertInvoiceDraftParams) (string, error)
 	UpsertInvoiceForPeriod(ctx context.Context, arg UpsertInvoiceForPeriodParams) (string, error)
-	UpsertInvoiceLineItem(ctx context.Context, arg UpsertInvoiceLineItemParams) error
+	// Every line of a document in one statement: its writer may hold the tenant's
+	// subscription and balance rows. Line keys are distinct. An empty string in a
+	// nullable column's array stands for NULL.
+	UpsertInvoiceLineItems(ctx context.Context, arg UpsertInvoiceLineItemsParams) error
 	UpsertLegacyProviderUsageRecord(ctx context.Context, arg UpsertLegacyProviderUsageRecordParams) error
 	UpsertManualReviewInvoice(ctx context.Context, arg UpsertManualReviewInvoiceParams) (uuid.UUID, error)
 	UpsertMeteringSource(ctx context.Context, arg UpsertMeteringSourceParams) (string, error)

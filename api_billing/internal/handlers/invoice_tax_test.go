@@ -23,6 +23,15 @@ func TestInvoiceTaxOutageGraceRequiresReview(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
+	country, number, hash, err := vatClaimKey("DE", "DE123456789")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := &vatEvidence{vatHash: hash}
+	answered.verification, answered.err = (&taxAssessor{db: db, supplierCountry: "NL"}).refreshVIESVAT(t.Context(), "tenant", country, number, hash)
+	if answered.err == nil {
+		t.Fatal("the VAT service answered during its outage")
+	}
 	mock.ExpectBegin()
 	tx, err := db.BeginTx(t.Context(), nil)
 	if err != nil {
@@ -32,7 +41,7 @@ func TestInvoiceTaxOutageGraceRequiresReview(t *testing.T) {
 	mock.ExpectQuery("-- name: GetInvoiceTaxProfile").WillReturnRows(sqlmock.NewRows([]string{"customer_snapshot", "email", "name", "company", "vat_number", "address", "customer_type"}).AddRow([]byte(`{}`), "buyer@example.test", "Buyer", "Buyer GmbH", "DE123456789", []byte(`{"street":"Main1","city":"Berlin","postal_code":"10115","country":"DE"}`), "business"))
 	mock.ExpectQuery("-- name: GetCachedVATValidation").WillReturnRows(sqlmock.NewRows([]string{"valid", "validation_snapshot", "fresh", "within_outage_grace"}).AddRow(true, []byte(`{"valid":true}`), false, true))
 	mock.ExpectExec("-- name: RecordCryptoAccountingAnomaly").WillReturnResult(sqlmock.NewResult(0, 1))
-	a, err := assessInvoiceTaxTx(context.Background(), tx, "tenant", 10000, time.Now().UTC())
+	a, err := assessInvoiceTaxTx(context.Background(), tx, "tenant", 10000, time.Now().UTC(), answered)
 	if err != nil {
 		t.Fatal(err)
 	}

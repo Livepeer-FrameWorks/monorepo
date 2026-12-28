@@ -70,7 +70,12 @@ func TestRegularInvoicesFreezeExclusiveVAT_RealPG(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error { var err error; result, err = writePostpaidInvoiceTx(ctx, tx, run); return err })
+			answered, err := gatherPeriodVATEvidence(ctx, db, tenant)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.vatAnswered = answered
+			err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error { var err error; result, err = writePostpaidInvoiceTx(ctx, tx, run); return err })
 			if err != nil {
 				t.Fatal(err)
 			}

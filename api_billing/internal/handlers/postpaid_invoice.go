@@ -30,6 +30,9 @@ const closesPostpaidPhaseKey = "closes_postpaid_phase"
 // postpaidInvoiceRun is a postpaid usage invoice rated outside the
 // transaction that writes it.
 type postpaidInvoiceRun struct {
+	// vatAnswered is what the VAT service answered about the tenant's claim
+	// while the invoice was rated.
+	vatAnswered         *vatEvidence
 	tenantID            string
 	billingEmail        string
 	tierName            string
@@ -146,7 +149,15 @@ func (jm *JobManager) ratePostpaidInvoice(ctx context.Context, subscription purs
 	}
 	cancel()
 
+	var answered *vatEvidence
+	if len(ratingResult.ManualReviewReasons) == 0 && ratingResult.TotalAmount.Round(2).IsPositive() {
+		if answered, err = gatherPeriodVATEvidence(ctx, jm.db, tenantID); err != nil {
+			return nil, err
+		}
+	}
+
 	return &postpaidInvoiceRun{
+		vatAnswered:         answered,
 		tenantID:            tenantID,
 		billingEmail:        subscription.BillingEmail.String,
 		tierName:            subscription.TierName,
@@ -201,7 +212,7 @@ func writePostpaidInvoiceTx(ctx context.Context, tx *sql.Tx, run *postpaidInvoic
 		if untaxed {
 			taxAssessment = unassessedInvoiceTax(netDec.Shift(2).IntPart(), issuedAt)
 		} else {
-			taxAssessment, taxErr = assessInvoiceTaxTx(ctx, tx, tenantID, netDec.Shift(2).IntPart(), issuedAt)
+			taxAssessment, taxErr = assessInvoiceTaxTx(ctx, tx, tenantID, netDec.Shift(2).IntPart(), issuedAt, run.vatAnswered)
 		}
 		if taxErr != nil {
 			if billingtax.IsTransient(taxErr) || !errors.As(taxErr, &taxReview) {
@@ -765,6 +776,10 @@ func (c *PostpaidPhaseClose) CommitTx(ctx context.Context, tx *sql.Tx) (bool, er
 	run := *c.run
 	run.draftInvoiceID = draft.ID
 	c.result, err = writePostpaidInvoiceTx(ctx, tx, &run)
+	if errors.Is(err, errVATEvidenceMissing) {
+		// The billing details the closing invoice was prepared for changed.
+		return false, ErrPostpaidPhaseChanged
+	}
 	if err != nil {
 		return false, err
 	}

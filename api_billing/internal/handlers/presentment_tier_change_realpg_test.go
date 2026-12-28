@@ -411,7 +411,7 @@ func TestAdvanceBaseFeeCreditIsCappedAndAudited_RealPG(t *testing.T) {
 				}
 			} else {
 				err := database.WithRetryablePostgresTx(t.Context(), f.db, nil, func(tx *sql.Tx) error {
-					return createUpgradeInvoiceTx(t.Context(), tx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: f.tenantID, TierID: target, ActorID: "operator", Provider: "advance", OldBaseCents: 5000, BaseCents: 2000}, billing.TierUpgradeReceipt{Applied: true, PeriodStart: cutoff, PeriodEnd: billing.NextMonthlyAnniversary(cutoff)})
+					return createUpgradeInvoiceTx(t.Context(), tx, purserdb.GetTierUpgradeRow{ID: uuid.NewString(), TenantID: f.tenantID, TierID: target, ActorID: "operator", Provider: "advance", OldBaseCents: 5000, BaseCents: 2000}, billing.TierUpgradeReceipt{Applied: true, PeriodStart: cutoff, PeriodEnd: billing.NextMonthlyAnniversary(cutoff)}, nil)
 				})
 				if err != nil {
 					t.Fatal(err)

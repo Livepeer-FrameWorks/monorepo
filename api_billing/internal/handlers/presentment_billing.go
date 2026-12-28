@@ -302,6 +302,13 @@ func (jm *JobManager) chargeAdvanceBaseFee(ctx context.Context, tenantID string,
 		return fmt.Errorf("load billing email: %w", emailErr)
 	}
 
+	var answered *vatEvidence
+	if baseEUR.IsPositive() {
+		if answered, err = gatherPeriodVATEvidence(ctx, jm.db, tenantID); err != nil {
+			return err
+		}
+	}
+
 	var invoiceID string
 	var record fx.Record
 	var credit baseFeeCredit
@@ -337,7 +344,7 @@ func (jm *JobManager) chargeAdvanceBaseFee(ctx context.Context, tenantID string,
 		}
 		taxAssessment := unassessedInvoiceTax(collectCents, now)
 		if !untaxed {
-			taxAssessment, taxErr = assessInvoiceTaxTx(ctx, tx, tenantID, collectCents, now)
+			taxAssessment, taxErr = assessInvoiceTaxTx(ctx, tx, tenantID, collectCents, now, answered)
 		}
 		if taxErr != nil {
 			var review *billingtax.ReviewError
@@ -731,15 +738,16 @@ func reducePreviousBaseFeeInvoiceTx(ctx context.Context, tx *sql.Tx, tenantID st
 	}
 	if reduction.reducedCents > 0 && !reduction.taxReady {
 		reducedEUR := decimal.New(-reduction.reducedCents, -2)
-		if err := queries.UpsertInvoiceLineItem(ctx, purserdb.UpsertInvoiceLineItemParams{
-			InvoiceID: reduction.invoiceID, TenantID: tenantID, LineKey: unusedBaseFeeReductionLineKey,
-			Dimensions: []byte("{}"),
-			Description: fmt.Sprintf("Unused base subscription %s to %s after a tier change",
-				reduction.unusedFrom.Format(time.DateOnly), reduction.unusedUntil.Format(time.DateOnly)),
-			Quantity: "1", IncludedQuantity: "0", BillableQuantity: "1",
-			UnitPrice: reducedEUR.String(), Amount: reducedEUR.String(), Currency: billing.LedgerCurrency,
-			PricingSource: string(pricing.SourceTier),
-		}); err != nil {
+		if _, err := writeInvoiceLineItems(ctx, tx, reduction.invoiceID, tenantID, []pricedLine{{
+			LineItem: rating.LineItem{
+				LineKey: unusedBaseFeeReductionLineKey,
+				Description: fmt.Sprintf("Unused base subscription %s to %s after a tier change",
+					reduction.unusedFrom.Format(time.DateOnly), reduction.unusedUntil.Format(time.DateOnly)),
+				Quantity: decimal.NewFromInt(1), IncludedQuantity: decimal.Zero, BillableQuantity: decimal.NewFromInt(1),
+				UnitPrice: reducedEUR, Amount: reducedEUR, Currency: billing.LedgerCurrency,
+			},
+			PricingSource: pricing.SourceTier,
+		}}); err != nil {
 			return fmt.Errorf("record base-fee reduction line: %w", err)
 		}
 	}

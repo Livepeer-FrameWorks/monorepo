@@ -503,14 +503,10 @@ func TestUpdateInvoiceDraftWritesRatedLineItemsTransactionally(t *testing.T) {
 		WithArgs(tenantID, "102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodStart, periodEnd, "2").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("invoice-1"))
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`SELECT line_key[\s\S]+FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid`).
-		WithArgs("invoice-1", tenantID).
-		WillReturnRows(sqlmock.NewRows([]string{"line_key"}).
-			AddRow("base_subscription").
-			AddRow("meter:storage_gb_seconds_hot"))
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec(`DELETE FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid[\s\S]+AND line_key <> ALL\(\$3::text\[\]\)`).
+		WithArgs("invoice-1", tenantID, `{"base_subscription","meter:storage_gb_seconds_hot"}`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET billing_period_start = COALESCE`).
 		WithArgs(periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -610,14 +606,10 @@ func TestUpdateInvoiceDraftReturnsPrepaidCreditTheDraftHolds(t *testing.T) {
 		WithArgs(tenantID, "102", currency, sqlmock.AnyArg(), "100", "2", "0", sqlmock.AnyArg(), periodStart, periodEnd, "2").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("invoice-1"))
 	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectExec(`INSERT INTO purser\.invoice_line_items`).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectQuery(`SELECT line_key[\s\S]+FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid`).
-		WithArgs("invoice-1", tenantID).
-		WillReturnRows(sqlmock.NewRows([]string{"line_key"}).
-			AddRow("base_subscription").
-			AddRow("meter:storage_gb_seconds_hot"))
+		WillReturnResult(sqlmock.NewResult(0, 2))
+	mock.ExpectExec(`DELETE FROM purser\.invoice_line_items[\s\S]+WHERE invoice_id = \$1::text::uuid[\s\S]+AND tenant_id = \$2::text::uuid[\s\S]+AND line_key <> ALL\(\$3::text\[\]\)`).
+		WithArgs("invoice-1", tenantID, `{"base_subscription","meter:storage_gb_seconds_hot"}`).
+		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`UPDATE purser\.tenant_subscriptions\s+SET billing_period_start = COALESCE`).
 		WithArgs(periodStart, periodEnd, tenantID).
 		WillReturnResult(sqlmock.NewResult(0, 1))

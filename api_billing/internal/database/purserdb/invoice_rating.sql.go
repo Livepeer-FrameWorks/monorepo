@@ -8,27 +8,27 @@ package purserdb
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/lib/pq"
 )
 
-const deleteInvoiceLineItem = `-- name: DeleteInvoiceLineItem :exec
+const deleteOtherInvoiceLineItems = `-- name: DeleteOtherInvoiceLineItems :exec
 DELETE FROM purser.invoice_line_items
 WHERE invoice_id = $1::text::uuid
   AND tenant_id = $2::text::uuid
-  AND line_key = $3
+  AND line_key <> ALL($3::text[])
 `
 
-type DeleteInvoiceLineItemParams struct {
-	InvoiceID string `db:"invoice_id" json:"invoice_id"`
-	TenantID  string `db:"tenant_id" json:"tenant_id"`
-	LineKey   string `db:"line_key" json:"line_key"`
+type DeleteOtherInvoiceLineItemsParams struct {
+	InvoiceID string   `db:"invoice_id" json:"invoice_id"`
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	LineKeys  []string `db:"line_keys" json:"line_keys"`
 }
 
-func (q *Queries) DeleteInvoiceLineItem(ctx context.Context, arg DeleteInvoiceLineItemParams) error {
-	_, err := q.db.ExecContext(ctx, deleteInvoiceLineItem, arg.InvoiceID, arg.TenantID, arg.LineKey)
+func (q *Queries) DeleteOtherInvoiceLineItems(ctx context.Context, arg DeleteOtherInvoiceLineItemsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOtherInvoiceLineItems, arg.InvoiceID, arg.TenantID, pq.Array(arg.LineKeys))
 	return err
 }
 
@@ -57,42 +57,7 @@ func (q *Queries) GetMarketplacePlatformFeeBps(ctx context.Context, arg GetMarke
 	return fee_basis_points, err
 }
 
-const listInvoiceLineKeys = `-- name: ListInvoiceLineKeys :many
-SELECT line_key
-FROM purser.invoice_line_items
-WHERE invoice_id = $1::text::uuid
-  AND tenant_id = $2::text::uuid
-`
-
-type ListInvoiceLineKeysParams struct {
-	InvoiceID string `db:"invoice_id" json:"invoice_id"`
-	TenantID  string `db:"tenant_id" json:"tenant_id"`
-}
-
-func (q *Queries) ListInvoiceLineKeys(ctx context.Context, arg ListInvoiceLineKeysParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listInvoiceLineKeys, arg.InvoiceID, arg.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []string{}
-	for rows.Next() {
-		var line_key string
-		if err := rows.Scan(&line_key); err != nil {
-			return nil, err
-		}
-		items = append(items, line_key)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const upsertInvoiceLineItem = `-- name: UpsertInvoiceLineItem :exec
+const upsertInvoiceLineItems = `-- name: UpsertInvoiceLineItems :exec
 INSERT INTO purser.invoice_line_items (
     invoice_id, tenant_id, line_key, meter, unit, dimensions, description,
     quantity, included_quantity, billable_quantity,
@@ -100,17 +65,34 @@ INSERT INTO purser.invoice_line_items (
     cluster_id, cluster_kind, cluster_owner_tenant_id,
     pricing_source, operator_credit_cents, platform_fee_cents,
     price_version_id, created_at, updated_at
-) VALUES (
-    $1::text::uuid, $2::text::uuid,
-    $3, $4, $5,
-    $6::jsonb, $7,
-    $8::text::numeric, $9::text::numeric,
-    $10::text::numeric, $11::text::numeric,
-    $12::text::numeric, $13,
-    $14, $15, $16,
-    $17, $18, $19,
-    $20, NOW(), NOW()
 )
+SELECT $1::text::uuid, $2::text::uuid,
+       line.line_key, NULLIF(line.meter, ''), line.unit, line.dimensions::jsonb, line.description,
+       line.quantity::numeric, line.included_quantity::numeric, line.billable_quantity::numeric,
+       line.unit_price::numeric, line.amount::numeric, line.currency,
+       NULLIF(line.cluster_id, ''), NULLIF(line.cluster_kind, ''), NULLIF(line.cluster_owner_tenant_id, '')::uuid,
+       line.pricing_source, line.operator_credit_cents, line.platform_fee_cents,
+       NULLIF(line.price_version_id, '')::uuid, NOW(), NOW()
+FROM (
+    SELECT unnest($3::text[]) AS line_key,
+           unnest($4::text[]) AS meter,
+           unnest($5::text[]) AS unit,
+           unnest($6::text[]) AS dimensions,
+           unnest($7::text[]) AS description,
+           unnest($8::text[]) AS quantity,
+           unnest($9::text[]) AS included_quantity,
+           unnest($10::text[]) AS billable_quantity,
+           unnest($11::text[]) AS unit_price,
+           unnest($12::text[]) AS amount,
+           unnest($13::text[]) AS currency,
+           unnest($14::text[]) AS cluster_id,
+           unnest($15::text[]) AS cluster_kind,
+           unnest($16::text[]) AS cluster_owner_tenant_id,
+           unnest($17::text[]) AS pricing_source,
+           unnest($18::bigint[]) AS operator_credit_cents,
+           unnest($19::bigint[]) AS platform_fee_cents,
+           unnest($20::text[]) AS price_version_id
+) line
 ON CONFLICT (invoice_id, line_key) DO UPDATE SET
     meter = EXCLUDED.meter,
     unit = EXCLUDED.unit,
@@ -132,51 +114,54 @@ ON CONFLICT (invoice_id, line_key) DO UPDATE SET
     updated_at = NOW()
 `
 
-type UpsertInvoiceLineItemParams struct {
-	InvoiceID            string          `db:"invoice_id" json:"invoice_id"`
-	TenantID             string          `db:"tenant_id" json:"tenant_id"`
-	LineKey              string          `db:"line_key" json:"line_key"`
-	Meter                sql.NullString  `db:"meter" json:"meter"`
-	Unit                 string          `db:"unit" json:"unit"`
-	Dimensions           json.RawMessage `db:"dimensions" json:"dimensions"`
-	Description          string          `db:"description" json:"description"`
-	Quantity             string          `db:"quantity" json:"quantity"`
-	IncludedQuantity     string          `db:"included_quantity" json:"included_quantity"`
-	BillableQuantity     string          `db:"billable_quantity" json:"billable_quantity"`
-	UnitPrice            string          `db:"unit_price" json:"unit_price"`
-	Amount               string          `db:"amount" json:"amount"`
-	Currency             string          `db:"currency" json:"currency"`
-	ClusterID            sql.NullString  `db:"cluster_id" json:"cluster_id"`
-	ClusterKind          sql.NullString  `db:"cluster_kind" json:"cluster_kind"`
-	ClusterOwnerTenantID uuid.NullUUID   `db:"cluster_owner_tenant_id" json:"cluster_owner_tenant_id"`
-	PricingSource        string          `db:"pricing_source" json:"pricing_source"`
-	OperatorCreditCents  int64           `db:"operator_credit_cents" json:"operator_credit_cents"`
-	PlatformFeeCents     int64           `db:"platform_fee_cents" json:"platform_fee_cents"`
-	PriceVersionID       uuid.NullUUID   `db:"price_version_id" json:"price_version_id"`
+type UpsertInvoiceLineItemsParams struct {
+	InvoiceID             string   `db:"invoice_id" json:"invoice_id"`
+	TenantID              string   `db:"tenant_id" json:"tenant_id"`
+	LineKeys              []string `db:"line_keys" json:"line_keys"`
+	Meters                []string `db:"meters" json:"meters"`
+	Units                 []string `db:"units" json:"units"`
+	Dimensions            []string `db:"dimensions" json:"dimensions"`
+	Descriptions          []string `db:"descriptions" json:"descriptions"`
+	Quantities            []string `db:"quantities" json:"quantities"`
+	IncludedQuantities    []string `db:"included_quantities" json:"included_quantities"`
+	BillableQuantities    []string `db:"billable_quantities" json:"billable_quantities"`
+	UnitPrices            []string `db:"unit_prices" json:"unit_prices"`
+	Amounts               []string `db:"amounts" json:"amounts"`
+	Currencies            []string `db:"currencies" json:"currencies"`
+	ClusterIds            []string `db:"cluster_ids" json:"cluster_ids"`
+	ClusterKinds          []string `db:"cluster_kinds" json:"cluster_kinds"`
+	ClusterOwnerTenantIds []string `db:"cluster_owner_tenant_ids" json:"cluster_owner_tenant_ids"`
+	PricingSources        []string `db:"pricing_sources" json:"pricing_sources"`
+	OperatorCreditCents   []int64  `db:"operator_credit_cents" json:"operator_credit_cents"`
+	PlatformFeeCents      []int64  `db:"platform_fee_cents" json:"platform_fee_cents"`
+	PriceVersionIds       []string `db:"price_version_ids" json:"price_version_ids"`
 }
 
-func (q *Queries) UpsertInvoiceLineItem(ctx context.Context, arg UpsertInvoiceLineItemParams) error {
-	_, err := q.db.ExecContext(ctx, upsertInvoiceLineItem,
+// Every line of a document in one statement: its writer may hold the tenant's
+// subscription and balance rows. Line keys are distinct. An empty string in a
+// nullable column's array stands for NULL.
+func (q *Queries) UpsertInvoiceLineItems(ctx context.Context, arg UpsertInvoiceLineItemsParams) error {
+	_, err := q.db.ExecContext(ctx, upsertInvoiceLineItems,
 		arg.InvoiceID,
 		arg.TenantID,
-		arg.LineKey,
-		arg.Meter,
-		arg.Unit,
-		arg.Dimensions,
-		arg.Description,
-		arg.Quantity,
-		arg.IncludedQuantity,
-		arg.BillableQuantity,
-		arg.UnitPrice,
-		arg.Amount,
-		arg.Currency,
-		arg.ClusterID,
-		arg.ClusterKind,
-		arg.ClusterOwnerTenantID,
-		arg.PricingSource,
-		arg.OperatorCreditCents,
-		arg.PlatformFeeCents,
-		arg.PriceVersionID,
+		pq.Array(arg.LineKeys),
+		pq.Array(arg.Meters),
+		pq.Array(arg.Units),
+		pq.Array(arg.Dimensions),
+		pq.Array(arg.Descriptions),
+		pq.Array(arg.Quantities),
+		pq.Array(arg.IncludedQuantities),
+		pq.Array(arg.BillableQuantities),
+		pq.Array(arg.UnitPrices),
+		pq.Array(arg.Amounts),
+		pq.Array(arg.Currencies),
+		pq.Array(arg.ClusterIds),
+		pq.Array(arg.ClusterKinds),
+		pq.Array(arg.ClusterOwnerTenantIds),
+		pq.Array(arg.PricingSources),
+		pq.Array(arg.OperatorCreditCents),
+		pq.Array(arg.PlatformFeeCents),
+		pq.Array(arg.PriceVersionIds),
 	)
 	return err
 }

@@ -129,32 +129,46 @@ func persistInvoiceLineItems(ctx context.Context, db purserdb.DBTX, invoiceID, t
 	if result == nil {
 		return errors.New("persistInvoiceLineItems: nil result")
 	}
-	all := append([]pricedLine{result.BaseLine}, result.UsageLines...)
-	queries := purserdb.New(db)
+	keys, err := writeInvoiceLineItems(ctx, db, invoiceID, tenantID, append([]pricedLine{result.BaseLine}, result.UsageLines...))
+	if err != nil {
+		return err
+	}
+	if err = purserdb.New(db).DeleteOtherInvoiceLineItems(ctx, purserdb.DeleteOtherInvoiceLineItemsParams{
+		InvoiceID: invoiceID, TenantID: tenantID, LineKeys: keys,
+	}); err != nil {
+		return fmt.Errorf("delete stale invoice lines: %w", err)
+	}
+	return nil
+}
 
-	desired := make(map[string]bool, len(all))
+// writeInvoiceLineItems adds or replaces lines of a document in one statement
+// and returns their keys.
+func writeInvoiceLineItems(ctx context.Context, db purserdb.DBTX, invoiceID, tenantID string, priced []pricedLine) ([]string, error) {
+	// A line key names one row; the last line of a key is the one that stands.
+	byKey := make(map[string]int, len(priced))
+	var all []pricedLine
+	for _, pl := range priced {
+		if at, repeated := byKey[pl.LineKey]; repeated {
+			all[at] = pl
+			continue
+		}
+		byKey[pl.LineKey] = len(all)
+		all = append(all, pl)
+	}
+	lines := purserdb.UpsertInvoiceLineItemsParams{InvoiceID: invoiceID, TenantID: tenantID}
+	optionalUUID := func(id *uuid.UUID) string {
+		if id == nil {
+			return ""
+		}
+		return id.String()
+	}
+	optionalText := func(value *string) string {
+		if value == nil {
+			return ""
+		}
+		return *value
+	}
 	for _, pl := range all {
-		desired[pl.LineKey] = true
-		meter := sql.NullString{}
-		if pl.Meter != "" {
-			meter = sql.NullString{String: string(pl.Meter), Valid: true}
-		}
-		clusterID := sql.NullString{}
-		if pl.ClusterID != nil {
-			clusterID = sql.NullString{String: *pl.ClusterID, Valid: true}
-		}
-		clusterKind := sql.NullString{}
-		if pl.ClusterKind != nil {
-			clusterKind = sql.NullString{String: *pl.ClusterKind, Valid: true}
-		}
-		ownerID := uuid.NullUUID{}
-		if pl.ClusterOwnerTenantID != nil {
-			ownerID = uuid.NullUUID{UUID: *pl.ClusterOwnerTenantID, Valid: true}
-		}
-		versionID := uuid.NullUUID{}
-		if pl.PriceVersionID != nil {
-			versionID = uuid.NullUUID{UUID: *pl.PriceVersionID, Valid: true}
-		}
 		pricingSource := string(pl.PricingSource)
 		if pricingSource == "" {
 			pricingSource = string(pricing.SourceTier)
@@ -165,44 +179,31 @@ func persistInvoiceLineItems(ctx context.Context, db purserdb.DBTX, invoiceID, t
 		}
 		dimensionsJSON, err := json.Marshal(dimensions)
 		if err != nil {
-			return fmt.Errorf("marshal line dimensions %q: %w", pl.LineKey, err)
+			return nil, fmt.Errorf("marshal line dimensions %q: %w", pl.LineKey, err)
 		}
-		if err := queries.UpsertInvoiceLineItem(ctx, purserdb.UpsertInvoiceLineItemParams{
-			InvoiceID: invoiceID, TenantID: tenantID, LineKey: pl.LineKey,
-			Meter: meter, Unit: pl.Unit, Dimensions: dimensionsJSON, Description: pl.Description,
-			Quantity: pl.Quantity.String(), IncludedQuantity: pl.IncludedQuantity.String(),
-			BillableQuantity: pl.BillableQuantity.String(), UnitPrice: pl.UnitPrice.String(),
-			Amount: pl.Amount.Round(2).String(), Currency: pl.Currency,
-			ClusterID: clusterID, ClusterKind: clusterKind, ClusterOwnerTenantID: ownerID,
-			PricingSource: pricingSource, OperatorCreditCents: pl.OperatorCreditCents,
-			PlatformFeeCents: pl.PlatformFeeCents, PriceVersionID: versionID,
-		}); err != nil {
-			return fmt.Errorf("upsert line %q: %w", pl.LineKey, err)
-		}
+		lines.LineKeys = append(lines.LineKeys, pl.LineKey)
+		lines.Meters = append(lines.Meters, string(pl.Meter))
+		lines.Units = append(lines.Units, pl.Unit)
+		lines.Dimensions = append(lines.Dimensions, string(dimensionsJSON))
+		lines.Descriptions = append(lines.Descriptions, pl.Description)
+		lines.Quantities = append(lines.Quantities, pl.Quantity.String())
+		lines.IncludedQuantities = append(lines.IncludedQuantities, pl.IncludedQuantity.String())
+		lines.BillableQuantities = append(lines.BillableQuantities, pl.BillableQuantity.String())
+		lines.UnitPrices = append(lines.UnitPrices, pl.UnitPrice.String())
+		lines.Amounts = append(lines.Amounts, pl.Amount.Round(2).String())
+		lines.Currencies = append(lines.Currencies, pl.Currency)
+		lines.ClusterIds = append(lines.ClusterIds, optionalText(pl.ClusterID))
+		lines.ClusterKinds = append(lines.ClusterKinds, optionalText(pl.ClusterKind))
+		lines.ClusterOwnerTenantIds = append(lines.ClusterOwnerTenantIds, optionalUUID(pl.ClusterOwnerTenantID))
+		lines.PricingSources = append(lines.PricingSources, pricingSource)
+		lines.OperatorCreditCents = append(lines.OperatorCreditCents, pl.OperatorCreditCents)
+		lines.PlatformFeeCents = append(lines.PlatformFeeCents, pl.PlatformFeeCents)
+		lines.PriceVersionIds = append(lines.PriceVersionIds, optionalUUID(pl.PriceVersionID))
 	}
-
-	// Sweep rows that aren't in the desired set anymore. Tenant-filtered as
-	// belt-and-braces against any future cross-tenant invoice id mishap.
-	lineKeys, err := queries.ListInvoiceLineKeys(ctx, purserdb.ListInvoiceLineKeysParams{
-		InvoiceID: invoiceID, TenantID: tenantID,
-	})
-	if err != nil {
-		return fmt.Errorf("list existing line keys: %w", err)
+	if err := purserdb.New(db).UpsertInvoiceLineItems(ctx, lines); err != nil {
+		return nil, fmt.Errorf("upsert invoice lines: %w", err)
 	}
-	var stale []string
-	for _, key := range lineKeys {
-		if !desired[key] {
-			stale = append(stale, key)
-		}
-	}
-	for _, key := range stale {
-		if err := queries.DeleteInvoiceLineItem(ctx, purserdb.DeleteInvoiceLineItemParams{
-			InvoiceID: invoiceID, TenantID: tenantID, LineKey: key,
-		}); err != nil {
-			return fmt.Errorf("delete stale line %q: %w", key, err)
-		}
-	}
-	return nil
+	return lines.LineKeys, nil
 }
 
 // withTx runs fn inside a single SQL transaction, committing on nil error and

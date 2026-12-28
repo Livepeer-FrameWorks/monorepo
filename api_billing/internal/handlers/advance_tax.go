@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -14,11 +15,21 @@ import (
 
 func QuoteFiatPrepaidAdvance(ctx context.Context, db *sql.DB, tenant string, net fx.Record) (AdvanceMoney, fx.Record, json.RawMessage, error) {
 	var a invoiceTaxAssessment
-	err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
-		var err error
-		a, err = assessInvoiceTaxTx(ctx, tx, tenant, net.EURMinor, time.Now().UTC())
-		return err
-	})
+	var err error
+	for range 3 {
+		var answered *vatEvidence
+		if answered, err = gatherInvoiceVATEvidence(ctx, db, tenant); err != nil {
+			break
+		}
+		err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+			var assessErr error
+			a, assessErr = assessInvoiceTaxTx(ctx, tx, tenant, net.EURMinor, time.Now().UTC(), answered)
+			return assessErr
+		})
+		if !errors.Is(err, errVATEvidenceMissing) {
+			break
+		}
+	}
 	if err != nil {
 		return AdvanceMoney{}, fx.Record{}, nil, err
 	}

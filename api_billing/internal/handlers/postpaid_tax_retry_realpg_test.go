@@ -36,6 +36,11 @@ func TestPostpaidVIESOutageRetriesWithoutPermanentReview_RealPG(t *testing.T) {
 	amount := decimal.NewFromInt(100)
 	run := &postpaidInvoiceRun{tenantID: tenant, currency: "EUR", presentmentCurrency: "EUR", periodStart: start, periodEnd: start.Add(time.Hour), invoiceID: uuid.NewString(), billingEmail: "buyer@example.test", usageDetails: map[string]any{}, phase: usagePhase{start: start, end: start.Add(time.Hour)}, rating: &clusterRatingResult{TotalAmount: amount, BaseAmount: amount, BaseLine: pricedLine{PricingSource: pricing.SourceTier, LineItem: rating.LineItem{LineKey: "base_subscription", Description: "Support subscription", Currency: "EUR", Amount: amount, UnitPrice: amount, Quantity: decimal.NewFromInt(1), BillableQuantity: decimal.NewFromInt(1)}}}}
 	write := func() error {
+		answered, err := gatherPeriodVATEvidence(t.Context(), db, tenant)
+		if err != nil {
+			return err
+		}
+		run.vatAnswered = answered
 		return database.WithRetryablePostgresTx(t.Context(), db, nil, func(tx *sql.Tx) error {
 			_, err := writePostpaidInvoiceTx(t.Context(), tx, run)
 			return err
