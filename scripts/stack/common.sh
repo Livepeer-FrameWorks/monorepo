@@ -97,7 +97,7 @@ stack_missing_services() {
 }
 
 stack_generate_shared_secrets() {
-  (cd "$stack_repo_root/cli" && GOCACHE="${GOCACHE:-$PWD/.gocache}" go run . cluster secrets generate-shared --out "$1" >/dev/null)
+  (cd "$stack_repo_root/cli" && go run . cluster secrets generate-shared --out "$1" >/dev/null)
 }
 
 # Slot ownership. The project name, subnet and edge image tag all derive from

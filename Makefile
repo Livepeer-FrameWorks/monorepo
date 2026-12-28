@@ -1273,12 +1273,12 @@ coverage:
 
 env:
 	@echo "Generating .env and .env.frontend from config/env/*.env..."
-	@cd scripts/env && GOCACHE="$${GOCACHE:-$$(pwd)/.gocache}" go run . --output ../../.env
-	@cd scripts/env && GOCACHE="$${GOCACHE:-$$(pwd)/.gocache}" go run . --frontend-only --output ../../.env.frontend
+	@cd scripts/env && go run . --output ../../.env
+	@cd scripts/env && go run . --frontend-only --output ../../.env.frontend
 
 frontend-env:
 	@echo "Generating .env.frontend from config/env/base.env..."
-	@cd scripts/env && GOCACHE="$${GOCACHE:-$$(pwd)/.gocache}" go run . --frontend-only --output ../../.env.frontend
+	@cd scripts/env && go run . --frontend-only --output ../../.env.frontend
 
 # Stages edge/dist for the dev compose edge image: Helmsman from source, pinned MistServer and
 # Caddy release tarballs. EDGE_DEV_MIST_TAR=<install-tree tar.gz> stages a local Mist build.
