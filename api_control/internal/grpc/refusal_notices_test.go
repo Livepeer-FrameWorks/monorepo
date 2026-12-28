@@ -50,7 +50,7 @@ func TestRefusedWalletSignInRecordsItsReason(t *testing.T) {
 	}{
 		{"wallet_blocked", func(mock sqlmock.Sqlmock, address string) {
 			mock.ExpectQuery("FindActiveBlocklistEntry").WithArgs("wallet_address", address).
-				WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", address, "abuse", "op", time.Now(), nil, nil))
+				WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", address, "abuse", "op", time.Now(), nil, nil, "abuse"))
 		}, grpcutil.IsSignupRefused},
 		{"account_suspended", inactive(true), grpcutil.IsSuspendedSignIn},
 		{"account_inactive", inactive(false), grpcutil.IsAccountDeactivated},

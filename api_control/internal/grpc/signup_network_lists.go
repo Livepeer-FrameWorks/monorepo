@@ -75,7 +75,7 @@ func signupNetworkListProto(row commodoredb.SetSignupNetworkListRow) *commodorep
 func auditSignupNetworkListTx(ctx context.Context, q *commodoredb.Queries, row commodoredb.SetSignupNetworkListRow, action, actor, reason string) error {
 	return q.RecordBlocklistAudit(ctx, commodoredb.RecordBlocklistAuditParams{
 		EntryID: row.ID, EntryType: signupNetworkListAuditType, Value: fmt.Sprintf("%s (%d networks)", row.Name, row.NetworkCount),
-		Action: action, Actor: actor, Reason: reason, ExpiresAt: sql.NullTime{Time: row.ExpiresAt, Valid: true},
+		Action: action, Actor: actor, Reason: reason, ExpiresAt: sql.NullTime{Time: row.ExpiresAt, Valid: true}, Cause: blockedForAbuse,
 	})
 }
 

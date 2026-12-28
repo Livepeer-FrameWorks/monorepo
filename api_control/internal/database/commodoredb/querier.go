@@ -478,6 +478,9 @@ type Querier interface {
 	LeaseAccountEmail(ctx context.Context, arg LeaseAccountEmailParams) (sql.NullString, error)
 	LeaseInvalidation(ctx context.Context, arg LeaseInvalidationParams) error
 	LeaseStreamCleanup(ctx context.Context, arg LeaseStreamCleanupParams) (sql.NullString, error)
+	// Closing an account unbinds its wallets. An operator's block of one that names
+	// no tenant then records the account, so it still counts as a decision about it.
+	LinkBlockedWalletToClosedTenant(ctx context.Context, arg LinkBlockedWalletToClosedTenantParams) error
 	ListAPITokensBackward(ctx context.Context, arg ListAPITokensBackwardParams) ([]ListAPITokensBackwardRow, error)
 	ListAPITokensBackwardBefore(ctx context.Context, arg ListAPITokensBackwardBeforeParams) ([]ListAPITokensBackwardBeforeRow, error)
 	ListAPITokensForward(ctx context.Context, arg ListAPITokensForwardParams) ([]ListAPITokensForwardRow, error)
@@ -494,6 +497,8 @@ type Querier interface {
 	ListActiveBlocklistValues(ctx context.Context, arg ListActiveBlocklistValuesParams) ([]ListActiveBlocklistValuesRow, error)
 	ListActiveMediaAuthorityCells(ctx context.Context, arg ListActiveMediaAuthorityCellsParams) ([]string, error)
 	ListActivePlaybackSigningKeys(ctx context.Context, tenantID string) ([]ListActivePlaybackSigningKeysRow, error)
+	// Which of the addresses are the sign-in of a user of another tenant.
+	ListAddressesOfOtherTenants(ctx context.Context, arg ListAddressesOfOtherTenantsParams) ([]string, error)
 	// Reads every tenant's deletions of a hash on purpose: a media cell asks for an object key, and thumbnails/<asset>/
 	// names no tenant. Only services call it (ResolveDeletedArtifact), and its answer only ever keeps objects, so a
 	// tenant filter could only drop a reason to keep them. idx_commodore_artifact_tombstones_hash serves it.
@@ -652,10 +657,11 @@ type Querier interface {
 	ListStreamsBackwardBefore(ctx context.Context, arg ListStreamsBackwardBeforeParams) ([]ListStreamsBackwardBeforeRow, error)
 	ListStreamsForward(ctx context.Context, arg ListStreamsForwardParams) ([]ListStreamsForwardRow, error)
 	ListStreamsForwardAfter(ctx context.Context, arg ListStreamsForwardAfterParams) ([]ListStreamsForwardAfterRow, error)
-	// Why the account may not be erased to escape a decision about abuse. An entry
-	// counts when it came from the account or names one of its wallets or
-	// mailboxes.
-	ListTenantAbuseHolds(ctx context.Context, tenantID string) ([]ListTenantAbuseHoldsRow, error)
+	// Decisions about abuse that erasing the account would end, one row for each,
+	// with the ID that tells it from others of its kind. A blocklist entry counts
+	// when it came from the account or names one of its wallets, mailboxes or cards.
+	// A block that closing the account placed is no such decision.
+	ListTenantAbuseHolds(ctx context.Context, arg ListTenantAbuseHoldsParams) ([]ListTenantAbuseHoldsRow, error)
 	ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error)
 	ListTenantAccountUsers(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantArtifactMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantArtifactMediaAuthoritySourcesRow, error)
@@ -703,6 +709,7 @@ type Querier interface {
 	// Operator support read of one tenant's streams; selects no credential columns.
 	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
 	ListTenantStreamsToDelete(ctx context.Context, arg ListTenantStreamsToDeleteParams) ([]string, error)
+	ListTenantUserAddresses(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantWalletAddresses(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantsSharingMailDomains(ctx context.Context, arg ListTenantsSharingMailDomainsParams) ([]ListTenantsSharingMailDomainsRow, error)
 	ListTenantsSharingMailboxes(ctx context.Context, arg ListTenantsSharingMailboxesParams) ([]ListTenantsSharingMailboxesRow, error)
@@ -890,7 +897,9 @@ type Querier interface {
 	// compiles may renew; a lapsed lease is never revived. A fold that re-armed the
 	// row mid-compile keeps the lease and the token, so it is renewed as well.
 	RenewMediaAuthorityObligationLease(ctx context.Context, arg RenewMediaAuthorityObligationLeaseParams) (int64, error)
-	// The final recount found rows of the account in a completed service.
+	// The final recount found something of the account in a completed service. The
+	// pause keeps a store that lists what it already deleted from being called
+	// without end.
 	ReopenAccountErasureService(ctx context.Context, arg ReopenAccountErasureServiceParams) error
 	// The customer changed the retention while the sweep wrote its own to the cell.
 	ReopenRetentionClips(ctx context.Context, arg ReopenRetentionClipsParams) error
@@ -1006,6 +1015,9 @@ type Querier interface {
 	// stored hash before handing the raw token to SMTP.
 	SetUnverifiedUserVerificationToken(ctx context.Context, arg SetUnverifiedUserVerificationTokenParams) (int64, error)
 	SetVODPlaybackPolicy(ctx context.Context, arg SetVODPlaybackPolicyParams) (SetVODPlaybackPolicyRow, error)
+	// Adds what an operator settled after the request, for blockers that were not
+	// settled before, and lets the waiting services ask again at once.
+	SettleAccountErasureBlockers(ctx context.Context, arg SettleAccountErasureBlockersParams) error
 	// The renewal of an object nobody uses. Dormant is not claimable, is not
 	// re-armed by reconciliation, and still counts as the authority's renewal, so
 	// nothing schedules another one. Use or the next publication revives it.
@@ -1053,8 +1065,8 @@ type Querier interface {
 	TouchWalletIdentityAuth(ctx context.Context, arg TouchWalletIdentityAuthParams) error
 	UnsuspendTenantAccount(ctx context.Context, tenantID string) error
 	UnwatchTenant(ctx context.Context, tenantID string) (UnwatchTenantRow, error)
-	// Re-adding an existing entry replaces its reason and expiry and keeps its
-	// source tenant unless a new one is named.
+	// Re-adding an existing entry replaces its reason, cause and expiry and keeps
+	// its source tenant unless a new one is named.
 	UpdateBlocklistEntry(ctx context.Context, arg UpdateBlocklistEntryParams) (UpdateBlocklistEntryRow, error)
 	UpdateBootstrapMistNativeStream(ctx context.Context, arg UpdateBootstrapMistNativeStreamParams) error
 	UpdateBootstrapPullStream(ctx context.Context, arg UpdateBootstrapPullStreamParams) error

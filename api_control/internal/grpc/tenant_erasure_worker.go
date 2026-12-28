@@ -3,8 +3,10 @@ package grpc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +49,10 @@ const (
 // before the services forget those.
 var erasuresByIdentity = []string{"certificate authorities", "chatwoot", "dns providers", "email provider", "listmonk", "mollie", "stripe"}
 
+// erasuresByAddress are those that can hold entries under an e-mail address
+// alone.
+var erasuresByAddress = []string{"chatwoot", "email provider", "listmonk"}
+
 // A step starts when every step of a lower stage has completed. Quartermaster
 // comes before Commodore, so a sign-up with the same address meets either the
 // old user or no trace of the account.
@@ -75,9 +81,11 @@ type tenantErasureStep struct {
 func tenantErasureSteps() ([]tenantErasureStep, error) {
 	steps := []tenantErasureStep{
 		{erasureStepMedia, erasureStageServices},
-		{"bosun", erasureStageServices}, {"lookout", erasureStageServices}, {"navigator", erasureStageServices},
-		{"network-observer", erasureStageServices}, {"periscope-query", erasureStageServices}, {"skipper", erasureStageServices},
-		{"purser", erasureStageBilling}, {"quartermaster", erasureStageTenant}, {erasureStepCommodore, erasureStageAccount},
+		{"bosun", erasureStageServices}, {"lookout", erasureStageServices}, {"network-observer", erasureStageServices},
+		{"periscope-query", erasureStageServices}, {"skipper", erasureStageServices},
+		// Both hold what finds the account in an outside system.
+		{"navigator", erasureStageBilling}, {"purser", erasureStageBilling},
+		{"quartermaster", erasureStageTenant}, {erasureStepCommodore, erasureStageAccount},
 		{erasureStepRecount, erasureStageRecount},
 	}
 	stores, err := erasure.LoadStores()
@@ -98,19 +106,14 @@ func tenantErasureSteps() ([]tenantErasureStep, error) {
 }
 
 // tenantErasureBlockers asks every service that can name a reason against
-// erasing the account.
-func (s *CommodoreServer) tenantErasureBlockers(ctx context.Context, tenantID string) ([]string, error) {
-	var found []string
-	add := func(service string, blockers []*erasurepb.ErasureBlocker) {
-		for _, blocker := range blockers {
-			found = append(found, fmt.Sprintf("%s: %s (%s)", service, blocker.GetDetail(), blocker.GetCode()))
-		}
-	}
+// erasing the account. The answer is by service.
+func (s *CommodoreServer) tenantErasureBlockers(ctx context.Context, tenantID string) (map[string][]*erasurepb.ErasureBlocker, error) {
+	found := map[string][]*erasurepb.ErasureBlocker{}
 	own, err := s.erasureBlockers(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
-	add(erasureStepCommodore, own)
+	found[erasureStepCommodore] = own
 	for _, service := range []string{"quartermaster", "purser"} {
 		eraser := s.erasers[service]
 		if eraser == nil {
@@ -120,9 +123,23 @@ func (s *CommodoreServer) tenantErasureBlockers(ctx context.Context, tenantID st
 		if callErr != nil {
 			return nil, status.Errorf(codes.Unavailable, "ask %s what blocks the erasure: %v", service, callErr)
 		}
-		add(service, blockers)
+		found[service] = blockers
 	}
 	return found, nil
+}
+
+func describeErasureBlockers(found map[string][]*erasurepb.ErasureBlocker) string {
+	var all []string
+	for _, service := range slices.Sorted(maps.Keys(found)) {
+		for _, blocker := range found[service] {
+			name := blocker.GetName()
+			if name == "" {
+				name = blocker.GetCode()
+			}
+			all = append(all, fmt.Sprintf("%s: %s (%s)", service, blocker.GetDetail(), name))
+		}
+	}
+	return strings.Join(all, "; ")
 }
 
 // AdminEraseTenant records the request to erase a closed account. The worker
@@ -145,9 +162,6 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 			return nil, status.Errorf(codes.InvalidArgument, "%s is kept after the erasure and must not contain an e-mail address", field)
 		}
 	}
-	if req.GetTenantName() == "" {
-		return nil, status.Error(codes.InvalidArgument, "tenant_name is required")
-	}
 	queries := commodoredb.New(s.db)
 	existing, err := accountErasure(ctx, queries, tenantID)
 	if err != nil {
@@ -157,7 +171,19 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 		if existing.GetReference() != reference {
 			return nil, status.Errorf(codes.AlreadyExists, "the account already has an erasure request with reference %s", existing.GetReference())
 		}
-		return existing, nil
+		if len(req.GetSettlements()) == 0 {
+			return existing, nil
+		}
+		if existing.GetState() == "completed" {
+			return nil, status.Error(codes.FailedPrecondition, "the account is already erased")
+		}
+		if err = s.settleRecordedErasure(ctx, tenantID, req.GetSettlements()); err != nil {
+			return nil, err
+		}
+		return accountErasure(ctx, queries, tenantID)
+	}
+	if req.GetTenantName() == "" {
+		return nil, status.Error(codes.InvalidArgument, "tenant_name is required")
 	}
 	account, err := queries.GetTenantAccountClosureState(ctx, tenantID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -183,8 +209,17 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 	if err != nil {
 		return nil, err
 	}
-	if len(blockers) > 0 {
-		return nil, status.Errorf(codes.FailedPrecondition, "the account cannot be erased: %s", strings.Join(blockers, "; "))
+	settled, err := settleErasureBlockers(req.GetSettlements(), blockers[erasureStepCommodore], middleware.GetUserID(ctx), time.Now())
+	if err != nil {
+		return nil, err
+	}
+	blockers[erasureStepCommodore] = openErasureBlockers(blockers[erasureStepCommodore], settled)
+	if left := describeErasureBlockers(blockers); left != "" {
+		return nil, status.Errorf(codes.FailedPrecondition, "the account cannot be erased: %s", left)
+	}
+	settledBlockers, err := json.Marshal(settled)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "store the settled blockers: %v", err)
 	}
 	steps, err := tenantErasureSteps()
 	if err != nil {
@@ -197,7 +232,7 @@ func (s *CommodoreServer) AdminEraseTenant(ctx context.Context, req *commodorepb
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
 		q := commodoredb.New(tx)
 		created, createErr := q.CreateAccountErasure(ctx, commodoredb.CreateAccountErasureParams{
-			TenantID: tenantID, Reference: reference, VerificationMethod: verification, RequestedBy: middleware.GetUserID(ctx), MediaCells: cells,
+			TenantID: tenantID, Reference: reference, VerificationMethod: verification, RequestedBy: middleware.GetUserID(ctx), MediaCells: cells, SettledBlockers: settledBlockers,
 		})
 		if createErr != nil {
 			return createErr
@@ -275,6 +310,9 @@ func (s *CommodoreServer) eraseTenantStep(ctx context.Context, claim tenantErasu
 	case erasureStepMedia:
 		return s.eraseTenantMediaStep(ctx, claim)
 	}
+	if erase := s.outsideErasers[claim.Service]; erase != nil {
+		return s.eraseTenantOutside(ctx, claim, erase)
+	}
 	if eraser := s.erasers[claim.Service]; eraser != nil {
 		return eraser.EraseTenantData(ctx, claim.RequestID, claim.TenantID)
 	}
@@ -347,6 +385,7 @@ func (s *CommodoreServer) recordTenantErasure(ctx context.Context, claim tenantE
 		TenantID: claim.TenantID, Service: claim.Service, CellID: claim.CellID, AttemptedAt: claim.AttemptedAt,
 		Done: result.GetDone(), WaitingFor: strings.Join(waiting, "; "), RowsDeleted: result.GetRowsDeleted(), RowsAnonymised: result.GetRowsAnonymised(),
 		RowsRemaining: remaining, RowsKept: result.GetRowsKept(), KeptUntil: keptUntil, Unconfirmed: strings.Join(result.GetUnconfirmed(), "; "),
+		KeptOutside: strings.Join(result.GetKeptOutside(), "; "), NotApplicable: result.GetNotApplicable(),
 	})
 	if err != nil || recorded == 0 || !result.GetDone() {
 		return err
@@ -386,7 +425,7 @@ func accountErasureService(service commodoredb.ListAccountErasureServicesRow) *c
 		Service: service.Service, CellId: service.CellID, Stage: int32(service.Stage), State: service.State,
 		RowsDeleted: service.RowsDeleted, RowsAnonymised: service.RowsAnonymised, RowsKept: service.RowsKept,
 		KeptUntil: optionalTimestamp(service.KeptUntil), Failures: service.Failures, LastError: service.LastError,
-		WaitingFor: service.WaitingFor, Unconfirmed: service.Unconfirmed, AttemptedAt: optionalTimestamp(service.AttemptedAt), CompletedAt: optionalTimestamp(service.CompletedAt),
+		WaitingFor: service.WaitingFor, Unconfirmed: service.Unconfirmed, KeptOutside: service.KeptOutside, NotApplicable: service.NotApplicable, AttemptedAt: optionalTimestamp(service.AttemptedAt), CompletedAt: optionalTimestamp(service.CompletedAt),
 	}
 	if service.RowsRemaining.Valid {
 		out.RowsRemaining = &service.RowsRemaining.Int64

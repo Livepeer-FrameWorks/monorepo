@@ -173,7 +173,7 @@ func TestAdminSetSignupNetworkListReplacesAndAudits(t *testing.T) {
 	mock.ExpectQuery("SetSignupNetworkList").WithArgs("shared-exits", `{"192.0.2.9/32"}`, "wave", sqlmock.AnyArg(), sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows(columns).AddRow(blockedEntryID, "shared-exits", 1, "wave", "op", time.Now(), expires))
 	mock.ExpectExec("INSERT INTO commodore.platform_blocklist_audit").
-		WithArgs(blockedEntryID, signupNetworkListAuditType, "shared-exits (1 networks)", "updated", sqlmock.AnyArg(), "wave", sqlmock.AnyArg(), nil).
+		WithArgs(blockedEntryID, signupNetworkListAuditType, "shared-exits (1 networks)", "updated", sqlmock.AnyArg(), "wave", sqlmock.AnyArg(), nil, "abuse").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOperatorAction(mock, "signup_list", blockedEntryID, "signup_list_set", "wave", "192.0.2", "shared-exits")
 	mock.ExpectCommit()

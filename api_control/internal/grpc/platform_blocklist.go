@@ -45,7 +45,7 @@ const (
 func blocklistEntryProto(row blocklistRow) *commodorepb.BlocklistEntry {
 	entry := &commodorepb.BlocklistEntry{
 		Id: row.ID, EntryType: row.EntryType, Value: row.Value, Reason: row.Reason,
-		CreatedBy: row.CreatedBy, CreatedAt: timestamppb.New(row.CreatedAt),
+		CreatedBy: row.CreatedBy, CreatedAt: timestamppb.New(row.CreatedAt), Cause: row.Cause,
 	}
 	if row.ExpiresAt.Valid {
 		entry.ExpiresAt = timestamppb.New(row.ExpiresAt.Time)
@@ -64,15 +64,28 @@ type blocklistAdd struct {
 	actor        string
 	expiresAt    sql.NullTime
 	sourceTenant sql.NullString
+	// closure is set for a block that closing an account places. Every other
+	// block is an operator's decision about abuse.
+	closure bool
 }
+
+// Values of the column cause.
+const (
+	blockedForAbuse   = "abuse"
+	blockedForClosure = "closure"
+)
 
 // addBlocklistEntryTx inserts the entry and audits it. An existing entry has
 // its reason and expiry replaced when replace is set and is otherwise left
 // unchanged and unaudited.
 func addBlocklistEntryTx(ctx context.Context, q *commodoredb.Queries, add blocklistAdd, replace bool) (blocklistRow, bool, error) {
+	cause := blockedForAbuse
+	if add.closure {
+		cause = blockedForClosure
+	}
 	row, err := q.InsertBlocklistEntry(ctx, commodoredb.InsertBlocklistEntryParams{
 		EntryType: string(add.entryType), Value: add.value, Reason: add.reason, CreatedBy: add.actor,
-		ExpiresAt: add.expiresAt, SourceTenantID: add.sourceTenant,
+		ExpiresAt: add.expiresAt, SourceTenantID: add.sourceTenant, Cause: cause,
 	})
 	created := err == nil
 	action := "added"
@@ -90,7 +103,7 @@ func addBlocklistEntryTx(ctx context.Context, q *commodoredb.Queries, add blockl
 	case errors.Is(err, sql.ErrNoRows):
 		var updated commodoredb.UpdateBlocklistEntryRow
 		updated, err = q.UpdateBlocklistEntry(ctx, commodoredb.UpdateBlocklistEntryParams{
-			Reason: add.reason, CreatedBy: add.actor, ExpiresAt: add.expiresAt, SourceTenantID: add.sourceTenant,
+			Reason: add.reason, CreatedBy: add.actor, ExpiresAt: add.expiresAt, SourceTenantID: add.sourceTenant, Cause: cause,
 			EntryType: string(add.entryType), Value: add.value,
 		})
 		row, action = blocklistRow(updated), "updated"
@@ -100,7 +113,7 @@ func addBlocklistEntryTx(ctx context.Context, q *commodoredb.Queries, add blockl
 	}
 	if err = q.RecordBlocklistAudit(ctx, commodoredb.RecordBlocklistAuditParams{
 		EntryID: row.ID, EntryType: row.EntryType, Value: row.Value, Action: action, Actor: add.actor,
-		Reason: add.reason, ExpiresAt: row.ExpiresAt, SourceTenantID: row.SourceTenantID,
+		Reason: add.reason, ExpiresAt: row.ExpiresAt, SourceTenantID: row.SourceTenantID, Cause: row.Cause,
 	}); err != nil {
 		return blocklistRow{}, false, err
 	}
@@ -254,7 +267,7 @@ func (s *CommodoreServer) AdminRemoveBlocklistEntry(ctx context.Context, req *co
 		}
 		if txErr = q.RecordBlocklistAudit(ctx, commodoredb.RecordBlocklistAuditParams{
 			EntryID: removed.ID, EntryType: removed.EntryType, Value: removed.Value, Action: "removed",
-			Actor: middleware.GetUserID(ctx), Reason: reason, ExpiresAt: removed.ExpiresAt, SourceTenantID: removed.SourceTenantID,
+			Actor: middleware.GetUserID(ctx), Reason: reason, ExpiresAt: removed.ExpiresAt, Cause: removed.Cause, SourceTenantID: removed.SourceTenantID,
 		}); txErr != nil {
 			return txErr
 		}

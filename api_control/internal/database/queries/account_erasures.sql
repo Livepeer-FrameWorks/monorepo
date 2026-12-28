@@ -1,20 +1,34 @@
 -- name: GetAccountErasure :one
-SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, started_at, progressed_at, completed_at
+SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, settled_blockers, started_at, progressed_at, completed_at
 FROM commodore.account_erasures
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
 
 -- name: ListAccountErasureServices :many
 SELECT service, cell_id, stage, state, rows_deleted, rows_anonymised, rows_remaining, rows_kept, kept_until, failures,
     COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for,
-    COALESCE(unconfirmed, '')::text AS unconfirmed, attempted_at, completed_at
+    COALESCE(unconfirmed, '')::text AS unconfirmed, COALESCE(kept_outside, '')::text AS kept_outside, not_applicable, attempted_at, completed_at
 FROM commodore.account_erasure_services
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid
 ORDER BY stage, service, cell_id;
 
 -- name: CreateAccountErasure :execrows
-INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells)
-VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(reference), sqlc.arg(verification_method), sqlc.arg(requested_by), sqlc.arg(media_cells)::text[])
+INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells, settled_blockers)
+VALUES (sqlc.arg(tenant_id)::uuid, sqlc.arg(reference), sqlc.arg(verification_method), sqlc.arg(requested_by), sqlc.arg(media_cells)::text[], sqlc.arg(settled_blockers)::jsonb)
 ON CONFLICT (tenant_id) DO NOTHING;
+
+-- name: SettleAccountErasureBlockers :exec
+-- Adds what an operator settled after the request, for blockers that were not
+-- settled before, and lets the waiting services ask again at once.
+WITH settled AS (
+    UPDATE commodore.account_erasures
+    SET settled_blockers = settled_blockers || sqlc.arg(settled_blockers)::jsonb
+    WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND state <> 'completed'
+    RETURNING tenant_id
+)
+UPDATE commodore.account_erasure_services service
+SET retry_after = NULL
+FROM settled
+WHERE service.tenant_id = settled.tenant_id AND service.state = 'waiting';
 
 -- name: AddAccountErasureService :exec
 INSERT INTO commodore.account_erasure_services (tenant_id, service, stage)
@@ -57,6 +71,8 @@ WITH recorded AS (
         completed_at = CASE WHEN sqlc.arg(done)::boolean THEN NOW() END,
         waiting_for = CASE WHEN sqlc.arg(done)::boolean THEN NULL ELSE NULLIF(sqlc.arg(waiting_for)::text, '') END,
         unconfirmed = COALESCE(NULLIF(sqlc.arg(unconfirmed)::text, ''), unconfirmed),
+        kept_outside = COALESCE(NULLIF(sqlc.arg(kept_outside)::text, ''), kept_outside),
+        not_applicable = sqlc.arg(not_applicable)::boolean,
         rows_deleted = rows_deleted + sqlc.arg(rows_deleted)::bigint,
         rows_anonymised = rows_anonymised + sqlc.arg(rows_anonymised)::bigint,
         rows_remaining = COALESCE(sqlc.narg(rows_remaining)::bigint, rows_remaining),
@@ -84,9 +100,11 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND service = sqlc.arg(service) AND 
   AND attempted_at = sqlc.arg(attempted_at);
 
 -- name: ReopenAccountErasureService :exec
--- The final recount found rows of the account in a completed service.
+-- The final recount found something of the account in a completed service. The
+-- pause keeps a store that lists what it already deleted from being called
+-- without end.
 UPDATE commodore.account_erasure_services
-SET state = 'pending', completed_at = NULL, retry_after = NULL,
+SET state = 'pending', completed_at = NULL, retry_after = NOW() + INTERVAL '1 minute',
     rows_deleted = rows_deleted + sqlc.arg(rows_deleted)::bigint,
     rows_anonymised = rows_anonymised + sqlc.arg(rows_anonymised)::bigint
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND service = sqlc.arg(service) AND state = 'completed';
@@ -108,29 +126,41 @@ FROM commodore.account_erasures
 WHERE state <> 'completed';
 
 -- name: ListTenantAbuseHolds :many
--- Why the account may not be erased to escape a decision about abuse. An entry
--- counts when it came from the account or names one of its wallets or
--- mailboxes.
-SELECT 'suspended'::text AS kind, 'the account is suspended'::text AS detail
+-- Decisions about abuse that erasing the account would end, one row for each,
+-- with the ID that tells it from others of its kind. A blocklist entry counts
+-- when it came from the account or names one of its wallets, mailboxes or cards.
+-- A block that closing the account placed is no such decision.
+SELECT 'suspended'::text AS kind, ''::text AS id, 'an operator suspended the account'::text AS detail
 FROM commodore.tenant_account_states account
 WHERE account.tenant_id = sqlc.arg(tenant_id)::uuid AND account.suspended_at IS NOT NULL
 UNION ALL
-SELECT 'contained'::text, ('streams that an operator blocked: ' || COUNT(*))::text
+SELECT 'contained'::text, block.stream_id::text, 'an operator blocked this stream'::text
 FROM commodore.stream_operator_blocks block
 WHERE block.tenant_id = sqlc.arg(tenant_id)::uuid
-HAVING COUNT(*) > 0
 UNION ALL
-SELECT 'watched'::text, ('an operator watches the account until ' || to_char(watch.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))::text
+SELECT 'watched'::text, ''::text, ('an operator watches the account until ' || to_char(watch.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))::text
 FROM commodore.tenant_watches watch
 WHERE watch.tenant_id = sqlc.arg(tenant_id)::uuid AND watch.expires_at > NOW()
 UNION ALL
-SELECT 'blocklisted'::text, ('active blocklist entries of the account: ' || COUNT(*)
-    || ', of them added when it was closed: ' || COUNT(*) FILTER (WHERE entry.reason LIKE 'account closed: %'))::text
+SELECT 'blocklisted'::text, entry.id::text, ('an operator blocked this ' || replace(entry.entry_type, '_', ' '))::text
 FROM commodore.platform_blocklist entry
-WHERE (entry.expires_at IS NULL OR entry.expires_at > NOW())
+WHERE commodore.blocklist_cause(entry.cause, entry.entry_type, entry.reason) = 'abuse' AND (entry.expires_at IS NULL OR entry.expires_at > NOW())
   AND (entry.source_tenant_id = sqlc.arg(tenant_id)::uuid
-    OR (entry.entry_type = 'wallet_address' AND entry.value IN (
+    OR (entry.entry_type = 'card_fingerprint' AND entry.value = ANY(sqlc.arg(card_fingerprints)::text[]))
+    OR (entry.entry_type = 'wallet_address' AND lower(entry.value) IN (
         SELECT lower(wallet.wallet_address::text) FROM commodore.wallet_identities wallet WHERE wallet.tenant_id = sqlc.arg(tenant_id)::uuid))
     OR (entry.entry_type = 'email' AND entry.value IN (
         SELECT commodore.canonical_email(u.email::text) FROM commodore.users u WHERE u.tenant_id = sqlc.arg(tenant_id)::uuid AND u.email IS NOT NULL)))
-HAVING COUNT(*) > 0;
+ORDER BY kind, id;
+
+-- name: ListTenantUserAddresses :many
+SELECT lower(email::text)::text AS address
+FROM commodore.users
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND COALESCE(email::text, '') <> ''
+ORDER BY address;
+
+-- name: ListAddressesOfOtherTenants :many
+-- Which of the addresses are the sign-in of a user of another tenant.
+SELECT lower(email::text)::text AS address
+FROM commodore.users
+WHERE tenant_id <> sqlc.arg(tenant_id)::text::uuid AND lower(email::text) = ANY(sqlc.arg(addresses)::text[]);

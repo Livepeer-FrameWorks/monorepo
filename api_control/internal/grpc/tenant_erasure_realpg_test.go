@@ -15,6 +15,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
+	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -96,6 +97,17 @@ type erasureFixture struct {
 	calls    []string
 	services map[string]*scriptedEraser
 	media    *scriptedMedia
+	cards    scriptedCards
+}
+
+// scriptedCards answers what Purser knows about the account's cards.
+type scriptedCards struct {
+	values []string
+	err    error
+}
+
+func (c *scriptedCards) AdminListTenantCardFingerprints(context.Context, *purserpb.AdminListTenantCardFingerprintsRequest) (*purserpb.AdminListTenantCardFingerprintsResponse, error) {
+	return &purserpb.AdminListTenantCardFingerprintsResponse{CardFingerprints: c.values}, c.err
 }
 
 const erasureTenantName = "Example Studio"
@@ -104,7 +116,8 @@ const erasureTenantName = "Example Studio"
 // Commodore does not carry out itself.
 func newErasureFixture(t *testing.T) *erasureFixture {
 	f := &erasureFixture{t: t, db: openErasureDatabase(t), tenant: uuid.NewString(), services: map[string]*scriptedEraser{}}
-	f.server = &CommodoreServer{db: f.db, logger: logrus.New(), authorityTenantSource: erasureTenants{erasureTenantName}, erasers: map[string]TenantEraser{}}
+	f.server = &CommodoreServer{db: f.db, logger: logrus.New(), authorityTenantSource: erasureTenants{erasureTenantName}, erasers: map[string]TenantEraser{}, outsideErasers: map[string]TenantOutsideEraser{}, billingAddresses: &fakeBillingAddresses{}}
+	f.server.cardFingerprints = &f.cards
 	f.media = &scriptedMedia{calls: &f.calls}
 	f.server.mediaEraser = f.media
 	f.server.controlRecipientLookup = func(_ context.Context, request *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error) {
@@ -464,7 +477,10 @@ func TestTenantErasureRecountReopensAService_RealPG(t *testing.T) {
 	f.services["periscope-query"].answers = []any{erasedAll(10), erasedAll(4), erasedAll(0)}
 	f.mustRequest()
 	f.server.continueTenantErasuresOnce(t.Context())
-	if got := f.state(); got.GetState() != "completed" {
+	for range 3 {
+		if f.state().GetState() == "completed" {
+			break
+		}
 		f.due()
 		f.server.continueTenantErasuresOnce(t.Context())
 	}

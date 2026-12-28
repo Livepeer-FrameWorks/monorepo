@@ -193,8 +193,8 @@ func TestAdminAddBlocklistEntryStoresTheNormalizedName(t *testing.T) {
 	} {
 		s, mock, done := newMockServer(t)
 		mock.ExpectBegin()
-		mock.ExpectQuery("InsertBlocklistEntry").WithArgs(tc.entryType, tc.stored, "abuse", "op-user", nil, nil).
-			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, tc.entryType, tc.stored, "abuse", "op-user", time.Now(), nil, nil))
+		mock.ExpectQuery("InsertBlocklistEntry").WithArgs(tc.entryType, tc.stored, "abuse", "op-user", nil, nil, "abuse").
+			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, tc.entryType, tc.stored, "abuse", "op-user", time.Now(), nil, nil, "abuse"))
 		mock.ExpectExec("RecordBlocklistAudit").WillReturnResult(sqlmock.NewResult(0, 1))
 		expectOperatorAction(mock, "blocklist_entry", blockedEntryID, "blocklist_entry_added", tc.stored)
 		mock.ExpectCommit()

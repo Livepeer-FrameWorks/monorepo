@@ -380,7 +380,7 @@ func main() {
 		logger.WithField("addr", cfg.PurserGRPCAddr).Info("Connected to Purser gRPC")
 	}
 
-	tenantErasers, closeTenantErasers := newTenantErasers(cfg, logger)
+	tenantErasers, tenantEraserClients, closeTenantErasers := newTenantErasers(cfg, logger)
 	defer closeTenantErasers()
 
 	// Create Decklog gRPC client for service events
@@ -480,6 +480,8 @@ func main() {
 			NavigatorClient:                 navigatorGRPCClient,
 			PurserClient:                    purserGRPCClient,
 			TenantErasers:                   tenantErasers,
+			TenantOutsideErasers:            newTenantOutsideErasers(cfg, tenantEraserClients, listmonkClient, logger),
+			TenantBillingAddresses:          tenantBillingAddresses(tenantEraserClients),
 			ListmonkClient:                  listmonkClient,
 			DecklogClient:                   decklogClient,
 			TokenHasher:                     tokenHasher,

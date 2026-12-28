@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     -- Every media cell that can hold something of the account, read before the
     -- erasure deletes the rows that name them.
     media_cells TEXT[] NOT NULL DEFAULT '{}',
+    -- Decisions about abuse that an operator settled for this erasure, one object
+    -- with blocker, reason, settled_by and settled_at for each.
+    settled_blockers JSONB NOT NULL DEFAULT '[]'
+        CONSTRAINT ck_account_erasures_settled CHECK (jsonb_typeof(settled_blockers) = 'array'),
     started_at TIMESTAMPTZ,
     -- When a service last erased rows of the account or finished.
     progressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -53,6 +57,10 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     -- What was written off, because nobody can confirm any more that it is
     -- deleted. Stays after the service completed.
     unconfirmed TEXT,
+    -- What an outside system must keep or gives no way to delete.
+    kept_outside TEXT,
+    -- The outside system is not in use here, so it holds nothing of the account.
+    not_applicable BOOLEAN NOT NULL DEFAULT false,
     completed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (
@@ -78,11 +86,29 @@ BEGIN
 END;
 $$;
 
+-- abuse: an operator decided the block. closure: closing the account placed it.
+ALTER TABLE commodore.platform_blocklist ADD COLUMN IF NOT EXISTS cause TEXT;
+ALTER TABLE commodore.platform_blocklist DROP CONSTRAINT IF EXISTS ck_platform_blocklist_cause;
+ALTER TABLE commodore.platform_blocklist
+    ADD CONSTRAINT ck_platform_blocklist_cause CHECK (cause IN ('abuse', 'closure')) NOT VALID;
+ALTER TABLE commodore.platform_blocklist_audit ADD COLUMN IF NOT EXISTS cause TEXT;
+ALTER TABLE commodore.platform_blocklist_audit DROP CONSTRAINT IF EXISTS ck_platform_blocklist_audit_cause;
+ALTER TABLE commodore.platform_blocklist_audit
+    ADD CONSTRAINT ck_platform_blocklist_audit_cause CHECK (cause IN ('abuse', 'closure')) NOT VALID;
+
+-- Why an identifier is blocked. An entry without a recorded cause comes from a
+-- release that did not write one; closing an account then marked its reason.
+CREATE OR REPLACE FUNCTION commodore.blocklist_cause(p_cause TEXT, p_entry_type TEXT, p_reason TEXT)
+RETURNS TEXT LANGUAGE sql IMMUTABLE AS $$
+    SELECT COALESCE(p_cause, CASE WHEN p_entry_type = 'wallet_address' AND p_reason LIKE 'account closed: %' THEN 'closure' ELSE 'abuse' END);
+$$;
+
 CREATE OR REPLACE FUNCTION commodore.reject_platform_blocklist_audit_mutation()
 RETURNS TRIGGER LANGUAGE plpgsql AS $$
 BEGIN
-    -- The history of a block that ended goes with the account it came from.
-    IF TG_OP = 'DELETE' AND OLD.expires_at <= NOW() AND commodore.erasing_tenant(OLD.source_tenant_id) THEN
+    -- The history of a block that ended goes with the account it came from, and so
+    -- does the history of a block that closing the account placed.
+    IF TG_OP = 'DELETE' AND (OLD.expires_at <= NOW() OR commodore.blocklist_cause(OLD.cause, OLD.entry_type, OLD.reason) = 'closure') AND commodore.erasing_tenant(OLD.source_tenant_id) THEN
         RETURN OLD;
     END IF;
     RAISE EXCEPTION 'platform blocklist audit is append-only' USING ERRCODE = '23514';

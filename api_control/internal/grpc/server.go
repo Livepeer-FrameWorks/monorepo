@@ -204,7 +204,10 @@ type CommodoreServer struct {
 	foghornPool               *foghornclient.FoghornPool
 	quartermasterClient       *qmclient.GRPCClient
 	suspensionReceiver        tenantSuspensionReceiver // nil selects quartermasterClient
-	erasers                   map[string]TenantEraser  // By step name; Commodore erases its own rows itself.
+	cardFingerprints          cardFingerprintSource
+	erasers                   map[string]TenantEraser // By step name; Commodore erases its own rows itself.
+	outsideErasers            map[string]TenantOutsideEraser
+	billingAddresses          TenantAddressSource
 	freeTierResources         tenantFreeResourceSource
 	mediaEraser               TenantMediaEraser // Defaults to the server itself.
 	controlRecipientLookup    func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error)
@@ -923,10 +926,15 @@ type CommodoreServerConfig struct {
 	PurserClient        *purserclient.GRPCClient
 	// TenantErasers erase a closed account in the other services, by service
 	// name. A service without one keeps erasure requests open.
-	TenantErasers  map[string]TenantEraser
-	ListmonkClient *listmonk.Client
-	DecklogClient  *decklogclient.BatchedClient
-	TokenHasher    *events.TokenHasher
+	TenantErasers map[string]TenantEraser
+	// TenantOutsideErasers erase a closed account in the outside systems, by the
+	// name in the erasure registry.
+	TenantOutsideErasers map[string]TenantOutsideEraser
+	// TenantBillingAddresses is Purser, which knows where billing mail went.
+	TenantBillingAddresses TenantAddressSource
+	ListmonkClient         *listmonk.Client
+	DecklogClient          *decklogclient.BatchedClient
+	TokenHasher            *events.TokenHasher
 	// ElectedJobs records the media authority sweep election and finished
 	// sweeps in the elected-job store. Nil records nothing.
 	ElectedJobs *electedjob.Reporter
@@ -1054,6 +1062,8 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		decklogClient:            cfg.DecklogClient,
 		electedJobs:              cfg.ElectedJobs,
 		erasers:                  cfg.TenantErasers,
+		outsideErasers:           cfg.TenantOutsideErasers,
+		billingAddresses:         cfg.TenantBillingAddresses,
 		tokenHasher:              cfg.TokenHasher,
 		domainEventsCommitted:    cfg.DomainEventsCommitted,
 		clusterURLs:              cfg.ClusterURLs,
@@ -1088,6 +1098,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		srv.streamAdmissionBilling = cfg.PurserClient
 		srv.authorityBillingSource = cfg.PurserClient
 		srv.authorityCommercialSource = cfg.PurserClient
+		srv.cardFingerprints = cfg.PurserClient
 	}
 	return srv
 }

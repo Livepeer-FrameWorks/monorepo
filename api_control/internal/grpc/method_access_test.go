@@ -43,7 +43,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 	change := &placementpb.ReviewChangeRequest{Scope: tenantScope, Updates: []*placementpb.VerbUpdate{{Verb: placementpb.Verb_VERB_INGEST, Kind: placementpb.UpdateKind_UPDATE_KIND_CLEAR}}}
 	firstName := "A"
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 112,
+		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 114,
 		Requests: map[string]proto.Message{
 			commodorepb.DeveloperService_CreateAPIToken_FullMethodName:                &commodorepb.CreateAPITokenRequest{TokenName: "t", Permissions: []string{"streams:read"}},
 			commodorepb.InternalService_GetMediaPlacementPolicy_FullMethodName:        &placementpb.GetPolicyRequest{Scope: tenantScope},
@@ -78,6 +78,10 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 			commodorepb.UserService_LinkEmail_FullMethodName:                        TestLinkEmailQueuesAConfirmationWithoutLookingUpTheAddress,
 		},
 		Listed: []methodaccess.Listed{
+			{Kind: methodaccess.ServiceOnly, Reason: "calls of Commodore while it carries an account erasure out", Methods: []string{
+				erasurepb.TenantErasureService_EraseOutsideSystem_FullMethodName,
+				erasurepb.TenantErasureService_ListTenantAddresses_FullMethodName,
+			}},
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; commodoreServiceOnlyMethods refuses every user token", Methods: commodoreServiceOnlyMethods()},
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; the handler refuses every user token", Methods: []string{
 				commodorepb.InternalService_AbandonPublisherLease_FullMethodName,

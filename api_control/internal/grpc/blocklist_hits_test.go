@@ -89,8 +89,8 @@ func TestAdminListBlocklistEntriesShowsHits(t *testing.T) {
 	ctx := context.WithValue(ctxAsOperator("op-user", testTenantID, "owner"), ctxkeys.KeyAuthType, "jwt")
 	last := time.Unix(1_700_000_000, 0).UTC()
 	mock.ExpectQuery("ListBlocklistEntries").WillReturnRows(sqlmock.NewRows(append(blocklistEntryColumns, "hit_count", "last_hit_at")).
-		AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "report", "op-user", last, nil, nil, 42, last).
-		AddRow(otherBlockedEntryID, "email", "a@example.com", "report", "op-user", last, nil, nil, 0, nil))
+		AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "report", "op-user", last, nil, nil, "abuse", 42, last).
+		AddRow(otherBlockedEntryID, "email", "a@example.com", "report", "op-user", last, nil, nil, "abuse", 0, nil))
 	resp, err := s.AdminListBlocklistEntries(ctx, &commodorepb.AdminListBlocklistEntriesRequest{})
 	if err != nil {
 		t.Fatal(err)

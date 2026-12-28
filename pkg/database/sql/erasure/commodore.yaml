@@ -5,6 +5,14 @@ settings:
   # The deletion of a stream or an artifact is announced to the cells when its
   # media is erased; the rows that are left announce nothing.
   frameworks.suppress_media_authority_refresh: "on"
+before:
+  # A block that closing the account placed keeps the wallet from signing up
+  # again. It stays without the account, the reason and the operator.
+  - DELETE FROM commodore.platform_blocklist_audit WHERE source_tenant_id = $1 AND commodore.blocklist_cause(cause, entry_type, reason) = 'closure'
+  - >-
+    UPDATE commodore.platform_blocklist
+    SET source_tenant_id = NULL, reason = 'account closed', created_by = 'commodore'
+    WHERE source_tenant_id = $1 AND commodore.blocklist_cause(cause, entry_type, reason) = 'closure'
 tables:
   commodore.account_erasure_services:
     rule: not_personal
@@ -12,12 +20,12 @@ tables:
     columns:
       tenant_id service cell_id stage state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
       attempted_at
-      retry_after failures last_error waiting_for unconfirmed completed_at
+      retry_after failures last_error waiting_for unconfirmed kept_outside not_applicable completed_at
   commodore.account_erasures:
     rule: not_personal
     tenant: tenant_id
     columns: tenant_id id state reference verification_method requested_by requested_at media_cells
-      started_at progressed_at completed_at
+      settled_blockers started_at progressed_at completed_at
   commodore.account_email_outbox:
     rule: delete
     tenant: tenant_id
@@ -352,7 +360,7 @@ tables:
       until: expires_at
       undated: true
       basis: The block protects the platform until the date an operator set for it, or for good without a date.
-    columns: id entry_type value reason created_by created_at expires_at source_tenant_id
+    columns: id entry_type value reason created_by created_at expires_at source_tenant_id cause
   commodore.platform_blocklist_audit:
     rule: keep
     tenant: source_tenant_id
@@ -361,6 +369,7 @@ tables:
       undated: true
       basis: The block protects the platform until the date an operator set for it, or for good without a date.
     columns: id entry_id entry_type value action actor reason expires_at source_tenant_id created_at
+      cause
   commodore.platform_blocklist_hits:
     rule: not_personal
     tenant:

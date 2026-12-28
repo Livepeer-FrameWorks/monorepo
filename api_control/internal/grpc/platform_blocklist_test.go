@@ -25,7 +25,7 @@ const (
 	ethAddr        = "0xd8da6bf26964af9d7eed9e03e53415d37aa96045"
 )
 
-var blocklistEntryColumns = []string{"id", "entry_type", "value", "reason", "created_by", "created_at", "expires_at", "source_tenant_id"}
+var blocklistEntryColumns = []string{"id", "entry_type", "value", "reason", "created_by", "created_at", "expires_at", "source_tenant_id", "cause"}
 
 func expectEmailNotBlocked(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("FindBlockedEmailEntries").WillReturnRows(sqlmock.NewRows(blockedEmailColumns))
@@ -114,7 +114,7 @@ func TestWalletPathsRefuseBlockedWallet(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FindActiveBlocklistEntry").WithArgs("wallet_address", normalized).
-			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", normalized, "abuse", "op", time.Now(), nil, nil))
+			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", normalized, "abuse", "op", time.Now(), nil, nil, "abuse"))
 		_, err := s.GetOrCreateWalletUser(context.Background(), &commodorepb.GetOrCreateWalletUserRequest{
 			ChainType: string(auth.ChainEthereum), WalletAddress: ethAddr,
 		})
@@ -258,9 +258,9 @@ func TestAdminAddBlocklistEntryAuditsTheInsert(t *testing.T) {
 	defer done()
 	ctx := context.WithValue(ctxAsOperator("op-user", testTenantID, "owner"), ctxkeys.KeyAuthType, "jwt")
 	mock.ExpectBegin()
-	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("publisher_cidr", "198.51.100.0/24", "pirated football", "op-user", nil, nil).
-		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "pirated football", "op-user", time.Now(), nil, nil))
-	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "added", "op-user", "pirated football", nil, nil).
+	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("publisher_cidr", "198.51.100.0/24", "pirated football", "op-user", nil, nil, "abuse").
+		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "pirated football", "op-user", time.Now(), nil, nil, "abuse"))
+	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "publisher_cidr", "198.51.100.0/24", "added", "op-user", "pirated football", nil, nil, "abuse").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOperatorAction(mock, "blocklist_entry", blockedEntryID, "blocklist_entry_added", "pirated football", "198.51.100")
 	mock.ExpectCommit()
@@ -300,10 +300,10 @@ func TestClosedTenantWalletsStayBlocked(t *testing.T) {
 	mock.ExpectQuery("ListTenantWalletAddresses").WithArgs(testTenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"wallet_address"}).AddRow(ethAddr))
 	mock.ExpectQuery("InsertBlocklistEntry").
-		WithArgs("wallet_address", normalized, "account closed: piracy", "op-user", nil, testTenantID).
-		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", normalized, "account closed: piracy", "op-user", time.Now(), nil, testTenantID))
+		WithArgs("wallet_address", normalized, "account closed: piracy", "op-user", nil, testTenantID, "closure").
+		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "wallet_address", normalized, "account closed: piracy", "op-user", time.Now(), nil, testTenantID, "closure"))
 	mock.ExpectExec("RecordBlocklistAudit").
-		WithArgs(blockedEntryID, "wallet_address", normalized, "added", "op-user", "account closed: piracy", nil, testTenantID).
+		WithArgs(blockedEntryID, "wallet_address", normalized, "added", "op-user", "account closed: piracy", nil, testTenantID, "closure").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	if err := blockClosedTenantWalletsTx(context.Background(), commodoredb.New(db), testTenantID, "piracy", "op-user"); err != nil {
 		t.Fatal(err)
@@ -330,18 +330,18 @@ func TestAdminBlockTenantIdentifiersBlocksWalletsMailboxesAndPublishers(t *testi
 		WillReturnRows(sqlmock.NewRows([]string{"entry_type", "value"}).
 			AddRow("wallet_address", ethAddr).AddRow("email", "pirate@gmail.com"))
 	insert := func(entryType, value string) {
-		mock.ExpectQuery("InsertBlocklistEntry").WithArgs(entryType, value, "piracy", "op-user", nil, tenant).
-			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, entryType, value, "piracy", "op-user", time.Now(), nil, tenant))
-		mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, entryType, value, "added", "op-user", "piracy", nil, tenant).
+		mock.ExpectQuery("InsertBlocklistEntry").WithArgs(entryType, value, "piracy", "op-user", nil, tenant, "abuse").
+			WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, entryType, value, "piracy", "op-user", time.Now(), nil, tenant, "abuse"))
+		mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, entryType, value, "added", "op-user", "piracy", nil, tenant, "abuse").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 	insert("wallet_address", normalized)
 	insert("email", "pirate@gmail.com")
 	insert("publisher_cidr", "203.0.113.9/32")
-	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("publisher_cidr", "198.51.100.4/32", "piracy", "op-user", nil, tenant).
+	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("publisher_cidr", "198.51.100.4/32", "piracy", "op-user", nil, tenant, "abuse").
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectQuery("FindActiveBlocklistEntry").
-		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.4/32", "earlier", "op-user", time.Now(), nil, nil))
+		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "publisher_cidr", "198.51.100.4/32", "earlier", "op-user", time.Now(), nil, nil, "abuse"))
 	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, "op-user", tenant, "tenant_identifiers_blocked", "piracy (3 added)").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOperatorAction(mock, "tenant", tenant, "tenant_identifiers_blocked", "piracy", "203.0.113", "pirate@")
@@ -370,9 +370,9 @@ func TestAdminBlockTenantIdentifiersBlocksCardFingerprints(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery("ListTenantBlockableIdentifiers").WithArgs(tenant).
 		WillReturnRows(sqlmock.NewRows([]string{"entry_type", "value"}))
-	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("card_fingerprint", "fp_card1", "piracy", "op-user", nil, tenant).
-		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "card_fingerprint", "fp_card1", "piracy", "op-user", time.Now(), nil, tenant))
-	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "card_fingerprint", "fp_card1", "added", "op-user", "piracy", nil, tenant).
+	mock.ExpectQuery("InsertBlocklistEntry").WithArgs("card_fingerprint", "fp_card1", "piracy", "op-user", nil, tenant, "abuse").
+		WillReturnRows(sqlmock.NewRows(blocklistEntryColumns).AddRow(blockedEntryID, "card_fingerprint", "fp_card1", "piracy", "op-user", time.Now(), nil, tenant, "abuse"))
+	mock.ExpectExec("RecordBlocklistAudit").WithArgs(blockedEntryID, "card_fingerprint", "fp_card1", "added", "op-user", "piracy", nil, tenant, "abuse").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec("RecordOperatorAccountAudit").WithArgs(tenant, "op-user", tenant, "tenant_identifiers_blocked", "piracy (1 added)").
 		WillReturnResult(sqlmock.NewResult(0, 1))

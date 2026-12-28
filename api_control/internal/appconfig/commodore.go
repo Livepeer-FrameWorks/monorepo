@@ -69,6 +69,7 @@ type Commodore struct {
 	PeriscopeGRPCAddr  string `env:"PERISCOPE_GRPC_ADDR" desc:"Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
 	SkipperGRPCAddr    string `env:"SKIPPER_GRPC_ADDR" desc:"Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
 	LookoutGRPCAddr    string `env:"LOOKOUT_GRPC_ADDR" desc:"Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+	DeckhandGRPCAddr   string `env:"DECKHAND_GRPC_ADDR" desc:"Deckhand gRPC address for erasing the support contact and conversations of a closed account. Empty means that this installation has no support desk." introduced:"v0.3.26"`
 	BosunGRPCAddr      string `env:"BOSUN_GRPC_ADDR" desc:"Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
 	NetworkObserverURL string `env:"NETWORK_OBSERVER_URL" desc:"Network observer URL for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
 
@@ -98,6 +99,9 @@ type Commodore struct {
 	SMTPPassword string `env:"SMTP_PASSWORD" secret:"true" desc:"SMTP authentication password for SMTP_USER. Re-read after an env-file reload." introduced:"v0.3.0"`
 	FromEmail    string `env:"FROM_EMAIL" default:"noreply@frameworks.network" desc:"Sender address for email verification and password reset messages. Re-read after an env-file reload." introduced:"v0.3.0"`
 	FromName     string `env:"FROM_NAME" desc:"Sender display name for email verification and password reset messages. Empty uses FrameWorks. Re-read after an env-file reload." introduced:"v0.3.0"`
+
+	EmailJMAPSessionURL string `env:"EMAIL_JMAP_SESSION_URL" desc:"HTTPS address of the JMAP session of the mailbox that keeps the mail sent through SMTP_HOST, for deleting the mail of an erased account. Used with EMAIL_JMAP_TOKEN. Without both, an erasure reports that sent mail stays at the provider." introduced:"v0.3.26"`
+	EmailJMAPToken      string `env:"EMAIL_JMAP_TOKEN" secret:"true" desc:"Bearer token with read and write access to the mail behind EMAIL_JMAP_SESSION_URL." introduced:"v0.3.26"`
 
 	SMTPAllowInsecure bool `env:"SMTP_ALLOW_INSECURE" default:"false" desc:"Sends email verification and password reset messages to an SMTP server that does not offer STARTTLS. For an isolated development or test relay only; never set it in production. Re-read after an env-file reload." introduced:"v0.3.10"`
 }

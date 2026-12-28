@@ -8,6 +8,7 @@ package commodoredb
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"github.com/lib/pq"
@@ -138,17 +139,18 @@ func (q *Queries) CountOpenAccountErasures(ctx context.Context) (CountOpenAccoun
 }
 
 const createAccountErasure = `-- name: CreateAccountErasure :execrows
-INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells)
-VALUES ($1::uuid, $2, $3, $4, $5::text[])
+INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by, media_cells, settled_blockers)
+VALUES ($1::uuid, $2, $3, $4, $5::text[], $6::jsonb)
 ON CONFLICT (tenant_id) DO NOTHING
 `
 
 type CreateAccountErasureParams struct {
-	TenantID           string   `db:"tenant_id" json:"tenant_id"`
-	Reference          string   `db:"reference" json:"reference"`
-	VerificationMethod string   `db:"verification_method" json:"verification_method"`
-	RequestedBy        string   `db:"requested_by" json:"requested_by"`
-	MediaCells         []string `db:"media_cells" json:"media_cells"`
+	TenantID           string          `db:"tenant_id" json:"tenant_id"`
+	Reference          string          `db:"reference" json:"reference"`
+	VerificationMethod string          `db:"verification_method" json:"verification_method"`
+	RequestedBy        string          `db:"requested_by" json:"requested_by"`
+	MediaCells         []string        `db:"media_cells" json:"media_cells"`
+	SettledBlockers    json.RawMessage `db:"settled_blockers" json:"settled_blockers"`
 }
 
 func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountErasureParams) (int64, error) {
@@ -158,6 +160,7 @@ func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountEra
 		arg.VerificationMethod,
 		arg.RequestedBy,
 		pq.Array(arg.MediaCells),
+		arg.SettledBlockers,
 	)
 	if err != nil {
 		return 0, err
@@ -166,22 +169,23 @@ func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountEra
 }
 
 const getAccountErasure = `-- name: GetAccountErasure :one
-SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, started_at, progressed_at, completed_at
+SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, media_cells, settled_blockers, started_at, progressed_at, completed_at
 FROM commodore.account_erasures
 WHERE tenant_id = $1::uuid
 `
 
 type GetAccountErasureRow struct {
-	ID                 string       `db:"id" json:"id"`
-	State              string       `db:"state" json:"state"`
-	Reference          string       `db:"reference" json:"reference"`
-	VerificationMethod string       `db:"verification_method" json:"verification_method"`
-	RequestedBy        string       `db:"requested_by" json:"requested_by"`
-	RequestedAt        time.Time    `db:"requested_at" json:"requested_at"`
-	MediaCells         []string     `db:"media_cells" json:"media_cells"`
-	StartedAt          sql.NullTime `db:"started_at" json:"started_at"`
-	ProgressedAt       time.Time    `db:"progressed_at" json:"progressed_at"`
-	CompletedAt        sql.NullTime `db:"completed_at" json:"completed_at"`
+	ID                 string          `db:"id" json:"id"`
+	State              string          `db:"state" json:"state"`
+	Reference          string          `db:"reference" json:"reference"`
+	VerificationMethod string          `db:"verification_method" json:"verification_method"`
+	RequestedBy        string          `db:"requested_by" json:"requested_by"`
+	RequestedAt        time.Time       `db:"requested_at" json:"requested_at"`
+	MediaCells         []string        `db:"media_cells" json:"media_cells"`
+	SettledBlockers    json.RawMessage `db:"settled_blockers" json:"settled_blockers"`
+	StartedAt          sql.NullTime    `db:"started_at" json:"started_at"`
+	ProgressedAt       time.Time       `db:"progressed_at" json:"progressed_at"`
+	CompletedAt        sql.NullTime    `db:"completed_at" json:"completed_at"`
 }
 
 func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAccountErasureRow, error) {
@@ -195,6 +199,7 @@ func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAc
 		&i.RequestedBy,
 		&i.RequestedAt,
 		pq.Array(&i.MediaCells),
+		&i.SettledBlockers,
 		&i.StartedAt,
 		&i.ProgressedAt,
 		&i.CompletedAt,
@@ -205,7 +210,7 @@ func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAc
 const listAccountErasureServices = `-- name: ListAccountErasureServices :many
 SELECT service, cell_id, stage, state, rows_deleted, rows_anonymised, rows_remaining, rows_kept, kept_until, failures,
     COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for,
-    COALESCE(unconfirmed, '')::text AS unconfirmed, attempted_at, completed_at
+    COALESCE(unconfirmed, '')::text AS unconfirmed, COALESCE(kept_outside, '')::text AS kept_outside, not_applicable, attempted_at, completed_at
 FROM commodore.account_erasure_services
 WHERE tenant_id = $1::uuid
 ORDER BY stage, service, cell_id
@@ -225,6 +230,8 @@ type ListAccountErasureServicesRow struct {
 	LastError      string        `db:"last_error" json:"last_error"`
 	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
 	Unconfirmed    string        `db:"unconfirmed" json:"unconfirmed"`
+	KeptOutside    string        `db:"kept_outside" json:"kept_outside"`
+	NotApplicable  bool          `db:"not_applicable" json:"not_applicable"`
 	AttemptedAt    sql.NullTime  `db:"attempted_at" json:"attempted_at"`
 	CompletedAt    sql.NullTime  `db:"completed_at" json:"completed_at"`
 }
@@ -252,6 +259,8 @@ func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID strin
 			&i.LastError,
 			&i.WaitingFor,
 			&i.Unconfirmed,
+			&i.KeptOutside,
+			&i.NotApplicable,
 			&i.AttemptedAt,
 			&i.CompletedAt,
 		); err != nil {
@@ -268,42 +277,83 @@ func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID strin
 	return items, nil
 }
 
+const listAddressesOfOtherTenants = `-- name: ListAddressesOfOtherTenants :many
+SELECT lower(email::text)::text AS address
+FROM commodore.users
+WHERE tenant_id <> $1::text::uuid AND lower(email::text) = ANY($2::text[])
+`
+
+type ListAddressesOfOtherTenantsParams struct {
+	TenantID  string   `db:"tenant_id" json:"tenant_id"`
+	Addresses []string `db:"addresses" json:"addresses"`
+}
+
+// Which of the addresses are the sign-in of a user of another tenant.
+func (q *Queries) ListAddressesOfOtherTenants(ctx context.Context, arg ListAddressesOfOtherTenantsParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAddressesOfOtherTenants, arg.TenantID, pq.Array(arg.Addresses))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantAbuseHolds = `-- name: ListTenantAbuseHolds :many
-SELECT 'suspended'::text AS kind, 'the account is suspended'::text AS detail
+SELECT 'suspended'::text AS kind, ''::text AS id, 'an operator suspended the account'::text AS detail
 FROM commodore.tenant_account_states account
 WHERE account.tenant_id = $1::uuid AND account.suspended_at IS NOT NULL
 UNION ALL
-SELECT 'contained'::text, ('streams that an operator blocked: ' || COUNT(*))::text
+SELECT 'contained'::text, block.stream_id::text, 'an operator blocked this stream'::text
 FROM commodore.stream_operator_blocks block
 WHERE block.tenant_id = $1::uuid
-HAVING COUNT(*) > 0
 UNION ALL
-SELECT 'watched'::text, ('an operator watches the account until ' || to_char(watch.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))::text
+SELECT 'watched'::text, ''::text, ('an operator watches the account until ' || to_char(watch.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))::text
 FROM commodore.tenant_watches watch
 WHERE watch.tenant_id = $1::uuid AND watch.expires_at > NOW()
 UNION ALL
-SELECT 'blocklisted'::text, ('active blocklist entries of the account: ' || COUNT(*)
-    || ', of them added when it was closed: ' || COUNT(*) FILTER (WHERE entry.reason LIKE 'account closed: %'))::text
+SELECT 'blocklisted'::text, entry.id::text, ('an operator blocked this ' || replace(entry.entry_type, '_', ' '))::text
 FROM commodore.platform_blocklist entry
-WHERE (entry.expires_at IS NULL OR entry.expires_at > NOW())
+WHERE commodore.blocklist_cause(entry.cause, entry.entry_type, entry.reason) = 'abuse' AND (entry.expires_at IS NULL OR entry.expires_at > NOW())
   AND (entry.source_tenant_id = $1::uuid
-    OR (entry.entry_type = 'wallet_address' AND entry.value IN (
+    OR (entry.entry_type = 'card_fingerprint' AND entry.value = ANY($2::text[]))
+    OR (entry.entry_type = 'wallet_address' AND lower(entry.value) IN (
         SELECT lower(wallet.wallet_address::text) FROM commodore.wallet_identities wallet WHERE wallet.tenant_id = $1::uuid))
     OR (entry.entry_type = 'email' AND entry.value IN (
         SELECT commodore.canonical_email(u.email::text) FROM commodore.users u WHERE u.tenant_id = $1::uuid AND u.email IS NOT NULL)))
-HAVING COUNT(*) > 0
+ORDER BY kind, id
 `
+
+type ListTenantAbuseHoldsParams struct {
+	TenantID         string   `db:"tenant_id" json:"tenant_id"`
+	CardFingerprints []string `db:"card_fingerprints" json:"card_fingerprints"`
+}
 
 type ListTenantAbuseHoldsRow struct {
 	Kind   string `db:"kind" json:"kind"`
+	ID     string `db:"id" json:"id"`
 	Detail string `db:"detail" json:"detail"`
 }
 
-// Why the account may not be erased to escape a decision about abuse. An entry
-// counts when it came from the account or names one of its wallets or
-// mailboxes.
-func (q *Queries) ListTenantAbuseHolds(ctx context.Context, tenantID string) ([]ListTenantAbuseHoldsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listTenantAbuseHolds, tenantID)
+// Decisions about abuse that erasing the account would end, one row for each,
+// with the ID that tells it from others of its kind. A blocklist entry counts
+// when it came from the account or names one of its wallets, mailboxes or cards.
+// A block that closing the account placed is no such decision.
+func (q *Queries) ListTenantAbuseHolds(ctx context.Context, arg ListTenantAbuseHoldsParams) ([]ListTenantAbuseHoldsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantAbuseHolds, arg.TenantID, pq.Array(arg.CardFingerprints))
 	if err != nil {
 		return nil, err
 	}
@@ -311,10 +361,40 @@ func (q *Queries) ListTenantAbuseHolds(ctx context.Context, tenantID string) ([]
 	items := []ListTenantAbuseHoldsRow{}
 	for rows.Next() {
 		var i ListTenantAbuseHoldsRow
-		if err := rows.Scan(&i.Kind, &i.Detail); err != nil {
+		if err := rows.Scan(&i.Kind, &i.ID, &i.Detail); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTenantUserAddresses = `-- name: ListTenantUserAddresses :many
+SELECT lower(email::text)::text AS address
+FROM commodore.users
+WHERE tenant_id = $1::text::uuid AND COALESCE(email::text, '') <> ''
+ORDER BY address
+`
+
+func (q *Queries) ListTenantUserAddresses(ctx context.Context, tenantID string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantUserAddresses, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		items = append(items, address)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -365,15 +445,17 @@ WITH recorded AS (
         completed_at = CASE WHEN $1::boolean THEN NOW() END,
         waiting_for = CASE WHEN $1::boolean THEN NULL ELSE NULLIF($4::text, '') END,
         unconfirmed = COALESCE(NULLIF($5::text, ''), unconfirmed),
+        kept_outside = COALESCE(NULLIF($6::text, ''), kept_outside),
+        not_applicable = $7::boolean,
         rows_deleted = rows_deleted + $2::bigint,
         rows_anonymised = rows_anonymised + $3::bigint,
-        rows_remaining = COALESCE($6::bigint, rows_remaining),
-        rows_kept = CASE WHEN $6::bigint IS NULL THEN rows_kept ELSE $7::bigint END,
-        kept_until = CASE WHEN $6::bigint IS NULL THEN kept_until ELSE $8::timestamptz END,
+        rows_remaining = COALESCE($8::bigint, rows_remaining),
+        rows_kept = CASE WHEN $8::bigint IS NULL THEN rows_kept ELSE $9::bigint END,
+        kept_until = CASE WHEN $8::bigint IS NULL THEN kept_until ELSE $10::timestamptz END,
         failures = 0, last_error = NULL,
         retry_after = CASE WHEN $4::text <> '' THEN NOW() + INTERVAL '5 minutes' END
-    WHERE tenant_id = $9::uuid AND service = $10 AND cell_id = $11
-      AND attempted_at = $12
+    WHERE tenant_id = $11::uuid AND service = $12 AND cell_id = $13
+      AND attempted_at = $14
     RETURNING tenant_id
 )
 UPDATE commodore.account_erasures request
@@ -388,6 +470,8 @@ type RecordAccountErasureResultParams struct {
 	RowsAnonymised int64         `db:"rows_anonymised" json:"rows_anonymised"`
 	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
 	Unconfirmed    string        `db:"unconfirmed" json:"unconfirmed"`
+	KeptOutside    string        `db:"kept_outside" json:"kept_outside"`
+	NotApplicable  bool          `db:"not_applicable" json:"not_applicable"`
 	RowsRemaining  sql.NullInt64 `db:"rows_remaining" json:"rows_remaining"`
 	RowsKept       int64         `db:"rows_kept" json:"rows_kept"`
 	KeptUntil      sql.NullTime  `db:"kept_until" json:"kept_until"`
@@ -405,6 +489,8 @@ func (q *Queries) RecordAccountErasureResult(ctx context.Context, arg RecordAcco
 		arg.RowsAnonymised,
 		arg.WaitingFor,
 		arg.Unconfirmed,
+		arg.KeptOutside,
+		arg.NotApplicable,
 		arg.RowsRemaining,
 		arg.RowsKept,
 		arg.KeptUntil,
@@ -421,7 +507,7 @@ func (q *Queries) RecordAccountErasureResult(ctx context.Context, arg RecordAcco
 
 const reopenAccountErasureService = `-- name: ReopenAccountErasureService :exec
 UPDATE commodore.account_erasure_services
-SET state = 'pending', completed_at = NULL, retry_after = NULL,
+SET state = 'pending', completed_at = NULL, retry_after = NOW() + INTERVAL '1 minute',
     rows_deleted = rows_deleted + $1::bigint,
     rows_anonymised = rows_anonymised + $2::bigint
 WHERE tenant_id = $3::uuid AND service = $4 AND state = 'completed'
@@ -434,7 +520,9 @@ type ReopenAccountErasureServiceParams struct {
 	Service        string `db:"service" json:"service"`
 }
 
-// The final recount found rows of the account in a completed service.
+// The final recount found something of the account in a completed service. The
+// pause keeps a store that lists what it already deleted from being called
+// without end.
 func (q *Queries) ReopenAccountErasureService(ctx context.Context, arg ReopenAccountErasureServiceParams) error {
 	_, err := q.db.ExecContext(ctx, reopenAccountErasureService,
 		arg.RowsDeleted,
@@ -442,5 +530,30 @@ func (q *Queries) ReopenAccountErasureService(ctx context.Context, arg ReopenAcc
 		arg.TenantID,
 		arg.Service,
 	)
+	return err
+}
+
+const settleAccountErasureBlockers = `-- name: SettleAccountErasureBlockers :exec
+WITH settled AS (
+    UPDATE commodore.account_erasures
+    SET settled_blockers = settled_blockers || $1::jsonb
+    WHERE tenant_id = $2::uuid AND state <> 'completed'
+    RETURNING tenant_id
+)
+UPDATE commodore.account_erasure_services service
+SET retry_after = NULL
+FROM settled
+WHERE service.tenant_id = settled.tenant_id AND service.state = 'waiting'
+`
+
+type SettleAccountErasureBlockersParams struct {
+	SettledBlockers json.RawMessage `db:"settled_blockers" json:"settled_blockers"`
+	TenantID        string          `db:"tenant_id" json:"tenant_id"`
+}
+
+// Adds what an operator settled after the request, for blockers that were not
+// settled before, and lets the waiting services ask again at once.
+func (q *Queries) SettleAccountErasureBlockers(ctx context.Context, arg SettleAccountErasureBlockersParams) error {
+	_, err := q.db.ExecContext(ctx, settleAccountErasureBlockers, arg.SettledBlockers, arg.TenantID)
 	return err
 }

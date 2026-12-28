@@ -42,7 +42,7 @@ func (q *Queries) AddBlocklistHits(ctx context.Context, arg AddBlocklistHitsPara
 const deleteBlocklistEntry = `-- name: DeleteBlocklistEntry :one
 DELETE FROM commodore.platform_blocklist
 WHERE id = $1::uuid
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause
 `
 
 type DeleteBlocklistEntryRow struct {
@@ -54,6 +54,7 @@ type DeleteBlocklistEntryRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
 func (q *Queries) DeleteBlocklistEntry(ctx context.Context, id string) (DeleteBlocklistEntryRow, error) {
@@ -68,6 +69,7 @@ func (q *Queries) DeleteBlocklistEntry(ctx context.Context, id string) (DeleteBl
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.SourceTenantID,
+		&i.Cause,
 	)
 	return i, err
 }
@@ -104,7 +106,7 @@ func (q *Queries) DeleteSignupNetworkList(ctx context.Context, name string) (Del
 }
 
 const findActiveBlocklistEntry = `-- name: FindActiveBlocklistEntry :one
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause
 FROM commodore.platform_blocklist
 WHERE entry_type = $1::text
   AND value = CASE WHEN $1::text = 'email'
@@ -127,6 +129,7 @@ type FindActiveBlocklistEntryRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
 // The unexpired entry of this exact type and canonical value. An email value
@@ -143,6 +146,7 @@ func (q *Queries) FindActiveBlocklistEntry(ctx context.Context, arg FindActiveBl
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.SourceTenantID,
+		&i.Cause,
 	)
 	return i, err
 }
@@ -219,7 +223,7 @@ func (q *Queries) FindSignupNetworkList(ctx context.Context, address string) (st
 }
 
 const insertBlocklistEntry = `-- name: InsertBlocklistEntry :one
-INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by, expires_at, source_tenant_id)
+INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by, expires_at, source_tenant_id, cause)
 VALUES (
     $1::text,
     CASE WHEN $1::text = 'email'
@@ -228,10 +232,11 @@ VALUES (
     $3::text,
     $4::text,
     $5::timestamptz,
-    $6::uuid
+    $6::uuid,
+    $7::text
 )
 ON CONFLICT (entry_type, value) DO NOTHING
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause
 `
 
 type InsertBlocklistEntryParams struct {
@@ -241,6 +246,7 @@ type InsertBlocklistEntryParams struct {
 	CreatedBy      string         `db:"created_by" json:"created_by"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
 type InsertBlocklistEntryRow struct {
@@ -252,6 +258,7 @@ type InsertBlocklistEntryRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
 // An email entry is stored as the mailbox it delivers to, so a +tag or
@@ -265,6 +272,7 @@ func (q *Queries) InsertBlocklistEntry(ctx context.Context, arg InsertBlocklistE
 		arg.CreatedBy,
 		arg.ExpiresAt,
 		arg.SourceTenantID,
+		arg.Cause,
 	)
 	var i InsertBlocklistEntryRow
 	err := row.Scan(
@@ -276,8 +284,27 @@ func (q *Queries) InsertBlocklistEntry(ctx context.Context, arg InsertBlocklistE
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.SourceTenantID,
+		&i.Cause,
 	)
 	return i, err
+}
+
+const linkBlockedWalletToClosedTenant = `-- name: LinkBlockedWalletToClosedTenant :exec
+UPDATE commodore.platform_blocklist
+SET source_tenant_id = $1::uuid
+WHERE id = $2::uuid AND source_tenant_id IS NULL AND commodore.blocklist_cause(cause, entry_type, reason) = 'abuse'
+`
+
+type LinkBlockedWalletToClosedTenantParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	ID       string `db:"id" json:"id"`
+}
+
+// Closing an account unbinds its wallets. An operator's block of one that names
+// no tenant then records the account, so it still counts as a decision about it.
+func (q *Queries) LinkBlockedWalletToClosedTenant(ctx context.Context, arg LinkBlockedWalletToClosedTenantParams) error {
+	_, err := q.db.ExecContext(ctx, linkBlockedWalletToClosedTenant, arg.TenantID, arg.ID)
+	return err
 }
 
 const listActiveBlocklistValues = `-- name: ListActiveBlocklistValues :many
@@ -330,7 +357,7 @@ func (q *Queries) ListActiveBlocklistValues(ctx context.Context, arg ListActiveB
 }
 
 const listBlocklistEntries = `-- name: ListBlocklistEntries :many
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id,
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause,
        COALESCE(hits.hit_count, 0)::bigint AS hit_count, hits.last_hit_at
 FROM commodore.platform_blocklist
 LEFT JOIN commodore.platform_blocklist_hits hits ON hits.entry_id = platform_blocklist.id
@@ -360,6 +387,7 @@ type ListBlocklistEntriesRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 	HitCount       int64          `db:"hit_count" json:"hit_count"`
 	LastHitAt      sql.NullTime   `db:"last_hit_at" json:"last_hit_at"`
 }
@@ -390,6 +418,7 @@ func (q *Queries) ListBlocklistEntries(ctx context.Context, arg ListBlocklistEnt
 			&i.CreatedAt,
 			&i.ExpiresAt,
 			&i.SourceTenantID,
+			&i.Cause,
 			&i.HitCount,
 			&i.LastHitAt,
 		); err != nil {
@@ -526,9 +555,10 @@ func (q *Queries) ListTenantWalletAddresses(ctx context.Context, tenantID string
 }
 
 const recordBlocklistAudit = `-- name: RecordBlocklistAudit :exec
-INSERT INTO commodore.platform_blocklist_audit (entry_id, entry_type, value, action, actor, reason, expires_at, source_tenant_id)
+INSERT INTO commodore.platform_blocklist_audit (entry_id, entry_type, value, action, actor, reason, expires_at, source_tenant_id, cause)
 VALUES ($1::uuid, $2::text, $3::text, $4::text,
-        $5::text, $6::text, $7::timestamptz, $8::uuid)
+        $5::text, $6::text, $7::timestamptz, $8::uuid,
+        $9::text)
 `
 
 type RecordBlocklistAuditParams struct {
@@ -540,6 +570,7 @@ type RecordBlocklistAuditParams struct {
 	Reason         string         `db:"reason" json:"reason"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
 func (q *Queries) RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistAuditParams) error {
@@ -552,6 +583,7 @@ func (q *Queries) RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistA
 		arg.Reason,
 		arg.ExpiresAt,
 		arg.SourceTenantID,
+		arg.Cause,
 	)
 	return err
 }
@@ -609,18 +641,20 @@ UPDATE commodore.platform_blocklist
 SET reason = $1::text,
     created_by = $2::text,
     expires_at = $3::timestamptz,
-    source_tenant_id = COALESCE($4::uuid, source_tenant_id)
-WHERE entry_type = $5::text
-  AND value = CASE WHEN $5::text = 'email'
-                   THEN commodore.canonical_email($6::text)
-                   ELSE $6::text END
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+    cause = $4::text,
+    source_tenant_id = COALESCE($5::uuid, source_tenant_id)
+WHERE entry_type = $6::text
+  AND value = CASE WHEN $6::text = 'email'
+                   THEN commodore.canonical_email($7::text)
+                   ELSE $7::text END
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause
 `
 
 type UpdateBlocklistEntryParams struct {
 	Reason         string         `db:"reason" json:"reason"`
 	CreatedBy      string         `db:"created_by" json:"created_by"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
+	Cause          string         `db:"cause" json:"cause"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
 	EntryType      string         `db:"entry_type" json:"entry_type"`
 	Value          string         `db:"value" json:"value"`
@@ -635,15 +669,17 @@ type UpdateBlocklistEntryRow struct {
 	CreatedAt      time.Time      `db:"created_at" json:"created_at"`
 	ExpiresAt      sql.NullTime   `db:"expires_at" json:"expires_at"`
 	SourceTenantID sql.NullString `db:"source_tenant_id" json:"source_tenant_id"`
+	Cause          string         `db:"cause" json:"cause"`
 }
 
-// Re-adding an existing entry replaces its reason and expiry and keeps its
-// source tenant unless a new one is named.
+// Re-adding an existing entry replaces its reason, cause and expiry and keeps
+// its source tenant unless a new one is named.
 func (q *Queries) UpdateBlocklistEntry(ctx context.Context, arg UpdateBlocklistEntryParams) (UpdateBlocklistEntryRow, error) {
 	row := q.db.QueryRowContext(ctx, updateBlocklistEntry,
 		arg.Reason,
 		arg.CreatedBy,
 		arg.ExpiresAt,
+		arg.Cause,
 		arg.SourceTenantID,
 		arg.EntryType,
 		arg.Value,
@@ -658,6 +694,7 @@ func (q *Queries) UpdateBlocklistEntry(ctx context.Context, arg UpdateBlocklistE
 		&i.CreatedAt,
 		&i.ExpiresAt,
 		&i.SourceTenantID,
+		&i.Cause,
 	)
 	return i, err
 }

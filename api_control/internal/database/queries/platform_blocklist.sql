@@ -2,7 +2,7 @@
 -- An email entry is stored as the mailbox it delivers to, so a +tag or
 -- Gmail-dot variant matches the same entry. Returns no row when the
 -- (entry_type, value) entry already exists.
-INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by, expires_at, source_tenant_id)
+INSERT INTO commodore.platform_blocklist (entry_type, value, reason, created_by, expires_at, source_tenant_id, cause)
 VALUES (
     sqlc.arg(entry_type)::text,
     CASE WHEN sqlc.arg(entry_type)::text = 'email'
@@ -11,39 +11,49 @@ VALUES (
     sqlc.arg(reason)::text,
     sqlc.arg(created_by)::text,
     sqlc.narg(expires_at)::timestamptz,
-    sqlc.narg(source_tenant_id)::uuid
+    sqlc.narg(source_tenant_id)::uuid,
+    sqlc.arg(cause)::text
 )
 ON CONFLICT (entry_type, value) DO NOTHING
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause;
 
 -- name: UpdateBlocklistEntry :one
--- Re-adding an existing entry replaces its reason and expiry and keeps its
--- source tenant unless a new one is named.
+-- Re-adding an existing entry replaces its reason, cause and expiry and keeps
+-- its source tenant unless a new one is named.
 UPDATE commodore.platform_blocklist
 SET reason = sqlc.arg(reason)::text,
     created_by = sqlc.arg(created_by)::text,
     expires_at = sqlc.narg(expires_at)::timestamptz,
+    cause = sqlc.arg(cause)::text,
     source_tenant_id = COALESCE(sqlc.narg(source_tenant_id)::uuid, source_tenant_id)
 WHERE entry_type = sqlc.arg(entry_type)::text
   AND value = CASE WHEN sqlc.arg(entry_type)::text = 'email'
                    THEN commodore.canonical_email(sqlc.arg(value)::text)
                    ELSE sqlc.arg(value)::text END
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause;
+
+-- name: LinkBlockedWalletToClosedTenant :exec
+-- Closing an account unbinds its wallets. An operator's block of one that names
+-- no tenant then records the account, so it still counts as a decision about it.
+UPDATE commodore.platform_blocklist
+SET source_tenant_id = sqlc.arg(tenant_id)::uuid
+WHERE id = sqlc.arg(id)::uuid AND source_tenant_id IS NULL AND commodore.blocklist_cause(cause, entry_type, reason) = 'abuse';
 
 -- name: DeleteBlocklistEntry :one
 DELETE FROM commodore.platform_blocklist
 WHERE id = sqlc.arg(id)::uuid
-RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id;
+RETURNING id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause;
 
 -- name: RecordBlocklistAudit :exec
-INSERT INTO commodore.platform_blocklist_audit (entry_id, entry_type, value, action, actor, reason, expires_at, source_tenant_id)
+INSERT INTO commodore.platform_blocklist_audit (entry_id, entry_type, value, action, actor, reason, expires_at, source_tenant_id, cause)
 VALUES (sqlc.arg(entry_id)::uuid, sqlc.arg(entry_type)::text, sqlc.arg(value)::text, sqlc.arg(action)::text,
-        sqlc.arg(actor)::text, sqlc.arg(reason)::text, sqlc.narg(expires_at)::timestamptz, sqlc.narg(source_tenant_id)::uuid);
+        sqlc.arg(actor)::text, sqlc.arg(reason)::text, sqlc.narg(expires_at)::timestamptz, sqlc.narg(source_tenant_id)::uuid,
+        sqlc.arg(cause)::text);
 
 -- name: ListBlocklistEntries :many
 -- Newest first. entry_type '' lists every type; expired entries are listed
 -- only when include_expired is set.
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id,
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause,
        COALESCE(hits.hit_count, 0)::bigint AS hit_count, hits.last_hit_at
 FROM commodore.platform_blocklist
 LEFT JOIN commodore.platform_blocklist_hits hits ON hits.entry_id = platform_blocklist.id
@@ -85,7 +95,7 @@ LIMIT sqlc.arg(row_limit)::integer;
 -- name: FindActiveBlocklistEntry :one
 -- The unexpired entry of this exact type and canonical value. An email value
 -- is compared as the mailbox it delivers to.
-SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id
+SELECT id::text, entry_type, value, reason, created_by, created_at, expires_at, source_tenant_id, commodore.blocklist_cause(cause, entry_type, reason)::text AS cause
 FROM commodore.platform_blocklist
 WHERE entry_type = sqlc.arg(entry_type)::text
   AND value = CASE WHEN sqlc.arg(entry_type)::text = 'email'

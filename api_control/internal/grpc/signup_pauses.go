@@ -71,7 +71,7 @@ func signupMethods(raw []string) ([]string, error) {
 func auditSignupPauseTx(ctx context.Context, q *commodoredb.Queries, row commodoredb.PauseSignupsRow, action, actor, reason string) error {
 	return q.RecordBlocklistAudit(ctx, commodoredb.RecordBlocklistAuditParams{
 		EntryID: row.ID, EntryType: signupPauseAuditType, Value: row.Method,
-		Action: action, Actor: actor, Reason: reason, ExpiresAt: sql.NullTime{Time: row.ExpiresAt, Valid: true},
+		Action: action, Actor: actor, Reason: reason, ExpiresAt: sql.NullTime{Time: row.ExpiresAt, Valid: true}, Cause: blockedForAbuse,
 	})
 }
 

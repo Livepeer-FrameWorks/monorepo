@@ -118,6 +118,11 @@ func accountErasure(ctx context.Context, queries *commodoredb.Queries, tenantID 
 		RequestedBy: request.RequestedBy, RequestedAt: timestamppb.New(request.RequestedAt),
 		StartedAt: optionalTimestamp(request.StartedAt), CompletedAt: optionalTimestamp(request.CompletedAt),
 	}
+	settlements, err := parseErasureSettlements(request.SettledBlockers)
+	if err != nil {
+		return nil, err
+	}
+	out.Settlements = erasureSettlementsProto(settlements)
 	services, err := queries.ListAccountErasureServices(ctx, tenantID)
 	if err != nil {
 		return nil, err

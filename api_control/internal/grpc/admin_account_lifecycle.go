@@ -177,7 +177,7 @@ func (s *CommodoreServer) AdminListAccountHistory(ctx context.Context, req *comm
 }
 
 // blockClosedTenantWalletsTx blocks every wallet address bound to a tenant
-// that is being closed. Existing entries are kept as they are.
+// that is being closed. An existing entry keeps its reason, cause and expiry.
 func blockClosedTenantWalletsTx(ctx context.Context, q *commodoredb.Queries, tenantID, reason, actor string) error {
 	wallets, err := q.ListTenantWalletAddresses(ctx, tenantID)
 	if err != nil {
@@ -188,11 +188,17 @@ func blockClosedTenantWalletsTx(ctx context.Context, q *commodoredb.Queries, ten
 		if normErr != nil {
 			return normErr
 		}
-		if _, _, err = addBlocklistEntryTx(ctx, q, blocklistAdd{
+		entry, _, addErr := addBlocklistEntryTx(ctx, q, blocklistAdd{
 			entryType: blocklist.WalletAddress, value: value, reason: "account closed: " + reason,
-			actor: actor, sourceTenant: sql.NullString{String: tenantID, Valid: true},
-		}, false); err != nil {
-			return err
+			actor: actor, sourceTenant: sql.NullString{String: tenantID, Valid: true}, closure: true,
+		}, false)
+		if addErr != nil {
+			return addErr
+		}
+		if entry.Cause == blockedForAbuse && !entry.SourceTenantID.Valid {
+			if err = q.LinkBlockedWalletToClosedTenant(ctx, commodoredb.LinkBlockedWalletToClosedTenantParams{TenantID: tenantID, ID: entry.ID}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
