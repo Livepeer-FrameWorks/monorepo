@@ -228,7 +228,7 @@ WITH due AS MATERIALIZED (
       AND a.expiry < NOW() - ($1::bigint * INTERVAL '1 second')
       AND a.backend_id = $2::text
       AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+      AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
     ORDER BY a.expiry ASC
     LIMIT $3
     FOR UPDATE OF a SKIP LOCKED
@@ -296,7 +296,7 @@ WITH due AS MATERIALIZED (
     SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
     WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at < $1::timestamptz
       AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+      AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
     ORDER BY a.superseded_at ASC
     LIMIT $2
     FOR UPDATE OF a SKIP LOCKED
@@ -386,21 +386,20 @@ WHERE a.status = 'failed'
   AND a.expiry < NOW() - ($1::bigint * INTERVAL '1 second')
   AND a.backend_id = $2::text
   AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-  AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+  AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
 ORDER BY a.expiry ASC
-LIMIT $3
+LIMIT 1
 FOR UPDATE OF a SKIP LOCKED
 `
 
 type ListCollectableFailedThumbnailAttemptsParams struct {
 	SettleSeconds int64  `db:"settle_seconds" json:"settle_seconds"`
 	BackendID     string `db:"backend_id" json:"backend_id"`
-	RowLimit      int32  `db:"row_limit" json:"row_limit"`
 }
 
-// The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
+// The row CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
 func (q *Queries) ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listCollectableFailedThumbnailAttempts, arg.SettleSeconds, arg.BackendID, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listCollectableFailedThumbnailAttempts, arg.SettleSeconds, arg.BackendID)
 	if err != nil {
 		return nil, err
 	}

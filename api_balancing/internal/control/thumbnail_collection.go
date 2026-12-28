@@ -31,8 +31,8 @@ type thumbnailCleanupPhase struct {
 	name string
 	// settle settles at most limit due attempts, oldest first, and returns how many.
 	settle func(ctx context.Context, limit int32) (int32, error)
-	// oldest returns the attempts settle takes first.
-	oldest func(ctx context.Context, limit int32) ([]string, error)
+	// oldest returns the attempt settle takes first, or none when no attempt is due.
+	oldest func(ctx context.Context) ([]string, error)
 }
 
 func thumbnailCleanupPhases(q *foghorndb.Queries, backendID string, supersededBefore time.Time) []thumbnailCleanupPhase {
@@ -58,10 +58,8 @@ func thumbnailCleanupPhases(q *foghorndb.Queries, backendID string, supersededBe
 					SupersededBefore: supersededBefore, RowLimit: limit, BackendID: backendID,
 				})
 			},
-			oldest: func(ctx context.Context, limit int32) ([]string, error) {
-				return q.ListSupersededThumbnailAttemptIDs(ctx, foghorndb.ListSupersededThumbnailAttemptIDsParams{
-					SupersededAt: sql.NullTime{Time: supersededBefore, Valid: true}, Limit: limit,
-				})
+			oldest: func(ctx context.Context) ([]string, error) {
+				return q.ListSupersededThumbnailAttemptIDs(ctx, sql.NullTime{Time: supersededBefore, Valid: true})
 			},
 		},
 		{
@@ -72,9 +70,9 @@ func thumbnailCleanupPhases(q *foghorndb.Queries, backendID string, supersededBe
 					SettleSeconds: settleSeconds, BackendID: backendID, RowLimit: limit, CandidateSuffixes: suffixes,
 				})
 			},
-			oldest: func(ctx context.Context, limit int32) ([]string, error) {
+			oldest: func(ctx context.Context) ([]string, error) {
 				return q.ListCollectableFailedThumbnailAttempts(ctx, foghorndb.ListCollectableFailedThumbnailAttemptsParams{
-					SettleSeconds: settleSeconds, BackendID: backendID, RowLimit: limit,
+					SettleSeconds: settleSeconds, BackendID: backendID,
 				})
 			},
 		},
@@ -113,7 +111,7 @@ func (p thumbnailCleanupPhase) run(ctx context.Context, limit int, rowFailed fun
 			continue
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, thumbnailCleanupStepTimeout)
-		ids, listErr := p.oldest(stepCtx, 1)
+		ids, listErr := p.oldest(stepCtx)
 		cancel()
 		if listErr != nil {
 			unexplained = errors.Join(err, fmt.Errorf("name the failing attempt: %w", listErr))

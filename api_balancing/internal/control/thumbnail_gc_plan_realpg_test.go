@@ -43,16 +43,16 @@ func testThumbnailGCSelectionPlan(t *testing.T, db *sql.DB) {
 		}
 	}
 	cutoff := time.Now().Add(-5 * time.Minute)
-	rows, err := foghorndb.New(db).ListSupersededThumbnailAttemptIDs(t.Context(), foghorndb.ListSupersededThumbnailAttemptIDsParams{SupersededAt: sql.NullTime{Time: cutoff, Valid: true}, Limit: 18})
-	if err != nil || len(rows) != 18 || rows[0] != "old-1" || rows[17] != "old-18" {
-		t.Fatalf("GC must select the oldest eligible versions: %v err=%v", rows, err)
+	rows, err := foghorndb.New(db).ListSupersededThumbnailAttemptIDs(t.Context(), sql.NullTime{Time: cutoff, Valid: true})
+	if err != nil || len(rows) != 1 || rows[0] != "old-1" {
+		t.Fatalf("GC must name the oldest eligible version: %v err=%v", rows, err)
 	}
 	var encoded []byte
 	err = db.QueryRowContext(t.Context(), `EXPLAIN (ANALYZE, FORMAT JSON)
  SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
  WHERE a.status='published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
  AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
- AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key=a.asset_key)
+ AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version=a.attempt_id)
  ORDER BY a.superseded_at LIMIT 18 FOR UPDATE OF a SKIP LOCKED`, cutoff).Scan(&encoded)
 	if err != nil {
 		t.Fatal(err)

@@ -306,12 +306,12 @@ const listExpiredThumbnailAttemptIDs = `-- name: ListExpiredThumbnailAttemptIDs 
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
 AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
-ORDER BY expiry LIMIT $1 FOR UPDATE SKIP LOCKED
+ORDER BY expiry LIMIT 1 FOR UPDATE SKIP LOCKED
 `
 
-// The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
-func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredThumbnailAttemptIDs, limit)
+// The row FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
+func (q *Queries) ListExpiredThumbnailAttemptIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listExpiredThumbnailAttemptIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -406,18 +406,13 @@ const listSupersededThumbnailAttemptIDs = `-- name: ListSupersededThumbnailAttem
 SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
 WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
 AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
-AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
-ORDER BY a.superseded_at LIMIT $2 FOR UPDATE OF a SKIP LOCKED
+AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
+ORDER BY a.superseded_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED
 `
 
-type ListSupersededThumbnailAttemptIDsParams struct {
-	SupersededAt sql.NullTime `db:"superseded_at" json:"superseded_at"`
-	Limit        int32        `db:"limit" json:"limit"`
-}
-
-// The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
-func (q *Queries) ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listSupersededThumbnailAttemptIDs, arg.SupersededAt, arg.Limit)
+// The row CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
+func (q *Queries) ListSupersededThumbnailAttemptIDs(ctx context.Context, supersededAt sql.NullTime) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listSupersededThumbnailAttemptIDs, supersededAt)
 	if err != nil {
 		return nil, err
 	}

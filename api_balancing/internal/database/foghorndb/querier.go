@@ -708,7 +708,7 @@ type Querier interface {
 	ListChapterFinalizeSlotDemand(ctx context.Context) ([]ListChapterFinalizeSlotDemandRow, error)
 	ListClaimedIngestStopTargets(ctx context.Context, arg ListClaimedIngestStopTargetsParams) ([]ListClaimedIngestStopTargetsRow, error)
 	ListColdStorageUsage(ctx context.Context) ([]ListColdStorageUsageRow, error)
-	// The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
+	// The row CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
 	ListCollectableFailedThumbnailAttempts(ctx context.Context, arg ListCollectableFailedThumbnailAttemptsParams) ([]string, error)
 	// Authorities this cell can forget: past their validity, and issued so long ago
 	// that no older signed version of them can still verify, so forgetting the
@@ -782,8 +782,8 @@ type Querier interface {
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
 	// recording_hash and anchor_at place a chapter with its recording.
 	ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error)
-	// The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
-	ListExpiredThumbnailAttemptIDs(ctx context.Context, limit int32) ([]string, error)
+	// The row FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
+	ListExpiredThumbnailAttemptIDs(ctx context.Context) ([]string, error)
 	// Every complete copy of each artifact, ordered by node: the caller freezes
 	// from a copy on a node of the artifact's origin cluster, the only nodes the
 	// freeze authorizes. chapter_id names a finalized chapter the artifact plays.
@@ -972,8 +972,8 @@ type Querier interface {
 	// node's copy is a previous version too. A chapter that is being finalized
 	// again still serves its current version and names no copy.
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
-	// The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
-	ListSupersededThumbnailAttemptIDs(ctx context.Context, arg ListSupersededThumbnailAttemptIDsParams) ([]string, error)
+	// The row CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
+	ListSupersededThumbnailAttemptIDs(ctx context.Context, supersededAt sql.NullTime) ([]string, error)
 	ListTenantArtifactNodes(ctx context.Context, arg ListTenantArtifactNodesParams) ([]string, error)
 	ListTenantArtifactSessionNames(ctx context.Context, tenantID string) ([]sql.NullString, error)
 	ListTenantAuthorityGrants(ctx context.Context, tenantID string) ([]ListTenantAuthorityGrantsRow, error)

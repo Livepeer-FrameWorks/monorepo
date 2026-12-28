@@ -99,15 +99,15 @@ SET recovery_leased_until = NOW() + (sqlc.arg(lease_seconds)::bigint * INTERVAL 
 WHERE attempt_id = sqlc.arg(attempt_id) AND recovery_lease_token = sqlc.arg(lease_token);
 
 -- name: ListCollectableFailedThumbnailAttempts :many
--- The rows CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
+-- The row CollectFailedThumbnailAttempts takes first, for naming the attempt whose collection fails.
 SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
 WHERE a.status = 'failed'
   AND a.expiry < NOW() - (sqlc.arg(settle_seconds)::bigint * INTERVAL '1 second')
   AND a.backend_id = sqlc.arg(backend_id)::text
   AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-  AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+  AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
 ORDER BY a.expiry ASC
-LIMIT sqlc.arg(row_limit)
+LIMIT 1
 FOR UPDATE OF a SKIP LOCKED;
 
 -- name: FailExpiredThumbnailAttempts :one
@@ -151,7 +151,7 @@ WITH due AS MATERIALIZED (
     SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
     WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at < sqlc.arg(superseded_before)::timestamptz
       AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+      AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
     ORDER BY a.superseded_at ASC
     LIMIT sqlc.arg(row_limit)
     FOR UPDATE OF a SKIP LOCKED
@@ -182,7 +182,7 @@ WITH due AS MATERIALIZED (
       AND a.expiry < NOW() - (sqlc.arg(settle_seconds)::bigint * INTERVAL '1 second')
       AND a.backend_id = sqlc.arg(backend_id)::text
       AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at <= NOW())
-      AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
+      AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
     ORDER BY a.expiry ASC
     LIMIT sqlc.arg(row_limit)
     FOR UPDATE OF a SKIP LOCKED

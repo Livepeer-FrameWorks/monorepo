@@ -1190,14 +1190,16 @@
     "rows_scanned": 20000
   },
   "foghorn:ListSupersededThumbnailAttemptIDs@declared": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 4,
-    "rows_scanned": 20000
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 9,
+    "reason": "Names one attempt after a failed collection. The ordered index scan and its pointer check read one batch each: 9 RPCs, 4003 rows for the one returned.",
+    "rows_scanned": 4003
   },
   "foghorn:ListSupersededThumbnailAttemptIDs@distributed": {
-    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
-    "read_requests": 4,
-    "rows_scanned": 20000
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 9,
+    "reason": "Names one attempt after a failed collection. The ordered index scan and its pointer check read one batch each: 9 RPCs, 4003 rows for the one returned.",
+    "rows_scanned": 4003
   },
   "foghorn:ListTombstonedFederatedArtifactPointersForPurge@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
@@ -2759,5 +2761,53 @@
     "flags": ["SEQ_SCAN_LARGE"],
     "read_requests": 2,
     "rows_scanned": 8515
+  },
+  "foghorn:CollectFailedThumbnailAttempts@declared": {
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION"],
+    "read_requests": 311,
+    "reason": "Selection and pointer check are batched. The remaining RPCs are per deleted attempt: one row lock (FOR UPDATE SKIP LOCKED) and the two foreign-key cascades of the delete, 311 RPCs for 100 attempts. The statement returns one count row, so every scanned row counts as amplification.",
+    "rows_scanned": 1986
+  },
+  "foghorn:CollectFailedThumbnailAttempts@distributed": {
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION"],
+    "read_requests": 311,
+    "reason": "Selection and pointer check are batched. The remaining RPCs are per deleted attempt: one row lock (FOR UPDATE SKIP LOCKED) and the two foreign-key cascades of the delete, 311 RPCs for 100 attempts. The statement returns one count row, so every scanned row counts as amplification.",
+    "rows_scanned": 1986
+  },
+  "foghorn:CollectSupersededThumbnailAttempts@declared": {
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION"],
+    "read_requests": 311,
+    "reason": "Selection and pointer check are batched. The remaining RPCs are per deleted attempt: one row lock (FOR UPDATE SKIP LOCKED) and the two foreign-key cascades of the delete, 311 RPCs for 100 attempts. The statement returns one count row, so every scanned row counts as amplification.",
+    "rows_scanned": 4504
+  },
+  "foghorn:CollectSupersededThumbnailAttempts@distributed": {
+    "flags": ["MANY_READ_RPCS", "READ_AMPLIFICATION"],
+    "read_requests": 311,
+    "reason": "Selection and pointer check are batched. The remaining RPCs are per deleted attempt: one row lock (FOR UPDATE SKIP LOCKED) and the two foreign-key cascades of the delete, 311 RPCs for 100 attempts. The statement returns one count row, so every scanned row counts as amplification.",
+    "rows_scanned": 4504
+  },
+  "foghorn:FailExpiredThumbnailAttempts@declared": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 105,
+    "reason": "One row lock per failed attempt (FOR UPDATE SKIP LOCKED), 105 RPCs for 100 attempts; everything else is batched.",
+    "rows_scanned": 502
+  },
+  "foghorn:FailExpiredThumbnailAttempts@distributed": {
+    "flags": ["MANY_READ_RPCS"],
+    "read_requests": 105,
+    "reason": "One row lock per failed attempt (FOR UPDATE SKIP LOCKED), 105 RPCs for 100 attempts; everything else is batched.",
+    "rows_scanned": 502
+  },
+  "foghorn:ListCollectableFailedThumbnailAttempts@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 9,
+    "reason": "Names one attempt after a failed collection. The ordered index scan and its pointer check read one batch each: 9 RPCs, 1243 rows for the one returned.",
+    "rows_scanned": 1243
+  },
+  "foghorn:ListCollectableFailedThumbnailAttempts@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 9,
+    "reason": "Names one attempt after a failed collection. The ordered index scan and its pointer check read one batch each: 9 RPCs, 1243 rows for the one returned.",
+    "rows_scanned": 1243
   }
 }

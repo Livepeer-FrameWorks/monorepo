@@ -126,18 +126,18 @@ WHERE status = 'publishing' AND expiry>NOW() AND (publish_leased_until IS NULL O
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
 ORDER BY updated_at LIMIT $1;
 -- name: ListExpiredThumbnailAttemptIDs :many
--- The rows FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
+-- The row FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying', 'publishing') AND expiry<NOW()
 AND (publish_leased_until IS NULL OR publish_leased_until<=NOW())
 AND (recovery_next_attempt_at IS NULL OR recovery_next_attempt_at<=NOW())
-ORDER BY expiry LIMIT $1 FOR UPDATE SKIP LOCKED;
+ORDER BY expiry LIMIT 1 FOR UPDATE SKIP LOCKED;
 -- name: ListSupersededThumbnailAttemptIDs :many
--- The rows CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
+-- The row CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
 SELECT a.attempt_id FROM foghorn.thumbnail_task_assignment a
 WHERE a.status = 'published' AND a.superseded_at IS NOT NULL AND a.superseded_at<$1
 AND (a.recovery_next_attempt_at IS NULL OR a.recovery_next_attempt_at<=NOW())
-AND a.attempt_id IS DISTINCT FROM (SELECT p.active_version FROM foghorn.thumbnail_active_pointer p WHERE p.asset_key = a.asset_key)
-ORDER BY a.superseded_at LIMIT $2 FOR UPDATE OF a SKIP LOCKED;
+AND NOT EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer p WHERE p.active_version = a.attempt_id)
+ORDER BY a.superseded_at LIMIT 1 FOR UPDATE OF a SKIP LOCKED;
 -- name: ListStuckIncompleteThumbnailAttemptIDs :many
 SELECT attempt_id FROM foghorn.thumbnail_task_assignment WHERE status IN ('assigned', 'uploading', 'verifying') AND expiry>$1 AND updated_at<$2 LIMIT $3;
 -- name: AssetHasThumbnailAttempts :one
