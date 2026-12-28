@@ -922,6 +922,32 @@ message PushNodeCapacityResponse {
   bool delivered = 2;
 }
 
+message EraseTenantMediaRequest {
+  string tenant_id = 1;
+  // The operator who asked for the erasure; deletion events name them.
+  string requested_by_user_id = 2;
+  // The catalog still deletes streams of the account and needs this cell's
+  // answers for them. The cell keeps its other rows until this is false.
+  bool streams_pending = 3;
+}
+
+message EraseTenantMediaResponse {
+  // What the cell still holds. Empty means a recount found nothing.
+  repeated TenantMediaRemaining remaining = 1;
+}
+
+// TenantMediaRemaining is one thing a cell still holds of an account.
+message TenantMediaRemaining {
+  // stream, live_stream, processing_job, artifact, edge_copy, catalog, artifact_purge,
+  // thumbnail, upload, object, redis or row.
+  string kind = 1;
+  // The node, artifact, key prefix, kind of key or table it is on.
+  string name = 2;
+  int64 count = 3;
+  // Why it is still there, with the error when a step failed.
+  string detail = 4;
+}
+
 message GetTenantMediaFootprintRequest {
   string tenant_id = 1;
   int32 retention_limit_days = 2; // Zero is an explicitly uncapped target.
@@ -945,6 +971,12 @@ service TenantControlService {
   rpc TerminateStreamSessions(foghorn_control.TerminateStreamSessionsRequest) returns (foghorn_control.TerminateTenantStreamsResponse);
   // A separate method makes older cells refuse generation-fenced user requests.
   rpc TerminateClaimedStreamSessions(foghorn_control.TerminateStreamSessionsRequest) returns (foghorn_control.TerminateTenantStreamsResponse);
+  // EraseTenantMedia does one bounded pass that deletes what this cell holds of
+  // a closed account: its media, the copies on edge nodes, its rows and its
+  // Redis keys. It is safe to repeat; the account is erased from the cell when a
+  // pass returns nothing remaining. FAILED_PRECONDITION: this cell knows the
+  // account as open.
+  rpc EraseTenantMedia(EraseTenantMediaRequest) returns (EraseTenantMediaResponse);
   // InvalidateTenantCache clears cached suspension status for a tenant (called on reactivation)
   rpc InvalidateTenantCache(foghorn_control.InvalidateTenantCacheRequest) returns (foghorn_control.InvalidateTenantCacheResponse);
   // InvalidatePlaybackAuth tells Foghorn to send invalidate_sessions to every

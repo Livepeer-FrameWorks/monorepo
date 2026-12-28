@@ -102,6 +102,8 @@ WHERE COALESCE(a.backend_id, '') = ''
        OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), sqlc.arg(local_cluster_id)::text)
           = sqlc.arg(local_cluster_id)::text);
 
+-- Rows of a tenant that is being erased are left to the erasure, which keeps
+-- them until every node confirmed that its copy is gone.
 -- Pages by artifact_hash after after_hash. Rows the purge cannot free stay in
 -- the table, so the purge pages past them instead of rereading the same first
 -- page.
@@ -125,6 +127,7 @@ LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
   AND a.federated_pointer = false
   AND a.status = 'deleted'
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
   AND a.updated_at < NOW() - CAST(sqlc.arg(retention_interval) AS text)::interval
   AND a.catalog_revision > 0
   AND a.catalog_synced_rev >= a.catalog_revision
@@ -159,6 +162,7 @@ LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.artifact_type IN ('clip', 'dvr', 'vod', 'chapter')
   AND a.federated_pointer = false
   AND a.status = 'deleted'
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
   AND a.updated_at < NOW() - CAST(sqlc.arg(retention_interval) AS text)::interval
   AND a.catalog_revision > 0
   AND a.catalog_synced_rev >= a.catalog_revision
@@ -188,6 +192,7 @@ JOIN foghorn.media_object_authority_projection AS authority
  AND authority.artifact_hash = artifact.artifact_hash
  AND authority.lifecycle = 'tombstone'
 WHERE artifact.federated_pointer = true
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = artifact.tenant_id)
   AND artifact.status = 'deleted'
   AND (
       artifact.federated_purge_token IS NULL
@@ -215,6 +220,7 @@ SELECT artifact.artifact_hash, artifact.tenant_id::text,
        COALESCE(artifact.backend_id, '')::text AS backend_id
 FROM foghorn.artifacts AS artifact
 WHERE artifact.federated_pointer = true
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = artifact.tenant_id)
   AND artifact.status IN ('ready', 'deleted')
   AND (
       artifact.federated_purge_token IS NULL
@@ -268,6 +274,7 @@ SELECT artifact.artifact_hash, artifact.tenant_id::text,
        END::text AS purge_kind
 FROM foghorn.artifacts AS artifact
 WHERE artifact.federated_pointer = true
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = artifact.tenant_id)
   AND artifact.status = 'deleted'
   AND artifact.federated_purge_token IS NOT NULL
   AND artifact.federated_purge_lease_until <= NOW()
@@ -496,7 +503,14 @@ UPDATE foghorn.artifacts
 SET status = 'aborting', updated_at = NOW()
 WHERE artifact_hash = $1 AND tenant_id = $2 AND status = 'uploading';
 
+-- An orphaned copy of a tenant that is being erased stays: the node may be
+-- offline, and the erasure waits for its confirmation.
 -- name: PurgeStaleArtifactNodes :execrows
-DELETE FROM foghorn.artifact_nodes
-WHERE is_orphaned = true
-  AND last_seen_at < NOW() - INTERVAL '7 days';
+DELETE FROM foghorn.artifact_nodes AS node
+WHERE node.is_orphaned = true
+  AND node.last_seen_at < NOW() - INTERVAL '7 days'
+  AND NOT EXISTS (
+      SELECT 1 FROM foghorn.artifacts artifact
+      JOIN foghorn.tenant_erasures erasure ON erasure.tenant_id = artifact.tenant_id
+      WHERE artifact.artifact_hash = node.artifact_hash
+  );

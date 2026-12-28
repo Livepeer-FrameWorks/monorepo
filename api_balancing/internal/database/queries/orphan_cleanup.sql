@@ -34,10 +34,17 @@ WHERE a.artifact_type = 'vod'
   AND a.updated_at < NOW() - CAST(sqlc.arg(max_age) AS text)::interval
 LIMIT 100;
 
+-- An orphaned copy of a tenant that is being erased stays: the node may be
+-- offline, and the erasure waits for its confirmation.
 -- name: DeleteStaleOrphanedArtifactNodes :execrows
-DELETE FROM foghorn.artifact_nodes
-WHERE is_orphaned = true
-  AND last_seen_at < NOW() - INTERVAL '24 hours';
+DELETE FROM foghorn.artifact_nodes AS node
+WHERE node.is_orphaned = true
+  AND node.last_seen_at < NOW() - INTERVAL '24 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM foghorn.artifacts artifact
+      JOIN foghorn.tenant_erasures erasure ON erasure.tenant_id = artifact.tenant_id
+      WHERE artifact.artifact_hash = node.artifact_hash
+  );
 
 -- Clips and VODs (DVR chapters are VODs) deleted within the window, newest
 -- first. A node that could fetch the tenant's media may hold relay caches of

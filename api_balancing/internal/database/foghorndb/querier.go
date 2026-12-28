@@ -24,6 +24,8 @@ type Querier interface {
 	ActiveProcessingTranscodeJobContext(ctx context.Context, artifactHash string) (ActiveProcessingTranscodeJobContextRow, error)
 	AdmissionPushTargetAttemptCurrent(ctx context.Context, arg AdmissionPushTargetAttemptCurrentParams) (bool, error)
 	AdmitPullUpstream(ctx context.Context, arg AdmitPullUpstreamParams) (json.RawMessage, error)
+	// As AdoptCellStoreForUnattributedPurgeableArtifacts, for one erased tenant.
+	AdoptCellStoreForErasedTenantArtifacts(ctx context.Context, arg AdoptCellStoreForErasedTenantArtifactsParams) (int64, error)
 	// One Foghorn database has one immutable store, cell_storage_identity, which
 	// the cell's first boot proved against the existing backend. A locally-owned
 	// row without a recorded backend was written before attribution existed or
@@ -109,6 +111,7 @@ type Querier interface {
 	CacheProcessingJobDispatchPolicy(ctx context.Context, arg CacheProcessingJobDispatchPolicyParams) (int64, error)
 	CancelClipProcessingJobs(ctx context.Context, artifactHash sql.NullString) error
 	CancelProcessingNodeReservation(ctx context.Context, arg CancelProcessingNodeReservationParams) (int64, error)
+	CancelTenantProcessingJobs(ctx context.Context, tenantID string) (int64, error)
 	CellStorageIdentityCommitted(ctx context.Context) (bool, error)
 	ClaimAdmissionEffects(ctx context.Context, arg ClaimAdmissionEffectsParams) ([]ClaimAdmissionEffectsRow, error)
 	ClaimArtifactEvents(ctx context.Context, arg ClaimArtifactEventsParams) ([]ClaimArtifactEventsRow, error)
@@ -196,6 +199,7 @@ type Querier interface {
 	// its id.
 	CloseOpenDVRChapterAt(ctx context.Context, arg CloseOpenDVRChapterAtParams) (int64, error)
 	ClosePreviousCurrentDVRChapters(ctx context.Context, arg ClosePreviousCurrentDVRChaptersParams) (int64, error)
+	CloseTenantErasure(ctx context.Context, tenantID string) (int64, error)
 	// Deletes up to row_limit failed attempts recorded on this cell's store whose uploads and promotion copies can no
 	// longer land, oldest expiry first, and enqueues their staged and candidate objects. A version segment is the token of
 	// the completion that wrote it, so a segment that the pointer or an attempt that is not failed carries is left out: one
@@ -272,10 +276,12 @@ type Querier interface {
 	// Stored indexes found not to describe their media: those whose rebuild is
 	// still allowed, and those past the attempt limit, which stay reported.
 	CountStoredIndexProblems(ctx context.Context, maxAttempts int32) (CountStoredIndexProblemsRow, error)
+	CountTenantErasureArtifacts(ctx context.Context, tenantID string) (CountTenantErasureArtifactsRow, error)
 	CountTerminalArtifactsWithSyncInProgress(ctx context.Context) (int64, error)
 	// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
 	// without locking them, for a dry run's read-only transaction.
 	CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error)
+	CountUnsweptTenantErasureAssets(ctx context.Context, tenantID string) (int64, error)
 	// Served stored indexes not yet read against their current index key, media
 	// key and catalog duration, and those stored without a media identity.
 	CountUnverifiedStoredIndexes(ctx context.Context, tenantID string) (CountUnverifiedStoredIndexesRow, error)
@@ -325,6 +331,7 @@ type Querier interface {
 	DeleteDeliveredManagedStreamPlacement(ctx context.Context, arg DeleteDeliveredManagedStreamPlacementParams) (int64, error)
 	DeleteDeliveredPushTargetStatus(ctx context.Context, arg DeleteDeliveredPushTargetStatusParams) (int64, error)
 	DeleteDeliveredSigningKeyUse(ctx context.Context, arg DeleteDeliveredSigningKeyUseParams) (int64, error)
+	DeleteErasedAssetCleanupRows(ctx context.Context, assetKey string) error
 	DeleteExpiredNodeAdmissionProofNonces(ctx context.Context) error
 	DeleteFencedFederatedArtifactPointer(ctx context.Context, arg DeleteFencedFederatedArtifactPointerParams) (int64, error)
 	DeleteFreezePublicationLedgerKeys(ctx context.Context, objectKeys []string) error
@@ -338,7 +345,12 @@ type Querier interface {
 	// Removes the listed rows once their objects are deleted, fenced on the lease token like FailStagingCleanupItems.
 	DeleteStagingCleanupItems(ctx context.Context, arg DeleteStagingCleanupItemsParams) (int64, error)
 	DeleteStaleControlReplicas(ctx context.Context, retentionSeconds int32) (int64, error)
+	// An orphaned copy of a tenant that is being erased stays: the node may be
+	// offline, and the erasure waits for its confirmation.
 	DeleteStaleOrphanedArtifactNodes(ctx context.Context) (int64, error)
+	// An artifact no delete call takes: a pointer to another cell's artifact, or a
+	// chapter whose recording is gone.
+	DeleteTenantArtifactForErasure(ctx context.Context, arg DeleteTenantArtifactForErasureParams) (int64, error)
 	DeleteTenantAuthorityGrants(ctx context.Context, tenantID string) error
 	DeleteTenantNodeAdmissions(ctx context.Context, tenantID string) (int64, error)
 	DeleteVODMetadata(ctx context.Context, artifactHash string) error
@@ -604,6 +616,7 @@ type Querier interface {
 	GetStreamIngestStates(ctx context.Context, arg GetStreamIngestStatesParams) ([]GetStreamIngestStatesRow, error)
 	GetStreamRuntimeDiagnosis(ctx context.Context, arg GetStreamRuntimeDiagnosisParams) (json.RawMessage, error)
 	GetSyncCompletionAttempt(ctx context.Context, arg GetSyncCompletionAttemptParams) (GetSyncCompletionAttemptRow, error)
+	GetTenantAuthorityForErasure(ctx context.Context, tenantID string) (GetTenantAuthorityForErasureRow, error)
 	GetTenantAuthorityProjection(ctx context.Context, tenantID string) (GetTenantAuthorityProjectionRow, error)
 	// Use the same origin-owned bytes as the write cap, including retained upload
 	// originals without charging the same source object twice. One statement keeps
@@ -812,6 +825,13 @@ type Querier interface {
 	ListDeletedRelayCacheableArtifactsAfter(ctx context.Context, arg ListDeletedRelayCacheableArtifactsAfterParams) ([]ListDeletedRelayCacheableArtifactsAfterRow, error)
 	ListDeletedVODNodes(ctx context.Context, maxAge string) ([]ListDeletedVODNodesRow, error)
 	ListEndedPublisherClaimNodes(ctx context.Context, arg ListEndedPublisherClaimNodesParams) ([]string, error)
+	// The assets among hashes that belong to an erased tenant.
+	ListErasedAssets(ctx context.Context, assetKeys []string) ([]ListErasedAssetsRow, error)
+	// The one read that skips the retention of deleted artifacts. It answers only
+	// for a tenant with an erasure on record, whose artifacts are all deleted, and
+	// only rows whose deletion the catalog acknowledged and no node has a copy of.
+	// A pointer has no catalog entry of its own.
+	ListErasedTenantPurgeableArtifacts(ctx context.Context, arg ListErasedTenantPurgeableArtifactsParams) ([]ListErasedTenantPurgeableArtifactsRow, error)
 	ListEvictableDVRSegments(ctx context.Context, arg ListEvictableDVRSegmentsParams) ([]string, error)
 	ListExhaustedProcessingJobIDs(ctx context.Context, arg ListExhaustedProcessingJobIDsParams) ([]string, error)
 	// The ledger rows of the named segments, read by a segment record batch under
@@ -925,6 +945,8 @@ type Querier interface {
 	// An attempt whose completion still holds its publish lease is in flight, not crashed.
 	ListPublishingThumbnailAttempts(ctx context.Context, limit int32) ([]ListPublishingThumbnailAttemptsRow, error)
 	ListPurgeableAdmissionEffectFences(ctx context.Context, fences json.RawMessage) ([]ListPurgeableAdmissionEffectFencesRow, error)
+	// Rows of a tenant that is being erased are left to the erasure, which keeps
+	// them until every node confirmed that its copy is gone.
 	// Pages by artifact_hash after after_hash. Rows the purge cannot free stay in
 	// the table, so the purge pages past them instead of rereading the same first
 	// page.
@@ -1061,7 +1083,15 @@ type Querier interface {
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, supersededAt sql.NullTime) ([]string, error)
 	ListTenantArtifactNodes(ctx context.Context, arg ListTenantArtifactNodesParams) ([]string, error)
 	ListTenantArtifactSessionNames(ctx context.Context, tenantID string) ([]sql.NullString, error)
+	ListTenantArtifactsToErase(ctx context.Context, arg ListTenantArtifactsToEraseParams) ([]ListTenantArtifactsToEraseRow, error)
 	ListTenantAuthorityGrants(ctx context.Context, tenantID string) ([]ListTenantAuthorityGrantsRow, error)
+	ListTenantErasureAssetKeys(ctx context.Context, tenantID string) ([]string, error)
+	// The tenant's deleted artifacts with the nodes that still have a copy on
+	// record and the nodes that confirmed after media_deleted_at that they hold none.
+	ListTenantErasureCopies(ctx context.Context, arg ListTenantErasureCopiesParams) ([]ListTenantErasureCopiesRow, error)
+	ListTenantErasureNames(ctx context.Context, tenantID string) ([]string, error)
+	// Streams with thumbnails and no cleanup recorded yet.
+	ListTenantStreamsWithThumbnails(ctx context.Context, arg ListTenantStreamsWithThumbnailsParams) ([]string, error)
 	ListThumbnailDestinations(ctx context.Context, arg ListThumbnailDestinationsParams) ([]ListThumbnailDestinationsRow, error)
 	ListThumbnailObjects(ctx context.Context, attemptID string) ([]ListThumbnailObjectsRow, error)
 	// A signed tombstone is the resurrection/version fence, but the pointer row is
@@ -1072,6 +1102,7 @@ type Querier interface {
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
 	// A chapter comes with its recording while its chapter row still names it.
 	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
+	ListUnsweptTenantErasureAssets(ctx context.Context, arg ListUnsweptTenantErasureAssetsParams) ([]string, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
 	LockActiveStreamIngestSession(ctx context.Context, arg LockActiveStreamIngestSessionParams) (LockActiveStreamIngestSessionRow, error)
@@ -1228,6 +1259,7 @@ type Querier interface {
 	MarkTenantAuthorityLocalIngestReady(ctx context.Context, arg MarkTenantAuthorityLocalIngestReadyParams) (int64, error)
 	MarkTenantAuthorityLocalReadReady(ctx context.Context, arg MarkTenantAuthorityLocalReadReadyParams) (int64, error)
 	MarkTenantAuthorityLocalSourceReady(ctx context.Context, arg MarkTenantAuthorityLocalSourceReadyParams) (int64, error)
+	MarkTenantErasureAssetSwept(ctx context.Context, arg MarkTenantErasureAssetSweptParams) error
 	MarkThumbnailProjected(ctx context.Context, arg MarkThumbnailProjectedParams) (int64, error)
 	MarkThumbnailPublished(ctx context.Context, attemptID string) (int64, error)
 	// The served key's convergence belongs to the version that took over, so the displaced one's reassert clock goes.
@@ -1291,6 +1323,8 @@ type Querier interface {
 	// The newest result of each node's attempt stays however old it is: it is what rollout status shows
 	// for that attempt. Only results a newer one of their attempt superseded are deleted.
 	PurgeOldNodeUpdateResults(ctx context.Context, arg PurgeOldNodeUpdateResultsParams) (int64, error)
+	// An orphaned copy of a tenant that is being erased stays: the node may be
+	// offline, and the erasure waits for its confirmation.
 	PurgeStaleArtifactNodes(ctx context.Context) (int64, error)
 	PurgeTerminalAdmissionEffects(ctx context.Context, olderThanMs int64) (int64, error)
 	PurgeTerminalOfflineEffects(ctx context.Context, olderThanMs int64) (int64, error)
@@ -1410,6 +1444,9 @@ type Querier interface {
 	// duration it was read against (verified_for). An index that describes its
 	// media clears the problem and the repair attempts.
 	RecordStoredIndexVerification(ctx context.Context, arg RecordStoredIndexVerificationParams) (int64, error)
+	// Records every asset key of the tenant that a row still names. Thumbnails of a
+	// live stream are kept under the stream's ID.
+	RecordTenantErasureAssets(ctx context.Context, tenantID string) (int64, error)
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
 	// Refreshes presence for the copies unchanged inventory snapshots of several
 	// nodes still assert, one (node, artifact, report time) triple per copy, and
@@ -1633,6 +1670,9 @@ type Querier interface {
 	// Records how far the fan-out of this version got: done, or still pending with
 	// the reason. A newer replace that took the row over is left alone.
 	SettleReplacedVersionFanout(ctx context.Context, arg SettleReplacedVersionFanoutParams) error
+	// media_deleted_at holds while every artifact of the tenant is deleted. An
+	// artifact that comes back clears it, so its copies are confirmed again.
+	SettleTenantErasureMedia(ctx context.Context, arg SettleTenantErasureMediaParams) (SettleTenantErasureMediaRow, error)
 	SettleThumbnailRecoveryDone(ctx context.Context, arg SettleThumbnailRecoveryDoneParams) error
 	SkipReconnectPushTargetActivationByID(ctx context.Context, arg SkipReconnectPushTargetActivationByIDParams) (int64, error)
 	// The chapters go for the reason their recording did.
@@ -1648,6 +1688,7 @@ type Querier interface {
 	// the same conditions as UpdateNodeUpdateProgressIfUnchanged. It replaces the
 	// saved attempt; an empty attempt ID saves an attempt sent without one.
 	StartNodeUpdateAttemptIfUnchanged(ctx context.Context, arg StartNodeUpdateAttemptIfUnchangedParams) (int64, error)
+	StartTenantErasure(ctx context.Context, tenantID string) error
 	// Every Foghorn record that keeps an asset's objects from a records reclaim. The tables keyed to an artifact row
 	// (nodes, upload metadata, chapters, segments) cascade with it, so the row stands for them.
 	StorageNoRecordReclaimHolds(ctx context.Context, assetKey string) (StorageNoRecordReclaimHoldsRow, error)
@@ -1660,6 +1701,7 @@ type Querier interface {
 	StorePlacementMembershipSnapshot(ctx context.Context, arg StorePlacementMembershipSnapshotParams) (int64, error)
 	SumTenantActiveArtifactBytes(ctx context.Context, tenantID string) (int64, error)
 	SupersedeOfflineEffect(ctx context.Context, arg SupersedeOfflineEffectParams) (int64, error)
+	TenantIsErased(ctx context.Context, tenantID string) (bool, error)
 	ThumbnailParentTombstoned(ctx context.Context, artifactHash string) (sql.NullBool, error)
 	ThumbnailProjectionEligible(ctx context.Context, attemptID string) (bool, error)
 	ThumbnailRecoveryBacklog(ctx context.Context, updatedAt time.Time) (int32, error)

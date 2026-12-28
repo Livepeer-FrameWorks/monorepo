@@ -213,6 +213,26 @@ func (m *PlacementMembership) Inventory(tenantID string, clusterIDs []string, re
 	return out, nil
 }
 
+// Nodes returns the cluster of every edge node the held membership lists,
+// connected or not.
+func (m *PlacementMembership) Nodes() (map[string]string, error) {
+	if m == nil {
+		return nil, ErrPlacementMembershipUnavailable
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.legacy || m.view == nil {
+		return nil, ErrPlacementMembershipUnavailable
+	}
+	nodes := map[string]string{}
+	for _, listed := range m.view.nodes {
+		for _, node := range listed {
+			nodes[node.GetNodeId()] = node.GetClusterId()
+		}
+	}
+	return nodes, nil
+}
+
 // StorageBacking answers a cluster's S3 storage descriptor from the held
 // membership. listed is false when the membership does not list the cluster,
 // active or not. ErrPlacementMembershipUnavailable means the snapshot cannot

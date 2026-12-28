@@ -324,17 +324,22 @@ func newFixtureStoreWithMatcher(t *testing.T, cellID string, matcher sqlmock.Que
 
 func expectLockAndNoCurrent(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256")).WillReturnError(sqlmock.ErrCancelled)
 }
 
 func expectApplyPrefix(mock sqlmock.Sqlmock) {
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256, payload")).WillReturnRows(sqlmock.NewRows([]string{"authority_version", "payload_sha256", "payload", "valid_until"}))
 	mock.ExpectExec(regexp.QuoteMeta("INSERT INTO foghorn.media_authorities")).WillReturnResult(sqlmock.NewResult(1, 1))
+}
+
+func expectMediaAuthorityApplyStart(mock sqlmock.Sqlmock) {
+	expectMediaAuthorityLockTimeout(mock)
+	mock.ExpectQuery("SELECT 1 FROM foghorn.tenant_erasures").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 }
 
 func expectMediaAuthorityLockTimeout(mock sqlmock.Sqlmock) {
@@ -404,7 +409,7 @@ func TestStoreApplyIsIdempotentAndRejectsRollbackAndConflict(t *testing.T) {
 			store, mock, closeDB := newFixtureStore(t, "cell-a")
 			defer closeDB()
 			mock.ExpectBegin()
-			expectMediaAuthorityLockTimeout(mock)
+			expectMediaAuthorityApplyStart(mock)
 			mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 			mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256, payload")).WillReturnRows(
 				sqlmock.NewRows([]string{"authority_version", "payload_sha256", "payload", "valid_until"}).AddRow(test.version, test.digest, signed.GetEnvelope().GetPayload(), storeFixtureNow.Add(time.Hour)),
@@ -437,7 +442,7 @@ func TestCommittedDuplicateObserverRetryIsNotPersistenceFailure(t *testing.T) {
 	wantErr := errors.New("authority confirmation pending")
 	store.SetApplyObserver(func(context.Context, ApplyResult) error { return wantErr })
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT authority_version, payload_sha256, payload").WillReturnRows(
 		sqlmock.NewRows([]string{"authority_version", "payload_sha256", "payload", "valid_until"}).
@@ -468,7 +473,7 @@ func TestStoreApplyRejectsNewerActiveObjectAfterTombstone(t *testing.T) {
 	activeEncoded, _ := signedArtifactFixture(t, mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE, 2)
 
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256, payload")).WillReturnRows(
@@ -497,7 +502,7 @@ func TestStoreApplyRejectsNewerObjectWhenCurrentLifecycleIsCorrupt(t *testing.T)
 	activeEncoded, _ := signedArtifactFixture(t, mediaauthoritypb.AuthorityLifecycle_AUTHORITY_LIFECYCLE_ACTIVE, 2)
 
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256, payload")).WillReturnRows(

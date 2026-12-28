@@ -535,6 +535,7 @@ func TestReconcileOrphaned_CreatesLifecycleRow(t *testing.T) {
 	// Batch check — hash not found
 	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectQuery("ListErasedAssets").WillReturnRows(sqlmock.NewRows([]string{"asset_key", "artifact_type"}))
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO foghorn.artifacts").
@@ -578,6 +579,7 @@ func TestReconcileOrphaned_DVROrphanSkipped(t *testing.T) {
 	// before any INSERT into foghorn.artifacts.
 	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectQuery("ListErasedAssets").WillReturnRows(sqlmock.NewRows([]string{"asset_key", "artifact_type"}))
 
 	count := r.reconcileOrphaned(context.Background())
 	if count != 0 {
@@ -653,6 +655,7 @@ func TestReconcileOrphaned_CommodoreFails_Skips(t *testing.T) {
 
 	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectQuery("ListErasedAssets").WillReturnRows(sqlmock.NewRows([]string{"asset_key", "artifact_type"}))
 
 	count := r.reconcileOrphaned(context.Background())
 	if count != 0 {
@@ -686,6 +689,7 @@ func TestReconcileOrphaned_RespectsBatchSize(t *testing.T) {
 
 	mock.ExpectQuery("SELECT artifact_hash FROM foghorn.artifacts").
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectQuery("ListErasedAssets").WillReturnRows(sqlmock.NewRows([]string{"asset_key", "artifact_type"}))
 
 	mock.ExpectBegin()
 	mock.ExpectExec("INSERT INTO foghorn.artifacts").

@@ -55,11 +55,18 @@ func (q *Queries) AdvanceNodeRelayDeleteCursor(ctx context.Context, arg AdvanceN
 }
 
 const deleteStaleOrphanedArtifactNodes = `-- name: DeleteStaleOrphanedArtifactNodes :execrows
-DELETE FROM foghorn.artifact_nodes
-WHERE is_orphaned = true
-  AND last_seen_at < NOW() - INTERVAL '24 hours'
+DELETE FROM foghorn.artifact_nodes AS node
+WHERE node.is_orphaned = true
+  AND node.last_seen_at < NOW() - INTERVAL '24 hours'
+  AND NOT EXISTS (
+      SELECT 1 FROM foghorn.artifacts artifact
+      JOIN foghorn.tenant_erasures erasure ON erasure.tenant_id = artifact.tenant_id
+      WHERE artifact.artifact_hash = node.artifact_hash
+  )
 `
 
+// An orphaned copy of a tenant that is being erased stays: the node may be
+// offline, and the erasure waits for its confirmation.
 func (q *Queries) DeleteStaleOrphanedArtifactNodes(ctx context.Context) (int64, error) {
 	result, err := q.db.ExecContext(ctx, deleteStaleOrphanedArtifactNodes)
 	if err != nil {

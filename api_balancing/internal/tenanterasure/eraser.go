@@ -1,0 +1,436 @@
+// Package tenanterasure deletes what one media cell holds of a closed account:
+// its media, the copies on edge nodes, its rows and its Redis keys.
+package tenanterasure
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"frameworks/api_balancing/internal/artifacts"
+	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/jobs"
+	"frameworks/api_balancing/internal/storage"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+)
+
+const (
+	// deleteTime bounds the deletions one pass starts. The caller repeats the
+	// pass until nothing remains.
+	deleteTime     = 30 * time.Second
+	deletePage     = 100
+	copiesPage     = 1000
+	purgePerPass   = 500
+	sweepsPerPass  = 500
+	sendsPerPass   = 2000
+	namedPerReport = 5
+)
+
+// ErrTenantOpen refuses the erasure of an account this cell knows as open.
+var ErrTenantOpen = errors.New("the account is not closed in this cell")
+
+// Deleter is the deletion path of one artifact, as a tenant's own delete uses
+// it.
+type Deleter interface {
+	// DeleteArtifact deletes one clip, recording or video.
+	DeleteArtifact(ctx context.Context, tenantID, requestedBy, artifactType, hash string) error
+	// StopStreams ends the tenant's live streams.
+	StopStreams(ctx context.Context, tenantID string) error
+}
+
+// ObjectStore is the cell's own object storage.
+type ObjectStore interface {
+	DeletePrefix(ctx context.Context, prefix string) (int, error)
+	ListPrefix(ctx context.Context, prefix string) ([]string, error)
+	ListMultipartUploads(ctx context.Context, prefix string) ([]storage.OpenUpload, error)
+	AbortMultipartUpload(ctx context.Context, key, uploadID string) error
+}
+
+// KeyStore is the cell's Redis state.
+type KeyStore interface {
+	EraseTenantKeys(ctx context.Context, cells []string, tenantID string, names map[string]struct{}, now time.Time) (map[string]int64, error)
+}
+
+// Eraser erases accounts from one cell.
+type Eraser struct {
+	DB      *sql.DB
+	Logger  logging.Logger
+	Deleter Deleter
+	Cleaner *artifacts.Cleaner
+	// Objects is nil in a cell without storage of its own.
+	Objects ObjectStore
+	// Keys is nil in a cell without Redis.
+	Keys KeyStore
+	// Cells are the cell IDs that start the cell's Redis keys.
+	Cells []string
+	// Nodes returns the cluster of every edge node of the cell, connected or not.
+	Nodes func() (map[string]string, error)
+	// MayHold reports whether a node of the cluster can have the tenant's media.
+	MayHold func(ctx context.Context, clusterID, tenantID string) (bool, error)
+	// Send tells a node to delete an artifact.
+	Send func(nodeID, artifactType, hash string) error
+}
+
+// Remaining is one thing the cell still holds of the account.
+type Remaining struct {
+	// Kind says what it is, for example edge_copy.
+	Kind string
+	// Name is the node, prefix or table it is on.
+	Name  string
+	Count int64
+	// Detail says why it is still there.
+	Detail string
+}
+
+type pass struct {
+	*Eraser
+	tenant, requestedBy string
+	streamsPending      bool
+	queries             *foghorndb.Queries
+	remaining           []Remaining
+}
+
+func (p *pass) remains(kind, name string, count int64, detail string) {
+	p.remaining = append(p.remaining, Remaining{Kind: kind, Name: name, Count: count, Detail: detail})
+}
+
+func (p *pass) failed(kind, name string, err error) {
+	p.Logger.WithError(err).WithFields(logging.Fields{"tenant_id": p.tenant, "step": kind, "name": name}).Warn("Tenant erasure step failed; the next pass repeats it")
+	p.remains(kind, name, 1, err.Error())
+}
+
+// Run does one pass over the tenant and returns what the cell still holds; an
+// empty list says that a recount found nothing. A pass is bounded and safe to
+// repeat, also at the same time on another replica. An error means the pass did
+// not start.
+//
+// streamsPending says that the catalog still deletes streams of the account. It
+// needs the cell's answers for them, so the rows and keys stay until then.
+func (e *Eraser) Run(ctx context.Context, tenantID, requestedBy string, streamsPending bool) ([]Remaining, error) {
+	p := &pass{Eraser: e, tenant: tenantID, requestedBy: requestedBy, streamsPending: streamsPending, queries: foghorndb.New(e.DB)}
+	authority, err := p.queries.GetTenantAuthorityForErasure(ctx, tenantID)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("read the account's state in this cell: %w", err)
+	case !authority.Expired && authority.DecisionReason != "account_closed":
+		return nil, ErrTenantOpen
+	}
+	if err := p.queries.StartTenantErasure(ctx, tenantID); err != nil {
+		return nil, fmt.Errorf("record the erasure: %w", err)
+	}
+	if _, err := p.queries.RecordTenantErasureAssets(ctx, tenantID); err != nil {
+		return nil, fmt.Errorf("record the account's asset keys: %w", err)
+	}
+	p.run(ctx)
+	return p.remaining, nil
+}
+
+func (p *pass) run(ctx context.Context) {
+	if err := p.Deleter.StopStreams(ctx, p.tenant); err != nil {
+		p.failed("live_stream", "", err)
+	}
+	p.deleteMedia(ctx)
+	settled, err := p.queries.SettleTenantErasureMedia(ctx, foghorndb.SettleTenantErasureMediaParams{TenantID: p.tenant, UploadWindow: storage.LongestUploadURL.String()})
+	if err != nil {
+		p.failed("artifact", "", err)
+		return
+	}
+	if settled.MediaDeletedAt.Valid {
+		if gone, copiesErr := p.dropCopies(ctx); copiesErr != nil {
+			p.failed("edge_copy", "", copiesErr)
+		} else if len(gone) > 0 {
+			if _, purgeErr := jobs.PurgeErasedTenantArtifacts(ctx, p.DB, p.Cleaner, p.Logger, p.tenant, gone); purgeErr != nil {
+				p.failed("artifact_purge", "", purgeErr)
+			}
+		}
+	}
+	counts, err := p.queries.CountTenantErasureArtifacts(ctx, p.tenant)
+	if err != nil {
+		p.failed("artifact", "", err)
+		return
+	}
+	if counts.Undeleted > 0 {
+		p.remains("artifact", "", counts.Undeleted, "not deleted yet")
+	}
+	if counts.Unacknowledged > 0 {
+		p.remains("catalog", "", counts.Unacknowledged, "the catalog has not acknowledged the deletion")
+	}
+	if rest := counts.Total - counts.Undeleted - counts.Unacknowledged; rest > 0 {
+		p.remains("artifact_purge", "", rest, "deleted artifacts that still have a row")
+	}
+	if counts.ThumbnailSweeps > 0 {
+		p.remains("thumbnail", "", counts.ThumbnailSweeps, "thumbnail directories that are swept a second time")
+	}
+	if counts.Total > 0 || counts.ThumbnailSweeps > 0 {
+		return
+	}
+	if !settled.UploadsExpired {
+		p.remains("upload", "", 1, fmt.Sprintf("uploads that were allowed before the deletion can arrive until %s", settled.MediaDeletedAt.Time.Add(storage.LongestUploadURL).UTC().Format(time.RFC3339)))
+		return
+	}
+	p.sweepObjects(ctx)
+	if p.streamsPending {
+		p.remains("stream", "", 1, "the catalog has not finished deleting the account's streams")
+	}
+	if len(p.remaining) > 0 {
+		return
+	}
+	p.deleteRowsAndKeys(ctx)
+}
+
+// deleteMedia deletes what is not deleted yet through the calls a tenant's own
+// delete uses. A hold or a missing expiry keeps nothing here.
+func (p *pass) deleteMedia(ctx context.Context) {
+	if _, err := p.queries.CancelTenantProcessingJobs(ctx, p.tenant); err != nil {
+		p.failed("processing_job", "", err)
+	}
+	streams, err := p.queries.ListTenantStreamsWithThumbnails(ctx, foghorndb.ListTenantStreamsWithThumbnailsParams{TenantID: p.tenant, PageSize: sweepsPerPass})
+	if err != nil {
+		p.failed("thumbnail", "", err)
+	}
+	for _, stream := range streams {
+		if err := control.RecordStreamCleanupObligation(ctx, p.DB, p.tenant, stream); err != nil {
+			p.failed("thumbnail", stream, err)
+		}
+	}
+	until := time.Now().Add(deleteTime)
+	failures := 0
+	for time.Now().Before(until) && ctx.Err() == nil {
+		page, err := p.queries.ListTenantArtifactsToErase(ctx, foghorndb.ListTenantArtifactsToEraseParams{TenantID: p.tenant, PageSize: deletePage})
+		if err != nil {
+			p.failed("artifact", "", err)
+			return
+		}
+		failedInPage := 0
+		for _, artifact := range page {
+			if ctx.Err() != nil {
+				return
+			}
+			if artifact.FederatedPointer || artifact.OriginType == "dvr_chapter" || artifact.ArtifactType == "chapter" {
+				_, err = p.queries.DeleteTenantArtifactForErasure(ctx, foghorndb.DeleteTenantArtifactForErasureParams{ArtifactHash: artifact.ArtifactHash, TenantID: p.tenant})
+			} else {
+				err = p.Deleter.DeleteArtifact(ctx, p.tenant, p.requestedBy, artifact.ArtifactType, artifact.ArtifactHash)
+			}
+			if err != nil {
+				failedInPage++
+				if failures++; failures <= namedPerReport {
+					p.failed("artifact", artifact.ArtifactHash, err)
+				}
+			}
+		}
+		control.NotifyCatalogDirty()
+		// The rows that failed fill the next page again.
+		if len(page) < deletePage || failedInPage > 0 {
+			return
+		}
+	}
+}
+
+// dropCopies tells every node that can have a copy of a deleted artifact to
+// delete it, reports the nodes that have not confirmed, and returns the
+// artifacts no node has.
+func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
+	nodes, err := p.Nodes()
+	if err != nil {
+		return nil, fmt.Errorf("list the cell's edge nodes: %w", err)
+	}
+	var candidates []string
+	unknown := map[string]string{}
+	for node, cluster := range nodes {
+		may, holdErr := p.MayHold(ctx, cluster, p.tenant)
+		if holdErr != nil {
+			unknown[node] = holdErr.Error()
+		}
+		if may || holdErr != nil {
+			candidates = append(candidates, node)
+		}
+	}
+	owed := map[string]int64{}
+	sends := 0
+	for after := ""; ; {
+		page, err := p.queries.ListTenantErasureCopies(ctx, foghorndb.ListTenantErasureCopiesParams{TenantID: p.tenant, AfterHash: after, PageSize: copiesPage})
+		if err != nil {
+			return nil, err
+		}
+		for _, artifact := range page {
+			after = artifact.ArtifactHash
+			owing := slices.Clone(artifact.Holders)
+			for _, node := range candidates {
+				if !slices.Contains(artifact.Confirmed, node) && !slices.Contains(owing, node) {
+					owing = append(owing, node)
+				}
+			}
+			for _, node := range owing {
+				owed[node]++
+				if _, unreachable := unknown[node]; unreachable || sends >= sendsPerPass {
+					continue
+				}
+				sends++
+				if sendErr := p.Send(node, artifact.ArtifactType, artifact.ArtifactHash); sendErr != nil {
+					unknown[node] = sendErr.Error()
+				}
+			}
+			if len(owing) == 0 && len(gone) < purgePerPass {
+				gone = append(gone, artifact.ArtifactHash)
+			}
+		}
+		if len(page) < copiesPage {
+			break
+		}
+	}
+	for _, node := range slices.Sorted(maps.Keys(owed)) {
+		detail := "told to delete its copies; not confirmed yet"
+		if reason := unknown[node]; reason != "" {
+			detail = "not reached: " + reason
+		}
+		p.remains("edge_copy", node, owed[node], detail)
+	}
+	return gone, nil
+}
+
+// sweepObjects empties every prefix that belongs to the tenant or to one of its
+// assets and lists it again.
+func (p *pass) sweepObjects(ctx context.Context) {
+	if p.Objects != nil {
+		for _, kind := range []string{"clips", "dvr", "vod"} {
+			prefix := kind + "/" + p.tenant + "/"
+			if err := p.sweepPrefix(ctx, prefix); err != nil {
+				p.failed("object", prefix, err)
+			}
+		}
+	}
+	assets, err := p.queries.ListUnsweptTenantErasureAssets(ctx, foghorndb.ListUnsweptTenantErasureAssetsParams{TenantID: p.tenant, PageSize: sweepsPerPass})
+	if err != nil {
+		p.failed("object", "thumbnails", err)
+		return
+	}
+	failures := 0
+	for _, asset := range assets {
+		prefix := artifacts.BuildThumbnailPrefix(asset)
+		err := ctx.Err()
+		if err == nil && p.Objects != nil {
+			err = p.sweepPrefix(ctx, prefix)
+		}
+		if err == nil {
+			control.PushChandlerThumbnailInvalidate(asset, p.Logger)
+			err = p.queries.DeleteErasedAssetCleanupRows(ctx, asset)
+		}
+		if err == nil {
+			err = p.queries.MarkTenantErasureAssetSwept(ctx, foghorndb.MarkTenantErasureAssetSweptParams{TenantID: p.tenant, AssetKey: asset})
+		}
+		if err != nil {
+			if failures++; failures <= namedPerReport {
+				p.failed("object", prefix, err)
+			}
+		}
+	}
+	if left, err := p.queries.CountUnsweptTenantErasureAssets(ctx, p.tenant); err != nil {
+		p.failed("object", "thumbnails", err)
+	} else if left > 0 {
+		p.remains("object", "thumbnails", left, "thumbnail directories that are not swept yet")
+	}
+}
+
+func (p *pass) sweepPrefix(ctx context.Context, prefix string) error {
+	uploads, err := p.Objects.ListMultipartUploads(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	for _, upload := range uploads {
+		if abortErr := p.Objects.AbortMultipartUpload(ctx, upload.Key, upload.UploadID); abortErr != nil && !strings.Contains(abortErr.Error(), "NoSuchUpload") {
+			return abortErr
+		}
+	}
+	if _, err = p.Objects.DeletePrefix(ctx, prefix); err != nil {
+		return err
+	}
+	left, err := p.Objects.ListPrefix(ctx, prefix)
+	if err != nil {
+		return err
+	}
+	if uploads, err = p.Objects.ListMultipartUploads(ctx, prefix); err != nil {
+		return err
+	}
+	if len(left)+len(uploads) > 0 {
+		return fmt.Errorf("%d objects and %d open uploads are listed after the deletion", len(left), len(uploads))
+	}
+	return nil
+}
+
+// deleteRowsAndKeys removes the tenant's other rows and its Redis keys. The keys
+// go first, because the rows hold the stream names that find them.
+func (p *pass) deleteRowsAndKeys(ctx context.Context) {
+	if p.Keys != nil {
+		names, err := p.names(ctx)
+		if err != nil {
+			p.failed("redis", "", err)
+			return
+		}
+		left, err := p.Keys.EraseTenantKeys(ctx, p.Cells, p.tenant, names, time.Now())
+		if err != nil {
+			p.failed("redis", "", err)
+			return
+		}
+		for _, kind := range slices.Sorted(maps.Keys(left)) {
+			p.remains("redis", kind, left[kind], "still names the account")
+		}
+		if len(left) > 0 {
+			return
+		}
+	}
+	closed, err := p.queries.CloseTenantErasure(ctx, p.tenant)
+	if err != nil {
+		p.failed("row", "", err)
+		return
+	}
+	if closed == 0 {
+		p.remains("artifact", "", 1, "media appeared during the pass")
+		return
+	}
+	registry, err := erasure.Load("foghorn")
+	if err != nil {
+		p.failed("row", "", err)
+		return
+	}
+	if _, err = erasure.DeleteTenantRows(ctx, p.DB, registry, p.tenant); err != nil {
+		p.failed("row", "", err)
+		return
+	}
+	counts, err := erasure.Count(ctx, p.DB, registry, p.tenant)
+	if err != nil {
+		p.failed("row", "", err)
+		return
+	}
+	for _, count := range counts {
+		if count.Deleted() > 0 {
+			p.remains("row", count.Table, count.Deleted(), "rows of the account")
+		}
+	}
+}
+
+func (p *pass) names(ctx context.Context) (map[string]struct{}, error) {
+	listed, err := p.queries.ListTenantErasureNames(ctx, p.tenant)
+	if err != nil {
+		return nil, err
+	}
+	assets, err := p.queries.ListTenantErasureAssetKeys(ctx, p.tenant)
+	if err != nil {
+		return nil, err
+	}
+	names := map[string]struct{}{p.tenant: {}}
+	for _, name := range append(listed, assets...) {
+		// A runtime name is a wildcard stream and the name itself: live+name.
+		names[name[strings.LastIndex(name, "+")+1:]] = struct{}{}
+	}
+	delete(names, "")
+	return names, nil
+}

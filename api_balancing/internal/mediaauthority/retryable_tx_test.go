@@ -110,7 +110,7 @@ func TestFetchedDuplicateReplaysConfirmationBeforeObserver(t *testing.T) {
 	})
 	for attempt := range 2 {
 		mock.ExpectBegin()
-		expectMediaAuthorityLockTimeout(mock)
+		expectMediaAuthorityApplyStart(mock)
 		mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectQuery("SELECT authority_version, payload_sha256, payload").WillReturnRows(
 			sqlmock.NewRows([]string{"authority_version", "payload_sha256", "payload", "valid_until"}).

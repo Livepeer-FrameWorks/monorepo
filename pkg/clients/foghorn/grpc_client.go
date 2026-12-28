@@ -124,7 +124,8 @@ func streamAuthInterceptor(serviceToken string) grpc.StreamClientInterceptor {
 // transport ceiling while preserving a caller's shorter operation deadline.
 func timeoutInterceptor(timeout time.Duration) grpc.UnaryClientInterceptor {
 	return func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-		if timeout <= 0 {
+		// EraseTenantMedia works for as long as its caller allows.
+		if timeout <= 0 || method == foghornpb.TenantControlService_EraseTenantMedia_FullMethodName {
 			return invoker(ctx, method, req, reply, cc, opts...)
 		}
 		if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) <= timeout {
@@ -922,6 +923,14 @@ func (c *GRPCClient) StopEndedTenantPublishers(ctx context.Context, tenantID, st
 	defer cancel()
 	_, err := c.tenant.TerminateClaimedStreamSessions(ctx, &foghorncontrolpb.TerminateStreamSessionsRequest{TenantId: tenantID, StreamId: streamID, Reason: reason, StreamNames: []string{internalName}, EndedPublishersOnly: true})
 	return err
+}
+
+// EraseTenantMedia does one pass that erases a closed account from the cell. A
+// pass deletes for up to a minute, so the caller's deadline bounds it and not
+// the client's.
+func (c *GRPCClient) EraseTenantMedia(ctx context.Context, tenantID, requestedBy string, streamsPending bool) ([]*foghornpb.TenantMediaRemaining, error) {
+	response, err := c.tenant.EraseTenantMedia(ctx, &foghornpb.EraseTenantMediaRequest{TenantId: tenantID, RequestedByUserId: requestedBy, StreamsPending: streamsPending})
+	return response.GetRemaining(), err
 }
 
 // GetTenantMediaFootprint reads the owning cell under service authentication.

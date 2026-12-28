@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"frameworks/api_balancing/internal/state"
+	"frameworks/api_balancing/internal/storage"
 	commodoreclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -112,6 +115,8 @@ type ArtifactReconciler struct {
 	s3Client   ReconcilerS3Client
 	commodore  ReconcilerCommodoreClient
 	sendFreeze FreezeRequestSender
+	// sendDelete tells a node to delete an artifact.
+	sendDelete func(nodeID, artifactType, hash string) error
 	// prepareFreeze is the ONE shared freeze-assignment contract (control.PrepareLocalFreezeAssignment);
 	// a seam so the reconciler's freeze dispatch is unit-testable without control's routing/backing globals.
 	prepareFreeze func(ctx context.Context, assetType, assetHash, tenantID, streamName, serverFormat, originClusterID, nodeID string, expiry time.Duration) (control.FreezeAssignment, string, bool)
@@ -157,6 +162,7 @@ func NewArtifactReconciler(cfg ArtifactReconcilerConfig) *ArtifactReconciler {
 		s3Client:             cfg.S3Client,
 		commodore:            cfg.CommodoreClient,
 		sendFreeze:           cfg.SendFreeze,
+		sendDelete:           control.SendArtifactDelete,
 		prepareFreeze:        control.PrepareLocalFreezeAssignment,
 		nodeFreezeProtocolOK: control.NodeFreezeProtocolOK,
 		requeueChapter:       control.RequeueDVRChapterFromStoredSource,
@@ -1155,10 +1161,17 @@ func (r *ArtifactReconciler) reconcileOrphaned(ctx context.Context) int {
 		existing[h] = true
 	}
 
+	erased, err := r.deleteErasedCopies(ctx, snapshot, existing)
+	if err != nil {
+		// Indexing a hash whose owner is unknown here could bring an erased one back.
+		r.logger.WithError(err).Warn("Failed to check reported artifacts against erased accounts")
+		return 0
+	}
+
 	count := 0
 	skippedDVROrphans := 0
 	for _, c := range candidates {
-		if count >= r.batchSize || existing[c.hash] {
+		if count >= r.batchSize || existing[c.hash] || erased[c.hash] {
 			continue
 		}
 
@@ -1216,6 +1229,38 @@ func (r *ArtifactReconciler) reconcileOrphaned(ctx context.Context) int {
 	return count
 }
 
+// deleteErasedCopies tells every node that reports an artifact of an erased
+// account to delete it, and returns those artifacts. Such a node had no copy on
+// record when the account was erased, for example because it had been retired.
+func (r *ArtifactReconciler) deleteErasedCopies(ctx context.Context, snapshot *state.BalancerSnapshot, existing map[string]bool) (map[string]bool, error) {
+	holders := map[string][]string{}
+	for _, node := range snapshot.Nodes {
+		for _, a := range node.Artifacts {
+			if a.ClipHash != "" && !existing[a.ClipHash] {
+				holders[a.ClipHash] = append(holders[a.ClipHash], node.NodeID)
+			}
+		}
+	}
+	if len(holders) == 0 {
+		return nil, nil
+	}
+	rows, err := foghorndb.New(r.db).ListErasedAssets(ctx, slices.Collect(maps.Keys(holders)))
+	if err != nil {
+		return nil, err
+	}
+	erased := map[string]bool{}
+	for _, row := range rows {
+		erased[row.AssetKey] = true
+		for _, nodeID := range holders[row.AssetKey] {
+			if err := r.sendDelete(nodeID, row.ArtifactType, row.AssetKey); err != nil {
+				r.logger.WithError(err).WithFields(logging.Fields{"artifact_hash": row.AssetKey, "node_id": nodeID}).
+					Warn("Failed to delete a node's copy of an erased account's artifact; the next pass repeats it")
+			}
+		}
+	}
+	return erased, nil
+}
+
 func artifactTypeFromProto(t ipcpb.ArtifactEvent_ArtifactType) string {
 	switch t {
 	case ipcpb.ArtifactEvent_ARTIFACT_TYPE_CLIP:
@@ -1251,7 +1296,7 @@ func (r *ArtifactReconciler) sendFreezeForArtifact(ctx context.Context, hash, as
 			return false, nil
 		}
 	}
-	expiry := 30 * time.Minute
+	expiry := storage.LongestUploadURL
 
 	assignment, reason, ok := r.prepareFreeze(ctx, assetType, hash, tenantID, streamName, format, originClusterID, nodeID, expiry)
 	if !ok {

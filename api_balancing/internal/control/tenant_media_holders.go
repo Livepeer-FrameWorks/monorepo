@@ -64,7 +64,15 @@ func (h *TenantMediaHolders) NodeMayHold(ctx context.Context, nodeID, tenantID s
 	if node == nil || strings.TrimSpace(node.ClusterID) == "" {
 		return false, fmt.Errorf("cluster of node %s unknown", nodeID)
 	}
-	clusterID := strings.TrimSpace(node.ClusterID)
+	return h.ClusterMayHold(ctx, node.ClusterID, tenantID)
+}
+
+// ClusterMayHold is NodeMayHold for any node of the cluster, connected or not.
+func (h *TenantMediaHolders) ClusterMayHold(ctx context.Context, clusterID, tenantID string) (bool, error) {
+	clusterID, tenantID = strings.TrimSpace(clusterID), strings.TrimSpace(tenantID)
+	if clusterID == "" || tenantID == "" {
+		return false, errors.New("cluster or artifact tenant unknown")
+	}
 	if IsPlatformSharedCluster(clusterID) || ClusterAccessibleForTenantContext(ctx, clusterID, tenantID) {
 		return true, nil
 	}

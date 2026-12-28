@@ -564,7 +564,7 @@ func TestPurge_DVRWithoutStreamNameKeepsRowWhileItsRecordingHoldsObjects(t *test
 	expectThumbnailCleanup(mock, "tenant-a", "dvr-3")
 	mock.ExpectExec("DELETE FROM foghorn.artifacts").WithArgs("dvr-3", "tenant-a").WillReturnResult(sqlmock.NewResult(0, 1))
 	row := purgeRow{hash: "dvr-3", artifactType: "dvr", tenantID: "tenant-a", backendID: "backend-eu", status: "deleted"}
-	if j.purgeArtifactRow(t.Context(), row) {
+	if j.purgeArtifactRow(t.Context(), row) == nil {
 		t.Fatal("a DVR row whose recording still holds objects must not be purged")
 	}
 	if len(fake.deleteCalls)+len(fake.deletePrefixCalls) != 0 {

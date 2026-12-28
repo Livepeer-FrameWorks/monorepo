@@ -96,7 +96,7 @@ func TestStoreRejectsLegacySchemaEvenWithNewerAuthorityVersion(t *testing.T) {
 	store, mock, closeDB := newFixtureStore(t, "cell-a")
 	defer closeDB()
 	mock.ExpectBegin()
-	expectMediaAuthorityLockTimeout(mock)
+	expectMediaAuthorityApplyStart(mock)
 	mock.ExpectExec(regexp.QuoteMeta("SELECT pg_advisory_xact_lock(")).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery(regexp.QuoteMeta("SELECT authority_version, payload_sha256, payload")).WillReturnRows(
 		sqlmock.NewRows([]string{"authority_version", "payload_sha256", "payload", "valid_until"}).AddRow(int64(6), testPayloadDigest(previousBytes), previousBytes, storeFixtureNow.AddDate(0, 0, 1)),

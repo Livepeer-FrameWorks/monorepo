@@ -962,3 +962,31 @@ a process-specific error before encoder submission. It does not silently skip th
 The processing supervisor applies the existing bounded retry policy to the failed attempt.
 CUDA decoding remains disabled until the NVIDIA lifecycle gate passes; hardware encoding and
 forced VideoToolbox decoding retain their existing selection rules.
+
+## Erasing a closed account
+
+A deleted artifact normally keeps its bytes and row for 30 days, until the catalog has acknowledged
+the deletion. The erasure of a closed account deletes everything and skips only that wait.
+
+Commodore's `EraseTenantMedia` (`api_control/internal/grpc/tenant_media_erasure.go`) starts the usual
+deletion of every stream and calls `TenantControlService.EraseTenantMedia` in every cell that serves,
+served or stored the account. A cell that does not answer is reported by name. Each call is one
+bounded pass over the cell (`api_balancing/internal/tenanterasure`) that is safe to repeat and returns
+what is left:
+
+1. The erasure is recorded in `foghorn.tenant_erasures`, and from then on the cell takes no new media
+   of the account. The asset keys go to `foghorn.tenant_erasure_assets`, because a thumbnail's object
+   path does not name the account. Holds and missing expiry dates keep nothing.
+2. Every edge node whose cluster can have the media is told to delete it, also a node with no copy on
+   record. An artifact is purged only when the catalog has acknowledged the deletion and each of those
+   nodes has confirmed it. A node that is offline stays in the answer by name, however long it is away;
+   the periodic cleanup does not forget its copies meanwhile.
+3. Presigned uploads that were allowed before the deletion can arrive for 30 minutes. After that the
+   cell aborts open multipart uploads, empties the account's prefixes and each asset's thumbnail
+   prefix, and lists them again. A storage error is a remaining item.
+4. When Commodore has finished its stream deletions, the cell deletes the Redis keys and closes the
+   erasure. Triggers then drop every new row of the account in any table, and the remaining rows are
+   deleted by the rules in `pkg/database/sql/erasure/foghorn.yaml` and counted again.
+
+After that, a node that returns with a file of the account is told to delete it instead of having it
+indexed again. A cell refuses the erasure of an account whose authority it still holds as open.

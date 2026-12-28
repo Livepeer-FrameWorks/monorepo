@@ -842,6 +842,10 @@ func (c *S3Client) ListUploadedParts(ctx context.Context, key, uploadID string) 
 	return out, nil
 }
 
+// LongestUploadURL is the longest time a presigned PUT stays valid. An object
+// can still arrive that long after its upload was refused.
+const LongestUploadURL = 30 * time.Minute
+
 // OpenUpload is a multipart upload that was neither completed nor aborted. Its
 // parts take storage and no object listing shows them.
 type OpenUpload struct {

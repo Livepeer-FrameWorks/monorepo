@@ -335,6 +335,14 @@ tables:
       official_cluster_id allow_platform_shared_playback max_streams max_viewers allowances
       decision_reason local_read_ready local_ingest_ready local_source_ready valid_until
       updated_at objects_trusted_from previous_placement_policy placement_superseded_at
+  foghorn.tenant_erasure_assets:
+    rule: not_personal
+    tenant: tenant_id
+    columns: asset_key tenant_id artifact_type swept_at
+  foghorn.tenant_erasures:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id started_at media_deleted_at closed_at
   foghorn.tenant_trust_levels:
     rule: delete
     tenant: tenant_id
@@ -347,6 +355,8 @@ tables:
     rule: delete
     tenant:
       - table: foghorn.thumbnail_task_assignment
+        match: { asset_key: asset_key }
+      - table: foghorn.tenant_erasure_assets
         match: { asset_key: asset_key }
     columns: asset_key value
   foghorn.thumbnail_task_assignment:

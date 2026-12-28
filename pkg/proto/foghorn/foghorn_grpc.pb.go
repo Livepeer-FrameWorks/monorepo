@@ -2608,6 +2608,7 @@ const (
 	TenantControlService_TerminateTenantStreams_FullMethodName         = "/foghorn.TenantControlService/TerminateTenantStreams"
 	TenantControlService_TerminateStreamSessions_FullMethodName        = "/foghorn.TenantControlService/TerminateStreamSessions"
 	TenantControlService_TerminateClaimedStreamSessions_FullMethodName = "/foghorn.TenantControlService/TerminateClaimedStreamSessions"
+	TenantControlService_EraseTenantMedia_FullMethodName               = "/foghorn.TenantControlService/EraseTenantMedia"
 	TenantControlService_InvalidateTenantCache_FullMethodName          = "/foghorn.TenantControlService/InvalidateTenantCache"
 	TenantControlService_InvalidatePlaybackAuth_FullMethodName         = "/foghorn.TenantControlService/InvalidatePlaybackAuth"
 )
@@ -2627,6 +2628,12 @@ type TenantControlServiceClient interface {
 	TerminateStreamSessions(ctx context.Context, in *foghorn_control.TerminateStreamSessionsRequest, opts ...grpc.CallOption) (*foghorn_control.TerminateTenantStreamsResponse, error)
 	// A separate method makes older cells refuse generation-fenced user requests.
 	TerminateClaimedStreamSessions(ctx context.Context, in *foghorn_control.TerminateStreamSessionsRequest, opts ...grpc.CallOption) (*foghorn_control.TerminateTenantStreamsResponse, error)
+	// EraseTenantMedia does one bounded pass that deletes what this cell holds of
+	// a closed account: its media, the copies on edge nodes, its rows and its
+	// Redis keys. It is safe to repeat; the account is erased from the cell when a
+	// pass returns nothing remaining. FAILED_PRECONDITION: this cell knows the
+	// account as open.
+	EraseTenantMedia(ctx context.Context, in *EraseTenantMediaRequest, opts ...grpc.CallOption) (*EraseTenantMediaResponse, error)
 	// InvalidateTenantCache clears cached suspension status for a tenant (called on reactivation)
 	InvalidateTenantCache(ctx context.Context, in *foghorn_control.InvalidateTenantCacheRequest, opts ...grpc.CallOption) (*foghorn_control.InvalidateTenantCacheResponse, error)
 	// InvalidatePlaybackAuth tells Foghorn to send invalidate_sessions to every
@@ -2694,6 +2701,16 @@ func (c *tenantControlServiceClient) TerminateClaimedStreamSessions(ctx context.
 	return out, nil
 }
 
+func (c *tenantControlServiceClient) EraseTenantMedia(ctx context.Context, in *EraseTenantMediaRequest, opts ...grpc.CallOption) (*EraseTenantMediaResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EraseTenantMediaResponse)
+	err := c.cc.Invoke(ctx, TenantControlService_EraseTenantMedia_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *tenantControlServiceClient) InvalidateTenantCache(ctx context.Context, in *foghorn_control.InvalidateTenantCacheRequest, opts ...grpc.CallOption) (*foghorn_control.InvalidateTenantCacheResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(foghorn_control.InvalidateTenantCacheResponse)
@@ -2729,6 +2746,12 @@ type TenantControlServiceServer interface {
 	TerminateStreamSessions(context.Context, *foghorn_control.TerminateStreamSessionsRequest) (*foghorn_control.TerminateTenantStreamsResponse, error)
 	// A separate method makes older cells refuse generation-fenced user requests.
 	TerminateClaimedStreamSessions(context.Context, *foghorn_control.TerminateStreamSessionsRequest) (*foghorn_control.TerminateTenantStreamsResponse, error)
+	// EraseTenantMedia does one bounded pass that deletes what this cell holds of
+	// a closed account: its media, the copies on edge nodes, its rows and its
+	// Redis keys. It is safe to repeat; the account is erased from the cell when a
+	// pass returns nothing remaining. FAILED_PRECONDITION: this cell knows the
+	// account as open.
+	EraseTenantMedia(context.Context, *EraseTenantMediaRequest) (*EraseTenantMediaResponse, error)
 	// InvalidateTenantCache clears cached suspension status for a tenant (called on reactivation)
 	InvalidateTenantCache(context.Context, *foghorn_control.InvalidateTenantCacheRequest) (*foghorn_control.InvalidateTenantCacheResponse, error)
 	// InvalidatePlaybackAuth tells Foghorn to send invalidate_sessions to every
@@ -2760,6 +2783,9 @@ func (UnimplementedTenantControlServiceServer) TerminateStreamSessions(context.C
 }
 func (UnimplementedTenantControlServiceServer) TerminateClaimedStreamSessions(context.Context, *foghorn_control.TerminateStreamSessionsRequest) (*foghorn_control.TerminateTenantStreamsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method TerminateClaimedStreamSessions not implemented")
+}
+func (UnimplementedTenantControlServiceServer) EraseTenantMedia(context.Context, *EraseTenantMediaRequest) (*EraseTenantMediaResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EraseTenantMedia not implemented")
 }
 func (UnimplementedTenantControlServiceServer) InvalidateTenantCache(context.Context, *foghorn_control.InvalidateTenantCacheRequest) (*foghorn_control.InvalidateTenantCacheResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method InvalidateTenantCache not implemented")
@@ -2878,6 +2904,24 @@ func _TenantControlService_TerminateClaimedStreamSessions_Handler(srv interface{
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TenantControlService_EraseTenantMedia_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EraseTenantMediaRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantControlServiceServer).EraseTenantMedia(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantControlService_EraseTenantMedia_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantControlServiceServer).EraseTenantMedia(ctx, req.(*EraseTenantMediaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _TenantControlService_InvalidateTenantCache_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(foghorn_control.InvalidateTenantCacheRequest)
 	if err := dec(in); err != nil {
@@ -2940,6 +2984,10 @@ var TenantControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TerminateClaimedStreamSessions",
 			Handler:    _TenantControlService_TerminateClaimedStreamSessions_Handler,
+		},
+		{
+			MethodName: "EraseTenantMedia",
+			Handler:    _TenantControlService_EraseTenantMedia_Handler,
 		},
 		{
 			MethodName: "InvalidateTenantCache",

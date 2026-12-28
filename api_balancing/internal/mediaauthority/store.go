@@ -257,6 +257,19 @@ func (s *Store) apply(ctx context.Context, encoded []byte, confirmedAt time.Time
 		if err := queries.SetLocalMediaAuthorityLockTimeout(ctx, mediaAuthorityLockTimeout.String()); err != nil {
 			return fmt.Errorf("bound media authority lock wait: %w", err)
 		}
+		// An erased account keeps no authority here. The delivery is acknowledged,
+		// so the control plane does not repeat it.
+		if result.TenantID != "" {
+			erased, err := queries.TenantIsErased(ctx, result.TenantID)
+			if err != nil {
+				return fmt.Errorf("check whether the tenant is erased: %w", err)
+			}
+			if erased {
+				commitLabel, duplicate = "commit media authority of an erased tenant", true
+				stage = "commit"
+				return nil
+			}
+		}
 		// Artifact authority and the derivative purge/publication saga share one
 		// lock domain. Take the asset lock before the authority-identity lock so a
 		// concurrent active projection cannot commit in the absence-check window of

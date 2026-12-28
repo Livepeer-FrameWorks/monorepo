@@ -312,6 +312,9 @@ type purgeRow struct {
 	durableBackendLocal                                  bool
 	backendID                                            string
 	status                                               string
+	pointer                                              bool
+	// tenantErased is set when every object of the tenant is deleted afterwards.
+	tenantErased bool
 }
 
 // purgeArtifactBytesAndRows handles status='deleted' artifacts past the
@@ -361,7 +364,7 @@ func (j *PurgeDeletedJob) purgeArtifactBytesAndRows(ctx context.Context) {
 				return nil, err
 			}
 			for _, r := range rows {
-				batch = append(batch, purgeRow{r.ArtifactHash, r.ArtifactType, r.ATenantID, r.StreamInternalName, r.Format, r.StorageClusterID, r.OriginClusterID, r.VodS3Key, r.S3Url, r.SyncObjectKey, r.ActiveObjectKey, r.ActiveDtshKey, r.OriginalS3Key, r.DurableBackendLocal, r.BackendID, r.Status.String})
+				batch = append(batch, purgeRow{r.ArtifactHash, r.ArtifactType, r.ATenantID, r.StreamInternalName, r.Format, r.StorageClusterID, r.OriginClusterID, r.VodS3Key, r.S3Url, r.SyncObjectKey, r.ActiveObjectKey, r.ActiveDtshKey, r.OriginalS3Key, r.DurableBackendLocal, r.BackendID, r.Status.String, false, false})
 			}
 			return batch, nil
 		}
@@ -372,7 +375,7 @@ func (j *PurgeDeletedJob) purgeArtifactBytesAndRows(ctx context.Context) {
 			return nil, err
 		}
 		for _, r := range rows {
-			batch = append(batch, purgeRow{r.ArtifactHash, r.ArtifactType, r.ATenantID, r.StreamInternalName, r.Format, r.StorageClusterID, r.OriginClusterID, r.VodS3Key, r.S3Url, r.SyncObjectKey, r.ActiveObjectKey, r.ActiveDtshKey, r.OriginalS3Key, r.DurableBackendLocal, r.BackendID, r.Status.String})
+			batch = append(batch, purgeRow{r.ArtifactHash, r.ArtifactType, r.ATenantID, r.StreamInternalName, r.Format, r.StorageClusterID, r.OriginClusterID, r.VodS3Key, r.S3Url, r.SyncObjectKey, r.ActiveObjectKey, r.ActiveDtshKey, r.OriginalS3Key, r.DurableBackendLocal, r.BackendID, r.Status.String, false, false})
 		}
 		return batch, nil
 	}
@@ -395,7 +398,7 @@ pages:
 				break pages
 			}
 			after = r.hash
-			if !j.purgeArtifactRow(ctx, r) {
+			if j.purgeArtifactRow(ctx, r) != nil {
 				continue
 			}
 			switch r.artifactType {
@@ -425,9 +428,8 @@ pages:
 }
 
 // purgeArtifactRow frees one purge candidate's bytes and thumbnails and then
-// hard-deletes its row. It reports whether the row was purged; a row it could
-// not purge stays for a later pass.
-func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool {
+// hard-deletes its row. A row it returns an error for stays for a later pass.
+func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) error {
 	ref := artifacts.ArtifactRef{
 		Hash:                r.hash,
 		Type:                r.artifactType,
@@ -445,7 +447,12 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 		PendingObjectKey:    r.pendingObjectKey,
 		BackendID:           r.backendID,
 	}
-	errDel := j.cleaner.Delete(ctx, ref)
+	// A pointer names an artifact whose bytes belong to another cell; only its
+	// thumbnails are stored here.
+	var errDel error
+	if !r.pointer {
+		errDel = j.cleaner.Delete(ctx, ref)
+	}
 	switch {
 	case errDel == nil:
 		// S3 cleanup succeeded; safe to hard-delete the DB row (its catalog deletion is acked).
@@ -456,6 +463,8 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 			"artifact_hash": r.hash,
 			"artifact_type": r.artifactType,
 		}).Info("Purge: no S3 target derivable for deleted row; dropping DB row only")
+	case errors.Is(errDel, artifacts.ErrUnrecordedObjects) && r.tenantErased:
+		// The sweep of the tenant's prefixes frees them.
 	case errors.Is(errDel, artifacts.ErrUnrecordedObjects):
 		// No key is recorded, yet the artifact's own directory holds objects. The row stays as their only record
 		// until an operator frees them; dropping it would leave them in storage with nothing pointing at them.
@@ -463,7 +472,7 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 			"artifact_hash": r.hash,
 			"artifact_type": r.artifactType,
 		}).Error("Purge: deleted artifact's directory holds objects no recorded key names; keeping its row")
-		return false
+		return errDel
 	case errors.Is(errDel, artifacts.ErrRecordedBackendMismatch):
 		// The row names a store this cell's database never had: retrying cannot free it. Operators must
 		// delete the bytes on that store and drop the row by hand.
@@ -473,7 +482,7 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 			"recorded_backend_id": r.backendID,
 			"cell_backend_id":     j.cleaner.LocalBackendID,
 		}).Error("Purge: artifact is recorded on a storage backend this cell does not have; its bytes cannot be freed here")
-		return false
+		return errDel
 	default:
 		// Any transient S3/delegate error: keep the row and retry next cycle. The catalog
 		// deletion is already acked, so retaining the row only defers byte cleanup — it never
@@ -483,7 +492,7 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 			"artifact_type": r.artifactType,
 			"status":        r.status,
 		}).Warn("Purge: S3 cleanup not confirmed; keeping DB row for retry")
-		return false
+		return errDel
 	}
 
 	// Reclaim the asset's thumbnails, ORDERED to fence against a racing completion: (0) capture the thumbnail
@@ -497,11 +506,11 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 	thumbClusters, errTDC := control.ThumbnailDestinationClusters(ctx, j.db, r.tenantID, r.hash)
 	if errTDC != nil {
 		j.logger.WithError(errTDC).WithField("artifact_hash", r.hash).Warn("Purge: reading thumbnail destination clusters failed; keeping DB row for retry")
-		return false
+		return errTDC
 	}
 	if errTC := control.DeleteThumbnailControlRows(ctx, j.db, r.tenantID, r.hash); errTC != nil {
 		j.logger.WithError(errTC).WithField("artifact_hash", r.hash).Warn("Purge: thumbnail control-row cleanup failed; keeping DB row for retry")
-		return false
+		return errTC
 	}
 	// Sweep the prefix on the thumbnail's OWN destination cluster(s), routed by the recorded backend-local
 	// fact. If none recorded (no attempts), fall back to a LOCAL sweep on this artifact's recorded backend (this
@@ -517,15 +526,15 @@ func (j *PurgeDeletedJob) purgeArtifactRow(ctx context.Context, r purgeRow) bool
 				"artifact_type":       r.artifactType,
 				"destination_cluster": tc.Cluster,
 			}).Warn("Purge: thumbnail byte cleanup not confirmed; keeping DB row for retry")
-			return false
+			return errThumb
 		}
 	}
 
 	if errDelete := foghorndb.New(j.db).DeletePurgedArtifact(ctx, foghorndb.DeletePurgedArtifactParams{ArtifactHash: r.hash, TenantID: r.tenantID}); errDelete != nil {
 		j.logger.WithError(errDelete).WithField("artifact_hash", r.hash).Warn("Purge: failed to hard-delete row")
-		return false
+		return errDelete
 	}
-	return true
+	return nil
 }
 
 type federatedPointerPurgeCandidate struct {

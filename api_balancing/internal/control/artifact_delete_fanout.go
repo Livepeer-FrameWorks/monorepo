@@ -59,6 +59,20 @@ func ArtifactDeleteFanOutNodeIDs() []string {
 	return fanOutNodeIDs()
 }
 
+// SendArtifactDelete sends one node the delete command for an artifact of any
+// type. A node that holds nothing of it confirms as well.
+func SendArtifactDelete(nodeID, artifactType, hash string) error {
+	requestID := uuid.NewString()
+	switch artifactType {
+	case "clip":
+		return SendClipDelete(nodeID, &ipcpb.ClipDeleteRequest{ClipHash: hash, RequestId: requestID})
+	case "dvr":
+		return SendDVRDelete(nodeID, &ipcpb.DVRDeleteRequest{DvrHash: hash, RequestId: requestID})
+	default:
+		return SendVodDelete(nodeID, &ipcpb.VodDeleteRequest{VodHash: hash, RequestId: requestID})
+	}
+}
+
 // SendArtifactDeleteToClusterNodes sends the delete command for a clip or VOD
 // to every heartbeating node that may hold tenantID's media (see
 // TenantMediaHolders) except skip and the nodes that already got this deletion.

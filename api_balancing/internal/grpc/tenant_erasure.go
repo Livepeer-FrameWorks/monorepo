@@ -1,0 +1,73 @@
+package grpc
+
+import (
+	"context"
+	"errors"
+
+	"frameworks/api_balancing/internal/tenanterasure"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
+	"github.com/google/uuid"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// SetTenantEraser enables EraseTenantMedia. The eraser deletes media through
+// this server's own delete calls.
+func (s *FoghornGRPCServer) SetTenantEraser(eraser *tenanterasure.Eraser) {
+	eraser.Deleter = erasureDeleter{s}
+	s.tenantEraser = eraser
+}
+
+// EraseTenantMedia does one pass that erases a closed account from this cell.
+func (s *FoghornGRPCServer) EraseTenantMedia(ctx context.Context, req *foghornpb.EraseTenantMediaRequest) (*foghornpb.EraseTenantMediaResponse, error) {
+	if !middleware.IsServiceCall(ctx) {
+		return nil, status.Error(codes.PermissionDenied, "only a platform service may erase an account")
+	}
+	tenantID, err := uuid.Parse(req.GetTenantId())
+	if err != nil || tenantID == uuid.Nil {
+		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
+	}
+	if s.tenantEraser == nil {
+		return nil, status.Error(codes.Unavailable, "this cell cannot erase tenants yet")
+	}
+	remaining, err := s.tenantEraser.Run(ctx, tenantID.String(), req.GetRequestedByUserId(), req.GetStreamsPending())
+	if errors.Is(err, tenanterasure.ErrTenantOpen) {
+		return nil, status.Error(codes.FailedPrecondition, err.Error())
+	}
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "erase tenant media: %v", err)
+	}
+	response := &foghornpb.EraseTenantMediaResponse{}
+	for _, item := range remaining {
+		response.Remaining = append(response.Remaining, &foghornpb.TenantMediaRemaining{Kind: item.Kind, Name: item.Name, Count: item.Count, Detail: item.Detail})
+	}
+	return response, nil
+}
+
+type erasureDeleter struct{ server *FoghornGRPCServer }
+
+func (d erasureDeleter) DeleteArtifact(ctx context.Context, tenantID, requestedBy, artifactType, hash string) error {
+	var err error
+	switch artifactType {
+	case "clip":
+		_, err = d.server.DeleteClip(ctx, &sharedpb.DeleteClipRequest{ClipHash: hash, TenantId: tenantID, RequestedByUserId: requestedBy})
+	case "dvr":
+		_, err = d.server.DeleteDVR(ctx, &sharedpb.DeleteDVRRequest{DvrHash: hash, TenantId: tenantID, RequestedByUserId: requestedBy})
+	default:
+		_, err = d.server.DeleteVodAsset(ctx, &sharedpb.DeleteVodAssetRequest{ArtifactHash: hash, TenantId: tenantID, RequestedByUserId: requestedBy})
+	}
+	// Another delete was faster.
+	if status.Code(err) == codes.NotFound {
+		return nil
+	}
+	return err
+}
+
+func (d erasureDeleter) StopStreams(ctx context.Context, tenantID string) error {
+	_, err := d.server.TerminateTenantStreams(ctx, &foghorncontrolpb.TerminateTenantStreamsRequest{TenantId: tenantID, Reason: "account_closed"})
+	return err
+}

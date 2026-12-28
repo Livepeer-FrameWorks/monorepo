@@ -8712,7 +8712,7 @@ func processFreezePermissionRequest(req *ipcpb.FreezePermissionRequest, nodeID s
 	// the destination is the artifact's origin cluster, the node must belong to it, and the origin's backing must
 	// be THIS cell's local backend; then server-mint the attempt, presign the attempt-scoped STAGING PUT, and
 	// claim. Any denial leaves the artifact untouched.
-	expiry := 30 * time.Minute
+	expiry := storage.LongestUploadURL
 	assignment, reason, ok := PrepareLocalFreezeAssignment(ctx, assetType, assetHash, tenantID, streamName, serverFormat, originClusterID, nodeID, expiry)
 	if !ok {
 		logger.WithFields(logging.Fields{"asset_hash": assetHash, "node_id": nodeID, "tenant_id": tenantID, "reason": reason}).
@@ -10542,7 +10542,7 @@ func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion
 	}
 	syncObjectKey := target.SyncObjectKey
 
-	expiry := 30 * time.Minute
+	expiry := storage.LongestUploadURL
 	expirySeconds := int64(expiry.Seconds())
 	requestID := fmt.Sprintf("dtsh-%s-%d", assetHash, time.Now().UnixNano())
 

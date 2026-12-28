@@ -35,6 +35,7 @@ import (
 	localauthority "frameworks/api_balancing/internal/mediaauthority"
 	"frameworks/api_balancing/internal/state"
 	"frameworks/api_balancing/internal/storage"
+	"frameworks/api_balancing/internal/tenanterasure"
 	"frameworks/api_balancing/internal/triggers"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cache"
@@ -160,6 +161,7 @@ type FoghornGRPCServer struct {
 	inventoryPools          func() []state.DatabasePoolStats
 	inventoryNodes          func() []state.NodeInventoryDiagnosis
 	artifactCleaner         *artifacts.Cleaner
+	tenantEraser            *tenanterasure.Eraser
 	recordThumbnailCleanup  func(context.Context, *sql.Tx, string, string) error
 	mediaAuthorityStore     *localauthority.Store
 	cellPlacementCapability func(context.Context) (localauthority.CellPlacementCapability, error)
