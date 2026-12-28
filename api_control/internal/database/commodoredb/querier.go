@@ -259,6 +259,7 @@ type Querier interface {
 	FindUserIDByCanonicalEmail(ctx context.Context, spellings []string) (FindUserIDByCanonicalEmailRow, error)
 	FindUserIDByEmail(ctx context.Context, email sql.NullString) (string, error)
 	GetAccountEmailRecipient(ctx context.Context, arg GetAccountEmailRecipientParams) (GetAccountEmailRecipientRow, error)
+	GetAccountErasure(ctx context.Context, tenantID string) (GetAccountErasureRow, error)
 	GetAccountUserForUpdate(ctx context.Context, arg GetAccountUserForUpdateParams) (GetAccountUserForUpdateRow, error)
 	GetActiveIngestClaim(ctx context.Context, streamKey string) (GetActiveIngestClaimRow, error)
 	GetArtifactCatalogTombstoneForUpdate(ctx context.Context, arg GetArtifactCatalogTombstoneForUpdateParams) (GetArtifactCatalogTombstoneForUpdateRow, error)
@@ -470,6 +471,7 @@ type Querier interface {
 	ListAPITokensBackwardBefore(ctx context.Context, arg ListAPITokensBackwardBeforeParams) ([]ListAPITokensBackwardBeforeRow, error)
 	ListAPITokensForward(ctx context.Context, arg ListAPITokensForwardParams) ([]ListAPITokensForwardRow, error)
 	ListAPITokensForwardAfter(ctx context.Context, arg ListAPITokensForwardAfterParams) ([]ListAPITokensForwardAfterRow, error)
+	ListAccountErasureServices(ctx context.Context, tenantID string) ([]ListAccountErasureServicesRow, error)
 	// Include recorded and historical recipients, even after tenant entitlements are removed.
 	ListAccountIngestCells(ctx context.Context, arg ListAccountIngestCellsParams) ([]string, error)
 	// Publishing a successor does not change what a cell acknowledged holding.

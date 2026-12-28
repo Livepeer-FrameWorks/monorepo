@@ -2,6 +2,16 @@
 # The rules and the ways to reach a tenant are described in pkg/erasure.
 database: commodore
 tables:
+  commodore.account_erasure_services:
+    rule: not_personal
+    tenant: tenant_id
+    columns:
+      tenant_id service cell_id state rows_deleted rows_anonymised rows_kept kept_until attempted_at
+      retry_after failures last_error completed_at
+  commodore.account_erasures:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id state reference verification_method requested_by requested_at started_at completed_at
   commodore.account_email_outbox:
     rule: delete
     tenant: tenant_id

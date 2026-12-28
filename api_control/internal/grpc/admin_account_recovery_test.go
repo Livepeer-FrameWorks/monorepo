@@ -260,6 +260,7 @@ func TestTenantAccountStateReportsClosureSyncAndStops(t *testing.T) {
 	mock.ExpectQuery("lane = 'ingest_revocation'").WithArgs(tenant, commodoredb.LiveStreamMediaAuthorityTarget("").Key, pendingIngestStopsPerTenant+1).
 		WillReturnRows(pendingStopRows().
 			AddRow(commodoredb.TenantMediaAuthorityTarget(tenant).Key, commodoredb.MediaAuthorityTargetTenant, tenant, "pending", 3, closedAt, closedAt.Add(time.Hour), "stop ingest on cell removed-cell: unavailable", "{live-cell,removed-cell}", "{removed-cell}"))
+	mock.ExpectQuery("FROM commodore.account_erasures").WithArgs(tenant).WillReturnError(sql.ErrNoRows)
 	state, err := (&CommodoreServer{db: db}).AdminGetTenantAccountState(operatorContext(tenant), &commodorepb.AdminGetTenantAccountStateRequest{TenantId: strings.ToUpper(tenant)})
 	if err != nil {
 		t.Fatal(err)
@@ -314,6 +315,7 @@ func TestTenantAccountStateMarksTruncatedStopList(t *testing.T) {
 		rows.AddRow(commodoredb.LiveStreamMediaAuthorityTarget(uuid.NewString()).Key, commodoredb.MediaAuthorityTargetLiveStream, tenant, "pending", 1, at.Add(time.Duration(i)*time.Second), at.Add(time.Hour), "", "{offline-cell}", "{}")
 	}
 	mock.ExpectQuery("lane = 'ingest_revocation'").WithArgs(tenant, commodoredb.LiveStreamMediaAuthorityTarget("").Key, pendingIngestStopsPerTenant+1).WillReturnRows(rows)
+	mock.ExpectQuery("FROM commodore.account_erasures").WithArgs(tenant).WillReturnError(sql.ErrNoRows)
 	state, err := (&CommodoreServer{db: db}).AdminGetTenantAccountState(operatorContext(tenant), &commodorepb.AdminGetTenantAccountStateRequest{TenantId: tenant})
 	if err != nil {
 		t.Fatal(err)

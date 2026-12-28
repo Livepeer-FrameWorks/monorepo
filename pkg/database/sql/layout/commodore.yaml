@@ -26,6 +26,9 @@ colocated_tables:
   - commodore.media_authority_use_epoch
   # One lifecycle guard and closure retry state per tenant.
   - commodore.tenant_account_states
+  # Erasure requests of closed accounts and their result per service; a handful of rows.
+  - commodore.account_erasures
+  - commodore.account_erasure_services
   # Operator retirement records for permanently removed cells; a handful of rows.
   - commodore.retired_ingest_cells
   # Operator blocklist entries and per-stream operator blocks; operator-sized row counts.

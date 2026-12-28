@@ -3679,6 +3679,32 @@ message TenantAccountState {
   string suspension_sync = 14;
   string suspension_sync_error = 15; // Latest delivery failure; set while retrying.
   int32 suspension_sync_failures = 16; // Failed deliveries; set while retrying.
+  AccountErasure erasure = 17; // Unset without a request to erase the account.
+}
+
+// A request to erase a closed account.
+message AccountErasure {
+  string state = 1; // requested, erasing or completed.
+  string reference = 2; // Identifies the request without naming the person.
+  string verification_method = 3; // How the requester was verified.
+  string requested_by = 4; // Platform operator user UUID.
+  google.protobuf.Timestamp requested_at = 5;
+  google.protobuf.Timestamp started_at = 6;
+  google.protobuf.Timestamp completed_at = 7;
+  repeated AccountErasureService services = 8; // Ordered by service and cell.
+}
+
+message AccountErasureService {
+  string service = 1;
+  string cell_id = 2; // Set for a service that runs once per cell.
+  string state = 3; // pending, waiting or completed.
+  int64 rows_deleted = 4;
+  int64 rows_anonymised = 5;
+  int64 rows_kept = 6;
+  google.protobuf.Timestamp kept_until = 7; // Set while rows are kept.
+  int32 failures = 8;
+  string last_error = 9;
+  google.protobuf.Timestamp completed_at = 10;
 }
 
 message AdminSuspendTenantRequest {
