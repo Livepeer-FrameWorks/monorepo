@@ -36,6 +36,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 			purserpb.PrepaidService_GetPendingTopup_FullMethodName: &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: methodaccess.ObjectID}},
 		},
 		Proofs: map[string]func(*testing.T){
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:     TestEraseTenantDataRefusesEveryCustomer,
 			purserpb.BillingService_GetTenantAdmissionStatus_FullMethodName:   TestAdmissionStatusForAPayingViewer,
 			purserpb.PaymentService_CreatePayment_FullMethodName:              TestCreatePaymentRejectsSettledAndForeignInvoices,
 			purserpb.ClusterPricingService_SetClusterPricing_FullMethodName:   TestSetClusterPricingAuthorizationOverWire,
@@ -43,7 +44,6 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 		},
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; purserServiceOnlyMethods refuses every user token", Methods: purserServiceOnlyMethods()},
-			{Kind: methodaccess.ServiceOnly, Reason: "called by Commodore with the service token; the handler refuses every user token", Methods: []string{erasurepb.TenantErasureService_EraseTenantData_FullMethodName}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform billing administration and ledger changes for any tenant", Methods: []string{
 				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 				"/purser.BillingService/AdminAcknowledgeBillingTaxReview",
