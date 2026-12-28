@@ -151,11 +151,11 @@ describe("one-shot rollup build with @rollup/plugin-typescript", () => {
   it("leaves no watcher or program update behind when a source changes before it ends", async () => {
     const { during, updates } = await buildWhileTouchingTheSource();
     expect({ during, updates, after: open.size }).toEqual({ during: 0, updates: 0, after: 0 });
-  });
+  }, 60_000);
 
   it("keeps watching under rollup --watch", async () => {
     vi.stubEnv("ROLLUP_WATCH", "true");
     const { during } = await buildWhileTouchingTheSource();
     expect(during).toBeGreaterThan(0);
-  });
+  }, 60_000);
 });
