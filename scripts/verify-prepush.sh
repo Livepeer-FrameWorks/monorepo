@@ -12,6 +12,10 @@
 # end whatever the others do; the summary lists each stage's result and duration, and the exit status is non-zero
 # when any stage failed.
 #
+# A stage that neither writes output nor uses CPU for 10 minutes hangs: scripts/stage-watchdog.py lists its processes
+# in the log, ends them and fails the stage. A stage that is slow but works is never ended.
+# VERIFY_PREPUSH_IDLE_SECONDS sets another time, for the tests of this script.
+#
 # Worktrees live in <checkout>.prepush beside the checkout: a fixed path, so Go's test cache, which keys on the
 # absolute paths of the files a test reads, carries over between runs, and on the checkout's filesystem, so pnpm
 # links packages from its store instead of copying them.
@@ -32,9 +36,13 @@ format_duration() {
 stage_body() {
   local worktree=$1 stage=$2 setup=$3 lock=$4 status=0
   if [[ -n "$setup" ]]; then
+    # The watchdog does not count the wait for another stage's setup as a hang.
+    : >"$worktree.waiting"
     until mkdir "$lock" 2>/dev/null; do sleep 1; done
+    : >"$lock/$stage"
+    rm -f "$worktree.waiting"
     "$make" -C "$worktree" -j1 -S --no-print-directory "$setup" || status=$?
-    rmdir "$lock"
+    rm -rf "$lock"
     if (( status != 0 )); then
       echo "Setup $setup failed with status $status"
       return "$status"
@@ -44,13 +52,18 @@ stage_body() {
 }
 
 run_stage() {
-  local spec=$1 stage setup="" started status
+  local spec=$1 stage setup="" lock started status
   stage=${spec%%+*}
   [[ "$spec" == *+* ]] && setup=${spec#*+}
+  lock="$root/setup-$setup.lock"
   started=$(date +%s)
-  "$repo/scripts/run-labelled.sh" "$stage" "$self" stage-body "$root/$stage" "$stage" "$setup" "$root/setup-$setup.lock" \
+  "$repo/scripts/run-labelled.sh" "$stage" python3 -B "$repo/scripts/stage-watchdog.py" --name "$stage" \
+    --idle-seconds "${VERIFY_PREPUSH_IDLE_SECONDS:-600}" --waiting "$root/$stage.waiting" -- \
+    "$self" stage-body "$root/$stage" "$stage" "$setup" "$lock" \
     | tee "$root/logs/$stage.log"
   status=${PIPESTATUS[0]}
+  # A stage ended during its setup did not release the lock the others wait for.
+  if [[ -e "$lock/$stage" ]]; then rm -rf "$lock"; fi
   printf '%s %s\n' "$status" "$(($(date +%s) - started))" >"$root/results/$stage"
   # xargs stops starting stages when one exits 255, so every failure exits 1.
   (( status == 0 )) || exit 1

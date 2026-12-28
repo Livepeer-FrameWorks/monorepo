@@ -1376,6 +1376,7 @@ test-lint-build-tags:
 test-go-test-scripts:
 	@bash scripts/test-go-flags.sh
 	@bash scripts/test-go-test-module.sh
+	@python3 -B scripts/test-verify-prepush.py
 	@bash scripts/test-affected-go-packages.sh
 	@python3 scripts/test-affected-prepush-stages.py
 	@bash scripts/test-check-make-target-covered.sh
