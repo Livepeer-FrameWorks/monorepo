@@ -892,7 +892,10 @@ type Querier interface {
 	// listed. usage_amount is the invoice's usage lines without base and monthly
 	// cluster fees.
 	ListPrepaidDoubleCharges(ctx context.Context, arg ListPrepaidDoubleChargesParams) ([]ListPrepaidDoubleChargesRow, error)
-	ListPrepaidPaymentNotices(ctx context.Context) ([]ListPrepaidPaymentNoticesRow, error)
+	// A failed delivery is tried again after five minutes. A notice without an
+	// address waits for one: it is due as soon as the billing email is set, and
+	// otherwise looks once an hour for a verified admin address.
+	ListPrepaidPaymentNotices(ctx context.Context, noRecipientError string) ([]ListPrepaidPaymentNoticesRow, error)
 	// A retry repeats a charge whose outcome is unknown. Once its payment is no
 	// longer pending the customer may pay another way, and a reopened invoice was
 	// already paid once, so neither is charged again by an old attempt.

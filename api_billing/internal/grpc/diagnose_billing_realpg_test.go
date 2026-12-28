@@ -27,12 +27,15 @@ func TestBillingDiagnosisTenantIsolationAndSecretOmission_RealPG(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec(`INSERT INTO purser.prepaid_balances(tenant_id,currency,balance_cents,payment_notice_error) VALUES ($1,'EUR',0,'no address')`, tenant); err != nil {
+		t.Fatal(err)
+	}
 	ctx := context.WithValue(context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyUserID, "operator"), ctxkeys.KeyPlatformOperator, true)
 	out, err := (&PurserServer{db: db}).DiagnoseBilling(ctx, &purserpb.DiagnoseBillingRequest{TenantId: tenant})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.GetTenantId() != tenant || out.GetIntentCount() != 1 || len(out.GetIntents()) != 1 || out.GetIntents()[0].GetSubmissionState() != "unknown" {
+	if out.GetTenantId() != tenant || out.GetIntentCount() != 1 || len(out.GetIntents()) != 1 || out.GetIntents()[0].GetSubmissionState() != "unknown" || out.GetPaymentNoticeError() != "no address" {
 		t.Fatalf("wrong tenant/state: %v", out)
 	}
 	body, err := protojson.Marshal(out)

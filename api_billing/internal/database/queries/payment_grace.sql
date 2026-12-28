@@ -18,10 +18,17 @@ SET free_recovery_media_cutoff_at=NOW(),
 WHERE tenant_id=sqlc.arg(tenant_id)::text::uuid AND currency='EUR';
 
 -- name: ListPrepaidPaymentNotices :many
-SELECT tenant_id::text AS tenant_id,recipient,tenant_name,kind,balance_cents,grace_ends_at,grace_credit_cents,free_recovery_until
-FROM purser.prepaid_payment_notice_candidates
-WHERE kind<>'' AND (payment_notice_attempt_at IS NULL OR payment_notice_attempt_at<NOW()-INTERVAL '5 minutes')
-ORDER BY payment_notice_attempt_at ASC NULLS FIRST,tenant_id LIMIT 20;
+-- A failed delivery is tried again after five minutes. A notice without an
+-- address waits for one: it is due as soon as the billing email is set, and
+-- otherwise looks once an hour for a verified admin address.
+SELECT n.tenant_id::text AS tenant_id,n.recipient,n.tenant_name,n.kind,n.balance_cents,n.grace_ends_at,n.grace_credit_cents,n.free_recovery_until,
+ COALESCE(b.payment_notice_error,'')::text AS last_error
+FROM purser.prepaid_payment_notice_candidates n
+JOIN purser.prepaid_balances b ON b.tenant_id=n.tenant_id AND b.currency=n.currency
+WHERE n.kind<>'' AND (n.payment_notice_attempt_at IS NULL OR n.payment_notice_attempt_at<NOW()-INTERVAL '5 minutes')
+ AND (b.payment_notice_error IS DISTINCT FROM sqlc.arg(no_recipient_error)::text OR BTRIM(n.recipient)<>''
+  OR n.payment_notice_attempt_at<NOW()-INTERVAL '1 hour')
+ORDER BY n.payment_notice_attempt_at ASC NULLS FIRST,n.tenant_id LIMIT 20;
 
 -- name: ClaimPrepaidPaymentNotice :execrows
 UPDATE purser.prepaid_balances b SET payment_notice_attempt_at=NOW(),payment_notice_error=NULL

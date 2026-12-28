@@ -58,6 +58,9 @@ func runBillingDiagnose(ctx context.Context, w io.Writer, p billingDiagnosisClie
 	for _, b := range d.GetBalances() {
 		fmt.Fprintf(w, "  balance=%d cents currency=%s\n", b.GetBalanceCents(), b.GetCurrency())
 	}
+	if notice := d.GetPaymentNoticeError(); notice != "" {
+		fmt.Fprintf(w, "  payment_notice=undelivered reason=%q\n", notice)
+	}
 	fmt.Fprintf(w, "\nPayment intents (%d of %d):\n", len(d.GetIntents()), d.GetIntentCount())
 	for _, p := range d.GetIntents() {
 		fmt.Fprintf(w, "  %s provider=%s purpose=%s status=%s submission=%s amount_cents=%d currency=%s attempts=%d has_error=%t\n", p.GetId(), p.GetProvider(), p.GetPurpose(), p.GetStatus(), p.GetSubmissionState(), p.GetAmountCents(), p.GetCurrency(), p.GetAttempts(), p.GetHasError())

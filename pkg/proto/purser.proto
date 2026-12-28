@@ -2803,6 +2803,9 @@ message DiagnoseBillingResponse {
   int64 intent_count = 21;
   int64 invoice_count = 22;
   bool pending_webhooks_has_more = 23;
+  // Why the last low-balance, payment-grace or media-recovery email was not
+  // delivered; empty when it was.
+  string payment_notice_error = 24;
 }
 message BillingDiagnosticIntent {
   string id = 1;

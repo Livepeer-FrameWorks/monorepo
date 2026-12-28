@@ -207,8 +207,9 @@ func (e *ThresholdEnforcer) notifyTenantSuspended(tenantID string, balanceCents 
 		}).Warn("Failed to load billing email for suspension notification")
 		return
 	}
-	if !billingEmail.Valid || billingEmail.String == "" {
-		e.logger.WithField("tenant_id", tenantID).Warn("No billing email for suspension notification")
+	recipient, err := billingRecipient(context.Background(), e.commodoreClient, tenantID, billingEmail.String)
+	if err != nil {
+		e.logger.WithError(err).WithField("tenant_id", tenantID).Warn("No recipient for suspension notification")
 		return
 	}
 
@@ -218,7 +219,7 @@ func (e *ThresholdEnforcer) notifyTenantSuspended(tenantID string, balanceCents 
 	}
 
 	balance := float64(balanceCents) / 100
-	if err := e.emailService.SendAccountSuspendedEmail(billingEmail.String, tenantName, balance, billing.LedgerCurrency); err != nil {
+	if err := e.emailService.SendAccountSuspendedEmail(recipient, tenantName, balance, billing.LedgerCurrency); err != nil {
 		e.logger.WithFields(logging.Fields{
 			"tenant_id": tenantID,
 			"error":     err,

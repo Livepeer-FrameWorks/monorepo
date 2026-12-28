@@ -221,10 +221,14 @@ func (q *Queries) InsertMediaRecoveryExpiry(ctx context.Context, arg InsertMedia
 }
 
 const listPrepaidPaymentNotices = `-- name: ListPrepaidPaymentNotices :many
-SELECT tenant_id::text AS tenant_id,recipient,tenant_name,kind,balance_cents,grace_ends_at,grace_credit_cents,free_recovery_until
-FROM purser.prepaid_payment_notice_candidates
-WHERE kind<>'' AND (payment_notice_attempt_at IS NULL OR payment_notice_attempt_at<NOW()-INTERVAL '5 minutes')
-ORDER BY payment_notice_attempt_at ASC NULLS FIRST,tenant_id LIMIT 20
+SELECT n.tenant_id::text AS tenant_id,n.recipient,n.tenant_name,n.kind,n.balance_cents,n.grace_ends_at,n.grace_credit_cents,n.free_recovery_until,
+ COALESCE(b.payment_notice_error,'')::text AS last_error
+FROM purser.prepaid_payment_notice_candidates n
+JOIN purser.prepaid_balances b ON b.tenant_id=n.tenant_id AND b.currency=n.currency
+WHERE n.kind<>'' AND (n.payment_notice_attempt_at IS NULL OR n.payment_notice_attempt_at<NOW()-INTERVAL '5 minutes')
+ AND (b.payment_notice_error IS DISTINCT FROM $1::text OR BTRIM(n.recipient)<>''
+  OR n.payment_notice_attempt_at<NOW()-INTERVAL '1 hour')
+ORDER BY n.payment_notice_attempt_at ASC NULLS FIRST,n.tenant_id LIMIT 20
 `
 
 type ListPrepaidPaymentNoticesRow struct {
@@ -236,10 +240,14 @@ type ListPrepaidPaymentNoticesRow struct {
 	GraceEndsAt       sql.NullTime `db:"grace_ends_at" json:"grace_ends_at"`
 	GraceCreditCents  int64        `db:"grace_credit_cents" json:"grace_credit_cents"`
 	FreeRecoveryUntil sql.NullTime `db:"free_recovery_until" json:"free_recovery_until"`
+	LastError         string       `db:"last_error" json:"last_error"`
 }
 
-func (q *Queries) ListPrepaidPaymentNotices(ctx context.Context) ([]ListPrepaidPaymentNoticesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listPrepaidPaymentNotices)
+// A failed delivery is tried again after five minutes. A notice without an
+// address waits for one: it is due as soon as the billing email is set, and
+// otherwise looks once an hour for a verified admin address.
+func (q *Queries) ListPrepaidPaymentNotices(ctx context.Context, noRecipientError string) ([]ListPrepaidPaymentNoticesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPrepaidPaymentNotices, noRecipientError)
 	if err != nil {
 		return nil, err
 	}
@@ -256,6 +264,7 @@ func (q *Queries) ListPrepaidPaymentNotices(ctx context.Context) ([]ListPrepaidP
 			&i.GraceEndsAt,
 			&i.GraceCreditCents,
 			&i.FreeRecoveryUntil,
+			&i.LastError,
 		); err != nil {
 			return nil, err
 		}

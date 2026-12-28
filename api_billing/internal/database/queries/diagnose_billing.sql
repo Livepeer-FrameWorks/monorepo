@@ -16,6 +16,8 @@ SELECT jsonb_build_object(
   'pending_provider_tier_id', COALESCE(s.pending_provider_tier_id::text, ''),
   'free_fallback_at', COALESCE(s.free_fallback_at::text, ''),
   'free_fallback_reason', COALESCE(s.free_fallback_reason, ''),
+  'payment_notice_error', COALESCE((SELECT b.payment_notice_error FROM purser.prepaid_balances b
+    WHERE b.tenant_id = scope.tenant_id AND b.currency = 'EUR'), ''),
   'intent_count', (SELECT count(*) FROM purser.payment_provider_intents p WHERE p.tenant_id = scope.tenant_id),
   'invoice_count', (SELECT count(*) FROM purser.billing_invoices i WHERE i.tenant_id = scope.tenant_id),
   'intents', COALESCE((SELECT jsonb_agg(page.item ORDER BY page.created_at DESC, page.id DESC) FROM (

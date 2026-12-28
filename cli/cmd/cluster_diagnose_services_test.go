@@ -26,7 +26,7 @@ type fakeBillingDiagnosis struct {
 
 func (f *fakeBillingDiagnosis) DiagnoseBilling(ctx context.Context, tenant string) (*purserpb.DiagnoseBillingResponse, error) {
 	f.tenant, f.jwt = tenant, ctxkeys.GetJWTToken(ctx)
-	return &purserpb.DiagnoseBillingResponse{TenantId: tenant, Status: "active", Intents: []*purserpb.BillingDiagnosticIntent{{Id: "intent", SubmissionState: "unknown", AmountCents: 1250, Currency: "EUR"}}, IntentCount: 1}, f.err
+	return &purserpb.DiagnoseBillingResponse{TenantId: tenant, Status: "active", Intents: []*purserpb.BillingDiagnosticIntent{{Id: "intent", SubmissionState: "unknown", AmountCents: 1250, Currency: "EUR"}}, IntentCount: 1, PaymentNoticeError: "no billing email"}, f.err
 }
 
 type fakeWebhookDiagnosis struct {
@@ -45,7 +45,7 @@ func TestServiceDiagnosticReads(t *testing.T) {
 		if err := runBillingDiagnose(t.Context(), &out, billing, "operator-jwt", "tenant", jsonOutput); err != nil {
 			t.Fatal(err)
 		}
-		if billing.tenant != "tenant" || billing.jwt != "operator-jwt" || !strings.Contains(out.String(), "unknown") {
+		if billing.tenant != "tenant" || billing.jwt != "operator-jwt" || !strings.Contains(out.String(), "unknown") || !strings.Contains(out.String(), "no billing email") {
 			t.Fatalf("billing target/output: %s %s %s", billing.tenant, billing.jwt, out.String())
 		}
 		if !jsonOutput && !strings.Contains(out.String(), "amount_cents=1250 currency=EUR") {

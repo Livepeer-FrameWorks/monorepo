@@ -18008,8 +18008,11 @@ type DiagnoseBillingResponse struct {
 	IntentCount            int64                       `protobuf:"varint,21,opt,name=intent_count,json=intentCount,proto3" json:"intent_count,omitempty"`
 	InvoiceCount           int64                       `protobuf:"varint,22,opt,name=invoice_count,json=invoiceCount,proto3" json:"invoice_count,omitempty"`
 	PendingWebhooksHasMore bool                        `protobuf:"varint,23,opt,name=pending_webhooks_has_more,json=pendingWebhooksHasMore,proto3" json:"pending_webhooks_has_more,omitempty"`
-	unknownFields          protoimpl.UnknownFields
-	sizeCache              protoimpl.SizeCache
+	// Why the last low-balance, payment-grace or media-recovery email was not
+	// delivered; empty when it was.
+	PaymentNoticeError string `protobuf:"bytes,24,opt,name=payment_notice_error,json=paymentNoticeError,proto3" json:"payment_notice_error,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *DiagnoseBillingResponse) Reset() {
@@ -18201,6 +18204,13 @@ func (x *DiagnoseBillingResponse) GetPendingWebhooksHasMore() bool {
 		return x.PendingWebhooksHasMore
 	}
 	return false
+}
+
+func (x *DiagnoseBillingResponse) GetPaymentNoticeError() string {
+	if x != nil {
+		return x.PaymentNoticeError
+	}
+	return ""
 }
 
 type BillingDiagnosticIntent struct {
@@ -21464,7 +21474,7 @@ const file_purser_proto_rawDesc = "" +
 	"\x06detail\x18\a \x01(\tR\x06detail\x12,\n" +
 	"\x12metering_waived_by\x18\b \x01(\tR\x10meteringWaivedBy\"5\n" +
 	"\x16DiagnoseBillingRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\x8f\b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\xc1\b\n" +
 	"\x17DiagnoseBillingResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x12\n" +
@@ -21490,7 +21500,8 @@ const file_purser_proto_rawDesc = "" +
 	"\x10pending_webhooks\x18\x14 \x03(\v2\x1c.purser.CheckoutRecoveryItemR\x0fpendingWebhooks\x12!\n" +
 	"\fintent_count\x18\x15 \x01(\x03R\vintentCount\x12#\n" +
 	"\rinvoice_count\x18\x16 \x01(\x03R\finvoiceCount\x129\n" +
-	"\x19pending_webhooks_has_more\x18\x17 \x01(\bR\x16pendingWebhooksHasMore\"\xb9\x02\n" +
+	"\x19pending_webhooks_has_more\x18\x17 \x01(\bR\x16pendingWebhooksHasMore\x120\n" +
+	"\x14payment_notice_error\x18\x18 \x01(\tR\x12paymentNoticeError\"\xb9\x02\n" +
 	"\x17BillingDiagnosticIntent\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprovider\x18\x02 \x01(\tR\bprovider\x12\x18\n" +

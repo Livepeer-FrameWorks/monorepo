@@ -1776,6 +1776,10 @@ frameworks cluster diagnose playback --qoe --asset <asset-or-playback-id> --sinc
 frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
+`billing` also prints why the tenant's last low-balance, payment-grace or media-recovery email was
+not delivered. A tenant without a billing email or a verified admin email has no address; the notice
+stays in the account and goes out once one exists. Set a billing email to send it within minutes.
+
 Each supports `--output json`. Stream and node diagnosis select the manifest's
 Foghorn entry from the recorded cluster/cell; `--service foghorn-us` selects one
 explicitly. Unreachable cells retain the available results and return a nonzero
