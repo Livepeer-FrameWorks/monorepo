@@ -7632,27 +7632,7 @@ func (s *CommodoreServer) DeleteStream(ctx context.Context, req *commodorepb.Del
 		func(err error) error { return status.Errorf(codes.Internal, "failed to begin transaction: %v", err) },
 		func(err error) error { return status.Errorf(codes.Internal, "failed to commit: %v", err) },
 		func(tx *sql.Tx) error {
-			txQueries := commodoredb.New(tx)
-			if deleteErr := txQueries.SoftDeleteStream(ctx, commodoredb.SoftDeleteStreamParams{ID: streamID, TenantID: tenantID}); deleteErr != nil {
-				return txStatus(status.Errorf(codes.Internal, "failed to soft-delete stream: %v", deleteErr), deleteErr)
-			}
-			target := commodoredb.LiveStreamMediaAuthorityTarget(streamID)
-			if stopErr := txQueries.EnqueueMediaAuthorityObligation(ctx, commodoredb.EnqueueMediaAuthorityObligationParams{
-				Lane: commodoredb.MediaAuthorityLaneIngestRevocation, TargetKey: target.Key, TargetKind: target.Kind,
-				TenantID: tenantID, Reason: "stream_deleted", SourceService: "commodore", SourceEventID: "stream-deleted-stop:" + streamID,
-			}); stopErr != nil {
-				return txStatus(status.Errorf(codes.Internal, "failed to record stream ingest stop: %v", stopErr), stopErr)
-			}
-			if _, retainErr := txQueries.RetainDeletedStreamMediaPlacementPolicy(ctx, commodoredb.RetainDeletedStreamMediaPlacementPolicyParams{TenantID: tenantID, StreamID: streamID}); retainErr != nil {
-				return txStatus(status.Error(codes.Internal, "failed to retain stream placement policy"), retainErr)
-			}
-
-			// Enqueue the cleanup obligation ATOMICALLY with the soft-delete (idempotent on re-delete). The stream-cleanup
-			// outbox worker durably delivers it to Foghorn and finalizes the deletion on a positive ack.
-			if oErr := s.enqueueStreamCleanupOutbox(ctx, tx, streamID, tenantID); oErr != nil {
-				return txStatus(status.Errorf(codes.Internal, "failed to record stream cleanup obligation: %v", oErr), oErr)
-			}
-			return nil
+			return s.startStreamDeletionTx(ctx, tx, streamID, tenantID)
 		})
 	if txErr != nil {
 		return nil, txErr
@@ -7678,6 +7658,33 @@ func (s *CommodoreServer) DeleteStream(ctx context.Context, req *commodorepb.Del
 		DeletedAt:      timestamppb.Now(),
 		DeletionStatus: deletionStatus,
 	}, nil
+}
+
+// startStreamDeletionTx is phase 1 of a stream deletion: it hides the stream and
+// records, in the same transaction, the ingest stop and the cleanup that the
+// workers deliver.
+func (s *CommodoreServer) startStreamDeletionTx(ctx context.Context, tx *sql.Tx, streamID, tenantID string) error {
+	txQueries := commodoredb.New(tx)
+	if deleteErr := txQueries.SoftDeleteStream(ctx, commodoredb.SoftDeleteStreamParams{ID: streamID, TenantID: tenantID}); deleteErr != nil {
+		return txStatus(status.Errorf(codes.Internal, "failed to soft-delete stream: %v", deleteErr), deleteErr)
+	}
+	target := commodoredb.LiveStreamMediaAuthorityTarget(streamID)
+	if stopErr := txQueries.EnqueueMediaAuthorityObligation(ctx, commodoredb.EnqueueMediaAuthorityObligationParams{
+		Lane: commodoredb.MediaAuthorityLaneIngestRevocation, TargetKey: target.Key, TargetKind: target.Kind,
+		TenantID: tenantID, Reason: "stream_deleted", SourceService: "commodore", SourceEventID: "stream-deleted-stop:" + streamID,
+	}); stopErr != nil {
+		return txStatus(status.Errorf(codes.Internal, "failed to record stream ingest stop: %v", stopErr), stopErr)
+	}
+	if _, retainErr := txQueries.RetainDeletedStreamMediaPlacementPolicy(ctx, commodoredb.RetainDeletedStreamMediaPlacementPolicyParams{TenantID: tenantID, StreamID: streamID}); retainErr != nil {
+		return txStatus(status.Error(codes.Internal, "failed to retain stream placement policy"), retainErr)
+	}
+
+	// Enqueue the cleanup obligation ATOMICALLY with the soft-delete (idempotent on re-delete). The stream-cleanup
+	// outbox worker durably delivers it to Foghorn and finalizes the deletion on a positive ack.
+	if oErr := s.enqueueStreamCleanupOutbox(ctx, tx, streamID, tenantID); oErr != nil {
+		return txStatus(status.Errorf(codes.Internal, "failed to record stream cleanup obligation: %v", oErr), oErr)
+	}
+	return nil
 }
 
 // errParentStreamDeleted fences child-media creation (clip/DVR) against a concurrent stream deletion.
@@ -11114,6 +11121,12 @@ func (s *CommodoreServer) DeleteVodAsset(ctx context.Context, req *sharedpb.Dele
 // tenantControlFanoutTargets resolves current access and execution history
 // through the inventory owner, without invoking tenant admission or Purser.
 func (s *CommodoreServer) tenantControlFanoutTargets(ctx context.Context, tenantID string) ([]clusterFanoutTarget, error) {
+	return s.tenantCellTargets(ctx, tenantID, nil)
+}
+
+// tenantCellTargets is tenantControlFanoutTargets plus the cells of other
+// clusters that are known to hold something of the tenant.
+func (s *CommodoreServer) tenantCellTargets(ctx context.Context, tenantID string, clusters []string) ([]clusterFanoutTarget, error) {
 	lookupBudget := routeBuildTimeout / 3
 	if deadline, ok := ctx.Deadline(); ok {
 		lookupBudget = min(lookupBudget, time.Until(deadline)/3)
@@ -11121,6 +11134,11 @@ func (s *CommodoreServer) tenantControlFanoutTargets(ctx context.Context, tenant
 	historyCtx, historyCancel := context.WithTimeout(ctx, lookupBudget)
 	cells, historyErr := commodoredb.New(s.db).ListAccountIngestCells(historyCtx, commodoredb.ListAccountIngestCellsParams{TenantID: tenantID, StreamID: ""})
 	historyCancel()
+	for _, cluster := range clusters {
+		if !slices.Contains(cells, cluster) {
+			cells = append(cells, cluster)
+		}
+	}
 	lookup := s.controlRecipientLookup
 	if lookup == nil && s.quartermasterClient != nil {
 		lookup = s.quartermasterClient.GetTenantControlRecipients

@@ -157,6 +157,8 @@ type Querier interface {
 	// Legacy refresh timestamps store UTC without a time zone.
 	CountTenantLiveSessions(ctx context.Context, tenantID string) (CountTenantLiveSessionsRow, error)
 	CountTenantPushTargets(ctx context.Context, tenantID string) (int64, error)
+	// Streams whose deletion has not finished keep their row.
+	CountTenantStreamRows(ctx context.Context, tenantID string) (int64, error)
 	CountTenantStreams(ctx context.Context, tenantID string) (int64, error)
 	CountUsableTenantAPITokens(ctx context.Context, tenantID string) (int64, error)
 	CountUserWallets(ctx context.Context, arg CountUserWalletsParams) (int32, error)
@@ -664,6 +666,9 @@ type Querier interface {
 	ListTenantEnabledPushTargetPage(ctx context.Context, arg ListTenantEnabledPushTargetPageParams) ([]ListTenantEnabledPushTargetPageRow, error)
 	ListTenantLiveStreamMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantLiveStreamMediaAuthoritySourcesRow, error)
 	ListTenantMailboxes(ctx context.Context, arg ListTenantMailboxesParams) ([]ListTenantMailboxesRow, error)
+	// Every cluster that made, stores or serves an asset of the tenant, deleted
+	// assets included. A deleted asset keeps only the marker with its origin.
+	ListTenantMediaClusters(ctx context.Context, tenantID string) ([]string, error)
 	// The tenant's objects that some cell may still hold a valid copy of: any
 	// version of the object is valid, and the current one is not a tombstone. The
 	// current version alone does not decide it: a shorter-lived replacement can run
@@ -697,6 +702,7 @@ type Querier interface {
 	ListTenantSignInAddresses(ctx context.Context, arg ListTenantSignInAddressesParams) ([]string, error)
 	// Operator support read of one tenant's streams; selects no credential columns.
 	ListTenantStreamSupportPage(ctx context.Context, arg ListTenantStreamSupportPageParams) ([]ListTenantStreamSupportPageRow, error)
+	ListTenantStreamsToDelete(ctx context.Context, arg ListTenantStreamsToDeleteParams) ([]string, error)
 	ListTenantWalletAddresses(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantsSharingMailDomains(ctx context.Context, arg ListTenantsSharingMailDomainsParams) ([]ListTenantsSharingMailDomainsRow, error)
 	ListTenantsSharingMailboxes(ctx context.Context, arg ListTenantsSharingMailboxesParams) ([]ListTenantsSharingMailboxesRow, error)
