@@ -1,0 +1,27 @@
+# What erasing a customer account does with every table and column of metering cursors.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: periscope
+tables:
+  periscope.billing_cursors:
+    rule: delete
+    tenant: tenant_id
+    columns: source_id tenant_id last_processed_at updated_at
+  periscope.delegated_jwt_replays:
+    rule: not_personal
+    columns: jti expires_at created_at
+  periscope.elected_jobs:
+    rule: not_personal
+    columns: job_name holder heartbeat_at progress_at
+  periscope.metering_leases:
+    rule: not_personal
+    columns: source_id partition_key owner_id fencing_token lease_until updated_at
+  periscope.metering_reservation_keys:
+    rule: delete
+    tenant: tenant_id
+    columns: source_id tenant_id cluster_id last_sequence updated_at
+  periscope.metering_sources:
+    rule: not_personal
+    columns: source_id source_region activated_at completed_through created_at
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

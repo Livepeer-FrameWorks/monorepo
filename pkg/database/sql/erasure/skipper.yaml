@@ -1,0 +1,52 @@
+# What erasing a customer account does with every table and column of the assistant.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: skipper
+tables:
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release
+  skipper.skipper_baselines:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_id metric_name avg_value m2 sample_count updated_at
+  skipper.skipper_conversations:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id title summary created_at updated_at
+  skipper.skipper_crawl_jobs:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id sitemap_url status error started_at finished_at
+  skipper.skipper_knowledge:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id source_url source_title source_root source_type chunk_text chunk_index
+      embedding metadata tsv created_at updated_at
+  skipper.skipper_messages:
+    rule: delete
+    tenant:
+      - table: skipper.skipper_conversations
+        match: { conversation_id: id }
+    columns: id conversation_id role content confidence sources tools_used token_count_input
+      token_count_output confidence_blocks created_at
+  skipper.skipper_page_cache:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id source_root page_url content_hash etag last_modified raw_size
+      last_fetched_at sitemap_priority sitemap_changefreq consecutive_unchanged
+      consecutive_failures source_type
+  skipper.skipper_posts:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id content_type tweet_text context_summary trigger_data status sent_at
+      created_at
+  skipper.skipper_reports:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id trigger summary metrics_reviewed root_cause recommendations read_at
+      created_at
+  skipper.skipper_usage:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id event_type event_count tokens_input tokens_output model provider
+      created_at claimed_at attempts last_error published_at

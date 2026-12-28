@@ -1,0 +1,840 @@
+# What erasing a customer account does with every table and column of billing.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: purser
+dates:
+  billing_documents:
+    - purser.billing_invoices.retention_until
+    - purser.billing_payments.retention_until
+    - purser.credit_notes.retention_until
+    - purser.crypto_invoices.retention_until
+    - purser.provider_billing_documents.retention_until
+    - purser.simplified_invoices.retention_until
+tables:
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release
+  purser.automatic_topup_attempts:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: profile_snapshot consent_snapshot
+      keep: id tenant_id settings_revision topup_id gross_amount_minor currency budget_month
+        customer_id payment_method_id status provider_payment_id created_at updated_at
+  purser.automatic_topup_resolutions:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason detail
+      keep: id tenant_id attempt_id actor_id outcome provider_payment_id created_at
+  purser.automatic_topup_settings:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id enabled threshold_eur_cents net_amount_minor currency
+      monthly_gross_limit_minor consent_version consent_actor consent_at revision
+      stripe_customer_id stripe_payment_method_id profile_snapshot paused_reason
+      last_attempt_at updated_at
+  purser.balance_transactions:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason evidence_ref
+      keep: id tenant_id amount_cents balance_after_cents transaction_type description
+        reference_id reference_type created_at actor_id actor_kind reverses_transaction_id
+  purser.billing_collection_balances:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: tenant_id currency balance_cents updated_at
+  purser.billing_collection_entries:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: invoice_id tenant_id provider currency minimum_cents opening_balance_cents
+      current_charge_cents collected_cents closing_balance_cents outcome created_at
+  purser.billing_collection_writeoffs:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason
+      keep: id tenant_id currency amount_cents created_at
+  purser.billing_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id event_type tenant_id user_id resource_type resource_id billing_event created_at
+      claimed_at lease_token attempts last_error completed_at
+  purser.billing_invoices:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns: id tenant_id invoice_number status currency amount period_start period_end due_date
+      paid_at base_amount metered_amount gross_metered_amount prepaid_credit_applied
+      usage_details created_at updated_at retention_until reopened_at confirmed_paid_cents
+      reversed_paid_cents presentment_amount_cents presentment_currency
+      presentment_units_per_eur presentment_reference_date finalized_at
+      base_fee_period_start base_fee_period_end document_kind customer_snapshot
+      supplier_snapshot net_eur_cents vat_eur_cents gross_eur_cents document_net_minor
+      document_vat_minor document_gross_minor tax_status tax_policy_version tax_decision
+      tax_summary tax_point_at source_reference_type source_reference_id
+      prepaid_financial_credit_eur_cents absorbed_vat_eur_cents collection_requested_at
+      collection_provider
+  purser.billing_payment_attempts:
+    rule: keep
+    tenant:
+      - table: purser.billing_payments
+        match: { payment_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: failure_message
+      keep: id payment_id intent_id attempt_number idempotency_key provider
+        provider_payment_id status failure_code next_retry_at created_at updated_at
+  purser.billing_payments:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns:
+      anonymise: payment_url
+      keep: id invoice_id method amount currency tx_id actual_tx_amount asset_type network
+        block_number status confirmed_at created_at updated_at retention_until intent_id
+        reversed_amount_cents original_amount_cents original_currency eur_amount_cents
+        fx_units_per_eur fx_source fx_reference_date customer_snapshot supplier_snapshot
+        tenant_id
+  purser.billing_tiers:
+    rule: not_personal
+    columns: id tier_name display_name description base_price currency billing_period features
+      support_level sla_level metering_enabled is_active tier_level is_enterprise
+      stripe_price_id_monthly stripe_price_id_yearly stripe_product_id is_default_prepaid
+      is_default_postpaid processes_live processes_dvr processes_clip processes_dvr_finalize
+      processes_vod created_at updated_at operator_grant_fallback_revision transcode_ladders
+      default_transcode_ladder
+  purser.checkout_recovery_audit:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason detail
+      keep: id tenant_id intent_id actor_id outcome created_at completed_at
+  purser.cluster_owners:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: contact_email kyc_metadata payout_metadata notes
+      keep: tenant_id status payout_eligible legal_entity_name tax_country tax_id
+        payout_method approved_at approved_by created_at updated_at
+  purser.cluster_pricing:
+    rule: not_personal
+    columns: id cluster_id pricing_model stripe_product_id stripe_price_id_monthly
+      stripe_meter_event_name base_price currency metered_rates required_tier_level
+      allow_free_tier default_quotas created_at updated_at
+  purser.cluster_pricing_history:
+    rule: not_personal
+    columns: version_id cluster_id pricing_model stripe_product_id stripe_price_id_monthly
+      stripe_meter_event_name base_price currency metered_rates required_tier_level
+      allow_free_tier default_quotas effective_from effective_to recorded_at
+  purser.cluster_subscription_active_periods:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: tenant_id cluster_id active_from active_until
+  purser.cluster_subscriptions:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id tenant_id cluster_id status stripe_customer_id stripe_subscription_id
+      stripe_subscription_status stripe_current_period_end checkout_session_id created_at
+      updated_at cancelled_at activated_at intent_id
+  purser.credit_notes:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns: id credit_note_number tenant_id source_document_type source_document_id
+      reversal_reference_type reversal_reference_id amount_cents currency reason
+      evidence_json issued_at retention_until customer_snapshot supplier_snapshot
+      net_eur_cents vat_eur_cents gross_eur_cents document_net_minor document_vat_minor
+      document_gross_minor tax_policy_version tax_summary
+  purser.crypto_accounting_anomalies:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: detail evidence_json resolution_note
+      keep: id tenant_id kind network reference_type reference_id amount_cents currency status
+        occurrences first_seen_at last_seen_at resolved_at resolved_by
+  purser.crypto_custody_addresses:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id tenant_id source_kind source_ref network asset address derivation_index
+      derivation_xpub created_at updated_at
+  purser.crypto_deposit_events:
+    rule: keep
+    tenant:
+      - table: purser.crypto_wallets
+        match: { wallet_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: allocation_error
+      keep: id network asset tx_hash log_index block_number block_hash from_address to_address
+        amount_base_units canonical status wallet_id confirmations observed_at
+        confirmed_at allocated_at reorged_at last_canonical_checked_at
+  purser.crypto_invoices:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns: id invoice_number tenant_id reference_type reference_id gross_amount_cents
+      net_amount_cents vat_amount_cents vat_rate_bps vat_rate_source
+      vat_rate_table_checked_on vat_rate_effective_from tax_validation_status currency
+      amount_eur_cents fx_rate_source fx_rate_observed_at evidence_ip_country
+      evidence_wallet_network evidence_billing_country evidence_status evidence_conflict
+      tax_policy_ref supplier_name supplier_address supplier_vat_number
+      supplier_registration_number service_description service_quantity service_date
+      customer_email customer_name customer_company customer_address customer_vat_number
+      customer_vat_validated issued_at created_at retention_until net_eur_cents
+      vat_eur_cents fx_units_per_eur fx_reference_date tax_assessment
+  purser.crypto_native_balance_checks:
+    rule: keep
+    tenant:
+      - table: purser.crypto_wallets
+        match: { wallet_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: network address wallet_id block_number block_hash balance_base_units nonce checked_at
+      created_at
+  purser.crypto_scan_cursors:
+    rule: not_personal
+    columns: network next_block last_scanned_block last_scanned_block_hash safe_head_block
+      lag_blocks last_error error_count scanned_at updated_at
+  purser.crypto_sweep_batches:
+    rule: not_personal
+    columns: id manifest_version network treasury_address snapshot_block snapshot_block_hash
+      manifest_checksum status expires_at created_by created_at updated_at
+  purser.crypto_sweep_events:
+    rule: keep
+    tenant:
+      - table: purser.crypto_sweep_items
+        match: { item_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: payload
+      keep: id batch_id item_id event_type actor_id created_at
+  purser.crypto_sweep_items:
+    rule: keep
+    tenant:
+      - table: purser.crypto_wallets
+        match: { wallet_id: id }
+      - table: purser.crypto_custody_addresses
+        match: { custody_address_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: failure_reason
+      keep: id batch_id custody_address_id wallet_id network asset source_address
+        derivation_index destination_address amount_base_units chain_id asset_contract
+        source_nonce max_fee_per_gas max_priority_fee_per_gas gas_limit
+        authorization_nonce authorization_after authorization_before signed_payload
+        relay_transaction tx_hash status broadcast_at confirmed_at created_at updated_at
+  purser.crypto_sweep_relayer_nonces:
+    rule: not_personal
+    columns: network next_nonce updated_at
+  purser.crypto_sweep_sources:
+    rule: keep
+    tenant:
+      - table: purser.crypto_sweep_items
+        match: { item_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: claim_reason release_reason
+      keep: id item_id source_type source_id amount_base_units claim_status claimed_by
+        claimed_at released_by released_at consumed_at updated_at
+  purser.crypto_wallets:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: client_ip tax_profile_snapshot
+      keep: id tenant_id purpose invoice_id expected_amount_cents asset network wallet_address
+        derivation_index derivation_xpub status expires_at expected_amount_base_units
+        quoted_price_usd quoted_at quote_source tx_hash block_number confirmations
+        received_amount_base_units detected_at completed_at credited_amount_cents
+        credited_amount_currency tax_document_kind created_at updated_at
+        original_amount_cents original_currency eur_amount_cents fx_units_per_eur
+        fx_source fx_reference_date
+  purser.delegated_jwt_replays:
+    rule: not_personal
+    columns: jti expires_at created_at
+  purser.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  purser.fx_rates:
+    rule: not_personal
+    columns: currency reference_date units_per_eur source fetched_at
+  purser.hd_wallet_state:
+    rule: not_personal
+    columns: id xpub next_index network created_at updated_at
+  purser.invoice_email_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id invoice_id tenant_id recipient notification_type reminder_stage claimed_at
+      lease_token attempts next_attempt_at last_error sent_at created_at updated_at
+      leased_until
+  purser.invoice_line_items:
+    rule: keep
+    tenant: tenant_id
+    counterparty: [cluster_owner_tenant_id]
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id invoice_id tenant_id line_key meter unit dimensions description quantity
+      included_quantity billable_quantity unit_price amount currency cluster_id cluster_kind
+      cluster_owner_tenant_id pricing_source operator_credit_cents platform_fee_cents
+      price_version_id created_at updated_at net_eur_cents vat_eur_cents gross_eur_cents
+      vat_rate_bps tax_treatment tax_point_at
+  purser.livepeer_funding_attempts:
+    rule: not_personal
+    columns: id gateway_address funding_day amount_wei deposit_wei reserve_wei tx_hash
+      error_message created_at updated_at
+  purser.media_authority_refresh_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id source_event_id tenant_id reason status revision attempts next_attempt_at
+      lease_expires_at completed_at last_error pending_since created_at updated_at
+  purser.media_recovery_expiries:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id cutoff_at recovery_until committed_at
+  purser.meter_definitions:
+    rule: not_personal
+    columns: meter unit aggregation display_name allowed_dimensions default_priceable active
+  purser.metering_anomalies:
+    rule: delete
+    tenant: tenant_id
+    columns: id source_id tenant_id cluster_id anomaly_type source_event_id details status
+      resolution_reason resolved_at created_at
+  purser.metering_sources:
+    rule: not_personal
+    columns: source_id region active_from active_until required updated_at
+  purser.metering_windows:
+    rule: not_personal
+    columns: source_id period_start period_end complete report_count observed_at
+  purser.mollie_balance_cursors:
+    rule: not_personal
+    columns: balance_id last_transaction_id last_transaction_created_at updated_at
+  purser.mollie_customers:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id mollie_customer_id created_at
+  purser.mollie_mandates:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id mollie_customer_id mollie_mandate_id status method details created_at
+      updated_at
+  purser.mollie_payment_observations:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: last_error raw_payload
+      keep: id tenant_id mollie_payment_id mollie_subscription_id mollie_mandate_id
+        sequence_type status amount_cents currency paid_at invoice_id payment_id
+        resolved_at resolution attempt_count created_at updated_at
+  purser.operator_credit_clawback_reversals:
+    rule: keep
+    tenant:
+      - table: purser.operator_credit_ledger
+        match: { operator_credit_ledger_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: payment_reversal_id operator_credit_ledger_id accrual_ledger_id created_at
+  purser.operator_credit_ledger:
+    rule: keep
+    tenant: cluster_owner_tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: notes
+      keep: id source_type invoice_line_item_id provider_usage_record_id usage_adjustment_id
+        stripe_invoice_id entry_type reverses_ledger_id cluster_owner_tenant_id cluster_id
+        invoice_id period_start period_end currency gross_cents platform_fee_cents
+        payable_cents status payout_batch_id created_at updated_at
+  purser.operator_grant_notices:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id subscription_id kind ends_at created_at attempted_at failures error
+      notified_at abandoned_at
+  purser.operator_invoice_refunds:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason source_snapshot last_error
+      keep: id tenant_id invoice_id payment_id provider provider_payment_id amount_minor
+        currency actor_id review_fingerprint status provider_refund_id created_at
+        updated_at
+  purser.operator_payouts:
+    rule: keep
+    tenant: cluster_owner_tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id cluster_owner_tenant_id currency total_cents status method external_reference
+      created_at paid_at
+  purser.payment_provider_intents:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: provider_request last_error
+      keep: id tenant_id provider purpose local_reference_type local_reference_id
+        provider_customer_id provider_session_id provider_subscription_id
+        provider_payment_id status currency amount_cents idempotency_key attempt_count
+        succeeded_at activated_at funding_intent_id provider_mandate_id expires_at
+        checkout_completed_at recovery_started_at recovery_outcome submission_state
+        reconciled_references created_at updated_at
+  purser.payment_reversals:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason evidence_ref
+      keep: id tenant_id payment_id pending_topup_id invoice_id balance_transaction_id
+        operator_credit_ledger_id provider reversal_type provider_reversal_id
+        provider_charge_id amount_cents currency status operator_review_required actor_id
+        actor_kind created_at updated_at original_amount_cents original_currency
+        eur_amount_cents fx_units_per_eur fx_source fx_reference_date
+  purser.pending_topups:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: billing_email billing_name billing_company billing_address
+      keep: id tenant_id provider checkout_id amount_cents currency status expires_at
+        completed_at balance_transaction_id billing_vat_number created_at updated_at
+        provider_payment_id provider_charge_id refunded_amount_cents intent_id
+        original_amount_cents original_currency eur_amount_cents fx_units_per_eur
+        fx_source fx_reference_date net_eur_cents vat_eur_cents gross_eur_cents
+        tax_assessment tax_document_id card_brand card_last4 card_exp_month card_exp_year
+  purser.platform_fee_policy:
+    rule: keep
+    tenant: cluster_owner_tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: notes
+      keep: id cluster_kind cluster_owner_tenant_id pricing_source fee_basis_points
+        effective_from effective_to
+  purser.prepaid_balances:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id tenant_id balance_cents balance_remainder_micro currency
+      low_balance_threshold_cents created_at updated_at grace_started_at grace_ends_at
+      grace_credit_cents grace_recovered_at grace_duration_seconds grace_limit_cents
+      grace_rearm_seconds free_recovery_started_at free_recovery_until low_notice_at
+      grace_notice_at grace_reminder_at recovery_notice_at recovery_reminder_at
+      payment_notice_attempt_at payment_notice_error free_recovery_media_cutoff_at
+  purser.prepaid_funding_allocations:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: tenant_id lot_id reference_type reference_id net_eur_cents vat_eur_cents
+      returned_net_eur_cents returned_vat_eur_cents created_at
+  purser.prepaid_funding_lots:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The row carries its own retention date, set with the document it supports.
+    columns: id tenant_id source_reference_type source_reference_id source_document_id
+      funding_balance_transaction_id classification net_credit_eur_cents
+      remaining_net_eur_cents vat_eur_cents gross_eur_cents tax_assessment
+      remaining_vat_eur_cents revoked_net_eur_cents revoked_vat_eur_cents created_at
+      retention_until
+  purser.prepaid_usage_settlements:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: report_id tenant_id billing_period_start billing_period_end amount_micro
+      cumulative_amount_micro currency created_at
+  purser.provider_billing_documents:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns: id tenant_id provider provider_account_id livemode document_kind provider_document_id
+      original_number source_invoice_id status currency net_minor vat_minor gross_minor
+      tax_status tax_groups supplier_snapshot customer_snapshot raw_facts original_pdf_url
+      original_pdf pdf_sha256 issued_at captured_at retention_until tax_assessment
+  purser.provider_payment_objects:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: metadata
+      keep: id provider object_type provider_object_id tenant_id local_reference_type
+        local_reference_id intent_id created_at updated_at
+  purser.provider_settlements:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: last_error
+      keep: id tenant_id provider provider_payment_id provider_balance_transaction_id
+        pending_topup_id payment_id charge_amount_cents charge_currency
+        settled_amount_cents fee_cents net_cents settlement_currency exchange_rate
+        settled_eur_cents fee_eur_cents net_eur_cents valuation_units_per_eur
+        valuation_reference_date valuation_source last_error_code status settled_at
+        created_at updated_at
+  purser.provider_tax_assessments:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The row carries its own retention date, set with the document it supports.
+    columns: id tenant_id profile_sha256 assessed_at assessment retention_until
+  purser.provider_tax_profiles:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The row carries its own retention date, set with the document it supports.
+    columns: tenant_id profile_sha256 profile created_at retention_until id
+  purser.provider_usage_records:
+    rule: keep
+    tenant: usage_tenant_id
+    counterparty: [provider_tenant_id]
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: usage_details
+      keep: id usage_tenant_id work_cluster_id provider_tenant_id provider_cluster_id
+        usage_type unit usage_value dimensions dimension_key source_id report_id
+        period_start period_end granularity value_kind source created_at updated_at
+  purser.provider_webhook_inbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id provider tenant_id provider_payment_id event_key headers raw_payload status
+      attempts wait_attempts unresolved_since next_attempt_at claimed_at lease_token
+      wake_requested last_error last_error_code processed_at created_at updated_at
+      leased_until
+  purser.provider_webhook_retry_audit:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id webhook_id provider provider_payment_id previous_error_code
+      expected_state actor_id reason created_at
+  purser.simplified_invoices:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: retention_until
+      basis: The document carries its own retention date, and the database refuses to delete it earlier.
+    columns: id invoice_number tenant_id reference_type reference_id gross_amount_cents
+      net_amount_cents vat_amount_cents vat_rate_bps vat_rate_source
+      vat_rate_table_checked_on vat_rate_effective_from tax_validation_status currency
+      amount_eur_cents fx_rate_source fx_rate_observed_at evidence_ip_country
+      evidence_wallet_network evidence_billing_country evidence_status evidence_conflict
+      tax_policy_ref supplier_name supplier_address supplier_vat_number
+      supplier_registration_number service_description service_quantity service_date
+      issued_at created_at retention_until net_eur_cents vat_eur_cents fx_units_per_eur
+      fx_reference_date customer_snapshot tax_assessment
+  purser.stripe_meter_events_outbox:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: id tenant_id cluster_id meter stripe_meter_event_name quantity dimensions period_start
+      period_end invoice_id invoice_line_item_id sent_at attempt_count last_error created_at
+      updated_at
+  purser.subscription_entitlement_overrides:
+    rule: delete
+    tenant:
+      - table: purser.tenant_subscriptions
+        match: { subscription_id: id }
+    columns: subscription_id key value
+  purser.subscription_operator_grant_history:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason
+      keep: id tenant_id subscription_id tier_id fallback_tier_id base_price waive_usage
+        collection expires_at granted_by granted_at ended_at
+  purser.subscription_operator_grants:
+    rule: delete
+    tenant:
+      - table: purser.tenant_subscriptions
+        match: { subscription_id: id }
+    columns: subscription_id base_price waive_usage collection expires_at reason granted_by
+      granted_at fallback_tier_id assigned_tier_id expiry_attempted_at expiry_error
+      expiry_failures
+  purser.subscription_pricing_overrides:
+    rule: delete
+    tenant:
+      - table: purser.tenant_subscriptions
+        match: { subscription_id: id }
+    columns: subscription_id meter model currency included_quantity unit_price config
+  purser.subscription_tier_upgrades:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: provider_receipt recovery_reason metering_waiver_reason
+      keep: id tenant_id old_tier_id tier_id actor_id old_period_start old_period_end
+        requested_at provider collection_provider customer_id provider_subscription_id
+        stripe_price_id old_base_cents base_cents state recovery_requested_at
+        recovery_actor_id metering_waived_at metering_waiver_actor_id updated_at
+  purser.tenant_balance_rollups:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: tenant_id total_topup_cents total_topup_eur_cents total_usage_cents topup_count
+      first_topup_at last_topup_at created_at updated_at
+  purser.tenant_billing_closures:
+    rule: anonymise
+    tenant: tenant_id
+    columns:
+      anonymise: provider_subscriptions
+      not_personal: tenant_id closed_at source_event_id providers_cancelled_at finalized_at
+  purser.tenant_subscriptions:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: billing_email custom_features payment_reference billing_name billing_company
+        billing_address tax_id free_fallback_error free_fallback_notice_error
+      keep: id tenant_id tier_id status billing_model automatic_prepaid_usage started_at
+        trial_ends_at next_billing_date billing_period_start billing_period_end
+        cancelled_at pending_tier_id pending_effective_at pending_reason
+        pending_provider_tier_id provider_tier_changed_at free_fallback_at
+        free_fallback_reason free_fallback_notified_at free_fallback_moved_at
+        free_fallback_provider_stopping free_fallback_wait_since
+        free_fallback_unbilled_through free_fallback_provider_ended_at
+        free_fallback_attempted_at free_fallback_failures
+        free_fallback_notice_attempted_at free_fallback_notice_failures
+        free_fallback_notice_abandoned_at payment_method tax_rate stripe_customer_id
+        stripe_subscription_id stripe_subscription_status stripe_current_period_end
+        dunning_attempts mollie_subscription_id mollie_next_payment_date
+        x402_address_index x402_address_xpub created_at updated_at pending_intent_id
+        presentment_currency billing_customer_type tax_assessed_since plan_choice_version
+        plan_choice_request_id
+  purser.tenant_verification_events:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id outcome method actor_kind actor_id reason card_fingerprint created_at
+  purser.tenant_verifications:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id status method verified_at card_fingerprint card_brand card_last4
+      stripe_setup_intent_id operator_hold last_refusal last_refusal_at reminder_sent_at
+      created_at updated_at
+  purser.tier_entitlements:
+    rule: not_personal
+    columns: tier_id key value
+  purser.tier_pricing_rules:
+    rule: not_personal
+    columns: id tier_id meter model currency included_quantity unit_price config
+  purser.usage_adjustments:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: reason details
+      keep: id tenant_id cluster_id usage_type unit dimensions dimension_key delta_value
+        period_start period_end value_kind status source_system source_id
+        applied_invoice_id balance_transaction_id created_at updated_at
+  purser.usage_records:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: usage_details
+      keep: id tenant_id cluster_id usage_type unit dimensions dimension_key source_id
+        report_id usage_value value_kind period_start period_end granularity created_at
+        updated_at
+  purser.usage_records_quarantine:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id cluster_id usage_type usage_value usage_details period_start period_end
+      granularity value_kind rejected_reason rejected_at source raw_payload
+  purser.usage_report_quarantine:
+    rule: delete
+    tenant: tenant_id
+    columns: id report_id source_id tenant_id rejected_reason source_topic source_partition
+      source_offset raw_payload rejected_at
+  purser.usage_reports:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns: report_id report_kind source_id source_region sequence tenant_id cluster_id
+      period_start period_end complete received_at
+  purser.usage_reservations:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id source_id cluster_id sequence report_id period_start period_end meters
+      reserved_amount_micro currency updated_at
+  purser.vat_rate_periods:
+    rule: not_personal
+    columns: country_code rate_bps effective_from effective_until source source_reference
+      source_checked_on created_at
+  purser.vat_validation_evidence:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: trader_name trader_address raw_response
+      keep: id tenant_id country_code vat_number_hash vat_number_masked provider valid
+        request_date checked_at expires_at
+  purser.webhook_events:
+    rule: anonymise
+    tenant:
+      - table: purser.provider_payment_objects
+        match: { provider_object_id: provider_object_id }
+      - table: purser.mollie_payment_observations
+        match: { provider_object_id: mollie_payment_id }
+      - table: purser.provider_billing_documents
+        match: { provider_object_id: provider_document_id }
+    columns:
+      anonymise: raw_payload signature_header last_error provider_object_id
+      not_personal: id provider event_id event_type processed_at status received_at retry_count
+  purser.x402_mutation_results:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id quote_id idempotency_key request_fingerprint protocol operation status
+      result content_type status_code attempt_count last_attempt_at review_reason
+      resolved_by resolved_at claimed_at completed_at updated_at
+  purser.x402_nonces:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: auth_payload client_ip failure_reason
+      keep: id network payer_address nonce tx_hash tenant_id amount_cents settled_at
+        submitted_at last_submit_attempt_at status confirmed_at block_number gas_used
+        rollup_applied_at rollup_reversed_at quote_id settlement_provider
+        provider_transaction_id
+  purser.x402_payment_quotes:
+    rule: keep
+    tenant: tenant_id
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: tax_profile_snapshot failure_reason
+      keep: id tenant_id resource resource_class network asset pay_to amount_atomic
+        credit_amount_cents credit_currency requirements_json status claim_token
+        claim_expires_at payment_fingerprint provider provider_transaction_id expires_at
+        tax_document_kind confirmed_at created_at updated_at original_amount_cents
+        original_currency eur_amount_cents fx_units_per_eur fx_source fx_reference_date
+  purser.x402_rate_limit_windows:
+    rule: expires
+    untraceable: Counts requests per hashed client identity, without an account.
+    expires: { from: window_started_at, after: 24h }
+    columns: scope identity_hash window_started_at request_count updated_at
+  purser.x402_settlement_attempts:
+    rule: keep
+    tenant:
+      - table: purser.x402_nonces
+        match: { settlement_id: id }
+    keep:
+      until: billing_documents
+      basis: Evidence for the account's billing documents, kept as long as the last of them.
+    columns:
+      anonymise: last_error
+      keep: id settlement_id attempt_number network chain_id relayer_address relayer_nonce
+        signed_raw_transaction transaction_hash gas_limit max_fee_per_gas
+        max_priority_fee_per_gas state broadcast_attempts prepared_at first_broadcast_at
+        last_broadcast_at confirmed_at updated_at

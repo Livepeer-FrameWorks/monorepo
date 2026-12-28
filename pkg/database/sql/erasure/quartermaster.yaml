@@ -1,0 +1,207 @@
+# What erasing a customer account does with every table and column of tenants, clusters and nodes.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: quartermaster
+tables:
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release
+  quartermaster.billing_entitlement_handoffs:
+    rule: not_personal
+    columns: handoff_key subscription_count completed_at
+  quartermaster.bootstrap_tenant_aliases:
+    rule: delete
+    tenant: tenant_id
+    columns: alias tenant_id created_at updated_at
+  quartermaster.bootstrap_tokens:
+    rule: delete
+    tenant: tenant_id
+    columns: id token_hash token_prefix kind name tenant_id cluster_id expected_ip metadata
+      usage_limit usage_count expires_at used_at created_by created_at
+  quartermaster.cluster_invites:
+    rule: delete
+    tenant:
+      - invited_tenant_id
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id cluster_id invited_tenant_id invite_token access_level resource_limits status
+      created_by created_at expires_at accepted_at
+  quartermaster.cluster_release_targets:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: cluster_id channel target_version paused rollout_plan updated_at
+  quartermaster.cluster_services:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id cluster_id service_id desired_state desired_replicas current_replicas config_blob
+      environment_vars cpu_limit memory_limit_mb health_status last_deployed created_at
+      updated_at
+  quartermaster.delegated_jwt_replays:
+    rule: not_personal
+    columns: jti expires_at created_at
+  quartermaster.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  quartermaster.edge_releases:
+    rule: not_personal
+    columns: channel version components published_at
+  quartermaster.elected_jobs:
+    rule: not_personal
+    columns: job_name holder heartbeat_at progress_at
+  quartermaster.enrollment_pause:
+    rule: not_personal
+    columns: singleton reason paused_by paused_at expires_at
+  quartermaster.enrollment_pause_audit:
+    rule: not_personal
+    columns: id action actor_user_id reason expires_at created_at
+  quartermaster.infrastructure_clusters:
+    rule: delete
+    tenant: owner_tenant_id
+    columns: id cluster_id cluster_name cluster_type owner_tenant_id deployment_model
+      media_consent_revision media_allow_ingest media_allow_serve
+      media_allow_external_source base_url database_url periscope_url kafka_brokers
+      region_id cell_id cluster_class max_concurrent_streams max_concurrent_viewers
+      is_active is_default_cluster is_platform_official public_topology
+      allow_private_pull_sources health_status last_seen created_at updated_at s3_bucket
+      s3_endpoint s3_region s3_prefix wg_mesh_cidr wg_listen_port visibility pricing_model
+      monthly_price_cents metered_rate_config requires_approval short_description
+      control_cell_id eligible_serving_cell_ids previous_control_cell_id reassignment_state
+      reassignment_started_at reassignment_deadline_at reassignment_error
+      edge_update_hold_until
+  quartermaster.infrastructure_node_capacity:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_nodes
+        match: { node_id: node_id }
+    columns: node_id egress_budget_bytes_per_sec ingress_budget_bytes_per_sec revision updated_by
+      updated_at
+  quartermaster.infrastructure_nodes:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id node_id cluster_id node_name node_type status internal_ip external_ip wireguard_ip
+      wireguard_public_key wireguard_listen_port enrollment_origin region availability_zone
+      latitude longitude cpu_cores memory_gb disk_gb last_heartbeat snapshot_cpu_percent
+      snapshot_ram_used_bytes snapshot_ram_total_bytes snapshot_disk_used_bytes
+      snapshot_disk_total_bytes snapshot_uptime_seconds snapshot_at applied_mesh_revision
+      control_cell_id control_cell_observed_at platform_services tags metadata created_at
+      updated_at
+  quartermaster.ingress_sites:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id site_id cluster_id node_id domains tls_bundle_id kind upstream metadata created_at
+      updated_at
+  quartermaster.media_authority_refresh_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id source_event_id tenant_id reason status coalesce_key revision attempts
+      next_attempt_at lease_expires_at completed_at last_error pending_since created_at
+      updated_at
+  quartermaster.media_capacity_consent_changes:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id cluster_record_id cluster_id idempotency_key request_sha256 revision
+      consent_digest review_digest previous_allow_ingest previous_allow_serve
+      previous_allow_external_source allow_ingest allow_serve allow_external_source actor_id
+      created_at
+  quartermaster.mesh_node_configs:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: node_id cluster_id mesh_revision topology_source_hash wireguard_ip wireguard_port
+      peers service_endpoints computed_at updated_at
+  quartermaster.mesh_topology_state:
+    rule: not_personal
+    columns: id revision warmed_revision warmed_planner_version warming_started_at updated_at
+  quartermaster.navigator_custom_domain_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id domain action created_at claimed_at attempts last_error completed_at
+  quartermaster.navigator_tenant_alias_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id seq tenant_id subdomain cluster_id reason action created_at claimed_at
+      next_retry_at attempts last_error completed_at
+  quartermaster.node_fingerprints:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id node_id fingerprint_machine_sha256 fingerprint_macs_sha256
+      node_identity_public_key_ed25519 seen_ips attrs first_seen last_seen
+  quartermaster.operator_tenant_audit:
+    rule: anonymise
+    tenant: tenant_id
+    columns:
+      anonymise: target_id reason detail
+      not_personal: id tenant_id actor_user_id action created_at
+  quartermaster.referral_codes:
+    rule: delete
+    tenant: owner_tenant_id
+    columns: id code owner_tenant_id partner_name is_active max_uses current_uses expires_at
+      created_at
+  quartermaster.service_cluster_assignments:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id service_instance_id cluster_id is_active source created_at updated_at
+  quartermaster.service_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id event_type tenant_id scope user_id resource_type resource_id payload created_at
+      claimed_at lease_token attempts last_error completed_at event_id
+  quartermaster.service_instances:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id instance_id registration_source registry_owner cluster_id node_id service_id
+      protocol advertise_host health_endpoint_override version port process_id container_id
+      status health_status started_at stopped_at last_health_check metadata created_at
+      updated_at
+  quartermaster.services:
+    rule: not_personal
+    columns: id service_id name plane type protocol description default_port health_check_path
+      docker_image version dependencies tags is_active created_at updated_at
+  quartermaster.tenant_attribution:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id signup_channel signup_method utm_source utm_medium utm_campaign utm_content
+      utm_term http_referer landing_page referral_code is_agent metadata created_at
+  quartermaster.tenant_cluster_access:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id cluster_id access_level access_source resource_limits subscription_status
+      requested_at approved_at approved_by rejection_reason invite_token is_active
+      granted_at expires_at created_at updated_at
+  quartermaster.tenant_cluster_assignments:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id cluster_id deployment_tier priority is_primary is_active
+      kafka_topic_prefix created_at updated_at
+  quartermaster.tenants:
+    rule: anonymise
+    tenant: id
+    columns:
+      anonymise: provisioning_key name subdomain custom_domain logo_url primary_color
+        secondary_color kafka_topic_prefix kafka_brokers database_url
+      not_personal: id deployment_tier custom_subdomain_enabled custom_domain_enabled
+        billing_entitlements_observed_at deployment_model primary_cluster_id
+        official_cluster_id rate_limit_per_minute rate_limit_burst max_owned_clusters
+        is_provider is_active operator_suspended_at operator_suspension_revision
+        monitoring_enabled trial_ends_at created_at updated_at
+  quartermaster.tls_bundles:
+    rule: delete
+    tenant:
+      - table: quartermaster.infrastructure_clusters
+        match: { cluster_id: cluster_id }
+    columns: id bundle_id cluster_id domains issuer email metadata created_at updated_at

@@ -1,0 +1,624 @@
+# What erasing a customer account does with every table and column of analytics.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: clickhouse
+tables:
+  periscope._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at
+  periscope.api_auth_failures:
+    rule: expires
+    untraceable: A refused credential belongs to no account; the row holds a client network.
+    expires: { from: timestamp, after: 90d }
+    columns: timestamp last_seen ip_prefix surface reason failure_count source_node source_event_id
+      source_region ingest_id
+  periscope.api_events:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id tenant_id event_type source user_id resource_type resource_id details
+      timestamp cluster_id source_region stream_origin_region stream_origin_cluster_id
+      schema_version actor_auth_type actor_token_hash ingest_id
+  periscope.api_requests:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id source_node source_event_id ingested_at_ms auth_type
+      operation_name operation_type user_hashes token_hashes request_count error_count
+      total_duration_ms total_complexity llm_input_tokens llm_output_tokens llm_model
+      llm_provider source_region stream_origin_region stream_origin_cluster_id
+      schema_version root_fields graphql_error_count not_found_count forbidden_count
+      invalid_argument_count unauthenticated_count ingest_id
+  periscope.api_usage_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id auth_type operation_type operation_name service llm_model
+      llm_provider requests errors duration_ms complexity llm_input_tokens llm_output_tokens
+      unique_users_state unique_tokens_state projection_version_ms root_fields
+  periscope.api_usage_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id auth_type operation_type operation_name requests errors duration_ms
+      complexity unique_users_state unique_tokens_state refresh_version_ms
+  periscope.api_usage_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id auth_type operation_type operation_name requests errors duration_ms
+      complexity unique_users_state unique_tokens_state refresh_version_ms
+  periscope.artifact_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id stream_id internal_name cluster_id origin_cluster_id filename
+      request_id stage content_type start_unix stop_unix ingest_node_id percent message
+      file_path s3_url size_bytes expires_at source_region stream_origin_region
+      stream_origin_cluster_id schema_version processing_wall_ms speed_min_x speed_avg_x
+      speed_max_x hard_slow_ticks stale_hold_ticks lockout_ticks drain_ms event_id
+      record_source ingest_id
+  periscope.artifact_node_copy_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id artifact_hash node_id role present is_complete size_bytes version updated_at
+  periscope.artifact_node_copy_events:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id timestamp tenant_id artifact_hash node_id role transition is_complete
+      size_bytes version source_region schema_version
+  periscope.artifact_state_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_id request_id internal_name filename content_type stage
+      progress_percent error_message requested_at started_at completed_at clip_start_unix
+      clip_stop_unix segment_count manifest_path file_path s3_url size_bytes
+      processing_node_id updated_at expires_at storage_location sync_status is_synced
+      is_finalized has_local_copy
+  periscope.artifact_state_current_v2:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id artifact_id content_type stream_id stage event_type failure_reason filename
+      size_bytes duration_ms updated_at event_id aggregate_version version
+  periscope.authorization_denials:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id principal_type principal_ref action result target_class
+      target_ref dropped_count source_node source_event_id source_region recorded_at
+      ingest_id
+  periscope.client_qoe_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_5m tenant_id stream_id artifact_hash internal_name node_id active_sessions
+      avg_bw_in avg_bw_out avg_connection_time pkt_loss_rate bw_in_sum bw_out_sum
+      connection_time_sum qoe_samples packets_sent_sum packets_lost_sum sessions_state
+      rollup_version
+  periscope.client_qoe_samples:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id stream_id artifact_hash internal_name session_id node_id
+      protocol host connection_time position bandwidth_in bandwidth_out bytes_downloaded
+      bytes_uploaded packets_sent packets_lost packets_retransmitted connection_quality
+      source_region stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.client_qoe_session_deltas:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id stream_id artifact_hash internal_name content_id
+      session_id beacon_seq is_final flush_reason node_id serving_cluster_id
+      origin_cluster_id cluster_attributed player_type protocol content_type is_live
+      connection_type player_version played_ms rebuffer_ms rebuffer_count seek_wait_ms
+      frame_stats_supported frames_decoded frames_dropped frames_corrupted first_frame
+      fatal_error error_code bitrate_bps_seconds abr_upswitch_count abr_downswitch_count
+      play_intent live_edge_latency_ms bucket_width_s asset_duration_s max_bucket_reached
+      source_region stream_origin_region stream_origin_cluster_id schema_version
+  periscope.delivery_usage_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id cluster_id stream_id node_id delivery_kind delivery_id platform
+      seconds_observed up_bytes_observed down_bytes_observed source_event_id
+      projection_version_ms
+  periscope.federation_events:
+    rule: delete
+    tenant:
+      - tenant_id
+      - stream_tenant_id
+    columns: timestamp tenant_id stream_tenant_id event_type local_cluster remote_cluster
+      stream_name stream_id source_node dest_node dtsc_url latency_ms time_to_live_ms
+      failure_reason queried_clusters responding_clusters total_candidates best_remote_score
+      peer_cluster role reason blocked_cluster existing_replication_cluster local_lat
+      local_lon remote_lat remote_lon source_region stream_origin_region
+      stream_origin_cluster_id control_cell_id schema_version ingest_id
+  periscope.federation_hourly:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id local_cluster remote_cluster event_type event_count sum_latency_ms
+      sum_time_to_live_ms failure_count
+  periscope.federation_hourly_v2:
+    rule: delete
+    tenant:
+      - tenant_id
+      - content_tenant_id
+    columns: hour tenant_id content_tenant_id local_cluster remote_cluster event_type event_count
+      sum_latency_ms sum_time_to_live_ms failure_count
+  periscope.ingest_errors:
+    rule: delete
+    tenant: tenant_id
+    columns: received_at event_id event_type source tenant_id stream_id error payload_json
+      source_region stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.ingest_refusals:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp last_seen ip_prefix protocol reason tenant_id refusal_count source_node
+      source_event_id source_region ingest_id
+  periscope.ledger_rebuild_cursors:
+    rule: not_personal
+    columns: ledger_name last_processed_projection_ms updated_at_ms
+  periscope.ledger_rebuild_cursors_v2:
+    rule: not_personal
+    columns: ledger_name last_processed_projection_ms updated_at_ms
+  periscope.network_gateway_rollups:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id provider network_id environment bucket interval_seconds kind resource_id
+      resolved_ip gateway_id gateway_region samples successes failures latency_sum
+      latency_count max_latency returned_pixels snapshot_version
+  periscope.network_observation_rollups:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id provider network_id environment bucket interval_seconds kind resource_id
+      resolved_ip gateway_region workload profile_key samples successes failures
+      qualified_samples latency_state duration_samples duration_ratio_state retries
+      fallbacks deadline_misses snapshot_version
+  periscope.network_observations:
+    rule: delete
+    tenant:
+      - tenant_id
+      - private_tenant_id
+    columns: tenant_id provider network_id environment timestamp event_id gateway_id gateway_region
+      producer_kind kind resource_id endpoint_uri resolved_ip workload profile_key success
+      qualifying failure_kind disposition latency_ms source_duration_ms response_headers_ms
+      response_body_ms attempts fallback_count deadline_exceeded cadence_seconds
+      price_numerator price_denominator currency price_unit public_data private_tenant_id
+      private_data inserted_at accounting_version request_dispatched returned_pixels_known
+      returned_pixels accepted_pixels accepted_renditions service_charge_known
+      service_charge_numerator service_charge_denominator ticket_credit_known
+      ticket_credit_numerator ticket_credit_denominator tickets_sent
+  periscope.network_work_rollups:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id provider network_id environment bucket interval_seconds resource_id
+      resolved_ip gateway_region profile_key service_charge_denominator
+      ticket_credit_denominator accounted_attempts unaccounted_samples dispatched_attempts
+      dispatched_source_ms returned_attempts returned_pixels accepted_segments
+      accepted_source_ms accepted_pixels accepted_rendition_ms service_charge_samples
+      service_charge_numerator ticket_credit_samples ticket_credit_numerator tickets_sent
+      dispatched_duration_samples accepted_duration_samples accepted_output_samples
+      snapshot_version
+  periscope.node_metrics_1h:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_1h tenant_id cluster_id node_id cpu_sum cpu_count peak_cpu memory_sum
+      memory_count peak_memory disk_sum disk_count peak_disk shm_sum shm_count peak_shm
+      bw_in_max bw_in_min bw_out_max bw_out_min healthy_sum healthy_count
+  periscope.node_metrics_samples:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id cluster_id node_id cpu_usage ram_max ram_current memory_unit_bytes
+      shm_total_bytes shm_used_bytes disk_total_bytes disk_used_bytes bandwidth_in
+      bandwidth_out up_speed down_speed connections_current stream_count is_healthy
+      operational_mode latitude longitude metadata source_region stream_origin_region
+      stream_origin_cluster_id schema_version ingest_id
+  periscope.node_performance_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_5m tenant_id cluster_id node_id cpu_sum cpu_count max_cpu memory_sum
+      memory_count max_memory bw_in_max bw_in_min bw_out_max bw_out_min streams_sum
+      streams_count max_streams
+  periscope.node_state_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id cluster_id node_id cpu_percent ram_used_bytes ram_total_bytes
+      disk_used_bytes disk_total_bytes up_speed down_speed bw_limit egress_budget
+      budget_source viewers active_streams is_healthy operational_mode latitude longitude
+      location metadata updated_at
+  periscope.orchestrator_ai_hourly:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [cluster_owner_tenant_id]
+    columns: timestamp_1h tenant_id cluster_owner_tenant_id gateway_id gateway_region orch_addr
+      resolved_ip attempts successes failures latency_ms_sum latency_ms_count max_latency_ms
+  periscope.orchestrator_ai_outcomes:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [cluster_owner_tenant_id]
+    columns: timestamp tenant_id cluster_owner_tenant_id gateway_id gateway_region cluster_id
+      orch_addr orch_url resolved_ip session_id pipeline model latency_score price_per_unit
+      latency_ms success error_code error_kind ingest_id
+  periscope.orchestrator_discovery_1h:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_1h tenant_id gateway_id gateway_region orch_addr resolved_ip attempts
+      successes failures latency_sum latency_count max_latency
+  periscope.orchestrator_discovery_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_5m tenant_id gateway_id gateway_region orch_addr resolved_ip attempts
+      successes failures latency_sum latency_count max_latency
+  periscope.orchestrator_discovery_samples:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id gateway_id gateway_region orch_addr orch_url resolved_ip
+      advertised_node_url discovery_latency_ms reachable compatible score dialed
+      failure_reason failure_kind latitude longitude country_code geo_source source_region
+      stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.orchestrator_instance_state_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id orch_addr resolved_ip canonical_url advertised_node_urls capabilities
+      price_per_unit pixels_per_unit capability_price_capabilities
+      capability_price_positions capability_price_price_per_units
+      capability_price_pixels_per_units hardware source last_seen metadata updated_at
+  periscope.orchestrator_state_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id orch_addr last_seen metadata updated_at
+  periscope.orchestrator_transcode_hourly:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [cluster_owner_tenant_id]
+    columns: timestamp_1h tenant_id cluster_owner_tenant_id gateway_id gateway_region orch_addr
+      resolved_ip attempts successes failures overall_ms_sum overall_ms_count max_overall_ms
+      pixels_sum
+  periscope.orchestrator_transcode_outcomes:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [cluster_owner_tenant_id]
+    columns: timestamp tenant_id cluster_owner_tenant_id gateway_id gateway_region cluster_id
+      orch_addr orch_url resolved_ip session_id manifest_id_hash seq_no success
+      latency_score upload_ms transcode_ms overall_ms pixels profiles error_code error_kind
+      source_region stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.orchestrator_vantage_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id gateway_id gateway_region orch_addr resolved_ip latitude longitude city
+      country_code geo_source geo_resolved_at latest_latency_ms score dialed_recently
+      last_seen updated_at
+  periscope.player_boot_samples:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id stream_id artifact_hash internal_name session_id trace_id
+      node_id serving_cluster_id origin_cluster_id cluster_attributed total_ttf_ms
+      gateway_resolve_ms mist_hydrate_ms player_select_ms connect_ms prebuffer_ms outcome
+      error_code player_type protocol content_type is_live connection_type player_version
+      manifest_url manifest_ms manifest_transfer_size first_segment_url first_segment_ms
+      first_segment_transfer_size cdn_cache_status age_seconds resources source_region
+      stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.processing_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id cluster_id stream_id process_type output_codec track_type
+      source_event_id media_seconds projection_version_ms
+  periscope.processing_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id cluster_id process_type output_codec track_type media_seconds
+      segment_count refresh_version_ms
+  periscope.processing_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id node_id cluster_id origin_cluster_id control_cell_id stream_id
+      internal_name process_type track_type duration_ms input_codec output_codec
+      segment_number width height rendition_count broadcaster_url upload_time_us
+      livepeer_session_id segment_start_ms input_bytes output_bytes_total attempt_count
+      turnaround_ms speed_factor renditions_json input_frames output_frames
+      decode_us_per_frame transform_us_per_frame encode_us_per_frame is_final
+      input_frames_delta output_frames_delta input_bytes_delta output_bytes_delta
+      input_width input_height output_width output_height input_fpks output_fps_measured
+      sample_rate channels source_timestamp_ms sink_timestamp_ms source_advanced_ms
+      sink_advanced_ms rtf_in rtf_out pipeline_lag_ms output_bitrate_bps source_region
+      stream_origin_region stream_origin_cluster_id schema_version ingest_id
+  periscope.processing_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id cluster_id process_type output_codec track_type media_seconds
+      segment_count refresh_version_ms
+  periscope.processing_segments_final:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id stream_id process_type output_codec track_type segment_number
+      source_event_id segment_dedupe_key cluster_id origin_cluster_id control_cell_id
+      stream_name input_codec media_seconds width height rendition_count input_bytes
+      output_bytes_total turnaround_ms speed_factor livepeer_session_id renditions_json
+      input_frames output_frames input_frames_delta output_frames_delta input_bytes_delta
+      output_bytes_delta rtf_in rtf_out is_final source_started_at_ms source_ended_at_ms
+      edge_received_at_ms projection_version_ms payload_raw ingest_id
+  periscope.projection_divergences:
+    rule: expires
+    untraceable: The key of the diverging row is JSON whose fields differ per table.
+    expires: { from: observed_at_ms, after: 90d }
+    columns: observed_at_ms table_name meter field natural_key_json prior_value_json new_value_json
+      source_event_id occurrence_id ingest_id
+  periscope.quality_tier_daily:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id stream_id internal_name tier_2160p_minutes tier_1440p_minutes
+      tier_1080p_minutes tier_720p_minutes tier_480p_minutes tier_sd_minutes primary_tier
+      codec_h264_minutes codec_h265_minutes codec_vp9_minutes codec_av1_minutes avg_bitrate
+      avg_fps
+  periscope.raw_mist_triggers:
+    rule: delete
+    tenant: tenant_id
+    columns: node_id trigger_type source_request_id payload tenant_id cluster_id received_at_ms
+      forwarded_at_ms ingested_at_ms schema_version
+  periscope.rebuffering_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id stream_id internal_name node_id buffer_state prev_state
+      rebuffer_start rebuffer_end source_region stream_origin_region
+      stream_origin_cluster_id schema_version
+  periscope.restream_sessions_anomalous:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id source_event_id cluster_id stream_id source_generation target_id
+      target_revision platform observed_at_ms reason notes projection_version_ms payload_raw
+      ingest_id
+  periscope.restream_sessions_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id cluster_id stream_id stream_name source_generation target_id
+      target_revision mist_push_id platform state source_started_at_ms last_observed_at_ms
+      projection_version_ms payload_raw
+  periscope.restream_sessions_final:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id source_event_id cluster_id origin_cluster_id control_cell_id
+      stream_id stream_name source_generation target_id target_revision mist_push_id
+      platform state reason duration_ms bytes_sent source_started_at_ms source_ended_at_ms
+      edge_received_at_ms projection_version_ms payload_raw ingest_id
+  periscope.rollup_backfill_markers:
+    rule: delete
+    tenant: tenant_id
+    columns: scope bucket tenant_id cluster_id stream_id seed_version_ms
+  periscope.rollup_backfill_seed_receipts:
+    rule: not_personal
+    columns: scope seed_version_ms
+  periscope.routing_cluster_hourly:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id cluster_id remote_cluster_id status event_count success_count
+      sum_latency_ms sum_distance_km max_latency_ms avg_score
+  periscope.routing_decisions:
+    rule: delete
+    tenant:
+      - tenant_id
+      - stream_tenant_id
+    columns: timestamp tenant_id stream_id artifact_hash internal_name selected_node status details
+      score client_ip client_country client_latitude client_longitude client_bucket_h3
+      client_bucket_res node_latitude node_longitude node_name node_bucket_h3
+      node_bucket_res selected_node_id routing_distance_km stream_tenant_id cluster_id
+      remote_cluster_id selected_cluster_id control_cell_id origin_cluster_id latency_ms
+      candidates_count event_type source source_region stream_origin_region
+      stream_origin_cluster_id schema_version ingest_id
+  periscope.storage_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id stream_id internal_name asset_hash action asset_type size_bytes
+      s3_url local_path node_id duration_ms warm_duration_ms error cluster_id
+      origin_cluster_id control_cell_id source_region stream_origin_region
+      stream_origin_cluster_id schema_version ingest_id
+  periscope.storage_gb_seconds_5m:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [storage_provider_tenant_id]
+    columns: window_start tenant_id cluster_id storage_scope storage_provider_tenant_id
+      storage_provider_cluster_id storage_backend gb_seconds file_count
+      projection_version_ms
+  periscope.storage_snapshots:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [storage_provider_tenant_id]
+    columns: timestamp tenant_id node_id cluster_id storage_scope storage_provider_tenant_id
+      storage_provider_cluster_id storage_backend total_bytes file_count dvr_bytes
+      clip_bytes vod_bytes frozen_dvr_bytes frozen_clip_bytes frozen_vod_bytes
+      ingested_at_ms ingest_id
+  periscope.storage_usage_daily_store:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [storage_provider_tenant_id]
+    columns: day tenant_id cluster_id storage_scope storage_provider_tenant_id
+      storage_provider_cluster_id storage_backend gb_seconds gb_hours refresh_version_ms
+  periscope.storage_usage_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [storage_provider_tenant_id]
+    columns: hour tenant_id cluster_id storage_scope storage_provider_tenant_id
+      storage_provider_cluster_id storage_backend gb_seconds gb_hours avg_gb
+      refresh_version_ms
+  periscope.stream_analytics_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id stream_id internal_name total_views unique_viewers_state
+      unique_countries unique_cities egress_bytes refresh_version_ms
+  periscope.stream_connection_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id stream_id internal_name total_bytes total_sessions unique_viewers_state
+      refresh_version_ms
+  periscope.stream_event_log:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id timestamp tenant_id stream_id artifact_hash internal_name node_id cluster_id
+      event_type status buffer_state has_issues issues_description track_count quality_tier
+      primary_width primary_height primary_fps primary_codec primary_bitrate
+      downloaded_bytes uploaded_bytes total_viewers total_inputs total_outputs
+      viewer_seconds user_id request_url protocol latitude longitude location country_code
+      city event_data source_region stream_origin_region stream_origin_cluster_id
+      schema_version ingest_id
+  periscope.stream_health_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_5m tenant_id stream_id internal_name node_id rebuffer_count issue_count
+      sample_issues avg_bitrate avg_fps avg_buffer_health avg_frame_jitter_ms
+      max_frame_jitter_ms buffer_dry_count quality_tier bitrate_sum bitrate_samples fps_sum
+      fps_samples buffer_health_sum buffer_health_samples frame_jitter_sum
+      frame_jitter_samples quality_tier_at
+  periscope.stream_health_samples:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id stream_id artifact_hash internal_name node_id bitrate fps gop_size
+      width height buffer_size max_keepaway_ms buffer_health buffer_state codec quality_tier
+      track_metadata frame_ms_max frame_ms_min frames_max frames_min keyframe_ms_max
+      keyframe_ms_min frame_jitter_ms issues_description has_issues track_count
+      audio_channels audio_sample_rate audio_codec audio_bitrate source_region
+      stream_origin_region stream_origin_cluster_id schema_version ingest_id buffer_edge_at
+  periscope.stream_runtime_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id cluster_id stream_id source_event_id active_seconds
+      peak_viewers projection_version_ms
+  periscope.stream_runtime_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id cluster_id stream_id runtime_seconds peak_viewers refresh_version_ms
+  periscope.stream_runtime_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id cluster_id stream_id runtime_seconds peak_viewers refresh_version_ms
+  periscope.stream_sessions_anomalous:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id stream_id cluster_id stream_name estimated_duration_seconds
+      observed_first_at_ms observed_last_at_ms closed_at_ms closed_reason
+      projection_version_ms notes ingest_id
+  periscope.stream_sessions_final:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id stream_id source_event_id cluster_id origin_cluster_id
+      control_cell_id stream_name downloaded_bytes uploaded_bytes total_viewers total_inputs
+      total_outputs viewer_seconds source_started_at_ms source_ended_at_ms
+      edge_received_at_ms projection_version_ms closed_reason payload_raw ingest_id
+      ingest_session_id
+  periscope.stream_state_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_id internal_name node_id cluster_id status buffer_state
+      current_viewers total_inputs uploaded_bytes downloaded_bytes viewer_seconds has_issues
+      issues_description track_count quality_tier primary_width primary_height primary_fps
+      primary_codec primary_bitrate packets_sent packets_lost packets_retransmitted
+      started_at updated_at ingest_session_id
+  periscope.stream_viewer_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp_5m tenant_id stream_id max_viewers avg_viewers viewers_sum viewers_samples
+  periscope.tenant_acquisition_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp tenant_id user_id signup_channel signup_method utm_source utm_medium
+      utm_campaign utm_content utm_term http_referer landing_page referral_code is_agent
+      event_data source_region stream_origin_region stream_origin_cluster_id schema_version
+      ingest_id
+  periscope.tenant_analytics_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id total_streams total_views unique_viewers_state egress_bytes
+      refresh_version_ms
+  periscope.tenant_dim:
+    rule: anonymise
+    tenant: id
+    copy_of: quartermaster.tenants
+    columns:
+      anonymise: name subdomain
+      not_personal: id deployment_tier is_active created_at
+  periscope.tenant_usage_5m_store:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id cluster_id seconds_observed up_bytes down_bytes
+      unique_sessions_state unique_streams_state refresh_version_ms
+  periscope.tenant_usage_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id cluster_id seconds_observed up_bytes down_bytes unique_sessions_state
+      unique_streams_state refresh_version_ms
+  periscope.tenant_usage_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id cluster_id seconds_observed up_bytes down_bytes unique_sessions_state
+      unique_streams_state refresh_version_ms
+  periscope.tenant_viewer_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id cluster_id viewer_hours egress_gb unique_viewers_state total_sessions
+      refresh_version_ms
+  periscope.track_list_events:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id stream_id artifact_hash internal_name node_id track_list
+      track_count video_track_count audio_track_count primary_width primary_height
+      primary_fps primary_video_codec primary_video_bitrate quality_tier
+      primary_audio_channels primary_audio_sample_rate primary_audio_codec
+      primary_audio_bitrate source_region stream_origin_region stream_origin_cluster_id
+      schema_version ingest_id
+  periscope.viewer_city_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id stream_id country_code city viewer_count viewer_hours egress_gb
+      unique_viewers_state refresh_version_ms
+  periscope.viewer_city_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id stream_id country_code city latitude longitude viewer_count
+      viewer_hours egress_gb unique_viewers_state refresh_version_ms
+  periscope.viewer_connection_events:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id timestamp source_timestamp_ms tenant_id stream_id artifact_hash internal_name
+      session_id client_session_id connection_addr connector node_id cluster_id
+      origin_cluster_id control_cell_id request_url country_code city latitude longitude
+      client_bucket_h3 client_bucket_res node_bucket_h3 node_bucket_res event_type
+      session_duration bytes_transferred source_region stream_origin_region
+      stream_origin_cluster_id schema_version ingest_id referrer user_agent
+  periscope.viewer_geo_daily_store:
+    rule: delete
+    tenant: tenant_id
+    columns: day tenant_id country_code viewer_count viewer_hours egress_gb unique_viewers_state
+      refresh_version_ms
+  periscope.viewer_geo_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id country_code viewer_count viewer_hours egress_gb unique_viewers_state
+      refresh_version_ms
+  periscope.viewer_hours_hourly_store:
+    rule: delete
+    tenant: tenant_id
+    columns: hour tenant_id cluster_id stream_id country_code total_session_seconds total_bytes
+      egress_bytes unique_viewers_state refresh_version_ms
+  periscope.viewer_lifecycle_serving_attribution:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_id node_id session_id lifecycle_connected_at_ms serving_clusters
+  periscope.viewer_sessions_anomalous:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id session_id cluster_id stream_id stream_name
+      estimated_duration_seconds observed_first_at_ms observed_last_at_ms closed_at_ms
+      closed_reason projection_version_ms notes ingest_id
+  periscope.viewer_sessions_current:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_id artifact_hash internal_name session_id node_id cluster_id
+      connected_at disconnected_at last_connected_at last_connected_at_ms
+      last_disconnected_at_ms connector country_code city latitude longitude
+      bytes_transferred session_duration last_updated
+  periscope.viewer_sessions_final:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id session_id source_event_id cluster_id origin_cluster_id
+      control_cell_id stream_id artifact_hash stream_name connector host country_code city
+      latitude longitude tags duration_seconds uploaded_bytes downloaded_bytes
+      seconds_connected source_started_at_ms source_ended_at_ms edge_received_at_ms
+      projection_version_ms closed_reason stream_times connector_times host_times
+      payload_raw ingest_id
+  periscope.viewer_usage_5m:
+    rule: delete
+    tenant: tenant_id
+    columns: window_start tenant_id cluster_id stream_id node_id session_id seconds_observed
+      up_bytes_observed down_bytes_observed source_event_id projection_version_ms
+  periscope.vod_retention_buckets:
+    rule: delete
+    tenant: tenant_id
+    columns: timestamp event_id tenant_id artifact_hash internal_name content_id session_id
+      beacon_seq bucket_width_s asset_duration_s bucket_index seconds_watched source_region
+      schema_version

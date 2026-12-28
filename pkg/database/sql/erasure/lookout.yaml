@@ -1,0 +1,57 @@
+# What erasing a customer account does with every table and column of incidents.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: lookout
+tables:
+  lookout.cluster_scopes:
+    rule: delete
+    tenant: tenant_id
+    columns: cluster_id scope tenant_id verified source_updated_at revision applied_revision
+      updated_at
+  lookout.incident_alerts:
+    rule: delete
+    tenant:
+      - table: lookout.incidents
+        match: { incident_id: id }
+    columns: incident_id fingerprint status alertname labels annotations starts_at ends_at
+      generator_url created_at updated_at
+  lookout.incident_events:
+    rule: delete
+    tenant:
+      - table: lookout.incidents
+        match: { incident_id: id }
+    columns: id incident_id kind actor_user_id body created_at
+  lookout.incidents:
+    rule: delete
+    tenant: tenant_id
+    columns: id scope tenant_id cluster_id region group_key alertname severity status resolution
+      title summary started_at last_alert_at acknowledged_at acknowledged_by assigned_to
+      resolved_at resolved_by created_at updated_at
+  lookout.notification_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id event_id incident_id tenant_id channel payload attempts next_attempt_at claimed_at
+      lease_token last_error delivered_at failed_at created_at updated_at leased_until
+  lookout.operator_activity_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id source_event_id event_type tenant_id channel payload attempts next_attempt_at
+      claimed_at lease_token last_error delivered_at failed_at created_at updated_at
+      leased_until
+  lookout.platform_issue_operations:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id request_id issue_id actor_id action fingerprint created_at
+  lookout.platform_issue_updates:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id issue_id revision content published_at withdrawal webhook_id
+      discord_message_id delivery_state attempts next_attempt_at lease_token lease_until
+      last_error
+  lookout.platform_issues:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id public_id version draft linked_incident_ids owner_id internal_reference
+      published_revision published_status published_at withdrawn
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

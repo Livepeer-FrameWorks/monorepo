@@ -1,0 +1,381 @@
+# What erasing a customer account does with every table and column of one media cell.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: foghorn
+tables:
+  foghorn.active_object_key_backfill_cursor:
+    rule: not_personal
+    columns: id last_hash
+  foghorn.admission_push_target_revisions:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_internal_name node_id source_generation target_revision
+      activation_attempt push_targets mist_push_ids created_at
+  foghorn.artifact_creation_commands:
+    rule: delete
+    tenant: tenant_id
+    columns: request_id tenant_id kind artifact_hash status catalog_revision updated_at consumed_at
+  foghorn.artifact_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id event_kind tenant_id stream_id artifact_id payload created_at claimed_at attempts
+      last_error next_retry_at completed_at
+  foghorn.artifact_node_copy_version_counter:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: artifact_hash node_id value
+  foghorn.artifact_node_deletion_watermark:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: artifact_hash node_id deleted_at_ms updated_at
+  foghorn.artifact_nodes:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: artifact_hash node_id file_path base_url size_bytes segment_count segment_bytes
+      access_count last_accessed last_seen_at inventory_reported_at_ms is_orphaned cached_at
+      role is_complete last_emitted_version
+  foghorn.artifacts:
+    rule: delete
+    tenant: tenant_id
+    columns: artifact_hash artifact_type stream_internal_name internal_name stream_id tenant_id
+      user_id origin_cluster_id storage_cluster_id federated_pointer federated_purge_token
+      federated_purge_lease_until federated_purge_eligible_at durable_backend_local
+      backend_id status error_message request_id size_bytes manifest_path format
+      storage_location s3_url sync_status sync_error last_sync_attempt sync_request_id
+      sync_node_id sync_object_key active_object_key active_dtsh_key failure_count frozen_at
+      dtsh_synced dtsh_version dtsh_status dtsh_sync_request_id dtsh_sync_node_id
+      dtsh_last_attempt dtsh_failure_count started_at ended_at duration_seconds duration_ms
+      tracks catalog_revision catalog_synced_rev catalog_capture_times_synced_rev
+      catalog_quarantined_rev catalog_quarantine_error has_thumbnails
+      thumbnail_serving_cluster_id access_count last_accessed_at retention_until
+      operator_retain_until dvr_window_seconds dvr_chapter_mode dvr_chapter_interval
+      dvr_retention_days dvr_chapter_backfill_complete dvr_processes_json dvr_start_dispatch
+      ingest_generation origin_type origin_id library_visible created_at updated_at
+      catalog_next_attempt_at catalog_projection_attempts revision
+  foghorn.billing_attribution_cursor:
+    rule: not_personal
+    columns: id last_tenant last_cluster
+  foghorn.cell_storage_identity:
+    rule: not_personal
+    columns: id backend_id bucket endpoint region prefix committed_at
+  foghorn.config_seed_apply_ack_outbox:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: id node_id cluster_id seed_version request_payload result_signature revision pending
+      pending_since attempts next_attempt_at last_attempt_at lease_owner lease_until
+      last_error delivered_at created_at updated_at
+  foghorn.control_replicas:
+    rule: not_personal
+    columns: replica_id release_version placement_schema_version placement_enforced
+      authority_feature_level started_at last_seen_at update_feature_level
+  foghorn.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  foghorn.dvr_chapters:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: chapter_id artifact_hash mode interval_seconds start_ms end_ms is_current state
+      playback_artifact_hash playback_id finalize_attempts frozen_at finalize_started_at
+      finalize_node_id finalize_processes_json last_failure_reason reclaim_started_at
+      segment_count has_gaps actual_media_start_ms actual_media_end_ms created_at
+      finalize_attempts_at_reset last_finalize_node_id last_finalize_ended_at
+      source_max_sequence source_omitted_sequences
+  foghorn.dvr_segments:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: artifact_hash segment_name sequence media_start_ms media_end_ms duration_ms size_bytes
+      s3_key status drop_reason created_at uploaded_at deleted_local_at dropped_at node_id
+  foghorn.freeze_publication_ledger:
+    rule: delete
+    tenant: tenant_id
+    columns: object_key artifact_hash tenant_id request_id guarded created_at backend_id upload_id
+      expected_size_bytes
+  foghorn.freeze_publication_ledger_cursor:
+    rule: not_personal
+    columns: id last_key
+  foghorn.ingest_admission_abandonments:
+    rule: not_personal
+    columns: node_id start_trigger_uuid connector_pid created_at publisher_lease_settled_at
+      publisher_sessions_settled_at
+  foghorn.ingest_admission_effects:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_internal_name node_id source_generation source_revision
+      prior_owner_node_id prior_owner_source_generation push_targets target_revision
+      capacity_pending peer_clusters broadcast_live decklog_trigger drain_done
+      activation_done activation_connection_fence broadcast_done decklog_done state attempts
+      next_attempt_at leased_until lease_token claim_affinity last_error created_at
+      updated_at applied_at
+  foghorn.ingest_close_tombstones:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id node_id connector_pid stream_internal_name close_unix_millis created_at
+  foghorn.ingest_offline_effects:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_internal_name source_node_id source_generation source_revision
+      set_node_offline set_node_offline_done teardown_stream teardown_done broadcast_offline
+      broadcast_offline_done decklog_trigger decklog_done state attempts ack_wait_attempts
+      next_attempt_at leased_until lease_token claim_affinity last_error created_at
+      updated_at applied_at drain_publisher drain_done drain_runtime_name state_superseded
+  foghorn.ingest_sessions:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id node_id stream_internal_name connector_pid start_trigger_uuid
+      publisher_lease_epoch started_at_unix_millis started_at ended_at buffer_ended_at
+      ingest_disconnected_at ingest_disconnect_requested_at ended_at_unix_millis
+      ended_reason ingest_cluster_id media_authority_id media_authority_version
+      tenant_authority_version processes_json capacity_max_streams dvr_intent
+      dvr_intent_attempts dvr_intent_lease_until dvr_intent_error projection_state
+      source_revision projected_at stream_id playable_at transcode_degraded_at
+      transcode_degraded_reason playable_at_unix_millis publisher_lease_strict_owner
+      publisher_admission_version publisher_lease_released_at runtime_layout_version
+      runtime_name publisher_address
+  foghorn.managed_stream_active_cluster_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id stream_id tenant_id cluster_id desired_active revision attempts next_attempt_at
+      last_attempt_at lease_owner lease_until created_at updated_at
+  foghorn.media_authorities:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: foghorn.media_object_authority_projection
+        match: { authority_id: authority_id }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id authority_version signer_key_id audience_cell_id issued_at
+      refresh_after valid_until payload_sha256 signed_envelope payload source_revisions
+      applied_at confirmed_at
+  foghorn.media_authority_apply_audit:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: foghorn.media_object_authority_projection
+        match: { authority_id: authority_id }
+        where: { authority_kind: media_object }
+    columns: id authority_kind authority_id authority_version signer_key_id payload_sha256 outcome
+      reason observed_at
+  foghorn.media_authority_restore_fence:
+    rule: not_personal
+    columns: singleton fenced_at
+  foghorn.media_object_authority_projection:
+    rule: delete
+    tenant: tenant_id
+    columns: authority_id authority_version object_kind tenant_id user_id internal_name playback_id
+      lifecycle origin_cluster_id playback_policy_kind playback_policy stream_id ingest_mode
+      artifact_id artifact_hash artifact_kind local_read_ready local_ingest_ready
+      local_source_ready publishing_credential_sha256 valid_until updated_at
+  foghorn.node_admission_proof_nonces:
+    rule: not_personal
+    columns: public_key_sha256 nonce proof_issued_at expires_at
+  foghorn.node_admissions:
+    rule: delete
+    tenant: tenant_id
+    columns: canonical_node_id fingerprint_sha256 public_key_ed25519 tenant_id cluster_id
+      validated_at valid_until updated_at
+  foghorn.node_artifact_report_watermark:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id connection_fence seq
+  foghorn.node_components:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id component current_version last_reported_at
+  foghorn.node_config_seeds:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id version_counter seed_version seed_payload updated_at
+  foghorn.node_control_fence_counter:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id value
+  foghorn.node_lifecycle:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id lifecycle last_updated
+  foghorn.node_maintenance:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id mode set_at set_by mode_version
+  foghorn.node_mist_sends:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id package mist_version target_release attempt_id first_sent_at last_sent_at
+      unchanged_count next_retry_at
+  foghorn.node_outputs:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id outputs base_url last_updated playback_formats
+  foghorn.node_relay_delete_cursor:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id covered_through updated_at
+  foghorn.node_update_results:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: id node_id delivery_id attempt_id target_release components outcome replica_id
+      received_at superseded
+  foghorn.node_update_state:
+    rule: delete
+    tenant:
+      - table: foghorn.node_admissions
+        match: { node_id: canonical_node_id }
+    columns: node_id target_release phase started_at deadline expected_components last_error
+      updated_at attempt_id attempt_includes_mist cluster_id row_version operator_note
+  foghorn.operator_asset_restores:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id artifact_hash sha256 attempt_id source_size_bytes backend_id
+      previous_object_key candidate_key actor_user_id committed_by created_at expires_at
+      committed_at upload_id restored_duration_ms replaced_duration_ms
+  foghorn.operator_retention_audit:
+    rule: not_personal
+    tenant: tenant_id
+    columns: audit_id tenant_id actor_user_id artifact_hash root_artifact_hash requested_until
+      created_at
+  foghorn.placement_membership_snapshot:
+    rule: not_personal
+    columns: cell_id revision payload observed_at confirmed_at
+  foghorn.processing_jobs:
+    rule: delete
+    tenant: tenant_id
+    columns: job_id tenant_id artifact_hash job_type input_codec output_profiles use_gateway
+      gateway_url processing_node_id routing_reason status progress error_message
+      retry_count output_artifact_hash output_s3_url created_at started_at completed_at
+      updated_at parent_job_id output_metadata processes_json source_url source_params
+      preferred_node_id progress_last_ms progress_advanced_at source_stalled_since
+      next_attempt_at required_memory_bytes memory_floor_bytes wait_reason wait_started_at
+      source_probe memory_reserved_bytes memory_admitted_at memory_wait_started_at
+      memory_wait_ms
+  foghorn.processing_node_reservations:
+    rule: delete
+    tenant: tenant_id
+    columns: node_id job_id tenant_id required_memory_bytes revision created_at
+  foghorn.pull_ingest_sessions:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id cell_session_id buffer_ended_at stream_id stream_internal_name node_id
+      ingest_cluster_id admission_state buffer_pid start_event_id started_at
+      started_at_unix_millis playable_at playable_at_unix_millis ended_at
+      ended_at_unix_millis ended_reason
+  foghorn.push_target_status_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id target_id tenant_id status reason_code last_error event_unix_millis revision
+      attempts next_attempt_at last_attempt_at lease_owner lease_until created_at updated_at
+  foghorn.signing_key_use_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id kid revision attempts next_attempt_at last_attempt_at lease_owner
+      lease_until observed_at created_at updated_at
+  foghorn.source_projection_revision_counter:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id stream_internal_name value
+  foghorn.staging_cleanup_queue:
+    rule: delete
+    tenant:
+      - prefix:
+          object_key: ["clips/{tenant}/", "dvr/{tenant}/", "vod/{tenant}/"]
+      - table: foghorn.thumbnail_task_object
+        match: { object_key: staging_key }
+    columns: object_key enqueued_at next_attempt_at leased_until lease_token attempts last_error
+      backend_id upload_id
+  foghorn.stream_cleanup_obligation:
+    rule: delete
+    tenant: tenant_id
+    columns: asset_key tenant_id backend_id status enqueued_at first_swept_at next_attempt_at
+      leased_until lease_token attempts last_error cleaned_at
+  foghorn.tenant_authority_grants:
+    rule: delete
+    tenant: tenant_id
+    counterparty: [owner_tenant_id]
+    columns: tenant_id cluster_id authority_version access_source access_level subscription_status
+      cluster_class cluster_type deployment_model owner_tenant_id expires_at
+  foghorn.tenant_authority_projection:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id authority_version lifecycle billing_decision billing_model
+      official_cluster_id allow_platform_shared_playback max_streams max_viewers allowances
+      decision_reason local_read_ready local_ingest_ready local_source_ready valid_until
+      updated_at objects_trusted_from previous_placement_policy placement_superseded_at
+  foghorn.tenant_trust_levels:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id account_unverified observed_at
+  foghorn.thumbnail_active_pointer:
+    rule: delete
+    tenant: tenant_id
+    columns: asset_key tenant_id active_version active_token updated_at
+  foghorn.thumbnail_claim_counter:
+    rule: delete
+    tenant:
+      - table: foghorn.thumbnail_task_assignment
+        match: { asset_key: asset_key }
+    columns: asset_key value
+  foghorn.thumbnail_task_assignment:
+    rule: delete
+    tenant: tenant_id
+    columns: attempt_id tenant_id asset_key node_id destination_cluster status version
+      durable_backend_local claim_seq superseded_at expiry created_at updated_at
+      recovery_leased_until recovery_lease_token recovery_attempts recovery_next_attempt_at
+      recovery_last_error publish_leased_until publish_lease_token backend_id
+      deterministic_projected_at deterministic_reassert_at
+  foghorn.thumbnail_task_object:
+    rule: delete
+    tenant:
+      - table: foghorn.thumbnail_task_assignment
+        match: { attempt_id: attempt_id }
+    columns: attempt_id file_name staging_key version_key etag size_bytes verified
+  foghorn.vod_metadata:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: artifact_hash filename title description content_type s3_upload_id s3_key
+      upload_expires_at total_parts processes_json vod_completion_descriptor source_url
+      duration_ms resolution video_codec audio_codec bitrate_kbps width height fps
+      audio_channels audio_sample_rate created_at updated_at keep_original original_s3_key
+      original_size_bytes
+  foghorn.vod_original_retention_activation:
+    rule: not_personal
+    columns: singleton activated_at
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

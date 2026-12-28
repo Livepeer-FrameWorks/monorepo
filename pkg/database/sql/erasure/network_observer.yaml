@@ -1,0 +1,47 @@
+# What erasing a customer account does with every table and column of network probes.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: network_observer
+tables:
+  network_observer.assignments:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id document
+  network_observer.endpoints:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id document
+  network_observer.inbox_limits:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id observer_id pending_records pending_bytes last_processed_at
+  network_observer.inbox_rejections:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id observer_id error_code records
+  network_observer.ingest_receipts:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id digest received_at
+  network_observer.observation_inbox:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id observer_id kind payload status error_code received_at completed_at
+  network_observer.observers:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id document
+  network_observer.resources:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id document
+  network_observer.scheduler_lock:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id
+  network_observer.telemetry_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id id payload next_attempt_at attempts
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

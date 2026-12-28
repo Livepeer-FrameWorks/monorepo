@@ -1,0 +1,53 @@
+# What erasing a customer account does with every table and column of outbound webhooks.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: bosun
+tables:
+  bosun.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  bosun.operator_tenant_audit:
+    rule: anonymise
+    tenant: tenant_id
+    columns:
+      anonymise: target_id reason detail
+      not_personal: id tenant_id actor_user_id action created_at
+  bosun.webhook_deliveries:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id endpoint_id event_id event_type kind status attempts next_attempt_at
+      lease_token leased_until last_status_code last_error_class delivered_at finished_at
+      replay_count last_replayed_at created_at updated_at
+  bosun.webhook_delivery_attempts:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id delivery_id attempt_number status_code error_class latency_ms
+      response_excerpt attempted_at
+  bosun.webhook_endpoint_secrets:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id endpoint_id secret_ciphertext state expires_at created_at
+  bosun.webhook_endpoints:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id url description event_types api_version status disabled_reason
+      disabled_at consecutive_failures failing_since last_success_at last_failure_at
+      last_test_at created_at updated_at
+  bosun.webhook_events:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id event_id event_type schema_name subject payload occurred_at received_at
+  bosun.webhook_notification_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id endpoint_id kind endpoint_url attempts next_attempt_at claimed_at
+      lease_token last_error completed_at created_at
+  bosun.webhook_tenants:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id endpoint_count updated_at test_window_started_at test_window_count
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

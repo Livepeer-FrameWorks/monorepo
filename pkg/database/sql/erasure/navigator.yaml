@@ -1,0 +1,66 @@
+# What erasing a customer account does with every table and column of DNS names and certificates.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: navigator
+tables:
+  navigator.acme_accounts:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id email registration_json private_key_pem created_at ca
+  navigator.certificate_issuance_leases:
+    rule: delete
+    tenant:
+      - prefix:
+          lease_key: ["certificate:{tenant}:"]
+    columns: lease_key lease_owner lease_until updated_at
+  navigator.certificates:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id domain cert_pem key_pem expires_at created_at updated_at issuer_ca
+  navigator.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  navigator.internal_ca:
+    rule: not_personal
+    columns: role cert_pem key_pem expires_at created_at updated_at
+  navigator.internal_certificates:
+    rule: not_personal
+    columns: id node_id cluster_id service_type cert_pem key_pem expires_at created_at updated_at
+  navigator.superseded_certificates:
+    rule: delete
+    tenant: tenant_id
+    columns: id subject_kind subject tenant_id domains cert_pem key_pem expires_at issuer_ca
+      superseded_at revoked_at
+  navigator.tenant_alias_cluster_authority:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id cluster_id state authority_sequence updated_at
+  navigator.tenant_alias_retirements:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id subdomain requested_at attempts last_error
+  navigator.tenant_aliases:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id subdomain status authority_version cert_issued_at last_error created_at
+      updated_at
+  navigator.tenant_custom_domains:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id domain status acme_dns_subdomain issuer_id last_verified_at cert_issued_at
+      cert_expires_at last_error created_at updated_at last_renewal_error
+      last_renewal_error_at next_attempt_at verification_started_at failure_reported_at
+  navigator.tenant_edge_apply_state:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id cluster_id node_id bundle_id bundle_version state last_seed_version
+      last_delivery_sequence last_ack_at in_dns_at updated_at
+  navigator.tls_bundles:
+    rule: not_personal
+    columns: id bundle_id domains cert_pem key_pem expires_at created_at updated_at issuer_ca
+      version
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release

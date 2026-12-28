@@ -1,0 +1,506 @@
+# What erasing a customer account does with every table and column of the accounts, streams and media catalog.
+# The rules and the ways to reach a tenant are described in pkg/erasure.
+database: commodore
+tables:
+  commodore.account_email_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: user_id tenant_id purpose status attempts next_attempt_at last_error lease_token
+      created_at updated_at completed_at payload
+  commodore.api_tokens:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id token_value token_name permissions is_active last_used_at
+      expires_at created_at updated_at
+  commodore.artifact_catalog_tombstones:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id kind artifact_hash origin_cluster_id deletion_revision deleted_at
+  commodore.artifact_creation_intents:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id kind artifact_hash request_id origin_cluster_id status attempts last_error
+      payload lease_token leased_until command_ack_pending command_acked_at
+      command_ack_attempts command_ack_next_at command_ack_leased_until
+      command_ack_lease_token created_at updated_at
+  commodore.auth_authorization_codes:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id client_id device_label client_version request_ip user_agent
+      code_hash code_challenge code_challenge_method redirect_uri scope state expires_at
+      consumed_at created_at
+  commodore.auth_device_codes:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id client_id device_label client_version request_ip user_agent
+      device_code_hash user_code scope status poll_interval_seconds last_polled_at
+      expires_at approved_at created_at
+  commodore.auth_session_devices:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id user_id device_key last_seen_at
+  commodore.auth_sessions:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id auth_method client_id device_label client_version created_ip
+      last_ip user_agent created_at last_seen_at idle_expires_at absolute_expires_at
+      revoked_at revoke_reason device_key
+  commodore.clips:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id stream_id clip_hash internal_name playback_id title description
+      start_time duration clip_mode requested_params origin_cluster_id storage_cluster_id
+      size_bytes tracks has_thumbnails thumbnail_serving_cluster_id sync_status is_synced
+      is_finalized storage_location catalog_revision lifecycle_status error_message
+      retention_until retention_override_days retention_override_until retention_source
+      created_at updated_at requires_auth playback_policy playback_webhook_secret_enc
+      processing_wait_reason
+  commodore.delegated_jwt_replays:
+    rule: not_personal
+    columns: jti expires_at created_at
+  commodore.domain_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: event_id event_type source aggregate_type aggregate_id aggregate_version scope
+      tenant_id actor_auth_type actor_user_id actor_token_hash occurred_at payload
+      enqueued_at next_attempt_at claimed_at lease_token attempts last_error completed_at
+  commodore.dvr_chapter_playback:
+    rule: delete
+    tenant: tenant_id
+    columns: chapter_id tenant_id playback_id artifact_hash dvr_hash created_at updated_at
+  commodore.dvr_recordings:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id stream_id dvr_hash internal_name playback_id stream_internal_name
+      origin_cluster_id storage_cluster_id size_bytes started_at ended_at duration tracks
+      has_thumbnails thumbnail_serving_cluster_id sync_status is_synced is_finalized
+      storage_location catalog_revision lifecycle_status error_message retention_until
+      retention_override_days retention_override_until retention_source created_at
+      updated_at requires_auth playback_policy playback_webhook_secret_enc
+      playback_authority_ready processing_wait_reason
+  commodore.elected_jobs:
+    rule: not_personal
+    columns: job_name holder heartbeat_at progress_at
+  commodore.email_link_requests:
+    rule: delete
+    tenant: tenant_id
+    columns: user_id tenant_id session_id email password_hash token_hash expires_at request_count
+      window_started_at
+  commodore.field_encryption_quarantine:
+    rule: delete
+    tenant:
+      - table: commodore.push_targets
+        match: { row_id: "{id}" }
+        where: { table_name: push_targets }
+      - table: commodore.stream_pull_sources
+        match: { row_id: "{stream_id}" }
+        where: { table_name: stream_pull_sources }
+      - table: commodore.streams
+        match: { row_id: "{id}" }
+        where: { table_name: streams }
+      - table: commodore.vod_assets
+        match: { row_id: "{vod_hash}" }
+        where: { table_name: vod_assets }
+      - table: commodore.clips
+        match: { row_id: "{clip_hash}" }
+        where: { table_name: clips }
+      - table: commodore.dvr_recordings
+        match: { row_id: "{dvr_hash}" }
+        where: { table_name: dvr_recordings }
+    columns: table_name column_name row_id ciphertext_fingerprint purpose error_code attempts
+      first_observed_at last_observed_at
+  commodore.media_authority_cell_ack_resets:
+    rule: not_personal
+    columns: cell_id reset_at
+  commodore.media_authority_compile_fences:
+    rule: delete
+    tenant:
+      - prefix:
+          scope_key: ["tenant:{tenant}"]
+      - table: commodore.streams
+        match: { scope_key: "media_object:live_stream:{id}" }
+      - table: commodore.clips
+        match: { scope_key: "media_object:artifact:{clip_hash}" }
+      - table: commodore.dvr_recordings
+        match: { scope_key: "media_object:artifact:{dvr_hash}" }
+      - table: commodore.vod_assets
+        match: { scope_key: "media_object:artifact:{vod_hash}" }
+      - table: commodore.artifact_catalog_tombstones
+        match: { scope_key: "media_object:artifact:{artifact_hash}" }
+    columns: scope_key generation updated_at
+  commodore.media_authority_compiler_state:
+    rule: not_personal
+    columns: singleton fingerprint updated_at
+  commodore.media_authority_counters:
+    rule: not_personal
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id last_version updated_at
+  commodore.media_authority_current:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id authority_version updated_at
+  commodore.media_authority_deliveries:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id authority_version cell_id signed_envelope correction_until
+      short_lease replay status attempts next_attempt_at lease_expires_at acknowledged_at
+      last_error created_at updated_at
+  commodore.media_authority_distribution:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id cell_id highest_acknowledged_version first_acknowledged_at
+      last_acknowledged_at
+  commodore.media_authority_refresh_inbox:
+    rule: delete
+    tenant: tenant_id
+    columns: source_service source_event_id tenant_id reason status attempts next_attempt_at
+      lease_expires_at completed_at last_error created_at updated_at
+  commodore.media_authority_refresh_obligations:
+    rule: delete
+    tenant: tenant_id
+    columns: target_key lane tenant_id target_kind revision bound_version status attempts
+      next_attempt_at lease_expires_at claim_token pending_since expires_at park_reason
+      last_reason last_source_service last_source_event_id last_error ingest_stop_payload
+      created_at updated_at
+  commodore.media_authority_target_claims:
+    rule: delete
+    tenant:
+      - table: commodore.media_authority_refresh_obligations
+        match: { target_key: target_key }
+      - prefix:
+          target_key: ["tenant:{tenant}"]
+      - table: commodore.streams
+        match: { target_key: "media_object:live_stream:{id}" }
+      - table: commodore.clips
+        match: { target_key: "media_object:artifact:{clip_hash}" }
+      - table: commodore.dvr_recordings
+        match: { target_key: "media_object:artifact:{dvr_hash}" }
+      - table: commodore.vod_assets
+        match: { target_key: "media_object:artifact:{vod_hash}" }
+      - table: commodore.artifact_catalog_tombstones
+        match: { target_key: "media_object:artifact:{artifact_hash}" }
+    columns: target_key lane lease_expires_at claim_token
+  commodore.media_authority_targets:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id cell_id highest_targeted_version first_targeted_at
+      last_targeted_at correction_until
+  commodore.media_authority_use:
+    rule: delete
+    tenant: tenant_id
+    columns: authority_kind authority_id tenant_id last_used_at
+  commodore.media_authority_use_epoch:
+    rule: not_personal
+    columns: singleton started_at
+  commodore.media_authority_versions:
+    rule: delete
+    tenant:
+      - column: authority_id
+        where: { authority_kind: tenant }
+      - table: commodore.streams
+        match: { authority_id: "live_stream:{id}" }
+        where: { authority_kind: media_object }
+      - table: commodore.clips
+        match: { authority_id: "artifact:{clip_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.dvr_recordings
+        match: { authority_id: "artifact:{dvr_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.vod_assets
+        match: { authority_id: "artifact:{vod_hash}" }
+        where: { authority_kind: media_object }
+      - table: commodore.artifact_catalog_tombstones
+        match: { authority_id: "artifact:{artifact_hash}" }
+        where: { authority_kind: media_object }
+    columns: authority_kind authority_id authority_version payload_schema_version payload
+      payload_sha256 content_digest dependents_digest tombstone source_revisions issued_at
+      refresh_after valid_until created_at
+  commodore.media_cell_placement_capabilities:
+    rule: not_personal
+    columns: cell_id max_schema_version enforcement_ready live_replicas first_ready_at
+      activation_schema_version attested_at updated_at long_validity_ready use_reports_ready
+  commodore.media_placement_changes:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id scope_kind scope_id idempotency_key request_sha256 revision parent_revision
+      policy_digest review_digest previous_policy_payload policy_payload actor_id
+      rollout_status rollout_reason created_at updated_at
+  commodore.media_placement_policies:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id scope_kind scope_id revision parent_revision policy_payload active_revision
+      active_parent_revision active_policy_payload updated_at
+  commodore.operator_account_audit:
+    rule: anonymise
+    tenant: tenant_id
+    columns:
+      anonymise: target_id reason
+      not_personal: id tenant_id actor_user_id action created_at
+  commodore.operator_read_tokens:
+    rule: not_personal
+    columns: id token_hash token_prefix name scope created_by created_at expires_at revoked_at
+      revoked_by last_used_at
+  commodore.platform_blocklist:
+    rule: keep
+    tenant: source_tenant_id
+    keep:
+      until: expires_at
+      basis: The block protects the platform until the date the operator set for it.
+    columns: id entry_type value reason created_by created_at expires_at source_tenant_id
+  commodore.platform_blocklist_audit:
+    rule: keep
+    tenant: source_tenant_id
+    keep:
+      until: expires_at
+      basis: The block protects the platform until the date the operator set for it.
+    columns: id entry_id entry_type value action actor reason expires_at source_tenant_id created_at
+  commodore.platform_blocklist_hits:
+    rule: not_personal
+    tenant:
+      - table: commodore.platform_blocklist
+        match: { entry_id: id }
+    columns: entry_id hit_count last_hit_at
+  commodore.playback_policy_invalidation_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id reason internal_names status attempts next_attempt_at last_error
+      last_failed_clusters bundle_min_version stream_id created_at completed_at
+  commodore.policy_bundle_versions:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_id bundle_version bundle_jwt issued_at expires_at revoked_at
+  commodore.publisher_lease_abandonments:
+    rule: not_personal
+    columns: control_cell_id node_id execution_token created_at
+  commodore.pull_source_events:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_id internal_name event_kind detail created_at
+  commodore.push_targets:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id stream_id platform name target_uri is_enabled video_choice status
+      reason_code last_error last_pushed_at created_at updated_at
+  commodore.refresh_tokens:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id session_id token_hash expires_at created_at rotated_at revoked
+      replaced_by
+  commodore.retired_ingest_cells:
+    rule: not_personal
+    columns: cell_id retired_by reason retired_at
+  commodore.service_event_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: id event_type tenant_id user_id resource_type resource_id payload created_at
+      claimed_at attempts last_error completed_at event_id lease_token
+  commodore.signing_key_audit:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id kid action actor_user_id actor_ip detail at
+  commodore.signing_keys:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id kid name public_key_pem algorithm status created_at last_used_at
+      revoked_at
+  commodore.signup_network_lists:
+    rule: expires
+    untraceable: Lists networks of new signups, not of an account.
+    expires: { from: expires_at, after: 24h }
+    columns: id name networks reason updated_by updated_at expires_at
+  commodore.signup_pauses:
+    rule: not_personal
+    columns: id method reason paused_by paused_at expires_at
+  commodore.stream_cleanup_outbox:
+    rule: delete
+    tenant: tenant_id
+    columns: stream_id tenant_id status attempts next_attempt_at last_error created_at completed_at
+      lease_token thumbnail_cleanup_acked_at
+  commodore.stream_cluster_pins:
+    rule: delete
+    tenant:
+      - table: commodore.streams
+        match: { stream_id: id }
+    columns: stream_id allowed_cluster_ids pinned_by pin_reason pinned_at
+  commodore.stream_mist_sources:
+    rule: delete
+    tenant:
+      - table: commodore.streams
+        match: { stream_id: id }
+    columns: stream_id source_spec source_kind placement_count allowed_cluster_ids
+      local_asset_paths created_at updated_at
+  commodore.stream_operator_blocks:
+    rule: delete
+    tenant: tenant_id
+    columns: stream_id tenant_id reason blocked_by blocked_at
+  commodore.stream_processing_config:
+    rule: delete
+    tenant:
+      - table: commodore.streams
+        match: { stream_id: id }
+    columns: stream_id processes_live processes_dvr processes_clip processes_dvr_finalize
+      processes_vod updated_at
+  commodore.stream_pull_sources:
+    rule: delete
+    tenant:
+      - table: commodore.streams
+        match: { stream_id: id }
+    columns: stream_id source_uri_enc enabled allowed_cluster_ids created_at updated_at
+  commodore.streams:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id stream_key playback_id internal_name title description
+      is_recording_enabled live_video_abr monitoring_enabled dvr_chapter_mode
+      dvr_chapter_interval_seconds ingest_mode always_on dvr_retention_days_override
+      clip_retention_days_override active_ingest_cluster_id active_ingest_cluster_updated_at
+      active_ingest_claim_id last_ingest_cluster_id thumbnail_serving_cluster_ids deleted_at
+      created_at updated_at requires_auth playback_policy playback_webhook_secret_enc
+      active_ingest_node_id active_ingest_control_cell_id publisher_lease_epoch
+      transcode_ladder
+  commodore.tenant_account_states:
+    rule: anonymise
+    tenant: tenant_id
+    columns:
+      anonymise: reason closure_error suspension_reason suspension_sync_error
+      not_personal: tenant_id closed_at closed_by quartermaster_closed_at closure_attempted_at
+        closure_retry_after closure_failures suspended_at suspended_by suspension_revision
+        quartermaster_suspension_revision suspension_sync_attempted_at
+        suspension_sync_retry_after suspension_sync_failures
+  commodore.tenant_media_retention_policies:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id default_vod_retention_days default_dvr_retention_days
+      default_clip_retention_days updated_by created_at updated_at keep_vod_originals
+  commodore.tenant_processing_config:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id processes_live processes_dvr processes_clip processes_dvr_finalize
+      processes_vod updated_at transcode_ladder
+  commodore.tenant_watches:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id reason added_by added_at expires_at
+  commodore.users:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id email password_hash verified verification_token token_expires_at
+      reset_token reset_token_expires sessions_revoked_at first_name last_name role
+      permissions platform_operator terms_version terms_accepted_at is_active last_login_at
+      created_at updated_at
+  commodore.vod_assets:
+    rule: delete
+    tenant: tenant_id
+    columns: id tenant_id user_id stream_id vod_hash internal_name playback_id title description
+      filename content_type size_bytes duration tracks origin_cluster_id storage_cluster_id
+      has_thumbnails thumbnail_serving_cluster_id library_visible origin_type origin_id
+      sync_status is_synced is_finalized storage_location catalog_revision lifecycle_status
+      error_message retention_until retention_override_days retention_override_until
+      retention_source created_at updated_at requires_auth playback_policy
+      playback_webhook_secret_enc transcode_ladder original_size_bytes
+      processing_wait_reason
+  commodore.vod_original_download_limits:
+    rule: delete
+    tenant: tenant_id
+    columns: tenant_id next_grant_at
+  commodore.wallet_auth_challenges:
+    rule: expires
+    untraceable: A challenge exists before the wallet has an account.
+    expires: { from: expires_at, after: 24h }
+    columns: id wallet_address chain_id message_hash expires_at consumed_at created_at
+  commodore.wallet_identities:
+    rule: delete
+    tenant: tenant_id
+    columns: id wallet_address chain_type tenant_id user_id created_at last_auth_at
+  commodore.wallet_signup_budgets:
+    rule: expires
+    untraceable: Holds one budget per client network, without an account.
+    expires: { from: full_at, after: 24h }
+    columns: network full_at
+  public._schema_baseline:
+    rule: not_personal
+    columns: floor applied_at created_release
