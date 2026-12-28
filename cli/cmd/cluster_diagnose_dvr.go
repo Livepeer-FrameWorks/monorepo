@@ -169,7 +169,7 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 	var refinalized *foghornpb.RefinalizeDVRResponse
 	if repair.Refinalize {
 		fctx, fcancel := adminRPCContextTimeout(ctx, jwt, dvrRefinalizeRPCTimeout)
-		refinalized, err = src.RefinalizeDVR(fhclient.WithOperatorBearer(fctx, jwt), entry, dvrHash)
+		refinalized, err = src.RefinalizeDVR(withOperatorBearer(fctx, jwt), entry, dvrHash)
 		fcancel()
 		if err != nil {
 			return fmt.Errorf("refinalize DVR on %s: %w", foghornEntryLabel(entry), err)
@@ -181,7 +181,7 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 			return fmt.Errorf("commodore records no tenant for DVR %s", dvrHash)
 		}
 		rsctx, rscancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-		reset, err = src.ResetFailedDVRChapters(fhclient.WithOperatorBearer(rsctx, jwt), entry, &foghornpb.ResetFailedDVRChaptersRequest{
+		reset, err = src.ResetFailedDVRChapters(withOperatorBearer(rsctx, jwt), entry, &foghornpb.ResetFailedDVRChaptersRequest{
 			TenantId: resolved.GetTenantId(), DvrHash: dvrHash, ChapterId: strings.TrimSpace(repair.ChapterID),
 		})
 		rscancel()
@@ -197,7 +197,7 @@ func runDVRDiagnose(ctx context.Context, w io.Writer, src dvrDiagnosisSource, jw
 	}
 	dctx, dcancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
 	defer dcancel()
-	diagnosis, err := src.DiagnoseDVR(fhclient.WithOperatorBearer(dctx, jwt), entry, dvrHash)
+	diagnosis, err := src.DiagnoseDVR(withOperatorBearer(dctx, jwt), entry, dvrHash)
 	if err != nil {
 		if refinalized != nil || reset != nil {
 			return fmt.Errorf("the repair was applied; reading DVR %s afterwards on %s failed: %w", dvrHash, foghornEntryLabel(entry), err)

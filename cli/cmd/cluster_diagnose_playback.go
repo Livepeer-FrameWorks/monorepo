@@ -13,7 +13,6 @@ import (
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
@@ -150,7 +149,7 @@ func runPlaybackDiagnose(ctx context.Context, w io.Writer, src playbackDiagnosis
 	for _, entry := range entries {
 		item := playbackCellDiagnosis{Service: entry}
 		cellCtx, cancelCell := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-		runtime, callErr := src.DiagnosePlayback(fhclient.WithOperatorBearer(cellCtx, jwt), entry, req)
+		runtime, callErr := src.DiagnosePlayback(withOperatorBearer(cellCtx, jwt), entry, req)
 		cancelCell()
 		if callErr == nil {
 			item.runtime = runtime

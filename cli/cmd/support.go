@@ -470,7 +470,7 @@ func readSupportStreams(ctx context.Context, jwt string, src supportTenantSource
 	progress("Reading the ingest ledgers of %d stream(s), at most %s...", len(streams), opts.SectionTimeout)
 	sctx, cancel := adminRPCContextTimeout(ctx, jwt, opts.SectionTimeout)
 	defer cancel()
-	sctx = fhclient.WithOperatorBearer(sctx, jwt)
+	sctx = withOperatorBearer(sctx, jwt)
 	next := make(chan int)
 	var wg sync.WaitGroup
 	for range min(supportLedgerReads, len(streams)) {
@@ -598,7 +598,7 @@ func readSupportViewerFailures(ctx context.Context, jwt string, src supportTenan
 	progress("Reading viewer failures from %d Foghorn entr(ies), at most %s...", len(entries), opts.SectionTimeout)
 	sctx, cancel := adminRPCContextTimeout(ctx, jwt, opts.SectionTimeout)
 	defer cancel()
-	sctx = fhclient.WithOperatorBearer(sctx, jwt)
+	sctx = withOperatorBearer(sctx, jwt)
 	req := &foghornpb.DiagnosePlaybackRequest{StreamNames: names, Since: timestamppb.New(from)}
 	type answer struct {
 		resp *foghornpb.DiagnosePlaybackResponse

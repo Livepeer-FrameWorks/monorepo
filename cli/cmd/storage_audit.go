@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"frameworks/cli/internal/controlplane"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
@@ -179,7 +178,7 @@ func collectStorageAudit(ctx context.Context, audit func(context.Context, *fogho
 		seen := make(map[string]bool)
 		for cursor := ""; ; {
 			rpc, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-			page, err := audit(fhclient.WithOperatorBearer(rpc, jwt), &foghornpb.AuditStorageAttemptsRequest{
+			page, err := audit(withOperatorBearer(rpc, jwt), &foghornpb.AuditStorageAttemptsRequest{
 				TenantId: report.Tenant, Namespace: namespace, Cursor: cursor, Reclaim: reclaim,
 			})
 			cancel()
@@ -217,7 +216,7 @@ func collectStorageRecords(ctx context.Context, audit func(context.Context, *fog
 		seen := make(map[string]bool)
 		for cursor := ""; ; {
 			rpc, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-			page, err := audit(fhclient.WithOperatorBearer(rpc, jwt), &foghornpb.AuditStorageAttemptsRequest{
+			page, err := audit(withOperatorBearer(rpc, jwt), &foghornpb.AuditStorageAttemptsRequest{
 				TenantId: report.Tenant, Namespace: namespace, Cursor: cursor, Records: true,
 			})
 			cancel()

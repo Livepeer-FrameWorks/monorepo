@@ -11,7 +11,6 @@ import (
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
@@ -117,7 +116,7 @@ func runStreamDiagnose(ctx context.Context, w io.Writer, src streamDiagnosisSour
 		if err == nil {
 			var runtime *foghornpb.DiagnoseStreamResponse
 			cellCtx, cancelCell := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-			runtime, err = src.DiagnoseStream(fhclient.WithOperatorBearer(cellCtx, jwt), entry, &foghornpb.DiagnoseStreamRequest{TenantId: stream.GetTenantId(), StreamId: stream.GetStreamId(), InternalName: stream.GetInternalName()})
+			runtime, err = src.DiagnoseStream(withOperatorBearer(cellCtx, jwt), entry, &foghornpb.DiagnoseStreamRequest{TenantId: stream.GetTenantId(), StreamId: stream.GetStreamId(), InternalName: stream.GetInternalName()})
 			cancelCell()
 			if err == nil {
 				item.Diagnosis, err = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(runtime)

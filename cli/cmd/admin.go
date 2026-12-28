@@ -720,13 +720,40 @@ func adminRPCContext(ctx context.Context, jwt string) (context.Context, context.
 }
 
 // adminRPCContextTimeout is adminRPCContext with an explicit deadline, for the
-// few commands (e.g. create-edge) that need a longer budget.
+// few commands (e.g. create-edge) that need a longer budget. Every operator
+// JWT the CLI holds is the stored user session, so the call carries the
+// session's current token: a paged or long command outlives the one it
+// started with.
 func adminRPCContextTimeout(ctx context.Context, jwt string, d time.Duration) (context.Context, context.CancelFunc) {
 	cctx, cancel := context.WithTimeout(ctx, d)
 	if jwt != "" {
-		cctx = context.WithValue(cctx, ctxkeys.KeyJWTToken, jwt)
+		cctx = context.WithValue(cctx, ctxkeys.KeyJWTToken, operatorBearerSource(jwt)())
 	}
 	return cctx, cancel
+}
+
+// resolveOperatorToken reads the operator's stored session token, renewing it
+// at its login Bridge when it is within a minute of expiry.
+var resolveOperatorToken = func() (string, error) {
+	return fwcredentials.ResolveUserAuth(fwcfg.OSEnv{}, fwcredentials.DefaultStore())
+}
+
+// operatorBearerSource returns the operator's current token on every call, so
+// a command that outlives its access token keeps authenticating; initial is
+// used when the store cannot be read.
+func operatorBearerSource(initial string) func() string {
+	return func() string {
+		if token, err := resolveOperatorToken(); err == nil && token != "" {
+			return token
+		}
+		return initial
+	}
+}
+
+// withOperatorBearer makes Foghorn calls made with ctx send the operator's
+// token current at each call instead of the service credential.
+func withOperatorBearer(ctx context.Context, jwt string) context.Context {
+	return fhclient.WithOperatorBearerSource(ctx, operatorBearerSource(jwt))
 }
 
 // adminBootstrapTokensClient is the narrow Quartermaster surface the

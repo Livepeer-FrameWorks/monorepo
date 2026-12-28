@@ -122,7 +122,7 @@ func collectAssetInventory(ctx context.Context, src assetInspectSource, jwt, ent
 			ChapterId: identity.GetChapterId(), ObjectCursor: cursor,
 		}
 		ictx, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-		page, err := src.inspect(fhclient.WithOperatorBearer(ictx, jwt), entry, req)
+		page, err := src.inspect(withOperatorBearer(ictx, jwt), entry, req)
 		cancel()
 		if err != nil {
 			return nil, err

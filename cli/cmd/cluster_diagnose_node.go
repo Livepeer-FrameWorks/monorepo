@@ -10,7 +10,6 @@ import (
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/ux"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	controlpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -67,7 +66,7 @@ func newClusterDiagnoseNodeCmd() *cobra.Command {
 					return nil, err
 				}
 				defer fh.Close()
-				h, _, err := fh.GetNodeHealth(fhclient.WithOperatorBearer(ctx, cfg.Auth.JWT), &controlpb.GetNodeHealthRequest{NodeId: nodeID})
+				h, _, err := fh.GetNodeHealth(withOperatorBearer(ctx, cfg.Auth.JWT), &controlpb.GetNodeHealthRequest{NodeId: nodeID})
 				return h, err
 			}
 			return runNodeDiagnose(cmd.Context(), cmd.OutOrStdout(), qm, health, manifest, cfg.Auth.JWT, strings.TrimSpace(args[0]), service, output == "json")

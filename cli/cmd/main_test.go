@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"testing"
@@ -18,5 +19,9 @@ func TestMain(m *testing.M) {
 	observeKafkaAuthStagesFn = func(_ context.Context, _ *ssh.Pool, _ *inventory.Manifest, cluster *kafkaClusterView) ([]string, error) {
 		return slices.Repeat([]string{kafkaAuthOpen}, len(cluster.Controllers)+len(cluster.Brokers)), nil
 	}
+	// RPC contexts read the operator's current token from the credential store;
+	// tests never read the developer's own session, so each call keeps the
+	// token the test passed unless the test stubs a renewal.
+	resolveOperatorToken = func() (string, error) { return "", errors.New("no credential store in tests") }
 	os.Exit(m.Run())
 }

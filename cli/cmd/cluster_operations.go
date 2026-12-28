@@ -13,7 +13,6 @@ import (
 
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/internal/releases"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
 )
@@ -127,7 +126,7 @@ func runClusterOperations(cmd *cobra.Command, opts clusterOperationsOptions, gro
 			continue
 		}
 		rpc, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-		cell, callErr := client.DiagnoseOperations(fhclient.WithOperatorBearer(rpc, jwt), request)
+		cell, callErr := client.DiagnoseOperations(withOperatorBearer(rpc, jwt), request)
 		cancel()
 		_ = client.Close()
 		if callErr != nil {

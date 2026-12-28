@@ -179,20 +179,20 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 	expected := catalogSeconds
 	chapter := identity.GetChapterId() != "" && identity.GetDvrHash() != ""
 	if chapter {
-		diagnosis, diagErr := client.DiagnoseDVR(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
+		diagnosis, diagErr := client.DiagnoseDVR(withOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
 		if diagErr != nil {
 			return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the chapter's recording: %v", diagErr)}
 		}
 		expected = chapterExpectedSeconds(diagnosis, identity.GetChapterId())
 	}
-	inspected, err := client.InspectAsset(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), &foghornpb.InspectAssetRequest{
+	inspected, err := client.InspectAsset(withOperatorBearer(rpc, cfg.Auth.JWT), &foghornpb.InspectAssetRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), ChapterId: identity.GetChapterId(),
 	})
 	if err != nil {
 		return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the asset's operator restore: %v", err)}
 	}
 	restore := storedMediaRestore(inspected.GetOperatorRestore(), chapter, expected)
-	grant, err := issueAssetShare(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), assetShareCalls{
+	grant, err := issueAssetShare(withOperatorBearer(rpc, cfg.Auth.JWT), assetShareCalls{
 		record: recordDiagnosticAccess,
 		share:  client.ShareAsset,
 	}, identity, 15*time.Minute, "", service)
@@ -237,7 +237,7 @@ func assetProbeDVRDiagnosis(ctx context.Context, resolver *controlplane.Resolver
 	defer client.Close()
 	rpc, cancel := adminRPCContextTimeout(ctx, cfg.Auth.JWT, dvrDiagnoseRPCTimeout)
 	defer cancel()
-	return client.DiagnoseDVR(fhclient.WithOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
+	return client.DiagnoseDVR(withOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
 }
 
 // chapterGaps are the recording's segment gaps inside a chapter's window, in
@@ -339,7 +339,7 @@ func assetProbeVersions(ctx context.Context, resolver *controlplane.Resolver, cl
 		return nil, err.Error()
 	}
 	defer client.Close()
-	health, _, err := client.GetNodeHealth(fhclient.WithOperatorBearer(ctx, jwt), &controlpb.GetNodeHealthRequest{NodeId: node})
+	health, _, err := client.GetNodeHealth(withOperatorBearer(ctx, jwt), &controlpb.GetNodeHealthRequest{NodeId: node})
 	if err != nil {
 		return nil, err.Error()
 	}
@@ -466,7 +466,7 @@ var assetProbeViewerGrant = func(ctx context.Context, resolver *controlplane.Res
 		return "", err
 	}
 	defer client.Close()
-	grant, err := client.IssueOperatorViewerGrant(fhclient.WithOperatorBearer(ctx, cfg.Auth.JWT), &foghornpb.IssueOperatorViewerGrantRequest{
+	grant, err := client.IssueOperatorViewerGrant(withOperatorBearer(ctx, cfg.Auth.JWT), &foghornpb.IssueOperatorViewerGrantRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(),
 	})
 	if err != nil {

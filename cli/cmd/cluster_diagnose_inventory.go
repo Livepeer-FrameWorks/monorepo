@@ -10,7 +10,6 @@ import (
 
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -100,7 +99,7 @@ func runInventoryDiagnose(ctx context.Context, w io.Writer, src inventoryDiagnos
 	for _, entry := range entries {
 		cell := inventoryCell{FoghornService: foghornEntryLabel(entry)}
 		dctx, cancel := adminRPCContextTimeout(ctx, jwt, time.Minute)
-		cell.response, err = src.DiagnoseInventory(fhclient.WithOperatorBearer(dctx, jwt), entry)
+		cell.response, err = src.DiagnoseInventory(withOperatorBearer(dctx, jwt), entry)
 		cancel()
 		if err == nil && outputJSON {
 			cell.Diagnosis, err = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(cell.response)

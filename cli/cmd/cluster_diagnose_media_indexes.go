@@ -12,7 +12,6 @@ import (
 
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/spf13/cobra"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -121,7 +120,7 @@ func runMediaIndexDiagnose(ctx context.Context, w io.Writer, src mediaIndexDiagn
 	for _, entry := range entries {
 		cell := mediaIndexCell{FoghornService: foghornEntryLabel(entry)}
 		dctx, cancel := adminRPCContextTimeout(ctx, jwt, time.Minute)
-		cell.response, err = src.DiagnoseMediaIndexes(fhclient.WithOperatorBearer(dctx, jwt), entry, req)
+		cell.response, err = src.DiagnoseMediaIndexes(withOperatorBearer(dctx, jwt), entry, req)
 		cancel()
 		if err == nil && outputJSON {
 			cell.Diagnosis, err = protojson.MarshalOptions{UseProtoNames: true, EmitUnpopulated: true}.Marshal(cell.response)

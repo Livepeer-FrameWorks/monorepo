@@ -155,6 +155,12 @@ func WithOperatorBearerSource(ctx context.Context, source func() string) context
 	return context.WithValue(ctx, operatorBearerSourceKey{}, source)
 }
 
+// OperatorBearer is the bearer a call made with ctx sends from a client with
+// no configured service token: the operator token when ctx carries one.
+func OperatorBearer(ctx context.Context) string {
+	return outgoingAuthToken(ctx, "")
+}
+
 func outgoingAuthToken(ctx context.Context, configuredServiceToken string) string {
 	if source, ok := ctx.Value(operatorBearerSourceKey{}).(func() string); ok && source != nil {
 		if bearer := source(); bearer != "" {

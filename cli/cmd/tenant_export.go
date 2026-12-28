@@ -19,7 +19,6 @@ import (
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/inventory"
 	"frameworks/cli/pkg/ssh"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -251,7 +250,7 @@ func collectTenantExportCell(ctx context.Context, list func(context.Context, *fo
 		cursors := make(map[string]bool)
 		for cursor := ""; ; {
 			rpc, cancel := adminRPCContextTimeout(ctx, jwt, dvrDiagnoseRPCTimeout)
-			page, err := list(fhclient.WithOperatorBearer(rpc, jwt), &foghornpb.ListTenantMediaExportRequest{TenantId: result.TenantID, Namespace: namespace, Cursor: cursor})
+			page, err := list(withOperatorBearer(rpc, jwt), &foghornpb.ListTenantMediaExportRequest{TenantId: result.TenantID, Namespace: namespace, Cursor: cursor})
 			cancel()
 			if backend == "" && status.Code(err) == codes.FailedPrecondition {
 				return false, nil

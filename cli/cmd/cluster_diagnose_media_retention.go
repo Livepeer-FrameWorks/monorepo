@@ -11,7 +11,6 @@ import (
 
 	"frameworks/cli/internal/controlplane"
 	"frameworks/cli/pkg/inventory"
-	fhclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -137,7 +136,7 @@ func runMediaRetentionDiagnose(ctx context.Context, w io.Writer, src mediaRetent
 func auditMediaRetentionCell(ctx context.Context, src mediaRetentionAuditSource, jwt, entry, tenant string, cell *mediaRetentionCell) error {
 	for after := ""; ; {
 		pageCtx, cancel := adminRPCContextTimeout(ctx, jwt, time.Minute)
-		page, err := src.AuditMediaRetention(fhclient.WithOperatorBearer(pageCtx, jwt), entry, &foghornpb.AuditMediaRetentionRequest{TenantId: tenant, AfterArtifactHash: after})
+		page, err := src.AuditMediaRetention(withOperatorBearer(pageCtx, jwt), entry, &foghornpb.AuditMediaRetentionRequest{TenantId: tenant, AfterArtifactHash: after})
 		cancel()
 		if err != nil {
 			return err
