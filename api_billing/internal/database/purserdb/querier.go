@@ -123,6 +123,9 @@ type Querier interface {
 	ClaimPrepaidPaymentNotice(ctx context.Context, arg ClaimPrepaidPaymentNoticeParams) (int64, error)
 	ClaimProviderWebhooks(ctx context.Context, arg ClaimProviderWebhooksParams) ([]ClaimProviderWebhooksRow, error)
 	ClaimSubmittingX402Intent(ctx context.Context, id string) (int64, error)
+	// One process at a time asks the provider about an upgrade. The claim outlasts
+	// the longest provider request, so after it nothing is still under way there.
+	ClaimTierUpgradeCall(ctx context.Context, arg ClaimTierUpgradeCallParams) error
 	// Claims the tenant's one reminder before it is sent, so a crash never sends
 	// it twice. A tenant without a row is claimed only without payment evidence,
 	// so the claim never writes an unverified row for a paying tenant.
@@ -1224,6 +1227,7 @@ type Querier interface {
 	// with the same idempotency key. Only invoices marked for collection are swept.
 	ReleaseStuckProviderPaymentAttempts(ctx context.Context, stuckBefore time.Time) (int64, error)
 	ReleaseSupersededMediaAuthorityRefresh(ctx context.Context, arg ReleaseSupersededMediaAuthorityRefreshParams) (int64, error)
+	ReleaseTierUpgradeCall(ctx context.Context, arg ReleaseTierUpgradeCallParams) error
 	// Extends the lease of an unsent row the token still owns while its worker
 	// sends the batch.
 	RenewInvoiceEmailLease(ctx context.Context, arg RenewInvoiceEmailLeaseParams) (int64, error)

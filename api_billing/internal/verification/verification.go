@@ -172,16 +172,19 @@ type Event struct {
 
 // Service reads and changes tenant trust levels.
 type Service struct {
-	DB      *sql.DB
+	DB *sql.DB
+	// Cards is the platform card blocklist, asked before a verification takes
+	// its locks.
+	Cards Blocklist
+	// Checker reads this database under those locks.
 	Checker FingerprintChecker
 }
 
 // New returns a Service applying the duplicate-card rule and the platform
-// card blocklist. Further checkers run after them.
+// card blocklist. Further checkers run after the duplicate-card rule.
 func New(db *sql.DB, cards Blocklist, extra ...FingerprintChecker) *Service {
-	checkers := Checkers{DuplicateCardChecker{}, BlocklistChecker{Blocklist: cards}}
-	checkers = append(checkers, extra...)
-	return &Service{DB: db, Checker: checkers}
+	checkers := append(Checkers{DuplicateCardChecker{}}, extra...)
+	return &Service{DB: db, Cards: cards, Checker: checkers}
 }
 
 // Get returns the tenant's trust level. A tenant without a row reads the
@@ -233,6 +236,14 @@ func (s *Service) Get(ctx context.Context, tenantID string, includeHistory bool)
 // a fingerprint does not verify the tenant; the refusal is recorded so the
 // verification page can explain it.
 func (s *Service) VerifyByCard(ctx context.Context, tenantID string, card Card) (Outcome, error) {
+	fingerprint := strings.TrimSpace(card.Fingerprint)
+	// The blocklist is another service's. It is asked before the tenant and the
+	// card are locked, and its answer, or that there is none, counts only for a
+	// card that nothing else refuses.
+	blocked, blocklistErr := "", error(nil)
+	if fingerprint != "" {
+		blocked, blocklistErr = BlocklistChecker{Blocklist: s.Cards}.CardRefusal(ctx, s.DB, tenantID, fingerprint)
+	}
 	var outcome Outcome
 	err := fwdb.WithRetryablePostgresTx(ctx, s.DB, nil, func(tx *sql.Tx) error {
 		outcome = Outcome{}
@@ -246,7 +257,6 @@ func (s *Service) VerifyByCard(ctx context.Context, tenantID string, card Card) 
 			return nil
 		}
 		refusal := ""
-		fingerprint := strings.TrimSpace(card.Fingerprint)
 		switch {
 		case current.OperatorHold:
 			refusal = RefusalOperatorHold
@@ -259,6 +269,12 @@ func (s *Service) VerifyByCard(ctx context.Context, tenantID string, card Card) 
 			refusal, err = s.checker().CardRefusal(ctx, tx, tenantID, fingerprint)
 			if err != nil {
 				return err
+			}
+			if refusal == "" {
+				if blocklistErr != nil {
+					return blocklistErr
+				}
+				refusal = blocked
 			}
 		}
 		if refusal != "" {

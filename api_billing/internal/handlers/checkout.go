@@ -659,18 +659,50 @@ func (s *Service) stageClusterSubscriptionPending(ctx context.Context, sessionID
 	return s.transitionStripeClusterSubscription(ctx, tenantID, clusterID, customerID, subscriptionID, sessionID, false)
 }
 
+// errClusterGrantNeeded ends an activation that has no cluster access yet.
+var errClusterGrantNeeded = errors.New("cluster access must be granted before activation")
+
+// clusterGrantAttempts bounds how often an activation follows a changing
+// subscription. After it the callback is delivered again.
+const clusterGrantAttempts = 3
+
+func (s *Service) grantStripeClusterAccess(ctx context.Context, tenantID, clusterID, subscriptionID string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	if err := s.qmClient.MaterializeClusterAccess(ctx, &quartermasterpb.MaterializeClusterAccessRequest{
+		TenantId: tenantID, ClusterId: clusterID,
+		AccessSource:           clusterpeerpb.TenantClusterAccessSource_TENANT_CLUSTER_ACCESS_SOURCE_MARKETPLACE_SUBSCRIPTION,
+		AuthorizationReference: "stripe:" + subscriptionID,
+	}); err != nil {
+		return fmt.Errorf("grant cluster access: %w", err)
+	}
+	return nil
+}
+
 // transitionStripeClusterSubscription serializes both cluster callback paths with
 // permanent account closure. Late provider identities become cancellation work;
 // they cannot restore access or reopen the tenant's final billing document.
+//
+// Quartermaster is asked for access between two transactions, so the tenant's
+// billing does not wait for it. The grant is repeatable and comes before the
+// activation: a callback that fails or dies in between is delivered again. When
+// the checkout turns out to be withdrawn or the account closed, the access it
+// may have been given is taken back.
 func (s *Service) transitionStripeClusterSubscription(ctx context.Context, tenantID, clusterID, customerID, subscriptionID, sessionID string, active bool) error {
-	changed := false
-	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
-		changed = false
+	var (
+		changed, revoke bool
+		// grantedAt is the status access was granted for, "" before a grant.
+		// A subscription without a row has the status "none" here.
+		grantedAt, status string
+	)
+	transition := func(tx *sql.Tx) error {
+		changed, revoke = false, false
 		locked, err := subscriptions.LockChange(ctx, tx, tenantID, subscriptions.PreservePricing)
 		if err != nil {
 			return err
 		}
 		if locked.AccountClosed {
+			revoke = active
 			return queueClosedTenantStripeSubscription(ctx, tx, tenantID, customerID, subscriptionID)
 		}
 		q := purserdb.New(tx)
@@ -701,23 +733,19 @@ func (s *Service) transitionStripeClusterSubscription(ctx context.Context, tenan
 				return fmt.Errorf("check withdrawn cluster checkout: %w", withdrawnErr)
 			}
 			if withdrawn {
+				revoke = true
 				s.logger.WithFields(logging.Fields{"tenant_id": tenantID, "cluster_id": clusterID, "subscription_id": subscriptionID}).
 					Warn("Ignored activation of a cluster checkout the customer withdrew")
 				return nil
 			}
 		}
-		// Materialization is idempotent. A failed grant leaves the callback
-		// retryable instead of committing active billing without access.
-		if currentStatus != "active" && s.qmClient != nil {
-			grantCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			if err := s.qmClient.MaterializeClusterAccess(grantCtx, &quartermasterpb.MaterializeClusterAccessRequest{
-				TenantId: tenantID, ClusterId: clusterID,
-				AccessSource:           clusterpeerpb.TenantClusterAccessSource_TENANT_CLUSTER_ACCESS_SOURCE_MARKETPLACE_SUBSCRIPTION,
-				AuthorizationReference: "stripe:" + subscriptionID,
-			}); err != nil {
-				return fmt.Errorf("grant cluster access: %w", err)
-			}
+		status = currentStatus
+		if status == "" {
+			status = "none"
+		}
+		// A status that changed since the grant may have ended that access.
+		if currentStatus != "active" && s.qmClient != nil && grantedAt != status {
+			return errClusterGrantNeeded
 		}
 		if err := q.UpsertActiveStripeClusterSubscription(ctx, purserdb.UpsertActiveStripeClusterSubscriptionParams{
 			TenantID: tenantID, ClusterID: clusterID, CustomerID: customerID,
@@ -730,7 +758,26 @@ func (s *Service) transitionStripeClusterSubscription(ctx context.Context, tenan
 		}
 		changed = currentStatus != "active"
 		return nil
-	})
+	}
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, transition)
+	for grants := 0; errors.Is(err, errClusterGrantNeeded) && grants < clusterGrantAttempts; grants++ {
+		if grantErr := s.grantStripeClusterAccess(ctx, tenantID, clusterID, subscriptionID); grantErr != nil {
+			return grantErr
+		}
+		grantedAt = status
+		err = database.WithRetryablePostgresTx(ctx, s.db, nil, transition)
+	}
+	if err == nil && revoke && s.qmClient != nil {
+		revokeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		if revokeErr := s.qmClient.RevokeMaterializedClusterAccess(revokeCtx, &quartermasterpb.RevokeMaterializedClusterAccessRequest{
+			TenantId: tenantID, ClusterId: clusterID,
+			AccessSource:           clusterpeerpb.TenantClusterAccessSource_TENANT_CLUSTER_ACCESS_SOURCE_MARKETPLACE_SUBSCRIPTION,
+			AuthorizationReference: "stripe:" + subscriptionID,
+		}); revokeErr != nil {
+			return fmt.Errorf("revoke cluster access: %w", revokeErr)
+		}
+	}
 	if err == nil && changed {
 		s.logger.WithFields(logging.Fields{"tenant_id": tenantID, "cluster_id": clusterID, "subscription_id": subscriptionID, "active": active}).Info("Recorded Stripe cluster subscription")
 	}

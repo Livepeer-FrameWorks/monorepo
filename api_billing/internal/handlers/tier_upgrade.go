@@ -89,165 +89,39 @@ func (s *Service) StageTierUpgradeTx(ctx context.Context, tx *sql.Tx, tenantID, 
 // usage boundary. The internal inbox retries the same durable identity. Provider
 // metadata locates an update whose response or local transaction was lost.
 func (s *Service) ProcessTierUpgrade(ctx context.Context, tenantID, id string) (bool, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var row purserdb.GetTierUpgradeRow
-	var receipt billing.TierUpgradeReceipt
-	var rejected error
-	var accountClosed bool
-	answered, err := gatherInvoiceVATEvidence(ctx, s.db, tenantID)
-	if err != nil {
-		return false, err
-	}
-	err = database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
-		rejected = nil
-		receipt = billing.TierUpgradeReceipt{}
-		locked, err := subscriptions.LockChange(ctx, tx, tenantID, subscriptions.PreservePricing)
+	parent := ctx
+	var attempt *tierUpgradeAttempt
+	for {
+		workCtx, cancel := context.WithTimeout(parent, tierUpgradeWorkTime)
+		defer cancel()
+		ctx = workCtx
+		var err error
+		if attempt, err = s.beginTierUpgrade(ctx, tenantID, id); err != nil {
+			return false, err
+		}
+		if attempt.call == "" {
+			break
+		}
+		callCtx, cancelCall := context.WithTimeout(parent, tierUpgradeWorkTime)
+		err = s.reconcileTierUpgradeProvider(callCtx, attempt)
+		cancelCall()
 		if err != nil {
-			return err
+			return false, err
 		}
-		q := purserdb.New(tx)
-		row, err = q.GetTierUpgrade(ctx, purserdb.GetTierUpgradeParams{TenantID: tenantID, ID: id})
-		if err != nil || row.State == "completed" || row.State == "cancelled" {
-			return err
+		if attempt.rejected != nil || attempt.row.State == "cancelled" {
+			break
 		}
-		if err = json.Unmarshal(row.ProviderReceipt, &receipt); err != nil {
-			return err
-		}
-		accountClosed = locked.AccountClosed
-		unapplied := row.State == "requested" || row.State == "provider_applied"
-		// Local receipts become purchases only when pricing and their invoice
-		// commit together. Cancellation before that commit ends the request.
-		if unapplied && shouldCancelUnacceptedUpgrade(row, locked) {
-			if !accountClosed && locked.Current.Status != "active" {
-				rejected = fmt.Errorf("%w: subscription no longer active; the unapplied upgrade was cancelled", billing.ErrTierUpgradeRejected)
-			}
-			row.State = "cancelled"
-			if err = q.ClearCancelledTierUpgrade(ctx, tenantID); err != nil {
-				return err
-			}
-			return setTierUpgradeProgress(ctx, q, row, receipt)
-		}
-		if accountClosed && row.State == "provider_applied" {
-			return s.settleClosedTierUpgradeTx(ctx, q, &row, receipt)
-		}
-		if row.State != "requested" {
-			return nil
-		}
-		request := billing.TierUpgradeRequest{ID: id, TenantID: tenantID, OldTierID: row.OldTierID, TierID: row.TierID, CustomerID: row.CustomerID,
-			SubscriptionID: row.ProviderSubscriptionID, PriceID: row.StripePriceID, RequestedAt: row.RequestedAt,
-			OldPeriodStart: row.OldPeriodStart, OldPeriodEnd: row.OldPeriodEnd, BaseCents: row.BaseCents, OldBaseCents: row.OldBaseCents,
-		}
-		// Resolve a possibly committed purchase before applying eligibility
-		// checks that may have changed while its response was lost.
-		if row.Provider == "stripe" || row.Provider == "mollie" {
-			request.LocateOnly = true
-			receipt, err = s.providerTierUpgrade(ctx, row, request)
-			if err == nil {
-				if _, err = tierUpgradeBillingStart(row, receipt); err != nil {
-					return err
-				}
-				row.State = "provider_applied"
-				if accountClosed {
-					return s.settleClosedTierUpgradeTx(ctx, q, &row, receipt)
-				}
-				return setTierUpgradeProgress(ctx, q, row, receipt)
-			}
-			if !errors.Is(err, billing.ErrTierUpgradeRejected) {
-				return err
-			}
-			err = nil
-			receipt = billing.TierUpgradeReceipt{}
-			if accountClosed || row.RecoveryRequestedAt.Valid {
-				row.State = "cancelled"
-				if err = q.ClearCancelledTierUpgrade(ctx, tenantID); err != nil {
-					return err
-				}
-				return setTierUpgradeProgress(ctx, q, row, receipt)
-			}
-			request.LocateOnly = false
-		}
-		if locked.HasGrant {
-			return subscriptions.ErrOutstandingGrant
-		}
-
-		if !accountClosed && (locked.Current.TierID != row.OldTierID || locked.Current.BillingModel != "postpaid" || locked.Current.Status != "active") {
-			rejected = fmt.Errorf("%w: the subscription changed before its accepted upgrade was reconciled", billing.ErrTierUpgradeRejected)
-			row.State = "cancelled"
-			if err = q.ClearCancelledTierUpgrade(ctx, tenantID); err != nil {
-				return err
-			}
-			return setTierUpgradeProgress(ctx, q, row, receipt)
-		}
-		if _, taxErr := assessInvoiceTaxTx(ctx, tx, tenantID, max(row.BaseCents, 0), time.Now().UTC(), answered); taxErr != nil {
-			if review := permanentInvoiceTaxReview(taxErr); review != nil {
-				if recordErr := recordTierUpgradeTaxReview(ctx, q, row, review); recordErr != nil {
-					return recordErr
-				}
-				rejected = errors.Join(billing.ErrTierUpgradeRejected, taxErr)
-				row.State = "cancelled"
-				if progressErr := setTierUpgradeProgress(ctx, q, row, receipt); progressErr != nil {
-					return progressErr
-				}
-				return q.ClearRejectedTierUpgrade(ctx, purserdb.ClearRejectedTierUpgradeParams{TenantID: tenantID, ID: id})
-			}
-			return taxErr
-		}
-		if startErr := StartAssessedTaxHandling(ctx, tx, tenantID); startErr != nil {
-			return startErr
-		}
-		if !accountClosed && !row.RecoveryRequestedAt.Valid {
-			if _, err = PrepareProviderBillingBoundary(ctx, s.db, s.logger, s, tenantID, row.RequestedAt); err != nil {
-				return err
-			}
-		}
-		if !accountClosed && (row.Provider == "advance" || row.Provider == "mollie") {
-			if _, err = planPreviousBaseFee(ctx, q, tenantID, row.RequestedAt); err != nil {
-				if !errors.Is(err, ErrBaseFeePaymentPending) {
-					return err
-				}
-				err = fmt.Errorf("%w: %w", billing.ErrTierUpgradeRejected, err)
-			}
-		}
-		// Leave the bounded provider request inside the old monthly period.
-		// A located, already-committed purchase reconciles before this check.
-		if err == nil && !time.Now().Add(30*time.Second).Before(row.OldPeriodEnd) {
-			err = fmt.Errorf("%w: the previous billing period is ending; wait for renewal before purchasing an upgrade", billing.ErrTierUpgradeRejected)
-		}
-		if err == nil {
-			receipt, err = s.providerTierUpgrade(ctx, row, request)
-		}
-		if errors.Is(err, billing.ErrTierUpgradeRejected) {
-			if !accountClosed && !row.RecoveryRequestedAt.Valid {
-				rejected = err
-			}
-			row.State = "cancelled"
-		} else if err != nil {
-			return err
-		} else {
-			if _, periodErr := tierUpgradeBillingStart(row, receipt); periodErr != nil {
-				return periodErr
-			}
-			row.State = "provider_applied"
-		}
-		if accountClosed && row.State == "provider_applied" {
-			return s.settleClosedTierUpgradeTx(ctx, q, &row, receipt)
-		}
-		if row.State == "cancelled" {
-			if err = q.ClearCancelledTierUpgrade(ctx, tenantID); err != nil {
-				return err
-			}
-		}
-		return setTierUpgradeProgress(ctx, q, row, receipt)
-	})
-	if err != nil {
-		return false, err
 	}
+	row, receipt, rejected, accountClosed := attempt.row, attempt.receipt, attempt.rejected, attempt.accountClosed
 	if rejected != nil || row.State == "cancelled" {
 		return false, rejected
 	}
 	if row.State == "completed" {
 		return true, nil
+	}
+	answered, err := gatherInvoiceVATEvidence(ctx, s.db, tenantID)
+	if err != nil {
+		return false, err
 	}
 	billingStart, err := tierUpgradeBillingStart(row, receipt)
 	if err != nil {
@@ -408,36 +282,6 @@ func setTierUpgradeProgress(ctx context.Context, q *purserdb.Queries, row purser
 		return fmt.Errorf("encode tier upgrade receipt: %w", err)
 	}
 	return q.SetTierUpgradeProgress(ctx, purserdb.SetTierUpgradeProgressParams{TenantID: row.TenantID, ID: row.ID, State: row.State, Receipt: raw})
-}
-
-// A confirmed purchase before closure keeps its paid month and is applied up
-// to the cutoff. A purchase starting at or after closure never delivered its
-// replacement month, so only that purchase's receipt is compensated.
-func (s *Service) settleClosedTierUpgradeTx(ctx context.Context, q *purserdb.Queries, row *purserdb.GetTierUpgradeRow, receipt billing.TierUpgradeReceipt) error {
-	closure, err := q.GetTenantBillingClosure(ctx, row.TenantID)
-	if err != nil {
-		return err
-	}
-	if receipt.PeriodStart.Before(closure.ClosedAt) {
-		return setTierUpgradeProgress(ctx, q, *row, receipt)
-	}
-	if row.Provider == "stripe" {
-		if s.stripeClient == nil {
-			return errors.New("stripe upgrade compensation is not configured")
-		}
-		result, refundErr := s.stripeClient.RefundUnappliedTierUpgrade(ctx, row.ID, receipt.PaidReceiptID)
-		if refundErr != nil {
-			return refundErr
-		}
-		if err = enqueueRefundSettlements(ctx, q, row.TenantID, result.RefundSettlements); err != nil {
-			return err
-		}
-	}
-	row.State = "cancelled"
-	if err = q.ClearCancelledTierUpgrade(ctx, row.TenantID); err != nil {
-		return err
-	}
-	return setTierUpgradeProgress(ctx, q, *row, receipt)
 }
 
 func (s *Service) providerTierUpgrade(ctx context.Context, row purserdb.GetTierUpgradeRow, request billing.TierUpgradeRequest) (billing.TierUpgradeReceipt, error) {

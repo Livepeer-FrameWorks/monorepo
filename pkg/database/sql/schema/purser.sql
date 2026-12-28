@@ -3848,6 +3848,10 @@ CREATE TABLE IF NOT EXISTS purser.subscription_tier_upgrades (
     metering_waiver_actor_id TEXT,
     metering_waiver_reason TEXT,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- The process that is asking the provider about this upgrade, and until
+    -- when its request can still take effect.
+    provider_call_id UUID,
+    provider_call_until TIMESTAMPTZ,
     CONSTRAINT chk_tier_upgrade_state CHECK (state IN ('requested','provider_applied','pricing_applied','completed','cancelled')),
     CONSTRAINT chk_tier_upgrade_provider CHECK (provider IN ('stripe','mollie','advance','invoice')),
     CONSTRAINT chk_tier_upgrade_period CHECK (old_period_end > old_period_start)

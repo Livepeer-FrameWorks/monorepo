@@ -9,7 +9,9 @@ SELECT id::text, tenant_id::text, old_tier_id::text, tier_id::text, actor_id,
     old_period_start, old_period_end, requested_at, provider, collection_provider, customer_id,
     provider_subscription_id, stripe_price_id, old_base_cents, base_cents,
     state, provider_receipt, recovery_requested_at, recovery_actor_id, recovery_reason,
-    metering_waived_at, metering_waiver_actor_id
+    metering_waived_at, metering_waiver_actor_id,
+    COALESCE(provider_call_id::text, '')::text AS provider_call_id,
+    COALESCE(provider_call_until > clock_timestamp(), FALSE)::boolean AS provider_call_outstanding
 FROM purser.subscription_tier_upgrades
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND id = sqlc.arg(id)::text::uuid
 FOR UPDATE;
@@ -54,9 +56,24 @@ WHERE inbox.status IN ('pending', 'failed');
 
 -- name: SetTierUpgradeProgress :exec
 UPDATE purser.subscription_tier_upgrades
-SET state = sqlc.arg(state)::text, provider_receipt = sqlc.arg(receipt)::jsonb, updated_at = NOW()
+SET state = sqlc.arg(state)::text, provider_receipt = sqlc.arg(receipt)::jsonb,
+    provider_call_id = NULL, provider_call_until = NULL, updated_at = NOW()
 WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND id = sqlc.arg(id)::text::uuid
     AND state NOT IN ('completed', 'cancelled');
+
+-- name: ClaimTierUpgradeCall :exec
+-- One process at a time asks the provider about an upgrade. The claim outlasts
+-- the longest provider request, so after it nothing is still under way there.
+UPDATE purser.subscription_tier_upgrades
+SET provider_call_id = sqlc.arg(call_id)::text::uuid,
+    provider_call_until = clock_timestamp() + INTERVAL '2 minutes', updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND id = sqlc.arg(id)::text::uuid;
+
+-- name: ReleaseTierUpgradeCall :exec
+UPDATE purser.subscription_tier_upgrades
+SET provider_call_id = NULL, provider_call_until = NULL, updated_at = NOW()
+WHERE tenant_id = sqlc.arg(tenant_id)::text::uuid AND id = sqlc.arg(id)::text::uuid
+    AND provider_call_id = sqlc.arg(call_id)::text::uuid;
 
 -- name: ApplyTierUpgradePeriod :execrows
 UPDATE purser.tenant_subscriptions

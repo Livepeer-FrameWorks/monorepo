@@ -103,6 +103,8 @@ func TestEmbeddedFacilitatorRebroadcastsIdenticalPreparedTransactionAfterUnknown
 	defer db.Close()
 	handler := &X402Handler{db: db, rpc: NewRPCClient(), gasWalletPrivKey: privateKey, gasWalletAddress: gasAddress}
 
+	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").
+		WithArgs("settlement-1").WillReturnError(sql.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").
@@ -197,6 +199,8 @@ func TestEmbeddedFacilitatorDoesNotBroadcastBeforePreparedAttemptCommits(t *test
 		t.Fatal(err)
 	}
 	defer db.Close()
+	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").
+		WithArgs("settlement-db-fail").WillReturnError(sql.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").
@@ -269,6 +273,8 @@ func TestEmbeddedFacilitatorReplaysAfterRPCAcceptanceAndDatabaseFailure(t *testi
 		t.Fatal(err)
 	}
 	defer db.Close()
+	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").
+		WithArgs("settlement-rpc-db-fail").WillReturnError(sql.ErrNoRows)
 	mock.ExpectBegin()
 	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("SELECT transaction_hash FROM purser.x402_settlement_attempts").WithArgs("settlement-rpc-db-fail").WillReturnError(sql.ErrNoRows)

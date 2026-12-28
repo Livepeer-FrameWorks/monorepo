@@ -270,6 +270,44 @@ func TestVerifyByCardRefusesBlocklistedCardWithGenericRefusal(t *testing.T) {
 	}
 }
 
+type probingBlocklist struct {
+	db            *sql.DB
+	asked, inside int
+}
+
+func (p *probingBlocklist) IsBlocked(context.Context, string, string) (bool, string, error) {
+	p.asked++
+	if p.db.Stats().InUse > 0 {
+		p.inside++
+	}
+	return true, "entry-1", nil
+}
+
+// The blocklist is another service's: the tenant and the card are not locked
+// while it answers.
+func TestVerifyByCardAsksTheBlocklistBeforeItsTransaction(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO purser.tenant_verifications`).WillReturnRows(lockRow("unverified", false))
+	expectCardLock(mock)
+	mock.ExpectQuery(`SELECT EXISTS`).WillReturnRows(sqlmock.NewRows([]string{"blocked"}).AddRow(false))
+	mock.ExpectExec(`SET last_refusal`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO purser.tenant_verification_events`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+	list := &probingBlocklist{db: db}
+	outcome, err := New(db, list).VerifyByCard(context.Background(), tenant, Card{Fingerprint: "fp_1"})
+	if err != nil || outcome.Refusal != RefusalBlockedCard {
+		t.Fatalf("outcome = %+v, %v; want a blocklist refusal", outcome, err)
+	}
+	if list.asked != 1 || list.inside != 0 {
+		t.Fatalf("the blocklist was asked %d times, %d of them inside the transaction", list.asked, list.inside)
+	}
+}
+
 // When the blocklist cannot be asked, or no blocklist is configured, the card
 // does not verify the tenant: the attempt fails and is retried.
 func TestVerifyByCardFailsClosedWithoutBlocklistAnswer(t *testing.T) {

@@ -240,12 +240,32 @@ period a switch from prepaid started.
 report. It reads the usage it already counted from `purser.usage_running_totals`
 and adds the rows received since (`collectRunningPhaseUsage`), with the same
 result as reading the whole phase. Closing documents and statements read the
-phase itself.
+phase itself. Totals are saved only over the version that was read, and adopting
+a legacy record discards them with a new version, so totals read before an
+adoption are never kept.
 
-**No network call under the subscription lock.** An invoice's transaction holds
-the subscription row, so the VAT service is asked before it starts
+**No network call in a transaction.** An invoice's transaction holds the
+subscription row, so the VAT service is asked before it starts
 (`gatherInvoiceVATEvidence`) and the transaction reads only stored evidence. If
-the billing details changed in between, the document is rated again.
+the billing details changed in between, the document is rated again. The same
+holds for every other service: a transaction that finds it needs an answer from
+the payment provider, Quartermaster, Commodore or a chain ends without a change,
+the answer is read, and the transaction starts again and checks that what it
+asked about still holds. Access that Quartermaster granted for a purchase that
+was withdrawn or an account that closed meanwhile is revoked.
+
+**A tier upgrade's purchase.** The provider changes the subscription while no
+transaction is open (`reconcileTierUpgradeProvider`). A claim on the upgrade
+(`provider_call_id`, `provider_call_until`) keeps other processes from calling
+meanwhile, and each attempt first looks for a purchase that already happened and
+buys with the upgrade's idempotency key.
+
+| What happened                                    | Outcome                                                     |
+| ------------------------------------------------ | ----------------------------------------------------------- |
+| The provider accepted                            | the receipt is recorded, then the new tier applies          |
+| The provider refused                             | the refusal is recorded and the claim released              |
+| No answer, or the process ended before recording | after the claim runs out, the purchase is found or repeated |
+| The account closed during the call               | the receipt is recorded and refunded, the upgrade cancelled |
 
 **When invoice credit is taken.** A postpaid tenant's prepaid balance stays
 on the balance while its period runs: the draft (`updateInvoiceDraft`) states

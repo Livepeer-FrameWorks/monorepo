@@ -10,6 +10,7 @@ import (
 	"sort"
 	"sync"
 	"testing"
+	"time"
 
 	"frameworks/api_billing/internal/appconfig/appconfigtest"
 	"github.com/google/uuid"
@@ -23,6 +24,12 @@ func TestEmbeddedFacilitatorSerializesRelayerNoncesAcrossReplicas_RealPG(t *test
 		t.Fatal(err)
 	}
 
+	// Both replicas must be reading the chain at the same moment: neither waits
+	// for the other's reads.
+	var readers sync.WaitGroup
+	readers.Add(2)
+	together := make(chan struct{})
+	go func() { readers.Wait(); close(together) }()
 	rpcServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		var rpcRequest struct {
 			Method string `json:"method"`
@@ -34,6 +41,12 @@ func TestEmbeddedFacilitatorSerializesRelayerNoncesAcrossReplicas_RealPG(t *test
 		result := "0x3b9aca00"
 		if rpcRequest.Method == "eth_getTransactionCount" {
 			result = "0x5"
+			readers.Done()
+			select {
+			case <-together:
+			case <-time.After(5 * time.Second):
+				t.Error("one payment's chain reads waited for the other's")
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": 1, "result": result})
 	}))

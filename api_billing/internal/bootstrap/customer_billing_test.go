@@ -18,9 +18,19 @@ type fakeQM struct {
 	// officialControl are official clusters that cannot be a tenant's
 	// primary, such as a central control cluster.
 	officialControl []string
+	// db, when set, fails a call made while a transaction is open on it.
+	db         *sql.DB
+	insideOpen int
+}
+
+func (f *fakeQM) call() {
+	if f.db != nil && f.db.Stats().InUse > 0 {
+		f.insideOpen++
+	}
 }
 
 func (f *fakeQM) Resolve(_ context.Context, alias string) (string, error) {
+	f.call()
 	id, ok := f.tenantUUIDs[alias]
 	if !ok {
 		return "", &qmAliasErr{alias: alias}
@@ -29,6 +39,7 @@ func (f *fakeQM) Resolve(_ context.Context, alias string) (string, error) {
 }
 
 func (f *fakeQM) PlatformOfficialClusters(_ context.Context) (map[string]bool, error) {
+	f.call()
 	out := make(map[string]bool, len(f.official)+len(f.officialControl))
 	for _, id := range f.official {
 		out[id] = true
@@ -90,6 +101,7 @@ func TestReconcileCustomerBilling_PlatformOfficialIntersection(t *testing.T) {
 	qm := &fakeQM{
 		tenantUUIDs: map[string]string{"acme": tenantUUID},
 		official:    []string{"core-1", "core-2"}, // private-3 is intentionally absent
+		db:          db,
 	}
 	entries := []CustomerBilling{{
 		Tenant: TenantRef{Ref: "quartermaster.tenants[acme]"},
@@ -101,6 +113,9 @@ func TestReconcileCustomerBilling_PlatformOfficialIntersection(t *testing.T) {
 	res, post, err := ReconcileCustomerBilling(context.Background(), db, entries, qm, nil)
 	if err != nil {
 		t.Fatalf("ReconcileCustomerBilling: %v", err)
+	}
+	if qm.insideOpen != 0 {
+		t.Errorf("Quartermaster was asked %d times while the reconcile's transaction was open", qm.insideOpen)
 	}
 	if len(res.Created) != 1 {
 		t.Errorf("expected 1 created subscription, got %v", res)

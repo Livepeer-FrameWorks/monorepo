@@ -71,6 +71,7 @@ func ReconcileCustomerBilling(ctx context.Context, exec DBTX, entries []Customer
 	}
 
 	if db, ok := exec.(*sql.DB); ok {
+		qm = ReadQuartermaster(ctx, qm, entries, prepared)
 		var result Result
 		var post []PostCommitOp
 		err := database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
@@ -376,6 +377,60 @@ type QMBootstrapClient interface {
 	// intersects the set with priced clusters to compute customer
 	// entitlement; private clusters with pricing rows must NOT auto-grant.
 	PlatformOfficialClusters(ctx context.Context) (map[string]bool, error)
+}
+
+// quartermasterAnswers replays what Quartermaster answered before a reconcile
+// opened its transaction. An error counts only where the answer is needed.
+type quartermasterAnswers struct {
+	tenants     map[string]resolvedAlias
+	official    map[string]bool
+	officialErr error
+}
+
+type resolvedAlias struct {
+	id  string
+	err error
+}
+
+// ReadQuartermaster asks everything a reconcile of entries needs, so that its
+// transaction, which locks one subscription after another, waits for no other
+// service. Asking a prepared result again is safe; it returns itself.
+func ReadQuartermaster(ctx context.Context, qm QMBootstrapClient, entries []CustomerBilling, prepared map[string]*PreparedCustomerGrant) QMBootstrapClient {
+	if _, done := qm.(*quartermasterAnswers); done || qm == nil || len(entries) == 0 {
+		return qm
+	}
+	answers := &quartermasterAnswers{tenants: map[string]resolvedAlias{}}
+	official := false
+	for _, entry := range entries {
+		official = official || entry.ClusterAccess != "none"
+		alias, err := aliasFromRef(entry.Tenant.Ref)
+		if err != nil {
+			continue
+		}
+		if boundary := prepared[alias]; boundary != nil && (boundary.deferred != nil || boundary.tenantID != "") {
+			continue
+		}
+		if _, asked := answers.tenants[alias]; !asked {
+			id, resolveErr := qm.Resolve(ctx, alias)
+			answers.tenants[alias] = resolvedAlias{id: id, err: resolveErr}
+		}
+	}
+	if official {
+		answers.official, answers.officialErr = qm.PlatformOfficialClusters(ctx)
+	}
+	return answers
+}
+
+func (a *quartermasterAnswers) Resolve(_ context.Context, alias string) (string, error) {
+	answer, asked := a.tenants[alias]
+	if !asked {
+		return "", fmt.Errorf("alias %q was not resolved before the transaction", alias)
+	}
+	return answer.id, answer.err
+}
+
+func (a *quartermasterAnswers) PlatformOfficialClusters(context.Context) (map[string]bool, error) {
+	return a.official, a.officialErr
 }
 
 func validateCustomerBilling(e CustomerBilling) error {

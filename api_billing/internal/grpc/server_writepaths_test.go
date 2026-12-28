@@ -209,6 +209,7 @@ func TestPromoteToPaidAllowsVerifiedFreePathWithoutBillingProfileOrProvider(t *t
 	s.billing = handlers.NewService(s.db, s.logger, nil, nil, nil, nil, nil)
 	s.commodoreClient = &freeTierIdentity{eligible: true}
 	s.billing.SetFreeTierEligibilityReader(func(context.Context, string, handlers.FreeTierLimits) (bool, error) { return true, nil })
+	expectFreeIdentityQuestion(mock)
 	expectPrepaidPhaseRead(mock, "tenant-1", "prepaid")
 	mock.ExpectBegin()
 	expectLockedPromotionSubscription(mock, "tenant-1", "prepaid", "tier-prepaid", nil, nil, nil, nil, nil)
@@ -653,6 +654,18 @@ func expectSelfServiceCheckout(mock sqlmock.Sqlmock, tenantID, tierID, provider 
 	mock.ExpectQuery("GetSelfServiceNativeSubscriptions").WithArgs(tenantID).WillReturnRows(sqlmock.NewRows([]string{"stripe_id", "mollie_id", "paid_cancellation_term"}).AddRow("", "", false))
 }
 
+// expectFreeIdentityQuestion is the first round of a promotion to Free: it ends
+// without a change, because the identity is asked outside the transaction.
+func expectFreeIdentityQuestion(mock sqlmock.Sqlmock) {
+	expectPrepaidPhaseRead(mock, "tenant-1", "prepaid")
+	mock.ExpectBegin()
+	expectLockedPromotionSubscription(mock, "tenant-1", "prepaid", "tier-prepaid", nil, nil, nil, nil, nil)
+	mock.ExpectQuery(`SELECT id::text AS id, tier_level, tier_name, is_default_prepaid, is_active`).WithArgs(true, "tier-free").
+		WillReturnRows(sqlmock.NewRows([]string{"id", "tier_level", "tier_name", "is_default_prepaid", "is_active"}).AddRow("tier-free", int32(1), "free", false, true))
+	expectSelfServiceTier(mock, "tier-free", 1, false, true, false)
+	mock.ExpectRollback()
+}
+
 func expectFreeChoiceProof(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("-- name: FreeTierChoiceHasFinancialHold").WithArgs("tenant-1").WillReturnRows(sqlmock.NewRows([]string{"held"}).AddRow(false))
 	mock.ExpectQuery("-- name: ListTierEntitlements").WithArgs("tier-free").WillReturnRows(sqlmock.NewRows([]string{"key", "value"}).AddRow("storage_limit_gb", "10").AddRow("recording_retention_days", "30"))
@@ -667,6 +680,7 @@ func TestPromoteToFreeDoesNotRequirePhysicalMediaEligibility(t *testing.T) {
 		t.Fatal("stored media blocked explicit Free choice")
 		return false, errors.New("unavailable")
 	})
+	expectFreeIdentityQuestion(mock)
 	expectPrepaidPhaseRead(mock, "tenant-1", "prepaid")
 	mock.ExpectBegin()
 	expectLockedPromotionSubscription(mock, "tenant-1", "prepaid", "tier-prepaid", nil, nil, nil, nil, nil)

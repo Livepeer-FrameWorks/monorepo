@@ -204,8 +204,9 @@ func runBootstrapApply(args []string) int {
 		return 1
 	}
 
-	// Reconcile only writes through tx and reads Quartermaster, so a replayed
-	// attempt is safe; its output is printed once, after the final attempt.
+	// Reconcile only writes through tx and Quartermaster has answered before, so
+	// a replayed attempt is safe; its output is printed once, after the final attempt.
+	qmIface = bootstrap.ReadQuartermaster(ctx, qmIface, desired.Purser.CustomerBilling, preparedGrants)
 	var (
 		out          *bootstrap.Sections
 		reconcileErr error

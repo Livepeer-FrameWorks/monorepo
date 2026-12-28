@@ -436,12 +436,15 @@ END $$`)
 				}
 				return
 			}
-			if mode == "advance missing invoice" || mode == "stale Stripe price" || mode == "unpaid Stripe fee" || mode == "unpaid Mollie renewal" || mode == "paid Mollie renewal before rollover" || mode == "declined upgrade with scheduled downgrade" {
+			if mode == "advance missing invoice" || mode == "stale Stripe price" || mode == "unpaid Stripe fee" || mode == "rejected price transaction retry" || mode == "unpaid Mollie renewal" || mode == "paid Mollie renewal before rollover" || mode == "declined upgrade with scheduled downgrade" {
 				if status.Code(err) != codes.FailedPrecondition {
 					t.Fatalf("uncollectable provider upgrade returned %v (%+v)", err, response)
 				}
 				fixture.mu.Lock()
 				movedMoney := fixture.updates != 0 || fixture.charges != 0
+				if mode == "rejected price transaction retry" && fixture.priceReads != 1 {
+					t.Errorf("the provider was asked %d times, want its one refusal recorded by the retry", fixture.priceReads)
+				}
 				fixture.mu.Unlock()
 				if movedMoney {
 					t.Fatal("refused provider upgrade moved money")

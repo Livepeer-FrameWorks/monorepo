@@ -47,6 +47,26 @@ func (q *Queries) ApplyTierUpgradePeriod(ctx context.Context, arg ApplyTierUpgra
 	return result.RowsAffected()
 }
 
+const claimTierUpgradeCall = `-- name: ClaimTierUpgradeCall :exec
+UPDATE purser.subscription_tier_upgrades
+SET provider_call_id = $1::text::uuid,
+    provider_call_until = clock_timestamp() + INTERVAL '2 minutes', updated_at = NOW()
+WHERE tenant_id = $2::text::uuid AND id = $3::text::uuid
+`
+
+type ClaimTierUpgradeCallParams struct {
+	CallID   string `db:"call_id" json:"call_id"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	ID       string `db:"id" json:"id"`
+}
+
+// One process at a time asks the provider about an upgrade. The claim outlasts
+// the longest provider request, so after it nothing is still under way there.
+func (q *Queries) ClaimTierUpgradeCall(ctx context.Context, arg ClaimTierUpgradeCallParams) error {
+	_, err := q.db.ExecContext(ctx, claimTierUpgradeCall, arg.CallID, arg.TenantID, arg.ID)
+	return err
+}
+
 const clearCancelledTierUpgrade = `-- name: ClearCancelledTierUpgrade :exec
 UPDATE purser.tenant_subscriptions
 SET pending_tier_id = NULL, pending_effective_at = NULL, pending_reason = NULL, updated_at = NOW()
@@ -154,7 +174,9 @@ SELECT id::text, tenant_id::text, old_tier_id::text, tier_id::text, actor_id,
     old_period_start, old_period_end, requested_at, provider, collection_provider, customer_id,
     provider_subscription_id, stripe_price_id, old_base_cents, base_cents,
     state, provider_receipt, recovery_requested_at, recovery_actor_id, recovery_reason,
-    metering_waived_at, metering_waiver_actor_id
+    metering_waived_at, metering_waiver_actor_id,
+    COALESCE(provider_call_id::text, '')::text AS provider_call_id,
+    COALESCE(provider_call_until > clock_timestamp(), FALSE)::boolean AS provider_call_outstanding
 FROM purser.subscription_tier_upgrades
 WHERE tenant_id = $1::text::uuid AND id = $2::text::uuid
 FOR UPDATE
@@ -166,28 +188,30 @@ type GetTierUpgradeParams struct {
 }
 
 type GetTierUpgradeRow struct {
-	ID                     string          `db:"id" json:"id"`
-	TenantID               string          `db:"tenant_id" json:"tenant_id"`
-	OldTierID              string          `db:"old_tier_id" json:"old_tier_id"`
-	TierID                 string          `db:"tier_id" json:"tier_id"`
-	ActorID                string          `db:"actor_id" json:"actor_id"`
-	OldPeriodStart         time.Time       `db:"old_period_start" json:"old_period_start"`
-	OldPeriodEnd           time.Time       `db:"old_period_end" json:"old_period_end"`
-	RequestedAt            time.Time       `db:"requested_at" json:"requested_at"`
-	Provider               string          `db:"provider" json:"provider"`
-	CollectionProvider     string          `db:"collection_provider" json:"collection_provider"`
-	CustomerID             string          `db:"customer_id" json:"customer_id"`
-	ProviderSubscriptionID string          `db:"provider_subscription_id" json:"provider_subscription_id"`
-	StripePriceID          string          `db:"stripe_price_id" json:"stripe_price_id"`
-	OldBaseCents           int64           `db:"old_base_cents" json:"old_base_cents"`
-	BaseCents              int64           `db:"base_cents" json:"base_cents"`
-	State                  string          `db:"state" json:"state"`
-	ProviderReceipt        json.RawMessage `db:"provider_receipt" json:"provider_receipt"`
-	RecoveryRequestedAt    sql.NullTime    `db:"recovery_requested_at" json:"recovery_requested_at"`
-	RecoveryActorID        sql.NullString  `db:"recovery_actor_id" json:"recovery_actor_id"`
-	RecoveryReason         sql.NullString  `db:"recovery_reason" json:"recovery_reason"`
-	MeteringWaivedAt       sql.NullTime    `db:"metering_waived_at" json:"metering_waived_at"`
-	MeteringWaiverActorID  sql.NullString  `db:"metering_waiver_actor_id" json:"metering_waiver_actor_id"`
+	ID                      string          `db:"id" json:"id"`
+	TenantID                string          `db:"tenant_id" json:"tenant_id"`
+	OldTierID               string          `db:"old_tier_id" json:"old_tier_id"`
+	TierID                  string          `db:"tier_id" json:"tier_id"`
+	ActorID                 string          `db:"actor_id" json:"actor_id"`
+	OldPeriodStart          time.Time       `db:"old_period_start" json:"old_period_start"`
+	OldPeriodEnd            time.Time       `db:"old_period_end" json:"old_period_end"`
+	RequestedAt             time.Time       `db:"requested_at" json:"requested_at"`
+	Provider                string          `db:"provider" json:"provider"`
+	CollectionProvider      string          `db:"collection_provider" json:"collection_provider"`
+	CustomerID              string          `db:"customer_id" json:"customer_id"`
+	ProviderSubscriptionID  string          `db:"provider_subscription_id" json:"provider_subscription_id"`
+	StripePriceID           string          `db:"stripe_price_id" json:"stripe_price_id"`
+	OldBaseCents            int64           `db:"old_base_cents" json:"old_base_cents"`
+	BaseCents               int64           `db:"base_cents" json:"base_cents"`
+	State                   string          `db:"state" json:"state"`
+	ProviderReceipt         json.RawMessage `db:"provider_receipt" json:"provider_receipt"`
+	RecoveryRequestedAt     sql.NullTime    `db:"recovery_requested_at" json:"recovery_requested_at"`
+	RecoveryActorID         sql.NullString  `db:"recovery_actor_id" json:"recovery_actor_id"`
+	RecoveryReason          sql.NullString  `db:"recovery_reason" json:"recovery_reason"`
+	MeteringWaivedAt        sql.NullTime    `db:"metering_waived_at" json:"metering_waived_at"`
+	MeteringWaiverActorID   sql.NullString  `db:"metering_waiver_actor_id" json:"metering_waiver_actor_id"`
+	ProviderCallID          string          `db:"provider_call_id" json:"provider_call_id"`
+	ProviderCallOutstanding bool            `db:"provider_call_outstanding" json:"provider_call_outstanding"`
 }
 
 func (q *Queries) GetTierUpgrade(ctx context.Context, arg GetTierUpgradeParams) (GetTierUpgradeRow, error) {
@@ -216,6 +240,8 @@ func (q *Queries) GetTierUpgrade(ctx context.Context, arg GetTierUpgradeParams) 
 		&i.RecoveryReason,
 		&i.MeteringWaivedAt,
 		&i.MeteringWaiverActorID,
+		&i.ProviderCallID,
+		&i.ProviderCallOutstanding,
 	)
 	return i, err
 }
@@ -347,6 +373,24 @@ func (q *Queries) ListUnfinishedTierUpgrades(ctx context.Context, tenantID strin
 	return items, nil
 }
 
+const releaseTierUpgradeCall = `-- name: ReleaseTierUpgradeCall :exec
+UPDATE purser.subscription_tier_upgrades
+SET provider_call_id = NULL, provider_call_until = NULL, updated_at = NOW()
+WHERE tenant_id = $1::text::uuid AND id = $2::text::uuid
+    AND provider_call_id = $3::text::uuid
+`
+
+type ReleaseTierUpgradeCallParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	ID       string `db:"id" json:"id"`
+	CallID   string `db:"call_id" json:"call_id"`
+}
+
+func (q *Queries) ReleaseTierUpgradeCall(ctx context.Context, arg ReleaseTierUpgradeCallParams) error {
+	_, err := q.db.ExecContext(ctx, releaseTierUpgradeCall, arg.TenantID, arg.ID, arg.CallID)
+	return err
+}
+
 const requestTierUpgradeRecovery = `-- name: RequestTierUpgradeRecovery :execrows
 UPDATE purser.subscription_tier_upgrades
 SET recovery_requested_at = COALESCE(recovery_requested_at, NOW()),
@@ -379,7 +423,8 @@ func (q *Queries) RequestTierUpgradeRecovery(ctx context.Context, arg RequestTie
 
 const setTierUpgradeProgress = `-- name: SetTierUpgradeProgress :exec
 UPDATE purser.subscription_tier_upgrades
-SET state = $1::text, provider_receipt = $2::jsonb, updated_at = NOW()
+SET state = $1::text, provider_receipt = $2::jsonb,
+    provider_call_id = NULL, provider_call_until = NULL, updated_at = NOW()
 WHERE tenant_id = $3::text::uuid AND id = $4::text::uuid
     AND state NOT IN ('completed', 'cancelled')
 `

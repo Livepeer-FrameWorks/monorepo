@@ -1255,12 +1255,36 @@ func (h *X402Handler) submitDurableTransferWithAuthorization(ctx context.Context
 }
 
 // prepareEmbeddedSettlementAttempt signs the settlement transaction under the relayer nonce lock and stores the signed
-// attempt before anything is broadcast. Chain reads and signing run inside the transaction so the nonce cannot be
-// reused; the body leaves the process only through this transaction, so a replay re-reads the nonce and re-signs.
+// attempt before anything is broadcast. The chain is read before the lock, which every payment through this relayer
+// takes: the nonce is never below the next one after the stored attempts, so an older chain nonce cannot reuse one.
+// The body leaves the process only through this transaction, so a replay re-signs.
 func (h *X402Handler) prepareEmbeddedSettlementAttempt(ctx context.Context, settlementID string, network NetworkConfig, to string, data []byte) (string, error) {
 	lockKey := fmt.Sprintf("x402-relayer:%d:%s", network.ChainID, strings.ToLower(h.gasWalletAddress))
-	var txHash string
-	err := database.WithRetryablePostgresTx(ctx, h.db, nil, func(tx *sql.Tx) error {
+	txHash, err := purserdb.New(h.db).GetFirstX402SettlementAttemptHash(ctx, settlementID)
+	if err == nil {
+		return txHash, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("prepare embedded settlement attempt: %w", err)
+	}
+	chainNonce, err := h.getNonce(ctx, network, h.gasWalletAddress)
+	if err != nil {
+		return "", fmt.Errorf("prepare embedded settlement attempt: read pending relayer nonce: %w", err)
+	}
+	if chainNonce > math.MaxInt64 {
+		return "", fmt.Errorf("prepare embedded settlement attempt: pending relayer nonce exceeds durable database range")
+	}
+	gasPrice, err := h.getGasPrice(ctx, network)
+	if err != nil {
+		return "", fmt.Errorf("prepare embedded settlement attempt: read gas price: %w", err)
+	}
+	priorityFee, err := h.getPriorityFee(ctx, network)
+	if err != nil {
+		return "", fmt.Errorf("prepare embedded settlement attempt: read priority fee: %w", err)
+	}
+	maxFee := new(big.Int).Mul(gasPrice, big.NewInt(2))
+	maxFee.Add(maxFee, priorityFee)
+	err = database.WithRetryablePostgresTx(ctx, h.db, nil, func(tx *sql.Tx) error {
 		txHash = ""
 		queries := purserdb.New(tx)
 		if err := queries.AcquireX402RelayerNonceLock(ctx, lockKey); err != nil {
@@ -1276,13 +1300,6 @@ func (h *X402Handler) prepareEmbeddedSettlementAttempt(ctx context.Context, sett
 			return err
 		}
 
-		chainNonce, err := h.getNonce(ctx, network, h.gasWalletAddress)
-		if err != nil {
-			return fmt.Errorf("read pending relayer nonce: %w", err)
-		}
-		if chainNonce > math.MaxInt64 {
-			return fmt.Errorf("pending relayer nonce exceeds durable database range")
-		}
 		durableNext, err := queries.GetNextDurableX402RelayerNonce(ctx, purserdb.GetNextDurableX402RelayerNonceParams{
 			Network: network.Name, RelayerAddress: h.gasWalletAddress,
 		})
@@ -1294,16 +1311,6 @@ func (h *X402Handler) prepareEmbeddedSettlementAttempt(ctx context.Context, sett
 			relayerNonce = uint64(durableNext)
 		}
 
-		gasPrice, err := h.getGasPrice(ctx, network)
-		if err != nil {
-			return fmt.Errorf("read gas price: %w", err)
-		}
-		priorityFee, err := h.getPriorityFee(ctx, network)
-		if err != nil {
-			return fmt.Errorf("read priority fee: %w", err)
-		}
-		maxFee := new(big.Int).Mul(gasPrice, big.NewInt(2))
-		maxFee.Add(maxFee, priorityFee)
 		const gasLimit = uint64(150000)
 		rawTx, err := h.signDynamicFeeTransaction(relayerNonce, to, big.NewInt(0), gasLimit, maxFee, priorityFee, data, big.NewInt(network.ChainID))
 		if err != nil {

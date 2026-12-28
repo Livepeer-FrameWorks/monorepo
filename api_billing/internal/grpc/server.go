@@ -2234,6 +2234,13 @@ func (d cryptoPaymentQuoteDetails) apply(resp *purserpb.PaymentResponse) {
 	resp.ExpiresAt = timestamppb.New(d.ExpiresAt)
 }
 
+// errDepositQuoteNeeded ends a payment transaction that needs the price of the
+// invoice's balance.
+var errDepositQuoteNeeded = errors.New("deposit quote needed")
+
+// depositQuoteAttempts bounds how often a payment follows a changing balance.
+const depositQuoteAttempts = 3
+
 // CreatePayment initiates a payment for an invoice with tenant isolation
 func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentRequest) (*purserpb.PaymentResponse, error) {
 	invoiceID := req.GetInvoiceId()
@@ -2268,12 +2275,14 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 		paymentID string
 		resp      *purserpb.PaymentResponse
 		paymentFX *fx.Record
-		// The deposit quote is an external price fetch made under the invoice lock. A replay reuses it unless the
-		// locked balance it priced has changed.
-		quotedPlan    *cryptoPaymentPlan
-		quotedPlanKey string
+		// A deposit quote needs the chain's price, which is read outside the transaction: it holds the invoice's
+		// payment lock. The transaction names the balance to price, and starts again when that is not the quoted one.
+		quotedPlan           *cryptoPaymentPlan
+		quotedPlanKey        string
+		wantedKey            string
+		createdAt, expiresAt time.Time
 	)
-	stage, err := runRetryableTx(ctx, s.db, func(dbTx *sql.Tx) error {
+	createPayment := func(dbTx *sql.Tx) error {
 		existing = nil
 		paymentFX = nil
 		if err := lockInvoicePaymentTx(ctx, dbTx, invoiceID); err != nil {
@@ -2311,8 +2320,8 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 		}
 
 		paymentID = uuid.New().String()
-		expiresAt := time.Now().Add(30 * time.Minute)
-		createdAt := time.Now()
+		createdAt = time.Now()
+		expiresAt = createdAt.Add(30 * time.Minute)
 		var txID string
 		invoiceFX, invoiceFXErr := handlers.InvoicePaymentFX(ctx, dbTx, ctxTenantID, invoiceID, balance.Currency, balance.AmountDueMinor)
 		if invoiceFXErr != nil {
@@ -2330,16 +2339,9 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 		}
 
 		if asset, ok := strings.CutPrefix(method, "crypto_"); ok {
-			planKey := strings.ToUpper(asset) + "|" + strconv.FormatInt(balance.AmountDueMinor, 10) + "|" + balance.Currency
-			if quotedPlan == nil || quotedPlanKey != planKey {
-				plan, planErr := s.prepareCryptoPayment(ctx, invoiceID, ctxTenantID, strings.ToUpper(asset), balance.AmountDueMinor, balance.Currency, expiresAt)
-				if planErr != nil {
-					if errors.Is(planErr, fx.ErrUnavailable) {
-						return fxStatus(planErr)
-					}
-					return status.Errorf(codes.Internal, "prepare crypto payment: %v", planErr)
-				}
-				quotedPlan, quotedPlanKey = plan, planKey
+			wantedKey = strings.ToUpper(asset) + "|" + strconv.FormatInt(balance.AmountDueMinor, 10) + "|" + balance.Currency
+			if quotedPlan == nil || quotedPlanKey != wantedKey {
+				return errDepositQuoteNeeded
 			}
 			plan := *quotedPlan
 			plan.Params.ExpiresAt = expiresAt
@@ -2387,7 +2389,22 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 			return txStatusErrorf(err, codes.Internal, "enqueue payment_created: %v", err)
 		}
 		return nil
-	})
+	}
+	stage, err := runRetryableTx(ctx, s.db, createPayment)
+	for quotes := 0; errors.Is(err, errDepositQuoteNeeded); quotes++ {
+		if quotes == depositQuoteAttempts {
+			return nil, status.Error(codes.Aborted, "the invoice balance keeps changing; retry the payment")
+		}
+		plan, planErr := s.prepareCryptoPayment(ctx, invoiceID, ctxTenantID, strings.ToUpper(strings.TrimPrefix(method, "crypto_")), balance.AmountDueMinor, balance.Currency, expiresAt)
+		if planErr != nil {
+			if errors.Is(planErr, fx.ErrUnavailable) {
+				return nil, fxStatus(planErr)
+			}
+			return nil, status.Errorf(codes.Internal, "prepare crypto payment: %v", planErr)
+		}
+		quotedPlan, quotedPlanKey = plan, wantedKey
+		stage, err = runRetryableTx(ctx, s.db, createPayment)
+	}
 	switch {
 	case err == nil:
 	case stage == txStageBegin:
@@ -4206,15 +4223,32 @@ func (s *PurserServer) CreateClusterSubscription(ctx context.Context, req *purse
 				return nil, status.Error(codes.FailedPrecondition, "add a card payment method before subscribing to a monthly cluster")
 			}
 			var subscriptionID string
+			// The grant is repeatable and comes first, so a fee is never billed
+			// for a cluster the tenant cannot use. Quartermaster is asked while
+			// the tenant's subscription is free for others.
+			openErr := subscriptions.WithOpenAccount(ctx, s.db, tenantID, func(*sql.Tx) error { return nil })
+			if errors.Is(openErr, subscriptions.ErrTenantBillingClosed) {
+				return nil, tenantPricingRefusal(openErr)
+			}
+			if openErr != nil {
+				return nil, status.Errorf(codes.Internal, "record cluster subscription: %v", openErr)
+			}
+			if grantErr := s.grantClusterAccessForKind(ctx, tenantID, clusterID, kind); grantErr != nil {
+				return nil, status.Errorf(codes.Internal, "record cluster subscription: %v", grantErr)
+			}
 			activateErr := subscriptions.WithOpenAccount(ctx, s.db, tenantID, func(tx *sql.Tx) error {
-				if grantErr := s.grantClusterAccessForKind(ctx, tenantID, clusterID, kind); grantErr != nil {
-					return grantErr
-				}
 				var writeErr error
 				subscriptionID, writeErr = purserdb.New(tx).ActivatePurserInvoicedClusterSubscription(ctx, purserdb.ActivatePurserInvoicedClusterSubscriptionParams{TenantID: tenantID, ClusterID: clusterID})
 				return writeErr
 			})
 			if errors.Is(activateErr, subscriptions.ErrTenantBillingClosed) {
+				if revokeErr := s.quartermasterClient.RevokeMaterializedClusterAccess(ctx, &quartermasterpb.RevokeMaterializedClusterAccessRequest{
+					TenantId: tenantID, ClusterId: clusterID,
+					AccessSource:           clusterpeerpb.TenantClusterAccessSource_TENANT_CLUSTER_ACCESS_SOURCE_MARKETPLACE_SUBSCRIPTION,
+					AuthorizationReference: "purser:account-closed",
+				}); revokeErr != nil {
+					s.logger.WithError(revokeErr).WithField("tenant_id", tenantID).WithField("cluster_id", clusterID).Error("Failed to revoke cluster access of an account that closed while subscribing")
+				}
 				return nil, tenantPricingRefusal(activateErr)
 			}
 			if errors.Is(activateErr, sql.ErrNoRows) {
@@ -6192,14 +6226,27 @@ func (s *PurserServer) GetCryptoTopup(ctx context.Context, req *purserpb.GetCryp
 // changed in between rates it again, and after the last attempt the caller
 // gets codes.Aborted.
 func (s *PurserServer) PromoteToPaid(ctx context.Context, req *purserpb.PromoteToPaidRequest) (*purserpb.PromoteToPaidResponse, error) {
+	identityChecked := false
 	for attempt := 1; ; attempt++ {
-		resp, err := s.promoteToPaidOnce(ctx, req)
+		resp, err := s.promoteToPaidOnce(ctx, req, identityChecked)
+		if errors.Is(err, errFreeTierIdentityNeeded) {
+			// Commodore answers with the tenant's subscription free for others.
+			if refusal := s.requireFreeTierIdentity(ctx, req.GetTenantId()); refusal != nil {
+				return nil, refusal
+			}
+			identityChecked = true
+			resp, err = s.promoteToPaidOnce(ctx, req, identityChecked)
+		}
 		if errors.Is(err, errPhaseChangedWhileRated) && attempt < phaseCloseAttempts {
 			continue
 		}
 		return resp, err
 	}
 }
+
+// errFreeTierIdentityNeeded ends a promotion transaction that needs to know
+// whether the tenant may hold a Free account.
+var errFreeTierIdentityNeeded = errors.New("free tier identity needed")
 
 // requireFreeTierIdentity refuses a move onto Free unless Commodore confirms
 // the tenant has an active owner or admin with a verified email. Purser
@@ -6220,7 +6267,7 @@ func (s *PurserServer) requireFreeTierIdentity(ctx context.Context, tenantID str
 	return nil
 }
 
-func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.PromoteToPaidRequest) (*purserpb.PromoteToPaidResponse, error) {
+func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.PromoteToPaidRequest, identityChecked bool) (*purserpb.PromoteToPaidResponse, error) {
 	tenantID := req.GetTenantId()
 	if tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id is required")
@@ -6283,8 +6330,8 @@ func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.Prom
 			return tenantPricingRefusal(eligibilityErr)
 		}
 		if strings.EqualFold(tier.TierName, "free") {
-			if identityErr := s.requireFreeTierIdentity(ctx, tenantID); identityErr != nil {
-				return identityErr
+			if !identityChecked {
+				return errFreeTierIdentityNeeded
 			}
 		} else {
 			address := scanBillingAddress(subscription.BillingAddress)

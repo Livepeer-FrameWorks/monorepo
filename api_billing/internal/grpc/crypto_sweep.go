@@ -701,6 +701,35 @@ func (s *PurserServer) validatePersistedSweepBundle(ctx context.Context, bundle 
 	return nil
 }
 
+// errSweepChainStateNeeded ends a reservation that has no stored transaction to
+// replay and needs the relayer's nonce and the current fees.
+var errSweepChainStateNeeded = errors.New("relayer chain state needed")
+
+type sweepChainState struct {
+	nonce       int64
+	tip, maxFee *big.Int
+}
+
+func (s *PurserServer) readSweepChainState(ctx context.Context, network handlers.NetworkConfig, relayer common.Address) (*sweepChainState, error) {
+	var nonceHex string
+	if err := s.rpcClient.Call(ctx, network, "eth_getTransactionCount", []any{relayer.Hex(), "pending"}, &nonceHex); err != nil {
+		return nil, err
+	}
+	nonce, err := parseSweepHex(nonceHex)
+	if err != nil || !nonce.IsInt64() {
+		return nil, fmt.Errorf("invalid relayer nonce")
+	}
+	var latest sweepRPCBlock
+	if err = s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{"latest", false}, &latest); err != nil {
+		return nil, err
+	}
+	tip, maxFee, err := s.sweepFees(ctx, network, latest)
+	if err != nil {
+		return nil, err
+	}
+	return &sweepChainState{nonce: nonce.Int64(), tip: tip, maxFee: maxFee}, nil
+}
+
 func (s *PurserServer) reserveRelayerTransaction(ctx context.Context, network handlers.NetworkConfig, item cryptosweep.ManifestItem, signatureHex string) (rawHex, txHash string, err error) {
 	keyName := "CRYPTO_SWEEP_RELAYER_PRIVATE_KEY_" + strings.ToUpper(strings.ReplaceAll(network.Name, "-", "_"))
 	privateKey, err := ethcrypto.HexToECDSA(strings.TrimPrefix(appconfig.Runtime().NetworkSetting(keyName), "0x"))
@@ -724,9 +753,10 @@ func (s *PurserServer) reserveRelayerTransaction(ctx context.Context, network ha
 	if err != nil {
 		return "", "", err
 	}
-	// Chain reads and relayer signing run under the item and relayer nonce locks, and the signed transaction is stored
-	// before anything is broadcast, so a replay re-reads the nonce and re-signs.
-	err = fwdb.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+	// The signed transaction is stored under the item and relayer nonce locks before anything is broadcast. The chain is
+	// read without them: a reserved nonce is never below the next stored one, so an older chain nonce cannot reuse one.
+	var chain *sweepChainState
+	reserve := func(tx *sql.Tx) error {
 		rawHex, txHash = "", ""
 		queries := purserdb.New(tx)
 		row, err := queries.LockCryptoSweepRelayItem(ctx, item.ItemID)
@@ -740,33 +770,21 @@ func (s *PurserServer) reserveRelayerTransaction(ctx context.Context, network ha
 		if row.Status != "planned" && row.Status != "signed" {
 			return fmt.Errorf("sweep item is %s without a replayable relay transaction", row.Status)
 		}
-		var chainNonceHex string
-		if err := s.rpcClient.Call(ctx, network, "eth_getTransactionCount", []any{relayer.Hex(), "pending"}, &chainNonceHex); err != nil {
-			return err
-		}
-		chainNonce, err := parseSweepHex(chainNonceHex)
-		if err != nil || !chainNonce.IsUint64() {
-			return fmt.Errorf("invalid relayer nonce")
+		if chain == nil {
+			return errSweepChainStateNeeded
 		}
 		if err := queries.EnsureCryptoSweepRelayerNonce(ctx, purserdb.EnsureCryptoSweepRelayerNonceParams{
-			Network: network.Name, ChainNonce: chainNonce.Int64(),
+			Network: network.Name, ChainNonce: chain.nonce,
 		}); err != nil {
 			return err
 		}
 		storedNonce, err := queries.ReserveCryptoSweepRelayerNonce(ctx, purserdb.ReserveCryptoSweepRelayerNonceParams{
-			ChainNonce: chainNonce.Int64(), Network: network.Name,
+			ChainNonce: chain.nonce, Network: network.Name,
 		})
 		if err != nil {
 			return err
 		}
-		var latest sweepRPCBlock
-		if err := s.rpcClient.Call(ctx, network, "eth_getBlockByNumber", []any{"latest", false}, &latest); err != nil {
-			return err
-		}
-		tip, maxFee, err := s.sweepFees(ctx, network, latest)
-		if err != nil {
-			return err
-		}
+		tip, maxFee := chain.tip, chain.maxFee
 		approvedTip, okTip := new(big.Int).SetString(item.MaxPriorityFeePerGas, 10)
 		approvedMaxFee, okMax := new(big.Int).SetString(item.MaxFeePerGas, 10)
 		if !okTip || !okMax || tip.Cmp(approvedTip) > 0 || maxFee.Cmp(approvedMaxFee) > 0 {
@@ -798,7 +816,14 @@ func (s *PurserServer) reserveRelayerTransaction(ctx context.Context, network ha
 		}
 		rawHex, txHash = signedRaw, signedHash
 		return nil
-	})
+	}
+	err = fwdb.WithRetryablePostgresTx(ctx, s.db, nil, reserve)
+	if errors.Is(err, errSweepChainStateNeeded) {
+		if chain, err = s.readSweepChainState(ctx, network, relayer); err != nil {
+			return "", "", err
+		}
+		err = fwdb.WithRetryablePostgresTx(ctx, s.db, nil, reserve)
+	}
 	if err != nil {
 		return "", "", err
 	}
