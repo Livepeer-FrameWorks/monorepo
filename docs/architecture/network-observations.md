@@ -265,8 +265,10 @@ prober is offline and keeps the stale-polling alert firing. Once a prober outsid
 the `network_observer_prober_*` metrics leave it out, so the alert resolves, and as a
 silent prober it gets no assignments. Its stored record, measurements and rejection
 counts remain, and its next poll makes it current again. A configured prober is never
-retired; remove it from `NETWORK_OBSERVERS_JSON` when it leaves service. Registered
-regions are not a promise that every endpoint was tested from every region.
+retired; remove it from `NETWORK_OBSERVERS_JSON` when it leaves service. A gateway that
+has not reported for seven days is retired from the inventory the same way, until its next
+report. Registered regions are not a promise that every endpoint was tested from every
+region.
 
 Probers reserve durable queue capacity before executing measurements. A full queue
 pauses collection rather than repeating an already completed check whose result could

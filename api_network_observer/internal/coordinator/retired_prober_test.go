@@ -19,13 +19,15 @@ const retiredTestTenant = "11111111-1111-4111-8111-111111111111"
 
 // siteObservers holds a prober silent past the limit, one silent just short of
 // it, a configured one silent past it, one that polls again after such a
-// silence, and a gateway silent past it.
+// silence, and gateways silent past it, silent just short of it and reporting.
 func siteObservers(now time.Time) []obs.Observer {
 	const day = 24 * time.Hour
 	delivery := &obs.DeliveryHealth{CapacityAvailable: true, Assigned: 1, DroppedRecords: 3}
 	return []obs.Observer{
 		{ID: "configured", Kind: "prober", LastSeen: now.Add(-8 * day), Delivery: delivery},
-		{ID: "gateway:one", Kind: "gateway", LastSeen: now.Add(-8 * day)},
+		{ID: "gateway:gone", Kind: "gateway", LastSeen: now.Add(-7*day - time.Minute)},
+		{ID: "gateway:reporting", Kind: "gateway", LastSeen: now},
+		{ID: "gateway:silent", Kind: "gateway", LastSeen: now.Add(-7*day + time.Minute)},
 		{ID: "retired", Kind: "prober", LastSeen: now.Add(-7*day - time.Minute), Delivery: delivery},
 		{ID: "returned", Kind: "prober", LastSeen: now, Delivery: delivery},
 		{ID: "silent", Kind: "prober", LastSeen: now.Add(-7*day + time.Minute), Delivery: delivery},
@@ -49,7 +51,7 @@ func observerRows(t *testing.T, observers []obs.Observer, columns ...string) *sq
 	return rows
 }
 
-func TestInventoryOmitsRetiredProbers(t *testing.T) {
+func TestInventoryOmitsRetiredObservers(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +81,7 @@ func TestInventoryOmitsRetiredProbers(t *testing.T) {
 	for _, o := range inventory.Observers {
 		got = append(got, o.ID+" "+o.CollectionStatus)
 	}
-	want := []string{"configured offline", "gateway:one offline", "returned reporting", "silent offline"}
+	want := []string{"configured offline", "gateway:reporting reporting", "gateway:silent offline", "returned reporting", "silent offline"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("listed observers = %q, want %q", got, want)
 	}
