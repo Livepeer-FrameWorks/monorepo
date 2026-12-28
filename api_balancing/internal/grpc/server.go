@@ -282,7 +282,10 @@ func (s *FoghornGRPCServer) RegisterServices(grpcServer *grpc.Server) {
 	foghornpb.RegisterMediaPlacementControlServiceServer(grpcServer, s)
 	foghornpb.RegisterNodeControlServiceServer(grpcServer, s)
 	sharedpb.RegisterArtifactCreationStatusServiceServer(grpcServer, s)
-	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "foghorn", Conn: s.db}}})
+	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{
+		Stores:    []erasureserver.Store{{Database: "foghorn", Conn: s.db}},
+		NotErased: &erasurepb.ErasureBlocker{Code: erasureserver.WaitingMedia, Detail: "recordings, clips, uploads and thumbnails are not erased"},
+	})
 }
 
 // enrichClusterID returns the cluster for an operation. Prefers explicit

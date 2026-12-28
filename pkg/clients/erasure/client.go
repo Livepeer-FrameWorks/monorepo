@@ -93,3 +93,20 @@ func (c *GRPCClient) CountTenantData(ctx context.Context, tenantID string) (*era
 	defer cancel()
 	return c.client.CountTenantData(ctx, &erasurepb.CountTenantDataRequest{TenantId: tenantID})
 }
+
+// Blockers names why the service would refuse to erase the account, without
+// counting its rows.
+func (c *GRPCClient) Blockers(ctx context.Context, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	response, err := c.client.CountTenantData(ctx, &erasurepb.CountTenantDataRequest{TenantId: tenantID, BlockersOnly: true})
+	return response.GetBlockers(), err
+}
+
+// EraseTenantData erases a bounded part of the account's data in the service.
+// It must be repeated until the response is done.
+func (c *GRPCClient) EraseTenantData(ctx context.Context, requestID, tenantID string) (*erasurepb.EraseTenantDataResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.client.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: requestID, TenantId: tenantID})
+}

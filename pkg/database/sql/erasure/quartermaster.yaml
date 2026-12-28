@@ -23,6 +23,7 @@ tables:
       - invited_tenant_id
       - table: quartermaster.infrastructure_clusters
         match: { cluster_id: cluster_id }
+    shared: An invitation has no use without the invited account or without the cluster.
     columns: id cluster_id invited_tenant_id invite_token access_level resource_limits status
       created_by created_at expires_at accepted_at
   quartermaster.cluster_release_targets:
@@ -191,6 +192,7 @@ tables:
   quartermaster.tenants:
     rule: anonymise
     tenant: id
+    replace: { name: "erased-{short}" }
     columns:
       anonymise: provisioning_key name subdomain custom_domain logo_url primary_color
         secondary_color kafka_topic_prefix kafka_brokers database_url

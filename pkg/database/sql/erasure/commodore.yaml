@@ -1,17 +1,23 @@
 # What erasing a customer account does with every table and column of the accounts, streams and media catalog.
 # The rules and the ways to reach a tenant are described in pkg/erasure.
 database: commodore
+settings:
+  # The deletion of a stream or an artifact is announced to the cells when its
+  # media is erased; the rows that are left announce nothing.
+  frameworks.suppress_media_authority_refresh: "on"
 tables:
   commodore.account_erasure_services:
     rule: not_personal
     tenant: tenant_id
     columns:
-      tenant_id service cell_id state rows_deleted rows_anonymised rows_kept kept_until attempted_at
+      tenant_id service cell_id state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
+      attempted_at
       retry_after failures last_error completed_at
   commodore.account_erasures:
     rule: not_personal
     tenant: tenant_id
-    columns: tenant_id state reference verification_method requested_by requested_at started_at completed_at
+    columns: tenant_id id state reference verification_method requested_by requested_at started_at
+      progressed_at completed_at
   commodore.account_email_outbox:
     rule: delete
     tenant: tenant_id
@@ -130,13 +136,13 @@ tables:
       - table: commodore.streams
         match: { scope_key: "media_object:live_stream:{id}" }
       - table: commodore.clips
-        match: { scope_key: "media_object:artifact:{clip_hash}" }
+        match: { scope_key: "media_object:artifact:{id}" }
       - table: commodore.dvr_recordings
-        match: { scope_key: "media_object:artifact:{dvr_hash}" }
+        match: { scope_key: "media_object:artifact:{id}" }
       - table: commodore.vod_assets
-        match: { scope_key: "media_object:artifact:{vod_hash}" }
-      - table: commodore.artifact_catalog_tombstones
-        match: { scope_key: "media_object:artifact:{artifact_hash}" }
+        match: { scope_key: "media_object:artifact:{id}" }
+      - table: commodore.media_authority_refresh_obligations
+        match: { scope_key: target_key }
     columns: scope_key generation updated_at
   commodore.media_authority_compiler_state:
     rule: not_personal
@@ -150,17 +156,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id last_version updated_at
   commodore.media_authority_current:
     rule: delete
@@ -171,17 +178,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id authority_version updated_at
   commodore.media_authority_deliveries:
     rule: delete
@@ -192,17 +200,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id authority_version cell_id signed_envelope correction_until
       short_lease replay status attempts next_attempt_at lease_expires_at acknowledged_at
       last_error created_at updated_at
@@ -215,17 +224,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id cell_id highest_acknowledged_version first_acknowledged_at
       last_acknowledged_at
   commodore.media_authority_refresh_inbox:
@@ -250,13 +260,11 @@ tables:
       - table: commodore.streams
         match: { target_key: "media_object:live_stream:{id}" }
       - table: commodore.clips
-        match: { target_key: "media_object:artifact:{clip_hash}" }
+        match: { target_key: "media_object:artifact:{id}" }
       - table: commodore.dvr_recordings
-        match: { target_key: "media_object:artifact:{dvr_hash}" }
+        match: { target_key: "media_object:artifact:{id}" }
       - table: commodore.vod_assets
-        match: { target_key: "media_object:artifact:{vod_hash}" }
-      - table: commodore.artifact_catalog_tombstones
-        match: { target_key: "media_object:artifact:{artifact_hash}" }
+        match: { target_key: "media_object:artifact:{id}" }
     columns: target_key lane lease_expires_at claim_token
   commodore.media_authority_targets:
     rule: delete
@@ -267,17 +275,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id cell_id highest_targeted_version first_targeted_at
       last_targeted_at correction_until
   commodore.media_authority_use:
@@ -296,17 +305,18 @@ tables:
         match: { authority_id: "live_stream:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.clips
-        match: { authority_id: "artifact:{clip_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.dvr_recordings
-        match: { authority_id: "artifact:{dvr_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
       - table: commodore.vod_assets
-        match: { authority_id: "artifact:{vod_hash}" }
+        match: { authority_id: "artifact:{id}" }
         where: { authority_kind: media_object }
-      - table: commodore.artifact_catalog_tombstones
-        match: { authority_id: "artifact:{artifact_hash}" }
-        where: { authority_kind: media_object }
+      - table: commodore.media_authority_use
+        match: { authority_kind: authority_kind, authority_id: authority_id }
+      - table: commodore.media_authority_refresh_obligations
+        match: { "{authority_kind}:{authority_id}": target_key }
     columns: authority_kind authority_id authority_version payload_schema_version payload
       payload_sha256 content_digest dependents_digest tombstone source_revisions issued_at
       refresh_after valid_until created_at
@@ -340,14 +350,16 @@ tables:
     tenant: source_tenant_id
     keep:
       until: expires_at
-      basis: The block protects the platform until the date the operator set for it.
+      undated: true
+      basis: The block protects the platform until the date an operator set for it, or for good without a date.
     columns: id entry_type value reason created_by created_at expires_at source_tenant_id
   commodore.platform_blocklist_audit:
     rule: keep
     tenant: source_tenant_id
     keep:
       until: expires_at
-      basis: The block protects the platform until the date the operator set for it.
+      undated: true
+      basis: The block protects the platform until the date an operator set for it, or for good without a date.
     columns: id entry_id entry_type value action actor reason expires_at source_tenant_id created_at
   commodore.platform_blocklist_hits:
     rule: not_personal

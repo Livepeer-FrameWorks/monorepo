@@ -29,6 +29,7 @@ func TestPeriscopeMethodsKeepCustomersApart(t *testing.T) {
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Audience: "periscope", Recorder: recorder, MaxListed: 17,
 		Proofs: map[string]func(*testing.T){
+			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:           TestOnlyAServiceErasesAnAccount,
 			periscopepb.AggregatedAnalyticsService_GetClusterBootOps_FullMethodName: TestClusterStatisticsNeedOwnershipOrOperatorRights,
 			periscopepb.AggregatedAnalyticsService_GetClusterQoeOps_FullMethodName:  TestClusterStatisticsNeedOwnershipOrOperatorRights,
 		},
@@ -78,6 +79,22 @@ func ownedClusters(next string, owner string, ids ...string) *quartermasterpb.Li
 		response.Clusters = append(response.Clusters, &quartermasterpb.InfrastructureCluster{ClusterId: id, OwnerTenantId: &owner})
 	}
 	return response
+}
+
+// The server has no database, so a call that is admitted would panic.
+func TestOnlyAServiceErasesAnAccount(t *testing.T) {
+	server := (&PeriscopeServer{}).tenantErasure()
+	for name, ctx := range map[string]context.Context{
+		"the account itself":  context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyTenantID, methodaccess.TenantA),
+		"another account":     context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyTenantID, methodaccess.TenantB),
+		"an API token":        context.WithValue(t.Context(), ctxkeys.KeyAuthType, "api_token"),
+		"a platform operator": context.WithValue(context.WithValue(t.Context(), ctxkeys.KeyAuthType, "jwt"), ctxkeys.KeyPlatformOperator, true),
+	} {
+		_, err := server.EraseTenantData(ctx, &erasurepb.EraseTenantDataRequest{RequestId: methodaccess.ObjectID, TenantId: methodaccess.TenantA})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Errorf("%s: %v, want PermissionDenied", name, err)
+		}
+	}
 }
 
 func TestClusterStatisticsNeedOwnershipOrOperatorRights(t *testing.T) {

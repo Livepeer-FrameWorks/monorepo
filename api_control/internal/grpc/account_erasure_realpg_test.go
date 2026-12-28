@@ -63,8 +63,8 @@ func TestAccountErasureRequest_RealPG(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by) VALUES($1,'T-1','email reply','op')`, tenantID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,rows_kept) VALUES($1,'purser',3)`, tenantID); err == nil {
-		t.Error("the schema accepts kept rows without an end date")
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,state,completed_at) VALUES($1,'purser','completed',NOW())`, tenantID); err == nil {
+		t.Error("the schema accepts a completed service without a recount")
 	}
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,cell_id,rows_deleted,rows_kept,kept_until) VALUES($1,'purser','',2,3,NOW()+INTERVAL '1 year'),($1,'foghorn','cell-b',0,0,NULL),($1,'foghorn','cell-a',0,0,NULL)`, tenantID); err != nil {
 		t.Fatal(err)

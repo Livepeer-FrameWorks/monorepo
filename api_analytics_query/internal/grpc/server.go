@@ -8504,10 +8504,14 @@ func registerPeriscopeServices(server grpc.ServiceRegistrar, periscopeServer *Pe
 	periscopepb.RegisterAggregatedAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterOrchestratorAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterNetworkObservationServiceServer(server, periscopeServer)
-	erasurepb.RegisterTenantErasureServiceServer(server, &erasureserver.Server{Stores: []erasureserver.Store{
-		{Database: "periscope", Conn: periscopeServer.postgres},
-		{Database: erasure.ClickHouseDatabase, Conn: periscopeServer.clickhouse},
-	}})
+	erasurepb.RegisterTenantErasureServiceServer(server, periscopeServer.tenantErasure())
+}
+
+func (s *PeriscopeServer) tenantErasure() *erasureserver.Server {
+	return &erasureserver.Server{Stores: []erasureserver.Store{
+		{Database: "periscope", Conn: s.postgres},
+		{Database: erasure.ClickHouseDatabase, Conn: s.clickhouse},
+	}}
 }
 
 // unaryInterceptor logs gRPC requests

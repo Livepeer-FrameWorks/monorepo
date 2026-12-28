@@ -18,11 +18,15 @@ type TableCount struct {
 	Table string
 	Rule  Rule
 	Rows  int64
-	// Held is the number of rows with a date in the future: rows a keep rule
-	// still keeps, or rows that have not expired yet.
+	// Held is the number of rows that stay for now: rows a keep rule still
+	// keeps, or rows that have not expired yet.
 	Held int64
-	// Until is the latest of those dates, or the zero time.
+	// Undated is the number of held rows that are kept without an end.
+	Undated int64
+	// Until is the latest date of the other held rows, or the zero time.
 	Until time.Time
+	// Pending is the number of rows that stay and still need to be anonymised.
+	Pending int64
 	// Anonymised lists the columns that are cleared in rows that stay.
 	Anonymised []string
 	Basis      string
@@ -40,8 +44,13 @@ func (c TableCount) Deleted() int64 {
 	}
 }
 
+// Remaining is the number of rows that erasing the account still has to delete
+// or anonymise.
+func (c TableCount) Remaining() int64 { return c.Deleted() + c.Pending }
+
 // Querier is the read that counting needs from a database handle.
 type Querier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
@@ -49,14 +58,33 @@ type Querier interface {
 // of it. It only reads. Tables that cannot be traced to an account, and cached
 // copies of another database, are left out.
 func Count(ctx context.Context, conn Querier, db *Database, tenantID string) ([]TableCount, error) {
+	b, err := db.builder(ctx, conn, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	return b.count(ctx, conn)
+}
+
+// builder prepares the statements for one account.
+func (db *Database) builder(ctx context.Context, conn Querier, tenantID string) (*sqlBuilder, error) {
 	id, err := uuid.Parse(tenantID)
 	if err != nil {
 		return nil, fmt.Errorf("tenant ID: %w", err)
 	}
+	b := &sqlBuilder{db: db, tenant: id.String(), clickhouse: db.Database == ClickHouseDatabase}
+	if !b.clickhouse {
+		if b.catalog, err = readCatalog(ctx, conn); err != nil {
+			return nil, err
+		}
+	}
+	return b, nil
+}
+
+func (b *sqlBuilder) count(ctx context.Context, conn Querier) ([]TableCount, error) {
 	var counts []TableCount
-	for _, name := range db.TableNames() {
-		table := db.Tables[name]
-		if table.Rule == RuleNotPersonal || table.Untraceable != "" || table.CopyOf != "" {
+	for _, name := range b.db.TableNames() {
+		table := b.db.Tables[name]
+		if !table.erasable() {
 			continue
 		}
 		count := TableCount{Table: name, Rule: table.Rule}
@@ -68,12 +96,15 @@ func Count(ctx context.Context, conn Querier, db *Database, tenantID string) ([]
 		if table.Keep != nil {
 			count.Basis = table.Keep.Basis
 		}
-		query, args := db.countQuery(name, id.String())
+		query, args, err := b.countQuery(name)
+		if err != nil {
+			return nil, err
+		}
 		var until sql.NullTime
-		if err := conn.QueryRowContext(ctx, query, args...).Scan(&count.Rows, &count.Held, &until); err != nil {
+		if err := conn.QueryRowContext(ctx, query, args...).Scan(&count.Rows, &count.Held, &count.Undated, &until, &count.Pending); err != nil {
 			return nil, fmt.Errorf("count %s: %w", name, err)
 		}
-		if count.Held > 0 {
+		if count.Held > count.Undated {
 			count.Until = until.Time.UTC()
 		}
 		counts = append(counts, count)
@@ -81,27 +112,50 @@ func Count(ctx context.Context, conn Querier, db *Database, tenantID string) ([]
 	return counts, nil
 }
 
+// erasable reports whether the table holds rows that are found by account.
+func (t *Table) erasable() bool {
+	return t.Rule != RuleNotPersonal && t.Untraceable == "" && t.CopyOf == ""
+}
+
 // sqlBuilder collects the arguments of one query. Every use of the tenant ID
 // is its own argument, because the columns it is compared with have different
 // types.
 type sqlBuilder struct {
 	db         *Database
+	catalog    *catalog // Nil for ClickHouse.
 	tenant     string
 	args       []any
 	aliases    int
 	clickhouse bool
 }
 
-func (db *Database) countQuery(name, tenant string) (string, []any) {
-	b := &sqlBuilder{db: db, tenant: tenant, clickhouse: db.Database == ClickHouseDatabase}
-	table := db.Tables[name]
+func (b *sqlBuilder) countQuery(name string) (string, []any, error) {
+	b.args, b.aliases = nil, 0
+	table := b.db.Tables[name]
 	until := b.until(name, table)
-	where := b.owned(name, "t")
-	from := fmt.Sprintf("FROM (SELECT %s AS until FROM %s AS t WHERE %s) AS r", until, name, where)
+	held := b.held(table, "until")
 	if b.clickhouse {
-		return "SELECT toInt64(count()), toInt64(countIf(until > now())), maxIf(until, until > now()) " + from, b.args
+		from := fmt.Sprintf("FROM (SELECT %s AS until FROM %s AS t WHERE %s) AS r", until, name, b.owned(name, "t"))
+		return fmt.Sprintf("SELECT toInt64(count()), toInt64(countIf(%s)), toInt64(0), maxIf(until, until > now()), toInt64(0) %s", held, from), b.args, nil
 	}
-	return "SELECT count(*), count(*) FILTER (WHERE until > now()), max(until) FILTER (WHERE until > now()) " + from, b.args
+	_, pending, err := b.catalog.toClear(name, "t", table, b.tenant)
+	if err != nil {
+		return "", nil, err
+	}
+	stays := "true"
+	if table.Rule == RuleKeep {
+		stays = held
+	}
+	from := fmt.Sprintf("FROM (SELECT %s AS until, %s AS pending FROM %s AS t WHERE %s) AS r", until, pending, name, b.owned(name, "t"))
+	return fmt.Sprintf("SELECT count(*), count(*) FILTER (WHERE %[1]s), count(*) FILTER (WHERE %[1]s AND until IS NULL), max(until) FILTER (WHERE until > now()), count(*) FILTER (WHERE pending AND %[2]s) %[3]s", held, stays, from), b.args, nil
+}
+
+// held is the condition under which a row with this end date stays for now.
+func (b *sqlBuilder) held(table *Table, until string) string {
+	if table.Keep != nil && table.Keep.Undated {
+		return fmt.Sprintf("COALESCE(%s > now(), true)", until)
+	}
+	return fmt.Sprintf("COALESCE(%s > now(), false)", until)
 }
 
 // until is the date after which a row of the table is gone or may go.

@@ -3,6 +3,7 @@
 -- request without naming the person.
 CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     tenant_id UUID PRIMARY KEY,
+    id UUID NOT NULL DEFAULT gen_random_uuid(),
     state TEXT NOT NULL DEFAULT 'requested'
         CONSTRAINT ck_account_erasures_state CHECK (state IN ('requested', 'erasing', 'completed')),
     reference TEXT NOT NULL
@@ -12,6 +13,8 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasures (
     requested_by TEXT NOT NULL,
     requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     started_at TIMESTAMPTZ,
+    -- When a service last erased rows of the account or finished.
+    progressed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ,
     CONSTRAINT ck_account_erasures_progress CHECK (
         (state = 'requested' AND started_at IS NULL AND completed_at IS NULL)
@@ -30,7 +33,11 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
         CONSTRAINT ck_account_erasure_services_state CHECK (state IN ('pending', 'waiting', 'completed')),
     rows_deleted BIGINT NOT NULL DEFAULT 0,
     rows_anonymised BIGINT NOT NULL DEFAULT 0,
+    -- What the last recount still found to erase; NULL before the first one.
+    rows_remaining BIGINT,
     rows_kept BIGINT NOT NULL DEFAULT 0,
+    -- The latest end date of the kept rows; NULL when all of them are kept
+    -- without an end.
     kept_until TIMESTAMPTZ,
     attempted_at TIMESTAMPTZ,
     retry_after TIMESTAMPTZ,
@@ -40,10 +47,34 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (
         rows_deleted >= 0 AND rows_anonymised >= 0 AND rows_kept >= 0 AND failures >= 0
-        AND (rows_kept = 0) = (kept_until IS NULL)
+        AND (rows_kept > 0 OR kept_until IS NULL)
+        AND (state <> 'completed' OR COALESCE(rows_remaining = 0, false))
     ),
     CONSTRAINT ck_account_erasure_services_completed CHECK ((state = 'completed') = (completed_at IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS idx_account_erasure_services_pending
     ON commodore.account_erasure_services(attempted_at ASC NULLS FIRST, tenant_id ASC, service ASC, cell_id ASC)
     WHERE state <> 'completed';
+
+-- Reports whether this transaction erases the tenant: the eraser names it in a
+-- transaction-local setting, and the account has an erasure request.
+CREATE OR REPLACE FUNCTION commodore.erasing_tenant(p_tenant_id UUID)
+RETURNS BOOLEAN LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF COALESCE(current_setting('frameworks.erasing_tenant', true), '') <> p_tenant_id::text THEN
+        RETURN false;
+    END IF;
+    RETURN EXISTS (SELECT 1 FROM commodore.account_erasures WHERE tenant_id = p_tenant_id);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION commodore.reject_platform_blocklist_audit_mutation()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    -- The history of a block that ended goes with the account it came from.
+    IF TG_OP = 'DELETE' AND OLD.expires_at <= NOW() AND commodore.erasing_tenant(OLD.source_tenant_id) THEN
+        RETURN OLD;
+    END IF;
+    RAISE EXCEPTION 'platform blocklist audit is append-only' USING ERRCODE = '23514';
+END;
+$$;

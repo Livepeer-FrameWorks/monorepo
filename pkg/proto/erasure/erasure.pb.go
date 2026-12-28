@@ -24,7 +24,8 @@ const (
 
 type CountTenantDataRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"` // Tenant UUID.
+	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`              // Tenant UUID.
+	BlockersOnly  bool                   `protobuf:"varint,2,opt,name=blockers_only,json=blockersOnly,proto3" json:"blockers_only,omitempty"` // Checks the blockers without counting rows.
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -66,6 +67,178 @@ func (x *CountTenantDataRequest) GetTenantId() string {
 	return ""
 }
 
+func (x *CountTenantDataRequest) GetBlockersOnly() bool {
+	if x != nil {
+		return x.BlockersOnly
+	}
+	return false
+}
+
+type EraseTenantDataRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"` // UUID of the erasure request.
+	TenantId      string                 `protobuf:"bytes,2,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`    // Tenant UUID.
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EraseTenantDataRequest) Reset() {
+	*x = EraseTenantDataRequest{}
+	mi := &file_erasure_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EraseTenantDataRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EraseTenantDataRequest) ProtoMessage() {}
+
+func (x *EraseTenantDataRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_erasure_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EraseTenantDataRequest.ProtoReflect.Descriptor instead.
+func (*EraseTenantDataRequest) Descriptor() ([]byte, []int) {
+	return file_erasure_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *EraseTenantDataRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *EraseTenantDataRequest) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+type EraseTenantDataResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	TenantId string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	// A recount found nothing left outside the rules keep and expires, and
+	// nothing that is under way can bring rows back.
+	Done           bool  `protobuf:"varint,2,opt,name=done,proto3" json:"done,omitempty"`
+	RowsDeleted    int64 `protobuf:"varint,3,opt,name=rows_deleted,json=rowsDeleted,proto3" json:"rows_deleted,omitempty"`          // By this call.
+	RowsAnonymised int64 `protobuf:"varint,4,opt,name=rows_anonymised,json=rowsAnonymised,proto3" json:"rows_anonymised,omitempty"` // By this call.
+	// What the recount still found to delete or anonymise. Unset when the call
+	// reached its limit before it could recount.
+	RowsRemaining *int64                 `protobuf:"varint,5,opt,name=rows_remaining,json=rowsRemaining,proto3,oneof" json:"rows_remaining,omitempty"`
+	RowsKept      int64                  `protobuf:"varint,6,opt,name=rows_kept,json=rowsKept,proto3" json:"rows_kept,omitempty"`   // Kept, or not yet expired, by the recount.
+	KeptUntil     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=kept_until,json=keptUntil,proto3" json:"kept_until,omitempty"` // The latest end date of those rows; unset when none has one.
+	Remaining     []*TenantDataCount     `protobuf:"bytes,8,rep,name=remaining,proto3" json:"remaining,omitempty"`                  // The tables that still hold rows to erase.
+	// Why the service cannot finish now. The caller asks again later.
+	WaitingFor    []*ErasureBlocker `protobuf:"bytes,9,rep,name=waiting_for,json=waitingFor,proto3" json:"waiting_for,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EraseTenantDataResponse) Reset() {
+	*x = EraseTenantDataResponse{}
+	mi := &file_erasure_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EraseTenantDataResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EraseTenantDataResponse) ProtoMessage() {}
+
+func (x *EraseTenantDataResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_erasure_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EraseTenantDataResponse.ProtoReflect.Descriptor instead.
+func (*EraseTenantDataResponse) Descriptor() ([]byte, []int) {
+	return file_erasure_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *EraseTenantDataResponse) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *EraseTenantDataResponse) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
+func (x *EraseTenantDataResponse) GetRowsDeleted() int64 {
+	if x != nil {
+		return x.RowsDeleted
+	}
+	return 0
+}
+
+func (x *EraseTenantDataResponse) GetRowsAnonymised() int64 {
+	if x != nil {
+		return x.RowsAnonymised
+	}
+	return 0
+}
+
+func (x *EraseTenantDataResponse) GetRowsRemaining() int64 {
+	if x != nil && x.RowsRemaining != nil {
+		return *x.RowsRemaining
+	}
+	return 0
+}
+
+func (x *EraseTenantDataResponse) GetRowsKept() int64 {
+	if x != nil {
+		return x.RowsKept
+	}
+	return 0
+}
+
+func (x *EraseTenantDataResponse) GetKeptUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.KeptUntil
+	}
+	return nil
+}
+
+func (x *EraseTenantDataResponse) GetRemaining() []*TenantDataCount {
+	if x != nil {
+		return x.Remaining
+	}
+	return nil
+}
+
+func (x *EraseTenantDataResponse) GetWaitingFor() []*ErasureBlocker {
+	if x != nil {
+		return x.WaitingFor
+	}
+	return nil
+}
+
 type CountTenantDataResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -77,7 +250,7 @@ type CountTenantDataResponse struct {
 
 func (x *CountTenantDataResponse) Reset() {
 	*x = CountTenantDataResponse{}
-	mi := &file_erasure_proto_msgTypes[1]
+	mi := &file_erasure_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -89,7 +262,7 @@ func (x *CountTenantDataResponse) String() string {
 func (*CountTenantDataResponse) ProtoMessage() {}
 
 func (x *CountTenantDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_erasure_proto_msgTypes[1]
+	mi := &file_erasure_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -102,7 +275,7 @@ func (x *CountTenantDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountTenantDataResponse.ProtoReflect.Descriptor instead.
 func (*CountTenantDataResponse) Descriptor() ([]byte, []int) {
-	return file_erasure_proto_rawDescGZIP(), []int{1}
+	return file_erasure_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CountTenantDataResponse) GetTenantId() string {
@@ -133,17 +306,19 @@ type TenantDataCount struct {
 	Rule              string                 `protobuf:"bytes,3,opt,name=rule,proto3" json:"rule,omitempty"`         // delete, anonymise, keep or expires.
 	Rows              int64                  `protobuf:"varint,4,opt,name=rows,proto3" json:"rows,omitempty"`
 	DeletedRows       int64                  `protobuf:"varint,5,opt,name=deleted_rows,json=deletedRows,proto3" json:"deleted_rows,omitempty"`                  // Rows that would be deleted now.
-	HeldRows          int64                  `protobuf:"varint,6,opt,name=held_rows,json=heldRows,proto3" json:"held_rows,omitempty"`                           // Rows kept until, or expiring at, a date in the future.
-	HeldUntil         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=held_until,json=heldUntil,proto3" json:"held_until,omitempty"`                         // The latest of those dates; unset without held rows.
+	HeldRows          int64                  `protobuf:"varint,6,opt,name=held_rows,json=heldRows,proto3" json:"held_rows,omitempty"`                           // Rows kept until, or expiring at, a date in the future, or kept for good.
+	HeldUntil         *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=held_until,json=heldUntil,proto3" json:"held_until,omitempty"`                         // The latest of those dates; unset when no held row has one.
 	AnonymisedColumns []string               `protobuf:"bytes,8,rep,name=anonymised_columns,json=anonymisedColumns,proto3" json:"anonymised_columns,omitempty"` // Columns that would be cleared in rows that stay.
 	Basis             string                 `protobuf:"bytes,9,opt,name=basis,proto3" json:"basis,omitempty"`                                                  // Why rows are kept; empty for other rules.
+	AnonymisedRows    int64                  `protobuf:"varint,10,opt,name=anonymised_rows,json=anonymisedRows,proto3" json:"anonymised_rows,omitempty"`        // Rows that stay and would be anonymised now.
+	UndatedRows       int64                  `protobuf:"varint,11,opt,name=undated_rows,json=undatedRows,proto3" json:"undated_rows,omitempty"`                 // Held rows that are kept without an end.
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
 
 func (x *TenantDataCount) Reset() {
 	*x = TenantDataCount{}
-	mi := &file_erasure_proto_msgTypes[2]
+	mi := &file_erasure_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -155,7 +330,7 @@ func (x *TenantDataCount) String() string {
 func (*TenantDataCount) ProtoMessage() {}
 
 func (x *TenantDataCount) ProtoReflect() protoreflect.Message {
-	mi := &file_erasure_proto_msgTypes[2]
+	mi := &file_erasure_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -168,7 +343,7 @@ func (x *TenantDataCount) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TenantDataCount.ProtoReflect.Descriptor instead.
 func (*TenantDataCount) Descriptor() ([]byte, []int) {
-	return file_erasure_proto_rawDescGZIP(), []int{2}
+	return file_erasure_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *TenantDataCount) GetDatabase() string {
@@ -234,10 +409,25 @@ func (x *TenantDataCount) GetBasis() string {
 	return ""
 }
 
+func (x *TenantDataCount) GetAnonymisedRows() int64 {
+	if x != nil {
+		return x.AnonymisedRows
+	}
+	return 0
+}
+
+func (x *TenantDataCount) GetUndatedRows() int64 {
+	if x != nil {
+		return x.UndatedRows
+	}
+	return 0
+}
+
 type ErasureBlocker struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// account_open, platform_operator, system_tenant, open_billing,
-	// prepaid_balance, owned_clusters or owned_nodes.
+	// prepaid_balance, owned_clusters, owned_nodes, suspended, contained, watched
+	// or blocklisted. In waiting_for also media, analytics or not_available.
 	Code          string `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
 	Detail        string `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -246,7 +436,7 @@ type ErasureBlocker struct {
 
 func (x *ErasureBlocker) Reset() {
 	*x = ErasureBlocker{}
-	mi := &file_erasure_proto_msgTypes[3]
+	mi := &file_erasure_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -258,7 +448,7 @@ func (x *ErasureBlocker) String() string {
 func (*ErasureBlocker) ProtoMessage() {}
 
 func (x *ErasureBlocker) ProtoReflect() protoreflect.Message {
-	mi := &file_erasure_proto_msgTypes[3]
+	mi := &file_erasure_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -271,7 +461,7 @@ func (x *ErasureBlocker) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErasureBlocker.ProtoReflect.Descriptor instead.
 func (*ErasureBlocker) Descriptor() ([]byte, []int) {
-	return file_erasure_proto_rawDescGZIP(), []int{3}
+	return file_erasure_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ErasureBlocker) GetCode() string {
@@ -292,13 +482,31 @@ var File_erasure_proto protoreflect.FileDescriptor
 
 const file_erasure_proto_rawDesc = "" +
 	"\n" +
-	"\rerasure.proto\x12\aerasure\x1a\x1fgoogle/protobuf/timestamp.proto\"5\n" +
+	"\rerasure.proto\x12\aerasure\x1a\x1fgoogle/protobuf/timestamp.proto\"Z\n" +
 	"\x16CountTenantDataRequest\x12\x1b\n" +
-	"\ttenant_id\x18\x01 \x01(\tR\btenantId\"\x9d\x01\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
+	"\rblockers_only\x18\x02 \x01(\bR\fblockersOnly\"T\n" +
+	"\x16EraseTenantDataRequest\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1b\n" +
+	"\ttenant_id\x18\x02 \x01(\tR\btenantId\"\x9f\x03\n" +
+	"\x17EraseTenantDataResponse\x12\x1b\n" +
+	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x12\n" +
+	"\x04done\x18\x02 \x01(\bR\x04done\x12!\n" +
+	"\frows_deleted\x18\x03 \x01(\x03R\vrowsDeleted\x12'\n" +
+	"\x0frows_anonymised\x18\x04 \x01(\x03R\x0erowsAnonymised\x12*\n" +
+	"\x0erows_remaining\x18\x05 \x01(\x03H\x00R\rrowsRemaining\x88\x01\x01\x12\x1b\n" +
+	"\trows_kept\x18\x06 \x01(\x03R\browsKept\x129\n" +
+	"\n" +
+	"kept_until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\tkeptUntil\x126\n" +
+	"\tremaining\x18\b \x03(\v2\x18.erasure.TenantDataCountR\tremaining\x128\n" +
+	"\vwaiting_for\x18\t \x03(\v2\x17.erasure.ErasureBlockerR\n" +
+	"waitingForB\x11\n" +
+	"\x0f_rows_remaining\"\x9d\x01\n" +
 	"\x17CountTenantDataResponse\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x120\n" +
 	"\x06tables\x18\x02 \x03(\v2\x18.erasure.TenantDataCountR\x06tables\x123\n" +
-	"\bblockers\x18\x03 \x03(\v2\x17.erasure.ErasureBlockerR\bblockers\"\xab\x02\n" +
+	"\bblockers\x18\x03 \x03(\v2\x17.erasure.ErasureBlockerR\bblockers\"\xf7\x02\n" +
 	"\x0fTenantDataCount\x12\x1a\n" +
 	"\bdatabase\x18\x01 \x01(\tR\bdatabase\x12\x14\n" +
 	"\x05table\x18\x02 \x01(\tR\x05table\x12\x12\n" +
@@ -309,12 +517,16 @@ const file_erasure_proto_rawDesc = "" +
 	"\n" +
 	"held_until\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\theldUntil\x12-\n" +
 	"\x12anonymised_columns\x18\b \x03(\tR\x11anonymisedColumns\x12\x14\n" +
-	"\x05basis\x18\t \x01(\tR\x05basis\"<\n" +
+	"\x05basis\x18\t \x01(\tR\x05basis\x12'\n" +
+	"\x0fanonymised_rows\x18\n" +
+	" \x01(\x03R\x0eanonymisedRows\x12!\n" +
+	"\fundated_rows\x18\v \x01(\x03R\vundatedRows\"<\n" +
 	"\x0eErasureBlocker\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x16\n" +
-	"\x06detail\x18\x02 \x01(\tR\x06detail2l\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail2\xc2\x01\n" +
 	"\x14TenantErasureService\x12T\n" +
-	"\x0fCountTenantData\x12\x1f.erasure.CountTenantDataRequest\x1a .erasure.CountTenantDataResponseBEZCgithub.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure;erasurepbb\x06proto3"
+	"\x0fCountTenantData\x12\x1f.erasure.CountTenantDataRequest\x1a .erasure.CountTenantDataResponse\x12T\n" +
+	"\x0fEraseTenantData\x12\x1f.erasure.EraseTenantDataRequest\x1a .erasure.EraseTenantDataResponseBEZCgithub.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure;erasurepbb\x06proto3"
 
 var (
 	file_erasure_proto_rawDescOnce sync.Once
@@ -328,25 +540,32 @@ func file_erasure_proto_rawDescGZIP() []byte {
 	return file_erasure_proto_rawDescData
 }
 
-var file_erasure_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_erasure_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_erasure_proto_goTypes = []any{
 	(*CountTenantDataRequest)(nil),  // 0: erasure.CountTenantDataRequest
-	(*CountTenantDataResponse)(nil), // 1: erasure.CountTenantDataResponse
-	(*TenantDataCount)(nil),         // 2: erasure.TenantDataCount
-	(*ErasureBlocker)(nil),          // 3: erasure.ErasureBlocker
-	(*timestamppb.Timestamp)(nil),   // 4: google.protobuf.Timestamp
+	(*EraseTenantDataRequest)(nil),  // 1: erasure.EraseTenantDataRequest
+	(*EraseTenantDataResponse)(nil), // 2: erasure.EraseTenantDataResponse
+	(*CountTenantDataResponse)(nil), // 3: erasure.CountTenantDataResponse
+	(*TenantDataCount)(nil),         // 4: erasure.TenantDataCount
+	(*ErasureBlocker)(nil),          // 5: erasure.ErasureBlocker
+	(*timestamppb.Timestamp)(nil),   // 6: google.protobuf.Timestamp
 }
 var file_erasure_proto_depIdxs = []int32{
-	2, // 0: erasure.CountTenantDataResponse.tables:type_name -> erasure.TenantDataCount
-	3, // 1: erasure.CountTenantDataResponse.blockers:type_name -> erasure.ErasureBlocker
-	4, // 2: erasure.TenantDataCount.held_until:type_name -> google.protobuf.Timestamp
-	0, // 3: erasure.TenantErasureService.CountTenantData:input_type -> erasure.CountTenantDataRequest
-	1, // 4: erasure.TenantErasureService.CountTenantData:output_type -> erasure.CountTenantDataResponse
-	4, // [4:5] is the sub-list for method output_type
-	3, // [3:4] is the sub-list for method input_type
-	3, // [3:3] is the sub-list for extension type_name
-	3, // [3:3] is the sub-list for extension extendee
-	0, // [0:3] is the sub-list for field type_name
+	6, // 0: erasure.EraseTenantDataResponse.kept_until:type_name -> google.protobuf.Timestamp
+	4, // 1: erasure.EraseTenantDataResponse.remaining:type_name -> erasure.TenantDataCount
+	5, // 2: erasure.EraseTenantDataResponse.waiting_for:type_name -> erasure.ErasureBlocker
+	4, // 3: erasure.CountTenantDataResponse.tables:type_name -> erasure.TenantDataCount
+	5, // 4: erasure.CountTenantDataResponse.blockers:type_name -> erasure.ErasureBlocker
+	6, // 5: erasure.TenantDataCount.held_until:type_name -> google.protobuf.Timestamp
+	0, // 6: erasure.TenantErasureService.CountTenantData:input_type -> erasure.CountTenantDataRequest
+	1, // 7: erasure.TenantErasureService.EraseTenantData:input_type -> erasure.EraseTenantDataRequest
+	3, // 8: erasure.TenantErasureService.CountTenantData:output_type -> erasure.CountTenantDataResponse
+	2, // 9: erasure.TenantErasureService.EraseTenantData:output_type -> erasure.EraseTenantDataResponse
+	8, // [8:10] is the sub-list for method output_type
+	6, // [6:8] is the sub-list for method input_type
+	6, // [6:6] is the sub-list for extension type_name
+	6, // [6:6] is the sub-list for extension extendee
+	0, // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_erasure_proto_init() }
@@ -354,13 +573,14 @@ func file_erasure_proto_init() {
 	if File_erasure_proto != nil {
 		return
 	}
+	file_erasure_proto_msgTypes[2].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_erasure_proto_rawDesc), len(file_erasure_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

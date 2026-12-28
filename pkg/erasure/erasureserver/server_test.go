@@ -38,15 +38,29 @@ func newServer(t *testing.T) (*Server, sqlmock.Sqlmock, time.Time) {
 		t.Fatal(err)
 	}
 	mock.MatchExpectationsInOrder(false)
+	expectCatalog(mock, registry)
 	for _, name := range registry.TableNames() {
 		held, date := 0, any(nil)
-		rows := 0
+		rows, undated, pending := 0, 0, 0
 		if name == "bosun.webhook_endpoints" {
-			rows, held, date = 3, 1, until
+			rows, held, date, undated, pending = 5, 3, until, 1, 2
 		}
-		mock.ExpectQuery("FROM " + regexp.QuoteMeta(name) + " AS t ").WillReturnRows(sqlmock.NewRows([]string{"rows", "held", "until"}).AddRow(rows, held, date))
+		mock.ExpectQuery("FROM " + regexp.QuoteMeta(name) + " AS t ").WillReturnRows(sqlmock.NewRows([]string{"rows", "held", "undated", "until", "pending"}).AddRow(rows, held, undated, date, pending))
 	}
 	return &Server{Stores: []Store{{Database: "bosun", Conn: db}}}, mock, until
+}
+
+// expectCatalog answers the reads of the database's own description.
+func expectCatalog(mock sqlmock.Sqlmock, registry *erasure.Database) {
+	columns := sqlmock.NewRows([]string{"table", "column", "type", "not_null"})
+	for _, name := range registry.TableNames() {
+		for _, column := range registry.Tables[name].ColumnNames() {
+			columns.AddRow(name, column, "text", false)
+		}
+	}
+	mock.ExpectQuery("FROM pg_attribute").WillReturnRows(columns)
+	mock.ExpectQuery("FROM pg_index").WillReturnRows(sqlmock.NewRows([]string{"table", "column"}))
+	mock.ExpectQuery("FROM pg_constraint").WillReturnRows(sqlmock.NewRows([]string{"id", "from", "to", "clears", "column", "target"}))
 }
 
 func TestCountTenantDataReturnsTablesWithRowsAndBlockers(t *testing.T) {
@@ -63,7 +77,8 @@ func TestCountTenantDataReturnsTablesWithRowsAndBlockers(t *testing.T) {
 	}
 	table := got.GetTables()[0]
 	if table.GetDatabase() != "bosun" || table.GetTable() != "bosun.webhook_endpoints" || table.GetRule() != "delete" ||
-		table.GetRows() != 3 || table.GetDeletedRows() != 3 || table.GetHeldRows() != 1 || !table.GetHeldUntil().AsTime().Equal(until) {
+		table.GetRows() != 5 || table.GetDeletedRows() != 5 || table.GetHeldRows() != 3 ||
+		table.GetUndatedRows() != 1 || table.GetAnonymisedRows() != 2 || !table.GetHeldUntil().AsTime().Equal(until) {
 		t.Fatalf("table = %v", table)
 	}
 	if len(got.GetBlockers()) != 1 || got.GetBlockers()[0].GetCode() != BlockerOpenBilling || got.GetBlockers()[0].GetDetail() != tenant {
@@ -112,5 +127,84 @@ func TestCountTenantDataReportsFailedBlockerCheck(t *testing.T) {
 	server.Blockers = func(context.Context, string) ([]*erasurepb.ErasureBlocker, error) { return nil, errors.New("offline") }
 	if _, err := server.CountTenantData(callerContext("jwt", true), &erasurepb.CountTenantDataRequest{TenantId: tenant}); status.Code(err) != codes.Internal {
 		t.Fatalf("err = %v, want Internal", err)
+	}
+}
+
+func TestCountTenantDataChecksOnlyTheBlockersWhenAsked(t *testing.T) {
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	server := &Server{Stores: []Store{{Database: "bosun", Conn: db}}, Blockers: blocked}
+	// sqlmock refuses every query, so a count would answer Internal.
+	got, err := server.CountTenantData(callerContext("jwt", true), &erasurepb.CountTenantDataRequest{TenantId: tenant, BlockersOnly: true})
+	if err != nil || len(got.GetBlockers()) != 1 {
+		t.Fatalf("response = %v, %v", got, err)
+	}
+}
+
+func blocked(context.Context, string) ([]*erasurepb.ErasureBlocker, error) {
+	return []*erasurepb.ErasureBlocker{{Code: BlockerOpenBilling}}, nil
+}
+
+const request = "4a8b7a4e-5f10-4f0e-9a0c-0d8f2f6f2d11"
+
+func TestEraseTenantDataRefusesOtherCallersAndInvalidIDsBeforeReading(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ctx             context.Context
+		request, tenant string
+		want            codes.Code
+	}{
+		"operator session": {callerContext("jwt", true), request, tenant, codes.PermissionDenied},
+		"customer":         {callerContext("jwt", false), request, tenant, codes.PermissionDenied},
+		"no tenant":        {callerContext("service", false), request, "", codes.InvalidArgument},
+		"no request":       {callerContext("service", false), "", tenant, codes.InvalidArgument},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			server := &Server{Stores: []Store{{Database: "bosun", Conn: db}}}
+			if _, err = server.EraseTenantData(tc.ctx, &erasurepb.EraseTenantDataRequest{RequestId: tc.request, TenantId: tc.tenant}); status.Code(err) != tc.want {
+				t.Fatalf("err = %v, want %s", err, tc.want)
+			}
+		})
+	}
+}
+
+// A blocker, or a service that has no eraser, stops the call before it reads or
+// changes anything.
+func TestEraseTenantDataWaitsWithoutTouchingRows(t *testing.T) {
+	for name, server := range map[string]*Server{
+		"blocked":   {Blockers: blocked},
+		"no eraser": {NotErased: &erasurepb.ErasureBlocker{Code: WaitingMedia}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db, _, err := sqlmock.New()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			server.Stores = []Store{{Database: "bosun", Conn: db}}
+			got, err := server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant})
+			if err != nil || got.GetDone() || got.RowsRemaining != nil || len(got.GetWaitingFor()) != 1 {
+				t.Fatalf("response = %v, %v; want an unfinished one that names its reason", got, err)
+			}
+		})
+	}
+}
+
+func TestEraseTenantDataFailsWhenTheDatabaseDoes(t *testing.T) {
+	db, _, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	server := &Server{Stores: []Store{{Database: "bosun", Conn: db}}}
+	if got, err := server.EraseTenantData(callerContext("service", false), &erasurepb.EraseTenantDataRequest{RequestId: request, TenantId: tenant}); status.Code(err) != codes.Internal {
+		t.Fatalf("response = %v, %v; want Internal", got, err)
 	}
 }

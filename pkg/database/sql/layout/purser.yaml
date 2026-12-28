@@ -17,6 +17,7 @@ colocated_tables:
   - purser.tier_pricing_rules
   - purser.tenant_subscriptions
   - purser.tenant_billing_closures
+  - purser.tenant_erasures
   - purser.tenant_verifications
   - purser.subscription_pricing_overrides
   - purser.subscription_entitlement_overrides

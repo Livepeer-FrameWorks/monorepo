@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	TenantErasureService_CountTenantData_FullMethodName = "/erasure.TenantErasureService/CountTenantData"
+	TenantErasureService_EraseTenantData_FullMethodName = "/erasure.TenantErasureService/EraseTenantData"
 )
 
 // TenantErasureServiceClient is the client API for TenantErasureService service.
@@ -32,6 +33,10 @@ type TenantErasureServiceClient interface {
 	// changes nothing. Requires a platform-operator JWT, or the service token in
 	// a service that accepts no user sessions.
 	CountTenantData(ctx context.Context, in *CountTenantDataRequest, opts ...grpc.CallOption) (*CountTenantDataResponse, error)
+	// Erases a bounded part of one account's data in this service and says
+	// whether anything is left. Commodore repeats the call until it is done;
+	// repeating it is always safe. Requires the service token.
+	EraseTenantData(ctx context.Context, in *EraseTenantDataRequest, opts ...grpc.CallOption) (*EraseTenantDataResponse, error)
 }
 
 type tenantErasureServiceClient struct {
@@ -52,6 +57,16 @@ func (c *tenantErasureServiceClient) CountTenantData(ctx context.Context, in *Co
 	return out, nil
 }
 
+func (c *tenantErasureServiceClient) EraseTenantData(ctx context.Context, in *EraseTenantDataRequest, opts ...grpc.CallOption) (*EraseTenantDataResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EraseTenantDataResponse)
+	err := c.cc.Invoke(ctx, TenantErasureService_EraseTenantData_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TenantErasureServiceServer is the server API for TenantErasureService service.
 // All implementations must embed UnimplementedTenantErasureServiceServer
 // for forward compatibility.
@@ -62,6 +77,10 @@ type TenantErasureServiceServer interface {
 	// changes nothing. Requires a platform-operator JWT, or the service token in
 	// a service that accepts no user sessions.
 	CountTenantData(context.Context, *CountTenantDataRequest) (*CountTenantDataResponse, error)
+	// Erases a bounded part of one account's data in this service and says
+	// whether anything is left. Commodore repeats the call until it is done;
+	// repeating it is always safe. Requires the service token.
+	EraseTenantData(context.Context, *EraseTenantDataRequest) (*EraseTenantDataResponse, error)
 	mustEmbedUnimplementedTenantErasureServiceServer()
 }
 
@@ -74,6 +93,9 @@ type UnimplementedTenantErasureServiceServer struct{}
 
 func (UnimplementedTenantErasureServiceServer) CountTenantData(context.Context, *CountTenantDataRequest) (*CountTenantDataResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CountTenantData not implemented")
+}
+func (UnimplementedTenantErasureServiceServer) EraseTenantData(context.Context, *EraseTenantDataRequest) (*EraseTenantDataResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method EraseTenantData not implemented")
 }
 func (UnimplementedTenantErasureServiceServer) mustEmbedUnimplementedTenantErasureServiceServer() {}
 func (UnimplementedTenantErasureServiceServer) testEmbeddedByValue()                              {}
@@ -114,6 +136,24 @@ func _TenantErasureService_CountTenantData_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TenantErasureService_EraseTenantData_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(EraseTenantDataRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TenantErasureServiceServer).EraseTenantData(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TenantErasureService_EraseTenantData_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TenantErasureServiceServer).EraseTenantData(ctx, req.(*EraseTenantDataRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TenantErasureService_ServiceDesc is the grpc.ServiceDesc for TenantErasureService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -124,6 +164,10 @@ var TenantErasureService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CountTenantData",
 			Handler:    _TenantErasureService_CountTenantData_Handler,
+		},
+		{
+			MethodName: "EraseTenantData",
+			Handler:    _TenantErasureService_EraseTenantData_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -12,10 +12,37 @@ service TenantErasureService {
   // changes nothing. Requires a platform-operator JWT, or the service token in
   // a service that accepts no user sessions.
   rpc CountTenantData(CountTenantDataRequest) returns (CountTenantDataResponse);
+  // Erases a bounded part of one account's data in this service and says
+  // whether anything is left. Commodore repeats the call until it is done;
+  // repeating it is always safe. Requires the service token.
+  rpc EraseTenantData(EraseTenantDataRequest) returns (EraseTenantDataResponse);
 }
 
 message CountTenantDataRequest {
   string tenant_id = 1; // Tenant UUID.
+  bool blockers_only = 2; // Checks the blockers without counting rows.
+}
+
+message EraseTenantDataRequest {
+  string request_id = 1; // UUID of the erasure request.
+  string tenant_id = 2; // Tenant UUID.
+}
+
+message EraseTenantDataResponse {
+  string tenant_id = 1;
+  // A recount found nothing left outside the rules keep and expires, and
+  // nothing that is under way can bring rows back.
+  bool done = 2;
+  int64 rows_deleted = 3; // By this call.
+  int64 rows_anonymised = 4; // By this call.
+  // What the recount still found to delete or anonymise. Unset when the call
+  // reached its limit before it could recount.
+  optional int64 rows_remaining = 5;
+  int64 rows_kept = 6; // Kept, or not yet expired, by the recount.
+  google.protobuf.Timestamp kept_until = 7; // The latest end date of those rows; unset when none has one.
+  repeated TenantDataCount remaining = 8; // The tables that still hold rows to erase.
+  // Why the service cannot finish now. The caller asks again later.
+  repeated ErasureBlocker waiting_for = 9;
 }
 
 message CountTenantDataResponse {
@@ -30,15 +57,18 @@ message TenantDataCount {
   string rule = 3; // delete, anonymise, keep or expires.
   int64 rows = 4;
   int64 deleted_rows = 5; // Rows that would be deleted now.
-  int64 held_rows = 6; // Rows kept until, or expiring at, a date in the future.
-  google.protobuf.Timestamp held_until = 7; // The latest of those dates; unset without held rows.
+  int64 held_rows = 6; // Rows kept until, or expiring at, a date in the future, or kept for good.
+  google.protobuf.Timestamp held_until = 7; // The latest of those dates; unset when no held row has one.
   repeated string anonymised_columns = 8; // Columns that would be cleared in rows that stay.
   string basis = 9; // Why rows are kept; empty for other rules.
+  int64 anonymised_rows = 10; // Rows that stay and would be anonymised now.
+  int64 undated_rows = 11; // Held rows that are kept without an end.
 }
 
 message ErasureBlocker {
   // account_open, platform_operator, system_tenant, open_billing,
-  // prepaid_balance, owned_clusters or owned_nodes.
+  // prepaid_balance, owned_clusters, owned_nodes, suspended, contained, watched
+  // or blocklisted. In waiting_for also media, analytics or not_available.
   string code = 1;
   string detail = 2;
 }

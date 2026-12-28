@@ -1,6 +1,7 @@
 # What erasing a customer account does with every table and column of billing.
 # The rules and the ways to reach a tenant are described in pkg/erasure.
 database: purser
+log: purser.tenant_erasures
 dates:
   billing_documents:
     - purser.billing_invoices.retention_until
@@ -29,6 +30,7 @@ tables:
     keep:
       until: billing_documents
       basis: Evidence for the account's billing documents, kept as long as the last of them.
+    replace: { reason: erased }
     columns:
       anonymise: reason detail
       keep: id tenant_id attempt_id actor_id outcome provider_payment_id created_at
@@ -70,9 +72,7 @@ tables:
     keep:
       until: billing_documents
       basis: Evidence for the account's billing documents, kept as long as the last of them.
-    columns:
-      anonymise: reason
-      keep: id tenant_id currency amount_cents created_at
+    columns: id tenant_id currency amount_cents reason created_at
   purser.billing_event_outbox:
     rule: delete
     tenant: tenant_id
@@ -422,6 +422,7 @@ tables:
     keep:
       until: billing_documents
       basis: Evidence for the account's billing documents, kept as long as the last of them.
+    replace: { reason: erased }
     columns:
       anonymise: reason source_snapshot last_error
       keep: id tenant_id invoice_id payment_id provider provider_payment_id amount_minor
@@ -674,9 +675,14 @@ tables:
   purser.tenant_billing_closures:
     rule: anonymise
     tenant: tenant_id
+    replace: { provider_subscriptions: "[]" }
     columns:
       anonymise: provider_subscriptions
       not_personal: tenant_id closed_at source_event_id providers_cancelled_at finalized_at
+  purser.tenant_erasures:
+    rule: not_personal
+    tenant: tenant_id
+    columns: tenant_id request_id started_at
   purser.tenant_subscriptions:
     rule: keep
     tenant: tenant_id

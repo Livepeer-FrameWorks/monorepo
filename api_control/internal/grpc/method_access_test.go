@@ -83,6 +83,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 				commodorepb.InternalService_GetPublicArtifactTotals_FullMethodName,
 				commodorepb.InternalService_GetPublisherLease_FullMethodName,
 				commodorepb.InternalService_RenewPublisherLeases_FullMethodName,
+				erasurepb.TenantErasureService_EraseTenantData_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform operator action on any tenant", Methods: []string{
 				erasurepb.TenantErasureService_CountTenantData_FullMethodName,

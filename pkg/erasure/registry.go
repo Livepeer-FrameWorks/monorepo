@@ -27,8 +27,8 @@ const (
 	RuleDelete Rule = "delete"
 	// RuleAnonymise keeps the row and clears its anonymised columns.
 	RuleAnonymise Rule = "anonymise"
-	// RuleKeep keeps the row until a date, for a stated reason. A row without
-	// that date, or past it, is deleted.
+	// RuleKeep keeps the row until a date, for a stated reason. A row past that
+	// date is deleted, and so is one without a date unless the rule keeps it.
 	RuleKeep Rule = "keep"
 	// RuleExpires leaves the data to an expiry that already runs.
 	RuleExpires Rule = "expires"
@@ -51,8 +51,14 @@ type Database struct {
 	Database string `yaml:"database"`
 	// Dates names the columns that hold the date a keep rule refers to. The
 	// date of an account is the latest value over the account's rows.
-	Dates  map[string][]string `yaml:"dates"`
-	Tables map[string]*Table   `yaml:"tables"`
+	Dates map[string][]string `yaml:"dates"`
+	// Log is the table that names the accounts being erased from this database.
+	// The triggers that refuse deletion admit it only for a tenant listed there,
+	// in a session that names the same tenant.
+	Log string `yaml:"log"`
+	// Settings are session settings for the statements that erase.
+	Settings map[string]string `yaml:"settings"`
+	Tables   map[string]*Table `yaml:"tables"`
 }
 
 // Table is the rule of one table.
@@ -70,16 +76,24 @@ type Table struct {
 	// Counterparty lists columns that name another party's tenant: the row is
 	// not data of that tenant's account.
 	Counterparty []string `yaml:"counterparty"`
-	Keep         *Keep    `yaml:"keep"`
-	Expires      *Expiry  `yaml:"expires"`
-	Columns      Columns  `yaml:"columns"`
+	// Shared says why a row that also leads to another account goes with either
+	// of them. Without it such a row stays and is reported as remaining.
+	Shared string `yaml:"shared"`
+	// Replace gives the value an anonymised column gets. Without it the column
+	// becomes NULL, or empty where NULL is refused.
+	Replace map[string]string `yaml:"replace"`
+	Keep    *Keep             `yaml:"keep"`
+	Expires *Expiry           `yaml:"expires"`
+	Columns Columns           `yaml:"columns"`
 }
 
 // Keep is the end date and the reason of a keep rule. Until is a column of the
 // table or a name from the file's dates.
 type Keep struct {
 	Until string `yaml:"until"`
-	Basis string `yaml:"basis"`
+	// Undated keeps a row without a date for good. Otherwise it is deleted.
+	Undated bool   `yaml:"undated"`
+	Basis   string `yaml:"basis"`
 }
 
 // Expiry is a time from which the data is gone: From plus After.
@@ -278,6 +292,9 @@ func (db *Database) validate() error {
 			}
 		}
 	}
+	if db.Log != "" && db.Tables[db.Log] == nil {
+		problems = append(problems, fmt.Errorf("log %s is not registered", db.Log))
+	}
 	for _, name := range db.TableNames() {
 		for _, problem := range db.tableProblems(name) {
 			problems = append(problems, fmt.Errorf("%s: %s", name, problem))
@@ -336,6 +353,15 @@ func (db *Database) tableProblems(name string) []string {
 	}
 	if table.Rule == RuleAnonymise && !anonymised {
 		fail("rule anonymise clears no column")
+	}
+
+	for _, column := range sortedKeys(table.Replace) {
+		if table.Columns.Rules[column] != RuleAnonymise {
+			fail("replace %s: the column is not anonymised", column)
+		}
+	}
+	if table.Shared != "" && len(table.Tenant)+len(table.Counterparty) < 2 {
+		fail("only a row with more than one tenant path can be shared")
 	}
 
 	if table.CopyOf != "" && table.Rule != RuleAnonymise {
