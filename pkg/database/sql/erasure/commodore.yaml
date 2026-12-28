@@ -10,9 +10,9 @@ tables:
     rule: not_personal
     tenant: tenant_id
     columns:
-      tenant_id service cell_id state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
+      tenant_id service cell_id stage state rows_deleted rows_anonymised rows_remaining rows_kept kept_until
       attempted_at
-      retry_after failures last_error completed_at
+      retry_after failures last_error waiting_for completed_at
   commodore.account_erasures:
     rule: not_personal
     tenant: tenant_id

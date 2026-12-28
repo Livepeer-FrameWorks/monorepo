@@ -19,6 +19,7 @@ type Querier interface {
 	AcquireIngestClaim(ctx context.Context, arg AcquireIngestClaimParams) (AcquireIngestClaimRow, error)
 	AcquirePublisherLease(ctx context.Context, arg AcquirePublisherLeaseParams) (AcquirePublisherLeaseRow, error)
 	ActivateMediaPlacementPolicy(ctx context.Context, arg ActivateMediaPlacementPolicyParams) (int64, error)
+	AddAccountErasureService(ctx context.Context, arg AddAccountErasureServiceParams) error
 	// Adds one batch of refusals, one element per entry. Rows are written in entry
 	// order, so two batches cannot deadlock; an entry removed meanwhile is skipped.
 	AddBlocklistHits(ctx context.Context, arg AddBlocklistHitsParams) error
@@ -52,6 +53,9 @@ type Querier interface {
 	// its attempts. Of the rest, mail that never failed goes before mail that keeps
 	// failing.
 	ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error)
+	// Platform-wide queue. Claims one call for five minutes, longer than the call
+	// can take. A service waits for every service of an earlier stage.
+	ClaimAccountErasureService(ctx context.Context) ([]ClaimAccountErasureServiceRow, error)
 	ClaimArtifactCreationCommandAcks(ctx context.Context, arg ClaimArtifactCreationCommandAcksParams) ([]ClaimArtifactCreationCommandAcksRow, error)
 	ClaimArtifactCreationIntents(ctx context.Context, arg ClaimArtifactCreationIntentsParams) ([]ClaimArtifactCreationIntentsRow, error)
 	ClaimInvalidationBatch(ctx context.Context, batchSize int32) ([]ClaimInvalidationBatchRow, error)
@@ -120,6 +124,7 @@ type Querier interface {
 	CloseTenantAccount(ctx context.Context, arg CloseTenantAccountParams) error
 	// A settled request for an address keeps no copy of the address.
 	CompleteAccountEmail(ctx context.Context, arg CompleteAccountEmailParams) error
+	CompleteAccountErasure(ctx context.Context, tenantID string) (int64, error)
 	CompleteInvalidation(ctx context.Context, id string) error
 	CompleteMediaAuthorityObligation(ctx context.Context, arg CompleteMediaAuthorityObligationParams) (int64, error)
 	CompleteServiceEventOutbox(ctx context.Context, arg CompleteServiceEventOutboxParams) error
@@ -141,6 +146,9 @@ type Querier interface {
 	CountFailedTenantAccountClosures(ctx context.Context) (int64, error)
 	// Platform-wide delivery metric; a single failed call may recover after backoff.
 	CountFailedTenantSuspensions(ctx context.Context) (CountFailedTenantSuspensionsRow, error)
+	// Platform-wide queue metric. A request is stalled after a week in which no
+	// service erased a row or finished.
+	CountOpenAccountErasures(ctx context.Context) (CountOpenAccountErasuresRow, error)
 	CountPendingKeyInvalidations(ctx context.Context, tenantID string) (int64, error)
 	// Platform-wide recovery metric; a single failed call may recover after backoff.
 	CountRepeatedTenantAccountClosureFailures(ctx context.Context) (int64, error)
@@ -153,6 +161,7 @@ type Querier interface {
 	CountUsableTenantAPITokens(ctx context.Context, tenantID string) (int64, error)
 	CountUserWallets(ctx context.Context, arg CountUserWalletsParams) (int32, error)
 	CountUsersForTenant(ctx context.Context, tenantID string) (int32, error)
+	CreateAccountErasure(ctx context.Context, arg CreateAccountErasureParams) (int64, error)
 	CreateBootstrapMistNativeStream(ctx context.Context, arg CreateBootstrapMistNativeStreamParams) (string, error)
 	CreateBootstrapMistSource(ctx context.Context, arg CreateBootstrapMistSourceParams) error
 	CreateBootstrapPullSource(ctx context.Context, arg CreateBootstrapPullSourceParams) error
@@ -641,6 +650,10 @@ type Querier interface {
 	ListStreamsBackwardBefore(ctx context.Context, arg ListStreamsBackwardBeforeParams) ([]ListStreamsBackwardBeforeRow, error)
 	ListStreamsForward(ctx context.Context, arg ListStreamsForwardParams) ([]ListStreamsForwardRow, error)
 	ListStreamsForwardAfter(ctx context.Context, arg ListStreamsForwardAfterParams) ([]ListStreamsForwardAfterRow, error)
+	// Why the account may not be erased to escape a decision about abuse. An entry
+	// counts when it came from the account or names one of its wallets or
+	// mailboxes.
+	ListTenantAbuseHolds(ctx context.Context, tenantID string) ([]ListTenantAbuseHoldsRow, error)
 	ListTenantAccountUserPage(ctx context.Context, arg ListTenantAccountUserPageParams) ([]ListTenantAccountUserPageRow, error)
 	ListTenantAccountUsers(ctx context.Context, tenantID string) ([]string, error)
 	ListTenantArtifactMediaAuthoritySources(ctx context.Context, tenantID string) ([]ListTenantArtifactMediaAuthoritySourcesRow, error)
@@ -826,6 +839,10 @@ type Querier interface {
 	// Compare each identity with its acknowledged floor. An unrelated delivery
 	// cannot hide a regression; an apply ahead of its acknowledgement is normal.
 	ReconcileMediaAuthorityPage(ctx context.Context, arg ReconcileMediaAuthorityPageParams) ([]ReconcileMediaAuthorityPageRow, error)
+	// Retries after a minute, doubling up to an hour.
+	RecordAccountErasureFailure(ctx context.Context, arg RecordAccountErasureFailureParams) error
+	// Changes nothing when another worker claimed the service meanwhile.
+	RecordAccountErasureResult(ctx context.Context, arg RecordAccountErasureResultParams) (int64, error)
 	RecordBlocklistAudit(ctx context.Context, arg RecordBlocklistAuditParams) error
 	RecordManagedStreamActiveCluster(ctx context.Context, arg RecordManagedStreamActiveClusterParams) (int64, error)
 	// A cell that refuses the current version on a precondition (it holds a newer
@@ -867,6 +884,8 @@ type Querier interface {
 	// compiles may renew; a lapsed lease is never revived. A fold that re-armed the
 	// row mid-compile keeps the lease and the token, so it is renewed as well.
 	RenewMediaAuthorityObligationLease(ctx context.Context, arg RenewMediaAuthorityObligationLeaseParams) (int64, error)
+	// The final recount found rows of the account in a completed service.
+	ReopenAccountErasureService(ctx context.Context, arg ReopenAccountErasureServiceParams) error
 	// The customer changed the retention while the sweep wrote its own to the cell.
 	ReopenRetentionClips(ctx context.Context, arg ReopenRetentionClipsParams) error
 	// The customer changed the retention while the sweep wrote its own to the cell.

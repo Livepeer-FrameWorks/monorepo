@@ -97,6 +97,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 				commodorepb.UserService_AdminBlockTenantIdentifiers_FullMethodName,
 				commodorepb.UserService_AdminCreateOperatorReadToken_FullMethodName,
 				commodorepb.UserService_AdminDeactivateTenant_FullMethodName,
+				commodorepb.UserService_AdminEraseTenant_FullMethodName,
 				commodorepb.UserService_AdminDisableTenantPushTarget_FullMethodName,
 				commodorepb.UserService_AdminGetTenantAccountState_FullMethodName,
 				commodorepb.UserService_AdminGetTenantContainment_FullMethodName,

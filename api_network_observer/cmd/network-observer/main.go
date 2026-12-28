@@ -9,10 +9,12 @@ import (
 	"frameworks/api_network_observer/internal/coordinator"
 	"frameworks/api_network_observer/internal/providers/livepeer"
 	"frameworks/api_network_observer/internal/store"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/decklog"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
@@ -211,6 +213,8 @@ func main() {
 		}
 	}()
 
+	tenantErasure := &erasureserver.Server{Stores: []erasureserver.Store{{Database: "network_observer", Conn: db}}}
+	api.Erasure = tenantErasure.HTTPHandler(auth.ServiceTokens{Current: cfg.ServiceToken, Accepted: cfg.ServiceTokenAccepted})
 	handler := api.Handler()
 	plainListener, err := server.ListenAddrs(cfg.BindAddrs, cfg.HTTPPort)
 	if err != nil {

@@ -262,6 +262,9 @@ func main() {
 		TenantAccountClosureReadFailures:     metricsCollector.NewCounter("tenant_account_closure_read_failures_total", "Failed reads of the outstanding tenant closure count", nil),
 		TenantAccountClosureFailures:         metricsCollector.NewGauge("tenant_account_closure_failed_items", "Tenant closures awaiting Quartermaster synchronization", []string{}),
 		TenantAccountClosureRepeatedFailures: metricsCollector.NewGauge("tenant_account_closure_repeatedly_failed_items", "Tenant synchronizations with more than one failed attempt", nil),
+		TenantErasureReadFailures:            metricsCollector.NewCounter("tenant_erasure_read_failures_total", "Failed reads of the open account erasure count", nil),
+		TenantErasuresOpen:                   metricsCollector.NewGauge("tenant_erasures_open_items", "Account erasures that have not completed", nil),
+		TenantErasuresStalled:                metricsCollector.NewGauge("tenant_erasures_stalled_items", "Account erasures in which no service erased a row or finished for a week", nil),
 		TenantSuspensionSyncReadFailures:     metricsCollector.NewCounter("tenant_suspension_sync_read_failures_total", "Failed reads of the undelivered tenant suspension count", nil),
 		TenantSuspensionSyncFailures:         metricsCollector.NewGauge("tenant_suspension_sync_failed_items", "Tenant suspension changes awaiting Quartermaster after a failed delivery", nil),
 		TenantSuspensionSyncRepeatedFailures: metricsCollector.NewGauge("tenant_suspension_sync_repeatedly_failed_items", "Tenant suspension changes with more than one failed delivery", nil),
@@ -289,6 +292,7 @@ func main() {
 	}
 	serverMetrics.TenantAccountClosureReadFailures.WithLabelValues().Add(0)
 	serverMetrics.TenantSuspensionSyncReadFailures.WithLabelValues().Add(0)
+	serverMetrics.TenantErasureReadFailures.WithLabelValues().Add(0)
 	for _, method := range []string{"ResolveClipHash", "ResolveDVRHash", "ResolveVodHash"} {
 		serverMetrics.ForeignTenantCompatReads.WithLabelValues(method).Add(0)
 	}
@@ -375,6 +379,9 @@ func main() {
 		defer func() { _ = purserGRPCClient.Close() }()
 		logger.WithField("addr", cfg.PurserGRPCAddr).Info("Connected to Purser gRPC")
 	}
+
+	tenantErasers, closeTenantErasers := newTenantErasers(cfg, logger)
+	defer closeTenantErasers()
 
 	// Create Decklog gRPC client for service events
 	decklogClient, err := decklogclient.NewBatchedClient(decklogclient.BatchedClientConfig{
@@ -472,6 +479,7 @@ func main() {
 			QuartermasterClient:             quartermasterGRPCClient,
 			NavigatorClient:                 navigatorGRPCClient,
 			PurserClient:                    purserGRPCClient,
+			TenantErasers:                   tenantErasers,
 			ListmonkClient:                  listmonkClient,
 			DecklogClient:                   decklogClient,
 			TokenHasher:                     tokenHasher,

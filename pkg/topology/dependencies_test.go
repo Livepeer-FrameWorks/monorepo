@@ -86,7 +86,12 @@ func TestControlPlaneDependenciesResolveEveryReplica(t *testing.T) {
 }
 
 func TestCentralWritersReachDecklogInAggregatorRegion(t *testing.T) {
-	for _, serviceID := range []string{"commodore", "deckhand", "purser", "quartermaster", "lookout", "steward"} {
+	// Commodore also erases closed accounts in the single Bosun, Lookout and
+	// network observer.
+	if got, want := AggregatorRegionDNSServiceDependencies("commodore"), []string{"bosun", "decklog", "lookout", "network-observer"}; !equalStrings(got, want) {
+		t.Fatalf("AggregatorRegionDNSServiceDependencies(commodore) = %v, want %v", got, want)
+	}
+	for _, serviceID := range []string{"deckhand", "purser", "quartermaster", "lookout", "steward"} {
 		if got := AggregatorRegionDNSServiceDependencies(serviceID); !equalStrings(got, []string{"decklog"}) {
 			t.Fatalf("AggregatorRegionDNSServiceDependencies(%s) = %v, want [decklog]", serviceID, got)
 		}

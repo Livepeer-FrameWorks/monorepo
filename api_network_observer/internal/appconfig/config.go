@@ -12,6 +12,7 @@ type Observer struct {
 	config.Postgres
 	config.GRPCTLS
 	config.Registration
+	config.ServiceTokenRotation
 	HTTPPort               string   `env:"NETWORK_OBSERVER_PORT" default:"@port(network-observer)" desc:"HTTP port for observer ingest, assignments and candidate feeds." introduced:"v0.3.13"`
 	InternalPort           string   `env:"NETWORK_OBSERVER_INTERNAL_PORT" default:"@port(network-observer.internal)" desc:"HTTPS port serving the same API to mesh callers such as Bridge with the internal-CA certificate in GRPC_TLS_CERT_PATH/GRPC_TLS_KEY_PATH; not opened when those are unset." introduced:"v0.3.13"`
 	AdvertiseHost          string   `env:"NETWORK_OBSERVER_HOST" default:"network-observer" desc:"Host name this instance advertises when it registers with Quartermaster." introduced:"v0.3.13"`
@@ -28,7 +29,7 @@ type Observer struct {
 	Controller             string   `env:"LIVEPEER_CONTROLLER" required:"true" desc:"Livepeer controller contract used to resolve BondingManager and ServiceRegistry." introduced:"v0.3.13"`
 	CatalogIntervalSeconds int      `env:"NETWORK_CATALOG_INTERVAL_SECONDS" default:"900" desc:"Contract catalog refresh interval." introduced:"v0.3.13"`
 	DecklogGRPCAddr        string   `env:"DECKLOG_GRPC_ADDR" required:"true" desc:"Decklog telemetry ingest address." introduced:"v0.3.13"`
-	ServiceToken           string   `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Internal service token for Decklog." introduced:"v0.3.13"`
+	ServiceToken           string   `env:"SERVICE_TOKEN" required:"true" secret:"true" desc:"Internal service token for Decklog, and the credential that erases an account's data here." introduced:"v0.3.13"`
 	KafkaBrokers           []string `env:"KAFKA_BROKERS" required:"true" desc:"Analytics Kafka brokers for gateway discoveries." introduced:"v0.3.13"`
 	KafkaClusterID         string   `env:"KAFKA_CLUSTER_ID" default:"local" desc:"Kafka cluster identifier." introduced:"v0.3.13"`
 	MirrorRegionPrefixes   []string `env:"MIRROR_REGION_PREFIXES" desc:"MirrorMaker2 source aliases whose analytics topic copies carry gateway discovery from other regions; empty consumes local analytics only." introduced:"v0.3.13"`

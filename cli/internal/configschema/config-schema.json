@@ -1186,6 +1186,36 @@
           "description": "Decklog gRPC address for service events."
         },
         {
+          "key": "PERISCOPE_GRPC_ADDR",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open."
+        },
+        {
+          "key": "SKIPPER_GRPC_ADDR",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open."
+        },
+        {
+          "key": "LOOKOUT_GRPC_ADDR",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open."
+        },
+        {
+          "key": "BOSUN_GRPC_ADDR",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open."
+        },
+        {
+          "key": "NETWORK_OBSERVER_URL",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Network observer URL for erasing a closed account. While it is empty, erasure requests stay open."
+        },
+        {
           "key": "FOGHORN_GRPC_TLS_SERVER_NAME",
           "type": "string",
           "introduced": "v0.3.0",
@@ -3290,6 +3320,13 @@
           "description": "Node the instance registers under in Quartermaster."
         },
         {
+          "key": "SERVICE_TOKEN_ACCEPTED",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.18",
+          "description": "Additional bearer token accepted on incoming service calls during rotation."
+        },
+        {
           "key": "NETWORK_OBSERVER_PORT",
           "type": "string",
           "default": "18024",
@@ -3407,7 +3444,7 @@
           "required": true,
           "secret": true,
           "introduced": "v0.3.13",
-          "description": "Internal service token for Decklog."
+          "description": "Internal service token for Decklog, and the credential that erases an account's data here."
         },
         {
           "key": "KAFKA_BROKERS",

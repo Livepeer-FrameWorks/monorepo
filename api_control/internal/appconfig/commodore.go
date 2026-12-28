@@ -66,6 +66,12 @@ type Commodore struct {
 	PurserGRPCAddr    string `env:"PURSER_GRPC_ADDR" default:"purser:@port(purser.grpc)" desc:"Purser gRPC address for billing and user-limit checks." introduced:"v0.3.0"`
 	DecklogGRPCAddr   string `env:"DECKLOG_GRPC_ADDR" default:"decklog:@port(decklog.grpc)" desc:"Decklog gRPC address for service events." introduced:"v0.3.0"`
 
+	PeriscopeGRPCAddr  string `env:"PERISCOPE_GRPC_ADDR" desc:"Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+	SkipperGRPCAddr    string `env:"SKIPPER_GRPC_ADDR" desc:"Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+	LookoutGRPCAddr    string `env:"LOOKOUT_GRPC_ADDR" desc:"Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+	BosunGRPCAddr      string `env:"BOSUN_GRPC_ADDR" desc:"Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+	NetworkObserverURL string `env:"NETWORK_OBSERVER_URL" desc:"Network observer URL for erasing a closed account. While it is empty, erasure requests stay open." introduced:"v0.3.26"`
+
 	FoghornGRPCTLSServerName   string `env:"FOGHORN_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for Foghorn connections. Empty uses the canonical internal name." introduced:"v0.3.0"`
 	NavigatorGRPCTLSServerName string `env:"NAVIGATOR_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Navigator connection. Empty uses the canonical internal name." introduced:"v0.3.0"`
 	PurserGRPCTLSServerName    string `env:"PURSER_GRPC_TLS_SERVER_NAME" desc:"TLS server name override for the Purser connection. Empty uses the canonical internal name." introduced:"v0.3.0"`

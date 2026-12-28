@@ -11,19 +11,169 @@ import (
 	"time"
 )
 
+const addAccountErasureService = `-- name: AddAccountErasureService :exec
+INSERT INTO commodore.account_erasure_services (tenant_id, service, stage)
+VALUES ($1::uuid, $2, $3::smallint)
+`
+
+type AddAccountErasureServiceParams struct {
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+	Service  string `db:"service" json:"service"`
+	Stage    int16  `db:"stage" json:"stage"`
+}
+
+func (q *Queries) AddAccountErasureService(ctx context.Context, arg AddAccountErasureServiceParams) error {
+	_, err := q.db.ExecContext(ctx, addAccountErasureService, arg.TenantID, arg.Service, arg.Stage)
+	return err
+}
+
+const claimAccountErasureService = `-- name: ClaimAccountErasureService :many
+WITH due AS (
+    SELECT candidate.tenant_id, candidate.service, candidate.cell_id
+    FROM commodore.account_erasure_services candidate
+    WHERE candidate.state <> 'completed'
+      AND (candidate.retry_after IS NULL OR candidate.retry_after <= NOW())
+      AND NOT EXISTS (
+          SELECT 1 FROM commodore.account_erasure_services earlier
+          WHERE earlier.tenant_id = candidate.tenant_id AND earlier.stage < candidate.stage
+            AND earlier.state <> 'completed'
+      )
+    ORDER BY candidate.attempted_at ASC NULLS FIRST, candidate.tenant_id, candidate.service, candidate.cell_id
+    LIMIT 1 FOR UPDATE SKIP LOCKED
+), started AS (
+    UPDATE commodore.account_erasures request
+    SET state = 'erasing', started_at = NOW()
+    FROM due WHERE request.tenant_id = due.tenant_id AND request.state = 'requested'
+)
+UPDATE commodore.account_erasure_services claimed
+SET attempted_at = clock_timestamp(), retry_after = NOW() + INTERVAL '5 minutes'
+FROM due, commodore.account_erasures request
+WHERE claimed.tenant_id = due.tenant_id AND claimed.service = due.service AND claimed.cell_id = due.cell_id
+  AND request.tenant_id = claimed.tenant_id
+RETURNING claimed.tenant_id::text AS tenant_id, request.id::text AS request_id, claimed.service, claimed.cell_id,
+    claimed.attempted_at, claimed.failures
+`
+
+type ClaimAccountErasureServiceRow struct {
+	TenantID    string       `db:"tenant_id" json:"tenant_id"`
+	RequestID   string       `db:"request_id" json:"request_id"`
+	Service     string       `db:"service" json:"service"`
+	CellID      string       `db:"cell_id" json:"cell_id"`
+	AttemptedAt sql.NullTime `db:"attempted_at" json:"attempted_at"`
+	Failures    int32        `db:"failures" json:"failures"`
+}
+
+// Platform-wide queue. Claims one call for five minutes, longer than the call
+// can take. A service waits for every service of an earlier stage.
+func (q *Queries) ClaimAccountErasureService(ctx context.Context) ([]ClaimAccountErasureServiceRow, error) {
+	rows, err := q.db.QueryContext(ctx, claimAccountErasureService)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimAccountErasureServiceRow{}
+	for rows.Next() {
+		var i ClaimAccountErasureServiceRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.RequestID,
+			&i.Service,
+			&i.CellID,
+			&i.AttemptedAt,
+			&i.Failures,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const completeAccountErasure = `-- name: CompleteAccountErasure :execrows
+UPDATE commodore.account_erasures request
+SET state = 'completed', completed_at = NOW(), progressed_at = NOW()
+WHERE request.tenant_id = $1::uuid AND request.state = 'erasing'
+  AND NOT EXISTS (
+      SELECT 1 FROM commodore.account_erasure_services open
+      WHERE open.tenant_id = request.tenant_id AND open.state <> 'completed'
+  )
+`
+
+func (q *Queries) CompleteAccountErasure(ctx context.Context, tenantID string) (int64, error) {
+	result, err := q.db.ExecContext(ctx, completeAccountErasure, tenantID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const countOpenAccountErasures = `-- name: CountOpenAccountErasures :one
+SELECT COUNT(*) AS open, COUNT(*) FILTER (WHERE progressed_at < NOW() - INTERVAL '7 days') AS stalled
+FROM commodore.account_erasures
+WHERE state <> 'completed'
+`
+
+type CountOpenAccountErasuresRow struct {
+	Open    int64 `db:"open" json:"open"`
+	Stalled int64 `db:"stalled" json:"stalled"`
+}
+
+// Platform-wide queue metric. A request is stalled after a week in which no
+// service erased a row or finished.
+func (q *Queries) CountOpenAccountErasures(ctx context.Context) (CountOpenAccountErasuresRow, error) {
+	row := q.db.QueryRowContext(ctx, countOpenAccountErasures)
+	var i CountOpenAccountErasuresRow
+	err := row.Scan(&i.Open, &i.Stalled)
+	return i, err
+}
+
+const createAccountErasure = `-- name: CreateAccountErasure :execrows
+INSERT INTO commodore.account_erasures (tenant_id, reference, verification_method, requested_by)
+VALUES ($1::uuid, $2, $3, $4)
+ON CONFLICT (tenant_id) DO NOTHING
+`
+
+type CreateAccountErasureParams struct {
+	TenantID           string `db:"tenant_id" json:"tenant_id"`
+	Reference          string `db:"reference" json:"reference"`
+	VerificationMethod string `db:"verification_method" json:"verification_method"`
+	RequestedBy        string `db:"requested_by" json:"requested_by"`
+}
+
+func (q *Queries) CreateAccountErasure(ctx context.Context, arg CreateAccountErasureParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, createAccountErasure,
+		arg.TenantID,
+		arg.Reference,
+		arg.VerificationMethod,
+		arg.RequestedBy,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getAccountErasure = `-- name: GetAccountErasure :one
-SELECT state, reference, verification_method, requested_by, requested_at, started_at, completed_at
+SELECT id::text AS id, state, reference, verification_method, requested_by, requested_at, started_at, progressed_at, completed_at
 FROM commodore.account_erasures
 WHERE tenant_id = $1::uuid
 `
 
 type GetAccountErasureRow struct {
+	ID                 string       `db:"id" json:"id"`
 	State              string       `db:"state" json:"state"`
 	Reference          string       `db:"reference" json:"reference"`
 	VerificationMethod string       `db:"verification_method" json:"verification_method"`
 	RequestedBy        string       `db:"requested_by" json:"requested_by"`
 	RequestedAt        time.Time    `db:"requested_at" json:"requested_at"`
 	StartedAt          sql.NullTime `db:"started_at" json:"started_at"`
+	ProgressedAt       time.Time    `db:"progressed_at" json:"progressed_at"`
 	CompletedAt        sql.NullTime `db:"completed_at" json:"completed_at"`
 }
 
@@ -31,36 +181,42 @@ func (q *Queries) GetAccountErasure(ctx context.Context, tenantID string) (GetAc
 	row := q.db.QueryRowContext(ctx, getAccountErasure, tenantID)
 	var i GetAccountErasureRow
 	err := row.Scan(
+		&i.ID,
 		&i.State,
 		&i.Reference,
 		&i.VerificationMethod,
 		&i.RequestedBy,
 		&i.RequestedAt,
 		&i.StartedAt,
+		&i.ProgressedAt,
 		&i.CompletedAt,
 	)
 	return i, err
 }
 
 const listAccountErasureServices = `-- name: ListAccountErasureServices :many
-SELECT service, cell_id, state, rows_deleted, rows_anonymised, rows_kept, kept_until, failures,
-    COALESCE(last_error, '')::text AS last_error, completed_at
+SELECT service, cell_id, stage, state, rows_deleted, rows_anonymised, rows_remaining, rows_kept, kept_until, failures,
+    COALESCE(last_error, '')::text AS last_error, COALESCE(waiting_for, '')::text AS waiting_for, attempted_at, completed_at
 FROM commodore.account_erasure_services
 WHERE tenant_id = $1::uuid
-ORDER BY service, cell_id
+ORDER BY stage, service, cell_id
 `
 
 type ListAccountErasureServicesRow struct {
-	Service        string       `db:"service" json:"service"`
-	CellID         string       `db:"cell_id" json:"cell_id"`
-	State          string       `db:"state" json:"state"`
-	RowsDeleted    int64        `db:"rows_deleted" json:"rows_deleted"`
-	RowsAnonymised int64        `db:"rows_anonymised" json:"rows_anonymised"`
-	RowsKept       int64        `db:"rows_kept" json:"rows_kept"`
-	KeptUntil      sql.NullTime `db:"kept_until" json:"kept_until"`
-	Failures       int32        `db:"failures" json:"failures"`
-	LastError      string       `db:"last_error" json:"last_error"`
-	CompletedAt    sql.NullTime `db:"completed_at" json:"completed_at"`
+	Service        string        `db:"service" json:"service"`
+	CellID         string        `db:"cell_id" json:"cell_id"`
+	Stage          int16         `db:"stage" json:"stage"`
+	State          string        `db:"state" json:"state"`
+	RowsDeleted    int64         `db:"rows_deleted" json:"rows_deleted"`
+	RowsAnonymised int64         `db:"rows_anonymised" json:"rows_anonymised"`
+	RowsRemaining  sql.NullInt64 `db:"rows_remaining" json:"rows_remaining"`
+	RowsKept       int64         `db:"rows_kept" json:"rows_kept"`
+	KeptUntil      sql.NullTime  `db:"kept_until" json:"kept_until"`
+	Failures       int32         `db:"failures" json:"failures"`
+	LastError      string        `db:"last_error" json:"last_error"`
+	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
+	AttemptedAt    sql.NullTime  `db:"attempted_at" json:"attempted_at"`
+	CompletedAt    sql.NullTime  `db:"completed_at" json:"completed_at"`
 }
 
 func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID string) ([]ListAccountErasureServicesRow, error) {
@@ -75,13 +231,17 @@ func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID strin
 		if err := rows.Scan(
 			&i.Service,
 			&i.CellID,
+			&i.Stage,
 			&i.State,
 			&i.RowsDeleted,
 			&i.RowsAnonymised,
+			&i.RowsRemaining,
 			&i.RowsKept,
 			&i.KeptUntil,
 			&i.Failures,
 			&i.LastError,
+			&i.WaitingFor,
+			&i.AttemptedAt,
 			&i.CompletedAt,
 		); err != nil {
 			return nil, err
@@ -95,4 +255,178 @@ func (q *Queries) ListAccountErasureServices(ctx context.Context, tenantID strin
 		return nil, err
 	}
 	return items, nil
+}
+
+const listTenantAbuseHolds = `-- name: ListTenantAbuseHolds :many
+SELECT 'suspended'::text AS kind, 'the account is suspended'::text AS detail
+FROM commodore.tenant_account_states account
+WHERE account.tenant_id = $1::uuid AND account.suspended_at IS NOT NULL
+UNION ALL
+SELECT 'contained'::text, ('streams that an operator blocked: ' || COUNT(*))::text
+FROM commodore.stream_operator_blocks block
+WHERE block.tenant_id = $1::uuid
+HAVING COUNT(*) > 0
+UNION ALL
+SELECT 'watched'::text, ('an operator watches the account until ' || to_char(watch.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD'))::text
+FROM commodore.tenant_watches watch
+WHERE watch.tenant_id = $1::uuid AND watch.expires_at > NOW()
+UNION ALL
+SELECT 'blocklisted'::text, ('active blocklist entries of the account: ' || COUNT(*)
+    || ', of them added when it was closed: ' || COUNT(*) FILTER (WHERE entry.reason LIKE 'account closed: %'))::text
+FROM commodore.platform_blocklist entry
+WHERE (entry.expires_at IS NULL OR entry.expires_at > NOW())
+  AND (entry.source_tenant_id = $1::uuid
+    OR (entry.entry_type = 'wallet_address' AND entry.value IN (
+        SELECT lower(wallet.wallet_address::text) FROM commodore.wallet_identities wallet WHERE wallet.tenant_id = $1::uuid))
+    OR (entry.entry_type = 'email' AND entry.value IN (
+        SELECT commodore.canonical_email(u.email::text) FROM commodore.users u WHERE u.tenant_id = $1::uuid AND u.email IS NOT NULL)))
+HAVING COUNT(*) > 0
+`
+
+type ListTenantAbuseHoldsRow struct {
+	Kind   string `db:"kind" json:"kind"`
+	Detail string `db:"detail" json:"detail"`
+}
+
+// Why the account may not be erased to escape a decision about abuse. An entry
+// counts when it came from the account or names one of its wallets or
+// mailboxes.
+func (q *Queries) ListTenantAbuseHolds(ctx context.Context, tenantID string) ([]ListTenantAbuseHoldsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listTenantAbuseHolds, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListTenantAbuseHoldsRow{}
+	for rows.Next() {
+		var i ListTenantAbuseHoldsRow
+		if err := rows.Scan(&i.Kind, &i.Detail); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordAccountErasureFailure = `-- name: RecordAccountErasureFailure :exec
+UPDATE commodore.account_erasure_services
+SET state = 'pending', completed_at = NULL, waiting_for = NULL,
+    rows_remaining = COALESCE($1::bigint, rows_remaining),
+    last_error = $2::text, failures = failures + 1,
+    retry_after = NOW() + LEAST(INTERVAL '1 minute' * power(2, LEAST(failures, 6)), INTERVAL '1 hour')
+WHERE tenant_id = $3::uuid AND service = $4 AND cell_id = $5
+  AND attempted_at = $6
+`
+
+type RecordAccountErasureFailureParams struct {
+	RowsRemaining sql.NullInt64 `db:"rows_remaining" json:"rows_remaining"`
+	Failure       string        `db:"failure" json:"failure"`
+	TenantID      string        `db:"tenant_id" json:"tenant_id"`
+	Service       string        `db:"service" json:"service"`
+	CellID        string        `db:"cell_id" json:"cell_id"`
+	AttemptedAt   sql.NullTime  `db:"attempted_at" json:"attempted_at"`
+}
+
+// Retries after a minute, doubling up to an hour.
+func (q *Queries) RecordAccountErasureFailure(ctx context.Context, arg RecordAccountErasureFailureParams) error {
+	_, err := q.db.ExecContext(ctx, recordAccountErasureFailure,
+		arg.RowsRemaining,
+		arg.Failure,
+		arg.TenantID,
+		arg.Service,
+		arg.CellID,
+		arg.AttemptedAt,
+	)
+	return err
+}
+
+const recordAccountErasureResult = `-- name: RecordAccountErasureResult :execrows
+WITH recorded AS (
+    UPDATE commodore.account_erasure_services
+    SET state = CASE WHEN $1::boolean THEN 'completed'
+                     WHEN $4::text <> '' THEN 'waiting' ELSE 'pending' END,
+        completed_at = CASE WHEN $1::boolean THEN NOW() END,
+        waiting_for = CASE WHEN $1::boolean THEN NULL ELSE NULLIF($4::text, '') END,
+        rows_deleted = rows_deleted + $2::bigint,
+        rows_anonymised = rows_anonymised + $3::bigint,
+        rows_remaining = COALESCE($5::bigint, rows_remaining),
+        rows_kept = CASE WHEN $5::bigint IS NULL THEN rows_kept ELSE $6::bigint END,
+        kept_until = CASE WHEN $5::bigint IS NULL THEN kept_until ELSE $7::timestamptz END,
+        failures = 0, last_error = NULL,
+        retry_after = CASE WHEN $4::text <> '' THEN NOW() + INTERVAL '5 minutes' END
+    WHERE tenant_id = $8::uuid AND service = $9 AND cell_id = $10
+      AND attempted_at = $11
+    RETURNING tenant_id
+)
+UPDATE commodore.account_erasures request
+SET progressed_at = CASE WHEN $1::boolean OR $2::bigint + $3::bigint > 0
+                         THEN NOW() ELSE progressed_at END
+FROM recorded WHERE request.tenant_id = recorded.tenant_id
+`
+
+type RecordAccountErasureResultParams struct {
+	Done           bool          `db:"done" json:"done"`
+	RowsDeleted    int64         `db:"rows_deleted" json:"rows_deleted"`
+	RowsAnonymised int64         `db:"rows_anonymised" json:"rows_anonymised"`
+	WaitingFor     string        `db:"waiting_for" json:"waiting_for"`
+	RowsRemaining  sql.NullInt64 `db:"rows_remaining" json:"rows_remaining"`
+	RowsKept       int64         `db:"rows_kept" json:"rows_kept"`
+	KeptUntil      sql.NullTime  `db:"kept_until" json:"kept_until"`
+	TenantID       string        `db:"tenant_id" json:"tenant_id"`
+	Service        string        `db:"service" json:"service"`
+	CellID         string        `db:"cell_id" json:"cell_id"`
+	AttemptedAt    sql.NullTime  `db:"attempted_at" json:"attempted_at"`
+}
+
+// Changes nothing when another worker claimed the service meanwhile.
+func (q *Queries) RecordAccountErasureResult(ctx context.Context, arg RecordAccountErasureResultParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordAccountErasureResult,
+		arg.Done,
+		arg.RowsDeleted,
+		arg.RowsAnonymised,
+		arg.WaitingFor,
+		arg.RowsRemaining,
+		arg.RowsKept,
+		arg.KeptUntil,
+		arg.TenantID,
+		arg.Service,
+		arg.CellID,
+		arg.AttemptedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const reopenAccountErasureService = `-- name: ReopenAccountErasureService :exec
+UPDATE commodore.account_erasure_services
+SET state = 'pending', completed_at = NULL, retry_after = NULL,
+    rows_deleted = rows_deleted + $1::bigint,
+    rows_anonymised = rows_anonymised + $2::bigint
+WHERE tenant_id = $3::uuid AND service = $4 AND state = 'completed'
+`
+
+type ReopenAccountErasureServiceParams struct {
+	RowsDeleted    int64  `db:"rows_deleted" json:"rows_deleted"`
+	RowsAnonymised int64  `db:"rows_anonymised" json:"rows_anonymised"`
+	TenantID       string `db:"tenant_id" json:"tenant_id"`
+	Service        string `db:"service" json:"service"`
+}
+
+// The final recount found rows of the account in a completed service.
+func (q *Queries) ReopenAccountErasureService(ctx context.Context, arg ReopenAccountErasureServiceParams) error {
+	_, err := q.db.ExecContext(ctx, reopenAccountErasureService,
+		arg.RowsDeleted,
+		arg.RowsAnonymised,
+		arg.TenantID,
+		arg.Service,
+	)
+	return err
 }

@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     tenant_id UUID NOT NULL REFERENCES commodore.account_erasures(tenant_id),
     service TEXT NOT NULL CONSTRAINT ck_account_erasure_services_service CHECK (btrim(service) <> ''),
     cell_id TEXT NOT NULL DEFAULT '',
+    -- A service starts when every service of a lower stage has completed.
+    stage SMALLINT NOT NULL,
     state TEXT NOT NULL DEFAULT 'pending'
         CONSTRAINT ck_account_erasure_services_state CHECK (state IN ('pending', 'waiting', 'completed')),
     rows_deleted BIGINT NOT NULL DEFAULT 0,
@@ -43,6 +45,8 @@ CREATE TABLE IF NOT EXISTS commodore.account_erasure_services (
     retry_after TIMESTAMPTZ,
     failures INTEGER NOT NULL DEFAULT 0,
     last_error TEXT,
+    -- What the service waits for, while its state is waiting.
+    waiting_for TEXT,
     completed_at TIMESTAMPTZ,
     PRIMARY KEY (tenant_id, service, cell_id),
     CONSTRAINT ck_account_erasure_services_counts CHECK (

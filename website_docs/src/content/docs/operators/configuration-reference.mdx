@@ -211,6 +211,11 @@ Read by `api_control/cmd/commodore`.
 | `NAVIGATOR_GRPC_ADDR` | string |  |  | v0.3.0 | Navigator gRPC address for tenant alias status. Empty disables tenant alias lookups. |
 | `PURSER_GRPC_ADDR` | string | `purser:19003` |  | v0.3.0 | Purser gRPC address for billing and user-limit checks. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.0 | Decklog gRPC address for service events. |
+| `PERISCOPE_GRPC_ADDR` | string |  |  | v0.3.26 | Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open. |
+| `SKIPPER_GRPC_ADDR` | string |  |  | v0.3.26 | Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `LOOKOUT_GRPC_ADDR` | string |  |  | v0.3.26 | Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `BOSUN_GRPC_ADDR` | string |  |  | v0.3.26 | Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `NETWORK_OBSERVER_URL` | string |  |  | v0.3.26 | Network observer URL for erasing a closed account. While it is empty, erasure requests stay open. |
 | `FOGHORN_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for Foghorn connections. Empty uses the canonical internal name. |
 | `NAVIGATOR_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Navigator connection. Empty uses the canonical internal name. |
 | `PURSER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Purser connection. Empty uses the canonical internal name. |
@@ -600,6 +605,7 @@ Read by `api_network_observer/cmd/network-observer`.
 | `GRPC_TLS_KEY_PATH` | string |  |  | v0.3.0 | Private key for GRPC_TLS_CERT_PATH. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `NETWORK_OBSERVER_PORT` | string | `18024` |  | v0.3.13 | HTTP port for observer ingest, assignments and candidate feeds. |
 | `NETWORK_OBSERVER_INTERNAL_PORT` | string | `18034` |  | v0.3.13 | HTTPS port serving the same API to mesh callers such as Bridge with the internal-CA certificate in GRPC_TLS_CERT_PATH/GRPC_TLS_KEY_PATH; not opened when those are unset. |
 | `NETWORK_OBSERVER_HOST` | string | `network-observer` |  | v0.3.13 | Host name this instance advertises when it registers with Quartermaster. |
@@ -616,7 +622,7 @@ Read by `api_network_observer/cmd/network-observer`.
 | `LIVEPEER_CONTROLLER` | string |  | required | v0.3.13 | Livepeer controller contract used to resolve BondingManager and ServiceRegistry. |
 | `NETWORK_CATALOG_INTERVAL_SECONDS` | integer | `900` |  | v0.3.13 | Contract catalog refresh interval. |
 | `DECKLOG_GRPC_ADDR` | string |  | required | v0.3.13 | Decklog telemetry ingest address. |
-| `SERVICE_TOKEN` | string |  | required, secret | v0.3.13 | Internal service token for Decklog. |
+| `SERVICE_TOKEN` | string |  | required, secret | v0.3.13 | Internal service token for Decklog, and the credential that erases an account's data here. |
 | `KAFKA_BROKERS` | list |  | required | v0.3.13 | Analytics Kafka brokers for gateway discoveries. |
 | `KAFKA_CLUSTER_ID` | string | `local` |  | v0.3.13 | Kafka cluster identifier. |
 | `MIRROR_REGION_PREFIXES` | list |  |  | v0.3.13 | MirrorMaker2 source aliases whose analytics topic copies carry gateway discovery from other regions; empty consumes local analytics only. |

@@ -180,6 +180,18 @@ func TestBuildServiceEnvVarsNetworkObserverSecretReachesObserverAndBridgeOnly(t 
 	if _, ok := commodore["NETWORK_OBSERVER_SECRET"]; ok {
 		t.Fatal("an unrelated service received the observer secret")
 	}
+	if commodore["NETWORK_OBSERVER_URL"] == "" || commodore["NETWORK_OBSERVER_URL"] != bridge["NETWORK_OBSERVER_URL"] {
+		t.Fatalf("Commodore's observer address = %q, want Bridge's %q to erase accounts there", commodore["NETWORK_OBSERVER_URL"], bridge["NETWORK_OBSERVER_URL"])
+	}
+	for _, key := range []string{"PERISCOPE_GRPC_ADDR", "SKIPPER_GRPC_ADDR", "LOOKOUT_GRPC_ADDR", "BOSUN_GRPC_ADDR", "NAVIGATOR_GRPC_ADDR", "PURSER_GRPC_ADDR", "QUARTERMASTER_GRPC_ADDR"} {
+		target := map[string]string{"PERISCOPE_GRPC_ADDR": "periscope-query"}[key]
+		if target == "" {
+			target = strings.ToLower(strings.TrimSuffix(key, "_GRPC_ADDR"))
+		}
+		if service, declared := manifest.Services[target]; declared && service.Enabled && commodore[key] == "" {
+			t.Errorf("Commodore has no %s although the manifest runs %s", key, target)
+		}
+	}
 }
 
 // Bridge reads the declared observer over the mesh, at its aggregator-region

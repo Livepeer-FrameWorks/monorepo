@@ -161,6 +161,9 @@ type ServerMetrics struct {
 	TenantAccountClosureReadFailures      *prometheus.CounterVec
 	TenantAccountClosureFailures          *prometheus.GaugeVec
 	TenantAccountClosureRepeatedFailures  *prometheus.GaugeVec
+	TenantErasureReadFailures             *prometheus.CounterVec
+	TenantErasuresOpen                    *prometheus.GaugeVec
+	TenantErasuresStalled                 *prometheus.GaugeVec
 	TenantSuspensionSyncReadFailures      *prometheus.CounterVec
 	TenantSuspensionSyncFailures          *prometheus.GaugeVec
 	TenantSuspensionSyncRepeatedFailures  *prometheus.GaugeVec
@@ -201,6 +204,7 @@ type CommodoreServer struct {
 	foghornPool               *foghornclient.FoghornPool
 	quartermasterClient       *qmclient.GRPCClient
 	suspensionReceiver        tenantSuspensionReceiver // nil selects quartermasterClient
+	erasers                   map[string]TenantEraser  // By step name; Commodore erases its own rows itself.
 	freeTierResources         tenantFreeResourceSource
 	controlRecipientLookup    func(context.Context, *quartermasterpb.GetTenantControlRecipientsRequest) (*quartermasterpb.GetTenantControlRecipientsResponse, error)
 	navigatorClient           *navigator.Client
@@ -916,9 +920,12 @@ type CommodoreServerConfig struct {
 	QuartermasterClient *qmclient.GRPCClient
 	NavigatorClient     *navigator.Client
 	PurserClient        *purserclient.GRPCClient
-	ListmonkClient      *listmonk.Client
-	DecklogClient       *decklogclient.BatchedClient
-	TokenHasher         *events.TokenHasher
+	// TenantErasers erase a closed account in the other services, by service
+	// name. A service without one keeps erasure requests open.
+	TenantErasers  map[string]TenantEraser
+	ListmonkClient *listmonk.Client
+	DecklogClient  *decklogclient.BatchedClient
+	TokenHasher    *events.TokenHasher
 	// ElectedJobs records the media authority sweep election and finished
 	// sweeps in the elected-job store. Nil records nothing.
 	ElectedJobs *electedjob.Reporter
@@ -1045,6 +1052,7 @@ func NewCommodoreServer(cfg CommodoreServerConfig) *CommodoreServer {
 		listmonkClient:           cfg.ListmonkClient,
 		decklogClient:            cfg.DecklogClient,
 		electedJobs:              cfg.ElectedJobs,
+		erasers:                  cfg.TenantErasers,
 		tokenHasher:              cfg.TokenHasher,
 		domainEventsCommitted:    cfg.DomainEventsCommitted,
 		clusterURLs:              cfg.ClusterURLs,
@@ -10527,6 +10535,9 @@ func (s *CommodoreServer) startWorkers(ctx context.Context, workers *fwserver.Wo
 
 	// Retry tenant closures whose Quartermaster teardown has not completed.
 	workers.Go(func(context.Context) { s.runTenantAccountClosures(fwdb.WithBackgroundPool(ctx)) })
+
+	// Continue the erasure of closed accounts, service by service.
+	workers.Go(func(context.Context) { s.runTenantErasures(ctx) })
 
 	// Deliver suspension changes Quartermaster has not confirmed.
 	workers.Go(func(context.Context) { s.runTenantSuspensionDeliveries(fwdb.WithBackgroundPool(ctx)) })

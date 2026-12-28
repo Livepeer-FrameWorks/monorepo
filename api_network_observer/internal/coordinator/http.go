@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"frameworks/api_network_observer/internal/store"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -31,6 +32,9 @@ type API struct {
 	Definitions       map[string]obs.Observer
 	Readiness         *Readiness
 	Logger            logging.Logger
+	// Erasure erases an account's rows. Its caller needs the service token,
+	// because external probers hold Secret.
+	Erasure http.Handler
 }
 
 func (a *API) Handler() http.Handler {
@@ -55,6 +59,9 @@ func (a *API) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/observation-batches", protected(a.ingestBulk))
 	mux.HandleFunc("GET /v1/inventory", protected(a.inventory))
 	mux.HandleFunc("GET /v1/candidates", protected(a.candidates))
+	if a.Erasure != nil {
+		mux.Handle("POST "+erasureserver.HTTPPath, a.Erasure)
+	}
 	return mux
 }
 

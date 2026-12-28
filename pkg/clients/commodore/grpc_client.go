@@ -1767,6 +1767,11 @@ func (c *GRPCClient) AdminDeactivateTenant(ctx context.Context, req *commodorepb
 	return err
 }
 
+// AdminEraseTenant records the request to erase a closed account. Requires a platform-operator JWT.
+func (c *GRPCClient) AdminEraseTenant(ctx context.Context, req *commodorepb.AdminEraseTenantRequest) (*commodorepb.AccountErasure, error) {
+	return c.user.AdminEraseTenant(ctx, req)
+}
+
 // AdminSuspendTenant refuses a tenant's access until it is unsuspended. Requires a platform-operator JWT.
 func (c *GRPCClient) AdminSuspendTenant(ctx context.Context, req *commodorepb.AdminSuspendTenantRequest) (*commodorepb.AdminTenantSuspensionResponse, error) {
 	return c.user.AdminSuspendTenant(ctx, req)

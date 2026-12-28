@@ -1989,6 +1989,10 @@ service UserService {
   rpc AdminListAccountHistory(AdminListAccountHistoryRequest) returns (AdminListAccountHistoryResponse);
   // Closes local account access and synchronizes tenant inactivity. Requires a platform-operator JWT.
   rpc AdminDeactivateTenant(AdminDeactivateTenantRequest) returns (google.protobuf.Empty);
+  // Records the request to erase a closed account and starts erasing it. It
+  // refuses while a service names a reason against it. Requires a
+  // platform-operator JWT.
+  rpc AdminEraseTenant(AdminEraseTenantRequest) returns (AccountErasure);
   // Reads a tenant's closure synchronization and its pending session stops. Requires a platform-operator JWT.
   rpc AdminGetTenantAccountState(AdminGetTenantAccountStateRequest) returns (TenantAccountState);
   // Records a permanently removed cell so session stops that cannot reach it
@@ -3683,6 +3687,13 @@ message TenantAccountState {
 }
 
 // A request to erase a closed account.
+message AdminEraseTenantRequest {
+  string tenant_id = 1; // Tenant UUID of a closed account.
+  string tenant_name = 2; // Exact Quartermaster name confirming the erasure.
+  string reference = 3; // Identifies the request without naming the person; an e-mail address is refused.
+  string verification_method = 4; // How the requester was verified.
+}
+
 message AccountErasure {
   string state = 1; // requested, erasing or completed.
   string reference = 2; // Identifies the request without naming the person.
@@ -3691,11 +3702,13 @@ message AccountErasure {
   google.protobuf.Timestamp requested_at = 5;
   google.protobuf.Timestamp started_at = 6;
   google.protobuf.Timestamp completed_at = 7;
-  repeated AccountErasureService services = 8; // Ordered by service and cell.
+  repeated AccountErasureService services = 8; // Ordered by stage, service and cell.
+  string id = 9; // UUID of the request.
+  google.protobuf.Timestamp progressed_at = 10; // When a service last erased a row or finished.
 }
 
 message AccountErasureService {
-  string service = 1;
+  string service = 1; // A service, an outside system, media, or recount.
   string cell_id = 2; // Set for a service that runs once per cell.
   string state = 3; // pending, waiting or completed.
   int64 rows_deleted = 4;
@@ -3705,6 +3718,10 @@ message AccountErasureService {
   int32 failures = 8;
   string last_error = 9;
   google.protobuf.Timestamp completed_at = 10;
+  optional int64 rows_remaining = 11; // What the last recount still found to erase; unset before the first one.
+  string waiting_for = 12; // Why the service is not erased, while its state is waiting.
+  int32 stage = 13; // A service starts when every service of a lower stage has completed.
+  google.protobuf.Timestamp attempted_at = 14;
 }
 
 message AdminSuspendTenantRequest {

@@ -3621,6 +3621,7 @@ const (
 	UserService_AdminSetUserActive_FullMethodName                = "/commodore.UserService/AdminSetUserActive"
 	UserService_AdminListAccountHistory_FullMethodName           = "/commodore.UserService/AdminListAccountHistory"
 	UserService_AdminDeactivateTenant_FullMethodName             = "/commodore.UserService/AdminDeactivateTenant"
+	UserService_AdminEraseTenant_FullMethodName                  = "/commodore.UserService/AdminEraseTenant"
 	UserService_AdminGetTenantAccountState_FullMethodName        = "/commodore.UserService/AdminGetTenantAccountState"
 	UserService_AdminRetireIngestCell_FullMethodName             = "/commodore.UserService/AdminRetireIngestCell"
 	UserService_AdminUnretireIngestCell_FullMethodName           = "/commodore.UserService/AdminUnretireIngestCell"
@@ -3717,6 +3718,10 @@ type UserServiceClient interface {
 	AdminListAccountHistory(ctx context.Context, in *AdminListAccountHistoryRequest, opts ...grpc.CallOption) (*AdminListAccountHistoryResponse, error)
 	// Closes local account access and synchronizes tenant inactivity. Requires a platform-operator JWT.
 	AdminDeactivateTenant(ctx context.Context, in *AdminDeactivateTenantRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// Records the request to erase a closed account and starts erasing it. It
+	// refuses while a service names a reason against it. Requires a
+	// platform-operator JWT.
+	AdminEraseTenant(ctx context.Context, in *AdminEraseTenantRequest, opts ...grpc.CallOption) (*AccountErasure, error)
 	// Reads a tenant's closure synchronization and its pending session stops. Requires a platform-operator JWT.
 	AdminGetTenantAccountState(ctx context.Context, in *AdminGetTenantAccountStateRequest, opts ...grpc.CallOption) (*TenantAccountState, error)
 	// Records a permanently removed cell so session stops that cannot reach it
@@ -4166,6 +4171,16 @@ func (c *userServiceClient) AdminDeactivateTenant(ctx context.Context, in *Admin
 	return out, nil
 }
 
+func (c *userServiceClient) AdminEraseTenant(ctx context.Context, in *AdminEraseTenantRequest, opts ...grpc.CallOption) (*AccountErasure, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(AccountErasure)
+	err := c.cc.Invoke(ctx, UserService_AdminEraseTenant_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) AdminGetTenantAccountState(ctx context.Context, in *AdminGetTenantAccountStateRequest, opts ...grpc.CallOption) (*TenantAccountState, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TenantAccountState)
@@ -4566,6 +4581,10 @@ type UserServiceServer interface {
 	AdminListAccountHistory(context.Context, *AdminListAccountHistoryRequest) (*AdminListAccountHistoryResponse, error)
 	// Closes local account access and synchronizes tenant inactivity. Requires a platform-operator JWT.
 	AdminDeactivateTenant(context.Context, *AdminDeactivateTenantRequest) (*emptypb.Empty, error)
+	// Records the request to erase a closed account and starts erasing it. It
+	// refuses while a service names a reason against it. Requires a
+	// platform-operator JWT.
+	AdminEraseTenant(context.Context, *AdminEraseTenantRequest) (*AccountErasure, error)
 	// Reads a tenant's closure synchronization and its pending session stops. Requires a platform-operator JWT.
 	AdminGetTenantAccountState(context.Context, *AdminGetTenantAccountStateRequest) (*TenantAccountState, error)
 	// Records a permanently removed cell so session stops that cannot reach it
@@ -4762,6 +4781,9 @@ func (UnimplementedUserServiceServer) AdminListAccountHistory(context.Context, *
 }
 func (UnimplementedUserServiceServer) AdminDeactivateTenant(context.Context, *AdminDeactivateTenantRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminDeactivateTenant not implemented")
+}
+func (UnimplementedUserServiceServer) AdminEraseTenant(context.Context, *AdminEraseTenantRequest) (*AccountErasure, error) {
+	return nil, status.Error(codes.Unimplemented, "method AdminEraseTenant not implemented")
 }
 func (UnimplementedUserServiceServer) AdminGetTenantAccountState(context.Context, *AdminGetTenantAccountStateRequest) (*TenantAccountState, error) {
 	return nil, status.Error(codes.Unimplemented, "method AdminGetTenantAccountState not implemented")
@@ -5534,6 +5556,24 @@ func _UserService_AdminDeactivateTenant_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_AdminEraseTenant_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(AdminEraseTenantRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).AdminEraseTenant(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_AdminEraseTenant_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).AdminEraseTenant(ctx, req.(*AdminEraseTenantRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_AdminGetTenantAccountState_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(AdminGetTenantAccountStateRequest)
 	if err := dec(in); err != nil {
@@ -6296,6 +6336,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "AdminDeactivateTenant",
 			Handler:    _UserService_AdminDeactivateTenant_Handler,
+		},
+		{
+			MethodName: "AdminEraseTenant",
+			Handler:    _UserService_AdminEraseTenant_Handler,
 		},
 		{
 			MethodName: "AdminGetTenantAccountState",

@@ -54,7 +54,7 @@ func TestAccountErasureRequest_RealPG(t *testing.T) {
 		"an address as reference":   `INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by) VALUES($1,'someone@example.com','email reply','op')`,
 		"no verification method":    `INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by) VALUES($1,'T-1',' ','op')`,
 		"completed without a date":  `INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by,state) VALUES($1,'T-1','email reply','op','completed')`,
-		"a service without request": `INSERT INTO commodore.account_erasure_services(tenant_id,service) VALUES($1,'purser')`,
+		"a service without request": `INSERT INTO commodore.account_erasure_services(tenant_id,service,stage) VALUES($1,'purser',1)`,
 	} {
 		if _, err := db.ExecContext(t.Context(), statement, tenantID); err == nil {
 			t.Errorf("the schema accepts %s", name)
@@ -63,10 +63,10 @@ func TestAccountErasureRequest_RealPG(t *testing.T) {
 	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasures(tenant_id,reference,verification_method,requested_by) VALUES($1,'T-1','email reply','op')`, tenantID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,state,completed_at) VALUES($1,'purser','completed',NOW())`, tenantID); err == nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,stage,state,completed_at) VALUES($1,'purser',1,'completed',NOW())`, tenantID); err == nil {
 		t.Error("the schema accepts a completed service without a recount")
 	}
-	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,cell_id,rows_deleted,rows_kept,kept_until) VALUES($1,'purser','',2,3,NOW()+INTERVAL '1 year'),($1,'foghorn','cell-b',0,0,NULL),($1,'foghorn','cell-a',0,0,NULL)`, tenantID); err != nil {
+	if _, err := db.ExecContext(t.Context(), `INSERT INTO commodore.account_erasure_services(tenant_id,service,cell_id,stage,rows_deleted,rows_kept,kept_until) VALUES($1,'purser','',2,2,3,NOW()+INTERVAL '1 year'),($1,'foghorn','cell-b',1,0,0,NULL),($1,'foghorn','cell-a',1,0,0,NULL)`, tenantID); err != nil {
 		t.Fatal(err)
 	}
 	got := read(tenantID)

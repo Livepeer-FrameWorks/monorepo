@@ -113,6 +113,7 @@ func accountErasure(ctx context.Context, queries *commodoredb.Queries, tenantID 
 		return nil, err
 	}
 	out := &commodorepb.AccountErasure{
+		Id: request.ID, ProgressedAt: timestamppb.New(request.ProgressedAt),
 		State: request.State, Reference: request.Reference, VerificationMethod: request.VerificationMethod,
 		RequestedBy: request.RequestedBy, RequestedAt: timestamppb.New(request.RequestedAt),
 		StartedAt: optionalTimestamp(request.StartedAt), CompletedAt: optionalTimestamp(request.CompletedAt),
@@ -122,12 +123,7 @@ func accountErasure(ctx context.Context, queries *commodoredb.Queries, tenantID 
 		return nil, err
 	}
 	for _, service := range services {
-		out.Services = append(out.Services, &commodorepb.AccountErasureService{
-			Service: service.Service, CellId: service.CellID, State: service.State,
-			RowsDeleted: service.RowsDeleted, RowsAnonymised: service.RowsAnonymised, RowsKept: service.RowsKept,
-			KeptUntil: optionalTimestamp(service.KeptUntil), Failures: service.Failures, LastError: service.LastError,
-			CompletedAt: optionalTimestamp(service.CompletedAt),
-		})
+		out.Services = append(out.Services, accountErasureService(service))
 	}
 	return out, nil
 }

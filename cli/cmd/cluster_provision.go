@@ -7642,6 +7642,15 @@ func buildServiceEnvVars(task *orchestrator.Task, manifest *inventory.Manifest, 
 			return nil, err
 		}
 	}
+	if baseName == "commodore" && strings.TrimSpace(env["NETWORK_OBSERVER_URL"]) == "" {
+		if name, observer, ok := declaredNetworkObserver(manifest); ok {
+			observerURL, err := networkObserverMeshURL(manifest, name, observer)
+			if err != nil {
+				return nil, fmt.Errorf("service commodore: %w", err)
+			}
+			env["NETWORK_OBSERVER_URL"] = observerURL
+		}
+	}
 	if baseName == "foghorn" || baseName == "vmauth" {
 		if edgeTelemetryJWTRequired(manifest) || edgeTelemetryJWTMaterialPresent(runtimeData, env) {
 			if err := ensureEdgeTelemetryJWTKeypair(runtimeData, env); err != nil {

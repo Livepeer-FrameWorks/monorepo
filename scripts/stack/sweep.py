@@ -343,6 +343,8 @@ LIFECYCLE_ALERTS = [
     ("CommodoreAccountIngestRevocationStuck", "commodore_account_ingest_stop_oldest_pending_seconds", 300, "cell", None),
     ("CommodoreTenantAccountClosureStuck", "commodore_tenant_account_closure_repeatedly_failed_items", 0, None,
      "commodore_tenant_account_closure_read_failures_total"),
+    ("CommodoreTenantErasureStalled", "commodore_tenant_erasures_stalled_items", 0, None,
+     "commodore_tenant_erasure_read_failures_total"),
     ("CommodoreTenantSuspensionSyncStuck", "commodore_tenant_suspension_sync_repeatedly_failed_items", 0, None,
      "commodore_tenant_suspension_sync_read_failures_total"),
     ("PurserProviderWebhookInboxStuck", "purser_provider_webhook_inbox_repeatedly_failed_items", 0, None,

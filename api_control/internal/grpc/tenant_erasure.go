@@ -16,8 +16,9 @@ func (s *CommodoreServer) tenantErasure() *erasureserver.Server {
 	}
 }
 
-// erasureBlockers names why the account must stay: it is still open, or the
-// platform itself depends on it.
+// erasureBlockers names why the account must stay: it is still open, the
+// platform itself depends on it, or an operator decided something about its
+// abuse. The last keeps an erasure from ending that decision.
 func (s *CommodoreServer) erasureBlockers(ctx context.Context, tenantID string) ([]*erasurepb.ErasureBlocker, error) {
 	q := commodoredb.New(s.db)
 	var blockers []*erasurepb.ErasureBlocker
@@ -37,6 +38,13 @@ func (s *CommodoreServer) erasureBlockers(ctx context.Context, tenantID string) 
 	}
 	if !closed {
 		blockers = append(blockers, &erasurepb.ErasureBlocker{Code: erasureserver.BlockerAccountOpen, Detail: "the account is not closed"})
+	}
+	holds, err := q.ListTenantAbuseHolds(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	for _, hold := range holds {
+		blockers = append(blockers, &erasurepb.ErasureBlocker{Code: hold.Kind, Detail: hold.Detail})
 	}
 	return blockers, nil
 }

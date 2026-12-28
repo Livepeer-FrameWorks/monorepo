@@ -270,6 +270,15 @@ groups:
           summary: "Tenant closure is awaiting synchronization"
           description: 'A closed tenant''s Quartermaster teardown has failed more than once, or Commodore cannot read its closure queue from its database. Commodore retries every minute and logs each failure as "Finish tenant closure" with tenant_id and the Quartermaster error. frameworks cluster doctor --deep names the affected tenants; frameworks admin tenants get <tenant> shows the Quartermaster synchronization as failing, with its attempts and that error. Restore Commodore''s connection to Quartermaster, or Commodore''s database for read failures; the closure completes on the next retry. Access is already revoked locally, so users stay closed while this fires.'
 
+      - alert: CommodoreTenantErasureStalled
+        expr: max(commodore_tenant_erasures_stalled_items) > 0 or max(increase(commodore_tenant_erasure_read_failures_total[2m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "An account erasure makes no progress"
+          description: "No service has erased a row or finished its part of an account erasure for a week, or Commodore cannot read its erasure queue from its database. frameworks admin tenants erase status <tenant> lists every service with what it waits for, its attempts and its last error. A service that waits names the reason, such as open billing, a decision about abuse, or a part that nothing erases yet; settle that reason. A service that fails is called again within an hour: restore the connection to it, or remove the rows that keep the reported tables. The request stays open until every service recounts nothing left, so the person who asked is still owed an answer."
+
       - alert: CommodoreTenantSuspensionSyncStuck
         expr: max(commodore_tenant_suspension_sync_repeatedly_failed_items) > 0 or max(increase(commodore_tenant_suspension_sync_read_failures_total[2m])) > 1
         for: 5m

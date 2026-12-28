@@ -640,6 +640,8 @@ PROM
 cat >"$work/commodore-quiet.prom" <<'PROM'
 commodore_tenant_account_closure_repeatedly_failed_items 0
 commodore_tenant_account_closure_read_failures_total 0
+commodore_tenant_erasures_stalled_items 0
+commodore_tenant_erasure_read_failures_total 0
 commodore_tenant_suspension_sync_repeatedly_failed_items 0
 commodore_tenant_suspension_sync_read_failures_total 0
 PROM
