@@ -1044,7 +1044,7 @@ const propagateDVRChapterRetention = `-- name: PropagateDVRChapterRetention :exe
 UPDATE foghorn.artifacts a SET retention_until = $1, updated_at = NOW()
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = $2
-  AND a.artifact_hash = c.playback_artifact_hash
+  AND a.origin_id = c.chapter_id
   AND a.tenant_id = $3::uuid
   AND a.origin_type = 'dvr_chapter'
   AND a.federated_pointer = false
@@ -1057,6 +1057,8 @@ type PropagateDVRChapterRetentionParams struct {
 	TenantID       string       `db:"tenant_id" json:"tenant_id"`
 }
 
+// A chapter's playback artifact is found by its chapter id (origin_id), which it carries from allocation on;
+// dvr_chapters.playback_artifact_hash is set only when the chapter's finalization is claimed, later.
 func (q *Queries) PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, propagateDVRChapterRetention, arg.RetentionUntil, arg.ArtifactHash, arg.TenantID)
 	if err != nil {

@@ -11,17 +11,28 @@ import (
 )
 
 const ensureChapterPlaybackArtifact = `-- name: EnsureChapterPlaybackArtifact :exec
+WITH parent AS (
+    SELECT p.retention_until
+    FROM foghorn.artifacts p
+    WHERE p.artifact_hash = $8 AND p.artifact_type = 'dvr'
+      AND p.tenant_id = $2::uuid
+    FOR SHARE
+)
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, user_id, internal_name, stream_internal_name,
     origin_type, origin_id, library_visible, status, storage_location, sync_status, format,
     origin_cluster_id, retention_until, created_at, updated_at
-) VALUES (
+)
+SELECT
     $1, 'vod', $2::uuid, NULLIF($3::text, '')::uuid,
     $4, $5, 'dvr_chapter', $6, false,
     'finalizing', 'pending', 'pending', 'mkv', NULLIF($7::text, ''),
-    $8, NOW(), NOW()
-)
-ON CONFLICT (artifact_hash) DO NOTHING
+    (SELECT retention_until FROM parent), NOW(), NOW()
+ON CONFLICT (artifact_hash) DO UPDATE SET retention_until = EXCLUDED.retention_until, updated_at = NOW()
+WHERE foghorn.artifacts.origin_type = 'dvr_chapter'
+  AND foghorn.artifacts.retention_until IS NULL
+  AND EXCLUDED.retention_until IS NOT NULL
+  AND foghorn.artifacts.status <> 'deleted'
 `
 
 type EnsureChapterPlaybackArtifactParams struct {
@@ -32,9 +43,14 @@ type EnsureChapterPlaybackArtifactParams struct {
 	StreamInternalName sql.NullString `db:"stream_internal_name" json:"stream_internal_name"`
 	ChapterID          sql.NullString `db:"chapter_id" json:"chapter_id"`
 	OriginClusterID    string         `db:"origin_cluster_id" json:"origin_cluster_id"`
-	RetentionUntil     sql.NullTime   `db:"retention_until" json:"retention_until"`
+	DvrHash            string         `db:"dvr_hash" json:"dvr_hash"`
 }
 
+// The chapter takes its recording's retention as committed when the row is written, not as the caller read it.
+// FOR SHARE orders the insert against FinalizeDVR, which updates the recording row and then copies its retention
+// to the chapters: an insert that locks first commits before FinalizeDVR's copy runs (and is found by it); one
+// that waits reads the retention FinalizeDVR committed. A row an earlier allocation left without a retention
+// takes the recording's; chapters have no retention of their own (Commodore refuses chapter overrides).
 func (q *Queries) EnsureChapterPlaybackArtifact(ctx context.Context, arg EnsureChapterPlaybackArtifactParams) error {
 	_, err := q.db.ExecContext(ctx, ensureChapterPlaybackArtifact,
 		arg.ArtifactHash,
@@ -44,7 +60,7 @@ func (q *Queries) EnsureChapterPlaybackArtifact(ctx context.Context, arg EnsureC
 		arg.StreamInternalName,
 		arg.ChapterID,
 		arg.OriginClusterID,
-		arg.RetentionUntil,
+		arg.DvrHash,
 	)
 	return err
 }

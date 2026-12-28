@@ -544,8 +544,7 @@ type parentDVR struct {
 	originClusterID    string
 	storageClusterID   string
 	recordingNode      string
-	// retentionUntil is the parent DVR's retention horizon; a chapter inherits it at
-	// allocation so the chapter's lifetime always tracks the parent (keep-forever ⇒ NULL).
+	// retentionUntil is the parent DVR's retention horizon (keep-forever ⇒ NULL).
 	retentionUntil sql.NullTime
 	// recordingActive is true while the DVR still accepts segments into its
 	// ledger; startedAtMs is its first recorded media (0 when none yet).
@@ -710,19 +709,14 @@ func (q *ChapterFinalizationQueue) mintChapterPlaybackID(ctx context.Context, ch
 
 func (q *ChapterFinalizationQueue) ensurePlaybackArtifactRow(ctx context.Context, hash string, c control.DVRChapterRow, parent parentDVR) error {
 	internalName := chapterInternalName(hash)
-	// A chapter inherits the parent DVR's retention horizon at allocation (keep-forever ⇒ NULL),
-	// so its lifetime tracks the parent. Later parent-retention changes are propagated by
-	// control.PropagateChapterRetention.
-	retentionUntil := sql.NullTime{}
-	if parent.retentionUntil.Valid {
-		retentionUntil = parent.retentionUntil
-	}
+	// The chapter takes the parent DVR's retention inside the insert, ordered against FinalizeDVR (see
+	// EnsureChapterPlaybackArtifact), so its lifetime tracks the parent whatever the stop order. Later
+	// parent-retention changes are propagated by control.PropagateChapterRetention.
 	return foghorndb.New(q.db).EnsureChapterPlaybackArtifact(ctx, foghorndb.EnsureChapterPlaybackArtifactParams{
-		ArtifactHash: hash, TenantID: parent.tenantID, UserID: parent.userID,
+		ArtifactHash: hash, TenantID: parent.tenantID, UserID: parent.userID, DvrHash: c.ArtifactHash,
 		InternalName:       sql.NullString{String: internalName, Valid: true},
 		StreamInternalName: sql.NullString{String: parent.streamInternalName, Valid: true},
 		ChapterID:          sql.NullString{String: c.ChapterID, Valid: true}, OriginClusterID: parent.originClusterID,
-		RetentionUntil: retentionUntil,
 	})
 }
 

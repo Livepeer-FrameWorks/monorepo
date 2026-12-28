@@ -77,6 +77,11 @@ type Querier interface {
 	AuditStorageThumbnailPointers(ctx context.Context, assetKeys []string) ([]AuditStorageThumbnailPointersRow, error)
 	BackfillArtifactOriginCluster(ctx context.Context, arg BackfillArtifactOriginClusterParams) error
 	BackfillCatalogRevisions(ctx context.Context, arg BackfillCatalogRevisionsParams) (int64, error)
+	// Gives a chapter that an allocation racing its recording's stop left without a retention the retention of its
+	// recording. Only a recording with a retention counts: a recording kept forever keeps its chapters forever too.
+	// Chapters have no retention of their own (Commodore refuses chapter overrides), so a chapter without one beside a
+	// recording with one is always that race. operator_retain_until is a separate column and stays as it is.
+	BackfillChapterRetentionBatch(ctx context.Context, batchSize int32) (BackfillChapterRetentionBatchRow, error)
 	BackfillFederatedArtifactLifecycleBatch(ctx context.Context, batchSize int32) (BackfillFederatedArtifactLifecycleBatchRow, error)
 	BackfillFederatedPointerPurgeEligibilityBatch(ctx context.Context, batchSize int32) (BackfillFederatedPointerPurgeEligibilityBatchRow, error)
 	BackfillOriginCluster(ctx context.Context, arg BackfillOriginClusterParams) (int64, error)
@@ -211,6 +216,10 @@ type Querier interface {
 	CountActivePullStreamSessions(ctx context.Context, arg CountActivePullStreamSessionsParams) (int32, error)
 	CountActiveTenantIngestSessions(ctx context.Context, tenantID string) (int32, error)
 	CountActiveThumbnailJobs(ctx context.Context) (int64, error)
+	// Counts the rows the next BackfillChapterRetentionBatch would select, without locking them, for a dry run's
+	// read-only transaction.
+	CountChapterRetentionBatch(ctx context.Context, batchSize int32) (int64, error)
+	CountChaptersMissingRecordingRetention(ctx context.Context) (int64, error)
 	// uploaded_count is the segments whose objects are in S3. reclaimed_count is
 	// the segments freed after the finalized chapter that owns them took their
 	// media: stored, though no longer as segment objects.
@@ -339,6 +348,11 @@ type Querier interface {
 	EnqueueStagingCleanup(ctx context.Context, arg EnqueueStagingCleanupParams) error
 	EnqueueThumbnailCleanup(ctx context.Context, arg EnqueueThumbnailCleanupParams) error
 	EnqueueThumbnailCleanupDeferred(ctx context.Context, arg EnqueueThumbnailCleanupDeferredParams) error
+	// The chapter takes its recording's retention as committed when the row is written, not as the caller read it.
+	// FOR SHARE orders the insert against FinalizeDVR, which updates the recording row and then copies its retention
+	// to the chapters: an insert that locks first commits before FinalizeDVR's copy runs (and is found by it); one
+	// that waits reads the retention FinalizeDVR committed. A row an earlier allocation left without a retention
+	// takes the recording's; chapters have no retention of their own (Commodore refuses chapter overrides).
 	EnsureChapterPlaybackArtifact(ctx context.Context, arg EnsureChapterPlaybackArtifactParams) error
 	EnsureConfigSeedVersionAtLeast(ctx context.Context, arg EnsureConfigSeedVersionAtLeastParams) error
 	EnterThumbnailPublishing(ctx context.Context, arg EnterThumbnailPublishingParams) (int64, error)
@@ -1164,6 +1178,8 @@ type Querier interface {
 	// moves its finalize node to last_finalize_node_id when the attempt ends.
 	ProcessingJobHeldOnNode(ctx context.Context, arg ProcessingJobHeldOnNodeParams) (bool, error)
 	ProjectProcessingArtifactStatus(ctx context.Context, arg ProjectProcessingArtifactStatusParams) error
+	// A chapter's playback artifact is found by its chapter id (origin_id), which it carries from allocation on;
+	// dvr_chapters.playback_artifact_hash is set only when the chapter's finalization is claimed, later.
 	PropagateDVRChapterRetention(ctx context.Context, arg PropagateDVRChapterRetentionParams) (int64, error)
 	PruneMediaAuthorityApplyAudit(ctx context.Context, arg PruneMediaAuthorityApplyAuditParams) (int64, error)
 	// With allow_edge_copies, complete node copies may exist: they are of another

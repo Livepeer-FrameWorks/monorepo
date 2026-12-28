@@ -19,6 +19,7 @@ const (
 	FederatedArtifactLifecycleID       = "foghorn_federated_artifact_lifecycle_v0_3_0"
 	FederatedPointerPurgeEligibilityID = "foghorn_federated_pointer_purge_eligibility_v0_3_0"
 	TerminalSyncStatusID               = "foghorn_terminal_sync_status_v0_3_13"
+	ChapterRetentionID                 = "foghorn_chapter_retention_from_recording_v0_3_26"
 )
 
 var registerOnce sync.Once
@@ -43,6 +44,12 @@ func Register() {
 			Description: "settle sync_status on artifacts that reached a terminal status while a sync was in progress",
 			Run:         runTerminalSyncStatus,
 			Verify:      verifyTerminalSyncStatus,
+		})
+		datamigrate.Register(datamigrate.Migration{
+			ID: ChapterRetentionID, Service: "foghorn", IntroducedIn: "v0.3.26",
+			Description: "give chapters left without a retention by a stop race the retention of their recording",
+			Run:         runChapterRetention,
+			Verify:      verifyChapterRetention,
 		})
 	})
 }
@@ -161,6 +168,44 @@ func verifyTerminalSyncStatus(ctx context.Context, db datamigrate.DB) error {
 	return nil
 }
 
+func runChapterRetention(ctx context.Context, db datamigrate.DB, opts datamigrate.RunOptions) (datamigrate.Progress, error) {
+	batchSize := opts.BatchSize
+	if batchSize <= 0 {
+		batchSize = 1000
+	}
+	queries, err := generatedQueries(db)
+	if err != nil {
+		return datamigrate.Progress{}, err
+	}
+	if opts.DryRun {
+		pending, countErr := queries.CountChapterRetentionBatch(ctx, int32(batchSize))
+		if countErr != nil {
+			return datamigrate.Progress{}, fmt.Errorf("preview chapter retention: %w", countErr)
+		}
+		return previewProgress(pending, batchSize), nil
+	}
+	row, err := queries.BackfillChapterRetentionBatch(ctx, int32(batchSize))
+	if err != nil {
+		return datamigrate.Progress{}, fmt.Errorf("backfill chapter retention: %w", err)
+	}
+	return datamigrate.Progress{Scanned: row.ScannedCount, Changed: row.ChangedCount, Done: row.ScannedCount < int64(batchSize)}, nil
+}
+
+func verifyChapterRetention(ctx context.Context, db datamigrate.DB) error {
+	queries, err := generatedQueries(db)
+	if err != nil {
+		return err
+	}
+	remaining, err := queries.CountChaptersMissingRecordingRetention(ctx)
+	if err != nil {
+		return fmt.Errorf("verify chapter retention: %w", err)
+	}
+	if remaining != 0 {
+		return fmt.Errorf("chapter retention has %d chapters remaining", remaining)
+	}
+	return nil
+}
+
 // previewProgress reports a dry run's next batch as would-change rows. A dry
 // run receives a read-only transaction, so it counts that batch instead of
 // locking and updating it; the Done rule matches the writing batch.
@@ -177,7 +222,7 @@ func generatedQueries(db datamigrate.DB) (*foghorndb.Queries, error) {
 }
 
 var runRegisteredBackground = func(ctx context.Context, db *sql.DB, batchSize int) error {
-	for _, id := range []string{FederatedArtifactLifecycleID, FederatedPointerPurgeEligibilityID, TerminalSyncStatusID} {
+	for _, id := range []string{FederatedArtifactLifecycleID, FederatedPointerPurgeEligibilityID, TerminalSyncStatusID, ChapterRetentionID} {
 		if err := datamigrate.HandleRun(ctx, func() (*sql.DB, error) { return db, nil }, io.Discard, []string{
 			id, "--batch-size", strconv.Itoa(batchSize),
 		}); err != nil {

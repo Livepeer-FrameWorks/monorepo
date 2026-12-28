@@ -1568,6 +1568,8 @@ FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestClaimIngestP
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestEndIngestSessionsForStreamEnd_KeepsReconnectAdmittedBeforeLingeringEnd_RealPG|TestEndIngestSessionsForStreamEnd_KeepsGenerationWithoutPlayableEventTime_RealPG|TestReturningNodeRegistersWhileItsLostSessionsEnd_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestAdoptResumedDVR_RealPG|TestDetachEndedWriterFromLiveSession_RealPG|TestDVRFinalizedDurationIsTheRecordedSpan_RealPG|TestDVRStoppedDeletedRetiresReportingNodePlacement_RealPG|TestDVRStoppedWithoutWriterSettlesRecording_RealPG|TestDVRStopReportFromUnacknowledgedHandoffWriterSettles_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestProjectSourceIfCurrentEndsConfirmationWhoseCommitAckWasLost_RealPG
+FOGHORN_CHAPTER_RETENTION_REALPG_TESTS := TestLastChapterCarriesItsRecordingsRetentionWhateverTheStopOrder_RealPG|TestChapterOfARecordingKeptForeverHasNoRetention_RealPG
+FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|$(FOGHORN_CHAPTER_RETENTION_REALPG_TESTS)
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestThumbnailRecoveryDiscardsFailedAttemptsKeepingHeldKeys_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestThumbnailJobLeavesPublishedAssetUntouched_RealPG
 FOGHORN_CONTROL_REALPG_TESTS := $(FOGHORN_CONTROL_REALPG_TESTS)|TestFailedRecordingCompletesWhenItsSegmentsUpload_RealPG|TestRepairFailedDVRIsOneGuardedTransition_RealPG
@@ -1934,7 +1936,7 @@ MC_postgres/foghorn-jobs = api_balancing -tags schema_verify -run '$(FOGHORN_JOB
 MC_postgres/foghorn-federation = api_balancing -tags schema_verify -run '$(FOGHORN_FEDERATION_REALPG_TESTS)' -count=1 -timeout 600s ./internal/federation/
 MC_postgres/foghorn-media-authority = api_balancing -tags schema_verify -run '$(FOGHORN_MEDIA_AUTHORITY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/mediaauthority/
 MC_postgres/foghorn-triggers = api_balancing -tags schema_verify -run '$(FOGHORN_TRIGGERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/triggers/
-MC_postgres/foghorn-data-migration-dry-runs = api_balancing -tags schema_verify -run '^TestEveryFoghornDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+MC_postgres/foghorn-data-migration-dry-runs = api_balancing -tags schema_verify -run '^(TestEveryFoghornDataMigrationDryRunIsReadOnly|TestChapterRetentionBackfillTakesTheRecordingsRetention)_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 MC_postgres/purser-stripe = api_billing -tags schema_verify -run 'TestStripeMeterEventRepository_RealPG' -count=1 -timeout 600s ./internal/stripe/
 MC_postgres/purser-billing = api_billing -tags schema_verify -run 'TestLoadEffectiveTierPartialOverrides_RealPG|TestPlacementTariffSnapshot_RealPG|TestPlacementPriceBoundaries_RealPG|TestPlacementAllowanceUsage_RealPG' -count=1 -timeout 600s ./internal/billing/ ./internal/pricing/
 MC_postgres/purser-tieraccess = api_billing -tags schema_verify -run 'TestTierAccessEligibilityQuery_RealPG|TestDNSEntitlementUpgradeCatalogAndSuspendedLookup_RealPG' -count=1 -timeout 600s ./internal/tieraccess/
@@ -2154,6 +2156,11 @@ verify-pull-ingest-yugabyte: verify-yugabyte-shared-fixture
 	@$(CONTRACT_GO_TEST) api_tenants yugabyte/pull-cluster-capability -tags schema_verify -run '^TestUpdateClusterFields_RealYugabyte$$' -count=1 -timeout 240s ./internal/grpc/
 	@$(CONTRACT_GO_TEST) api_balancing yugabyte/pull-ingest -tags schema_verify -run '^(TestPullIngestSessions|TestPullAndPushShareTenantStreamCap)_RealYugabyte$$' -count=1 -timeout 300s ./internal/control/
 
+.PHONY: verify-chapter-retention-db
+verify-chapter-retention-db:
+	@$(CONTRACT_GO_TEST) api_balancing postgres/chapter-retention -tags schema_verify -run '^($(FOGHORN_CHAPTER_RETENTION_REALPG_TESTS))$$' -v -count=1 -timeout 300s ./internal/control/
+	@$(CONTRACT_GO_TEST) api_balancing postgres/chapter-retention-backfill -tags schema_verify -run '^(TestEveryFoghornDataMigrationDryRunIsReadOnly|TestChapterRetentionBackfillTakesTheRecordingsRetention)_RealPG$$' -v -count=1 -timeout 300s ./internal/datamigrations/
+
 .PHONY: verify-publisher-stop-db verify-publisher-stop-yugabyte
 verify-publisher-stop-db:
 	@$(CONTRACT_GO_TEST) api_control postgres/stream-delete-stop -tags schema_verify -run '^TestDeleteStream(WaitsForDurableIngestRevocation|RevocationFailureRollsBackDeletion)_RealPG$$' -count=1 -timeout 180s ./internal/grpc/
@@ -2179,7 +2186,7 @@ verify-foghorn-db: verify-foghorn-test-selection
 	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-federation -tags schema_verify -run '$(FOGHORN_FEDERATION_REALPG_TESTS)' -count=1 -timeout 600s ./internal/federation/
 	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-media-authority -tags schema_verify -run '$(FOGHORN_MEDIA_AUTHORITY_REALPG_TESTS)' -count=1 -timeout 600s ./internal/mediaauthority/
 	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-triggers -tags schema_verify -run '$(FOGHORN_TRIGGERS_REALPG_TESTS)' -count=1 -timeout 600s ./internal/triggers/
-	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-data-migration-dry-runs -tags schema_verify -run '^TestEveryFoghornDataMigrationDryRunIsReadOnly_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
+	@$(CONTRACT_GO_TEST) api_balancing postgres/foghorn-data-migration-dry-runs -tags schema_verify -run '^(TestEveryFoghornDataMigrationDryRunIsReadOnly|TestChapterRetentionBackfillTakesTheRecordingsRetention)_RealPG$$' -count=1 -timeout 300s ./internal/datamigrations/
 	@$(YUGABYTE_FIXTURE) $(MAKE) --no-print-directory -k -j1 verify-yugabyte-foghorn-contracts verify-yugabyte-distributed-foghorn
 
 verify-foghorn-valkey: verify-foghorn-test-selection

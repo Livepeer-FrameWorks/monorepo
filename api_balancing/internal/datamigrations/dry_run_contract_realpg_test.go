@@ -37,6 +37,14 @@ VALUES ('dryrunpurgeclock00000000000001', 'vod', $1, 'ready', true, 'remote-a', 
 		// as syncing.
 		{`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, sync_status)
 VALUES ('dryrunterminalsync000000000001', 'clip', $1, 'deleted', 'in_progress')`, []any{tenantID}},
+		// foghorn_chapter_retention_from_recording_v0_3_26: a recording with a
+		// retention whose chapter has none.
+		{`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, retention_until)
+VALUES ('dryrunchapterretentiondvr000001', 'dvr', $1, 'completed', NOW() + INTERVAL '30 days')`, []any{tenantID}},
+		{`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, start_ms, end_ms, state)
+VALUES ('dryrunchapter', 'dryrunchapterretentiondvr000001', 'fixed_interval', 0, 60000, 'closed')`, nil},
+		{`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id, library_visible)
+VALUES ('dryrunchapterretentionplay00001', 'vod', $1, 'ready', 'dvr_chapter', 'dryrunchapter', false)`, []any{tenantID}},
 	} {
 		if _, err := db.ExecContext(ctx, seed.query, seed.args...); err != nil {
 			t.Fatalf("seed: %v\n%s", err, seed.query)
@@ -60,5 +68,6 @@ VALUES ('dryrunterminalsync000000000001', 'clip', $1, 'deleted', 'in_progress')`
 		FederatedArtifactLifecycleID:       datamigratetest.ExpectChanged,
 		FederatedPointerPurgeEligibilityID: datamigratetest.ExpectChanged,
 		TerminalSyncStatusID:               datamigratetest.ExpectChanged,
+		ChapterRetentionID:                 datamigratetest.ExpectChanged,
 	})
 }

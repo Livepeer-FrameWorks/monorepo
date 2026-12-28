@@ -850,7 +850,8 @@ func DeleteChapter(ctx context.Context, chapterID string) error {
 // PropagateChapterRetention copies a parent DVR's retention horizon onto every child chapter
 // playback artifact, so a chapter's lifetime always tracks the parent. `until` is a time.Time
 // for a concrete horizon or nil for keep-forever (NULL). Child chapters are the vod artifacts
-// linked through their dvr_chapters row's playback_artifact_hash. Returns the number of chapter
+// whose origin_id is one of the recording's chapter ids, so a playback artifact allocated before its chapter row
+// names it is included. Returns the number of chapter
 // artifacts updated. Deleted rows are left alone (their retention is moot).
 func PropagateChapterRetention(ctx context.Context, tenantID, dvrHash string, until interface{}) (int64, error) {
 	if db == nil {

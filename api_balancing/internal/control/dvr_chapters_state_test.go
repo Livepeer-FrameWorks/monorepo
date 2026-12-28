@@ -129,11 +129,11 @@ func TestMarkChapterFinalizedTx_ReturnsRowCount(t *testing.T) {
 }
 
 // PropagateChapterRetention pushes the parent DVR's retention horizon onto its child chapter
-// artifacts (linked via dvr_chapters.playback_artifact_hash), returning the count updated.
+// artifacts (found by their chapter id, origin_id), returning the count updated.
 func TestPropagateChapterRetention(t *testing.T) {
 	mock := setupChapterTest(t)
 	until := time.Unix(1800000000, 0)
-	mock.ExpectExec(`UPDATE foghorn.artifacts a\s+SET retention_until = \$1.*FROM foghorn.dvr_chapters c\s+WHERE c.artifact_hash = \$2\s+AND a.artifact_hash = c.playback_artifact_hash`).
+	mock.ExpectExec(`UPDATE foghorn.artifacts a\s+SET retention_until = \$1.*FROM foghorn.dvr_chapters c\s+WHERE c.artifact_hash = \$2\s+AND a.origin_id = c.chapter_id`).
 		WithArgs(until, "dvr-1", "tenant-1").
 		WillReturnResult(sqlmock.NewResult(0, 2))
 	n, err := PropagateChapterRetention(context.Background(), "tenant-1", "dvr-1", until)

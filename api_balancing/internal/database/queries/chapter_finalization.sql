@@ -32,14 +32,30 @@ WHERE c.state = 'closed'
 GROUP BY n.node_id;
 
 -- name: EnsureChapterPlaybackArtifact :exec
+-- The chapter takes its recording's retention as committed when the row is written, not as the caller read it.
+-- FOR SHARE orders the insert against FinalizeDVR, which updates the recording row and then copies its retention
+-- to the chapters: an insert that locks first commits before FinalizeDVR's copy runs (and is found by it); one
+-- that waits reads the retention FinalizeDVR committed. A row an earlier allocation left without a retention
+-- takes the recording's; chapters have no retention of their own (Commodore refuses chapter overrides).
+WITH parent AS (
+    SELECT p.retention_until
+    FROM foghorn.artifacts p
+    WHERE p.artifact_hash = sqlc.arg(dvr_hash) AND p.artifact_type = 'dvr'
+      AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+    FOR SHARE
+)
 INSERT INTO foghorn.artifacts (
     artifact_hash, artifact_type, tenant_id, user_id, internal_name, stream_internal_name,
     origin_type, origin_id, library_visible, status, storage_location, sync_status, format,
     origin_cluster_id, retention_until, created_at, updated_at
-) VALUES (
+)
+SELECT
     sqlc.arg(artifact_hash), 'vod', sqlc.arg(tenant_id)::uuid, NULLIF(sqlc.arg(user_id)::text, '')::uuid,
     sqlc.arg(internal_name), sqlc.arg(stream_internal_name), 'dvr_chapter', sqlc.arg(chapter_id), false,
     'finalizing', 'pending', 'pending', 'mkv', NULLIF(sqlc.arg(origin_cluster_id)::text, ''),
-    sqlc.narg(retention_until), NOW(), NOW()
-)
-ON CONFLICT (artifact_hash) DO NOTHING;
+    (SELECT retention_until FROM parent), NOW(), NOW()
+ON CONFLICT (artifact_hash) DO UPDATE SET retention_until = EXCLUDED.retention_until, updated_at = NOW()
+WHERE foghorn.artifacts.origin_type = 'dvr_chapter'
+  AND foghorn.artifacts.retention_until IS NULL
+  AND EXCLUDED.retention_until IS NOT NULL
+  AND foghorn.artifacts.status <> 'deleted';

@@ -203,10 +203,12 @@ ORDER BY c.start_ms DESC, c.chapter_id DESC LIMIT 1;
 DELETE FROM foghorn.dvr_chapters WHERE chapter_id = $1;
 
 -- name: PropagateDVRChapterRetention :execrows
+-- A chapter's playback artifact is found by its chapter id (origin_id), which it carries from allocation on;
+-- dvr_chapters.playback_artifact_hash is set only when the chapter's finalization is claimed, later.
 UPDATE foghorn.artifacts a SET retention_until = sqlc.narg(retention_until), updated_at = NOW()
 FROM foghorn.dvr_chapters c
 WHERE c.artifact_hash = sqlc.arg(artifact_hash)
-  AND a.artifact_hash = c.playback_artifact_hash
+  AND a.origin_id = c.chapter_id
   AND a.tenant_id = sqlc.arg(tenant_id)::uuid
   AND a.origin_type = 'dvr_chapter'
   AND a.federated_pointer = false
