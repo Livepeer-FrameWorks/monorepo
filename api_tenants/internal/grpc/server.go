@@ -158,6 +158,12 @@ const (
 	// api_balancing/cmd/foghorn), the longest gap between reports of an
 	// unchanged edge.
 	foghornEdgeSnapshotInterval = 60 * time.Second
+	// foghornEdgeReportGap is the longest time between two stored reports of
+	// an unchanged edge when none is lost: the interval plus the time Foghorn
+	// lets one report run. Reports land around the exact interval, so a
+	// refresh bound built from the interval alone lets one lost report reach
+	// the stale bound.
+	foghornEdgeReportGap = foghornEdgeSnapshotInterval + 10*time.Second
 	// edgeHeartbeatReaderWindow is the shortest last_heartbeat freshness
 	// window applied to a node only Foghorn reports: the web console counts a
 	// heartbeat as recent for 5 minutes. The 90 s windows of the GraphQL
@@ -177,8 +183,8 @@ const (
 // the stored stamp is old enough that, after one lost or late report, a reader
 // could otherwise see it go stale.
 var (
-	edgeHeartbeatRefreshAfterSeconds          = quartermasterdb.HealthRefreshAfterSeconds(int(edgeHeartbeatReaderWindow/time.Second), foghornEdgeSnapshotInterval)
-	controlCellObservationRefreshAfterSeconds = quartermasterdb.HealthRefreshAfterSeconds(int(controlCellObservationWindow/time.Second), foghornEdgeSnapshotInterval)
+	edgeHeartbeatRefreshAfterSeconds          = quartermasterdb.HealthRefreshAfterSeconds(int(edgeHeartbeatReaderWindow/time.Second), foghornEdgeReportGap)
+	controlCellObservationRefreshAfterSeconds = quartermasterdb.HealthRefreshAfterSeconds(int(controlCellObservationWindow/time.Second), foghornEdgeReportGap)
 	meshHeartbeatRefreshAfterSeconds          = quartermasterdb.HealthRefreshAfterSeconds(int(meshHeartbeatReaderWindow/time.Second), privateerSyncInterval)
 )
 
@@ -5956,11 +5962,28 @@ type instBefore struct {
 	exists            bool
 }
 
+// latestNodeReports returns one entry per named node in node_id order: the
+// last one of a node named twice. The fixed order makes overlapping reports
+// lock node rows in the same sequence.
+func latestNodeReports(nodes []*quartermasterpb.NodeAliveness) []*quartermasterpb.NodeAliveness {
+	latest := make(map[string]*quartermasterpb.NodeAliveness, len(nodes))
+	for _, n := range nodes {
+		if id := strings.TrimSpace(n.GetNodeId()); id != "" {
+			latest[id] = n
+		}
+	}
+	out := make([]*quartermasterpb.NodeAliveness, 0, len(latest))
+	for _, id := range slices.Sorted(maps.Keys(latest)) {
+		out = append(out, latest[id])
+	}
+	return out
+}
+
 func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quartermasterpb.ReportAliveNodesRequest) (*emptypb.Empty, error) {
 	if err := requireServiceOrPlatformOperator(ctx, "ReportAliveNodes"); err != nil {
 		return nil, err
 	}
-	nodes := req.GetNodes()
+	nodes := latestNodeReports(req.GetNodes())
 	if len(nodes) == 0 {
 		return &emptypb.Empty{}, nil
 	}
@@ -5980,9 +6003,6 @@ func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quarter
 
 	for _, n := range nodes {
 		id := strings.TrimSpace(n.GetNodeId())
-		if id == "" {
-			continue
-		}
 		u := nodeUpdate{
 			nodeID:    id,
 			clusterID: strings.TrimSpace(n.GetClusterId()),
@@ -6010,9 +6030,6 @@ func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quarter
 			})
 		}
 	}
-	if len(updates) == 0 {
-		return &emptypb.Empty{}, nil
-	}
 
 	// Ensure edge service rows exist BEFORE the main tx: ensureServiceExists
 	// uses its own transaction with an advisory lock. Catalog rows are never
@@ -6026,7 +6043,7 @@ func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quarter
 		}
 		s.ensuredEdgeServices.Store(mapping.serviceType, struct{}{})
 	}
-	refreshAfter := quartermasterdb.HealthRefreshAfterSeconds(s.physicalEndpointStaleSeconds, foghornEdgeSnapshotInterval)
+	refreshAfter := quartermasterdb.HealthRefreshAfterSeconds(s.physicalEndpointStaleSeconds, foghornEdgeReportGap)
 
 	var priorNodes map[string]nodeBefore
 	var priorInst map[string]instBefore
@@ -6111,7 +6128,7 @@ func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quarter
 			observedAts := make([]time.Time, 0, len(nodes))
 			for _, n := range nodes {
 				id := strings.TrimSpace(n.GetNodeId())
-				if id == "" || n.GetObservedAt() == nil {
+				if n.GetObservedAt() == nil {
 					continue
 				}
 				observedNodeIDs = append(observedNodeIDs, id)
@@ -6124,41 +6141,48 @@ func (s *QuartermasterServer) ReportAliveNodes(ctx context.Context, req *quarter
 			}
 		}
 
-		// UPSERT derived edge service rows. We only INSERT when the derivation is true:
-		// don't materialise rows for caps a node has never advertised.
-		// For caps that flip false on an existing row we UPDATE to 'unhealthy'.
+		// Derived edge service rows. A row is inserted only when the derivation
+		// is true: a capability the node never advertised gets no row. A
+		// capability that turned false on an existing row becomes 'unhealthy'.
+		var healthyCaps quartermasterdb.UpsertHealthyEdgeInstancesParams
+		var droppedCaps quartermasterdb.MarkEdgeInstancesUnhealthyParams
+		healthyCaps.RefreshAfterSeconds = refreshAfter
 		for _, c := range caps {
-			key := c.nodeID + "|" + c.serviceType
-			_, hadRow := priorInst[key]
+			_, hadRow := priorInst[c.nodeID+"|"+c.serviceType]
 			switch {
 			case c.healthy:
-				// Operator status is authoritative over capability flags: a node in
-				// maintenance/offline/retired/evicted must not be re-enabled by a
-				// stale Foghorn heartbeat. The INSERT...SELECT only emits a row when
-				// the persisted node row is active, so the same upsert can revive an
-				// edge capability after the operator marks the node active again.
-				instanceID := fmt.Sprintf("edge-cap-%s-%s", c.nodeID, c.serviceType)
-				if execErr := txQueries.UpsertHealthyEdgeInstance(ctx, quartermasterdb.UpsertHealthyEdgeInstanceParams{
-					InstanceID: instanceID, NodeID: c.nodeID, ServiceType: c.serviceType,
-					RefreshAfterSeconds: refreshAfter,
-				}); execErr != nil {
-					return fmt.Errorf("upsert healthy edge instance: %w", execErr)
-				}
-			case !c.healthy && hadRow:
-				if execErr := txQueries.MarkEdgeInstanceUnhealthy(ctx, quartermasterdb.MarkEdgeInstanceUnhealthyParams{
-					ServiceType: c.serviceType, NodeID: c.nodeID,
-				}); execErr != nil {
-					return fmt.Errorf("mark edge instance unhealthy: %w", execErr)
-				}
+				healthyCaps.NodeIDs = append(healthyCaps.NodeIDs, c.nodeID)
+				healthyCaps.ServiceTypes = append(healthyCaps.ServiceTypes, c.serviceType)
+			case hadRow:
+				droppedCaps.NodeIDs = append(droppedCaps.NodeIDs, c.nodeID)
+				droppedCaps.ServiceTypes = append(droppedCaps.ServiceTypes, c.serviceType)
 			}
 		}
-		return s.activateReportedPrivateClusters(ctx, tx, nodes)
+		if execErr := txQueries.MarkEdgeInstancesUnhealthy(ctx, droppedCaps); execErr != nil {
+			return fmt.Errorf("mark edge instances unhealthy: %w", execErr)
+		}
+		if activateErr := s.activateReportedPrivateClusters(ctx, tx, nodes); activateErr != nil {
+			return activateErr
+		}
+		// Operator status is authoritative over capability flags: a node in
+		// maintenance/offline/retired/evicted must not be re-enabled by a stale
+		// Foghorn heartbeat, so the statement writes only rows of active nodes.
+		// It runs last because a new row takes the mesh topology lock, which
+		// node enrollment waits for.
+		if execErr := txQueries.UpsertHealthyEdgeInstances(ctx, healthyCaps); execErr != nil {
+			return fmt.Errorf("upsert healthy edge instances: %w", execErr)
+		}
+		return nil
 	})
 	if err != nil {
-		// A failed write may be a missing catalog row; ensure the types again
-		// on the next report rather than trusting this process's memory.
-		for _, mapping := range edgeServiceTypeDerivations {
-			s.ensuredEdgeServices.Delete(mapping.serviceType)
+		// A foreign key failure may be a missing catalog row; ensure the types
+		// again on the next report rather than trusting this process's memory.
+		// Any other failure keeps them: ensuring all five again would spend the
+		// next report's deadline on work that was already done.
+		if database.SQLState(err) == "23503" {
+			for _, mapping := range edgeServiceTypeDerivations {
+				s.ensuredEdgeServices.Delete(mapping.serviceType)
+			}
 		}
 		return nil, status.Errorf(codes.Internal, "report alive nodes: %v", err)
 	}
@@ -6682,11 +6706,10 @@ func synthesizePublicHost(serviceType, clusterID, clusterName, baseURL string) s
 }
 
 func (s *QuartermasterServer) listHealthyNodes(ctx context.Context, scope quartermasterdb.NodeListScope, tenantID, clusterID, serviceType string, staleThreshold int32, assigned bool) (*quartermasterpb.ListHealthyNodesForDNSResponse, error) {
-	var rows []quartermasterdb.GetInfrastructureNodeRow
-	var totalNodes, healthyNodes int32
+	var healthy, unhealthy []quartermasterdb.GetInfrastructureNodeRow
 	err := database.RetryPostgres(ctx, database.DefaultRetryAttempts, 25*time.Millisecond, func() error {
 		var queryErr error
-		rows, totalNodes, healthyNodes, queryErr = quartermasterdb.New(s.db).ListHealthyServiceNodes(ctx, quartermasterdb.HealthyNodeFilter{
+		healthy, unhealthy, queryErr = quartermasterdb.New(s.db).ListHealthyServiceNodes(ctx, quartermasterdb.HealthyNodeFilter{
 			Scope: scope, TenantID: tenantID, ClusterID: clusterID, ServiceType: serviceType, StaleThreshold: staleThreshold, Assigned: assigned,
 		})
 		return queryErr
@@ -6694,11 +6717,18 @@ func (s *QuartermasterServer) listHealthyNodes(ctx context.Context, scope quarte
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "database error: %v", err)
 	}
-	nodes := make([]*quartermasterpb.InfrastructureNode, 0, len(rows))
-	for _, row := range rows {
-		nodes = append(nodes, nodeFromRecord(row))
+	resp := &quartermasterpb.ListHealthyNodesForDNSResponse{
+		Nodes:        make([]*quartermasterpb.InfrastructureNode, 0, len(healthy)),
+		TotalNodes:   int32(len(healthy) + len(unhealthy)),
+		HealthyNodes: int32(len(healthy)),
 	}
-	return &quartermasterpb.ListHealthyNodesForDNSResponse{Nodes: nodes, TotalNodes: totalNodes, HealthyNodes: healthyNodes}, nil
+	for _, row := range healthy {
+		resp.Nodes = append(resp.Nodes, nodeFromRecord(row))
+	}
+	for _, row := range unhealthy {
+		resp.UnhealthyNodes = append(resp.UnhealthyNodes, nodeFromRecord(row))
+	}
+	return resp, nil
 }
 
 // CreateNode creates a new node

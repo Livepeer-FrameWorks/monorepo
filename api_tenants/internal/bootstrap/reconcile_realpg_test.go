@@ -149,6 +149,13 @@ func startQuartermasterBootstrapRealPG(t *testing.T) *sql.DB {
 		}
 		return db
 	}
+	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "qm_bootstrap", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -171,10 +178,6 @@ func startQuartermasterBootstrapRealPG(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {

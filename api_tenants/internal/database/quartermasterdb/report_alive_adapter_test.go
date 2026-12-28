@@ -14,7 +14,8 @@ func TestEdgeStateQueriesOnlyUseCanonicalCapabilityRows(t *testing.T) {
 		if expectedSQL != "canonical edge capability" {
 			return nil
 		}
-		if !strings.Contains(actualSQL, "si.instance_id = 'edge-cap-' || si.node_id || '-' || svc.type") {
+		if !strings.Contains(actualSQL, "si.instance_id = 'edge-cap-' || si.node_id || '-' || svc.type") &&
+			!strings.Contains(actualSQL, "si.instance_id = 'edge-cap-' || payload.node_id || '-' || payload.service_type") {
 			return fmt.Errorf("query is not scoped to the canonical edge capability row: %s", actualSQL)
 		}
 		return nil
@@ -34,13 +35,13 @@ func TestEdgeStateQueriesOnlyUseCanonicalCapabilityRows(t *testing.T) {
 	}
 
 	mock.ExpectExec("canonical edge capability").
-		WithArgs("edge-ingest", "edge-eu-1").
+		WithArgs(`{"edge-eu-1"}`, `{"edge-ingest"}`).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	if err := queries.MarkEdgeInstanceUnhealthy(context.Background(), MarkEdgeInstanceUnhealthyParams{
-		ServiceType: "edge-ingest",
-		NodeID:      "edge-eu-1",
+	if err := queries.MarkEdgeInstancesUnhealthy(context.Background(), MarkEdgeInstancesUnhealthyParams{
+		NodeIDs:      []string{"edge-eu-1"},
+		ServiceTypes: []string{"edge-ingest"},
 	}); err != nil {
-		t.Fatalf("MarkEdgeInstanceUnhealthy: %v", err)
+		t.Fatalf("MarkEdgeInstancesUnhealthy: %v", err)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {

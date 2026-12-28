@@ -18,29 +18,7 @@ import (
 )
 
 func TestUnchangedHealthReportsLeaveRowsAndPeerCensusAlone_RealPG(t *testing.T) {
-	name := fmt.Sprintf("fw-qm-quiet-reports-%d", time.Now().UnixNano())
-	t.Cleanup(func() { _, _ = dockerpg.CLI("rm", "-fv", name) })
-	image, err := dockerpg.PostgresImage()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if output, err := dockerpg.Run("run", "-d", "--name", name, "-P", "-e", "POSTGRES_PASSWORD=harness", image); err != nil {
-		t.Fatalf("start PostgreSQL: %v\n%s", err, output)
-	}
-	port, err := dockerpg.DiscoverPublishedHostPort(name, "5432/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	applyQuartermasterBaseline(t, db)
-	verifyUnchangedHealthReportsLeaveRowsAndPeerCensusAlone(t, db)
+	verifyUnchangedHealthReportsLeaveRowsAndPeerCensusAlone(t, openQuartermasterRealPG(t, "fw-qm-quiet-reports"))
 }
 
 func TestUnchangedHealthReportsLeaveRowsAndPeerCensusAlone_RealYugabyte(t *testing.T) {
@@ -158,10 +136,7 @@ func verifyUnchangedHealthReportsLeaveRowsAndPeerCensusAlone(t *testing.T, db *s
 
 	// An unchanged healthy edge row is refreshed once its check is old enough
 	// that two more Foghorn snapshots could otherwise let it go stale for DNS.
-	edgeRefresh := quartermasterdb.HealthRefreshAfterSeconds(defaultPhysicalEndpointStaleSeconds, foghornEdgeSnapshotInterval)
-	if edgeRefresh <= 0 || int(edgeRefresh)+2*int(foghornEdgeSnapshotInterval/time.Second) > defaultPhysicalEndpointStaleSeconds {
-		t.Fatalf("edge refresh bound %ds does not leave two %s snapshots before the %ds stale bound", edgeRefresh, foghornEdgeSnapshotInterval, defaultPhysicalEndpointStaleSeconds)
-	}
+	edgeRefresh := quartermasterdb.HealthRefreshAfterSeconds(defaultPhysicalEndpointStaleSeconds, foghornEdgeReportGap)
 	exec(`UPDATE quartermaster.service_instances SET last_health_check = NOW() - make_interval(secs => $1) WHERE instance_id = $2`, int(edgeRefresh)-10, ingest)
 	young := rows()[ingest]
 	report(false)

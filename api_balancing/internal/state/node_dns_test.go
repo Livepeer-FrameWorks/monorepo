@@ -95,6 +95,38 @@ func TestConsumeDNSRelevantDeltas(t *testing.T) {
 	}
 }
 
+// A delta Quartermaster did not accept is emitted again with the node's state at
+// the time of the retry, including the removal of a node that is gone by then.
+func TestRequeuedDNSDeltasAreEmittedAgain(t *testing.T) {
+	sm := ResetDefaultManagerForTests()
+	t.Cleanup(sm.Shutdown)
+	sm.SetNodeInfo("n1", "https://1.2.3.4:8080", true, nil, nil, "", "", nil)
+	rejected := sm.ConsumeDNSRelevantDeltas()
+
+	sm.RequeueDNSRelevantDeltas(rejected)
+	if got := sm.ConsumeDNSRelevantDeltas(); len(got) != 1 || !got[0].IsHealthy {
+		t.Fatalf("unchanged requeued delta = %+v, want n1 again", got)
+	}
+	sm.MarkNodeDNSChanged("n1")
+	if got := sm.ConsumeDNSRelevantDeltas(); len(got) != 0 {
+		t.Fatalf("accepted delta emitted again: %+v", got)
+	}
+
+	sm.RequeueDNSRelevantDeltas(rejected)
+	sm.SetNodeInfo("n1", "https://1.2.3.4:8080", false, nil, nil, "", "", nil)
+	if got := sm.ConsumeDNSRelevantDeltas(); len(got) != 1 || got[0].IsHealthy {
+		t.Fatalf("requeued delta after a change = %+v, want the current unhealthy state", got)
+	}
+
+	gone := []NodeDNSSnapshot{{NodeID: "removed", ClusterID: "c1"}}
+	for range 2 {
+		sm.RequeueDNSRelevantDeltas(gone)
+		if got := sm.ConsumeDNSRelevantDeltas(); len(got) != 1 || got[0].NodeID != "removed" || got[0].IsHealthy {
+			t.Fatalf("requeued removal = %+v, want an unhealthy tombstone", got)
+		}
+	}
+}
+
 // AllReportedNodes returns every node's DNS snapshot for the repair loop; with no
 // stale filter it includes all seeded nodes.
 func TestAllReportedNodes(t *testing.T) {

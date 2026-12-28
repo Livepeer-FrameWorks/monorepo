@@ -1307,18 +1307,27 @@ func (r quartermasterEdgeResolver) ResolveServiceAddressesForClusters(ctx contex
 		if err != nil {
 			return nil, err
 		}
-		for _, node := range resp.GetNodes() {
-			ip := strings.TrimSpace(node.GetExternalIp())
-			if ip == "" {
-				continue
-			}
-			key := node.GetNodeId() + "\x00" + ip
-			if _, dup := seen[key]; dup {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, worker.ServiceAddress{NodeID: node.GetNodeId(), IP: ip, Latitude: node.Latitude, Longitude: node.Longitude})
+		if named := len(resp.GetNodes()) + len(resp.GetUnhealthyNodes()); int(resp.GetTotalNodes()) > named {
+			// A Quartermaster that only counts unhealthy nodes cannot tell a
+			// stale health report from a removed node.
+			return nil, fmt.Errorf("cluster %s has %d %s nodes but Quartermaster named %d", clusterID, resp.GetTotalNodes(), serviceType, named)
 		}
+		add := func(nodes []*quartermasterpb.InfrastructureNode, unhealthy bool) {
+			for _, node := range nodes {
+				ip := strings.TrimSpace(node.GetExternalIp())
+				if ip == "" {
+					continue
+				}
+				key := node.GetNodeId() + "\x00" + ip
+				if _, dup := seen[key]; dup {
+					continue
+				}
+				seen[key] = struct{}{}
+				out = append(out, worker.ServiceAddress{NodeID: node.GetNodeId(), IP: ip, Latitude: node.Latitude, Longitude: node.Longitude, Unhealthy: unhealthy})
+			}
+		}
+		add(resp.GetNodes(), false)
+		add(resp.GetUnhealthyNodes(), true)
 	}
 	return out, nil
 }

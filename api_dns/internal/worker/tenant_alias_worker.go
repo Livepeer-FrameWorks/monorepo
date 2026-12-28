@@ -31,6 +31,10 @@ type ServiceAddress struct {
 	IP        string
 	Latitude  *float64
 	Longitude *float64
+	// Unhealthy marks a registered, active node without a fresh healthy
+	// report. It joins no record set; while no member of a set is healthy it
+	// only keeps the record it already has.
+	Unhealthy bool
 }
 
 type tenantAliasAddr struct {
@@ -39,6 +43,10 @@ type tenantAliasAddr struct {
 	geography bunnyrecords.GeoCoordinates
 }
 
+// TenantServiceAddressResolver lists every registered, active node of a
+// service, healthy or not. A node missing from the list was removed or taken
+// out of service, and its records go. An implementation that cannot name the
+// unhealthy nodes returns an error instead of an incomplete list.
 type TenantServiceAddressResolver interface {
 	ResolveServiceAddressesForClusters(ctx context.Context, serviceType string, clusterIDs []string, staleThresholdSeconds int) ([]ServiceAddress, error)
 }
@@ -553,24 +561,46 @@ func (w *AliasApplyStateWorker) publishTenantSmartRecords(ctx context.Context, a
 		clusterIDs = append(clusterIDs, edge.ClusterID)
 	}
 
-	resolveByService := func(serviceType string) ([]tenantAliasAddr, error) {
+	var publishedRecords []bunny.Record
+	publishedRead := false
+	// publishedMembers returns the addresses recordName serves now.
+	publishedMembers := func(recordName string) (map[string]bool, error) {
+		if !publishedRead {
+			records, readErr := w.bunny.ListRecords(ctx, zone.ID)
+			if readErr != nil {
+				return nil, fmt.Errorf("read published tenant alias members: %w", readErr)
+			}
+			publishedRecords, publishedRead = records, true
+		}
+		members := map[string]bool{}
+		for _, record := range publishedRecords {
+			if record.Type == bunny.RecordTypeA && record.Name == recordName {
+				members[record.Value] = true
+			}
+		}
+		return members, nil
+	}
+
+	resolveByService := func(serviceType, recordName string) ([]tenantAliasAddr, error) {
 		if resolver, ok := w.edges.(TenantServiceAddressResolver); ok {
-			serviceAddrs, err := resolver.ResolveServiceAddressesForClusters(ctx, serviceType, clusterIDs, w.healthStaleSeconds)
+			registered, err := resolver.ResolveServiceAddressesForClusters(ctx, serviceType, clusterIDs, w.healthStaleSeconds)
 			if err != nil {
 				return nil, err
+			}
+			serviceAddrs := make([]ServiceAddress, 0, len(registered))
+			var unhealthy []ServiceAddress
+			for _, a := range registered {
+				if a.Unhealthy {
+					unhealthy = append(unhealthy, a)
+				} else {
+					serviceAddrs = append(serviceAddrs, a)
+				}
 			}
 			ready := w.hostedCertificateReady
 			published := map[string]bool{}
 			if serviceType == "foghorn" && len(serviceAddrs) > 0 {
-				records, readErr := w.bunny.ListRecords(ctx, zone.ID)
-				if readErr != nil {
-					return nil, fmt.Errorf("read published playback members: %w", readErr)
-				}
-				label, _ := pkgdns.PublicSubdomain("foghorn")
-				for _, record := range records {
-					if record.Type == bunny.RecordTypeA && record.Name == label+"."+alias.Subdomain {
-						published[record.Value] = true
-					}
+				if published, err = publishedMembers(recordName); err != nil {
+					return nil, err
 				}
 			}
 			if serviceType == "foghorn" && len(serviceAddrs) > 0 && ready == nil {
@@ -640,6 +670,33 @@ func (w *AliasApplyStateWorker) publishTenantSmartRecords(ctx context.Context, a
 				}
 				out = append(out, tenantAliasAddr{ip: a.IP, nodeID: a.NodeID, geography: bunnyrecords.GeoCoordinates{Latitude: a.Latitude, Longitude: a.Longitude}})
 			}
+			if len(out) > 0 || len(unhealthy) == 0 {
+				return out, nil
+			}
+			// No member can be confirmed healthy, which is as likely a missed
+			// health report as an outage. Emptying the record set would take the
+			// tenant's name offline either way, so registered members that are
+			// published now stay published.
+			if published, err = publishedMembers(recordName); err != nil {
+				return nil, err
+			}
+			for _, a := range unhealthy {
+				if !published[a.IP] {
+					continue
+				}
+				if _, isApplied := appliedNodeIDs[a.NodeID]; !isApplied && isTenantEdgeServiceType(serviceType) {
+					continue
+				}
+				if _, dup := seen[a.IP]; dup {
+					continue
+				}
+				seen[a.IP] = struct{}{}
+				out = append(out, tenantAliasAddr{ip: a.IP, nodeID: a.NodeID, geography: bunnyrecords.GeoCoordinates{Latitude: a.Latitude, Longitude: a.Longitude}})
+			}
+			if len(out) > 0 {
+				w.logger.WithFields(logging.Fields{"tenant_id": alias.TenantID, "record_name": recordName, "retained": len(out)}).
+					Warn("No healthy member for tenant record set; retaining published members")
+			}
 			return out, nil
 		}
 		if serviceType != "edge" {
@@ -649,7 +706,7 @@ func (w *AliasApplyStateWorker) publishTenantSmartRecords(ctx context.Context, a
 	}
 
 	recordsByName := map[string][]tenantAliasAddr{}
-	edgeAddrs, edgeErr := resolveByService("edge")
+	edgeAddrs, edgeErr := resolveByService("edge", alias.Subdomain)
 	if edgeErr != nil {
 		return fmt.Errorf("resolve tenant edge addresses: %w", edgeErr)
 	}
@@ -665,7 +722,7 @@ func (w *AliasApplyStateWorker) publishTenantSmartRecords(ctx context.Context, a
 		if !ok || label == "" {
 			continue
 		}
-		addrs, resolveErr := resolveByService(serviceType)
+		addrs, resolveErr := resolveByService(serviceType, label+"."+alias.Subdomain)
 		if resolveErr != nil {
 			return fmt.Errorf("resolve tenant %s addresses: %w", serviceType, resolveErr)
 		}
@@ -735,8 +792,9 @@ func (w *AliasApplyStateWorker) resolveAppliedEdgeAddresses(ctx context.Context,
 	for _, edge := range applied {
 		ipv4s, _, addrErr := w.edges.ResolveEdgeAddresses(ctx, edge.NodeID)
 		if addrErr != nil {
-			w.logger.WithError(addrErr).WithField("node_id", edge.NodeID).Debug("ResolveEdgeAddresses failed")
-			continue
+			// An unread address is not a missing one: publishing without it
+			// would remove the edge from DNS.
+			return nil, fmt.Errorf("resolve address of edge %s: %w", edge.NodeID, addrErr)
 		}
 		for _, ip := range ipv4s {
 			addrs = append(addrs, tenantAliasAddr{ip: ip, nodeID: edge.NodeID})

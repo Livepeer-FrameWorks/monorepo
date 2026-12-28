@@ -42,12 +42,18 @@ type dnsDeltaTracker struct {
 	mu            sync.Mutex
 	lastPublished map[string]NodeDNSSnapshot
 	dirty         map[string]struct{}
+	// unacknowledged holds nodes whose last emitted snapshot did not reach
+	// Quartermaster: their next snapshot is emitted even when it equals
+	// lastPublished.
+	unacknowledged map[string]struct{}
 }
 
 func newDNSDeltaTracker() dnsDeltaTracker {
 	return dnsDeltaTracker{
 		lastPublished: make(map[string]NodeDNSSnapshot),
 		dirty:         make(map[string]struct{}),
+
+		unacknowledged: make(map[string]struct{}),
 	}
 }
 
@@ -128,9 +134,10 @@ func (sm *StreamStateManager) ConsumeDNSRelevantDeltas() []NodeDNSSnapshot {
 	final := out[:0]
 	for _, snap := range out {
 		prev, had := sm.dnsDelta.lastPublished[snap.NodeID]
-		if had && prev.equals(snap) {
+		if _, retry := sm.dnsDelta.unacknowledged[snap.NodeID]; !retry && had && prev.equals(snap) {
 			continue
 		}
+		delete(sm.dnsDelta.unacknowledged, snap.NodeID)
 		sm.dnsDelta.lastPublished[snap.NodeID] = snap
 		final = append(final, snap)
 	}
@@ -139,15 +146,28 @@ func (sm *StreamStateManager) ConsumeDNSRelevantDeltas() []NodeDNSSnapshot {
 		if had && prev.ClusterID != "" {
 			snap.ClusterID = prev.ClusterID
 		}
-		if had && prev.equals(snap) {
+		if _, retry := sm.dnsDelta.unacknowledged[snap.NodeID]; !retry && had && prev.equals(snap) {
 			continue
 		}
+		delete(sm.dnsDelta.unacknowledged, snap.NodeID)
 		sm.dnsDelta.lastPublished[snap.NodeID] = snap
 		final = append(final, snap)
 	}
 	sm.dnsDelta.mu.Unlock()
 
 	return final
+}
+
+// RequeueDNSRelevantDeltas puts snapshots that Quartermaster did not accept
+// back in the dirty set. The next ConsumeDNSRelevantDeltas emits each node's
+// state at that time, so a retry never sends an outdated snapshot.
+func (sm *StreamStateManager) RequeueDNSRelevantDeltas(snaps []NodeDNSSnapshot) {
+	sm.dnsDelta.mu.Lock()
+	defer sm.dnsDelta.mu.Unlock()
+	for _, snap := range snaps {
+		sm.dnsDelta.dirty[snap.NodeID] = struct{}{}
+		sm.dnsDelta.unacknowledged[snap.NodeID] = struct{}{}
+	}
 }
 
 // AllReportedNodes returns the DNS snapshot of every node currently in the

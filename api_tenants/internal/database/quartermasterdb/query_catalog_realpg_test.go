@@ -628,11 +628,11 @@ func runConvertedRuntimeAdapters(t *testing.T, db *sql.DB) {
 			return err
 		}},
 		{"healthy-nodes/direct", func() error {
-			_, _, _, err := queries.ListHealthyServiceNodes(ctx, HealthyNodeFilter{Scope: NodeScopeService, ClusterID: "central-primary", ServiceType: "foghorn", StaleThreshold: 300})
+			_, _, err := queries.ListHealthyServiceNodes(ctx, HealthyNodeFilter{Scope: NodeScopeService, ClusterID: "central-primary", ServiceType: "foghorn", StaleThreshold: 300})
 			return err
 		}},
 		{"healthy-nodes/assigned", func() error {
-			_, _, _, err := queries.ListHealthyServiceNodes(ctx, HealthyNodeFilter{Scope: NodeScopeTenant, TenantID: tenantID, ClusterID: "demo-media", ServiceType: "foghorn", StaleThreshold: 300, Assigned: true})
+			_, _, err := queries.ListHealthyServiceNodes(ctx, HealthyNodeFilter{Scope: NodeScopeTenant, TenantID: tenantID, ClusterID: "demo-media", ServiceType: "foghorn", StaleThreshold: 300, Assigned: true})
 			return err
 		}},
 		{"service-catalog", func() error { _, err := queries.ListServiceCatalog(ctx); return err }},
@@ -1116,10 +1116,10 @@ func runConvertedRuntimeWriteAdapters(t *testing.T, ctx context.Context, db *sql
 	if err := queries.UpdateReportedNodes(ctx, UpdateReportedNodesParams{NodeIDs: []string{"contract-runtime-node"}, ExternalIPs: []string{"192.0.2.22"}, RefreshHeartbeat: []bool{true}, HeartbeatRefreshAfterSeconds: 180}); err != nil {
 		t.Fatalf("update reported nodes: %v", err)
 	}
-	if err := queries.UpsertHealthyEdgeInstance(ctx, UpsertHealthyEdgeInstanceParams{InstanceID: "contract-edge-instance", NodeID: "contract-runtime-node", ServiceType: "edge"}); err != nil {
+	if err := queries.UpsertHealthyEdgeInstances(ctx, UpsertHealthyEdgeInstancesParams{NodeIDs: []string{"contract-runtime-node"}, ServiceTypes: []string{"edge"}}); err != nil {
 		t.Fatalf("upsert healthy edge instance: %v", err)
 	}
-	if err := queries.MarkEdgeInstanceUnhealthy(ctx, MarkEdgeInstanceUnhealthyParams{ServiceType: "edge", NodeID: "contract-runtime-node"}); err != nil {
+	if err := queries.MarkEdgeInstancesUnhealthy(ctx, MarkEdgeInstancesUnhealthyParams{NodeIDs: []string{"contract-runtime-node"}, ServiceTypes: []string{"edge"}}); err != nil {
 		t.Fatalf("mark edge instance unhealthy: %v", err)
 	}
 	if _, err := queries.ListPriorNodeStates(ctx, []string{"contract-runtime-node"}); err != nil {
@@ -1220,6 +1220,13 @@ func quartermasterGeneratedQueries(t *testing.T) []quartermasterGeneratedQuery {
 
 func startQuartermasterQueryCatalogRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "qm_catalog", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -1242,10 +1249,6 @@ func startQuartermasterQueryCatalogRealPG(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {

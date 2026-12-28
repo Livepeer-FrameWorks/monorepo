@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -833,4 +834,81 @@ func TestTenantPlaybackDNSPreservesPublishedHostsThroughRenewalAndOutage(t *test
 			}
 		})
 	}
+}
+
+// Losing every fresh health report must not take a tenant's names offline: the
+// published members stay while their nodes are registered, and only then.
+func TestPublishTenantAliasKeepsRecordsWhenNoHealthIsFresh(t *testing.T) {
+	st := newFakeTenantAliasStore()
+	st.alias = &store.TenantAlias{TenantID: "tenant-1", Subdomain: "acme", Status: "cert_issued"}
+	st.rows = []store.TenantEdgeApplyState{
+		tenantEdge("tenant-1", "cluster-a", "node-a", "in_dns"),
+		tenantEdge("tenant-1", "cluster-a", "node-b", "in_dns"),
+		tenantEdge("tenant-1", "cluster-a", "node-new", "applied"),
+	}
+	dns := &fakeTenantAliasDNS{zoneFound: true}
+	members := func(unhealthy bool, nodes ...string) map[string][]ServiceAddress {
+		out := map[string][]ServiceAddress{}
+		for _, service := range []string{"edge", "edge-ingest", "edge-egress", "edge-storage", "edge-processing", "foghorn"} {
+			out[service] = []ServiceAddress{}
+			for _, node := range nodes {
+				ip := map[string]string{"node-a": "203.0.113.10", "node-b": "203.0.113.11", "node-new": "203.0.113.12"}[node]
+				out[service] = append(out[service], ServiceAddress{NodeID: node, IP: ip, Unhealthy: unhealthy})
+			}
+		}
+		return out
+	}
+	resolver := &fakeTenantEdgeResolver{serviceAddrs: members(false, "node-a", "node-b")}
+	worker := newTestAliasWorker(st, dns, resolver)
+	names := []string{"acme", "edge.acme", "edge-ingest.acme", "edge-egress.acme", "edge-storage.acme", "edge-processing.acme", "foghorn.acme"}
+	expect := func(step string, want ...string) {
+		t.Helper()
+		if err := worker.PublishTenantAlias(t.Context(), "tenant-1"); err != nil {
+			t.Fatalf("%s: %v", step, err)
+		}
+		for _, name := range names {
+			got := []string{}
+			for _, record := range dns.records[name] {
+				got = append(got, record.Value)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, want) {
+				t.Fatalf("%s: %s serves %v, want %v", step, name, got, want)
+			}
+		}
+	}
+	expect("healthy", "203.0.113.10", "203.0.113.11")
+
+	resolver.serviceAddrs = members(true, "node-a", "node-b", "node-new")
+	expect("every report stale", "203.0.113.10", "203.0.113.11")
+	if st.stateFor("node-a") != "in_dns" || st.stateFor("node-new") != "applied" {
+		t.Fatalf("states = %s, %s; a retained edge is in DNS and an unpublished one is not", st.stateFor("node-a"), st.stateFor("node-new"))
+	}
+
+	resolver.serviceAddrs = members(true, "node-b")
+	expect("node-a removed while health is stale", "203.0.113.11")
+
+	resolver.serviceAddrs = members(false)
+	expect("every node removed")
+}
+
+func TestPublishTenantAliasKeepsRecordsWhenAnEdgeAddressIsUnreadable(t *testing.T) {
+	st := newFakeTenantAliasStore()
+	st.alias = &store.TenantAlias{TenantID: "tenant-1", Subdomain: "acme", Status: "cert_issued"}
+	st.rows = []store.TenantEdgeApplyState{tenantEdge("tenant-1", "cluster-a", "node-a", "in_dns")}
+	dns := &fakeTenantAliasDNS{zoneFound: true}
+	worker := newTestAliasWorker(st, dns, nil)
+	worker.edges = unreadableEdgeAddresses{}
+	if err := worker.PublishTenantAlias(t.Context(), "tenant-1"); err == nil {
+		t.Fatal("an unreadable edge address was published as a removed edge")
+	}
+	if dns.reconcileCalls != 0 {
+		t.Fatalf("%d record sets were rewritten without the edge's address", dns.reconcileCalls)
+	}
+}
+
+type unreadableEdgeAddresses struct{}
+
+func (unreadableEdgeAddresses) ResolveEdgeAddresses(context.Context, string) ([]string, []string, error) {
+	return nil, nil, errors.New("quartermaster unavailable")
 }

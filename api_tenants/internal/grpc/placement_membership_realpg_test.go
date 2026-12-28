@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	dbsql "github.com/Livepeer-FrameWorks/monorepo/pkg/database/sql"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/dockerpg"
@@ -43,6 +44,19 @@ func TestWatchMembership_ReassignRemovesCluster_RealYugabyte(t *testing.T) {
 
 func openQuartermasterRealPG(t *testing.T, prefix string) *sql.DB {
 	t.Helper()
+	db, _ := openQuartermasterRealPGWithDSN(t, prefix)
+	return db
+}
+
+func openQuartermasterRealPGWithDSN(t *testing.T, prefix string) (*sql.DB, string) {
+	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/quartermaster.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if native, dsn, ok := dockerpg.OpenNativePostgresBaseline(t, prefix, schema); ok {
+		return native, dsn
+	}
 	name := fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
 	t.Cleanup(func() { _, _ = dockerpg.CLI("rm", "-fv", name) })
 	image, err := dockerpg.PostgresImage()
@@ -56,7 +70,8 @@ func openQuartermasterRealPG(t *testing.T, prefix string) *sql.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("postgres", fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port))
+	dsn := fmt.Sprintf("postgres://postgres:harness@127.0.0.1:%s/postgres?sslmode=disable", port)
+	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +80,7 @@ func openQuartermasterRealPG(t *testing.T, prefix string) *sql.DB {
 		t.Fatal(err)
 	}
 	applyQuartermasterBaseline(t, db)
-	return db
+	return db, dsn
 }
 
 type membershipTestStream struct {

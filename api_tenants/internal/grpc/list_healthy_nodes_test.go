@@ -3,7 +3,6 @@ package grpc
 import (
 	"context"
 	"database/sql/driver"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 
 	"github.com/DATA-DOG/go-sqlmock"
+	"github.com/lib/pq"
 )
 
 // nodeSnapshotTestColumns mirrors the snapshot columns the production
@@ -295,6 +295,9 @@ func TestListHealthyNodesForDNS_UnhealthyExcludedFromResultsButCountedInTotal(t 
 	if resp.GetTotalNodes() != 2 {
 		t.Fatalf("expected total_nodes=2, got %d", resp.GetTotalNodes())
 	}
+	if len(resp.GetUnhealthyNodes()) != 1 || resp.GetUnhealthyNodes()[0].GetNodeId() == resp.GetNodes()[0].GetNodeId() {
+		t.Fatalf("expected the unhealthy node apart from the healthy one, got %v", resp.GetUnhealthyNodes())
+	}
 	if resp.GetHealthyNodes() != 1 {
 		t.Fatalf("expected healthy_nodes=1, got %d", resp.GetHealthyNodes())
 	}
@@ -501,16 +504,15 @@ func TestReportAliveNodesUpsertsEdgeCapabilities(t *testing.T) {
 	mock.ExpectExec(`(?s)UPDATE quartermaster\.infrastructure_nodes n.*FROM unnest`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), edgeHeartbeatRefreshAfterSeconds).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	// Healthy node: aggregate `edge` upsert plus one upsert per set cap
-	// (ingest, egress). The two unset caps have no prior row, so no statement.
-	for range []int{0, 1, 2} {
-		mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*SELECT \$1::varchar\(100\).*WHERE instance_id = \$1::varchar\(100\).*WHERE n\.node_id = \$2::varchar\(100\).*AND n\.node_type = 'edge'.*FOR SHARE OF n\s+ON CONFLICT \(instance_id\) DO UPDATE.*updated_at = NOW\(\)\s+WHERE si\.node_id IS DISTINCT FROM EXCLUDED\.node_id.*si\.last_health_check <= NOW\(\) - \(\$4::int \* INTERVAL '1 second'\)\s*$`).
-			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), int32(180)).
-			WillReturnResult(sqlmock.NewResult(0, 1))
-	}
 	mock.ExpectQuery(`(?s)UPDATE quartermaster\.infrastructure_clusters c.*c.health_status = 'unknown'.*n.node_id = ANY`).
 		WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"cluster_id", "tenant_id"}))
+	// Healthy node: one statement carries the aggregate `edge` row plus one row
+	// per set cap (ingest, egress). The two unset caps have no prior row, so
+	// they get none.
+	mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*FROM unnest.*n\.status = 'active'\s+AND n\.node_type = 'edge'.*FOR SHARE OF n\s+ON CONFLICT \(instance_id\) DO UPDATE.*updated_at = NOW\(\)\s+WHERE si\.node_id IS DISTINCT FROM EXCLUDED\.node_id.*si\.last_health_check <= NOW\(\) - \(\$3::int \* INTERVAL '1 second'\)\s*$`).
+		WithArgs(`{"edge-eu-1","edge-eu-1","edge-eu-1"}`, `{"edge","edge-ingest","edge-egress"}`, int32(160)).
+		WillReturnResult(sqlmock.NewResult(0, 3))
 	mock.ExpectCommit()
 
 	_, err = server.ReportAliveNodes(serviceCtx(), &quartermasterpb.ReportAliveNodesRequest{
@@ -568,14 +570,13 @@ func TestReportAliveNodesMarksDroppedCapUnhealthy(t *testing.T) {
 	mock.ExpectExec(`(?s)UPDATE quartermaster\.infrastructure_nodes n.*FROM unnest`).
 		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), edgeHeartbeatRefreshAfterSeconds).
 		WillReturnResult(sqlmock.NewResult(0, 1))
-	// Aggregate `edge` is unconditional: INSERT upsert (healthy) for the live
-	// node. Processed first because `edge` leads the derivation list.
-	mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*ON CONFLICT \(instance_id\) DO UPDATE`).
-		WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnResult(sqlmock.NewResult(0, 1))
 	// edge-egress cap is off + existing healthy row: UPDATE to unhealthy.
 	mock.ExpectExec(`(?s)UPDATE quartermaster\.service_instances si\s+SET health_status = 'unhealthy'.*AND si\.health_status IS DISTINCT FROM 'unhealthy'`).
-		WithArgs("edge-egress", "edge-eu-1").
+		WithArgs(`{"edge-eu-1"}`, `{"edge-egress"}`).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	// Aggregate `edge` is unconditional: upsert (healthy) for the live node.
+	mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*ON CONFLICT \(instance_id\) DO UPDATE`).
+		WithArgs(`{"edge-eu-1"}`, `{"edge"}`, sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 
@@ -613,7 +614,7 @@ func TestReportAliveNodesEnsuresEdgeServicesOncePerProcess(t *testing.T) {
 		NodeId: "edge-eu-1", IsHealthy: true, ClusterId: "cluster-eu", ExternalIp: "203.0.113.10",
 		Capabilities: &quartermasterpb.EdgeCapabilities{},
 	}}}
-	expectReport := func(advisoryLocks int, failUpsert bool) {
+	expectReport := func(advisoryLocks int, failUpsert error) {
 		for range advisoryLocks {
 			mock.ExpectBegin()
 			mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WithArgs(sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 0))
@@ -630,9 +631,9 @@ func TestReportAliveNodesEnsuresEdgeServicesOncePerProcess(t *testing.T) {
 		mock.ExpectExec(`(?s)UPDATE quartermaster\.infrastructure_nodes n.*FROM unnest`).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), edgeHeartbeatRefreshAfterSeconds).WillReturnResult(sqlmock.NewResult(0, 1))
 		upsert := mock.ExpectExec(`(?s)INSERT INTO quartermaster\.service_instances.*ON CONFLICT \(instance_id\) DO UPDATE`).
-			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
-		if failUpsert {
-			upsert.WillReturnError(errors.New("insert or update violates foreign key constraint"))
+			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg())
+		if failUpsert != nil {
+			upsert.WillReturnError(failUpsert)
 			mock.ExpectRollback()
 			return
 		}
@@ -640,13 +641,17 @@ func TestReportAliveNodesEnsuresEdgeServicesOncePerProcess(t *testing.T) {
 		mock.ExpectCommit()
 	}
 
-	expectReport(5, false)
-	expectReport(0, false)
-	expectReport(0, true)
-	// A failed write may mean a catalog row is missing, so the next report
-	// ensures the types again.
-	expectReport(5, false)
-	for i, wantErr := range []bool{false, false, true, false} {
+	expectReport(5, nil)
+	expectReport(0, nil)
+	// A timeout says nothing about the catalog: ensuring it again would use up
+	// the next report's deadline too.
+	expectReport(0, context.DeadlineExceeded)
+	expectReport(0, nil)
+	expectReport(0, &pq.Error{Code: "23503", Message: "insert or update violates foreign key constraint"})
+	// A foreign key failure may mean a catalog row is missing, so the next
+	// report ensures the types again.
+	expectReport(5, nil)
+	for i, wantErr := range []bool{false, false, true, false, true, false} {
 		_, err := server.ReportAliveNodes(serviceCtx(), report)
 		if (err != nil) != wantErr {
 			t.Fatalf("report %d: err = %v, want error %v", i+1, err, wantErr)

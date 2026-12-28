@@ -89,43 +89,53 @@ func (q *Queries) UpdateReportedNodes(ctx context.Context, arg UpdateReportedNod
 	return err
 }
 
-type UpsertHealthyEdgeInstanceParams struct {
-	InstanceID, NodeID, ServiceType string
+type UpsertHealthyEdgeInstancesParams struct {
+	// NodeIDs and ServiceTypes are parallel: one entry per reported
+	// capability. A (node, service type) pair may appear only once.
+	NodeIDs, ServiceTypes []string
 	// RefreshAfterSeconds is how old last_health_check may grow before an
 	// otherwise unchanged healthy row is rewritten to keep it fresh.
 	RefreshAfterSeconds int32
 }
 
-// UpsertHealthyEdgeInstance records a node's edge capability as healthy. An
-// existing row is rewritten only when a reported field differs or its check
-// is RefreshAfterSeconds old, so repeated reports of an unchanged node leave
-// the row alone. A write locks the node first: a report that overlaps an
-// eviction is ordered before it, or finds the node no longer active. A report
-// with nothing to write takes no lock.
-func (q *Queries) UpsertHealthyEdgeInstance(ctx context.Context, arg UpsertHealthyEdgeInstanceParams) error {
+// UpsertHealthyEdgeInstances records the reported edge capabilities as
+// healthy in one statement, so its duration does not depend on the number of
+// nodes. An existing row is rewritten only when a reported field differs or
+// its check is RefreshAfterSeconds old, so repeated reports of an unchanged
+// node leave the row alone. A write locks the node first: a report that
+// overlaps an eviction is ordered before it, or finds the node no longer
+// active. A report with nothing to write takes no lock. Nodes are locked in
+// node_id order, so overlapping reports queue instead of deadlocking.
+func (q *Queries) UpsertHealthyEdgeInstances(ctx context.Context, arg UpsertHealthyEdgeInstancesParams) error {
+	if len(arg.NodeIDs) == 0 {
+		return nil
+	}
 	_, err := q.db.ExecContext(ctx, `
 		INSERT INTO quartermaster.service_instances AS si
 			(instance_id, cluster_id, node_id, service_id, protocol,
 			 advertise_host, port, status, health_status, started_at,
 			 last_health_check, created_at, updated_at)
-		SELECT $1::varchar(100), n.cluster_id, $2::varchar(100), $3::varchar(100), 'http',
+		SELECT 'edge-cap-' || payload.node_id || '-' || payload.service_type,
+		       n.cluster_id, n.node_id, payload.service_type, 'http',
 		       COALESCE(host(n.external_ip), ''), 18008, 'running', 'healthy',
-		       COALESCE((SELECT started_at FROM quartermaster.service_instances WHERE instance_id = $1::varchar(100)), NOW()),
+		       COALESCE(cur.started_at, NOW()),
 		       NOW(), NOW(), NOW()
-		FROM quartermaster.infrastructure_nodes n
-		WHERE n.node_id = $2::varchar(100)
-		  AND n.status = 'active'
-		  AND n.node_type = 'edge'
-		  AND NOT EXISTS (
-			SELECT 1 FROM quartermaster.service_instances cur
-			WHERE cur.instance_id = $1::varchar(100)
-			  AND cur.node_id = $2::varchar(100)
-			  AND cur.service_id = $3::varchar(100)
-			  AND cur.health_status = 'healthy'
-			  AND cur.status = 'running'
-			  AND cur.advertise_host = COALESCE(host(n.external_ip), '')
-			  AND cur.last_health_check > NOW() - ($4::int * INTERVAL '1 second')
-		  )
+		FROM unnest($1::text[], $2::text[]) AS payload(node_id, service_type)
+		JOIN quartermaster.infrastructure_nodes n
+		  ON n.node_id = payload.node_id
+		 AND n.status = 'active'
+		 AND n.node_type = 'edge'
+		LEFT JOIN quartermaster.service_instances cur
+		  ON cur.instance_id = 'edge-cap-' || payload.node_id || '-' || payload.service_type
+		WHERE cur.instance_id IS NULL
+		   OR cur.node_id IS DISTINCT FROM payload.node_id
+		   OR cur.service_id IS DISTINCT FROM payload.service_type
+		   OR cur.health_status IS DISTINCT FROM 'healthy'
+		   OR cur.status IS DISTINCT FROM 'running'
+		   OR cur.advertise_host IS DISTINCT FROM COALESCE(host(n.external_ip), '')
+		   OR cur.last_health_check IS NULL
+		   OR cur.last_health_check <= NOW() - ($3::int * INTERVAL '1 second')
+		ORDER BY payload.node_id, payload.service_type
 		FOR SHARE OF n
 		ON CONFLICT (instance_id) DO UPDATE
 		SET node_id = EXCLUDED.node_id,
@@ -141,29 +151,35 @@ func (q *Queries) UpsertHealthyEdgeInstance(ctx context.Context, arg UpsertHealt
 		   OR si.status IS DISTINCT FROM 'running'
 		   OR si.advertise_host IS DISTINCT FROM EXCLUDED.advertise_host
 		   OR si.last_health_check IS NULL
-		   OR si.last_health_check <= NOW() - ($4::int * INTERVAL '1 second')
-	`, arg.InstanceID, arg.NodeID, arg.ServiceType, arg.RefreshAfterSeconds)
+		   OR si.last_health_check <= NOW() - ($3::int * INTERVAL '1 second')
+	`, pq.Array(arg.NodeIDs), pq.Array(arg.ServiceTypes), arg.RefreshAfterSeconds)
 	return err
 }
 
-type MarkEdgeInstanceUnhealthyParams struct{ ServiceType, NodeID string }
+// MarkEdgeInstancesUnhealthyParams holds parallel lists: one entry per
+// capability row to mark.
+type MarkEdgeInstancesUnhealthyParams struct{ NodeIDs, ServiceTypes []string }
 
-// MarkEdgeInstanceUnhealthy marks a node's edge capability row unhealthy. A
-// row that is already unhealthy is left alone: DNS publishes only fresh
-// healthy rows, so an unhealthy row needs no freshness refresh.
-func (q *Queries) MarkEdgeInstanceUnhealthy(ctx context.Context, arg MarkEdgeInstanceUnhealthyParams) error {
+// MarkEdgeInstancesUnhealthy marks edge capability rows unhealthy in one
+// statement. A row that is already unhealthy is left alone: DNS publishes only
+// fresh healthy rows, so an unhealthy row needs no freshness refresh.
+func (q *Queries) MarkEdgeInstancesUnhealthy(ctx context.Context, arg MarkEdgeInstancesUnhealthyParams) error {
+	if len(arg.NodeIDs) == 0 {
+		return nil
+	}
 	_, err := q.db.ExecContext(ctx, `
 		UPDATE quartermaster.service_instances si
 		SET health_status = 'unhealthy',
 		    last_health_check = NOW(),
 		    updated_at = NOW()
-		FROM quartermaster.services svc
-		WHERE svc.service_id = si.service_id
-		  AND svc.type = $1
-		  AND si.node_id = $2
-		  AND si.instance_id = 'edge-cap-' || si.node_id || '-' || svc.type
+		FROM unnest($1::text[], $2::text[]) AS payload(node_id, service_type),
+		     quartermaster.services svc
+		WHERE svc.type = payload.service_type
+		  AND svc.service_id = si.service_id
+		  AND si.node_id = payload.node_id
+		  AND si.instance_id = 'edge-cap-' || payload.node_id || '-' || payload.service_type
 		  AND si.health_status IS DISTINCT FROM 'unhealthy'
-	`, arg.ServiceType, arg.NodeID)
+	`, pq.Array(arg.NodeIDs), pq.Array(arg.ServiceTypes))
 	return err
 }
 

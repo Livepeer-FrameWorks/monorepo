@@ -1616,6 +1616,9 @@ message ListHealthyNodesForDNSResponse {
   repeated InfrastructureNode nodes = 1;
   int32 total_nodes = 2;
   int32 healthy_nodes = 3;
+  // Active, registered nodes of the requested service without a fresh healthy
+  // report. A node that was removed or taken out of service is in neither list.
+  repeated InfrastructureNode unhealthy_nodes = 4;
 }
 
 // Matches pkg/api/quartermaster/types.go:CreateNodeRequest (lines 394-412)

@@ -3066,20 +3066,10 @@ func reportNodeAddressClaims(ctx context.Context, gauge *prometheus.GaugeVec, lo
 	}
 }
 
-func publishEdgeHealthSnapshot(qm *qmclient.GRPCClient, log logging.Logger) {
+func publishEdgeHealthSnapshot(qm edgeReporter, log logging.Logger) {
 	snaps := state.DefaultManager().AllReportedNodes(15 * time.Minute)
-	if len(snaps) == 0 {
-		return
-	}
-	nodes := make([]*quartermasterpb.NodeAliveness, 0, len(snaps))
-	for _, s := range snaps {
-		nodes = append(nodes, snapshotToProto(s))
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	err := qm.ReportAliveNodes(ctx, edgeReporterCellID, nodes)
-	cancel()
-	if err != nil {
-		log.WithError(err).WithField("count", len(nodes)).Warn("edge health sync failed")
+	if err := reportEdges(qm, snaps, 10*time.Second); err != nil {
+		log.WithError(err).WithField("count", len(snaps)).Warn("edge health sync failed; retrying")
 	}
 }
 
@@ -3094,20 +3084,13 @@ func startEdgeDNSDeltaCoalescer(qm *qmclient.GRPCClient, log logging.Logger) {
 	}
 }
 
-func publishEdgeDNSDeltas(qm *qmclient.GRPCClient, log logging.Logger) {
-	deltas := state.DefaultManager().ConsumeDNSRelevantDeltas()
-	if len(deltas) == 0 {
+func publishEdgeDNSDeltas(qm edgeReporter, log logging.Logger) {
+	if !edgeReportRetry.due(time.Now()) {
 		return
 	}
-	nodes := make([]*quartermasterpb.NodeAliveness, 0, len(deltas))
-	for _, d := range deltas {
-		nodes = append(nodes, snapshotToProto(d))
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	err := qm.ReportAliveNodes(ctx, edgeReporterCellID, nodes)
-	cancel()
-	if err != nil {
-		log.WithError(err).WithField("count", len(nodes)).Warn("edge DNS delta push failed")
+	deltas := state.DefaultManager().ConsumeDNSRelevantDeltas()
+	if err := reportEdges(qm, deltas, 5*time.Second); err != nil {
+		log.WithError(err).WithField("count", len(deltas)).Warn("edge DNS delta push failed; retrying")
 	}
 }
 

@@ -33,7 +33,7 @@ func TestListHealthyServiceNodesIncludesCapacityBudget(t *testing.T) {
 	defer db.Close()
 	mock.ExpectQuery(`b.egress_budget_bytes_per_sec.*LEFT JOIN quartermaster.infrastructure_node_capacity b ON b.node_id = n.node_id`).
 		WithArgs(int32(300)).WillReturnRows(sqlmock.NewRows([]string{"id"}))
-	_, _, _, err = New(db).ListHealthyServiceNodes(context.Background(), HealthyNodeFilter{Scope: NodeScopeService, StaleThreshold: 300})
+	_, _, err = New(db).ListHealthyServiceNodes(context.Background(), HealthyNodeFilter{Scope: NodeScopeService, StaleThreshold: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

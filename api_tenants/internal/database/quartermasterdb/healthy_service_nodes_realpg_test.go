@@ -71,17 +71,17 @@ func testListHealthyServiceNodesConsistentRead(t *testing.T, db *sql.DB) {
 			VALUES ($1, $2, $3, 'edge-egress', $4, 18008, 'running', 'healthy', NOW())`, nodeID+"-edge-egress", clusterID, nodeID, ip)
 	}
 
-	type answer struct{ total, healthy, rows int32 }
+	type answer struct{ total, healthy int32 }
 	read := func(clusterID string, write func()) answer {
 		t.Helper()
 		reader := &writeAfterFirstRead{DB: db, write: write}
-		rows, total, healthy, err := New(reader).ListHealthyServiceNodes(ctx, HealthyNodeFilter{
+		healthy, unhealthy, err := New(reader).ListHealthyServiceNodes(ctx, HealthyNodeFilter{
 			Scope: NodeScopeService, ClusterID: clusterID, ServiceType: "edge-egress", StaleThreshold: 300,
 		})
 		if err != nil {
 			t.Fatalf("ListHealthyServiceNodes(%s): %v", clusterID, err)
 		}
-		return answer{total: total, healthy: healthy, rows: int32(len(rows))}
+		return answer{total: int32(len(healthy) + len(unhealthy)), healthy: int32(len(healthy))}
 	}
 	expectOneOf := func(name string, got answer, allowed ...answer) {
 		t.Helper()
@@ -90,7 +90,7 @@ func testListHealthyServiceNodesConsistentRead(t *testing.T, db *sql.DB) {
 				return
 			}
 		}
-		t.Fatalf("%s: (total, healthy, rows) = %+v, want one consistent snapshot of %+v", name, got, allowed)
+		t.Fatalf("%s: (total, healthy) = %+v, want one consistent snapshot of %+v", name, got, allowed)
 	}
 
 	// The only edge is taken out of service while the read runs.
@@ -98,25 +98,25 @@ func testListHealthyServiceNodesConsistentRead(t *testing.T, db *sql.DB) {
 	got := read("dns-read-drain", func() {
 		exec(`UPDATE quartermaster.infrastructure_nodes SET status = 'offline' WHERE node_id = 'dns-read-drain-1'`)
 	})
-	expectOneOf("node drained during read", got, answer{1, 1, 1}, answer{0, 0, 0})
+	expectOneOf("node drained during read", got, answer{1, 1}, answer{0, 0})
 
 	// A second healthy edge joins while the read runs.
 	seedHealthyEdge("dns-read-join", "dns-read-join-1", "198.51.100.30")
 	got = read("dns-read-join", func() {
 		seedHealthyEdge("dns-read-join", "dns-read-join-2", "198.51.100.31")
 	})
-	expectOneOf("node joined during read", got, answer{1, 1, 1}, answer{2, 2, 2})
+	expectOneOf("node joined during read", got, answer{1, 1}, answer{2, 2})
 
-	// Unhealthy candidates count toward the total but are not returned.
+	// Unhealthy candidates are returned apart from the healthy ones.
 	seedHealthyEdge("dns-read-mixed", "dns-read-mixed-1", "198.51.100.40")
 	seedHealthyEdge("dns-read-mixed", "dns-read-mixed-2", "198.51.100.41")
 	exec(`UPDATE quartermaster.service_instances SET health_status = 'unhealthy' WHERE node_id = 'dns-read-mixed-2'`)
 	got = read("dns-read-mixed", func() {})
-	expectOneOf("one of two unhealthy", got, answer{2, 1, 1})
+	expectOneOf("one of two unhealthy", got, answer{2, 1})
 
 	// A stale health check is not healthy.
 	seedHealthyEdge("dns-read-stale", "dns-read-stale-1", "198.51.100.50")
 	exec(`UPDATE quartermaster.service_instances SET last_health_check = NOW() - INTERVAL '1 hour' WHERE node_id = 'dns-read-stale-1'`)
 	got = read("dns-read-stale", func() {})
-	expectOneOf(fmt.Sprintf("stale health check (threshold %ds)", 300), got, answer{1, 0, 0})
+	expectOneOf(fmt.Sprintf("stale health check (threshold %ds)", 300), got, answer{1, 0})
 }

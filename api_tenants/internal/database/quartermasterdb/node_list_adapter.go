@@ -101,7 +101,7 @@ type HealthyNodeFilter struct {
 	Assigned                         bool
 }
 
-func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNodeFilter) ([]GetInfrastructureNodeRow, int32, int32, error) {
+func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNodeFilter) (healthy, unhealthy []GetInfrastructureNodeRow, err error) {
 	clusterColumn := "n.cluster_id"
 	if filter.Assigned {
 		clusterColumn = "sca.cluster_id"
@@ -140,7 +140,7 @@ func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNod
 		candidateCluster = "sca.cluster_id"
 	}
 	// One statement returns every candidate (node, cluster) with its health, so
-	// the total, the healthy count and the healthy rows come from one snapshot.
+	// the healthy and the unhealthy rows come from one snapshot.
 	// Separate statements let a concurrent health or lifecycle write land
 	// between them and report candidates with no healthy node while one is
 	// healthy, which DNS callers read as a real outage.
@@ -167,11 +167,9 @@ func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNod
 	ORDER BY n.node_id, cand.cluster_key`, candidateCluster, len(args), from, where)
 	rows, err := q.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, 0, 0, err
+		return nil, nil, err
 	}
 	defer rows.Close()
-	var result []GetInfrastructureNodeRow
-	var total, healthy int32
 	for rows.Next() {
 		var row GetInfrastructureNodeRow
 		var rowHealthy bool
@@ -181,13 +179,13 @@ func (q *Queries) ListHealthyServiceNodes(ctx context.Context, filter HealthyNod
 			&row.Status, &row.CreatedAt, &row.UpdatedAt, &row.OwnerTenantID, &row.SnapshotCpuPercent, &row.SnapshotRamUsedBytes,
 			&row.SnapshotRamTotalBytes, &row.SnapshotDiskUsedBytes, &row.SnapshotDiskTotalBytes, &row.SnapshotUptimeSeconds, &row.SnapshotAt,
 			&row.EgressBudgetBytesPerSec, &row.IngressBudgetBytesPerSec, &row.CapacityRevision, &row.CapacityUpdatedBy, &row.CapacityUpdatedAt, &rowHealthy); err != nil {
-			return nil, 0, 0, err
+			return nil, nil, err
 		}
-		total++
 		if rowHealthy {
-			healthy++
-			result = append(result, row)
+			healthy = append(healthy, row)
+		} else {
+			unhealthy = append(unhealthy, row)
 		}
 	}
-	return result, total, healthy, rows.Err()
+	return healthy, unhealthy, rows.Err()
 }
