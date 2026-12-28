@@ -127,6 +127,8 @@ type erasureStoreReport struct {
 	Holds        string `json:"holds"`
 	ExpiresAfter string `json:"expires_after,omitempty"`
 	Erasure      string `json:"erasure"`
+	// Check says where an operator looks before confirming the store.
+	Check string `json:"check,omitempty"`
 }
 
 type erasureUntraceable struct {
@@ -150,6 +152,17 @@ account service by service, which cannot be undone; follow it with
 is complete only when every service and store has erased its part, and stays open
 while one of them cannot.
 
+Backups, service logs, metrics, operator notifications, language models and
+search providers cannot be erased by a service. When all services have finished,
+"erase status" shows for each one what to look at. Confirm it with
+--settle <store>=<what you checked>, one store at a time. For backups also name
+every location that holds them with --backups: the command lists the backups
+there, deletes none, and refuses while one can still contain the account.
+
+After a restore the data of erased accounts can be back. Run each erasure that
+was open or finished after the backup was made again with --again and the same
+reference. It also works when the restored database has no record of the request.
+
 For each service it counts the rows that belong to the account and shows what the
 erasure rules say about them: deleted, anonymised, kept until a date, or gone by
 themselves at a date. It lists what blocks an erasure: an account that is still
@@ -160,7 +173,7 @@ closing the account placed on its wallets does not count, and neither does acces
 that was refused for unpaid bills.
 
 Settle a decision about abuse with --settle <blocker>=<reason>, once for each,
-with the name the preview shows, for example suspended or blocklisted:<entry ID>.
+with the name the preview shows, for example suspended:3.
 The reason is kept with the request. Repeat the command with the same reference to
 settle a decision that was made after the request. Other blockers must be removed.
 
@@ -177,7 +190,7 @@ counted is reported, and the command then exits with an error.`,
 				return fmt.Errorf("expected a tenant UUID, got %q", args[0])
 			}
 			if !apply {
-				for _, name := range []string{"reference", "verified-by", "tenant-name", "yes", "settle"} {
+				for _, name := range []string{"reference", "verified-by", "tenant-name", "yes", "settle", "backups", "again"} {
 					if cmd.Flags().Changed(name) {
 						return fmt.Errorf("--%s needs --apply", name)
 					}
@@ -199,7 +212,9 @@ counted is reported, and the command then exits with an error.`,
 	cmd.Flags().StringVar(&opts.VerifiedBy, "verified-by", "", "how the requester was verified (required with --apply)")
 	cmd.Flags().BoolVarP(&opts.Yes, "yes", "y", false, "confirm the erasure with --tenant-name")
 	cmd.Flags().StringVar(&opts.TenantName, "tenant-name", "", "exact tenant name required with --yes")
-	cmd.Flags().StringArrayVar(&opts.Settle, "settle", nil, "settle one decision about abuse as <blocker>=<reason>; repeat it for each")
+	cmd.Flags().StringArrayVar(&opts.Settle, "settle", nil, "settle one decision about abuse as <blocker>=<reason>, or confirm one store as <store>=<what you checked>; repeat it for each")
+	cmd.Flags().StringArrayVar(&opts.Backups, "backups", nil, "directory or s3:// URL to search for backups, with --settle backups=...; repeat it for each")
+	cmd.Flags().BoolVar(&opts.Again, "again", false, "erase an account again, after a restore brought its data back")
 	cmd.AddCommand(newAdminTenantsEraseStatusCmd())
 	return cmd
 }
@@ -320,7 +335,7 @@ func addRegisteredStores(report *erasurePreview, request *commodorepb.AccountEra
 			if store.Rule == erasure.RuleNotPersonal {
 				continue
 			}
-			entry := erasureStoreReport{Kind: group.kind, Name: name, Rule: string(store.Rule), Holds: store.Holds}
+			entry := erasureStoreReport{Kind: group.kind, Name: name, Rule: string(store.Rule), Holds: store.Holds, Check: store.Check}
 			switch {
 			case store.Rule == erasure.RuleExpires:
 				entry.Erasure = erasureExpires
@@ -441,6 +456,18 @@ func renderErasurePreview(w io.Writer, report erasurePreview) error {
 			action = "expires " + store.ExpiresAfter + " after it was written"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", strings.ReplaceAll(store.Kind, "_", " "), store.Name, action, store.Holds)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+
+	fmt.Fprintln(w)
+	ux.Subheading(w, "Where to look before you confirm a store")
+	tw = tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	for _, store := range report.Stores {
+		if store.Check != "" {
+			fmt.Fprintf(tw, "%s\t%s\n", store.Name, store.Check)
+		}
 	}
 	if err := tw.Flush(); err != nil {
 		return err

@@ -58,7 +58,10 @@ partition, so the live tables and the views that read them keep their identity. 
 <table>__prerestore. Restoring a multi-node ClickHouse is not supported.
 
 After checking the restored data, run 'restore finish' to drop the previous copies, or 'restore rollback' to put
-them back. Migrations that ran after the backup are listed; re-apply them with 'cluster migrate'.`,
+them back. Migrations that ran after the backup are listed; re-apply them with 'cluster migrate'.
+
+A backup can hold accounts that were erased after it was made. The restore lists the erasures that have to run
+again, with the command for each. Run them before the platform is used again.`,
 		Example: `  frameworks cluster restore --from /var/backups/frameworks/frameworks-backup-20260919T101500Z --database purser
   frameworks cluster restore --from s3://ops-backups/frameworks/frameworks-backup-20260919T101500Z --all --yes
   frameworks cluster restore finish --database purser`,
@@ -306,6 +309,8 @@ func runRestore(cmd *cobra.Command, rc *resolvedCluster, from string, sel backup
 		}
 	}
 
+	erasures, erasuresErr := erasuresAfterBackup(ctx, rc, sshPool, m.CreatedAt)
+
 	control := newRestoreServiceControlFn(cmd, rc, sshPool)
 	swapErr := stopSwapWithRestart(ctx, out, control, services, !leaveStopped, func() error {
 		for _, t := range targets {
@@ -329,6 +334,7 @@ func runRestore(cmd *cobra.Command, rc *resolvedCluster, from string, sel backup
 	}
 
 	printRestoreReport(out, m, targets, liveCHLedger, withClickHouse)
+	printErasuresToRepeat(out, erasures, erasuresErr, "The backup was made before these erasures were complete, so it can hold the accounts again.")
 	return nil
 }
 
@@ -536,6 +542,10 @@ func runRestoreFinish(cmd *cobra.Command, rc *resolvedCluster, sel backupSelecti
 		if !exists {
 			continue
 		}
+		if p.entry.Instance == "" && p.entry.Name == erasureDatabase {
+			missing, readErr := erasuresMissingAfterRestore(ctx, runner, p.server)
+			printErasuresToRepeat(out, missing, readErr, "The restored database has no completed record of these erasures.")
+		}
 		if err := provisioner.FinishRestoredDatabase(ctx, runner, p.server, p.entry.Name); err != nil {
 			return fmt.Errorf("%s: %w", p.entry.Key(), err)
 		}
@@ -629,6 +639,7 @@ func runRestoreRollback(cmd *cobra.Command, rc *resolvedCluster, sel backupSelec
 			}
 			ux.Success(out, "ClickHouse fact tables back to their previous rows")
 		}
+		fmt.Fprintln(out, "An erasure that ran after the restore did not reach the databases that are back now. Run it again with `frameworks admin tenants erase <tenant-id> --apply --again`.")
 		return nil
 	})
 }

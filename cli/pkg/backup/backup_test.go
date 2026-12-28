@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -457,6 +458,27 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut:
 		f.objects[key] = body
 		w.Header().Set("ETag", `"single"`)
+	case r.Method == http.MethodGet && q.Get("list-type") == "2":
+		// One prefix a page, as a real store does for many.
+		var below []string
+		for object := range f.objects {
+			if rest, ok := strings.CutPrefix(object, strings.Trim(key, "/")+"/"+q.Get("prefix")); ok {
+				if name, _, nested := strings.Cut(rest, "/"); nested && !slices.Contains(below, name) {
+					below = append(below, name)
+				}
+			}
+		}
+		slices.Sort(below)
+		at := 0
+		fmt.Sscanf(q.Get("continuation-token"), "%d", &at) //nolint:errcheck // test fake
+		fmt.Fprint(w, `<ListBucketResult>`)
+		if at < len(below) {
+			fmt.Fprintf(w, `<CommonPrefixes><Prefix>%s%s/</Prefix></CommonPrefixes>`, q.Get("prefix"), below[at])
+		}
+		if at+1 < len(below) {
+			fmt.Fprintf(w, `<IsTruncated>true</IsTruncated><NextContinuationToken>%d</NextContinuationToken>`, at+1)
+		}
+		fmt.Fprint(w, `</ListBucketResult>`)
 	case r.Method == http.MethodGet:
 		data, ok := f.objects[key]
 		if !ok {
@@ -547,4 +569,49 @@ func keysOf(m map[string][]byte) []string {
 	}
 	sort.Strings(keys)
 	return keys
+}
+
+// Backups are found with and without a manifest, in the layouts that operators
+// use, and a location that cannot be read is never taken for an empty one.
+func TestFindSets(t *testing.T) {
+	fake := &fakeS3{objects: map[string][]byte{}, uploads: map[string]map[int][]byte{}}
+	srv := httptest.NewServer(fake)
+	t.Cleanup(srv.Close)
+	client := s3.New(s3.Options{
+		Region: "us-east-1", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true,
+		Credentials:                credentials.NewStaticCredentialsProvider("id", "secret", ""),
+		RequestChecksumCalculation: aws.RequestChecksumCalculationWhenRequired,
+		ResponseChecksumValidation: aws.ResponseChecksumValidationWhenRequired,
+	})
+	for name, root := range map[string]Location{"directory": LocalDir(t.TempDir()), "bucket": NewS3Prefix(client, "bucket", "ops")} {
+		old, unfinished := testNow.Add(-48*time.Hour), testNow.Add(-24*time.Hour).Truncate(time.Second)
+		if sets, err := FindSets(t.Context(), root); err != nil || len(sets) != 0 {
+			t.Fatalf("%s: an empty location = %v, %v", name, sets, err)
+		}
+		writeTestBackup(t, root.Child(SetName(testNow)), testNow)
+		writeTestBackup(t, root.Child("prod").Child("renamed"), old)
+		if _, err := StoreFile(t.Context(), root.Child(SetName(unfinished)), "postgres/purser/data.sql.gz", func(w io.Writer) error {
+			_, err := io.WriteString(w, "half")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		sets, err := FindSets(t.Context(), root)
+		if err != nil || len(sets) != 3 {
+			t.Fatalf("%s: sets = %+v, %v", name, sets, err)
+		}
+		if !sets[0].Started.Equal(old) || !sets[0].Complete || !sets[1].Started.Equal(unfinished) || sets[1].Complete || !sets[2].Started.Equal(testNow) {
+			t.Errorf("%s: sets = %+v", name, sets)
+		}
+		if one, oneErr := FindSets(t.Context(), root.Child("prod").Child("renamed")); oneErr != nil || len(one) != 1 {
+			t.Errorf("%s: the backup itself = %+v, %v", name, one, oneErr)
+		}
+	}
+	if _, err := FindSets(t.Context(), LocalDir(filepath.Join(t.TempDir(), "missing"))); err == nil {
+		t.Error("a directory that does not exist counts as one without backups")
+	}
+	srv.Close()
+	if _, err := FindSets(t.Context(), NewS3Prefix(client, "bucket", "ops")); err == nil {
+		t.Error("a store that does not answer counts as one without backups")
+	}
 }

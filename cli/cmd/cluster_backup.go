@@ -364,7 +364,7 @@ func runBackupCreate(cmd *cobra.Command, rc *resolvedCluster, to string, sel bac
 	}
 
 	started := backupNowFn().UTC()
-	loc := parent.Child("frameworks-backup-" + started.Format("20060102T150405Z"))
+	loc := parent.Child(backup.SetName(started))
 	ux.Heading(out, fmt.Sprintf("Backing up to %s", loc))
 	for _, key := range plan.skipped {
 		fmt.Fprintf(out, "  %s: skipped, it does not exist yet (the next release apply creates it)\n", key)

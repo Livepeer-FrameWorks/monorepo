@@ -4,15 +4,20 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
 
 	"frameworks/cli/internal/ux"
+	"frameworks/cli/pkg/backup"
+	"frameworks/cli/pkg/ssh"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -30,9 +35,25 @@ const (
 	erasureWaiting      = "waiting"
 	erasureErased       = "erased"
 	erasureExpires      = "expires"
+	// erasureRecountPending is a service that found nothing left, before the last
+	// count that late events can no longer change.
+	erasureRecountPending = "waiting_for_the_last_count"
+	// Only a person can say that a store holds nothing of the account any more.
+	erasureNeedsConfirmation = "needs_confirmation"
+	erasureConfirmed         = "confirmed_by_the_operator"
 	// erasureNotApplicable is an outside system that the installation does not use.
 	erasureNotApplicable = "not_applicable"
 )
+
+// Steps that this command treats in its own way.
+const (
+	erasureRecountStep = "recount"
+	erasureBackupsStep = "backups"
+)
+
+// erasureBackupMargin allows for clocks that differ between the machine that
+// made a backup and the database.
+const erasureBackupMargin = 5 * time.Minute
 
 // erasureMediaStep is the part of an erasure that covers recordings, clips,
 // uploads and their files, in Foghorn's cells, object storage and on edges.
@@ -43,8 +64,13 @@ var emailAddress = regexp.MustCompile(`[^\s@]+@[^\s@]+\.[^\s@]+`)
 type tenantEraseOptions struct {
 	Reference, VerifiedBy, TenantName string
 	Yes                               bool
-	// Settle holds one <blocker>=<reason> for each decision about abuse.
+	// Settle holds one <name>=<reason> for each decision about abuse and each
+	// store that is confirmed.
 	Settle []string
+	// Backups are the locations searched for backups that hold the account.
+	Backups []string
+	// Again runs a recorded erasure again.
+	Again bool
 }
 
 type tenantEraseClient interface {
@@ -64,16 +90,23 @@ type erasureStatusReport struct {
 	RequestedAt  string                 `json:"requested_at,omitempty"`
 	ProgressedAt string                 `json:"progressed_at,omitempty"`
 	CompletedAt  string                 `json:"completed_at,omitempty"`
+	RepeatedAt   string                 `json:"repeated_at,omitempty"`
+	RepeatedBy   string                 `json:"repeated_by,omitempty"`
 	Settled      []erasureSettled       `json:"settled_blockers"`
 	Services     []erasureServiceStatus `json:"services"`
 }
 
-// erasureSettled is a decision about abuse that an operator settled.
+// erasureSettled is a decision about abuse that an operator settled, or a store
+// that an operator confirmed to hold nothing of the account.
 type erasureSettled struct {
 	Blocker   string `json:"blocker"`
 	Reason    string `json:"reason"`
 	SettledBy string `json:"settled_by"`
 	SettledAt string `json:"settled_at"`
+	// Confirmation is set for a store.
+	Confirmation bool     `json:"confirmation"`
+	Checked      []string `json:"checked_locations,omitempty"`
+	SupersededAt string   `json:"superseded_at,omitempty"`
 }
 
 type erasureServiceStatus struct {
@@ -93,6 +126,8 @@ type erasureServiceStatus struct {
 	KeptOutside string `json:"kept_outside,omitempty"`
 	Failures    int32  `json:"failures"`
 	LastError   string `json:"last_error,omitempty"`
+	// Check says where to look before confirming this step.
+	Check string `json:"check,omitempty"`
 }
 
 // runTenantErase records a request to erase a closed account, or shows the one
@@ -113,6 +148,13 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 	if err != nil {
 		return err
 	}
+	confirmsBackups := slices.ContainsFunc(settlements, func(s *commodorepb.ErasureSettlement) bool { return s.GetBlocker() == erasureBackupsStep })
+	switch {
+	case confirmsBackups && len(opts.Backups) == 0:
+		return errors.New("--settle backups needs --backups with every location that holds backups of this platform")
+	case !confirmsBackups && len(opts.Backups) > 0:
+		return errors.New("--backups belongs to --settle backups=<what you checked>; to only list backups use erase status")
+	}
 	if !opts.Yes && opts.TenantName != "" {
 		return fmt.Errorf("--tenant-name requires --yes; omit both flags to confirm interactively")
 	}
@@ -126,7 +168,18 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 		if existing.GetReference() != strings.TrimSpace(opts.Reference) {
 			return fmt.Errorf("the account already has an erasure request with reference %s", existing.GetReference())
 		}
-		if len(settlements) > 0 {
+		if confirmsBackups {
+			checked, checkErr := checkErasureBackups(cmd.Context(), cmd.ErrOrStderr(), existing, opts.Backups)
+			if checkErr != nil {
+				return checkErr
+			}
+			for _, settlement := range settlements {
+				if settlement.GetBlocker() == erasureBackupsStep {
+					settlement.CheckedLocations = checked
+				}
+			}
+		}
+		if len(settlements) > 0 && !opts.Again {
 			// Quartermaster may have erased the name already.
 			callCtx, cancel = adminRPCContextTimeout(cmd.Context(), jwt, tenantEraseTimeout)
 			defer cancel()
@@ -136,7 +189,9 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 				return err
 			}
 		}
-		return renderErasureStatus(cmd.OutOrStdout(), tenantID, existing, asJSON)
+		if !opts.Again {
+			return renderErasureStatus(cmd.OutOrStdout(), tenantID, existing, asJSON)
+		}
 	}
 	callCtx, cancel = adminRPCContext(cmd.Context(), jwt)
 	name, err := client.TenantName(callCtx, tenantID)
@@ -159,7 +214,7 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 	defer cancel()
 	request, err := client.Erase(callCtx, &commodorepb.AdminEraseTenantRequest{
 		TenantId: tenantID, TenantName: confirmed, Reference: strings.TrimSpace(opts.Reference), VerificationMethod: strings.TrimSpace(opts.VerifiedBy),
-		Settlements: settlements,
+		Settlements: settlements, Again: opts.Again,
 	})
 	if err != nil {
 		return err
@@ -167,15 +222,16 @@ func runTenantErase(cmd *cobra.Command, client tenantEraseClient, jwt, tenantID 
 	return renderErasureStatus(cmd.OutOrStdout(), tenantID, request, asJSON)
 }
 
-// parseErasureSettlements reads --settle <blocker>=<reason>. Commodore checks
-// that each names a decision about abuse that blocks this erasure.
+// parseErasureSettlements reads --settle <name>=<reason>. Commodore checks that
+// each names a decision about abuse that blocks this erasure, or a store that can
+// be confirmed now.
 func parseErasureSettlements(values []string) ([]*commodorepb.ErasureSettlement, error) {
 	var settlements []*commodorepb.ErasureSettlement
 	for _, value := range values {
 		blocker, reason, _ := strings.Cut(value, "=")
 		blocker, reason = strings.TrimSpace(blocker), strings.TrimSpace(reason)
 		if blocker == "" || reason == "" {
-			return nil, fmt.Errorf("--settle needs <blocker>=<reason>, got %q", value)
+			return nil, fmt.Errorf("--settle needs <name>=<reason>, got %q", value)
 		}
 		if strings.Contains(reason, "@") {
 			return nil, fmt.Errorf("the reason of --settle %s is kept after the erasure and must not contain an e-mail address", blocker)
@@ -185,15 +241,71 @@ func parseErasureSettlements(values []string) ([]*commodorepb.ErasureSettlement,
 	return settlements, nil
 }
 
+// checkErasureBackups looks for backups that were started before the account was
+// gone. It deletes none, and fails while one is left.
+func checkErasureBackups(ctx context.Context, w io.Writer, request *commodorepb.AccountErasure, locations []string) ([]string, error) {
+	var gone time.Time
+	for _, service := range request.GetServices() {
+		if service.GetService() == erasureRecountStep && service.GetState() == "completed" && service.GetCompletedAt() != nil {
+			gone = service.GetCompletedAt().AsTime()
+		}
+	}
+	if gone.IsZero() {
+		return nil, errors.New("every backup still contains the account: the services have not finished erasing it; see erase status")
+	}
+	cutoff := gone.Add(erasureBackupMargin)
+	var checked, left []string
+	for _, raw := range locations {
+		location, err := backup.ParseLocation(raw)
+		if err != nil {
+			return nil, err
+		}
+		if strings.Contains(location.String(), "@") {
+			return nil, fmt.Errorf("backup location %s: a location that contains @ cannot be recorded", location)
+		}
+		sets, err := backup.FindSets(ctx, location)
+		if err != nil {
+			return nil, fmt.Errorf("look for backups at %s: %w", location, err)
+		}
+		fmt.Fprintf(w, "%s holds %d backups.\n", location, len(sets))
+		for _, set := range sets {
+			if set.Started.After(cutoff) {
+				continue
+			}
+			note := ""
+			if set.Cluster != "" {
+				note = " of cluster " + set.Cluster
+			}
+			if !set.Complete {
+				note += ", incomplete"
+			}
+			fmt.Fprintf(w, "  %s, started %s%s\n", set.Location, set.Started.UTC().Format(time.RFC3339), note)
+			left = append(left, set.Location)
+		}
+		checked = append(checked, fmt.Sprintf("%s (%d newer backups)", location, len(sets)))
+	}
+	if len(left) > 0 {
+		return nil, fmt.Errorf("%d backups were started before the account was gone at %s and can contain it; delete them, or wait until they are deleted, and repeat this command", len(left), gone.UTC().Format(time.RFC3339))
+	}
+	return checked, nil
+}
+
 func newAdminTenantsEraseStatusCmd() *cobra.Command {
-	return &cobra.Command{
+	var backups []string
+	cmd := &cobra.Command{
 		Use:   "status <tenant-id>",
 		Short: "Show how far each service is with erasing a tenant account",
 		Long: `Show how far each service is with erasing a tenant account.
 
 Commodore calls every service of a stage until it finds nothing left, and then
 starts the next stage. A service is "erased", "waiting" with the reason, or "not
-erased" yet. The account is erased only when the request is complete.`,
+erased" yet. A service that has nothing left waits for the last count, which runs
+when late events can no longer bring data back. A store that no service can read
+"needs confirmation"; the output says what to look at and which command confirms
+it. The account is erased only when the request is complete.
+
+With --backups the command lists the backups that can still contain the account,
+and exits with an error while there are any. It deletes none.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			tenant, err := uuid.Parse(strings.TrimSpace(args[0]))
@@ -204,9 +316,15 @@ erased" yet. The account is erased only when the request is complete.`,
 			if err != nil {
 				return err
 			}
-			return renderErasureStatus(cmd.OutOrStdout(), tenant.String(), state.GetErasure(), output == "json")
+			if err = renderErasureStatus(cmd.OutOrStdout(), tenant.String(), state.GetErasure(), output == "json"); err != nil || len(backups) == 0 {
+				return err
+			}
+			_, err = checkErasureBackups(cmd.Context(), cmd.ErrOrStderr(), state.GetErasure(), backups)
+			return err
 		},
 	}
+	cmd.Flags().StringArrayVar(&backups, "backups", nil, "directory or s3:// URL to search for backups that contain the account; repeat it for each")
+	return cmd
 }
 
 func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.AccountErasure, asJSON bool) error {
@@ -217,16 +335,23 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 		TenantID: tenantID, RequestID: request.GetId(), Complete: request.GetState() == "completed", State: request.GetState(),
 		Reference: request.GetReference(), VerifiedBy: request.GetVerificationMethod(), RequestedBy: request.GetRequestedBy(),
 		RequestedAt: erasureTime(request.GetRequestedAt()), ProgressedAt: erasureTime(request.GetProgressedAt()), CompletedAt: erasureTime(request.GetCompletedAt()),
+		RepeatedAt: erasureTime(request.GetRepeatedAt()), RepeatedBy: request.GetRepeatedBy(),
 		Settled: []erasureSettled{}, Services: []erasureServiceStatus{},
 	}
 	for _, settlement := range request.GetSettlements() {
 		report.Settled = append(report.Settled, erasureSettled{
 			Blocker: settlement.GetBlocker(), Reason: settlement.GetReason(), SettledBy: settlement.GetSettledBy(), SettledAt: erasureTime(settlement.GetSettledAt()),
+			Confirmation: slices.ContainsFunc(request.GetServices(), func(s *commodorepb.AccountErasureService) bool { return s.GetService() == settlement.GetBlocker() }),
+			Checked:      settlement.GetCheckedLocations(), SupersededAt: erasureTime(settlement.GetSupersededAt()),
 		})
+	}
+	stores, err := erasure.LoadStores()
+	if err != nil {
+		return err
 	}
 	for _, service := range request.GetServices() {
 		report.Services = append(report.Services, erasureServiceStatus{
-			Service: service.GetService(), CellID: service.GetCellId(), Stage: service.GetStage(), Erasure: erasureOf(service),
+			Service: service.GetService(), CellID: service.GetCellId(), Stage: service.GetStage(), Erasure: erasureOf(request, service), Check: erasureCheck(stores, request, service),
 			Deleted: service.GetRowsDeleted(), Anonymised: service.GetRowsAnonymised(), Remaining: service.RowsRemaining,
 			Kept: service.GetRowsKept(), KeptUntil: erasureTime(service.GetKeptUntil()),
 			WaitingFor: service.GetWaitingFor(), Unconfirmed: service.GetUnconfirmed(), KeptOutside: service.GetKeptOutside(), Failures: service.GetFailures(), LastError: service.GetLastError(),
@@ -244,8 +369,21 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 	}
 	fmt.Fprintln(w, outcome)
 	fmt.Fprintf(w, "Reference %s, verified by %s, requested at %s, last progress at %s.\n\n", ux.Text(report.Reference), ux.Text(report.VerifiedBy), report.RequestedAt, report.ProgressedAt)
+	if report.RepeatedAt != "" {
+		fmt.Fprintf(w, "The erasure was started again at %s.\n\n", report.RepeatedAt)
+	}
 	for _, settled := range report.Settled {
-		fmt.Fprintf(w, "Settled %s at %s: %s\n", ux.Text(settled.Blocker), settled.SettledAt, ux.Text(settled.Reason))
+		line := fmt.Sprintf("Settled %s at %s: %s", ux.Text(settled.Blocker), settled.SettledAt, ux.Text(settled.Reason))
+		if settled.Confirmation {
+			line = fmt.Sprintf("Operator %s confirmed %s at %s: %s", ux.Text(settled.SettledBy), ux.Text(settled.Blocker), settled.SettledAt, ux.Text(settled.Reason))
+		}
+		if len(settled.Checked) > 0 {
+			line += "; looked at " + ux.Text(strings.Join(settled.Checked, ", "))
+		}
+		if settled.SupersededAt != "" {
+			line += "; no longer valid, the erasure was started again"
+		}
+		fmt.Fprintln(w, line)
 	}
 	if len(report.Settled) > 0 {
 		fmt.Fprintln(w)
@@ -278,14 +416,77 @@ func renderErasureStatus(w io.Writer, tenantID string, request *commodorepb.Acco
 		}
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%d\t%s\t%d\t%s\n", service.Stage, name, erasureLabel(service.Erasure), service.Deleted, service.Anonymised, remaining, service.Kept, strings.Join(detail, "; "))
 	}
-	return tw.Flush()
+	if err = tw.Flush(); err != nil {
+		return err
+	}
+	var open []erasureServiceStatus
+	for _, service := range report.Services {
+		if service.Check != "" {
+			open = append(open, service)
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	fmt.Fprintln(w)
+	ux.Subheading(w, "Needs your confirmation")
+	fmt.Fprintln(w, "No service can answer for these. Look, and confirm each one on its own:")
+	for _, service := range open {
+		extra := ""
+		if service.Service == erasureBackupsStep {
+			extra = " --backups <location>"
+		}
+		fmt.Fprintf(w, "\n%s\n  Look at: %s\n  frameworks admin tenants erase %s --apply --reference %s --verified-by %s --settle %s%s\n",
+			service.Service, service.Check, tenantID, ssh.ShellQuote(report.Reference), ssh.ShellQuote(report.VerifiedBy), ssh.ShellQuote(service.Service+"=<what you checked>"), extra)
+	}
+	return nil
 }
 
-func erasureOf(service *commodorepb.AccountErasureService) string {
+// erasureCheck says where to look before confirming a step. It is empty for one
+// that cannot be confirmed now.
+func erasureCheck(stores *erasure.Stores, request *commodorepb.AccountErasure, service *commodorepb.AccountErasureService) string {
+	state := erasureOf(request, service)
+	if state != erasureNeedsConfirmation && (state != erasureWaiting || !service.GetNeedsConfirmation()) {
+		return ""
+	}
+	if store := stores.Outside[service.GetService()]; store != nil {
+		if store.Check != "" {
+			return store.Check
+		}
+		return "What the table above says is not confirmed there."
+	}
+	return "Whether this platform runs the service, or ever did, and what it stored of the account."
+}
+
+// erasureRecounted reports whether the last count found nothing, after which no
+// late event can bring data back.
+func erasureRecounted(request *commodorepb.AccountErasure) bool {
+	for _, service := range request.GetServices() {
+		if service.GetService() == erasureRecountStep {
+			return service.GetState() == "completed"
+		}
+	}
+	return request.GetState() == "completed"
+}
+
+func erasureOf(request *commodorepb.AccountErasure, service *commodorepb.AccountErasureService) string {
 	switch service.GetState() {
 	case "completed":
 		if service.GetNotApplicable() {
 			return erasureNotApplicable
+		}
+		if service.GetNeedsConfirmation() {
+			if slices.ContainsFunc(request.GetSettlements(), func(s *commodorepb.ErasureSettlement) bool {
+				return s.GetBlocker() == service.GetService() && s.GetSupersededAt() == nil
+			}) {
+				return erasureConfirmed
+			}
+			if erasureRecounted(request) {
+				return erasureNeedsConfirmation
+			}
+		}
+		if !erasureRecounted(request) {
+			return erasureRecountPending
 		}
 		return erasureErased
 	case "waiting":
@@ -302,7 +503,7 @@ func erasureStateOf(request *commodorepb.AccountErasure, name string) string {
 	}
 	for _, service := range request.GetServices() {
 		if service.GetService() == name {
-			return erasureOf(service)
+			return erasureOf(request, service)
 		}
 	}
 	return erasureNotErased

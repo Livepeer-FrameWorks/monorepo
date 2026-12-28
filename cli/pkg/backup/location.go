@@ -24,6 +24,8 @@ type Location interface {
 	Open(ctx context.Context, name string) (io.ReadCloser, error)
 	// Child returns the location of a named subdirectory or sub-prefix.
 	Child(name string) Location
+	// Children lists the subdirectories or sub-prefixes directly below.
+	Children(ctx context.Context) ([]string, error)
 	String() string
 }
 

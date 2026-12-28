@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"frameworks/cli/pkg/backup"
 	"frameworks/cli/pkg/inventory"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
@@ -190,7 +193,7 @@ func TestTenantErasePreviewShowsTheStateOfTheRequest(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]string{"periscope-query": "erased", "foghorn-eu": "waiting", "purser": "not_erased", "chatwoot": "waiting"}
+	want := map[string]string{"periscope-query": "waiting_for_the_last_count", "foghorn-eu": "waiting", "purser": "not_erased", "chatwoot": "waiting"}
 	for _, service := range report.Services {
 		if expected, checked := want[service.Service]; checked && service.Erasure != expected {
 			t.Errorf("%s = %q, want %q", service.Service, service.Erasure, expected)
@@ -342,7 +345,7 @@ func TestTenantEraseStatus(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil {
 		t.Fatal(err)
 	}
-	if report.Complete || report.Reference != "case-17" || len(report.Services) != 4 || report.Services[0].Erasure != "erased" ||
+	if report.Complete || report.Reference != "case-17" || len(report.Services) != 4 || report.Services[0].Erasure != "waiting_for_the_last_count" ||
 		report.Services[3].Remaining == nil || *report.Services[3].Remaining != 4 || report.Services[1].WaitingFor == "" {
 		t.Fatalf("report = %+v", report)
 	}
@@ -416,5 +419,106 @@ func TestErasureEntriesFollowTheManifest(t *testing.T) {
 	}
 	if got := erasureEntries(nil, "foghorn"); !slices.Equal(got, []string{""}) {
 		t.Errorf("entries without a manifest = %q, want the service itself", got)
+	}
+}
+
+// erasedByServicesFixture is a request whose services and last count are done.
+func erasedByServicesFixture() *commodorepb.AccountErasure {
+	request := erasureRequestFixture()
+	at := request.GetRequestedAt()
+	request.Services = []*commodorepb.AccountErasureService{
+		{Service: "purser", Stage: 2, State: "completed", CompletedAt: at},
+		{Service: "recount", Stage: 5, State: "completed", CompletedAt: at},
+		{Service: "backups", Stage: 6, State: "completed", NeedsConfirmation: true, Unconfirmed: "no service can look there"},
+		{Service: "metrics", Stage: 6, State: "completed", NeedsConfirmation: true, Unconfirmed: "no service can look there"},
+	}
+	return request
+}
+
+// A backup from before the account was gone keeps the request open: the command
+// names it, deletes nothing and sends no confirmation.
+func TestTenantEraseConfirmsBackupsOnlyWhenNoneIsLeft(t *testing.T) {
+	root := t.TempDir()
+	gone := erasedByServicesFixture().GetRequestedAt().AsTime()
+	oldSet := filepath.Join(root, backup.SetName(gone.Add(-time.Hour)))
+	for _, dir := range []string{oldSet, filepath.Join(root, backup.SetName(gone.Add(time.Hour)))} {
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	opts := tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter", Settle: []string{"backups=listed them"}}
+	f := &tenantEraseFake{request: erasedByServicesFixture()}
+	if _, _, err := runEraseApply(t, f, "", opts); err == nil || !strings.Contains(err.Error(), "--backups") {
+		t.Fatalf("without a location: %v", err)
+	}
+	opts.Backups = []string{root}
+	_, listed, err := runEraseApply(t, f, "", opts)
+	if err == nil || slices.Contains(f.calls, "erase") || !strings.Contains(listed, oldSet) || strings.Contains(listed, backup.SetName(gone.Add(time.Hour))) {
+		t.Fatalf("err = %v, calls = %v, listed %q; want only the older backup named and nothing sent", err, f.calls, listed)
+	}
+	if _, statErr := os.Stat(oldSet); statErr != nil {
+		t.Fatalf("the command removed a backup: %v", statErr)
+	}
+	if err = os.Remove(oldSet); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = runEraseApply(t, f, "", opts); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.sent.GetSettlements(); len(got) != 1 || got[0].GetBlocker() != "backups" || len(got[0].GetCheckedLocations()) != 1 || !strings.Contains(got[0].GetCheckedLocations()[0], root) {
+		t.Fatalf("sent %v", f.sent)
+	}
+	opts.Backups = []string{filepath.Join(root, "missing")}
+	if _, _, err = runEraseApply(t, f, "", opts); err == nil {
+		t.Error("a location that does not exist was confirmed")
+	}
+	f = &tenantEraseFake{request: erasureRequestFixture()}
+	opts.Backups = []string{root}
+	if _, _, err = runEraseApply(t, f, "", opts); err == nil || slices.Contains(f.calls, "erase") {
+		t.Errorf("before the services finished: err = %v, calls = %v", err, f.calls)
+	}
+}
+
+func TestTenantEraseRunsAgainAfterARestore(t *testing.T) {
+	for name, f := range map[string]*tenantEraseFake{"recorded request": {request: erasedByServicesFixture()}, "request lost in the restore": {}} {
+		if _, _, err := runEraseApply(t, f, "Acme Live\n", tenantEraseOptions{Reference: "case-17", VerifiedBy: "signed letter", Again: true}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !f.sent.GetAgain() || f.sent.GetTenantName() != "Acme Live" || f.sent.GetReference() != "case-17" {
+			t.Errorf("%s: sent %v", name, f.sent)
+		}
+	}
+}
+
+// The status tells apart what the platform erased and what a person confirmed,
+// and says what to look at for the rest.
+func TestTenantEraseStatusNamesWhatNeedsAConfirmation(t *testing.T) {
+	request := erasedByServicesFixture()
+	at := request.GetRequestedAt()
+	request.Settlements = []*commodorepb.ErasureSettlement{
+		{Blocker: "metrics", Reason: "15 days have passed", SettledBy: "op-1", SettledAt: at},
+		{Blocker: "backups", Reason: "none", SettledBy: "op-1", SettledAt: at, SupersededAt: at},
+	}
+	var out bytes.Buffer
+	if err := renderErasureStatus(&out, toolTenant, request, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Operator op-1 confirmed metrics", "15 days have passed", "confirmed by the operator", "needs confirmation", "no longer valid",
+		"Look at: Every location", "--settle 'backups=<what you checked>' --backups <location>",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("status lacks %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "--settle 'metrics") {
+		t.Errorf("the confirmed store is asked for again:\n%s", out.String())
+	}
+	if got := erasureStateOf(request, "purser"); got != "erased" {
+		t.Errorf("purser = %q", got)
+	}
+	request.Services[1].State = "pending"
+	if got := erasureStateOf(request, "purser"); got != "waiting_for_the_last_count" {
+		t.Errorf("purser before the last count = %q; late events can still bring rows back", got)
 	}
 }
