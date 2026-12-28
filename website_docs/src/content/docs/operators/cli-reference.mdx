@@ -3184,8 +3184,8 @@ with `--apply`. Requires a platform-operator session. A preview is appended to t
 account's private history before anything is read, and a request is appended when it is recorded.
 
 Without `--apply` the command erases nothing. It shows for every service and store whether the
-account is erased there: `not requested`, `not erased`, `waiting` or `erased`, as recorded in the
-erasure request.
+account is erased there: `not requested`, `not erased`, `waiting`, `erased` or `not applicable`, as
+recorded in the erasure request.
 
 For each service the output counts the rows that belong to the account and says what the erasure
 rules mean for them:
@@ -3197,8 +3197,8 @@ rules mean for them:
 | Kept            | Rows that stay until the shown date, with the reason                      |
 | Expires         | Rows that the database removes by itself, at the latest on the shown date |
 
-Analytics rows that also name another account are not deleted, because they are that account's
-data too. They are shown under Expires.
+Analytics rows that also name another account stay, because they are that account's data too. The
+erased account's identifiers in them are cleared, and they are shown under Would anonymise.
 
 Rows can be both kept and anonymised. Foghorn is counted once for each cell. Object storage,
 Kafka topics, Redis keys and outside systems, and tables whose rows name no account, are listed
@@ -3206,19 +3206,19 @@ without a count. The network observer is shown as not counted.
 
 Blockers are what must be settled first:
 
-| Blocker             | Meaning                                                                                   |
-| ------------------- | ----------------------------------------------------------------------------------------- |
-| `account_open`      | The account is not closed with `tenants deactivate`                                       |
-| `system_tenant`     | The tenant runs the platform                                                              |
-| `platform_operator` | An active user of the account is a platform operator                                      |
-| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs        |
-| `prepaid_balance`   | The prepaid balance is not zero                                                           |
-| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                           |
-| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                              |
-| `suspended`         | The account is suspended                                                                  |
-| `contained`         | An operator blocked streams of the account                                                |
-| `watched`           | An operator watches the account for abuse                                                 |
-| `blocklisted`       | An active blocklist entry came from the account, or names one of its wallets or mailboxes |
+| Blocker             | Meaning                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `account_open`      | The account is not closed with `tenants deactivate`                                                        |
+| `system_tenant`     | The tenant runs the platform                                                                               |
+| `platform_operator` | An active user of the account is a platform operator                                                       |
+| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs                         |
+| `prepaid_balance`   | The prepaid balance is not zero                                                                            |
+| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                                            |
+| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                                               |
+| `suspended`         | An operator suspended the account. Access refused for unpaid bills does not count                          |
+| `contained`         | An operator blocked streams of the account                                                                 |
+| `watched`           | An operator watches the account for abuse                                                                  |
+| `blocklisted`       | An active blocklist entry for abuse came from the account, or names one of its wallets, mailboxes or cards |
 
 If a service cannot be counted, the output names it and the command exits with an error after
 printing the rest. A service that is not in the manifest is shown as not deployed.
@@ -3231,31 +3231,56 @@ frameworks admin tenants erase <UUID> --output json
 With `--apply` the command records a request to erase the account and asks for the tenant name.
 For unattended use pass `--yes --tenant-name` with the exact name. Commodore refuses the request
 while the account is open, Quartermaster has not confirmed the closure, or a blocker remains, and
-names every blocker. There is no override. An erasure cannot be undone or stopped.
+names every blocker. An erasure cannot be undone or stopped.
 
-| Flag            | Meaning                                                                     |
-| --------------- | --------------------------------------------------------------------------- |
-| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused     |
-| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused |
+The last four blockers are decisions about abuse. Settle them one by one with
+`--settle <blocker>=<reason>`, using the name that the preview shows, for example `suspended` or
+`blocklisted:<entry ID>`. Nothing settles all of them at once, and the other blockers cannot be
+settled. Each reason is stored in the request with your user ID and the time. If such a decision is
+made after the request, the erasure waits; repeat the command with the same reference and
+`--settle` to continue. The entries that closing the account placed on its wallets do not block.
+
+| Flag            | Meaning                                                                       |
+| --------------- | ----------------------------------------------------------------------------- |
+| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused       |
+| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused   |
+| `--settle`      | `<blocker>=<reason>`, repeatable. It is kept, so an e-mail address is refused |
 
 Repeating the command with the same reference shows the existing request.
 
 ```bash
 frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "suspended=Case 12 closed, no further abuse"
 ```
 
 #### frameworks admin tenants erase status
 
-Show how far each service is. Commodore works in stages: the services that hold data beside the
-account, then Purser, Quartermaster, and Commodore's users and streams, then a recount of all
+Show how far each service is. Commodore works in stages: the outside systems and the services that
+hold data beside the account, then Purser and Navigator, whose customer IDs and domain names find the
+account outside, then Quartermaster, and Commodore's users and streams, then a recount of all
 of them, and last the copies outside the services. A stage starts when the one before it is erased.
 
 `waiting` names what the service waits for, such as open billing, an analytics server that still
 rewrites its files, or a store that nothing erases yet. A failing service is called again after a
-minute, later after up to an hour, and shows its last error. Outside systems such as the
-newsletter, support desk and payment providers, and backups have no eraser: they stay `waiting`,
-and the request, and the stages after them, stay open. The alert `CommodoreTenantErasureStalled`
-fires after a week without progress.
+minute, later after up to an hour, and shows its last error. Backups, service logs, metrics, operator
+notifications, language models and search providers have no eraser: they stay `waiting`, and the
+request stays open. The alert `CommodoreTenantErasureStalled` fires after a week without progress.
+
+Outside systems are erased by the account's IDs, domain names and e-mail addresses. An address that
+another account also uses is left alone and reported. A system that the installation does not use is
+`not applicable`. Without access to the mail account over JMAP, copies of sent mail are reported as not
+confirmed.
+
+| System                  | Erased                                                                                 | Still there                                  |
+| ----------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Stripe                  | Subscriptions are cancelled and the customer is deleted                                | Payments and invoices                        |
+| Mollie                  | Subscriptions and mandates are cancelled and the customer is deleted                   | Payments                                     |
+| Chatwoot                | The contact and its conversations                                                      |                                              |
+| Listmonk                | The subscriber, with its opt-out                                                       |                                              |
+| Mail provider           | Sent mail to the account, when `EMAIL_JMAP_SESSION_URL` and `EMAIL_JMAP_TOKEN` are set | Mail in the recipients' own mailboxes        |
+| DNS providers           | The records of the subdomain and custom domains                                        |                                              |
+| Certificate authorities | The account's certificate accounts are deactivated                                     | Names in issued certificates and public logs |
 
 The `media` step covers every media cell of the account: recordings, clips, uploads, thumbnails, the
 copies on edges, and Foghorn's rows. It takes at least 30 minutes, because an upload that was allowed
@@ -3265,8 +3290,10 @@ back, evict it with `frameworks cluster nodes evict`; that writes its copies off
 
 `deletion not confirmed` lists what was written off and does not hold the request open: files on an
 edge that was evicted or retired, a cell that was retired and does not answer, and a bucket whose
-store does not show whether it keeps old versions of deleted objects. Wipe those disks and check
-the versioning of those buckets by hand.
+store does not show whether it keeps old versions of deleted objects. In a bucket that keeps old
+versions, thumbnails of streams and videos that were deleted long before the erasure can remain,
+because their path does not name the account. Wipe those disks and check the versioning of those
+buckets by hand. `still there` lists what an outside system keeps.
 
 ```bash
 frameworks admin tenants erase status <UUID>

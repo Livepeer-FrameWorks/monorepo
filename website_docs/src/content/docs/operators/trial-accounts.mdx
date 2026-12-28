@@ -283,15 +283,18 @@ frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by 
 frameworks admin tenants erase status <UUID>
 ```
 
-The request completes only when every service and store has erased its part. Outside systems and
-backups have no eraser yet, so a request stays open and its status names them; erase those by hand
-and do not tell the person that everything is gone. The status also names each edge that still has
-files of the account, and what was written off without a confirmation. Billing, Quartermaster and
-user records are erased after media and outside systems. Billing documents are kept until their
+The request completes only when every service and store has erased its part. The payment providers,
+support desk, newsletter, mail provider, DNS records and certificate accounts are erased with it.
+Backups, service logs, metrics, operator notifications, language models and search providers have no
+eraser, so a request stays open and its status names them; erase those by hand and do not tell the
+person that everything is gone. The status also names each edge that still has files of the account,
+what was written off without a confirmation, and what an outside system keeps. Billing,
+Quartermaster and user records are erased after media and outside systems. Billing documents are kept until their
 retention date with the recipient they were issued to.
 
-An account that is suspended, contained, watched or on the platform blocklist is refused, so an
-erasure cannot lift a decision about abuse. Read the reason and settle that decision first. The
+An account that is suspended, contained, watched or on the platform blocklist for abuse is refused.
+Read the reason, then settle each decision by name with `--settle <blocker>=<reason>`; the reason is
+stored with the request. The wallet block of the closure itself and unpaid bills do not count. The
 [CLI reference](/operators/cli-reference/#frameworks-admin-tenants-erase) explains each column,
 blocker and state.
 

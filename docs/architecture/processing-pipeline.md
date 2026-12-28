@@ -988,7 +988,10 @@ what is left:
 3. Presigned uploads that were allowed before the deletion can arrive for 30 minutes. After that the
    cell aborts open multipart uploads, empties the account's prefixes and each asset's thumbnail
    prefix, old object versions included, and lists them again. A storage error is a remaining item. A
-   store that does not list versions is recorded as unconfirmed with its bucket.
+   store that does not list versions is recorded as unconfirmed with its bucket. Before the account's
+   prefixes are emptied, their keys and old versions name assets whose rows are gone, so those
+   thumbnails go too. In a bucket that keeps versions, thumbnails that nothing names any more are
+   recorded as unconfirmed.
 4. When Commodore has finished its stream deletions, the cell deletes the Redis keys and closes the
    erasure. Triggers then drop every new row of the account in any table, and the remaining rows are
    deleted by the rules in `pkg/database/sql/erasure/foghorn.yaml` and counted again.
