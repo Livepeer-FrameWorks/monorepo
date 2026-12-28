@@ -1,13 +1,14 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math/big"
 	"sort"
 	"strings"
-	"sync"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
@@ -30,46 +31,59 @@ func chainEndpointKey(network NetworkConfig, endpoint string) string {
 	return network.Name + " " + endpoint
 }
 
-// chainEndpoints returns the configured endpoints of the network that serve
-// its chain, and how many of them must agree. The quorum size is taken from
-// every configured endpoint, so an endpoint on another chain counts against
-// agreement instead of shrinking what agreement means. Deposit addresses
-// derive from one HD key and are identical on every chain, so a testnet
-// endpoint behind a mainnet name would otherwise report testnet transfers.
-// A matching endpoint is not asked again until the configured endpoints
-// change; a mismatch is logged once and re-checked every call. With one
-// endpoint configured its own refusal is returned.
-func (cm *CryptoMonitor) chainEndpoints(ctx context.Context, network NetworkConfig) ([]string, int, error) {
-	configured := network.GetRPCEndpoints()
-	if len(configured) == 0 {
-		return nil, 0, fmt.Errorf("no RPC endpoint configured for network %s", network.Name)
-	}
-	need := rpcQuorumSize(len(configured))
-	verified := make([]string, 0, len(configured))
-	var refusal error
-	for _, endpoint := range configured {
-		err := cm.verifyEndpointChainID(ctx, network, endpoint)
-		if err == nil {
-			verified = append(verified, endpoint)
-			continue
-		}
-		if refusal == nil {
-			refusal = err
-		}
-	}
-	if len(verified) >= need {
-		return verified, need, nil
-	}
-	if len(configured) == 1 {
-		return nil, need, refusal
-	}
-	return nil, need, fmt.Errorf("%w on %s: %d of %d endpoints serve chain %d, %d needed; first refusal: %w",
-		errRPCQuorum, network.Name, len(verified), len(configured), network.ChainID, need, refusal)
+// endpointAnswer is what one configured endpoint answered to a read.
+type endpointAnswer[T any] struct {
+	value T
+	err   error
 }
 
+// lateAnswerGrace is how long the endpoints a decision does not need may still
+// answer. The finalized head waits this long for a higher one; a quorum read
+// has returned by then and only counts late answers that disagree.
+const lateAnswerGrace = 2 * time.Second
+
+// askEndpoints runs read against every configured endpoint of the network at
+// once and returns the channel their answers arrive on, one per endpoint.
+// Canceling ctx ends the reads that are still running.
+//
+// Each endpoint first shows that it serves the network's chain, and one that
+// does not answers with that refusal. Callers take the quorum size from every
+// configured endpoint, so an endpoint on another chain counts against agreement
+// instead of shrinking what agreement means. Deposit addresses derive from one
+// HD key and are identical on every chain, so a testnet endpoint behind a
+// mainnet name would otherwise report testnet transfers.
+func askEndpoints[T any](ctx context.Context, cm *CryptoMonitor, network NetworkConfig, endpoints []string, read func(context.Context, string) (T, error)) <-chan endpointAnswer[T] {
+	answers := make(chan endpointAnswer[T], len(endpoints))
+	for _, endpoint := range endpoints {
+		go func() {
+			var answer endpointAnswer[T]
+			if answer.err = cm.verifyEndpointChainID(ctx, network, endpoint); answer.err == nil {
+				answer.value, answer.err = read(ctx, endpoint)
+			}
+			answers <- answer
+		}()
+	}
+	return answers
+}
+
+// configuredEndpoints returns the network's endpoints and how many of them must agree.
+func configuredEndpoints(network NetworkConfig) ([]string, int, error) {
+	endpoints := network.GetRPCEndpoints()
+	if len(endpoints) == 0 {
+		return nil, 0, fmt.Errorf("no RPC endpoint configured for network %s", network.Name)
+	}
+	return endpoints, rpcQuorumSize(len(endpoints)), nil
+}
+
+// verifyEndpointChainID checks that the endpoint serves the network's chain. A
+// matching endpoint is not asked again until the configured endpoints change; a
+// mismatch is logged once and re-checked every call.
 func (cm *CryptoMonitor) verifyEndpointChainID(ctx context.Context, network NetworkConfig, endpoint string) error {
 	key := chainEndpointKey(network, endpoint)
-	if cm.verifiedChainEndpoints[key] {
+	cm.mu.Lock()
+	verified := cm.verifiedChainEndpoints[key]
+	cm.mu.Unlock()
+	if verified {
 		return nil
 	}
 	var value string
@@ -80,6 +94,8 @@ func (cm *CryptoMonitor) verifyEndpointChainID(ctx context.Context, network Netw
 	if !ok {
 		return fmt.Errorf("RPC returned no usable chain id %q", value)
 	}
+	cm.mu.Lock()
+	defer cm.mu.Unlock()
 	if !chainID.IsInt64() || chainID.Int64() != network.ChainID {
 		if !cm.chainMismatchLogged[key] && cm.logger != nil {
 			if cm.chainMismatchLogged == nil {
@@ -114,107 +130,123 @@ func endpointIndex(network NetworkConfig, endpoint string) int {
 // verifyRPCChainID refuses to scan a network unless enough of its configured
 // endpoints serve its chain to form a quorum.
 func (cm *CryptoMonitor) verifyRPCChainID(ctx context.Context, network NetworkConfig) error {
-	_, _, err := cm.chainEndpoints(ctx, network)
+	_, err := quorumRead(ctx, cm, network, fmt.Sprintf("chain %d", network.ChainID),
+		func(context.Context, string) (struct{}, error) { return struct{}{}, nil },
+		func(struct{}) string { return "" })
 	return err
 }
 
-// quorumRead runs read against every chain-verified endpoint of the network
-// at once and returns the answer that a quorum of the configured endpoints
-// produced, compared by key. With one endpoint configured it returns that
+// quorumRead runs read against every configured endpoint of the network at once
+// and returns an answer as soon as a quorum of them produced it, compared by
+// key. An endpoint that is slow or silent delays the answer only when the
+// quorum needs it. With one endpoint configured quorumRead returns that
 // endpoint's answer and error unchanged.
 func quorumRead[T any](ctx context.Context, cm *CryptoMonitor, network NetworkConfig, what string, read func(context.Context, string) (T, error), key func(T) string) (T, error) {
 	var zero T
-	endpoints, need, err := cm.chainEndpoints(ctx, network)
+	endpoints, need, err := configuredEndpoints(network)
 	if err != nil {
 		return zero, err
 	}
-	if need == 1 && len(endpoints) == 1 {
-		return read(ctx, endpoints[0])
+	readCtx, cancel := context.WithCancel(ctx)
+	answers := askEndpoints(readCtx, cm, network, endpoints, read)
+	if len(endpoints) == 1 {
+		defer cancel()
+		answer := <-answers
+		return answer.value, answer.err
 	}
-	type answer struct {
-		value T
-		err   error
-	}
-	answers := make([]answer, len(endpoints))
-	var wg sync.WaitGroup
-	for index, endpoint := range endpoints {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			value, err := read(ctx, endpoint)
-			answers[index] = answer{value: value, err: err}
-		}()
-	}
-	wg.Wait()
 
 	counts := map[string]int{}
-	first := map[string]T{}
+	best := 0
 	var failures []error
-	for _, item := range answers {
-		if item.err != nil {
-			failures = append(failures, item.err)
+	for received := 1; received <= len(endpoints); received++ {
+		answer := <-answers
+		if answer.err != nil {
+			failures = append(failures, answer.err)
 			continue
 		}
-		k := key(item.value)
-		if counts[k] == 0 {
-			first[k] = item.value
-		}
+		k := key(answer.value)
 		counts[k]++
+		best = max(best, counts[k])
+		if counts[k] >= need {
+			go func() {
+				defer cancel()
+				countLateDisagreement(answers, len(endpoints)-received, counts, key)
+			}()
+			return answer.value, nil
+		}
 	}
+	cancel()
 	if len(counts) > 1 {
 		cryptoRPCDisagreements.Inc()
-	}
-	best := 0
-	for k, count := range counts {
-		if count >= need {
-			return first[k], nil
-		}
-		best = max(best, count)
 	}
 	detail := ""
 	if len(failures) > 0 {
 		detail = fmt.Sprintf("; first failure: %v", failures[0])
 	}
-	return zero, fmt.Errorf("%w for %s on %s: %d of %d chain-verified endpoints agree, %d needed, %d distinct answers, %d failed%s",
+	return zero, fmt.Errorf("%w for %s on %s: %d of %d endpoints agree, %d needed, %d distinct answers, %d failed%s",
 		errRPCQuorum, what, network.Name, best, len(endpoints), need, len(counts), len(failures), detail)
+}
+
+// countLateDisagreement counts a quorum read on which the endpoints did not all
+// give the same answer, including the ones that answer within lateAnswerGrace
+// after the quorum was reached.
+func countLateDisagreement[T any](answers <-chan endpointAnswer[T], outstanding int, counts map[string]int, key func(T) string) {
+	grace := time.NewTimer(lateAnswerGrace)
+	defer grace.Stop()
+	for ; outstanding > 0 && len(counts) == 1; outstanding-- {
+		select {
+		case answer := <-answers:
+			if answer.err == nil {
+				counts[key(answer.value)]++
+			}
+		case <-grace.C:
+			return
+		}
+	}
+	if len(counts) > 1 {
+		cryptoRPCDisagreements.Inc()
+	}
 }
 
 // quorumFinalityHead resolves the finalized block the deposit scanner may act
 // on. Each endpoint reports its own consensus-labelled finalized head; the
 // scanner takes the highest block number that a quorum of endpoints has
-// finalized and then requires a quorum to agree on that block's hash.
+// finalized and then requires a quorum to agree on that block's hash. Once a
+// quorum answered, the others get lateAnswerGrace, so an endpoint that lags
+// behind but answers first does not hold the head back.
 func (cm *CryptoMonitor) quorumFinalityHead(ctx context.Context, network NetworkConfig) (FinalityHead, error) {
-	endpoints, need, err := cm.chainEndpoints(ctx, network)
+	endpoints, need, err := configuredEndpoints(network)
 	if err != nil {
 		return FinalityHead{}, err
 	}
-	if need == 1 && len(endpoints) == 1 {
-		return cm.endpointFinalityHead(ctx, endpoints[0])
+	readCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := askEndpoints(readCtx, cm, network, endpoints, cm.endpointFinalityHead)
+	if len(endpoints) == 1 {
+		answer := <-answers
+		return answer.value, answer.err
 	}
-	heads := make([]FinalityHead, len(endpoints))
-	errs := make([]error, len(endpoints))
-	var wg sync.WaitGroup
-	for index, endpoint := range endpoints {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			heads[index], errs[index] = cm.endpointFinalityHead(ctx, endpoint)
-		}()
-	}
-	wg.Wait()
 	numbers := make([]int64, 0, len(endpoints))
 	var firstErr error
-	for index, err := range errs {
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
+	var grace <-chan time.Time
+collect:
+	for range endpoints {
+		select {
+		case answer := <-answers:
+			if answer.err != nil {
+				firstErr = cmp.Or(firstErr, answer.err)
+				continue
 			}
-			continue
+			numbers = append(numbers, answer.value.Number)
+			if len(numbers) == need {
+				grace = time.After(lateAnswerGrace)
+			}
+		case <-grace:
+			break collect
 		}
-		numbers = append(numbers, heads[index].Number)
 	}
 	if len(numbers) < need {
-		return FinalityHead{}, fmt.Errorf("%w for finalized head on %s: %d of %d chain-verified endpoints answered, %d needed; first failure: %w",
+		return FinalityHead{}, fmt.Errorf("%w for finalized head on %s: %d of %d endpoints answered, %d needed; first failure: %w",
 			errRPCQuorum, network.Name, len(numbers), len(endpoints), need, firstErr)
 	}
 	sort.Slice(numbers, func(i, j int) bool { return numbers[i] > numbers[j] })

@@ -108,6 +108,7 @@ JOIN purser.crypto_wallets wallet
 LEFT JOIN purser.billing_invoices invoice
   ON invoice.id = wallet.invoice_id AND invoice.tenant_id = wallet.tenant_id
 WHERE event.canonical AND event.status = 'confirmed'
+  AND event.network = sqlc.arg(network)
   AND wallet.status IN ('pending', 'confirming')
 ORDER BY event.block_number, event.log_index
 LIMIT 100;

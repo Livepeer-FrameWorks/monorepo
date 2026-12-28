@@ -130,7 +130,7 @@ func TestCryptoScannerReadinessFollowsFinalizedCatchUp_RealPG(t *testing.T) {
 	// The finalized head jumps 1_300 blocks, as production observed: one tick
 	// scans all of them.
 	chain.set(13_300, 9_300)
-	if err := monitor.scanRPCNetwork(ctx, network); err != nil {
+	if err := monitor.scanRPCNetworkBlocks(ctx, network); err != nil {
 		t.Fatalf("scan after a finality jump: %v", err)
 	}
 	if got := readScanCursor(t, db, time.Now()); got.next != 9_301 || got.lag != 0 || got.readiness != nil {
@@ -143,7 +143,7 @@ func TestCryptoScannerReadinessFollowsFinalizedCatchUp_RealPG(t *testing.T) {
 		t.Fatal(err)
 	}
 	chain.set(13_400, 9_300)
-	if err := monitor.scanRPCNetwork(ctx, network); err != nil {
+	if err := monitor.scanRPCNetworkBlocks(ctx, network); err != nil {
 		t.Fatalf("caught-up scan: %v", err)
 	}
 	if got := readScanCursor(t, db, time.Now()); got.next != 9_301 || got.lag != 0 || got.readiness != nil {
@@ -157,14 +157,14 @@ func TestCryptoScannerReadinessFollowsFinalizedCatchUp_RealPG(t *testing.T) {
 	}
 	jump := cryptoScanTickMaxBatches*cryptoScanBatchBlocks + 1_000
 	chain.set(9_300+jump+4_000, 9_300+jump)
-	if err := monitor.scanRPCNetwork(ctx, network); err != nil {
+	if err := monitor.scanRPCNetworkBlocks(ctx, network); err != nil {
 		t.Fatalf("bounded scan: %v", err)
 	}
 	got := readScanCursor(t, db, time.Now())
 	if got.next != 9_301+cryptoScanTickMaxBatches*cryptoScanBatchBlocks || got.lag != 1_000 || got.readiness == nil {
 		t.Fatalf("after a jump past the tick bound: next=%d lag=%d readiness=%v, want the bound scanned, 1000 left and not ready", got.next, got.lag, got.readiness)
 	}
-	if err := monitor.scanRPCNetwork(ctx, network); err != nil {
+	if err := monitor.scanRPCNetworkBlocks(ctx, network); err != nil {
 		t.Fatalf("finishing scan: %v", err)
 	}
 	if got := readScanCursor(t, db, time.Now()); got.next != 9_301+jump || got.lag != 0 || got.readiness != nil {

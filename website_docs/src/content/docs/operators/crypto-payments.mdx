@@ -69,6 +69,12 @@ retries. The scanner records the failure with reason `quorum` in
 `purser_crypto_scanner_errors_total` and in the cursor's last error, which
 readiness reports.
 
+Purser scans each network and credits its deposits on its own, so a network whose
+endpoints fail does not delay deposits on the others. An endpoint that sends nothing
+for 15 seconds fails the call. The scanner goes on as soon as a majority agrees, so
+one silent endpoint of three does not stop a network. A block range that fails is
+scanned again on the next tick.
+
 With both settings empty, the scanner uses three public endpoints from
 different providers per network. Configuring only one endpoint keeps the
 scanner working against that endpoint alone, and Purser logs a warning at

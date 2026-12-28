@@ -15,7 +15,7 @@ func TestX402Reconciler_GetLatestBlockNumber_DecodeAndErrorHandling(t *testing.T
 		Name:           "testnet",
 		RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT",
 	}
-	reconciler := &X402Reconciler{}
+	reconciler := &X402Reconciler{rpc: NewRPCClient()}
 
 	t.Run("malformed json response", func(t *testing.T) {
 		withDefaultHTTPClient(t, &http.Client{
@@ -66,7 +66,7 @@ func TestX402Reconciler_GetTransactionReceipt_DecodeAndErrorHandling(t *testing.
 		Name:           "testnet",
 		RPCEndpointEnv: "BASE_SEPOLIA_RPC_ENDPOINT",
 	}
-	reconciler := &X402Reconciler{}
+	reconciler := &X402Reconciler{rpc: NewRPCClient()}
 
 	t.Run("malformed json response", func(t *testing.T) {
 		withDefaultHTTPClient(t, &http.Client{

@@ -201,7 +201,7 @@ func TestUSDCDepositCreditsTheLockedEURAndDocumentsEURVAT_RealPG(t *testing.T) {
 			countryFromIP: func(string) string { return "" },
 		},
 	}
-	monitor.allocateConfirmedDepositEvents(ctx)
+	monitor.allocateConfirmedDepositEvents(ctx, "arbitrum")
 
 	var balance int64
 	if err := db.QueryRowContext(ctx, `SELECT balance_cents FROM purser.prepaid_balances WHERE tenant_id = $1 AND currency = 'EUR'`, tenantID).Scan(&balance); err != nil {

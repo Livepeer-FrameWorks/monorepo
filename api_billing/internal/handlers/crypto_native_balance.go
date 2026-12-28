@@ -188,13 +188,12 @@ func (cm *CryptoMonitor) endpointNativeState(ctx context.Context, endpoint, addr
 // failure only when its reason changes, plus once on recovery. A failed check
 // records nothing and is retried on the next tick.
 func (cm *CryptoMonitor) noteNativeBalanceResult(network string, err error) {
-	if cm.nativeBalanceFailures == nil {
-		cm.nativeBalanceFailures = map[string]string{}
-	}
-	previous, failing := cm.nativeBalanceFailures[network]
 	if err == nil {
+		cm.mu.Lock()
+		_, failing := cm.nativeBalanceFailures[network]
+		delete(cm.nativeBalanceFailures, network)
+		cm.mu.Unlock()
 		if failing {
-			delete(cm.nativeBalanceFailures, network)
 			cm.logger.WithField("network", network).Info("Crypto native balance check recovered")
 		}
 		return
@@ -203,9 +202,15 @@ func (cm *CryptoMonitor) noteNativeBalanceResult(network string, err error) {
 	if cm.metrics != nil && cm.metrics.CryptoScannerErrors != nil {
 		cm.metrics.CryptoScannerErrors.WithLabelValues(network, "native_balance", reason).Inc()
 	}
+	cm.mu.Lock()
+	previous, failing := cm.nativeBalanceFailures[network]
+	if cm.nativeBalanceFailures == nil {
+		cm.nativeBalanceFailures = map[string]string{}
+	}
+	cm.nativeBalanceFailures[network] = reason
+	cm.mu.Unlock()
 	if failing && previous == reason {
 		return
 	}
-	cm.nativeBalanceFailures[network] = reason
 	cm.logger.WithError(err).WithFields(logging.Fields{"network": network, "reason": reason}).Warn("Crypto native balance check failed")
 }

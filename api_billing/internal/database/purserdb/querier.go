@@ -818,7 +818,7 @@ type Querier interface {
 	// rates the same numbers in the new currency.
 	ListClusterPricingDiagnoses(ctx context.Context, arg ListClusterPricingDiagnosesParams) ([]ListClusterPricingDiagnosesRow, error)
 	ListCompletedCryptoTopupsMissingInvoice(ctx context.Context) ([]ListCompletedCryptoTopupsMissingInvoiceRow, error)
-	ListConfirmedCryptoDepositAllocations(ctx context.Context) ([]ListConfirmedCryptoDepositAllocationsRow, error)
+	ListConfirmedCryptoDepositAllocations(ctx context.Context, network string) ([]ListConfirmedCryptoDepositAllocationsRow, error)
 	ListConfirmedX402SettlementsForReconciliation(ctx context.Context) ([]ListConfirmedX402SettlementsForReconciliationRow, error)
 	ListCryptoAccountingAnomalyMetrics(ctx context.Context) ([]ListCryptoAccountingAnomalyMetricsRow, error)
 	ListCryptoFailedSweepMetrics(ctx context.Context) ([]ListCryptoFailedSweepMetricsRow, error)

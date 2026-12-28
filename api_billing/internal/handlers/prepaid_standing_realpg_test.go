@@ -127,7 +127,7 @@ func TestCryptoDepositReactivatesSuspendedTenant_RealPG(t *testing.T) {
 			countryFromIP: func(string) string { return "" },
 		},
 	}
-	monitor.allocateConfirmedDepositEvents(ctx)
+	monitor.allocateConfirmedDepositEvents(ctx, "arbitrum")
 
 	if balance := balanceOf(t, db, tenantID); balance != -750 {
 		t.Fatalf("balance = %d EUR cents, want -750 after the 1250 deposit", balance)

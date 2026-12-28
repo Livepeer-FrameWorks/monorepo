@@ -115,6 +115,7 @@ JOIN purser.crypto_wallets wallet
 LEFT JOIN purser.billing_invoices invoice
   ON invoice.id = wallet.invoice_id AND invoice.tenant_id = wallet.tenant_id
 WHERE event.canonical AND event.status = 'confirmed'
+  AND event.network = $1
   AND wallet.status IN ('pending', 'confirming')
 ORDER BY event.block_number, event.log_index
 LIMIT 100
@@ -151,8 +152,8 @@ type ListConfirmedCryptoDepositAllocationsRow struct {
 	InvoiceCurrency         string          `db:"invoice_currency" json:"invoice_currency"`
 }
 
-func (q *Queries) ListConfirmedCryptoDepositAllocations(ctx context.Context) ([]ListConfirmedCryptoDepositAllocationsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listConfirmedCryptoDepositAllocations)
+func (q *Queries) ListConfirmedCryptoDepositAllocations(ctx context.Context, network string) ([]ListConfirmedCryptoDepositAllocationsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listConfirmedCryptoDepositAllocations, network)
 	if err != nil {
 		return nil, err
 	}

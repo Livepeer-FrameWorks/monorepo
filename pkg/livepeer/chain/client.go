@@ -11,6 +11,7 @@ import (
 	"math/big"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 )
@@ -73,6 +74,10 @@ func (c *Client) GetSenderInfo(ctx context.Context, address string) (SenderInfo,
 	}, nil
 }
 
+// callTimeout bounds one RPC call, so an endpoint that accepts a request and
+// never answers fails the call and not the work that waits for it.
+var callTimeout = 15 * time.Second
+
 func (c *Client) call(ctx context.Context, method string, params []any, out any) error {
 	if c == nil || strings.TrimSpace(c.RPCURL) == "" {
 		return errors.New("arbitrum RPC URL is required")
@@ -86,6 +91,8 @@ func (c *Client) call(ctx context.Context, method string, params []any, out any)
 	if err != nil {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.RPCURL, bytes.NewReader(payload))
 	if err != nil {
 		return err

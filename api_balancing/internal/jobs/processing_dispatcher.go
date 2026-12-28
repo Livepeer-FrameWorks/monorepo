@@ -919,10 +919,16 @@ func (d *ProcessingDispatcher) enqueueProcessingStartedTx(ctx context.Context, t
 	return nil
 }
 
+// hlsManifestTimeout bounds one manifest read. The dispatcher hands out jobs one
+// at a time, so a read that never ends would hold up every other job.
+var hlsManifestTimeout = 15 * time.Second
+
 // resolveHLSSegmentURLs fetches an HLS manifest, parses segment filenames,
 // and generates presigned GET URLs for each segment. Returns newline-separated
 // "filename=presignedURL" pairs for Helmsman's rewriteHLSManifest.
 func (d *ProcessingDispatcher) resolveHLSSegmentURLs(ctx context.Context, s3URL, manifestPresignedURL string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, hlsManifestTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestPresignedURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("create request: %w", err)

@@ -24,6 +24,10 @@ const storedIndexReadConcurrency = 8
 // checkStagedIndex is the check sync completion applies to an uploaded index.
 var checkStagedIndex = stagedIndexRefusal
 
+// stagedIndexReadTimeout bounds one index read, whose object is at most
+// maxStagedIndexBytes.
+var stagedIndexReadTimeout = 2 * time.Minute
+
 // readStagedIndex reads an uploaded index object from this cell's storage.
 var readStagedIndex = func(ctx context.Context, key string) ([]byte, error) {
 	if s3Client == nil {
@@ -33,6 +37,8 @@ var readStagedIndex = func(ctx context.Context, key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, stagedIndexReadTimeout)
+	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err

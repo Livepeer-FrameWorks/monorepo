@@ -379,3 +379,29 @@ func TestRefusedSourceNodeIsNotAStall(t *testing.T) {
 		}
 	}
 }
+
+// A store that accepts the manifest request and never answers ends the read as
+// a retryable source stall, so the job gives its processing slot back.
+func TestSilentStoreEndsManifestRead(t *testing.T) {
+	previous := hlsManifestTimeout
+	hlsManifestTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { hlsManifestTimeout = previous })
+	stop := make(chan struct{})
+	src := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	t.Cleanup(src.Close)
+	t.Cleanup(func() { close(stop) })
+	h := &ProcessingJobHandler{storagePath: t.TempDir(), logger: logrus.New()}
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.rewriteHLSManifest(logrus.NewEntry(logrus.New()), &ipcpb.ProcessingJobRequest{ArtifactHash: "silent", SourceUrl: src.URL + "/index.m3u8"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if got := processingReadinessFailureStatus(err); got != processingResultRetryable {
+			t.Fatalf("status = %q (%v), want %q", got, err, processingResultRetryable)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the manifest read did not end")
+	}
+}

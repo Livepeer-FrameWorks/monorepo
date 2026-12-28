@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/crypto"
@@ -82,5 +84,21 @@ func TestClientRejectsRPCErrorAndShortSenderInfo(t *testing.T) {
 	defer server.Close()
 	if _, err := NewClient(server.URL, server.Client()).GetSenderInfo(context.Background(), address); err == nil {
 		t.Fatal("accepted truncated getSenderInfo response")
+	}
+}
+
+func TestClientDoesNotWaitForASilentEndpoint(t *testing.T) {
+	previous := callTimeout
+	callTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { callTimeout = previous })
+	stop := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(stop) })
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	_, err := NewClient(server.URL, nil).ETHBalance(ctx, "0x1111111111111111111111111111111111111111")
+	if !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("balance from a silent endpoint = %v (caller context %v), want the call's own timeout", err, ctx.Err())
 	}
 }

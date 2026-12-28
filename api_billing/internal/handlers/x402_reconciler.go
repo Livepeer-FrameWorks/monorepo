@@ -7,8 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +37,10 @@ type X402Reconciler struct {
 	rpcErrorLimit         int
 	rpcErrorCounts        map[string]int
 	rpcErrorMu            sync.Mutex
+	rpc                   *RPCClient
+	// silentNetworks holds the networks whose endpoint timed out in the current
+	// pass. Only the reconciler goroutine uses it.
+	silentNetworks map[string]bool
 }
 
 // PendingSettlement represents an x402 settlement awaiting confirmation
@@ -91,6 +93,7 @@ func NewX402Reconciler(database *sql.DB, log logging.Logger, includeTestnets boo
 		reorgDepthBlocks:    positiveOrDefault(rt.X402ReorgDepthBlocks, 50),
 		rpcErrorLimit:       positiveOrDefault(rt.X402RPCErrorLimit, 5),
 		rpcErrorCounts:      make(map[string]int),
+		rpc:                 NewRPCClient(),
 	}
 }
 
@@ -110,12 +113,17 @@ func (r *X402Reconciler) Start(ctx context.Context) {
 			r.logger.Info("X402 reconciler stopping")
 			return
 		case <-ticker.C:
-			r.reconcileSubmittingIntents(ctx)
-			r.reconcilePendingSettlements(ctx)
-			r.reconcileFailedTimeouts(ctx)
-			r.reconcileConfirmedSettlements(ctx)
+			r.reconcile(ctx)
 		}
 	}
+}
+
+func (r *X402Reconciler) reconcile(ctx context.Context) {
+	clear(r.silentNetworks)
+	r.reconcileSubmittingIntents(ctx)
+	r.reconcilePendingSettlements(ctx)
+	r.reconcileFailedTimeouts(ctx)
+	r.reconcileConfirmedSettlements(ctx)
 }
 
 // Stop stops the reconciler
@@ -270,12 +278,33 @@ func (r *X402Reconciler) parseAuthValidBefore(rawJSON string) int64 {
 	return v
 }
 
-func (r *X402Reconciler) callAuthorizationState(ctx context.Context, network NetworkConfig, payer, nonce string) (bool, error) {
-	rpcEndpoint := network.GetRPCEndpointWithDefault()
-	if rpcEndpoint == "" {
-		return false, fmt.Errorf("no RPC endpoint for network %s", network.Name)
-	}
+// errNetworkSilent ends a read on a network whose endpoint timed out earlier in
+// the same pass.
+var errNetworkSilent = errors.New("RPC endpoint did not answer earlier in this pass")
 
+// callRPC calls the network's endpoint. One timeout ends every later read on
+// that network until the next pass, so a silent endpoint costs the settlements
+// of other networks one timeout and not one per settlement.
+func (r *X402Reconciler) callRPC(ctx context.Context, network NetworkConfig, method string, params, result any) error {
+	if r.silentNetworks[network.Name] {
+		return errNetworkSilent
+	}
+	err := r.rpc.Call(ctx, network, method, params, result)
+	r.noteSilence(network, err)
+	return err
+}
+
+func (r *X402Reconciler) noteSilence(network NetworkConfig, err error) {
+	if !errors.Is(err, context.DeadlineExceeded) {
+		return
+	}
+	if r.silentNetworks == nil {
+		r.silentNetworks = map[string]bool{}
+	}
+	r.silentNetworks[network.Name] = true
+}
+
+func (r *X402Reconciler) callAuthorizationState(ctx context.Context, network NetworkConfig, payer, nonce string) (bool, error) {
 	methodID := keccak256([]byte("authorizationState(address,bytes32)"))[0:4]
 	payerBytes, err := padAddress(payer)
 	if err != nil {
@@ -289,50 +318,13 @@ func (r *X402Reconciler) callAuthorizationState(ctx context.Context, network Net
 	callData = append(callData, payerBytes...)
 	callData = append(callData, nonceBytes...)
 
-	reqBody := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "eth_call",
-		"params": []any{
-			map[string]string{
-				"to":   network.USDCContract,
-				"data": "0x" + hex.EncodeToString(callData),
-			},
-			"latest",
-		},
-		"id": 1,
-	}
-	reqJSON, err := json.Marshal(reqBody)
-	if err != nil {
+	var result string
+	if err := r.callRPC(ctx, network, "eth_call", []any{
+		map[string]string{"to": network.USDCContract, "data": "0x" + hex.EncodeToString(callData)}, "latest",
+	}, &result); err != nil {
 		return false, err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, strings.NewReader(string(reqJSON)))
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return false, err
-	}
-
-	var rpcResp struct {
-		Result string           `json:"result"`
-		Error  *json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return false, err
-	}
-	if rpcResp.Error != nil {
-		return false, fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
-	}
-	return rpcResp.Result != "0x0000000000000000000000000000000000000000000000000000000000000000", nil
+	return result != "0x0000000000000000000000000000000000000000000000000000000000000000", nil
 }
 
 // reconcilePendingSettlements checks all pending settlements and confirms or fails them
@@ -679,7 +671,11 @@ func (r *X402Reconciler) hasReachedFinalizedHead(ctx context.Context, network Ne
 		return false, nil
 	}
 
-	finality, err := GetFinalityHead(ctx, NewRPCClient(), network)
+	if r.silentNetworks[network.Name] {
+		return false, errNetworkSilent
+	}
+	finality, err := GetFinalityHead(ctx, r.rpc, network)
+	r.noteSilence(network, err)
 	if err != nil {
 		return false, err
 	}
@@ -687,52 +683,11 @@ func (r *X402Reconciler) hasReachedFinalizedHead(ctx context.Context, network Ne
 }
 
 func (r *X402Reconciler) getLatestBlockNumber(ctx context.Context, network NetworkConfig) (int64, error) {
-	rpcEndpoint := network.GetRPCEndpointWithDefault()
-	if rpcEndpoint == "" {
-		return 0, fmt.Errorf("no RPC endpoint for network %s", network.Name)
-	}
-
-	reqBody := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "eth_blockNumber",
-		"params":  []any{},
-		"id":      1,
-	}
-
-	reqJSON, err := json.Marshal(reqBody)
-	if err != nil {
+	var result string
+	if err := r.callRPC(ctx, network, "eth_blockNumber", []any{}, &result); err != nil {
 		return 0, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, strings.NewReader(string(reqJSON)))
-	if err != nil {
-		return 0, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return 0, err
-	}
-
-	var rpcResp struct {
-		Result string           `json:"result"`
-		Error  *json.RawMessage `json:"error"`
-	}
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return 0, err
-	}
-	if rpcResp.Error != nil {
-		return 0, fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
-	}
-
-	return parseHexInt64(rpcResp.Result), nil
+	return parseHexInt64(result), nil
 }
 
 func (r *X402Reconciler) updatePendingReceipt(ctx context.Context, id string, blockNumber, gasUsed int64) {
@@ -810,56 +765,14 @@ func (r *X402Reconciler) recoverReversedBalance(ctx context.Context, tenantID st
 	return err
 }
 
-// getTransactionReceipt fetches the transaction receipt from the network RPC
+// getTransactionReceipt fetches the transaction receipt from the network RPC.
+// It is nil while the transaction is not mined.
 func (r *X402Reconciler) getTransactionReceipt(ctx context.Context, network NetworkConfig, txHash string) (*TransactionReceipt, error) {
-	rpcEndpoint := network.GetRPCEndpointWithDefault()
-	if rpcEndpoint == "" {
-		return nil, fmt.Errorf("no RPC endpoint for network %s", network.Name)
-	}
-
-	reqBody := map[string]any{
-		"jsonrpc": "2.0",
-		"method":  "eth_getTransactionReceipt",
-		"params":  []string{txHash},
-		"id":      1,
-	}
-
-	reqJSON, err := json.Marshal(reqBody)
-	if err != nil {
+	var receipt *TransactionReceipt
+	if err := r.callRPC(ctx, network, "eth_getTransactionReceipt", []string{txHash}, &receipt); err != nil {
 		return nil, err
 	}
-
-	req, err := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, strings.NewReader(string(reqJSON)))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
-	}
-
-	var rpcResp struct {
-		Result *TransactionReceipt `json:"result"`
-		Error  *json.RawMessage    `json:"error"`
-	}
-	if err := json.Unmarshal(body, &rpcResp); err != nil {
-		return nil, err
-	}
-
-	if rpcResp.Error != nil {
-		return nil, fmt.Errorf("RPC error: %s", string(*rpcResp.Error))
-	}
-
-	// Returns nil if transaction not yet mined (receipt is null)
-	return rpcResp.Result, nil
+	return receipt, nil
 }
 
 // markConfirmed moves a late-recovered settlement to confirmed and enqueues

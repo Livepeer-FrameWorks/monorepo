@@ -3833,11 +3833,17 @@ func rewriteHLSManifestBody(body string, segmentURLs map[string]string) string {
 	return rewritten.String()
 }
 
+// hlsManifestTimeout bounds the manifest read of a job. A job waiting on a
+// store that never answers would keep its processing slot.
+var hlsManifestTimeout = 30 * time.Second
+
 func (h *ProcessingJobHandler) rewriteHLSManifest(log *logrus.Entry, req *ipcpb.ProcessingJobRequest) (string, error) {
 	params := req.GetParams()
 	manifestURL := req.GetSourceUrl()
 
-	httpReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, manifestURL, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), hlsManifestTimeout)
+	defer cancel()
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, manifestURL, nil)
 	if err != nil {
 		return "", fmt.Errorf("build manifest request: %w", err)
 	}

@@ -7,7 +7,7 @@ import (
 )
 
 var cryptoRPCDisagreements = promauto.NewCounter(prometheus.CounterOpts{
-	Name: "purser_crypto_rpc_disagreements_total", Help: "Crypto RPC reads with distinct answers from chain-verified endpoints",
+	Name: "purser_crypto_rpc_disagreements_total", Help: "Crypto RPC reads with distinct answers from endpoints on the same chain",
 })
 
 func CryptoDiagnosticCounters() (conflicts, underpayments, overpayments, disagreements uint64) {

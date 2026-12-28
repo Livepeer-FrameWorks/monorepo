@@ -8,13 +8,29 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // RPCClient is a JSON-RPC 2.0 client over HTTP for EVM endpoints.
 //
 // One instance is shared across handlers that talk to the same endpoint pool
 // (X402, price feeds, future on-chain readers).
-type RPCClient struct{}
+//
+// Every call ends by itself, whatever the caller's context allows: silenceLimit
+// after the endpoint last sent something, and callLimit in total. The caller
+// gets an error that wraps context.DeadlineExceeded.
+type RPCClient struct {
+	silenceLimit time.Duration
+	callLimit    time.Duration
+}
+
+// A single answer arrives well within the silence limit. A batch of 100 full
+// blocks can be tens of megabytes, so a transfer that still makes progress gets
+// the longer call limit.
+const (
+	defaultRPCSilenceLimit = 15 * time.Second
+	defaultRPCCallLimit    = time.Minute
+)
 
 // RPCBatchCall describes one element of a JSON-RPC batch. Result must be a
 // non-nil pointer. Responses are matched by ID, not response-array order.
@@ -26,9 +42,69 @@ type RPCBatchCall struct {
 
 // NewRPCClient returns an RPCClient. Requests use http.DefaultClient so test
 // helpers that swap http.DefaultClient (see x402_conversion_test.go) continue
-// to intercept; per-call timeouts come from the caller's context.
+// to intercept.
 func NewRPCClient() *RPCClient {
-	return &RPCClient{}
+	return &RPCClient{silenceLimit: defaultRPCSilenceLimit, callLimit: defaultRPCCallLimit}
+}
+
+// post sends one JSON-RPC payload and returns the endpoint's response body.
+func (c *RPCClient) post(ctx context.Context, rpcEndpoint string, payload []byte) ([]byte, error) {
+	silenceLimit, callLimit := defaultRPCSilenceLimit, defaultRPCCallLimit
+	if c != nil && c.silenceLimit > 0 {
+		silenceLimit = c.silenceLimit
+	}
+	if c != nil && c.callLimit > 0 {
+		callLimit = c.callLimit
+	}
+	callCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	silent := fmt.Errorf("RPC endpoint sent nothing for %s: %w", silenceLimit, context.DeadlineExceeded)
+	silence := time.AfterFunc(silenceLimit, func() { cancel(silent) })
+	defer silence.Stop()
+	slow := fmt.Errorf("RPC call took longer than %s: %w", callLimit, context.DeadlineExceeded)
+	total := time.AfterFunc(callLimit, func() { cancel(slow) })
+	defer total.Stop()
+
+	status, body, err := postRPC(callCtx, rpcEndpoint, payload, func() { silence.Reset(silenceLimit) })
+	if err != nil {
+		if cause := context.Cause(callCtx); ctx.Err() == nil && cause != nil {
+			return nil, cause
+		}
+		return nil, err
+	}
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("RPC HTTP %d: %s", status, strings.TrimSpace(string(body)))
+	}
+	return body, nil
+}
+
+func postRPC(ctx context.Context, rpcEndpoint string, payload []byte, received func()) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, rpcEndpoint, bytes.NewReader(payload))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(progressReader{source: resp.Body, received: received})
+	return resp.StatusCode, body, err
+}
+
+// progressReader calls received each time source delivers data.
+type progressReader struct {
+	source   io.Reader
+	received func()
+}
+
+func (r progressReader) Read(buffer []byte) (int, error) {
+	n, err := r.source.Read(buffer)
+	if n > 0 {
+		r.received()
+	}
+	return n, err
 }
 
 // Call performs a JSON-RPC call against the network's configured endpoint
@@ -57,25 +133,9 @@ func (c *RPCClient) CallEndpoint(ctx context.Context, rpcEndpoint string, method
 		return err
 	}
 
-	req, reqErr := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, strings.NewReader(string(reqJSON)))
-	if reqErr != nil {
-		return reqErr
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := http.DefaultClient.Do(req)
+	body, err := c.post(ctx, rpcEndpoint, reqJSON)
 	if err != nil {
 		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("RPC HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	var rpcResp struct {
@@ -133,22 +193,9 @@ func (c *RPCClient) BatchCallEndpoint(ctx context.Context, rpcEndpoint string, c
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", rpcEndpoint, bytes.NewReader(payload))
+	body, err := c.post(ctx, rpcEndpoint, payload)
 	if err != nil {
 		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("RPC HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var responses []struct {
 		ID     int             `json:"id"`

@@ -25,6 +25,13 @@ import (
 
 func startPurserUsageRealPG(t *testing.T) *sql.DB {
 	t.Helper()
+	schema, err := dbsql.Content.ReadFile("schema/purser.sql")
+	if err != nil {
+		t.Fatalf("read purser schema: %v", err)
+	}
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "purser_usage", schema); ok {
+		return db
+	}
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker not available")
 	}
@@ -52,10 +59,6 @@ func startPurserUsageRealPG(t *testing.T) *sql.DB {
 	t.Cleanup(func() { _ = db.Close() })
 	if err = dockerpg.WaitReady(db, name); err != nil {
 		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/purser.sql")
-	if err != nil {
-		t.Fatalf("read purser schema: %v", err)
 	}
 	if _, err = db.Exec(string(schema)); err != nil {
 		t.Fatalf("apply purser schema: %v", err)

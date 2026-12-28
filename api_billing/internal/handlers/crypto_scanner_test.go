@@ -201,13 +201,17 @@ func TestScanRPCDepositsIsInactiveWithoutHDWalletXpub(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for range 3 {
+	networks := DepositNetworks(true)
+	for range 3 * len(networks) {
 		mock.ExpectQuery("FROM purser.hd_wallet_state").WillReturnError(sql.ErrNoRows)
+		mock.ExpectQuery("FROM purser.crypto_deposit_events").WillReturnRows(sqlmock.NewRows([]string{"event_id"}))
 	}
 	logger, hook := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{db: db, logger: logger, rpc: NewRPCClient(), includeTestnets: true}
 	for range 3 {
-		monitor.scanRPCDeposits(context.Background())
+		for _, network := range networks {
+			monitor.scanNetworkDeposits(context.Background(), network)
+		}
 	}
 	if got := rpc.calls.Load(); got != 0 {
 		t.Fatalf("RPC calls = %d, want none while no deposit address can exist", got)
@@ -231,21 +235,24 @@ func TestScanRPCDepositsLogsPersistentFailureOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for range 3 {
+	networks := DepositNetworks(true)
+	mock.MatchExpectationsInOrder(false)
+	for range 3 * len(networks) {
 		mock.ExpectQuery("FROM purser.hd_wallet_state").
 			WillReturnRows(sqlmock.NewRows([]string{"xpub"}).AddRow("xpub-test"))
 	}
 	logger, hook := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{db: db, logger: logger, rpc: NewRPCClient(), includeTestnets: true}
 	for range 3 {
-		monitor.scanRPCDeposits(context.Background())
+		for _, network := range networks {
+			monitor.scanNetworkDeposits(context.Background(), network)
+		}
 	}
 	if rpc.calls.Load() == 0 {
 		t.Fatal("active scanner made no RPC calls")
 	}
-	networks := len(DepositNetworks(true))
-	if got := logMessages(hook, logrus.WarnLevel, "Crypto RPC scan failed"); got != networks {
-		t.Fatalf("scan failure warnings = %d over 3 ticks, want one per network (%d)", got, networks)
+	if got := logMessages(hook, logrus.WarnLevel, "Crypto RPC scan failed"); got != len(networks) {
+		t.Fatalf("scan failure warnings = %d over 3 ticks, want one per network (%d)", got, len(networks))
 	}
 	monitor.noteNetworkScanResult(context.Background(), "base", nil)
 	monitor.noteNetworkScanResult(context.Background(), "base", nil)
@@ -540,7 +547,7 @@ func TestScanRPCNetworkRefusesEndpointOnAnotherChain(t *testing.T) {
 	logger, _ := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{db: db, rpc: NewRPCClient(), logger: logger}
 
-	err = monitor.scanRPCNetwork(context.Background(), Networks["base"])
+	err = monitor.scanRPCNetworkBlocks(context.Background(), Networks["base"])
 	if got := cryptoScannerErrorStage(err); got != "chain_id" {
 		t.Fatalf("scan error stage = %q (%v), want chain_id", got, err)
 	}

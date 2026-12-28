@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"fmt"
 	"math/big"
 	"testing"
@@ -60,8 +59,8 @@ func TestScannerRecordsUnexplainedNativeBalanceRiseForReview(t *testing.T) {
 
 	logger, _ := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{db: db, logger: logger, rpc: NewRPCClient()}
-	if err := monitor.scanRPCNetwork(context.Background(), network); err != nil {
-		t.Fatalf("scanRPCNetwork: %v", err)
+	if err := scanBlocksAndBalances(t, monitor, network); err != nil {
+		t.Fatalf("scan: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("a native balance rise without an observed transfer created no review record: %v", err)
@@ -113,8 +112,8 @@ func TestScannerNativeBalanceCheckAccountsForSweeps(t *testing.T) {
 
 			logger, _ := logtest.NewNullLogger()
 			monitor := &CryptoMonitor{db: db, logger: logger, rpc: NewRPCClient()}
-			if err := monitor.scanRPCNetwork(context.Background(), network); err != nil {
-				t.Fatalf("scanRPCNetwork: %v", err)
+			if err := scanBlocksAndBalances(t, monitor, network); err != nil {
+				t.Fatalf("scan: %v", err)
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Fatal(err)
@@ -141,8 +140,8 @@ func TestScannerNativeBalanceCheckNeedsQuorum(t *testing.T) {
 
 	logger, hook := logtest.NewNullLogger()
 	monitor := &CryptoMonitor{db: db, logger: logger, rpc: NewRPCClient()}
-	if err := monitor.scanRPCNetwork(context.Background(), network); err != nil {
-		t.Fatalf("scanRPCNetwork: %v", err)
+	if err := scanBlocksAndBalances(t, monitor, network); err != nil {
+		t.Fatalf("scan: %v", err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -153,4 +152,14 @@ func TestScannerNativeBalanceCheckNeedsQuorum(t *testing.T) {
 	if entry := hook.LastEntry(); entry == nil || entry.Data["reason"] != "quorum" {
 		t.Fatalf("last log entry = %+v, want a quorum failure", entry)
 	}
+}
+
+// scanBlocksAndBalances runs the two chain reads of one scanner tick.
+func scanBlocksAndBalances(t *testing.T, monitor *CryptoMonitor, network NetworkConfig) error {
+	t.Helper()
+	if err := monitor.scanRPCNetworkBlocks(t.Context(), network); err != nil {
+		return err
+	}
+	monitor.noteNativeBalanceResult(network.Name, monitor.reconcileNativeBalances(t.Context(), network))
+	return nil
 }

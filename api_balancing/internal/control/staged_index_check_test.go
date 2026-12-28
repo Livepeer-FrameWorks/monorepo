@@ -3,8 +3,12 @@ package control
 import (
 	"context"
 	"encoding/binary"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -100,5 +104,23 @@ func TestVerifyStoredIndexesListsIndexesOfOtherMedia(t *testing.T) {
 	}
 	if verified != 2 || next != "hash-b" || len(found) != 1 || found[0].ArtifactHash != "hash-b" || found[0].IndexEndMs != 12778 {
 		t.Fatalf("found=%+v next=%q verified=%d, want hash-b ending at 12778 listed", found, next, verified)
+	}
+}
+
+// Storage that accepts the index request and never answers ends the read, so
+// the sync completion that waits for it goes on.
+func TestStagedIndexReadEndsWhenStorageIsSilent(t *testing.T) {
+	previousClient, previousTimeout := s3Client, stagedIndexReadTimeout
+	t.Cleanup(func() { s3Client, stagedIndexReadTimeout = previousClient, previousTimeout })
+	stagedIndexReadTimeout = 100 * time.Millisecond
+	stop := make(chan struct{})
+	storage := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+	t.Cleanup(storage.Close)
+	t.Cleanup(func() { close(stop) })
+	s3Client = &mockS3Client{generatePresignedGETFn: func(string, time.Duration) (string, error) { return storage.URL, nil }}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := readStagedIndex(ctx, "index"); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		t.Fatalf("index from silent storage = %v (caller context %v), want the read's own timeout", err, ctx.Err())
 	}
 }

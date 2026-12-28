@@ -18,7 +18,11 @@ const quorumTestAddress = "0x00000000000000000000000000000000000000d1"
 // first as the single-endpoint setting, all of them as the endpoint list.
 func configureQuorumEndpoints(t *testing.T, urls ...string) NetworkConfig {
 	t.Helper()
-	network := Networks["base-sepolia"]
+	return configureEndpoints(t, Networks["base-sepolia"], urls...)
+}
+
+func configureEndpoints(t *testing.T, network NetworkConfig, urls ...string) NetworkConfig {
+	t.Helper()
 	appconfigtest.Set(t, network.RPCEndpointEnv, urls[0])
 	appconfigtest.Set(t, network.RPCEndpointEnv+"S", strings.Join(urls, ","))
 	return network

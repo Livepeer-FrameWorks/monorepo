@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"frameworks/api_balancing/internal/storage"
 	"net/http"
@@ -161,6 +162,21 @@ func TestResolveHLSSegmentURLs(t *testing.T) {
 		_, err := d.resolveHLSSegmentURLs(context.Background(), s3URL, serve(t, http.StatusNotFound, "nope"))
 		if err == nil {
 			t.Fatal("expected error for non-200 manifest")
+		}
+	})
+
+	t.Run("a store that never answers does not hold up the dispatcher", func(t *testing.T) {
+		previous := hlsManifestTimeout
+		hlsManifestTimeout = 100 * time.Millisecond
+		t.Cleanup(func() { hlsManifestTimeout = previous })
+		stop := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-stop }))
+		t.Cleanup(srv.Close)
+		t.Cleanup(func() { close(stop) })
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if _, err := d.resolveHLSSegmentURLs(ctx, s3URL, srv.URL); !errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+			t.Fatalf("manifest from a silent store = %v (caller context %v), want the read's own timeout", err, ctx.Err())
 		}
 	})
 

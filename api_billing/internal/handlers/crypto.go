@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"frameworks/api_billing/internal/appconfig"
@@ -43,8 +44,10 @@ type CryptoMonitor struct {
 	rpc                   *RPCClient
 	metrics               *PurserMetrics
 	taxInvoices           *X402Handler
+	// mu guards the fields below, which every network's scan loop uses.
+	mu sync.Mutex
 	// scanState is the last logged scanner inactive reason ("" = active);
-	// nil until the first tick. Only the monitor goroutine touches it.
+	// nil until the first tick.
 	scanState *string
 	// networkFailures holds each failing network's last logged stage/reason.
 	networkFailures map[string]string
@@ -130,20 +133,31 @@ func (cm *CryptoMonitor) Start(ctx context.Context) {
 	}).Info("Starting crypto payment monitor (multi-chain)")
 	cm.warnSingleRPCEndpoints(networks)
 
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	cm.scanRPCDeposits(ctx)
+	var loops sync.WaitGroup
+	for _, network := range networks {
+		loops.Go(func() {
+			cm.every(ctx, cryptoMonitorInterval, func() { cm.scanNetworkDeposits(ctx, network) })
+		})
+	}
+	cm.every(ctx, cryptoMonitorInterval, func() { cm.reconcileCryptoAccounting(ctx) })
+	loops.Wait()
+	cm.logger.Info("Crypto monitor stopped")
+}
 
+const cryptoMonitorInterval = 10 * time.Second
+
+// every runs tick at once and then on each interval until the monitor stops.
+func (cm *CryptoMonitor) every(ctx context.Context, interval time.Duration, tick func()) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
 	for {
+		tick()
 		select {
 		case <-ctx.Done():
-			cm.logger.Info("Crypto monitor stopping due to context cancellation")
 			return
 		case <-cm.stopCh:
-			cm.logger.Info("Crypto monitor stopping")
 			return
 		case <-ticker.C:
-			cm.scanRPCDeposits(ctx)
 		}
 	}
 }
