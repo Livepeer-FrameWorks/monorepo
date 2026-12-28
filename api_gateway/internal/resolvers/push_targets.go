@@ -2,18 +2,25 @@ package resolvers
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/demo"
+	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
+
+// pushTargetError answers with the reason Commodore wrote for the caller, such
+// as why it refuses a destination. The presenter alone would name only the
+// kind of refusal. A platform fault still shows no more than its kind.
+func pushTargetError(operation string, err error) error {
+	return gatewayerrors.WithPublicMessage(operation+": "+gatewayerrors.PublicMessage(err), err)
+}
 
 // DoGetStreamPushTargets returns push targets for a stream (Stream.pushTargets field resolver).
 func (r *Resolver) DoGetStreamPushTargets(ctx context.Context, streamID string) ([]*commodorepb.PushTarget, error) {
@@ -23,7 +30,7 @@ func (r *Resolver) DoGetStreamPushTargets(ctx context.Context, streamID string) 
 
 	resp, err := r.Clients.Commodore.ListPushTargets(ctx, streamID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list push targets: %w", err)
+		return nil, pushTargetError("failed to list push targets", err)
 	}
 
 	return resp.GetPushTargets(), nil
@@ -73,7 +80,7 @@ func (r *Resolver) DoCreatePushTarget(ctx context.Context, streamID string, inpu
 
 	target, err := r.Clients.Commodore.CreatePushTarget(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create push target: %w", err)
+		return nil, pushTargetError("failed to create push target", err)
 	}
 
 	return target, nil
@@ -141,7 +148,7 @@ func (r *Resolver) DoUpdatePushTarget(ctx context.Context, id string, input mode
 
 	target, err := r.Clients.Commodore.UpdatePushTarget(ctx, req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to update push target: %w", err)
+		return nil, pushTargetError("failed to update push target", err)
 	}
 
 	return target, nil
@@ -167,7 +174,7 @@ func (r *Resolver) DoDeletePushTarget(ctx context.Context, id string) (*model.De
 		if strings.Contains(err.Error(), "not found") {
 			return nil, middleware.NotFound("push target not found")
 		}
-		return nil, fmt.Errorf("failed to delete push target: %w", err)
+		return nil, pushTargetError("failed to delete push target", err)
 	}
 
 	return &model.DeleteSuccess{Success: true, DeletedID: id}, nil

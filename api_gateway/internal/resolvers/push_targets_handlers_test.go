@@ -7,8 +7,13 @@ import (
 
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/clients/clientstest"
+	gwerrors "frameworks/api_gateway/internal/errors"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func commoW2(c *clientstest.FakeCommodore) *Resolver {
@@ -188,5 +193,47 @@ func TestDoDeletePushTarget(t *testing.T) {
 	}
 	if denied.Calls != 0 {
 		t.Fatalf("guard must not reach backend, Calls=%d", denied.Calls)
+	}
+}
+
+// A refused push target answers with Commodore's reason. Neither the gRPC
+// status text nor the cause of a platform fault reaches the caller.
+func TestPushTargetRefusalsAnswerWithTheReason(t *testing.T) {
+	var downstream error
+	r := commoW2(&clientstest.FakeCommodore{
+		ListPushTargetsFn: func(context.Context, string) (*commodorepb.ListPushTargetsResponse, error) { return nil, downstream },
+		CreatePushTargetFn: func(context.Context, *commodorepb.CreatePushTargetRequest) (*commodorepb.PushTarget, error) {
+			return nil, downstream
+		},
+		UpdatePushTargetFn: func(context.Context, *commodorepb.UpdatePushTargetRequest) (*commodorepb.PushTarget, error) {
+			return nil, downstream
+		},
+		DeletePushTargetFn: func(context.Context, string) (*commodorepb.DeletePushTargetResponse, error) { return nil, downstream },
+	})
+	ctx := clientstest.AuthedCtx("t1")
+	id := globalid.Encode(globalid.TypePushTarget, "11111111-1111-4111-8111-111111111111")
+	calls := map[string]func() error{
+		"list push targets": func() error { return errOnly(r.DoGetStreamPushTargets(ctx, "s1")) },
+		"create push target": func() error {
+			return errOnly(r.DoCreatePushTarget(ctx, "s1", model.CreatePushTargetInput{Name: "a", TargetURI: "rtmp://x/app/key"}))
+		},
+		"update push target": func() error { return errOnly(r.DoUpdatePushTarget(ctx, id, model.UpdatePushTargetInput{})) },
+		"delete push target": func() error { return errOnly(r.DoDeletePushTarget(ctx, id)) },
+	}
+	for _, tc := range []struct {
+		downstream error
+		want, code string
+	}{
+		{status.Error(codes.InvalidArgument, "invalid target_uri: URI must include a host"), "invalid target_uri: URI must include a host", "VALIDATION_ERROR"},
+		{status.Error(codes.AlreadyExists, "target_uri is already configured for this stream"), "target_uri is already configured for this stream", "CONFLICT"},
+		{status.Error(codes.Internal, "database error: relation is missing"), "internal error", "INTERNAL_ERROR"},
+	} {
+		downstream = tc.downstream
+		for operation, call := range calls {
+			presented := gwerrors.ErrorPresenter(logging.NewLogger())(ctx, call())
+			if want := "failed to " + operation + ": " + tc.want; presented.Message != want || presented.Extensions["code"] != tc.code {
+				t.Errorf("%s answered %q %v, want %q with %s", operation, presented.Message, presented.Extensions, want, tc.code)
+			}
+		}
 	}
 }

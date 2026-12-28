@@ -333,6 +333,9 @@ func SanitizeErrorMessage(err error, fallback string) string {
 	if err == nil {
 		return fallback
 	}
+	if public := (*publicError)(nil); errors.As(err, &public) {
+		return public.message
+	}
 	if st, ok := status.FromError(err); ok {
 		return messageForCode(presentedCode(st))
 	}
