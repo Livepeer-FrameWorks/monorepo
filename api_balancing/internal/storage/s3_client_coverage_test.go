@@ -42,6 +42,18 @@ type fakeS3API struct {
 	delObjsOut   func(*s3.DeleteObjectsInput) *s3.DeleteObjectsOutput
 	copyIn       *s3.CopyObjectInput
 	copyETag     string
+	uploadPages  []*s3.ListMultipartUploadsOutput
+	uploadsErr   error
+	uploadsIn    []*s3.ListMultipartUploadsInput
+}
+
+func (f *fakeS3API) ListMultipartUploads(_ context.Context, params *s3.ListMultipartUploadsInput, _ ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error) {
+	f.uploadsIn = append(f.uploadsIn, params)
+	if f.uploadsErr != nil {
+		return nil, f.uploadsErr
+	}
+	page := f.uploadPages[len(f.uploadsIn)-1]
+	return page, nil
 }
 
 func (f *fakeS3API) PutObject(_ context.Context, params *s3.PutObjectInput, _ ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
@@ -586,5 +598,53 @@ func TestListUploadedParts_MapsAndStrips(t *testing.T) {
 	}
 	if aws.ToString(api.listPartIn.Key) != "prod/vod/t/h.mp4" {
 		t.Fatalf("list parts used wrong key: %s", aws.ToString(api.listPartIn.Key))
+	}
+}
+
+// Invariant: an object the store refused to delete is an error, not a deleted
+// object: S3 answers a batch delete with success and lists its failures inside.
+func TestDeletePrefix_ReportsObjectsTheStoreKept(t *testing.T) {
+	fake := &fakeS3API{
+		listPages: []*s3.ListObjectsV2Output{{Contents: []types.Object{{Key: aws.String("prod/vod/a/1")}, {Key: aws.String("prod/vod/a/2")}}}},
+		delObjsOut: func(*s3.DeleteObjectsInput) *s3.DeleteObjectsOutput {
+			return &s3.DeleteObjectsOutput{Errors: []types.Error{{Key: aws.String("prod/vod/a/2"), Code: aws.String("AccessDenied")}}}
+		},
+	}
+	c := newTestClient(t, fake, &fakePresigner{})
+	n, err := c.DeletePrefix(context.Background(), "vod/a/")
+	if err == nil || !strings.Contains(err.Error(), "AccessDenied") {
+		t.Fatalf("err = %v, want the refusal", err)
+	}
+	if n != 1 {
+		t.Fatalf("deleted = %d, want 1", n)
+	}
+}
+
+// Invariant: open uploads are listed over every page, with keys relative to the
+// store prefix.
+func TestListMultipartUploads_AcrossPages(t *testing.T) {
+	fake := &fakeS3API{uploadPages: []*s3.ListMultipartUploadsOutput{
+		{IsTruncated: aws.Bool(true), NextKeyMarker: aws.String("prod/vod/a/1"), NextUploadIdMarker: aws.String("u1"),
+			Uploads: []types.MultipartUpload{{Key: aws.String("prod/vod/a/1"), UploadId: aws.String("u1")}}},
+		{Uploads: []types.MultipartUpload{{Key: aws.String("prod/vod/a/2"), UploadId: aws.String("u2")}}},
+	}}
+	c := newTestClient(t, fake, &fakePresigner{})
+	uploads, err := c.ListMultipartUploads(context.Background(), "vod/a/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(uploads) != 2 || uploads[0] != (OpenUpload{Key: "vod/a/1", UploadID: "u1"}) || uploads[1] != (OpenUpload{Key: "vod/a/2", UploadID: "u2"}) {
+		t.Fatalf("uploads = %+v", uploads)
+	}
+	if got := aws.ToString(fake.uploadsIn[0].Prefix); got != "prod/vod/a/" {
+		t.Fatalf("listed %q", got)
+	}
+	if got := aws.ToString(fake.uploadsIn[1].UploadIdMarker); got != "u1" {
+		t.Fatalf("second page starts after %q", got)
+	}
+
+	fake = &fakeS3API{uploadsErr: errors.New("store down")}
+	if _, err := newTestClient(t, fake, &fakePresigner{}).ListMultipartUploads(context.Background(), "vod/a/"); err == nil {
+		t.Fatal("a store that cannot list reported no open uploads")
 	}
 }

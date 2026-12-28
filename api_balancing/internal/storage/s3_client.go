@@ -34,6 +34,7 @@ type s3API interface {
 	CompleteMultipartUpload(ctx context.Context, params *s3.CompleteMultipartUploadInput, optFns ...func(*s3.Options)) (*s3.CompleteMultipartUploadOutput, error)
 	AbortMultipartUpload(ctx context.Context, params *s3.AbortMultipartUploadInput, optFns ...func(*s3.Options)) (*s3.AbortMultipartUploadOutput, error)
 	ListParts(ctx context.Context, params *s3.ListPartsInput, optFns ...func(*s3.Options)) (*s3.ListPartsOutput, error)
+	ListMultipartUploads(ctx context.Context, params *s3.ListMultipartUploadsInput, optFns ...func(*s3.Options)) (*s3.ListMultipartUploadsOutput, error)
 }
 
 // s3Presigner is the minimal presign surface S3Client depends on.
@@ -331,7 +332,7 @@ func (c *S3Client) DeletePrefix(ctx context.Context, prefix string) (int, error)
 			objects[i] = types.ObjectIdentifier{Key: obj.Key}
 		}
 
-		_, err = c.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+		out, err := c.client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
 			Bucket: aws.String(c.config.Bucket),
 			Delete: &types.Delete{Objects: objects},
 		})
@@ -339,7 +340,13 @@ func (c *S3Client) DeletePrefix(ctx context.Context, prefix string) (int, error)
 			return deleted, fmt.Errorf("failed to delete objects: %w", err)
 		}
 
-		deleted += len(objects)
+		// S3 answers the batch with success and lists the objects it kept inside.
+		deleted += len(objects) - len(out.Errors)
+		if len(out.Errors) > 0 {
+			kept := out.Errors[0]
+			return deleted, fmt.Errorf("failed to delete %d of %d objects, first %s: %s: %s", len(out.Errors), len(objects),
+				aws.ToString(kept.Key), aws.ToString(kept.Code), aws.ToString(kept.Message))
+		}
 	}
 
 	c.logger.WithFields(logging.Fields{
@@ -833,6 +840,41 @@ func (c *S3Client) ListUploadedParts(ctx context.Context, key, uploadID string) 
 		out = append(out, mapListedParts(resp.Parts)...)
 	}
 	return out, nil
+}
+
+// OpenUpload is a multipart upload that was neither completed nor aborted. Its
+// parts take storage and no object listing shows them.
+type OpenUpload struct {
+	Key      string
+	UploadID string
+}
+
+// ListMultipartUploads returns the open multipart uploads of the keys under prefix.
+func (c *S3Client) ListMultipartUploads(ctx context.Context, prefix string) ([]OpenUpload, error) {
+	input := &s3.ListMultipartUploadsInput{Bucket: aws.String(c.config.Bucket), Prefix: aws.String(c.fullKey(prefix))}
+	providerPrefix := c.fullKey("")
+	var open []OpenUpload
+	for {
+		page, err := c.client.ListMultipartUploads(ctx, input)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list multipart uploads: %w", err)
+		}
+		for _, upload := range page.Uploads {
+			key, ok := strings.CutPrefix(aws.ToString(upload.Key), providerPrefix)
+			if !ok || !strings.HasPrefix(key, prefix) {
+				return nil, fmt.Errorf("storage returned an upload outside the requested prefix")
+			}
+			open = append(open, OpenUpload{Key: key, UploadID: aws.ToString(upload.UploadId)})
+		}
+		if !aws.ToBool(page.IsTruncated) {
+			return open, nil
+		}
+		if page.NextKeyMarker == nil || aws.ToString(page.NextKeyMarker) == aws.ToString(input.KeyMarker) &&
+			aws.ToString(page.NextUploadIdMarker) == aws.ToString(input.UploadIdMarker) {
+			return nil, fmt.Errorf("storage returned a truncated upload listing without a next page")
+		}
+		input.KeyMarker, input.UploadIdMarker = page.NextKeyMarker, page.NextUploadIdMarker
+	}
 }
 
 // mapListedParts converts SDK part records into our UploadedPart shape.
