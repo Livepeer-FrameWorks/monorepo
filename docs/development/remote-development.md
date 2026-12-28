@@ -199,9 +199,10 @@ code-server: the SSH tunnel is the editor transport.
 `make verify-stack` brings up two media cells with two Foghorn replicas each, the edge bundle
 (Caddy, MistServer and Helmsman), offchain Livepeer, a webhook receiver and Mailpit, runs the
 scenarios in `scripts/stack/scenarios/`, and checks every container log for defect signatures. It
-is how every change is exercised end to end before it goes to staging: placement,
-Livepeer live and VOD, recording, clips, cross-cell playback, the API and SDKs, node lifecycle,
-reconnects, control-plane replicas and edge outages. It is too heavy for a laptop and is not a CI
+exercises placement, Livepeer live and VOD, recording, clips, cross-cell playback, the API and
+SDKs, node lifecycle, reconnects, control-plane replicas and edge outages end to end. A run covers
+the scenarios the change can affect; the full default set runs once on the combined commit before a
+push, not per change. It is too heavy for a laptop and is not a CI
 job; run it on a slot:
 
 ```bash
@@ -237,8 +238,14 @@ to. The demo tenant's private cluster `demo-selfhosted` is also seeded in
 `make verify-two-cell-media` runs `demo-selfhosted`'s own edge (`edge-private`,
 compose profile `selfhosted`).
 
-- `STACK_SCENARIOS` selects `default`, `manual` (long outage and load scenarios), `all`, or numbers
-  such as `01,04`.
+- Without `STACK_SCENARIOS` the run takes the scenarios the change since the merge base with
+  `master` can affect, always with the `smoke` set, and prints the paths that selected them.
+  `scripts/stack/affected.tsv` maps paths to scenarios; a path it does not map selects every default
+  scenario and is named. With no change, and on staging, the run takes every default scenario.
+  `python3 scripts/stack/tags.py affected scripts/stack/scenarios` prints the selection alone.
+- `STACK_SCENARIOS` selects `default` (the full default set), `smoke`, `failed` (what the slot's last
+  run failed), `manual` (long outage and load scenarios, which no change selects by itself), `all`,
+  `affected:<base>`, or numbers such as `01,04`.
 - `STACK_REPEAT=N` runs each selected scenario N times, recording every attempt and its own log
   verdict. Use it to reproduce intermittent races; a failed attempt stays failed.
 - `MIST_SOURCE_DIR=<checkout>` builds MistServer from a local fork instead of the pinned release.
@@ -481,7 +488,7 @@ Optional overrides: `STACK_TARGET_CLUSTER` (default `staging`),
 `FRAMEWORKS_GITOPS_DIR` (default `../gitops`), `STACK_CLI_CONTEXT` (default
 `staging`), `WEBHOOK_RECEIVER_URL` for another receiver, and
 `STACK_ENDPOINTS_FILE`, sourced after the derived target. `STACK_SCENARIOS`
-and `STACK_REPEAT` mean the same in both target modes. Evidence stays under
+(unset: every default scenario) and `STACK_REPEAT` mean the same in both target modes. Evidence stays under
 `.stack/staging-...`; the runner returns 1 for a failed assertion or log line
 and 2 for a blocked check. A blocked check is not a green staging result. Do
 not run this target before a requested rollout verification.

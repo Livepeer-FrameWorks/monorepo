@@ -112,6 +112,7 @@ $effect(() => {
 
 ```bash
 make test-affected                     # Go tests a change can affect: run before landing
+make verify-affected                   # CI stages a change can affect: run before landing
 make test                              # All Go tests
 make test-commodore                    # One service (GO_TEST_PACKAGES, GO_TEST_FLAGS narrow it)
 cd website_application && pnpm test    # Frontend
@@ -136,8 +137,13 @@ For CPU-, memory-, or database-heavy work, use the VPN-only shared build host wi
 slot. See [Remote development](docs/development/remote-development.md); the short path is
 `scripts/remote-dev.sh sync <slot>` followed by `scripts/remote-dev.sh run <slot> make <target>`.
 
-Run the production-shaped stack (`make verify-stack`) on a remotedev slot for every change,
-before it reaches staging. Every bug found in development, CI, remotedev, or staging needs a
+A change runs the tests it can affect: its own red/green test, `make test-affected`,
+`make verify-affected` and, when it can change the running platform, the stack scenarios that
+exercise the changed behaviour plus the smoke set, on a remotedev slot
+(`STACK_SCENARIOS=smoke,04,25 make verify-stack`). Let them finish, fix all failures
+together, and rerun only what failed and what the fix affects. The complete set (`make test`,
+`make verify-prepush`, `STACK_SCENARIOS=default make verify-stack`) runs once on the combined
+commit before a push, not per change. Every bug found in development, CI, remotedev, or staging needs a
 scenario or focused test that fails on the defect before its fix lands; record that failing
 assertion and its green result. Run the same scenarios after a staging rollout when the
 maintainer requests a post-deploy smoke. Do not schedule nightly runs. See

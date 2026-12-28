@@ -190,6 +190,12 @@ affected_has() { # affected_has <numbers it selects> <numbers it does not> <chan
 smoke=01,05,06,07,47,112
 expect "an api_billing change selects the billing scenarios and the smoke set, not 69" \
   affected_has "27 54 ${smoke//,/ }" 69 api_billing/internal/handlers/x.go
+smoke_and_named() {
+  local got
+  got=$(STACK_SCENARIOS=smoke,04,25 bash "$here/scenarios/list.sh" | xargs -n1 basename | cut -d- -f1 | paste -sd, -)
+  [ "$got" = 01,04,05,06,07,25,47,112 ] || { echo "      selected: $got"; return 1; }
+}
+expect "smoke beside scenario numbers adds the smoke set to them" smoke_and_named
 expect "a docs-only change selects the smoke set" affected_selects "$smoke" docs/architecture/x.md README.md
 expect "services the stack does not run select the smoke set" \
   affected_selects "$smoke" api_dns/internal/x.go api_ticketing/internal/x.go

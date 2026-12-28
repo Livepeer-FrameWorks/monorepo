@@ -46,17 +46,24 @@
 
 - Go: Run `make lint` to see all violations, `make lint-fix` for auto-fixes
 - Frontend: Run `pnpm lint` and `pnpm format`
-- Go: Run `make test-affected` before landing a change. It runs the unit tests of every package the change since the merge base with `master` (committed, uncommitted and untracked files) can affect, including dependents in other modules, through the Go test cache. It does not replace `make test` and `make verify-prepush` below.
+- Tests: the rules below say which tests a change runs
 
 **Investigate the full failure set before handing off a fix**
 
 - Let independent checks finish after a failure. Collect every failure, blocker, skipped dependent check and final sweep. Investigate while the suite runs. Stop only for safety, an explicit request or a broken prerequisite that prevents useful work.
 - Group failures by cause. For each cause, trace the shared code and audit sibling callers, scenarios and lifecycle states, including concurrent runs. Check product behavior, test assumptions and runner health separately. Record the evidence and any unresolved cases.
-- Reproduce each confirmed defect with a failing test, cover the affected variants and verify the fixes together. Rerun the affected checks and the complete originally requested suite. Keep release and test-harness revisions distinct. Do not send the maintainer into another RC cycle for the first failure while other findings are still unexamined.
+- Reproduce each confirmed defect with a failing test, cover the affected variants and verify the fixes together. Rerun what failed and what the fixes affect; the complete set runs once, on the combined commit (below). Keep release and test-harness revisions distinct. Do not send the maintainer into another RC cycle for the first failure while other findings are still unexamined.
 
-**Before pushing (and before calling work done):**
+**Which tests to run**
 
-- Run `make test` and `make verify-prepush`. The latter runs every CI job except Go test (which `make test` covers), step for step, in the stages of `VERIFY_PREPUSH_STAGES` in the `Makefile`: Yugabyte database and service contracts (`verify-yugabyte-contracts`), Migration release state (`verify-migration-release-state`), Go build (`verify-go-build`), Go lint (`verify-go-lint`), SDKs (`verify-sdks`), Generated contracts (`verify-generated-contracts`), Frontend build (`verify-frontend-build`), Frontend lint (`verify-frontend-lint`), Frontend test + coverage, including the component tests (`verify-frontend-test`), compose profiles (`verify-compose-profiles`), feature registry (`verify-feature-registry`), pricing catalog (`verify-pricing-catalog`), Yugabyte query plan budgets (`verify-yugabyte-explain-audit`), Ansible lint with ansible-lint and yamllint (`verify-ansible-lint`), and Marketing browser fixtures (`verify-marketing-browser`). The Ansible molecule role tests are not in it; run `make ansible-molecule-run` on remotedev for every role a change touches. A hook-level or per-package lint is not a substitute. It needs Docker; run it on remotedev when the laptop cannot.
+- Per change, while working and before landing, run only what the change can affect, measured against the merge base with `master` (committed, uncommitted and untracked files):
+  - the red/green test of the change;
+  - `make test-affected`: the Go unit tests of every package it can affect, dependents in other modules included;
+  - `make verify-affected`: the `make verify-prepush` stages it touches, chosen by CI's path filters, on the committed change. It needs Docker for some stages; run it on remotedev when the laptop cannot;
+  - on remotedev, when it can change the running platform, the stack scenarios that exercise the changed behaviour, by number, plus the smoke set: `STACK_SCENARIOS=smoke,04,25 make verify-stack`. `python3 scripts/stack/tags.py affected scripts/stack/scenarios` lists the candidates; a Foghorn or Helmsman change reaches most of them, so pick from the list by behaviour and never run the whole list per change;
+  - `make ansible-molecule-run` on remotedev for every role it touches.
+- Let every selected test finish and collect all failures before fixing. After a fix, rerun only what failed and what the fix affects.
+- The complete set is `make test`, `make verify-prepush` (every CI job except Go test; stages in `VERIFY_PREPUSH_STAGES` in the `Makefile`) and `STACK_SCENARIOS=default make verify-stack`. Outside an rc phase it runs once, on the combined commit, before a push. Never run it per change, per review round or per agent.
 - Release candidates: a landed fix needs its red/green test plus the tests of the packages it touches, not a full remotedev gate. The rc tag's GitHub CI and release run are the full gate; the rc is then rolled out to staging through the CLI and verified with `STACK_TARGET=staging make verify-stack`. Findings get a red test and a fix and go into the next rc. Remotedev reproduces single scenarios; it is not a pre-tag gate during an rc phase.
 - Every bug found in development, CI, remotedev, or staging gets a scenario or focused test that fails on the bug before its fix lands. Record the failing assertion and the green result. Do not schedule nightly runs.
 - Remotedev work goes through `scripts/remote-dev.sh run` or `submit`, which queue the job on the host (`--class short` for single-package tests and single scenarios). Never take `/srv/frameworks-dev/cache/.heavy-*.lock` or `.admission.lock` by hand and never wrap a gate in your own polling loop; use `remote-dev.sh queue`, `status` and `attach`. See `docs/development/remote-development.md`.
@@ -78,6 +85,7 @@ Common targets:
 - `make build-bin-<service>` - single service (e.g., `make build-bin-purser`)
 - `make test` - run all tests (cached; `GO_TEST_CACHE=0` reruns all, `GO_TEST_COUNT=N` repeats)
 - `make test-affected` - unit tests of the packages the current change can affect
+- `make verify-affected` - the `verify-prepush` stages the current change can affect
 - `make verify` - full verification (tidy, fmt, vet, test, build)
 
 ## Release and Migration Versions

@@ -8,6 +8,7 @@
 #                      (STACK_FAILED_FILE, written by verify.sh); exits 1 when
 #                      there is no record or it names none
 #   smoke              01, 05, 06, 07, 47 and 112: every core service once
+#   smoke,04,25        the smoke set and those numbers
 #   affected[:<base>]  the smoke set, every scenario file the change touches,
 #                      and every default scenario the change reaches (tags.py,
 #                      affected.tsv); the change is the diff from the merge
@@ -45,11 +46,17 @@ if [ "$want" = failed ]; then
   fi
 fi
 case "$want" in
-  smoke) want=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import tags; print(",".join(tags.SMOKE))' "$dir/..") ;;
   affected | affected:*)
     base=${want#affected}
     want=$(python3 "$dir/../tags.py" affected "$dir" ${base:+"${base#:}"}) || exit 1
     echo "STACK_SCENARIOS=${STACK_SCENARIOS}: $want" >&2
+    ;;
+esac
+case ",$want," in
+  *,smoke,*)
+    smoke=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import tags; print(",".join(tags.SMOKE))' "$dir/..")
+    want=",$want,"
+    want=${want//,smoke,/,$smoke,}
     ;;
 esac
 staging=0
