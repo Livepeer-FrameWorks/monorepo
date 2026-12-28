@@ -3588,8 +3588,9 @@ returns, or playback ID. Requires a
 platform-operator session; every action takes `--reason` and is recorded in the
 tenant's private operator history.
 
-- `stop` disconnects the current push publisher. The stream stays usable, so
-  the publisher may connect again.
+- `stop` disconnects the current push publisher, also when its session has just
+  ended but the publisher is still connected. The stream stays usable, so the
+  publisher may connect again.
 - `block` refuses every future publish and playback of the stream on every
   media cell, withholds its thumbnails from the public, and disconnects the
   current push publisher after its cells received the refusal.

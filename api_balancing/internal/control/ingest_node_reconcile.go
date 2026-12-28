@@ -71,8 +71,8 @@ func IngestRegistrationCutoff(ctx context.Context) (time.Time, error) {
 //     admission instead of the ended session being reopened;
 //   - a listed generation that ended on its own evidence (close, stream end, runtime absence) with
 //     no successor is left to the node's runtime reconciliation for ingestEndedSettleAfter. After
-//     that it is told to stop the same way: viewers are refused while its session is ended, and
-//     stops, blocks and suspensions act on open sessions only.
+//     that it is told to stop the same way: viewers are refused while its session is ended.
+//     A stop, block or suspension does not wait for that (StopEndedPublishers).
 //
 // current reports whether the registration that produced reported is still the node's connection;
 // a newer registration reconciles on its own, so this one stops.

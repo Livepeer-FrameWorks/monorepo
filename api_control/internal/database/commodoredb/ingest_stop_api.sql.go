@@ -57,7 +57,10 @@ func (q *Queries) GetIngestStopObligationPayload(ctx context.Context, arg GetIng
 
 const lockIngestStopTarget = `-- name: LockIngestStopTarget :one
 SELECT id::text,internal_name,ingest_mode,active_ingest_claim_id,
-       COALESCE(NULLIF(active_ingest_control_cell_id,''),active_ingest_cluster_id,'')::text AS control_cell_id
+       COALESCE(NULLIF(active_ingest_control_cell_id,''),active_ingest_cluster_id,'')::text AS control_cell_id,
+       -- A released claim keeps its release time. A node may hold the publisher
+       -- of a session that ended this recently.
+       COALESCE(active_ingest_claim_id IS NULL AND active_ingest_cluster_updated_at > NOW() - INTERVAL '15 minutes', FALSE)::boolean AS claim_recently_released
 FROM commodore.streams
 WHERE tenant_id=$1::uuid AND user_id=$2::uuid
  AND id=$3::uuid AND deleted_at IS NULL
@@ -71,11 +74,12 @@ type LockIngestStopTargetParams struct {
 }
 
 type LockIngestStopTargetRow struct {
-	ID                  string         `db:"id" json:"id"`
-	InternalName        string         `db:"internal_name" json:"internal_name"`
-	IngestMode          string         `db:"ingest_mode" json:"ingest_mode"`
-	ActiveIngestClaimID sql.NullString `db:"active_ingest_claim_id" json:"active_ingest_claim_id"`
-	ControlCellID       string         `db:"control_cell_id" json:"control_cell_id"`
+	ID                    string         `db:"id" json:"id"`
+	InternalName          string         `db:"internal_name" json:"internal_name"`
+	IngestMode            string         `db:"ingest_mode" json:"ingest_mode"`
+	ActiveIngestClaimID   sql.NullString `db:"active_ingest_claim_id" json:"active_ingest_claim_id"`
+	ControlCellID         string         `db:"control_cell_id" json:"control_cell_id"`
+	ClaimRecentlyReleased bool           `db:"claim_recently_released" json:"claim_recently_released"`
 }
 
 func (q *Queries) LockIngestStopTarget(ctx context.Context, arg LockIngestStopTargetParams) (LockIngestStopTargetRow, error) {
@@ -87,6 +91,7 @@ func (q *Queries) LockIngestStopTarget(ctx context.Context, arg LockIngestStopTa
 		&i.IngestMode,
 		&i.ActiveIngestClaimID,
 		&i.ControlCellID,
+		&i.ClaimRecentlyReleased,
 	)
 	return i, err
 }

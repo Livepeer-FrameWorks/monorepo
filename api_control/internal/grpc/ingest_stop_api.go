@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -24,21 +25,17 @@ type ingestStopPayload struct {
 	// Pull names an operator-blocked pull input. It has no publisher claim,
 	// so the stop goes by name to every cell that holds the stream.
 	Pull bool `json:"pull,omitempty"`
+	// Ended names a push stream whose publisher claim was released recently.
+	// The stop goes to every cell that holds the stream and reaches only
+	// publishers of ended sessions.
+	Ended bool `json:"ended,omitempty"`
 }
 
 // enqueuePullInputStop queues the stop of a blocked pull stream's input. The
 // stop publishes the stream's denied authority first, so the input cannot be
 // started again on a cell's previous authority.
 func enqueuePullInputStop(ctx context.Context, queries *commodoredb.Queries, stream commodoredb.GetOperatorStreamByIDRow) (bool, error) {
-	payload, err := json.Marshal(ingestStopPayload{StreamID: stream.ID, InternalName: stream.InternalName, RefreshAuthority: true, Pull: true})
-	if err != nil {
-		return false, err
-	}
-	requestID := uuid.NewString()
-	if err := queries.EnqueueIngestStopObligation(ctx, commodoredb.EnqueueIngestStopObligationParams{TargetKey: "ingest_stop:" + requestID, TenantID: stream.TenantID, Reason: "requested", SourceEventID: requestID, Payload: payload}); err != nil {
-		return false, txStatus(status.Error(codes.Internal, "failed to record ingest stop"), err)
-	}
-	return true, nil
+	return enqueueIngestStopPayload(ctx, queries, stream.TenantID, "requested", ingestStopPayload{StreamID: stream.ID, InternalName: stream.InternalName, RefreshAuthority: true, Pull: true})
 }
 
 func enqueueIngestStop(ctx context.Context, queries *commodoredb.Queries, tenant string, target commodoredb.LockIngestStopTargetRow, refreshAuthority bool) (bool, error) {
@@ -56,12 +53,19 @@ func enqueueIngestStopAs(ctx context.Context, queries *commodoredb.Queries, tena
 		return false, ingestStopModeError(target.IngestMode)
 	}
 	if !target.ActiveIngestClaimID.Valid || strings.TrimSpace(target.ActiveIngestClaimID.String) == "" {
-		return false, nil
+		if !target.ClaimRecentlyReleased {
+			return false, nil
+		}
+		return enqueueIngestStopPayload(ctx, queries, tenant, reason, ingestStopPayload{StreamID: target.ID, InternalName: target.InternalName, RefreshAuthority: refreshAuthority, Ended: true})
 	}
 	if target.ControlCellID == "" {
 		return false, status.Error(codes.Unavailable, "active ingest owner is unavailable")
 	}
-	payload, err := json.Marshal(ingestStopPayload{StreamID: target.ID, InternalName: target.InternalName, ClaimID: target.ActiveIngestClaimID.String, ControlCellID: target.ControlCellID, RefreshAuthority: refreshAuthority})
+	return enqueueIngestStopPayload(ctx, queries, tenant, reason, ingestStopPayload{StreamID: target.ID, InternalName: target.InternalName, ClaimID: target.ActiveIngestClaimID.String, ControlCellID: target.ControlCellID, RefreshAuthority: refreshAuthority})
+}
+
+func enqueueIngestStopPayload(ctx context.Context, queries *commodoredb.Queries, tenant, reason string, stop ingestStopPayload) (bool, error) {
+	payload, err := json.Marshal(stop)
 	if err != nil {
 		return false, err
 	}
@@ -149,7 +153,7 @@ func (s *CommodoreServer) applyIngestStopObligation(ctx context.Context, row com
 	if payload.Pull {
 		return s.applyPullInputStop(ctx, row, payload)
 	}
-	if payload.InternalName == "" || payload.ControlCellID == "" || strings.TrimSpace(payload.ClaimID) == "" || len(payload.ClaimID) > 64 {
+	if payload.InternalName == "" || !payload.Ended && (payload.ControlCellID == "" || strings.TrimSpace(payload.ClaimID) == "" || len(payload.ClaimID) > 64) {
 		return parkAuthorityCompile("incomplete_ingest_stop_payload", errors.New("ingest stop has no exact publisher binding"))
 	}
 	if row.LastReason != "requested" && row.LastReason != "key_rotated" {
@@ -166,6 +170,11 @@ func (s *CommodoreServer) applyIngestStopObligation(ctx context.Context, row com
 		}); err != nil {
 			return err
 		}
+	}
+	if payload.Ended {
+		return s.stopOnCells(ctx, row.TenantID, payload.StreamID, nil, func(callCtx context.Context, client *foghornclient.GRPCClient) error {
+			return client.StopEndedTenantPublishers(callCtx, row.TenantID, payload.StreamID, row.LastReason, payload.InternalName)
+		})
 	}
 	client, resolveErr := s.resolveFoghornForClusterDirect(ctx, payload.ControlCellID)
 	if resolveErr != nil {

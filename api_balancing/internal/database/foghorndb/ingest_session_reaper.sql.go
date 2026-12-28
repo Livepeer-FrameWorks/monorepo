@@ -371,6 +371,61 @@ func (q *Queries) ListOpenProjectedIngestSessions(ctx context.Context) ([]ListOp
 	return items, nil
 }
 
+const listRecentlyEndedPublishers = `-- name: ListRecentlyEndedPublishers :many
+SELECT s.id::text AS session_id, s.node_id, s.stream_internal_name, COALESCE(s.ended_reason, '')::text AS ended_reason,
+       COALESCE(NULLIF(s.runtime_name,''),'live+'||s.stream_internal_name)::text AS runtime_name
+FROM foghorn.ingest_sessions s
+WHERE s.tenant_id = $1::uuid
+  AND s.ended_at > NOW() - make_interval(secs => $2::float8)
+  AND (cardinality($3::text[]) = 0 OR s.stream_internal_name = ANY($3::text[]))
+ORDER BY s.ended_at DESC, s.id
+`
+
+type ListRecentlyEndedPublishersParams struct {
+	TenantID      string   `db:"tenant_id" json:"tenant_id"`
+	WindowSeconds float64  `db:"window_seconds" json:"window_seconds"`
+	StreamNames   []string `db:"stream_names" json:"stream_names"`
+}
+
+type ListRecentlyEndedPublishersRow struct {
+	SessionID          string `db:"session_id" json:"session_id"`
+	NodeID             string `db:"node_id" json:"node_id"`
+	StreamInternalName string `db:"stream_internal_name" json:"stream_internal_name"`
+	EndedReason        string `db:"ended_reason" json:"ended_reason"`
+	RuntimeName        string `db:"runtime_name" json:"runtime_name"`
+}
+
+// The tenant's sessions, optionally limited to stream names, that ended within
+// the window in which a node may still hold their publisher.
+func (q *Queries) ListRecentlyEndedPublishers(ctx context.Context, arg ListRecentlyEndedPublishersParams) ([]ListRecentlyEndedPublishersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listRecentlyEndedPublishers, arg.TenantID, arg.WindowSeconds, pq.Array(arg.StreamNames))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRecentlyEndedPublishersRow{}
+	for rows.Next() {
+		var i ListRecentlyEndedPublishersRow
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.NodeID,
+			&i.StreamInternalName,
+			&i.EndedReason,
+			&i.RuntimeName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const purgeExpiredCloseTombstones = `-- name: PurgeExpiredCloseTombstones :execrows
 DELETE FROM foghorn.ingest_close_tombstones
 WHERE created_at < NOW() - make_interval(secs => $1::double precision)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
@@ -50,9 +51,22 @@ func (s *CommodoreServer) stopAccountIngest(ctx context.Context, tenantID, strea
 
 // stopStreamOnCells stops the named streams, or every stream of the tenant
 // when names is empty, on each cell that ever held the stream or the tenant.
-// still, when set, is asked again on each cell, so a stop that is no longer
-// wanted reaches no further cell.
 func (s *CommodoreServer) stopStreamOnCells(ctx context.Context, tenantID, streamID string, names []string, reason string, still func(context.Context) (bool, error)) error {
+	return s.stopOnCells(ctx, tenantID, streamID, still, func(callCtx context.Context, client *foghornclient.GRPCClient) error {
+		var err error
+		if len(names) == 0 {
+			_, _, err = client.TerminateTenantStreams(callCtx, tenantID, reason)
+		} else {
+			_, _, err = client.TerminateNamedTenantStreams(callCtx, tenantID, reason, names)
+		}
+		return err
+	})
+}
+
+// stopOnCells calls stop on every cell that ever held the stream, or the tenant
+// when streamID is empty. still, when set, is asked again on each cell, so a
+// stop that is no longer wanted reaches no further cell.
+func (s *CommodoreServer) stopOnCells(ctx context.Context, tenantID, streamID string, still func(context.Context) (bool, error), stop func(context.Context, *foghornclient.GRPCClient) error) error {
 	cells, err := commodoredb.New(s.db).ListAccountIngestCells(ctx, commodoredb.ListAccountIngestCellsParams{TenantID: tenantID, StreamID: streamID})
 	if err != nil {
 		return err
@@ -83,13 +97,7 @@ func (s *CommodoreServer) stopStreamOnCells(ctx context.Context, tenantID, strea
 					return
 				}
 			}
-			var stopErr error
-			if len(names) == 0 {
-				_, _, stopErr = client.TerminateTenantStreams(callCtx, tenantID, reason)
-			} else {
-				_, _, stopErr = client.TerminateNamedTenantStreams(callCtx, tenantID, reason, names)
-			}
-			if stopErr != nil {
+			if stopErr := stop(callCtx, client); stopErr != nil {
 				failures[i] = ingestStopCellError("stop ingest on", cell, stopErr)
 				unreachable[i] = ingestCellUnreachable(stopErr)
 			}

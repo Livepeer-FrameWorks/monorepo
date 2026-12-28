@@ -12150,8 +12150,9 @@ type AdminStreamModerationResponse struct {
 	PlaybackId string                 `protobuf:"bytes,3,opt,name=playback_id,json=playbackId,proto3" json:"playback_id,omitempty"`
 	Blocked    bool                   `protobuf:"varint,4,opt,name=blocked,proto3" json:"blocked,omitempty"` // State after the call.
 	Changed    bool                   `protobuf:"varint,5,opt,name=changed,proto3" json:"changed,omitempty"` // False when the stream was already in the requested state.
-	// True when a stop was queued for the active push publisher. False when the
-	// stream had no claimed publisher or is not a push stream.
+	// True when a stop was queued: for the active push publisher, for one whose
+	// session ended recently and may still be connected, or for the pull input of
+	// a stream being blocked. False when there is nothing to stop.
 	IngestStopRequested bool `protobuf:"varint,6,opt,name=ingest_stop_requested,json=ingestStopRequested,proto3" json:"ingest_stop_requested,omitempty"`
 	unknownFields       protoimpl.UnknownFields
 	sizeCache           protoimpl.SizeCache

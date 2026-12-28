@@ -5249,9 +5249,19 @@ func (s *FoghornGRPCServer) terminateStreamSessions(ctx context.Context, tenantI
 		"reason":    reason,
 	}).Info("Terminating tenant streams")
 
+	// A publisher whose session has ended is not in the stream state, so it is stopped from the
+	// session records. A failed read leaves the whole stop pending.
+	endedFailed := false
+	if s.db != nil {
+		if err := control.StopEndedPublishers(ctx, s.db, tenantID, names, reason, control.SendDrainStream, s.logger); err != nil {
+			s.logger.WithError(err).WithField("tenant_id", tenantID).Warn("Failed to stop publishers of ended sessions")
+			endedFailed = true
+		}
+	}
+
 	// Get all active streams for this tenant from the stream state manager
 	streams := s.lb.GetStreamsByTenant(tenantID)
-	if len(streams) == 0 {
+	if len(streams) == 0 && !endedFailed {
 		s.logger.WithField("tenant_id", tenantID).Debug("No active streams to terminate")
 		return &foghorncontrolpb.TerminateTenantStreamsResponse{
 			StreamsTerminated:  0,
@@ -5280,7 +5290,7 @@ func (s *FoghornGRPCServer) terminateStreamSessions(ctx context.Context, tenantI
 
 	// Send stop_sessions to each node
 	sessionsTerminated := int32(0)
-	var failed bool
+	failed := endedFailed
 	var resultMu sync.Mutex
 	var stops sync.WaitGroup
 	type stopTarget struct {

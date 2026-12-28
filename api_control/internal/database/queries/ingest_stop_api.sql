@@ -1,6 +1,9 @@
 -- name: LockIngestStopTarget :one
 SELECT id::text,internal_name,ingest_mode,active_ingest_claim_id,
-       COALESCE(NULLIF(active_ingest_control_cell_id,''),active_ingest_cluster_id,'')::text AS control_cell_id
+       COALESCE(NULLIF(active_ingest_control_cell_id,''),active_ingest_cluster_id,'')::text AS control_cell_id,
+       -- A released claim keeps its release time. A node may hold the publisher
+       -- of a session that ended this recently.
+       COALESCE(active_ingest_claim_id IS NULL AND active_ingest_cluster_updated_at > NOW() - INTERVAL '15 minutes', FALSE)::boolean AS claim_recently_released
 FROM commodore.streams
 WHERE tenant_id=sqlc.arg(tenant_id)::uuid AND user_id=sqlc.arg(user_id)::uuid
  AND id=sqlc.arg(stream_id)::uuid AND deleted_at IS NULL

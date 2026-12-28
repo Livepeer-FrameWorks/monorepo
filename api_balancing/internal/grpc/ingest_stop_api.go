@@ -29,6 +29,16 @@ func (s *FoghornGRPCServer) TerminateClaimedStreamSessions(ctx context.Context, 
 	if _, err := uuid.Parse(request.GetStreamId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
+	if request.GetEndedPublishersOnly() {
+		if len(request.GetStreamNames()) != 1 || strings.TrimSpace(request.GetStreamNames()[0]) == "" || len(request.GetClaimFences()) != 0 {
+			return nil, status.Error(codes.InvalidArgument, "a stop of ended publishers requires one stream and no claim")
+		}
+		if err := control.StopEndedPublishers(ctx, s.db, request.GetTenantId(), request.GetStreamNames(), request.GetReason(), control.SendDrainStream, s.logger); err != nil {
+			s.logger.WithError(err).Warn("Failed to stop ended publishers")
+			return nil, status.Error(codes.Unavailable, "ingest session catalog unavailable")
+		}
+		return &pb.TerminateTenantStreamsResponse{StreamNames: []string{}}, nil
+	}
 	if len(request.GetStreamNames()) != 1 || len(request.GetClaimFences()) != 1 {
 		return nil, status.Error(codes.InvalidArgument, "a claimed stop requires one stream and its exact claim")
 	}
@@ -75,7 +85,12 @@ func (s *FoghornGRPCServer) TerminateClaimedStreamSessions(ctx context.Context, 
 			}
 			// The edge's close report can win the stop acknowledgement race.
 			// Only a stop requested before the recorded end owns its disconnect event.
+			// Any other ended session emits none, but its node may still hold the publisher.
 			if row.EndedAt.Valid && (!row.IngestDisconnectRequestedAt.Valid || row.EndedAt.Time.Before(row.IngestDisconnectRequestedAt.Time)) {
+				control.StopEndedPublisher(ctx, control.EndedPublisher{
+					TenantID: request.GetTenantId(), StreamName: name, RuntimeName: row.RuntimeName,
+					NodeID: row.NodeID, Generation: row.SessionID, EndedReason: row.EndedReason,
+				}, reason, control.SendDrainStream, s.logger)
 				return
 			}
 			if !row.EndedAt.Valid {

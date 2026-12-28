@@ -2238,8 +2238,9 @@ message AdminStreamModerationResponse {
   string playback_id = 3;
   bool blocked = 4; // State after the call.
   bool changed = 5; // False when the stream was already in the requested state.
-  // True when a stop was queued for the active push publisher. False when the
-  // stream had no claimed publisher or is not a push stream.
+  // True when a stop was queued: for the active push publisher, for one whose
+  // session ended recently and may still be connected, or for the pull input of
+  // a stream being blocked. False when there is nothing to stop.
   bool ingest_stop_requested = 6;
 }
 

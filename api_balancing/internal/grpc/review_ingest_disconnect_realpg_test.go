@@ -4,9 +4,11 @@ package grpc
 
 import (
 	"context"
+	"frameworks/api_balancing/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/google/uuid"
 	"testing"
 )
@@ -42,5 +44,39 @@ func TestReviewNaturalEndDoesNotEmitPlatformDisconnect_RealPG(t *testing.T) {
 				t.Fatalf("a later stop claimed a naturally ended session: events=%d err=%v", events, err)
 			}
 		})
+	}
+}
+
+func TestStopReachesOnlyRecentlyEndedPublishers_RealPG(t *testing.T) {
+	conn := startFoghornGRPCRealPG(t)
+	tenant, recent := uuid.NewString(), uuid.NewString()
+	insert := func(id, owner, stream, ended string) {
+		t.Helper()
+		if _, err := conn.ExecContext(t.Context(), `INSERT INTO foghorn.ingest_sessions(id,tenant_id,node_id,stream_internal_name,connector_pid,start_trigger_uuid,started_at_unix_millis,ended_at,ended_reason) VALUES($1::uuid,$2::uuid,'node',$3,123,$4,1,`+ended+`,'stream_end')`, id, owner, stream, uuid.NewString()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(recent, tenant, "stream", "NOW()")
+	insert(uuid.NewString(), tenant, "stream", "NOW()-INTERVAL '1 hour'")
+	insert(uuid.NewString(), tenant, "stream", "NULL")
+	insert(uuid.NewString(), uuid.NewString(), "stream", "NOW()")
+	for _, names := range [][]string{nil, {"stream"}, {"other"}} {
+		var stopped []string
+		drain := func(_ context.Context, _ string, request *ipcpb.DrainStreamRequest) error {
+			stopped = append(stopped, request.GetPriorOwnerSourceGeneration())
+			return nil
+		}
+		if err := control.StopEndedPublishers(t.Context(), conn, tenant, names, "requested", drain, logging.NewLogger()); err != nil {
+			t.Fatal(err)
+		}
+		if len(names) == 1 && names[0] == "other" {
+			if len(stopped) != 0 {
+				t.Fatalf("a stop of another stream reached %v", stopped)
+			}
+			continue
+		}
+		if len(stopped) != 1 || stopped[0] != recent {
+			t.Fatalf("names %v stopped %v, want only the recently ended session of the tenant", names, stopped)
+		}
 	}
 }

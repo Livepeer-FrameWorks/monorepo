@@ -48,8 +48,8 @@ func expectOperatorStream(mock sqlmock.Sqlmock, blockedAt any) {
 
 func expectClaimedPublisher(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("LockOperatorIngestStopTarget").WithArgs(moderatedTenantID, moderatedStreamID).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "internal_name", "ingest_mode", "active_ingest_claim_id", "control_cell_id"}).
-			AddRow(moderatedStreamID, "live+pirate", "push", "claim-1", "cell-eu"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "internal_name", "ingest_mode", "active_ingest_claim_id", "control_cell_id", "claim_recently_released"}).
+			AddRow(moderatedStreamID, "live+pirate", "push", "claim-1", "cell-eu", false))
 }
 
 // Blocking a stream by playback ID records the block, republishes its media

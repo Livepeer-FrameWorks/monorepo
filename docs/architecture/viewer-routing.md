@@ -929,6 +929,14 @@ that node's sessions:
   publisher is still connected, and it gets the same drain. Heartbeat
   inventories apply this rule too, so it does not wait for a registration.
 
+A stop, a stream block, a key rotation and an account suspension do not wait
+those 90 seconds. Besides the open session they send the same drain for the
+sessions that ended in the last 15 minutes, and Helmsman stops the publisher
+only while it still holds that exact generation. Commodore keeps the release
+time of a publisher claim for this: a stop without a claim that was released
+within that window goes to every cell that held the stream, and never touches an
+open session.
+
 Late triggers from an ended generation change nothing. The old node's WAL can
 still deliver its `PUSH_INPUT_CLOSE`, `STREAM_END` or runtime-absence report
 after a takeover, a same-node successor, or `node_lost`. The close and the

@@ -897,6 +897,15 @@ func (c *GRPCClient) TerminateClaimedTenantStream(ctx context.Context, tenantID,
 	return response, trailers, err
 }
 
+// StopEndedTenantPublishers stops publishers a node still holds after their
+// session ended. An open session of the stream keeps running.
+func (c *GRPCClient) StopEndedTenantPublishers(ctx context.Context, tenantID, streamID, reason, internalName string) error {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	_, err := c.tenant.TerminateClaimedStreamSessions(ctx, &foghorncontrolpb.TerminateStreamSessionsRequest{TenantId: tenantID, StreamId: streamID, Reason: reason, StreamNames: []string{internalName}, EndedPublishersOnly: true})
+	return err
+}
+
 // GetTenantMediaFootprint reads the owning cell under service authentication.
 func (c *GRPCClient) GetTenantMediaFootprint(ctx context.Context, tenantID string, retentionLimitDays int32) (*foghornpb.TenantMediaFootprint, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)

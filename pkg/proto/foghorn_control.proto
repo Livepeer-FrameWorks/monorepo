@@ -306,6 +306,9 @@ message TerminateStreamSessionsRequest {
   repeated string stream_names = 3; // Required non-empty scope of internal names.
   map<string,string> claim_fences = 4; // Exact publisher execution token per internal name.
   string stream_id = 5; // Public stream ID required by the claimed-stop RPC.
+  // Claimed-stop RPC without a claim: stop only publishers a node still holds
+  // after their session ended. An open session is never touched.
+  bool ended_publishers_only = 6;
 }
 
 // TerminateTenantStreamsResponse indicates the result of termination

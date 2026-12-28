@@ -25,6 +25,17 @@ LEFT JOIN foghorn.ingest_sessions a
   ON a.tenant_id = s.tenant_id AND a.stream_internal_name = s.stream_internal_name AND a.ended_at IS NULL
 WHERE s.node_id = sqlc.arg(node_id) AND s.id = ANY(sqlc.arg(session_ids)::uuid[]);
 
+-- name: ListRecentlyEndedPublishers :many
+-- The tenant's sessions, optionally limited to stream names, that ended within
+-- the window in which a node may still hold their publisher.
+SELECT s.id::text AS session_id, s.node_id, s.stream_internal_name, COALESCE(s.ended_reason, '')::text AS ended_reason,
+       COALESCE(NULLIF(s.runtime_name,''),'live+'||s.stream_internal_name)::text AS runtime_name
+FROM foghorn.ingest_sessions s
+WHERE s.tenant_id = sqlc.arg(tenant_id)::uuid
+  AND s.ended_at > NOW() - make_interval(secs => sqlc.arg(window_seconds)::float8)
+  AND (cardinality(sqlc.arg(stream_names)::text[]) = 0 OR s.stream_internal_name = ANY(sqlc.arg(stream_names)::text[]))
+ORDER BY s.ended_at DESC, s.id;
+
 -- name: EndSupersededNodeIngestSession :one
 UPDATE foghorn.ingest_sessions
 SET ended_at = NOW(), ended_at_unix_millis = (EXTRACT(EPOCH FROM NOW()) * 1000)::bigint,

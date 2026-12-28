@@ -843,6 +843,9 @@ type Querier interface {
 	// them without having reported them, so their deletes go to every such node, not
 	// only to artifact_nodes holders.
 	ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context, deletedAfter time.Time) ([]ListRecentlyDeletedRelayCacheableArtifactsRow, error)
+	// The tenant's sessions, optionally limited to stream names, that ended within
+	// the window in which a node may still hold their publisher.
+	ListRecentlyEndedPublishers(ctx context.Context, arg ListRecentlyEndedPublishersParams) ([]ListRecentlyEndedPublishersRow, error)
 	// The segments overlapping the range in the given statuses, each with the
 	// node that holds it (empty for a row recorded before segments carried their
 	// node), whether every chapter it overlaps is frozen or reclaimed, and the

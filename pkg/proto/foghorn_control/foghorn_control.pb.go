@@ -2265,14 +2265,17 @@ func (x *TerminateTenantStreamsRequest) GetReason() string {
 // TerminateStreamSessionsRequest stops only named streams owned by tenant_id.
 // A distinct RPC makes older cells refuse rather than interpret it as a tenant-wide stop.
 type TerminateStreamSessionsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TenantId      string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
-	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`                                                                                                        // e.g., "account_inactive"
-	StreamNames   []string               `protobuf:"bytes,3,rep,name=stream_names,json=streamNames,proto3" json:"stream_names,omitempty"`                                                                           // Required non-empty scope of internal names.
-	ClaimFences   map[string]string      `protobuf:"bytes,4,rep,name=claim_fences,json=claimFences,proto3" json:"claim_fences,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Exact publisher execution token per internal name.
-	StreamId      string                 `protobuf:"bytes,5,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`                                                                                    // Public stream ID required by the claimed-stop RPC.
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	TenantId    string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	Reason      string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`                                                                                                        // e.g., "account_inactive"
+	StreamNames []string               `protobuf:"bytes,3,rep,name=stream_names,json=streamNames,proto3" json:"stream_names,omitempty"`                                                                           // Required non-empty scope of internal names.
+	ClaimFences map[string]string      `protobuf:"bytes,4,rep,name=claim_fences,json=claimFences,proto3" json:"claim_fences,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Exact publisher execution token per internal name.
+	StreamId    string                 `protobuf:"bytes,5,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`                                                                                    // Public stream ID required by the claimed-stop RPC.
+	// Claimed-stop RPC without a claim: stop only publishers a node still holds
+	// after their session ended. An open session is never touched.
+	EndedPublishersOnly bool `protobuf:"varint,6,opt,name=ended_publishers_only,json=endedPublishersOnly,proto3" json:"ended_publishers_only,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
 }
 
 func (x *TerminateStreamSessionsRequest) Reset() {
@@ -2338,6 +2341,13 @@ func (x *TerminateStreamSessionsRequest) GetStreamId() string {
 		return x.StreamId
 	}
 	return ""
+}
+
+func (x *TerminateStreamSessionsRequest) GetEndedPublishersOnly() bool {
+	if x != nil {
+		return x.EndedPublishersOnly
+	}
+	return false
 }
 
 // TerminateTenantStreamsResponse indicates the result of termination
@@ -3085,13 +3095,14 @@ const file_foghorn_control_proto_rawDesc = "" +
 	"\x13entries_invalidated\x18\x01 \x01(\x05R\x12entriesInvalidated\"T\n" +
 	"\x1dTerminateTenantStreamsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
-	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xba\x02\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xee\x02\n" +
 	"\x1eTerminateStreamSessionsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x16\n" +
 	"\x06reason\x18\x02 \x01(\tR\x06reason\x12!\n" +
 	"\fstream_names\x18\x03 \x03(\tR\vstreamNames\x12c\n" +
 	"\fclaim_fences\x18\x04 \x03(\v2@.foghorn_control.TerminateStreamSessionsRequest.ClaimFencesEntryR\vclaimFences\x12\x1b\n" +
-	"\tstream_id\x18\x05 \x01(\tR\bstreamId\x1a>\n" +
+	"\tstream_id\x18\x05 \x01(\tR\bstreamId\x122\n" +
+	"\x15ended_publishers_only\x18\x06 \x01(\bR\x13endedPublishersOnly\x1a>\n" +
 	"\x10ClaimFencesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa3\x01\n" +
