@@ -1204,6 +1204,12 @@
           "description": "Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open."
         },
         {
+          "key": "DECKHAND_GRPC_ADDR",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "Deckhand gRPC address for erasing the support contact and conversations of a closed account. Empty means that this installation has no support desk."
+        },
+        {
           "key": "BOSUN_GRPC_ADDR",
           "type": "string",
           "introduced": "v0.3.26",
@@ -1348,6 +1354,19 @@
           "type": "string",
           "introduced": "v0.3.0",
           "description": "Sender display name for email verification and password reset messages. Empty uses FrameWorks. Re-read after an env-file reload."
+        },
+        {
+          "key": "EMAIL_JMAP_SESSION_URL",
+          "type": "string",
+          "introduced": "v0.3.26",
+          "description": "HTTPS address of the JMAP session of the mailbox that keeps the mail sent through SMTP_HOST, for deleting the mail of an erased account. Used with EMAIL_JMAP_TOKEN. Without both, an erasure reports that sent mail stays at the provider."
+        },
+        {
+          "key": "EMAIL_JMAP_TOKEN",
+          "type": "string",
+          "secret": true,
+          "introduced": "v0.3.26",
+          "description": "Bearer token with read and write access to the mail behind EMAIL_JMAP_SESSION_URL."
         },
         {
           "key": "SMTP_ALLOW_INSECURE",

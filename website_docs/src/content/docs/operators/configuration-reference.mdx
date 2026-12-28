@@ -214,6 +214,7 @@ Read by `api_control/cmd/commodore`.
 | `PERISCOPE_GRPC_ADDR` | string |  |  | v0.3.26 | Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open. |
 | `SKIPPER_GRPC_ADDR` | string |  |  | v0.3.26 | Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
 | `LOOKOUT_GRPC_ADDR` | string |  |  | v0.3.26 | Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `DECKHAND_GRPC_ADDR` | string |  |  | v0.3.26 | Deckhand gRPC address for erasing the support contact and conversations of a closed account. Empty means that this installation has no support desk. |
 | `BOSUN_GRPC_ADDR` | string |  |  | v0.3.26 | Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
 | `NETWORK_OBSERVER_URL` | string |  |  | v0.3.26 | Network observer URL for erasing a closed account. While it is empty, erasure requests stay open. |
 | `FOGHORN_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for Foghorn connections. Empty uses the canonical internal name. |
@@ -237,6 +238,8 @@ Read by `api_control/cmd/commodore`.
 | `SMTP_PASSWORD` | string |  | secret | v0.3.0 | SMTP authentication password for SMTP_USER. Re-read after an env-file reload. |
 | `FROM_EMAIL` | string | `noreply@frameworks.network` |  | v0.3.0 | Sender address for email verification and password reset messages. Re-read after an env-file reload. |
 | `FROM_NAME` | string |  |  | v0.3.0 | Sender display name for email verification and password reset messages. Empty uses FrameWorks. Re-read after an env-file reload. |
+| `EMAIL_JMAP_SESSION_URL` | string |  |  | v0.3.26 | HTTPS address of the JMAP session of the mailbox that keeps the mail sent through SMTP_HOST, for deleting the mail of an erased account. Used with EMAIL_JMAP_TOKEN. Without both, an erasure reports that sent mail stays at the provider. |
+| `EMAIL_JMAP_TOKEN` | string |  | secret | v0.3.26 | Bearer token with read and write access to the mail behind EMAIL_JMAP_SESSION_URL. |
 | `SMTP_ALLOW_INSECURE` | boolean | `false` |  | v0.3.10 | Sends email verification and password reset messages to an SMTP server that does not offer STARTTLS. For an isolated development or test relay only; never set it in production. Re-read after an env-file reload. |
 
 ### bootstrap subcommand

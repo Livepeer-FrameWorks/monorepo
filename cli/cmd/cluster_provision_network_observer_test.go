@@ -183,7 +183,7 @@ func TestBuildServiceEnvVarsNetworkObserverSecretReachesObserverAndBridgeOnly(t 
 	if commodore["NETWORK_OBSERVER_URL"] == "" || commodore["NETWORK_OBSERVER_URL"] != bridge["NETWORK_OBSERVER_URL"] {
 		t.Fatalf("Commodore's observer address = %q, want Bridge's %q to erase accounts there", commodore["NETWORK_OBSERVER_URL"], bridge["NETWORK_OBSERVER_URL"])
 	}
-	for _, key := range []string{"PERISCOPE_GRPC_ADDR", "SKIPPER_GRPC_ADDR", "LOOKOUT_GRPC_ADDR", "BOSUN_GRPC_ADDR", "NAVIGATOR_GRPC_ADDR", "PURSER_GRPC_ADDR", "QUARTERMASTER_GRPC_ADDR"} {
+	for _, key := range []string{"PERISCOPE_GRPC_ADDR", "SKIPPER_GRPC_ADDR", "LOOKOUT_GRPC_ADDR", "BOSUN_GRPC_ADDR", "DECKHAND_GRPC_ADDR", "NAVIGATOR_GRPC_ADDR", "PURSER_GRPC_ADDR", "QUARTERMASTER_GRPC_ADDR"} {
 		target := map[string]string{"PERISCOPE_GRPC_ADDR": "periscope-query"}[key]
 		if target == "" {
 			target = strings.ToLower(strings.TrimSuffix(key, "_GRPC_ADDR"))

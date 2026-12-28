@@ -141,7 +141,7 @@ func TestAdminPauseSignupsAuditsEachMethod(t *testing.T) {
 		mock.ExpectQuery("PauseSignups").WithArgs(method, "wave", "op-user", sqlmock.AnyArg()).
 			WillReturnRows(sqlmock.NewRows(signupPauseColumns).AddRow(blockedEntryID, method, "wave", "op-user", now, expires))
 		mock.ExpectExec("INSERT INTO commodore.platform_blocklist_audit").
-			WithArgs(blockedEntryID, signupPauseAuditType, method, "added", "op-user", "wave", sqlmock.AnyArg(), nil).
+			WithArgs(blockedEntryID, signupPauseAuditType, method, "added", "op-user", "wave", sqlmock.AnyArg(), nil, "abuse").
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		active.AddRow(blockedEntryID, method, "wave", "op-user", now, expires)
 	}
@@ -168,7 +168,7 @@ func TestAdminResumeSignupsLeavesAnUnpausedMethodUnaudited(t *testing.T) {
 	mock.ExpectQuery("ResumeSignups").WithArgs("wallet").
 		WillReturnRows(sqlmock.NewRows(signupPauseColumns).AddRow(blockedEntryID, "wallet", "wave", "op-user", now, now.Add(time.Hour)))
 	mock.ExpectExec("INSERT INTO commodore.platform_blocklist_audit").
-		WithArgs(blockedEntryID, signupPauseAuditType, "wallet", "removed", "op-user", "over", sqlmock.AnyArg(), nil).
+		WithArgs(blockedEntryID, signupPauseAuditType, "wallet", "removed", "op-user", "over", sqlmock.AnyArg(), nil, "abuse").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectOperatorAction(mock, "signups", "", "signups_resumed", "over")
 	mock.ExpectQuery("ListSignupPauses").WillReturnRows(sqlmock.NewRows(signupPauseColumns))
