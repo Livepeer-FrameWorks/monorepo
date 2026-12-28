@@ -5225,7 +5225,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 			s.logger.WithError(queueErr).Error("Could not queue account mail")
 			return nil, status.Error(codes.Internal, "could not queue the email")
 		}
-		s.kickAccountEmailOutbox()
+		s.kickAccountEmail(owner.ID, owner.TenantID, accountEmailPurposeAddressInUse)
 		s.logger.WithField("user_id", owner.ID).Info("Registration for an address that has an account; owner notified")
 		return registrationReceived(ctx, answerAt), nil
 	}
@@ -5319,7 +5319,7 @@ func (s *CommodoreServer) Register(ctx context.Context, req *commodorepb.Registe
 	}
 
 	// The verification email committed with the user; deliver it now, retried by the outbox worker on failure.
-	s.kickAccountEmailOutbox()
+	s.kickAccountEmail(userID, tenantID, accountEmailPurposeVerification)
 
 	// Sync to Listmonk (async, best effort)
 	if s.listmonkClient != nil {

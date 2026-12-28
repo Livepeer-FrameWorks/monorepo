@@ -99,7 +99,7 @@ func (s *CommodoreServer) LinkEmail(ctx context.Context, req *commodorepb.LinkEm
 	if err != nil {
 		return nil, sessionIssueError(err)
 	}
-	s.kickAccountEmailOutbox()
+	s.kickAccountEmail(userID, tenantID, accountEmailPurposeEmailLink)
 	return &commodorepb.LinkEmailResponse{
 		Success:          true,
 		Message:          "Check your inbox. You can sign in with this address once you open the link in the email.",
@@ -124,7 +124,7 @@ func (s *CommodoreServer) deliverEmailLink(ctx context.Context, row accountEmail
 			accountMailRequest{Source: addressUsedToLink}, addressInUseCooldown); err != nil {
 			return err
 		}
-		s.kickAccountEmailOutbox()
+		s.kickAccountEmail(owner.ID, owner.TenantID, accountEmailPurposeAddressInUse)
 		return nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {

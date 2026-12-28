@@ -56,13 +56,14 @@ func (s *CommodoreServer) requestAddressMail(ctx context.Context, purpose, email
 	if err != nil {
 		key = strings.ToLower(email)
 	}
-	err = requestAccountMail(ctx, s.db, uuid.NewSHA1(addressRequestNamespace, []byte(key)).String(), addressRequestOwner,
+	requestID := uuid.NewSHA1(addressRequestNamespace, []byte(key)).String()
+	err = requestAccountMail(ctx, s.db, requestID, addressRequestOwner,
 		purpose, accountMailRequest{Email: email}, recoveryMailCooldown)
 	if err != nil {
 		s.logger.WithError(err).WithField("purpose", purpose).Error("Could not queue account mail")
 		return status.Error(codes.Internal, "could not queue the email")
 	}
-	s.kickAccountEmailOutbox()
+	s.kickAccountEmail(requestID, addressRequestOwner, purpose)
 	return nil
 }
 
@@ -189,7 +190,7 @@ func (s *CommodoreServer) requeueVerification(ctx context.Context, address strin
 	}
 	if updated > 0 {
 		s.logger.WithField("user_id", user.ID).Info("Verification email queued for resend")
-		s.kickAccountEmailOutbox()
+		s.kickAccountEmail(user.ID, user.TenantID, accountEmailPurposeVerification)
 	}
 	return updated > 0, nil
 }

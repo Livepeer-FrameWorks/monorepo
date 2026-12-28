@@ -66,9 +66,9 @@ func enqueueAccountEmailTx(ctx context.Context, exec outboxExecutor, userID, ten
 	return nil
 }
 
-// kickAccountEmailOutbox delivers just-enqueued emails now instead of at the next poll; the claim lease keeps it
-// safe alongside the polling worker.
-func (s *CommodoreServer) kickAccountEmailOutbox() {
+// kickAccountEmail delivers the mail that was just enqueued now, whatever other mail is due or being sent. The claim
+// lease keeps it safe alongside the polling worker, which retries it when this attempt fails.
+func (s *CommodoreServer) kickAccountEmail(userID, tenantID, purpose string) {
 	if s.accountEmailKickFn != nil {
 		s.accountEmailKickFn()
 		return
@@ -76,7 +76,9 @@ func (s *CommodoreServer) kickAccountEmailOutbox() {
 	if s.db == nil {
 		return
 	}
-	go s.accountEmailOutboxWorker().ProcessBatch(context.Background())
+	worker := s.accountEmailOutboxWorker()
+	worker.Store = &accountEmailOutboxStore{server: s, only: &accountEmailOutboxRow{userID: userID, tenantID: tenantID, purpose: purpose}}
+	go worker.ProcessBatch(context.Background())
 }
 
 func (s *CommodoreServer) accountEmailOutboxWorker() *outbox.Worker[accountEmailOutboxRow] {
@@ -112,10 +114,23 @@ func parseAccountEmailClaimID(id string) (tenantID, userID, purpose string) {
 	return parts[0], parts[1], parts[2]
 }
 
-type accountEmailOutboxStore struct{ server *CommodoreServer }
+type accountEmailOutboxStore struct {
+	server *CommodoreServer
+	// only, when set, limits claims to the mail with this identity.
+	only *accountEmailOutboxRow
+}
+
+// DefersFailedClaims reports that next_attempt_at keeps a failed mail out of the current drain.
+func (*accountEmailOutboxStore) DefersFailedClaims() bool { return true }
 
 func (st *accountEmailOutboxStore) ClaimBatch(ctx context.Context, _ int, _ time.Duration) ([]outbox.Claim[accountEmailOutboxRow], error) {
-	rows, err := st.server.claimAccountEmailOutboxBatch(ctx)
+	claim := st.server.claimAccountEmailOutboxBatch
+	if st.only != nil {
+		claim = func(ctx context.Context) ([]accountEmailOutboxRow, error) {
+			return st.server.claimRequestedAccountEmail(ctx, *st.only)
+		}
+	}
+	rows, err := claim(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -265,23 +280,48 @@ func (s *CommodoreServer) claimAccountEmailOutboxBatch(ctx context.Context) ([]a
 		if err != nil {
 			return err
 		}
-		batch := make([]accountEmailOutboxRow, 0, len(claimed))
-		for _, row := range claimed {
-			leaseToken, lErr := queries.LeaseAccountEmail(ctx, commodoredb.LeaseAccountEmailParams{
-				LeaseMs: accountEmailOutboxLease.Milliseconds(), UserID: row.UserID, Purpose: row.Purpose, TenantID: row.TenantID,
-			})
-			if lErr != nil {
-				return fmt.Errorf("lease account email %s: %w", row.UserID, lErr)
-			}
-			if !leaseToken.Valid {
-				return fmt.Errorf("lease account email %s: database returned NULL lease token", row.UserID)
-			}
-			batch = append(batch, accountEmailOutboxRow{
-				userID: row.UserID, tenantID: row.TenantID, purpose: row.Purpose, attempts: int(row.Attempts), leaseToken: leaseToken.String, payload: row.Payload,
-			})
-		}
-		out = batch
-		return nil
+		out, err = leaseAccountEmails(ctx, queries, claimed)
+		return err
 	})
 	return out, err
+}
+
+// claimRequestedAccountEmail claims and leases one named mail when it is due.
+func (s *CommodoreServer) claimRequestedAccountEmail(ctx context.Context, mail accountEmailOutboxRow) ([]accountEmailOutboxRow, error) {
+	var out []accountEmailOutboxRow
+	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
+		queries := commodoredb.New(tx)
+		rows, err := queries.ClaimAccountEmail(ctx, commodoredb.ClaimAccountEmailParams{
+			UserID: mail.userID, TenantID: mail.tenantID, Purpose: mail.purpose,
+		})
+		if err != nil {
+			return err
+		}
+		claimed := make([]commodoredb.ClaimAccountEmailBatchRow, 0, len(rows))
+		for _, row := range rows {
+			claimed = append(claimed, commodoredb.ClaimAccountEmailBatchRow(row))
+		}
+		out, err = leaseAccountEmails(ctx, queries, claimed)
+		return err
+	})
+	return out, err
+}
+
+func leaseAccountEmails(ctx context.Context, queries *commodoredb.Queries, claimed []commodoredb.ClaimAccountEmailBatchRow) ([]accountEmailOutboxRow, error) {
+	batch := make([]accountEmailOutboxRow, 0, len(claimed))
+	for _, row := range claimed {
+		leaseToken, err := queries.LeaseAccountEmail(ctx, commodoredb.LeaseAccountEmailParams{
+			LeaseMs: accountEmailOutboxLease.Milliseconds(), UserID: row.UserID, Purpose: row.Purpose, TenantID: row.TenantID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("lease account email %s: %w", row.UserID, err)
+		}
+		if !leaseToken.Valid {
+			return nil, fmt.Errorf("lease account email %s: database returned NULL lease token", row.UserID)
+		}
+		batch = append(batch, accountEmailOutboxRow{
+			userID: row.UserID, tenantID: row.TenantID, purpose: row.Purpose, attempts: int(row.Attempts), leaseToken: leaseToken.String, payload: row.Payload,
+		})
+	}
+	return batch, nil
 }

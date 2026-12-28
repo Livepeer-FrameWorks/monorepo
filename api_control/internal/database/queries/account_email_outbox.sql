@@ -21,7 +21,8 @@ WHERE status = 'pending'
   AND created_at < NOW() - (sqlc.arg(window_ms)::bigint * INTERVAL '1 millisecond');
 
 -- name: ClaimAccountEmailBatch :many
--- One SMTP send and settlement must finish inside the row lease.
+-- One SMTP send and settlement must finish inside the row lease. Mail that
+-- never failed goes before mail that keeps failing.
 SELECT user_id::text AS user_id,
        tenant_id::text AS tenant_id,
        purpose,
@@ -30,9 +31,24 @@ SELECT user_id::text AS user_id,
 FROM commodore.account_email_outbox
 WHERE status IN ('pending', 'security_pending')
   AND next_attempt_at <= NOW()::timestamp
-ORDER BY next_attempt_at
+ORDER BY attempts, next_attempt_at
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: ClaimAccountEmail :many
+-- The one mail that was just requested, when it is due and no worker has it.
+SELECT user_id::text AS user_id,
+       tenant_id::text AS tenant_id,
+       purpose,
+       attempts,
+       COALESCE(payload, '{}'::jsonb) AS payload
+FROM commodore.account_email_outbox
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND purpose = sqlc.arg(purpose)::text
+  AND tenant_id = sqlc.arg(tenant_id)::uuid
+  AND status IN ('pending', 'security_pending')
+  AND next_attempt_at <= NOW()::timestamp
+FOR UPDATE SKIP LOCKED;
 
 -- name: LeaseAccountEmail :one
 UPDATE commodore.account_email_outbox

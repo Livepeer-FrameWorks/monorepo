@@ -41,7 +41,10 @@ type Querier interface {
 	BackoffArtifactCreationCommandAck(ctx context.Context, arg BackoffArtifactCreationCommandAckParams) error
 	BeginMediaAuthorityCompile(ctx context.Context, scopeKey string) (int64, error)
 	ChangeSessionPassword(ctx context.Context, arg ChangeSessionPasswordParams) error
-	// One SMTP send and settlement must finish inside the row lease.
+	// The one mail that was just requested, when it is due and no worker has it.
+	ClaimAccountEmail(ctx context.Context, arg ClaimAccountEmailParams) ([]ClaimAccountEmailRow, error)
+	// One SMTP send and settlement must finish inside the row lease. Mail that
+	// never failed goes before mail that keeps failing.
 	ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error)
 	ClaimArtifactCreationCommandAcks(ctx context.Context, arg ClaimArtifactCreationCommandAcksParams) ([]ClaimArtifactCreationCommandAcksRow, error)
 	ClaimArtifactCreationIntents(ctx context.Context, arg ClaimArtifactCreationIntentsParams) ([]ClaimArtifactCreationIntentsRow, error)

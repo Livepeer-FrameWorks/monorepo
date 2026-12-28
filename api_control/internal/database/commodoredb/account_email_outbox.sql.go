@@ -65,6 +65,65 @@ func (q *Queries) AbandonRejectedAccountEmail(ctx context.Context, arg AbandonRe
 	return err
 }
 
+const claimAccountEmail = `-- name: ClaimAccountEmail :many
+SELECT user_id::text AS user_id,
+       tenant_id::text AS tenant_id,
+       purpose,
+       attempts,
+       COALESCE(payload, '{}'::jsonb) AS payload
+FROM commodore.account_email_outbox
+WHERE user_id = $1::uuid
+  AND purpose = $2::text
+  AND tenant_id = $3::uuid
+  AND status IN ('pending', 'security_pending')
+  AND next_attempt_at <= NOW()::timestamp
+FOR UPDATE SKIP LOCKED
+`
+
+type ClaimAccountEmailParams struct {
+	UserID   string `db:"user_id" json:"user_id"`
+	Purpose  string `db:"purpose" json:"purpose"`
+	TenantID string `db:"tenant_id" json:"tenant_id"`
+}
+
+type ClaimAccountEmailRow struct {
+	UserID   string          `db:"user_id" json:"user_id"`
+	TenantID string          `db:"tenant_id" json:"tenant_id"`
+	Purpose  string          `db:"purpose" json:"purpose"`
+	Attempts int32           `db:"attempts" json:"attempts"`
+	Payload  json.RawMessage `db:"payload" json:"payload"`
+}
+
+// The one mail that was just requested, when it is due and no worker has it.
+func (q *Queries) ClaimAccountEmail(ctx context.Context, arg ClaimAccountEmailParams) ([]ClaimAccountEmailRow, error) {
+	rows, err := q.db.QueryContext(ctx, claimAccountEmail, arg.UserID, arg.Purpose, arg.TenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ClaimAccountEmailRow{}
+	for rows.Next() {
+		var i ClaimAccountEmailRow
+		if err := rows.Scan(
+			&i.UserID,
+			&i.TenantID,
+			&i.Purpose,
+			&i.Attempts,
+			&i.Payload,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const claimAccountEmailBatch = `-- name: ClaimAccountEmailBatch :many
 SELECT user_id::text AS user_id,
        tenant_id::text AS tenant_id,
@@ -74,7 +133,7 @@ SELECT user_id::text AS user_id,
 FROM commodore.account_email_outbox
 WHERE status IN ('pending', 'security_pending')
   AND next_attempt_at <= NOW()::timestamp
-ORDER BY next_attempt_at
+ORDER BY attempts, next_attempt_at
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
@@ -87,7 +146,8 @@ type ClaimAccountEmailBatchRow struct {
 	Payload  json.RawMessage `db:"payload" json:"payload"`
 }
 
-// One SMTP send and settlement must finish inside the row lease.
+// One SMTP send and settlement must finish inside the row lease. Mail that
+// never failed goes before mail that keeps failing.
 func (q *Queries) ClaimAccountEmailBatch(ctx context.Context) ([]ClaimAccountEmailBatchRow, error) {
 	rows, err := q.db.QueryContext(ctx, claimAccountEmailBatch)
 	if err != nil {

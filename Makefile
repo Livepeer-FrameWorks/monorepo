@@ -1790,7 +1790,7 @@ verify-schema: verify-foghorn-test-selection
 	@echo "Running real-engine ingest placement-claim ownership tests (Docker: same-cluster theft, reserve-vs-refresh, lapse, owner-fenced renew/release, cross-writer isolation)..."
 	@cd api_control && go test -tags schema_verify -run '$(COMMODORE_INGEST_CLAIM_REALPG_TESTS)' -count=1 -timeout 600s ./internal/grpc/
 	@echo "Running real-engine account email outbox tests (Docker: failed SMTP send retries to delivery, only the delivered link verifies, expired requests and rejected recipients abandon)..."
-	@cd api_control && go test -tags schema_verify -run 'TestAccountEmailOutbox_RetriesUntilDelivered_RealPG|TestAccountEmailOutbox_AbandonsRejectedRecipient_RealPG' -count=1 -timeout 600s ./internal/grpc/
+	@cd api_control && go test -tags schema_verify -run 'TestAccountEmailOutbox_.*_RealPG' -count=1 -timeout 600s ./internal/grpc/
 
 # The standalone schema proof for iterating on schema work. verify-prepush runs all
 # of it (Migration release state and Yugabyte stages), so a gate never runs both;
