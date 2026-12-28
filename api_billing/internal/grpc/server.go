@@ -43,6 +43,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	internalv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -4826,6 +4827,7 @@ func registerPurserServices(server *grpc.Server, purserServer *PurserServer) {
 	purserpb.RegisterMollieServiceServer(server, purserServer)
 	purserpb.RegisterX402ServiceServer(server, purserServer)
 	purserpb.RegisterCryptoSweepServiceServer(server, purserServer)
+	erasurepb.RegisterTenantErasureServiceServer(server, purserServer.tenantErasure())
 }
 
 // unaryInterceptor logs gRPC requests

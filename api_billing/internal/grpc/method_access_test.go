@@ -11,6 +11,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate/tenantstatetest"
@@ -30,7 +31,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 	registerPurserServices(server, &PurserServer{db: recorder.DB(), logger: logging.NewLogger()})
 
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "purser", Recorder: recorder, MaxListed: 70,
+		Server: server, Audience: "purser", Recorder: recorder, MaxListed: 71,
 		Requests: map[string]proto.Message{
 			purserpb.PrepaidService_GetPendingTopup_FullMethodName: &purserpb.GetPendingTopupRequest{Lookup: &purserpb.GetPendingTopupRequest_TopupId{TopupId: methodaccess.ObjectID}},
 		},
@@ -43,6 +44,7 @@ func TestPurserMethodsKeepCustomersApart(t *testing.T) {
 		Listed: []methodaccess.Listed{
 			{Kind: methodaccess.ServiceOnly, Reason: "called by other services with the service token; purserServiceOnlyMethods refuses every user token", Methods: purserServiceOnlyMethods()},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform billing administration and ledger changes for any tenant", Methods: []string{
+				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 				"/purser.BillingService/AdminAcknowledgeBillingTaxReview",
 				"/purser.BillingService/AdminFinancialAuditPage",
 				"/purser.BillingService/AdminListBillingTaxReviews",

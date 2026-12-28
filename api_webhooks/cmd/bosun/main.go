@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
@@ -32,6 +34,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -309,7 +312,7 @@ func main() {
 		// The gRPC server is built after the port is bound, so HTTP health
 		// serves while the TLS files are still being synced.
 		GRPC: []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCPort, Build: func(buildCtx context.Context) (*grpc.Server, error) {
-			return newGRPCServer(buildCtx, cfg, logger, api, domainMetrics.GRPCRequests, domainMetrics.GRPCDuration, sessionFeed.CheckSession)
+			return newGRPCServer(buildCtx, cfg, logger, db, api, domainMetrics.GRPCRequests, domainMetrics.GRPCDuration, sessionFeed.CheckSession)
 		}}},
 		OnDrain: []func(context.Context){func(ctx context.Context) {
 			stopWork()
@@ -343,7 +346,7 @@ func webhookDestinationPolicy(allowPrivate bool, blocked *blocklistcache.Cache) 
 
 // newGRPCServer builds the Bosun gRPC server. It waits up to two minutes for
 // the TLS files, and stops waiting when ctx ends.
-func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Logger, srv bosunpb.BosunServiceServer, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error) (*grpc.Server, error) {
+func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Logger, db *sql.DB, srv bosunpb.BosunServiceServer, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error) (*grpc.Server, error) {
 	metadataPolicy, policyErr := middleware.ParseMetadataPolicy(cfg.MetadataPolicy)
 	if policyErr != nil {
 		return nil, policyErr
@@ -389,6 +392,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Log
 	}
 	grpcServer := grpcutil.NewServer(serverOpts...)
 	bosunpb.RegisterBosunServiceServer(grpcServer, srv)
+	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "bosun", Conn: db}}})
 	hs := health.NewServer()
 	hs.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	hs.SetServingStatus(bosunpb.BosunService_ServiceDesc.ServiceName, grpc_health_v1.HealthCheckResponse_SERVING)

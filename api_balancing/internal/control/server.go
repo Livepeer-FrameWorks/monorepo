@@ -57,6 +57,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	dnspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
@@ -5338,6 +5339,7 @@ func jwtCapableMethods() []string {
 		foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnosePlayback_FullMethodName,
+		erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 	}
 }
 

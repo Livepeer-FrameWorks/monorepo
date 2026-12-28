@@ -7,6 +7,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/methodaccess"
 	grpcpkg "google.golang.org/grpc"
@@ -42,7 +43,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 	change := &placementpb.ReviewChangeRequest{Scope: tenantScope, Updates: []*placementpb.VerbUpdate{{Verb: placementpb.Verb_VERB_INGEST, Kind: placementpb.UpdateKind_UPDATE_KIND_CLEAR}}}
 	firstName := "A"
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 111,
+		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 112,
 		Requests: map[string]proto.Message{
 			commodorepb.DeveloperService_CreateAPIToken_FullMethodName:                &commodorepb.CreateAPITokenRequest{TokenName: "t", Permissions: []string{"streams:read"}},
 			commodorepb.InternalService_GetMediaPlacementPolicy_FullMethodName:        &placementpb.GetPolicyRequest{Scope: tenantScope},
@@ -84,6 +85,7 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 				commodorepb.InternalService_RenewPublisherLeases_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform operator action on any tenant", Methods: []string{
+				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 				commodorepb.DeveloperService_AdminListAPITokens_FullMethodName,
 				commodorepb.InternalService_ResolveArtifactInternalName_FullMethodName,
 				commodorepb.StreamService_AdminGetTenantInventory_FullMethodName,

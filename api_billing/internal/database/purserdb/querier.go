@@ -639,6 +639,9 @@ type Querier interface {
 	GetTenantByStripeCustomer(ctx context.Context, stripeCustomerID sql.NullString) (string, error)
 	GetTenantByStripeSubscription(ctx context.Context, stripeSubscriptionID sql.NullString) (string, error)
 	GetTenantCollectionProfile(ctx context.Context, tenantID string) (GetTenantCollectionProfileRow, error)
+	// The billing work that still needs the tenant's billing data. An account
+	// without a subscription has no closure to wait for.
+	GetTenantErasureBlockers(ctx context.Context, tenantID string) (GetTenantErasureBlockersRow, error)
 	GetTenantMollieSubscriptionID(ctx context.Context, tenantID string) (sql.NullString, error)
 	GetTenantPendingTierState(ctx context.Context, tenantID string) (GetTenantPendingTierStateRow, error)
 	GetTenantStripeCustomerID(ctx context.Context, tenantID string) (sql.NullString, error)
@@ -955,6 +958,7 @@ type Querier interface {
 	ListTenantBillingSnapshots(ctx context.Context, arg ListTenantBillingSnapshotsParams) ([]ListTenantBillingSnapshotsRow, error)
 	ListTenantDimensionedUsage(ctx context.Context, arg ListTenantDimensionedUsageParams) ([]ListTenantDimensionedUsageRow, error)
 	ListTenantMollieTaxSubscriptions(ctx context.Context, tenantID string) ([]ListTenantMollieTaxSubscriptionsRow, error)
+	ListTenantNonZeroBalances(ctx context.Context, tenantID string) ([]ListTenantNonZeroBalancesRow, error)
 	ListTenantStripeTaxSubscriptions(ctx context.Context, tenantID string) ([]ListTenantStripeTaxSubscriptionsRow, error)
 	ListTenantUsageTotals(ctx context.Context, arg ListTenantUsageTotalsParams) ([]ListTenantUsageTotalsRow, error)
 	ListTenantVIESRevalidations(ctx context.Context, tenantID string) ([]ListTenantVIESRevalidationsRow, error)

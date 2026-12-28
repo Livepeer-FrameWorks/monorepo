@@ -34,12 +34,14 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/llm"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	skipperpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
@@ -707,6 +709,7 @@ func main() {
 		}
 		grpcSrv := grpcutil.NewServer(opts...)
 		skipperpb.RegisterSkipperChatServiceServer(grpcSrv, grpcChatServer)
+		erasurepb.RegisterTenantErasureServiceServer(grpcSrv, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "skipper", Conn: db}}})
 		server.RegisterHealthServer(grpcSrv, health.NewServer())
 		reflection.Register(grpcSrv)
 		return grpcSrv, nil

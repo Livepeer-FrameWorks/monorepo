@@ -8,6 +8,7 @@ import (
 	"frameworks/api_balancing/internal/federation"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	foghornrelaypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_relay"
@@ -43,7 +44,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Recorder: recorder, MaxListed: 68,
+		Server: server, Recorder: recorder, MaxListed: 69,
 		Proofs: map[string]func(*testing.T){
 			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:  TestSetNodeOperationalMode_ForeignTenantDenied,
 			foghornpb.NodeControlService_GetNodeHealth_FullMethodName:           TestGetNodeHealth_ForeignTenantDenied,
@@ -108,6 +109,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 				sharedpb.ArtifactCreationStatusService_GetArtifactCreationStatus_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform operator diagnosis or repair of any tenant's media", Methods: []string{
+				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 				foghornpb.DVRControlService_AuditStorageAttempts_FullMethodName,
 				foghornpb.DVRControlService_BeginAssetRestore_FullMethodName,
 				foghornpb.DVRControlService_CompleteAssetRestore_FullMethodName,

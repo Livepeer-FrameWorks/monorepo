@@ -17,12 +17,15 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/capacity"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	dbqueries "github.com/Livepeer-FrameWorks/monorepo/pkg/database/queries"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ingestsession"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 
@@ -55,6 +58,7 @@ type PeriscopeServer struct {
 	periscopepb.UnimplementedNetworkObservationServiceServer
 
 	clickhouse       database.ClickHouseConn
+	postgres         *sql.DB
 	clusterOwnership ClusterOwnership
 	logger           logging.Logger
 	metrics          *metrics.Metrics
@@ -8471,6 +8475,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	server := grpcutil.NewServer(opts...)
 	periscopeServer := &PeriscopeServer{
 		clickhouse:       cfg.ClickHouse,
+		postgres:         cfg.ReplayDB,
 		clusterOwnership: cfg.ClusterOwnership,
 		logger:           cfg.Logger,
 		metrics:          cfg.Metrics,
@@ -8499,6 +8504,10 @@ func registerPeriscopeServices(server grpc.ServiceRegistrar, periscopeServer *Pe
 	periscopepb.RegisterAggregatedAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterOrchestratorAnalyticsServiceServer(server, periscopeServer)
 	periscopepb.RegisterNetworkObservationServiceServer(server, periscopeServer)
+	erasurepb.RegisterTenantErasureServiceServer(server, &erasureserver.Server{Stores: []erasureserver.Store{
+		{Database: "periscope", Conn: periscopeServer.postgres},
+		{Database: erasure.ClickHouseDatabase, Conn: periscopeServer.clickhouse},
+	}})
 }
 
 // unaryInterceptor logs gRPC requests

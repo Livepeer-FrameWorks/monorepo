@@ -49,6 +49,7 @@ import (
 	clusterpeerpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/cluster_peer"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	dnspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
@@ -11894,6 +11895,7 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 	quartermasterpb.RegisterMeshServiceServer(server, qmServer)
 	quartermasterpb.RegisterServiceRegistryServiceServer(server, qmServer)
 	quartermasterpb.RegisterIngressServiceServer(server, qmServer)
+	erasurepb.RegisterTenantErasureServiceServer(server, qmServer.tenantErasure())
 
 	// Register gRPC health checking service
 	hs := health.NewServer()

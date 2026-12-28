@@ -9,6 +9,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	periscopepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/testutil/methodaccess"
@@ -26,7 +27,7 @@ func TestPeriscopeMethodsKeepCustomersApart(t *testing.T) {
 	registerPeriscopeServices(server, &PeriscopeServer{clickhouse: recorder.DB(), logger: logging.NewLogger()})
 
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Audience: "periscope", Recorder: recorder, MaxListed: 16,
+		Server: server, Audience: "periscope", Recorder: recorder, MaxListed: 17,
 		Proofs: map[string]func(*testing.T){
 			periscopepb.AggregatedAnalyticsService_GetClusterBootOps_FullMethodName: TestClusterStatisticsNeedOwnershipOrOperatorRights,
 			periscopepb.AggregatedAnalyticsService_GetClusterQoeOps_FullMethodName:  TestClusterStatisticsNeedOwnershipOrOperatorRights,
@@ -40,6 +41,7 @@ func TestPeriscopeMethodsKeepCustomersApart(t *testing.T) {
 				periscopepb.PlatformAnalyticsService_ListTenantActivity_FullMethodName,
 			}},
 			{Kind: methodaccess.OperatorOnly, Reason: "platform figures and account activity across every tenant", Methods: []string{
+				erasurepb.TenantErasureService_CountTenantData_FullMethodName,
 				periscopepb.AggregatedAnalyticsService_GetAcquisitionCohortUsage_FullMethodName,
 				periscopepb.AggregatedAnalyticsService_GetAcquisitionFunnel_FullMethodName,
 				periscopepb.AggregatedAnalyticsService_GetNetworkUsage_FullMethodName,

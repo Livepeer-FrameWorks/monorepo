@@ -64,6 +64,7 @@ import (
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	dnspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	publicv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/public/v1"
 	foghorncontrolpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
@@ -10483,6 +10484,7 @@ func registerCommodoreServices(server *grpc.Server, commodoreServer *CommodoreSe
 	commodorepb.RegisterNodeManagementServiceServer(server, commodoreServer)
 	commodorepb.RegisterPushTargetServiceServer(server, commodoreServer)
 	commodorepb.RegisterPlaybackAccessControlServiceServer(server, commodoreServer)
+	erasurepb.RegisterTenantErasureServiceServer(server, commodoreServer.tenantErasure())
 }
 
 // startWorkers runs the server's background workers in workers, so the process can stop them before it closes the

@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package erasure;
+
+option go_package = "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure;erasurepb";
+
+import "google/protobuf/timestamp.proto";
+
+// Served by every service that stores data of customer accounts.
+service TenantErasureService {
+  // Counts what erasing one account would do in this service's databases. It
+  // changes nothing. Requires a platform-operator JWT, or the service token in
+  // a service that accepts no user sessions.
+  rpc CountTenantData(CountTenantDataRequest) returns (CountTenantDataResponse);
+}
+
+message CountTenantDataRequest {
+  string tenant_id = 1; // Tenant UUID.
+}
+
+message CountTenantDataResponse {
+  string tenant_id = 1;
+  repeated TenantDataCount tables = 2; // Only tables that hold rows of the account.
+  repeated ErasureBlocker blockers = 3; // Why this service would refuse to erase the account now.
+}
+
+message TenantDataCount {
+  string database = 1; // For example purser, or clickhouse for the analytics database.
+  string table = 2; // Schema-qualified.
+  string rule = 3; // delete, anonymise, keep or expires.
+  int64 rows = 4;
+  int64 deleted_rows = 5; // Rows that would be deleted now.
+  int64 held_rows = 6; // Rows kept until, or expiring at, a date in the future.
+  google.protobuf.Timestamp held_until = 7; // The latest of those dates; unset without held rows.
+  repeated string anonymised_columns = 8; // Columns that would be cleared in rows that stay.
+  string basis = 9; // Why rows are kept; empty for other rules.
+}
+
+message ErasureBlocker {
+  // account_open, platform_operator, system_tenant, open_billing,
+  // prepaid_balance, owned_clusters or owned_nodes.
+  string code = 1;
+  string detail = 2;
+}

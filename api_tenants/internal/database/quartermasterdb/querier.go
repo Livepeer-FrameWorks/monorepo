@@ -213,6 +213,10 @@ type Querier interface {
 	ListTenantClusterRoutingPeers(ctx context.Context, tenantID string) ([]ListTenantClusterRoutingPeersRow, error)
 	ListTenantEffectiveAccess(ctx context.Context, tenantID string) ([]ListTenantEffectiveAccessRow, error)
 	ListTenantEntitledClusterIDs(ctx context.Context, tenantID string) ([]string, error)
+	// Clusters of the tenant that still run or that other tenants can use. A
+	// platform-official cluster never goes away with its owner.
+	ListTenantErasureClusters(ctx context.Context, tenantID string) ([]ListTenantErasureClustersRow, error)
+	ListTenantErasureNodes(ctx context.Context, tenantID string) ([]ListTenantErasureNodesRow, error)
 	ListTenantIDsForCluster(ctx context.Context, clusterID string) ([]string, error)
 	ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error)
 	LockActiveTenantDomains(ctx context.Context, tenantID string) (LockActiveTenantDomainsRow, error)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"strings"
@@ -21,12 +22,14 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/config"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/email"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/kafka"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/outbox"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	lookoutpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/lookout"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -273,7 +276,7 @@ func main() {
 		// the Alertmanager webhook serve while the TLS files are still being
 		// synced.
 		GRPC: []server.GRPCListener{{Name: "grpc", Port: cfg.GRPCPort, Build: func(buildCtx context.Context) (*grpc.Server, error) {
-			return newGRPCServer(buildCtx, cfg, logger, incidentServer, grpcRequests, grpcDuration, sessionFeed.CheckSession)
+			return newGRPCServer(buildCtx, cfg, logger, db, incidentServer, grpcRequests, grpcDuration, sessionFeed.CheckSession)
 		}}},
 		// Only settings read through liveConfig follow a reload; everything
 		// else keeps its startup value.
@@ -313,7 +316,7 @@ func notifySettings(cfg *appconfig.Lookout) notify.Settings {
 
 // newGRPCServer builds the Lookout gRPC server. It waits up to two minutes
 // for the TLS files, and stops waiting when ctx ends.
-func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.Logger, srv *grpcserver.Server, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error) (*grpc.Server, error) {
+func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.Logger, db *sql.DB, srv *grpcserver.Server, requests *prometheus.CounterVec, duration *prometheus.HistogramVec, validateSession func(context.Context, string) error) (*grpc.Server, error) {
 	metadataPolicy, policyErr := middleware.ParseMetadataPolicy(cfg.MetadataPolicy)
 	if policyErr != nil {
 		return nil, policyErr
@@ -365,6 +368,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.L
 	}
 	grpcServer := grpcutil.NewServer(serverOpts...)
 	lookoutpb.RegisterLookoutServiceServer(grpcServer, srv)
+	erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{Stores: []erasureserver.Store{{Database: "lookout", Conn: db}}})
 	if srv.PlatformIssues != nil {
 		lookoutpb.RegisterPlatformIssueServiceServer(grpcServer, srv.PlatformIssues)
 	}

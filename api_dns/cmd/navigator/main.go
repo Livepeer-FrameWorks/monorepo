@@ -25,12 +25,14 @@ import (
 	fieldcrypt "github.com/Livepeer-FrameWorks/monorepo/pkg/crypto"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	dnspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/dns"
+	erasurepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/erasure"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/qmbootstrap"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/server"
@@ -339,6 +341,10 @@ func main() {
 		}
 		grpcServer := grpcutil.NewServer(serverOpts...)
 		dnspb.RegisterNavigatorServiceServer(grpcServer, navigatorServer)
+		erasurepb.RegisterTenantErasureServiceServer(grpcServer, &erasureserver.Server{
+			Stores:           []erasureserver.Store{{Database: "navigator", Conn: db}},
+			ServiceTokenOnly: true,
+		})
 
 		// gRPC health service so external probes can use gRPC health checks
 		hs := health.NewServer()

@@ -3,6 +3,8 @@
 package grpc
 
 import (
+	"database/sql"
+	"slices"
 	"testing"
 
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -13,15 +15,20 @@ import (
 	dbsql "github.com/Livepeer-FrameWorks/monorepo/pkg/database/sql"
 )
 
-func TestAccountErasureRequest_RealPG(t *testing.T) {
+func openErasureDatabase(t *testing.T) *sql.DB {
+	t.Helper()
 	baseline, err := dbsql.Content.ReadFile("schema/commodore.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "erasure_request", baseline)
-	if !ok {
-		db = startCommodoreRealPG(t)
+	if db, _, ok := dockerpg.OpenNativePostgresBaseline(t, "erasure_request", baseline); ok {
+		return db
 	}
+	return startCommodoreRealPG(t)
+}
+
+func TestAccountErasureRequest_RealPG(t *testing.T) {
+	db := openErasureDatabase(t)
 	// The migration runs again on a schema that has the tables.
 	migration, err := dbsql.Content.ReadFile("migrations/commodore/v0.3.26/expand/001_account_erasures.sql")
 	if err != nil {
@@ -74,4 +81,38 @@ func TestAccountErasureRequest_RealPG(t *testing.T) {
 	if other := read(otherTenant); other != nil {
 		t.Fatalf("another tenant sees %v", other)
 	}
+}
+
+func TestTenantErasureBlockers_RealPG(t *testing.T) {
+	db := openErasureDatabase(t)
+	server := &CommodoreServer{db: db, logger: logrus.New()}
+	tenantID := uuid.NewString()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := db.ExecContext(t.Context(), query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(want ...string) {
+		t.Helper()
+		blockers, err := server.erasureBlockers(t.Context(), tenantID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, blocker := range blockers {
+			got = append(got, blocker.GetCode())
+		}
+		if !slices.Equal(got, want) {
+			t.Fatalf("blockers = %q, want %q", got, want)
+		}
+	}
+	exec(`INSERT INTO commodore.users(tenant_id,email,is_active,verified,platform_operator) VALUES($1,'operator@erasure.test',true,true,true)`, tenantID)
+	expect("platform_operator", "account_open")
+	exec(`UPDATE commodore.users SET is_active=false WHERE tenant_id=$1`, tenantID)
+	expect("account_open")
+	exec(`UPDATE commodore.tenant_account_states SET closed_at=NOW(),closed_by='op' WHERE tenant_id=$1`, tenantID)
+	expect()
+	server.systemTenantID = uuid.MustParse(tenantID)
+	expect("system_tenant")
 }
