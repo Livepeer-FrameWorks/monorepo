@@ -1634,6 +1634,11 @@ type Querier interface {
 	// the same conditions as UpdateNodeUpdateProgressIfUnchanged. It replaces the
 	// saved attempt; an empty attempt ID saves an attempt sent without one.
 	StartNodeUpdateAttemptIfUnchanged(ctx context.Context, arg StartNodeUpdateAttemptIfUnchangedParams) (int64, error)
+	// Every Foghorn record that keeps an asset's objects from a records reclaim. The tables keyed to an artifact row
+	// (nodes, upload metadata, chapters, segments) cascade with it, so the row stands for them.
+	StorageNoRecordReclaimHolds(ctx context.Context, assetKey string) (StorageNoRecordReclaimHoldsRow, error)
+	// Whether a queued delete names an object under the prefix.
+	StorageReclaimPendingUnder(ctx context.Context, objectPrefix string) (bool, error)
 	StoreAdmissionPushTargetRevision(ctx context.Context, arg StoreAdmissionPushTargetRevisionParams) error
 	// Writes only a different revision observed no earlier than the stored one, so
 	// an unchanged membership costs no write and a replica that received an older

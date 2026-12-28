@@ -176,6 +176,9 @@ type FoghornGRPCServer struct {
 	localPlaybackPolicy          localPlaybackPolicyEvaluator
 	capacityObserver             *balancer.PlacementCapacityObserver
 	pushSourceObserver           *federation.PlacementPushSourceObserver
+	// storageClusters and storageCellID let the records reclaim prove no other cell stores under this cell's bucket.
+	storageClusters storageClusterLister
+	storageCellID   string
 }
 
 // storageResolverFactory builds a per-request storage.ClusterResolver. The
@@ -4052,6 +4055,9 @@ func (s *FoghornGRPCServer) createVodUploadImpl(ctx context.Context, req *shared
 
 	if txErr := s.withArtifactLifecycleTx(ctx, func(tx *sql.Tx) error {
 		queries := foghorndb.New(tx)
+		if fenceErr := fenceStorageRecordReclaim(ctx, queries, req.TenantId, artifactHash); fenceErr != nil {
+			return fenceErr
+		}
 		if execErr := queries.InsertUploadingVodArtifact(ctx, foghorndb.InsertUploadingVodArtifactParams{
 			ArtifactHash: artifactHash, InternalName: sql.NullString{String: req.GetInternalName(), Valid: true},
 			TenantID: req.TenantId, UserID: req.UserId, SizeBytes: sql.NullInt64{Int64: req.SizeBytes, Valid: true},
@@ -4086,6 +4092,9 @@ func (s *FoghornGRPCServer) createVodUploadImpl(ctx context.Context, req *shared
 			s.logger.WithError(abortErr).WithField("upload_id", uploadID).Warn("Failed to abort multipart upload after create transaction failure")
 		}
 		s.logger.WithError(txErr).WithField("artifact_hash", artifactHash).Error("Failed to persist VOD upload create (artifact+metadata+requested event)")
+		if errors.Is(txErr, errStorageReclaimPending) {
+			return nil, errStorageReclaimPending
+		}
 		return nil, status.Error(codes.Internal, "failed to record upload")
 	}
 	// The artifact row and its 'committed' ledger row committed together; the deferred

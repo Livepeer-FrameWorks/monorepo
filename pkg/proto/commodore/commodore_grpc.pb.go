@@ -57,6 +57,7 @@ const (
 	InternalService_UpdateArtifactCatalogSnapshot_FullMethodName      = "/commodore.InternalService/UpdateArtifactCatalogSnapshot"
 	InternalService_ResolveMediaRetention_FullMethodName              = "/commodore.InternalService/ResolveMediaRetention"
 	InternalService_RestoreExpiredMedia_FullMethodName                = "/commodore.InternalService/RestoreExpiredMedia"
+	InternalService_ResolveDeletedArtifact_FullMethodName             = "/commodore.InternalService/ResolveDeletedArtifact"
 	InternalService_ResolveClipHash_FullMethodName                    = "/commodore.InternalService/ResolveClipHash"
 	InternalService_ResolveDVRHash_FullMethodName                     = "/commodore.InternalService/ResolveDVRHash"
 	InternalService_ResolveArtifactPlaybackID_FullMethodName          = "/commodore.InternalService/ResolveArtifactPlaybackID"
@@ -274,6 +275,12 @@ type InternalServiceClient interface {
 	// cell that holds the artifacts calls it before it restores its own rows, and
 	// may repeat it.
 	RestoreExpiredMedia(ctx context.Context, in *RestoreExpiredMediaRequest, opts ...grpc.CallOption) (*RestoreExpiredMediaResponse, error)
+	// ResolveDeletedArtifact names the catalog deletions recorded for an artifact
+	// hash, whatever its tenant. The markers outlive the catalog entries, so a
+	// media cell learns from them that an artifact existed and which cell
+	// deleted it. A key longer than an artifact hash names no artifact and has
+	// none.
+	ResolveDeletedArtifact(ctx context.Context, in *ResolveDeletedArtifactRequest, opts ...grpc.CallOption) (*ResolveDeletedArtifactResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(ctx context.Context, in *ResolveClipHashRequest, opts ...grpc.CallOption) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -736,6 +743,16 @@ func (c *internalServiceClient) RestoreExpiredMedia(ctx context.Context, in *Res
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RestoreExpiredMediaResponse)
 	err := c.cc.Invoke(ctx, InternalService_RestoreExpiredMedia_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *internalServiceClient) ResolveDeletedArtifact(ctx context.Context, in *ResolveDeletedArtifactRequest, opts ...grpc.CallOption) (*ResolveDeletedArtifactResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResolveDeletedArtifactResponse)
+	err := c.cc.Invoke(ctx, InternalService_ResolveDeletedArtifact_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -1380,6 +1397,12 @@ type InternalServiceServer interface {
 	// cell that holds the artifacts calls it before it restores its own rows, and
 	// may repeat it.
 	RestoreExpiredMedia(context.Context, *RestoreExpiredMediaRequest) (*RestoreExpiredMediaResponse, error)
+	// ResolveDeletedArtifact names the catalog deletions recorded for an artifact
+	// hash, whatever its tenant. The markers outlive the catalog entries, so a
+	// media cell learns from them that an artifact existed and which cell
+	// deleted it. A key longer than an artifact hash names no artifact and has
+	// none.
+	ResolveDeletedArtifact(context.Context, *ResolveDeletedArtifactRequest) (*ResolveDeletedArtifactResponse, error)
 	// Resolve clip hash to tenant context (for analytics enrichment and playback)
 	ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error)
 	// Resolve DVR hash to tenant context (for analytics enrichment and playback)
@@ -1623,6 +1646,9 @@ func (UnimplementedInternalServiceServer) ResolveMediaRetention(context.Context,
 }
 func (UnimplementedInternalServiceServer) RestoreExpiredMedia(context.Context, *RestoreExpiredMediaRequest) (*RestoreExpiredMediaResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RestoreExpiredMedia not implemented")
+}
+func (UnimplementedInternalServiceServer) ResolveDeletedArtifact(context.Context, *ResolveDeletedArtifactRequest) (*ResolveDeletedArtifactResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResolveDeletedArtifact not implemented")
 }
 func (UnimplementedInternalServiceServer) ResolveClipHash(context.Context, *ResolveClipHashRequest) (*ResolveClipHashResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResolveClipHash not implemented")
@@ -2358,6 +2384,24 @@ func _InternalService_RestoreExpiredMedia_Handler(srv interface{}, ctx context.C
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(InternalServiceServer).RestoreExpiredMedia(ctx, req.(*RestoreExpiredMediaRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _InternalService_ResolveDeletedArtifact_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResolveDeletedArtifactRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(InternalServiceServer).ResolveDeletedArtifact(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: InternalService_ResolveDeletedArtifact_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(InternalServiceServer).ResolveDeletedArtifact(ctx, req.(*ResolveDeletedArtifactRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -3342,6 +3386,10 @@ var InternalService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RestoreExpiredMedia",
 			Handler:    _InternalService_RestoreExpiredMedia_Handler,
+		},
+		{
+			MethodName: "ResolveDeletedArtifact",
+			Handler:    _InternalService_ResolveDeletedArtifact_Handler,
 		},
 		{
 			MethodName: "ResolveClipHash",

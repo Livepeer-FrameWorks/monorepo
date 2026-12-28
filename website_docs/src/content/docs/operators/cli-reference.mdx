@@ -2722,7 +2722,33 @@ record it belongs to:
 
 Thumbnail assets also count their `.staging/` objects. Thumbnail keys carry no
 tenant, so `--tenant` lists the thumbnails whose record names that tenant.
-`--records` only reports; `--reclaim` never acts on these objects.
+
+For each `vod/` or `thumbnails/` asset with `no_record`, `--records` lists every
+object in the asset's directory that a records reclaim would remove, or the
+reason it keeps them. Foghorn lists an asset only when all of these hold:
+
+- every object is older than 24 hours and has a modification time, and the
+  directory listing completed;
+- Foghorn has no artifact row for the id in any status or tenant, no catalog
+  authority or signed deletion, no pending creation command, no publication
+  record, no thumbnail pointer, attempt or cleanup obligation, no operator
+  restore and no recording chapter with that hash;
+- Commodore knows the id as no stream, stream ID, clip, recording, VOD or
+  chapter, and records no deletion of it by a cluster outside this cell. Only
+  the deleting cell can still restore a deleted artifact, so a deletion by
+  another cell keeps its objects;
+- no cluster of another cell names the same bucket under a prefix that overlaps
+  this cell's prefix, according to Quartermaster's cluster list.
+
+A read that fails keeps the asset. Recordings under `dvr/` are never listed.
+The report ends with a reclaim digest that names the list. To remove the list,
+run the same command with `--reclaim --confirm <digest>`. The CLI runs the dry
+run again first and changes nothing unless the digest still matches. Foghorn
+then checks each asset again. It holds the asset lock that VOD creation,
+thumbnail publication and purge also take, and requires the directory to hold
+exactly the listed objects. It queues those objects on the durable cleanup
+queue, which retries and logs each delete. No background job removes objects
+without a record.
 
 `--records` also lists each stored VOD or clip index that does not describe
 its asset's current media, with one of these kinds:
@@ -2745,6 +2771,7 @@ media an index was built from.
 
 ```bash
 frameworks storage audit --service foghorn-us --records --output json
+frameworks storage audit --service foghorn-us --records --reclaim --confirm <reclaim digest>
 ```
 
 ### frameworks cluster doctor --operations

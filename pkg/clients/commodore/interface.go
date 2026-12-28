@@ -70,6 +70,7 @@ type Interface interface {
 	ResolveVodID(ctx context.Context, vodID string) (*commodorepb.ResolveVodIDResponse, error)
 	ResolveMediaRetention(ctx context.Context, req *commodorepb.ResolveMediaRetentionRequest) (*commodorepb.ResolveMediaRetentionResponse, error)
 	RestoreExpiredMedia(ctx context.Context, req *commodorepb.RestoreExpiredMediaRequest) (*commodorepb.RestoreExpiredMediaResponse, error)
+	ResolveDeletedArtifact(ctx context.Context, artifactHash string) (*commodorepb.ResolveDeletedArtifactResponse, error)
 	MintChapterPlaybackID(ctx context.Context, chapterID, tenantID, artifactHash, userID, filename, originClusterID, storageClusterID, streamID, dvrHash string) (*commodorepb.MintChapterPlaybackIDResponse, error)
 	GetTenantProcessesJSON(ctx context.Context, tenantID, streamType, clusterID string) (*commodorepb.GetTenantProcessesJSONResponse, error)
 	GetTenantProcessesJSONForStream(ctx context.Context, tenantID, streamType, clusterID, streamID string) (*commodorepb.GetTenantProcessesJSONResponse, error)

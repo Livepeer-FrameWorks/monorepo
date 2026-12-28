@@ -239,3 +239,66 @@ func (q *Queries) LockOperatorStorageAuditArtifact(ctx context.Context, arg Lock
 	err := row.Scan(&artifact_hash)
 	return artifact_hash, err
 }
+
+const storageNoRecordReclaimHolds = `-- name: StorageNoRecordReclaimHolds :one
+SELECT
+    EXISTS (SELECT 1 FROM foghorn.artifacts WHERE artifact_hash = $1::text)::boolean AS artifact_row,
+    EXISTS (SELECT 1 FROM foghorn.media_object_authority_projection
+            WHERE artifact_hash = $1::text)::boolean AS catalog_authority,
+    EXISTS (SELECT 1 FROM foghorn.artifact_creation_commands
+            WHERE artifact_hash = $1::text AND (status = 'accepted' OR consumed_at IS NULL))::boolean AS creation_command,
+    EXISTS (SELECT 1 FROM foghorn.freeze_publication_ledger
+            WHERE artifact_hash = $1::text)::boolean AS publication_ledger,
+    (EXISTS (SELECT 1 FROM foghorn.thumbnail_active_pointer WHERE asset_key = $1::text)
+        OR EXISTS (SELECT 1 FROM foghorn.thumbnail_task_assignment
+                   WHERE asset_key = $1::text AND status NOT IN ('published', 'failed'))
+        OR EXISTS (SELECT 1 FROM foghorn.stream_cleanup_obligation WHERE asset_key = $1::text))::boolean AS thumbnail_record,
+    -- A restore attempt outlives the artifact row and resumes without it.
+    EXISTS (SELECT 1 FROM foghorn.operator_asset_restores
+            WHERE artifact_hash = $1::text)::boolean AS restore_attempt,
+    -- A chapter's hash follows from its ID (pkg/dvr.ChapterArtifactHash), so a chapter of a recording can take the
+    -- hash again before its row exists.
+    EXISTS (SELECT 1 FROM foghorn.dvr_chapters
+            WHERE playback_artifact_hash = $1::text
+               OR left(encode(sha256(convert_to('dvr_chapter:' || chapter_id, 'UTF8')), 'hex'), 32) = $1::text)::boolean AS recording_chapter
+`
+
+type StorageNoRecordReclaimHoldsRow struct {
+	ArtifactRow       bool `db:"artifact_row" json:"artifact_row"`
+	CatalogAuthority  bool `db:"catalog_authority" json:"catalog_authority"`
+	CreationCommand   bool `db:"creation_command" json:"creation_command"`
+	PublicationLedger bool `db:"publication_ledger" json:"publication_ledger"`
+	ThumbnailRecord   bool `db:"thumbnail_record" json:"thumbnail_record"`
+	RestoreAttempt    bool `db:"restore_attempt" json:"restore_attempt"`
+	RecordingChapter  bool `db:"recording_chapter" json:"recording_chapter"`
+}
+
+// Every Foghorn record that keeps an asset's objects from a records reclaim. The tables keyed to an artifact row
+// (nodes, upload metadata, chapters, segments) cascade with it, so the row stands for them.
+func (q *Queries) StorageNoRecordReclaimHolds(ctx context.Context, assetKey string) (StorageNoRecordReclaimHoldsRow, error) {
+	row := q.db.QueryRowContext(ctx, storageNoRecordReclaimHolds, assetKey)
+	var i StorageNoRecordReclaimHoldsRow
+	err := row.Scan(
+		&i.ArtifactRow,
+		&i.CatalogAuthority,
+		&i.CreationCommand,
+		&i.PublicationLedger,
+		&i.ThumbnailRecord,
+		&i.RestoreAttempt,
+		&i.RecordingChapter,
+	)
+	return i, err
+}
+
+const storageReclaimPendingUnder = `-- name: StorageReclaimPendingUnder :one
+SELECT EXISTS (SELECT 1 FROM foghorn.staging_cleanup_queue
+               WHERE starts_with(object_key, $1::text))::boolean AS pending
+`
+
+// Whether a queued delete names an object under the prefix.
+func (q *Queries) StorageReclaimPendingUnder(ctx context.Context, objectPrefix string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, storageReclaimPendingUnder, objectPrefix)
+	var pending bool
+	err := row.Scan(&pending)
+	return pending, err
+}

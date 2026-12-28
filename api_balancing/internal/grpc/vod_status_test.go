@@ -135,6 +135,7 @@ func TestCreateVodUpload_MetadataFailureAbortsMultipartUpload(t *testing.T) {
 	// INSERT fails the whole tx rolls back and the S3 multipart upload is aborted — no half-written
 	// rows, no orphaned upload.
 	mock.ExpectBegin()
+	expectStorageReclaimFence(mock)
 	mock.ExpectExec(`INSERT INTO foghorn\.artifacts`).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec(`INSERT INTO foghorn\.vod_metadata`).
@@ -393,4 +394,11 @@ func TestGetVodUploadStatus_LiveReconciliation(t *testing.T) {
 	if s3.listUpID != "up-1" {
 		t.Fatal("ListUploadedParts not called")
 	}
+}
+
+// expectStorageReclaimFence expects a VOD creation's fence against queued deletes under its directory, with none
+// queued.
+func expectStorageReclaimFence(mock sqlmock.Sqlmock) {
+	mock.ExpectExec(`SELECT pg_advisory_xact_lock`).WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery(`FROM foghorn\.staging_cleanup_queue`).WillReturnRows(sqlmock.NewRows([]string{"pending"}).AddRow(false))
 }

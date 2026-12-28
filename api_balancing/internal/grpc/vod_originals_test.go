@@ -161,6 +161,7 @@ func TestCreateVodUploadContinuesWithoutRetentionDuringRollout(t *testing.T) {
 			mock.ExpectQuery(`FROM foghorn\.artifacts a`).WillReturnError(sql.ErrNoRows)
 			mock.ExpectQuery("IsVodOriginalRetentionActivated").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 			mock.ExpectBegin()
+			expectStorageReclaimFence(mock)
 			mock.ExpectExec(`INSERT INTO foghorn\.artifacts`).WillReturnResult(sqlmock.NewResult(1, 1))
 			mock.ExpectExec(`INSERT INTO foghorn\.vod_metadata`).WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), false).WillReturnError(sql.ErrConnDone)
 			mock.ExpectRollback()

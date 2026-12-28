@@ -122,3 +122,107 @@ func TestStorageAuditListsIndexesOfOtherMedia(t *testing.T) {
 		t.Fatalf("JSON audit lacks the index findings: %s (%v)", body.String(), err)
 	}
 }
+
+// The records dry run lists every object of an asset without any record that Foghorn would reclaim, drops an asset
+// that any page keeps, and names the list with a digest of its keys, sizes and modification times.
+func TestStorageRecordsDryRunListsReclaimableObjectsWithADigest(t *testing.T) {
+	old := timestamppb.New(time.Date(2026, 6, 1, 10, 0, 0, 0, time.UTC))
+	object := func(key string, size int64) *foghornpb.InspectedStorageObject {
+		return &foghornpb.InspectedStorageObject{Key: key, Role: "reclaimable", SizeBytes: size, ModifiedAt: old}
+	}
+	report := storageAuditReport{objectIndex: make(map[string]int)}
+	appendStorageAuditPage(&report, "foghorn-eu", &foghornpb.AuditStorageAttemptsResponse{BackendId: "backend", Assets: []*foghornpb.AuditedStorageAsset{
+		{AssetKey: "orphan", Namespace: "thumbnails", Record: "no_record", ObjectCount: 2, ReclaimObjects: []*foghornpb.InspectedStorageObject{
+			object("thumbnails/orphan/v/t/poster.jpg", 10), object("thumbnails/orphan/v/t/sprite.jpg", 20)}},
+		{AssetKey: "split", Namespace: "thumbnails", Record: "no_record", ObjectCount: 1, ReclaimObjects: []*foghornpb.InspectedStorageObject{
+			object("thumbnails/split/poster.jpg", 5)}},
+		{AssetKey: "live", Namespace: "thumbnails", Record: "live", ObjectCount: 1},
+	}})
+	appendStorageAuditPage(&report, "foghorn-eu", &foghornpb.AuditStorageAttemptsResponse{BackendId: "backend", Assets: []*foghornpb.AuditedStorageAsset{
+		{AssetKey: "split", Namespace: "thumbnails", Record: "no_record", ObjectCount: 1, KeepReason: "an object was written within the last 24 hours"},
+		{AssetKey: "split", Namespace: "thumbnails", Record: "no_record", ObjectCount: 1, ReclaimObjects: []*foghornpb.InspectedStorageObject{
+			object("thumbnails/split/poster.jpg", 5)}},
+	}})
+	if len(report.Reclaim) != 2 || report.Reclaim[0].Artifact != "orphan" || report.Reclaim[1].Artifact != "orphan" {
+		t.Fatalf("reclaim list %+v, want only the orphan's two objects", report.Reclaim)
+	}
+	report.ReclaimDigest = storageReclaimDigest(report.Reclaim)
+	reversed := []storageAuditObject{report.Reclaim[1], report.Reclaim[0]}
+	if len(report.ReclaimDigest) != 16 || storageReclaimDigest(reversed) != report.ReclaimDigest {
+		t.Fatalf("digest %q must not depend on listing order", report.ReclaimDigest)
+	}
+	changed := append([]storageAuditObject(nil), report.Reclaim...)
+	later := changed[0].Modified.Add(time.Second)
+	changed[0].Modified = &later
+	if storageReclaimDigest(changed) == report.ReclaimDigest {
+		t.Fatal("an object rewritten since the dry run must change the digest")
+	}
+	var body strings.Builder
+	if err := writeStorageAudit(&body, report, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"kept: an object was written within the last 24 hours", `"thumbnails/orphan/v/t/poster.jpg"`,
+		"Reclaimable without any record: 1 assets, 2 objects, 30 bytes; remove them with --reclaim --confirm " + report.ReclaimDigest} {
+		if !strings.Contains(body.String(), want) {
+			t.Fatalf("text report lacks %q:\n%s", want, body.String())
+		}
+	}
+}
+
+// The reclaim sends the confirmed keys with whole assets per request, never more than Foghorn accepts in one.
+func TestStorageRecordsReclaimSendsWholeAssetsPerRequest(t *testing.T) {
+	var confirmed []storageAuditObject
+	for asset, count := range map[string]int{"a": 600, "b": 600, "c": 3} {
+		for i := range count {
+			confirmed = append(confirmed, storageAuditObject{Backend: "backend", Namespace: "vod", Tenant: "tenant", Artifact: asset,
+				Key: "vod/tenant/" + asset + "/" + strings.Repeat("x", i+1)})
+		}
+	}
+	confirmed = append(confirmed, storageAuditObject{Backend: "backend", Namespace: "thumbnails", Artifact: "t", Key: "thumbnails/t/poster.jpg"})
+	report := storageAuditReport{objectIndex: make(map[string]int)}
+	var requests []*foghornpb.AuditStorageAttemptsRequest
+	audit := func(_ context.Context, req *foghornpb.AuditStorageAttemptsRequest) (*foghornpb.AuditStorageAttemptsResponse, error) {
+		requests = append(requests, req)
+		return &foghornpb.AuditStorageAttemptsResponse{BackendId: "backend"}, nil
+	}
+	if err := applyStorageRecordReclaim(context.Background(), audit, &report, "foghorn-eu", "jwt", confirmed); err != nil {
+		t.Fatal(err)
+	}
+	var sent int
+	for _, req := range requests {
+		if !req.GetRecords() || !req.GetReclaim() || len(req.GetReclaimKeys()) > storageRecordReclaimBatch {
+			t.Fatalf("request %s/ with %d keys, reclaim=%v", req.GetNamespace(), len(req.GetReclaimKeys()), req.GetReclaim())
+		}
+		assets := map[string]bool{}
+		for _, key := range req.GetReclaimKeys() {
+			assets[strings.Split(key, "/")[len(strings.Split(key, "/"))-2]] = true
+		}
+		for asset := range assets {
+			for _, other := range requests {
+				if other == req {
+					continue
+				}
+				for _, key := range other.GetReclaimKeys() {
+					if strings.Contains(key, "/"+asset+"/") && strings.HasPrefix(key, req.GetNamespace()+"/") {
+						t.Fatalf("asset %s split across requests", asset)
+					}
+				}
+			}
+		}
+		sent += len(req.GetReclaimKeys())
+	}
+	if sent != len(confirmed) || len(requests) != 3 {
+		t.Fatalf("sent %d keys in %d requests, want %d keys in 3", sent, len(requests), len(confirmed))
+	}
+}
+
+// --records --reclaim deletes nothing without the digest of a dry run, and the digest needs both flags.
+func TestStorageRecordsReclaimNeedsTheDryRunDigest(t *testing.T) {
+	for _, opts := range []storageAuditOptions{{records: true, reclaim: true}, {reclaim: true, confirm: "abc"}, {records: true, confirm: "abc"}} {
+		cmd := newStorageCmd()
+		cmd.SetContext(context.Background())
+		if err := runStorageAudit(cmd, opts); err == nil || !strings.Contains(err.Error(), "--confirm <reclaim digest>") {
+			t.Fatalf("options %+v: %v, want the confirmation refusal", opts, err)
+		}
+	}
+}

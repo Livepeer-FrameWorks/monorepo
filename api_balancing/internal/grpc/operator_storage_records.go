@@ -36,14 +36,16 @@ var storageRecordInProgressStatuses = map[string]bool{
 }
 
 // auditStorageRecords lists one page of dvr/, thumbnails/ or vod/ objects and reports them per asset with the
-// asset's Foghorn record. vod/ .att- attempts are left to the attempt audit. It reads only.
+// asset's Foghorn record. vod/ .att- attempts are left to the attempt audit. A dry run reads only and lists, for each
+// vod or thumbnails asset without a record, what a records reclaim would remove; a reclaim enqueues only the keys it
+// names (reclaimStorageRecords).
 func (s *FoghornGRPCServer) auditStorageRecords(ctx context.Context, req *foghornpb.AuditStorageAttemptsRequest) (*foghornpb.AuditStorageAttemptsResponse, error) {
 	namespace, tenant := req.GetNamespace(), req.GetTenantId()
 	if (namespace != "dvr" && namespace != storageThumbnailsNamespace && namespace != "vod") || len(req.GetCursor()) > 8192 {
 		return nil, status.Error(codes.InvalidArgument, "invalid storage namespace or cursor")
 	}
-	if req.GetReclaim() {
-		return nil, status.Error(codes.InvalidArgument, "the records audit only reports; reclaim applies to vod and clip attempts")
+	if req.GetReclaim() != (len(req.GetReclaimKeys()) > 0) {
+		return nil, status.Error(codes.InvalidArgument, "a records reclaim names the keys its dry run listed, and only a reclaim names keys")
 	}
 	if tenant != "" {
 		parsed, err := uuid.Parse(tenant)
@@ -63,6 +65,9 @@ func (s *FoghornGRPCServer) auditStorageRecords(ctx context.Context, req *foghor
 	}
 	if s.db == nil {
 		return nil, status.Error(codes.Unavailable, "database not configured")
+	}
+	if req.GetReclaim() {
+		return s.reclaimStorageRecords(ctx, req, store, backend, tenant)
 	}
 	objects, next, err := store.ListObjectsPage(ctx, prefix, req.GetCursor())
 	if err != nil {
@@ -88,6 +93,10 @@ func (s *FoghornGRPCServer) auditStorageRecords(ctx context.Context, req *foghor
 			s.logger.WithError(err).Error("Storage records audit could not read stored index findings")
 			return nil, status.Error(codes.Internal, "could not read stored index findings")
 		}
+	}
+	if err := s.newStorageRecordReclaim(store, namespace).annotate(ctx, response.Assets); err != nil {
+		s.logger.WithError(err).Error("Storage records audit reclaim check failed")
+		return nil, status.Error(codes.Internal, "could not read the records of stored objects")
 	}
 	return response, nil
 }

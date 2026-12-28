@@ -185,9 +185,14 @@ message AuditStorageAttemptsRequest {
   bool reclaim = 4;
   // records classifies the listed objects of namespace dvr, thumbnails or vod
   // (every vod object except .att- attempts) by the Foghorn record of the
-  // asset they belong to, and returns them as assets. It only reports:
-  // reclaim must be false.
+  // asset they belong to, and returns them as assets. Each vod or thumbnails
+  // asset without a record carries the objects a records reclaim would
+  // remove, or why it keeps them. With reclaim, records enqueues exactly the
+  // reclaim_keys for deletion, and only those whose asset still qualifies
+  // with exactly these objects; the listing cursor is not used.
   bool records = 5;
+  // The object keys a records dry run listed as reclaimable, at most 1000.
+  repeated string reclaim_keys = 6;
 }
 
 // AuditedStorageAsset is the objects of one asset on one listed page, with
@@ -218,6 +223,12 @@ message AuditedStorageAsset {
   // object_count.
   int32 staging_object_count = 11;
   int64 staging_size_bytes = 12;
+  // A vod or thumbnails asset without a record: every object under its
+  // directory, which a records reclaim removes together. In a dry run each
+  // has role "reclaimable", after a reclaim "enqueued".
+  repeated InspectedStorageObject reclaim_objects = 13;
+  // Why a vod or thumbnails asset without a record keeps its objects.
+  string keep_reason = 14;
 }
 
 message AuditedStorageAttempt {

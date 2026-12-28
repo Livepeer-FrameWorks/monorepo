@@ -130,6 +130,9 @@ func (s *FoghornGRPCServer) importVodAssetImpl(ctx context.Context, req *sharedp
 	// together: an import is either fully queued or not recorded.
 	if txErr := s.withArtifactLifecycleTx(ctx, func(tx *sql.Tx) error {
 		queries := foghorndb.New(tx)
+		if fenceErr := fenceStorageRecordReclaim(ctx, queries, tenantID, artifactHash); fenceErr != nil {
+			return fenceErr
+		}
 		if execErr := queries.InsertImportedVodArtifact(ctx, foghorndb.InsertImportedVodArtifactParams{
 			ArtifactHash: artifactHash, InternalName: sql.NullString{String: req.GetInternalName(), Valid: true},
 			TenantID: tenantID, UserID: req.GetUserId(), Format: sql.NullString{String: format, Valid: true},
@@ -163,6 +166,9 @@ func (s *FoghornGRPCServer) importVodAssetImpl(ctx context.Context, req *sharedp
 		return artifactoutbox.EnqueueVodTransitionTx(ctx, tx, processing, nil)
 	}); txErr != nil {
 		s.logger.WithError(txErr).WithField("artifact_hash", artifactHash).Error("Failed to record VOD import")
+		if errors.Is(txErr, errStorageReclaimPending) {
+			return nil, errStorageReclaimPending
+		}
 		return nil, status.Error(codes.Internal, "failed to record import")
 	}
 	prog.committed = true

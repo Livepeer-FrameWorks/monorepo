@@ -4,7 +4,9 @@ expire one armed artifact's presigned GETs signed before the arming instant;
 stall one armed artifact's ranged media GET mid-body, optionally holding every
 resume of it back and stalling every fresh read of the same range again; keep
 one armed artifact's media from being read past a byte until disarmed; apply
-copies to one armed served thumbnail key in order, slowly, past their clients.
+copies to one armed served thumbnail key in order, slowly, past their clients;
+report the objects under armed key prefixes in bucket listings as written a set
+number of seconds ago, as objects left behind long before.
 
 Only the private control port can arm the fixtures. Paths, queries, Host and
 signed headers reach the real backend unchanged. Neither presigned URLs nor
@@ -16,6 +18,7 @@ import http.client
 import http.server
 import json
 import os
+import re
 import select
 import socket
 import threading
@@ -278,6 +281,47 @@ class KeyOrder:
                     "now": time.monotonic() - self.epoch, "copies": [dict(c) for c in self.copies]}
 
 
+class Age:
+    """Bucket listings report the objects under the armed key prefixes as last
+    modified `seconds` ago. Only ListObjects answers change; the objects do not."""
+
+    LAST_MODIFIED = re.compile(rb"<LastModified>[^<]*</LastModified>")
+    CONTENTS = re.compile(rb"<Contents>.*?</Contents>", re.S)
+    KEY = re.compile(rb"<Key>([^<]*)</Key>")
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.arm([], 0)
+
+    def arm(self, prefixes, seconds):
+        with self.lock:
+            self.prefixes = [p.encode() for p in prefixes]
+            self.seconds = seconds
+
+    def applies(self, method, path):
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
+        with self.lock:
+            return method == "GET" and bool(self.prefixes) and query.get("list-type") == ["2"]
+
+    def rewrite(self, body):
+        with self.lock:
+            prefixes, seconds = list(self.prefixes), self.seconds
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - seconds)).encode()
+
+        def entry(match):
+            block = match.group(0)
+            key = self.KEY.search(block)
+            if key is None or not any(key.group(1).startswith(p) for p in prefixes):
+                return block
+            return self.LAST_MODIFIED.sub(b"<LastModified>" + stamp + b"</LastModified>", block)
+
+        return self.CONTENTS.sub(entry, body)
+
+    def snapshot(self):
+        with self.lock:
+            return {"prefixes": [p.decode() for p in self.prefixes], "seconds": self.seconds}
+
+
 def client_gone(connection):
     readable, _, _ = select.select([connection], [], [], 0)
     if not readable:
@@ -316,6 +360,7 @@ EXPIRY = Expiry()
 STALL = Stall()
 OUTAGE = Outage()
 KEY_ORDER = KeyOrder()
+AGE = Age()
 EXPIRED_BODY = (b'<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code>'
                 b'<Message>Request has expired</Message></Error>')
 UPSTREAM = os.environ.get("STACK_S3_UPSTREAM", "s3-ceph:8080")
@@ -350,6 +395,13 @@ class Control(QuietHandler):
                 if isinstance(outage_at, bool) or not isinstance(outage_at, int) or outage_at < 0:
                     raise ValueError("invalid outage position")
                 order = payload.get("copy_order")
+                age = payload.get("age")
+                if age is not None:
+                    prefixes, seconds = age.get("prefixes", []), age.get("seconds", 0)
+                    if not isinstance(prefixes, list) or len(prefixes) > 64 \
+                            or any(not isinstance(p, str) or not p or len(p) > 512 for p in prefixes) \
+                            or isinstance(seconds, bool) or not isinstance(seconds, int) or not 0 <= seconds <= 400 * 86400:
+                        raise ValueError("invalid age fixture")
                 if order is not None:
                     asset, file = order.get("asset", ""), order.get("file", "sprite.jpg")
                     hold, service = order.get("hold", 0), order.get("service", 0)
@@ -368,11 +420,14 @@ class Control(QuietHandler):
                     OUTAGE.arm(payload["outage_artifact"], outage_at)
                 if order is not None:
                     KEY_ORDER.arm(asset, file, hold, service)
+                if age is not None:
+                    AGE.arm(prefixes, seconds)
             except (ValueError, TypeError, AttributeError):
                 self.send_error(400)
                 return
         body = json.dumps({**FAULT.snapshot(), "expiry": EXPIRY.snapshot(),
-                           "stall": STALL.snapshot(), "outage": OUTAGE.snapshot(), "copy_order": KEY_ORDER.snapshot()}).encode()
+                           "stall": STALL.snapshot(), "outage": OUTAGE.snapshot(), "copy_order": KEY_ORDER.snapshot(),
+                           "age": AGE.snapshot()}).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
@@ -475,6 +530,17 @@ class Proxy(QuietHandler):
             response = connection.getresponse()
             if 200 <= response.status < 300:
                 FAULT.accepted(name)
+            if response.status == 200 and AGE.applies(self.command, self.path):
+                listing = AGE.rewrite(response.read())
+                self.send_response_only(response.status, response.reason)
+                for key, value in response.getheaders():
+                    if key.lower() not in HOP_HEADERS and key.lower() not in ("content-length", "transfer-encoding"):
+                        self.send_header(key, value)
+                self.send_header("Content-Length", str(len(listing)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(listing)
+                return
             self.send_response_only(response.status, response.reason)
             for key, value in response.getheaders():
                 if key.lower() not in HOP_HEADERS:

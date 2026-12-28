@@ -18,8 +18,8 @@ import (
 )
 
 type storageAuditOptions struct {
-	tenant, cluster, service string
-	reclaim, records         bool
+	tenant, cluster, service, confirm string
+	reclaim, records                  bool
 }
 
 // storageAuditAsset is one asset's objects in one namespace on one backend, with the Foghorn record of the asset.
@@ -38,6 +38,8 @@ type storageAuditAsset struct {
 	PurgeEligible  *time.Time `json:"purge_eligible_at,omitempty"`
 	RetainUntil    *time.Time `json:"retain_until,omitempty"`
 	NewestModified *time.Time `json:"newest_modified_at,omitempty"`
+	// KeepReason is why a vod or thumbnails asset without a record keeps its objects.
+	KeepReason string `json:"keep_reason,omitempty"`
 }
 
 // storageAuditIndexProblem is a stored media index that does not describe its asset's current media.
@@ -67,14 +69,15 @@ type storageRecordTotal struct {
 var storageRecordNamespaces = []string{"dvr", "thumbnails", "vod"}
 
 type storageAuditObject struct {
-	Service  string     `json:"service"`
-	Backend  string     `json:"backend_id"`
-	Tenant   string     `json:"tenant_id"`
-	Artifact string     `json:"artifact_hash"`
-	Key      string     `json:"key"`
-	Role     string     `json:"role"`
-	Size     int64      `json:"size_bytes"`
-	Modified *time.Time `json:"modified_at,omitempty"`
+	Service   string     `json:"service"`
+	Backend   string     `json:"backend_id"`
+	Namespace string     `json:"namespace,omitempty"`
+	Tenant    string     `json:"tenant_id"`
+	Artifact  string     `json:"artifact_hash"`
+	Key       string     `json:"key"`
+	Role      string     `json:"role"`
+	Size      int64      `json:"size_bytes"`
+	Modified  *time.Time `json:"modified_at,omitempty"`
 }
 
 type storageAuditReport struct {
@@ -90,8 +93,15 @@ type storageAuditReport struct {
 	IndexProblems     []storageAuditIndexProblem    `json:"index_problems,omitempty"`
 	UnverifiedIndexes int64                         `json:"unverified_indexes,omitempty"`
 	UnboundIndexes    int64                         `json:"unbound_indexes,omitempty"`
-	objectIndex       map[string]int
-	assetIndex        map[string]int
+	// Reclaim lists the objects without any record that a records reclaim removes (role "reclaimable") or enqueued
+	// (role "enqueued"); ReclaimDigest names the reclaimable list for --confirm.
+	Reclaim         []storageAuditObject `json:"reclaim,omitempty"`
+	ReclaimDigest   string               `json:"reclaim_digest,omitempty"`
+	RecordsEnqueued int                  `json:"records_enqueued,omitempty"`
+	objectIndex     map[string]int
+	assetIndex      map[string]int
+	reclaimIndex    map[string]int
+	reclaimKept     map[string]bool
 }
 
 func newStorageCmd() *cobra.Command {
@@ -109,13 +119,18 @@ func newStorageCmd() *cobra.Command {
 	audit.Flags().StringVar(&opts.cluster, "cluster", "", "only scan storage through this cluster's Foghorn")
 	audit.Flags().StringVar(&opts.service, "service", "", "only scan through the named Foghorn service")
 	audit.Flags().BoolVar(&opts.reclaim, "reclaim", false, "enqueue verified, unreferenced attempts older than 24 hours")
-	audit.Flags().BoolVar(&opts.records, "records", false, "also report dvr/, thumbnails/ and non-attempt vod/ objects by the Foghorn record of their asset, and stored indexes that do not describe their media (report only)")
+	audit.Flags().BoolVar(&opts.records, "records", false, "also report dvr/, thumbnails/ and non-attempt vod/ objects by the Foghorn record of their asset, stored indexes that do not describe their media, and the objects without any record a reclaim would remove")
+	audit.Flags().StringVar(&opts.confirm, "confirm", "", "with --records --reclaim: the reclaim digest of the dry run whose list is removed")
 	cmd.AddCommand(audit)
 	return cmd
 }
 
 func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 	ctx := cmd.Context()
+	recordsReclaim := opts.records && opts.reclaim
+	if recordsReclaim != (opts.confirm != "") {
+		return fmt.Errorf("--records --reclaim removes only the list a dry run showed: run storage audit --records with the same filters, then add --reclaim --confirm <reclaim digest>")
+	}
 	cm, cfg, cleanup, err := operatorJWTCommodoreClient(ctx)
 	if err != nil {
 		return err
@@ -159,6 +174,12 @@ func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 	if err != nil {
 		return err
 	}
+	var confirmed map[string][]storageAuditObject
+	if recordsReclaim {
+		if confirmed, err = confirmStorageRecordReclaim(ctx, resolver, cfg, entries, report.Tenant, jwt, opts.confirm); err != nil {
+			return err
+		}
+	}
 	var backends int
 	for _, entry := range entries {
 		client, connErr := diagnosticFoghornClient(ctx, resolver, cfg, entry)
@@ -166,7 +187,11 @@ func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 			return connErr
 		}
 		available, auditErr := collectStorageAudit(ctx, client.AuditStorageAttempts, &report, foghornEntryLabel(entry), jwt, opts.reclaim)
-		if auditErr == nil && available && opts.records {
+		switch {
+		case auditErr != nil || !available || !opts.records:
+		case recordsReclaim:
+			auditErr = applyStorageRecordReclaim(ctx, client.AuditStorageAttempts, &report, foghornEntryLabel(entry), jwt, confirmed[entry])
+		default:
 			auditErr = collectStorageRecords(ctx, client.AuditStorageAttempts, &report, foghornEntryLabel(entry), jwt)
 		}
 		_ = client.Close()
@@ -188,6 +213,9 @@ func runStorageAudit(cmd *cobra.Command, opts storageAuditOptions) error {
 		if item.Role == "enqueued" {
 			report.Enqueued++
 		}
+	}
+	if opts.records && !opts.reclaim {
+		report.ReclaimDigest = storageReclaimDigest(report.Reclaim)
 	}
 	return writeStorageAudit(cmd.OutOrStdout(), report, output == "json")
 }
@@ -228,8 +256,8 @@ func collectStorageAudit(ctx context.Context, audit func(context.Context, *fogho
 	return true, nil
 }
 
-// collectStorageRecords pages through the record namespaces of one Foghorn entry. The records audit only reports, so
-// it never asks for reclaim.
+// collectStorageRecords pages through the record namespaces of one Foghorn entry as a dry run: it never asks for
+// reclaim.
 func collectStorageRecords(ctx context.Context, audit func(context.Context, *foghornpb.AuditStorageAttemptsRequest) (*foghornpb.AuditStorageAttemptsResponse, error), report *storageAuditReport, service, jwt string) error {
 	var backend string
 	for _, namespace := range storageRecordNamespaces {
@@ -240,6 +268,9 @@ func collectStorageRecords(ctx context.Context, audit func(context.Context, *fog
 				TenantId: report.Tenant, Namespace: namespace, Cursor: cursor, Records: true,
 			})
 			cancel()
+			if backend == "" && status.Code(err) == codes.FailedPrecondition {
+				return nil
+			}
 			if err != nil {
 				return fmt.Errorf("records audit of %s/: %w", namespace, err)
 			}
@@ -308,7 +339,8 @@ func appendStorageAuditAssets(report *storageAuditReport, service string, page *
 			Asset: a.GetAssetKey(), Record: a.GetRecord(), Status: a.GetStatus(), Objects: int64(a.GetObjectCount()), Size: a.GetSizeBytes(),
 			StagingObjects: int64(a.GetStagingObjectCount()), StagingSize: a.GetStagingSizeBytes(),
 			PurgeEligible: stamp(a.GetPurgeEligibleAt(), a.GetPurgeEligibleAt() != nil), RetainUntil: stamp(a.GetRetainUntil(), a.GetRetainUntil() != nil),
-			NewestModified: stamp(a.GetNewestModifiedAt(), a.GetNewestModifiedAt() != nil)}
+			NewestModified: stamp(a.GetNewestModifiedAt(), a.GetNewestModifiedAt() != nil), KeepReason: a.GetKeepReason()}
+		appendStorageReclaimObjects(report, service, page.GetBackendId(), a)
 		key := strings.Join([]string{item.Backend, item.Namespace, item.Tenant, item.Asset}, "\x00")
 		i, ok := report.assetIndex[key]
 		if !ok {
@@ -319,6 +351,9 @@ func appendStorageAuditAssets(report *storageAuditReport, service string, page *
 		prev := report.Assets[i]
 		item.Objects += prev.Objects
 		item.Size += prev.Size
+		if item.KeepReason == "" {
+			item.KeepReason = prev.KeepReason
+		}
 		item.StagingObjects += prev.StagingObjects
 		item.StagingSize += prev.StagingSize
 		if prev.NewestModified != nil && (item.NewestModified == nil || prev.NewestModified.After(*item.NewestModified)) {
@@ -360,6 +395,9 @@ func writeStorageAudit(w io.Writer, report storageAuditReport, jsonOutput bool) 
 		return err
 	}
 	if err := writeStorageAuditIndexes(w, report); err != nil {
+		return err
+	}
+	if err := writeStorageReclaim(w, report); err != nil {
 		return err
 	}
 	for _, object := range report.Objects {
@@ -415,6 +453,9 @@ func writeStorageAuditAssets(w io.Writer, report storageAuditReport) error {
 		}
 		if a.StagingObjects > 0 {
 			detail += fmt.Sprintf("  %d staged objects (%d bytes)", a.StagingObjects, a.StagingSize)
+		}
+		if a.KeepReason != "" {
+			detail += "  kept: " + a.KeepReason
 		}
 		tenant := a.Tenant
 		if tenant == "" {

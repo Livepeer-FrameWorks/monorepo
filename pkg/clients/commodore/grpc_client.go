@@ -989,6 +989,11 @@ func (c *GRPCClient) ResolveMediaRetention(ctx context.Context, req *commodorepb
 	return c.internal.ResolveMediaRetention(withServiceAuth(ctx), req)
 }
 
+// ResolveDeletedArtifact names the catalog deletions recorded for an artifact hash.
+func (c *GRPCClient) ResolveDeletedArtifact(ctx context.Context, artifactHash string) (*commodorepb.ResolveDeletedArtifactResponse, error) {
+	return c.internal.ResolveDeletedArtifact(withServiceAuth(ctx), &commodorepb.ResolveDeletedArtifactRequest{ArtifactHash: artifactHash})
+}
+
 // RestoreExpiredMedia registers media again that retention deleted against the customer's choice.
 func (c *GRPCClient) RestoreExpiredMedia(ctx context.Context, req *commodorepb.RestoreExpiredMediaRequest) (*commodorepb.RestoreExpiredMediaResponse, error) {
 	return c.internal.RestoreExpiredMedia(withServiceAuth(ctx), req)

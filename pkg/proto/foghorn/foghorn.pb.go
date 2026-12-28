@@ -417,9 +417,14 @@ type AuditStorageAttemptsRequest struct {
 	Reclaim   bool                   `protobuf:"varint,4,opt,name=reclaim,proto3" json:"reclaim,omitempty"`
 	// records classifies the listed objects of namespace dvr, thumbnails or vod
 	// (every vod object except .att- attempts) by the Foghorn record of the
-	// asset they belong to, and returns them as assets. It only reports:
-	// reclaim must be false.
-	Records       bool `protobuf:"varint,5,opt,name=records,proto3" json:"records,omitempty"`
+	// asset they belong to, and returns them as assets. Each vod or thumbnails
+	// asset without a record carries the objects a records reclaim would
+	// remove, or why it keeps them. With reclaim, records enqueues exactly the
+	// reclaim_keys for deletion, and only those whose asset still qualifies
+	// with exactly these objects; the listing cursor is not used.
+	Records bool `protobuf:"varint,5,opt,name=records,proto3" json:"records,omitempty"`
+	// The object keys a records dry run listed as reclaimable, at most 1000.
+	ReclaimKeys   []string `protobuf:"bytes,6,rep,name=reclaim_keys,json=reclaimKeys,proto3" json:"reclaim_keys,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -489,6 +494,13 @@ func (x *AuditStorageAttemptsRequest) GetRecords() bool {
 	return false
 }
 
+func (x *AuditStorageAttemptsRequest) GetReclaimKeys() []string {
+	if x != nil {
+		return x.ReclaimKeys
+	}
+	return nil
+}
+
 // AuditedStorageAsset is the objects of one asset on one listed page, with
 // the Foghorn record of that asset.
 type AuditedStorageAsset struct {
@@ -518,8 +530,14 @@ type AuditedStorageAsset struct {
 	// object_count.
 	StagingObjectCount int32 `protobuf:"varint,11,opt,name=staging_object_count,json=stagingObjectCount,proto3" json:"staging_object_count,omitempty"`
 	StagingSizeBytes   int64 `protobuf:"varint,12,opt,name=staging_size_bytes,json=stagingSizeBytes,proto3" json:"staging_size_bytes,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// A vod or thumbnails asset without a record: every object under its
+	// directory, which a records reclaim removes together. In a dry run each
+	// has role "reclaimable", after a reclaim "enqueued".
+	ReclaimObjects []*InspectedStorageObject `protobuf:"bytes,13,rep,name=reclaim_objects,json=reclaimObjects,proto3" json:"reclaim_objects,omitempty"`
+	// Why a vod or thumbnails asset without a record keeps its objects.
+	KeepReason    string `protobuf:"bytes,14,opt,name=keep_reason,json=keepReason,proto3" json:"keep_reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *AuditedStorageAsset) Reset() {
@@ -634,6 +652,20 @@ func (x *AuditedStorageAsset) GetStagingSizeBytes() int64 {
 		return x.StagingSizeBytes
 	}
 	return 0
+}
+
+func (x *AuditedStorageAsset) GetReclaimObjects() []*InspectedStorageObject {
+	if x != nil {
+		return x.ReclaimObjects
+	}
+	return nil
+}
+
+func (x *AuditedStorageAsset) GetKeepReason() string {
+	if x != nil {
+		return x.KeepReason
+	}
+	return ""
 }
 
 type AuditedStorageAttempt struct {
@@ -7366,13 +7398,14 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x0fparent_dvr_hash\x18\x02 \x01(\tR\rparentDvrHash\x12N\n" +
 	"\x15operator_retain_until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x13operatorRetainUntil\x12\x18\n" +
 	"\achanged\x18\x04 \x01(\bR\achanged\x12+\n" +
-	"\x11chapters_extended\x18\x05 \x01(\x03R\x10chaptersExtended\"\xa4\x01\n" +
+	"\x11chapters_extended\x18\x05 \x01(\x03R\x10chaptersExtended\"\xc7\x01\n" +
 	"\x1bAuditStorageAttemptsRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1c\n" +
 	"\tnamespace\x18\x02 \x01(\tR\tnamespace\x12\x16\n" +
 	"\x06cursor\x18\x03 \x01(\tR\x06cursor\x12\x18\n" +
 	"\areclaim\x18\x04 \x01(\bR\areclaim\x12\x18\n" +
-	"\arecords\x18\x05 \x01(\bR\arecords\"\x90\x04\n" +
+	"\arecords\x18\x05 \x01(\bR\arecords\x12!\n" +
+	"\freclaim_keys\x18\x06 \x03(\tR\vreclaimKeys\"\xfb\x04\n" +
 	"\x13AuditedStorageAsset\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x1b\n" +
 	"\tasset_key\x18\x02 \x01(\tR\bassetKey\x12\x1c\n" +
@@ -7387,7 +7420,10 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x12newest_modified_at\x18\n" +
 	" \x01(\v2\x1a.google.protobuf.TimestampR\x10newestModifiedAt\x120\n" +
 	"\x14staging_object_count\x18\v \x01(\x05R\x12stagingObjectCount\x12,\n" +
-	"\x12staging_size_bytes\x18\f \x01(\x03R\x10stagingSizeBytes\"\x92\x01\n" +
+	"\x12staging_size_bytes\x18\f \x01(\x03R\x10stagingSizeBytes\x12H\n" +
+	"\x0freclaim_objects\x18\r \x03(\v2\x1f.foghorn.InspectedStorageObjectR\x0ereclaimObjects\x12\x1f\n" +
+	"\vkeep_reason\x18\x0e \x01(\tR\n" +
+	"keepReason\"\x92\x01\n" +
 	"\x15AuditedStorageAttempt\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x127\n" +
@@ -8290,204 +8326,205 @@ var file_foghorn_proto_depIdxs = []int32{
 	91,  // 4: foghorn.AuditedStorageAsset.purge_eligible_at:type_name -> google.protobuf.Timestamp
 	91,  // 5: foghorn.AuditedStorageAsset.retain_until:type_name -> google.protobuf.Timestamp
 	91,  // 6: foghorn.AuditedStorageAsset.newest_modified_at:type_name -> google.protobuf.Timestamp
-	37,  // 7: foghorn.AuditedStorageAttempt.object:type_name -> foghorn.InspectedStorageObject
-	8,   // 8: foghorn.AuditStorageAttemptsResponse.attempts:type_name -> foghorn.AuditedStorageAttempt
-	7,   // 9: foghorn.AuditStorageAttemptsResponse.assets:type_name -> foghorn.AuditedStorageAsset
-	10,  // 10: foghorn.AuditStorageAttemptsResponse.index_problems:type_name -> foghorn.AuditedMediaIndexProblem
-	91,  // 11: foghorn.AuditedMediaIndexProblem.next_repair_at:type_name -> google.protobuf.Timestamp
-	92,  // 12: foghorn.ShareAssetRequest.name:type_name -> shared.MediaDownloadName
-	91,  // 13: foghorn.ShareAssetResponse.expires_at:type_name -> google.protobuf.Timestamp
-	91,  // 14: foghorn.IssueOperatorViewerGrantResponse.expires_at:type_name -> google.protobuf.Timestamp
-	91,  // 15: foghorn.UndeleteAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
-	19,  // 16: foghorn.UndeleteAssetResponse.media:type_name -> foghorn.UndeletedMedia
-	20,  // 17: foghorn.UndeleteAssetResponse.refused:type_name -> foghorn.UndeleteRefusal
-	23,  // 18: foghorn.AuditMediaRetentionResponse.mismatches:type_name -> foghorn.MediaRetentionMismatch
-	91,  // 19: foghorn.MediaRetentionMismatch.retention_until:type_name -> google.protobuf.Timestamp
-	91,  // 20: foghorn.MediaRetentionMismatch.chosen_until:type_name -> google.protobuf.Timestamp
-	28,  // 21: foghorn.CompleteAssetRestoreResponse.drop_failures:type_name -> foghorn.AssetRestoreDropFailure
-	91,  // 22: foghorn.InspectAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
-	36,  // 23: foghorn.InspectAssetResponse.chapters:type_name -> foghorn.InspectedChapter
-	37,  // 24: foghorn.InspectAssetResponse.objects:type_name -> foghorn.InspectedStorageObject
-	91,  // 25: foghorn.InspectAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
-	91,  // 26: foghorn.InspectAssetResponse.last_sync_attempt:type_name -> google.protobuf.Timestamp
-	33,  // 27: foghorn.InspectAssetResponse.node_copies:type_name -> foghorn.InspectedNodeCopy
-	32,  // 28: foghorn.InspectAssetResponse.operator_restore:type_name -> foghorn.InspectedRestore
-	91,  // 29: foghorn.InspectAssetResponse.deleted_at:type_name -> google.protobuf.Timestamp
-	31,  // 30: foghorn.InspectAssetResponse.object_heads:type_name -> foghorn.InspectedObjectHead
-	34,  // 31: foghorn.InspectAssetResponse.relay_caches:type_name -> foghorn.InspectedRelayCache
-	35,  // 32: foghorn.InspectAssetResponse.version_drops:type_name -> foghorn.InspectedVersionDrop
-	91,  // 33: foghorn.InspectedRestore.committed_at:type_name -> google.protobuf.Timestamp
-	91,  // 34: foghorn.InspectedRelayCache.reported_at:type_name -> google.protobuf.Timestamp
-	91,  // 35: foghorn.InspectedVersionDrop.told_at:type_name -> google.protobuf.Timestamp
-	91,  // 36: foghorn.InspectedVersionDrop.answered_at:type_name -> google.protobuf.Timestamp
-	91,  // 37: foghorn.InspectedStorageObject.modified_at:type_name -> google.protobuf.Timestamp
-	42,  // 38: foghorn.DiagnoseMediaIndexesResponse.requirements:type_name -> foghorn.MediaIndexRequirement
-	43,  // 39: foghorn.DiagnoseMediaIndexesResponse.counts:type_name -> foghorn.MediaIndexCount
-	44,  // 40: foghorn.DiagnoseMediaIndexesResponse.outdated:type_name -> foghorn.OutdatedMediaIndex
-	41,  // 41: foghorn.DiagnoseMediaIndexesResponse.mismatched:type_name -> foghorn.MismatchedMediaIndex
-	48,  // 42: foghorn.ResetFailedDVRChaptersResponse.chapters:type_name -> foghorn.ResetDVRChapter
-	51,  // 43: foghorn.DiagnoseDVRResponse.recording:type_name -> foghorn.DVRRecordingDiagnosis
-	54,  // 44: foghorn.DiagnoseDVRResponse.segments:type_name -> foghorn.DVRSegmentSummary
-	55,  // 45: foghorn.DiagnoseDVRResponse.chapters:type_name -> foghorn.DVRChapterDiagnosis
-	56,  // 46: foghorn.DiagnoseDVRResponse.pending_finalize:type_name -> foghorn.DVRPendingFinalize
-	91,  // 47: foghorn.DVRRecordingDiagnosis.last_sync_attempt:type_name -> google.protobuf.Timestamp
-	91,  // 48: foghorn.DVRRecordingDiagnosis.started_at:type_name -> google.protobuf.Timestamp
-	91,  // 49: foghorn.DVRRecordingDiagnosis.ended_at:type_name -> google.protobuf.Timestamp
-	91,  // 50: foghorn.DVRRecordingDiagnosis.retention_until:type_name -> google.protobuf.Timestamp
-	91,  // 51: foghorn.DVRRecordingDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
-	52,  // 52: foghorn.DVRSegmentSummary.by_status:type_name -> foghorn.DVRSegmentStatusCount
-	53,  // 53: foghorn.DVRSegmentSummary.gaps:type_name -> foghorn.DVRSegmentGap
-	91,  // 54: foghorn.DVRChapterDiagnosis.finalize_started_at:type_name -> google.protobuf.Timestamp
-	91,  // 55: foghorn.DVRChapterDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
-	91,  // 56: foghorn.DVRChapterDiagnosis.reclaim_started_at:type_name -> google.protobuf.Timestamp
-	91,  // 57: foghorn.DVRChapterDiagnosis.created_at:type_name -> google.protobuf.Timestamp
-	91,  // 58: foghorn.DVRPendingFinalize.finalize_started_at:type_name -> google.protobuf.Timestamp
-	91,  // 59: foghorn.DVRPendingFinalize.queued_at:type_name -> google.protobuf.Timestamp
-	93,  // 60: foghorn.PreRegisterEdgeResponse.telemetry:type_name -> common.EdgeTelemetryConfig
-	91,  // 61: foghorn.DiagnoseOperationsResponse.observed_at:type_name -> google.protobuf.Timestamp
-	60,  // 62: foghorn.DiagnoseOperationsResponse.signals:type_name -> foghorn.OperationSignal
-	90,  // 63: foghorn.DiagnoseOperationsResponse.unavailable:type_name -> foghorn.DiagnoseOperationsResponse.UnavailableEntry
-	62,  // 64: foghorn.DiagnoseOperationsResponse.edge_versions:type_name -> foghorn.ReportedNodeVersions
-	65,  // 65: foghorn.InventoryNodeDiagnosis.failures:type_name -> foghorn.InventoryFailureCount
-	62,  // 66: foghorn.InventoryNodeDiagnosis.component_versions:type_name -> foghorn.ReportedNodeVersions
-	64,  // 67: foghorn.InventoryReplicaDiagnosis.pools:type_name -> foghorn.InventoryPoolStats
-	67,  // 68: foghorn.DiagnoseInventoryResponse.replicas:type_name -> foghorn.InventoryReplicaDiagnosis
-	66,  // 69: foghorn.DiagnoseInventoryResponse.nodes:type_name -> foghorn.InventoryNodeDiagnosis
-	94,  // 70: foghorn.ApplyMediaAuthorityRequest.authority:type_name -> media_authority.SignedAuthorityEnvelope
-	0,   // 71: foghorn.ApplyMediaAuthorityResponse.outcome:type_name -> foghorn.MediaAuthorityApplyOutcome
-	95,  // 72: foghorn.ApplyMediaAuthorityResponse.authority_kind:type_name -> media_authority.AuthorityKind
-	75,  // 73: foghorn.ApplyMediaAuthorityResponse.placement_capability:type_name -> foghorn.MediaCellPlacementCapability
-	91,  // 74: foghorn.OverrideArtifactRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
-	91,  // 75: foghorn.OverrideArtifactRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
-	91,  // 76: foghorn.DiagnosePlaybackRequest.since:type_name -> google.protobuf.Timestamp
-	85,  // 77: foghorn.DiagnosePlaybackResponse.counts:type_name -> foghorn.PlaybackOutcomeCount
-	86,  // 78: foghorn.DiagnosePlaybackResponse.replica_errors:type_name -> foghorn.PlaybackReplicaError
-	91,  // 79: foghorn.PlaybackOutcomeCount.last:type_name -> google.protobuf.Timestamp
-	88,  // 80: foghorn.DiagnoseStreamResponse.sessions:type_name -> foghorn.StreamIngestDiagnosis
-	89,  // 81: foghorn.DiagnoseStreamResponse.authorities:type_name -> foghorn.StreamHeldAuthorityDiagnosis
-	82,  // 82: foghorn.MediaPlacementControlService.DiagnoseStream:input_type -> foghorn.DiagnoseStreamRequest
-	83,  // 83: foghorn.MediaPlacementControlService.DiagnosePlayback:input_type -> foghorn.DiagnosePlaybackRequest
-	96,  // 84: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:input_type -> media_placement.CapacityPreviewQuery
-	97,  // 85: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:input_type -> media_placement.PushSourcePreviewQuery
-	98,  // 86: foghorn.ClipControlService.CreateClip:input_type -> shared.CreateClipRequest
-	99,  // 87: foghorn.ClipControlService.DeleteClip:input_type -> shared.DeleteClipRequest
-	100, // 88: foghorn.ClipControlService.DeleteStreamThumbnails:input_type -> shared.DeleteStreamThumbnailsRequest
-	101, // 89: foghorn.DVRControlService.StartDVR:input_type -> shared.StartDVRRequest
-	102, // 90: foghorn.DVRControlService.StopDVR:input_type -> shared.StopDVRRequest
-	103, // 91: foghorn.DVRControlService.DeleteDVR:input_type -> shared.DeleteDVRRequest
-	104, // 92: foghorn.DVRControlService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
-	105, // 93: foghorn.DVRControlService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
-	78,  // 94: foghorn.DVRControlService.FindClipChapterCoverage:input_type -> foghorn.FindClipChapterCoverageRequest
-	80,  // 95: foghorn.DVRControlService.OverrideArtifactRetention:input_type -> foghorn.OverrideArtifactRetentionRequest
-	106, // 96: foghorn.DVRControlService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
-	46,  // 97: foghorn.DVRControlService.DiagnoseDVR:input_type -> foghorn.DiagnoseDVRRequest
-	29,  // 98: foghorn.DVRControlService.InspectAsset:input_type -> foghorn.InspectAssetRequest
-	1,   // 99: foghorn.DVRControlService.ListTenantMediaExport:input_type -> foghorn.ListTenantMediaExportRequest
-	4,   // 100: foghorn.DVRControlService.RetainAsset:input_type -> foghorn.RetainAssetRequest
-	6,   // 101: foghorn.DVRControlService.AuditStorageAttempts:input_type -> foghorn.AuditStorageAttemptsRequest
-	11,  // 102: foghorn.DVRControlService.ShareAsset:input_type -> foghorn.ShareAssetRequest
-	13,  // 103: foghorn.DVRControlService.IssueOperatorViewerGrant:input_type -> foghorn.IssueOperatorViewerGrantRequest
-	15,  // 104: foghorn.DVRControlService.ReindexAsset:input_type -> foghorn.ReindexAssetRequest
-	17,  // 105: foghorn.DVRControlService.UndeleteAsset:input_type -> foghorn.UndeleteAssetRequest
-	21,  // 106: foghorn.DVRControlService.AuditMediaRetention:input_type -> foghorn.AuditMediaRetentionRequest
-	24,  // 107: foghorn.DVRControlService.BeginAssetRestore:input_type -> foghorn.BeginAssetRestoreRequest
-	26,  // 108: foghorn.DVRControlService.CompleteAssetRestore:input_type -> foghorn.CompleteAssetRestoreRequest
-	47,  // 109: foghorn.DVRControlService.ResetFailedDVRChapters:input_type -> foghorn.ResetFailedDVRChaptersRequest
-	40,  // 110: foghorn.DVRControlService.DiagnoseMediaIndexes:input_type -> foghorn.DiagnoseMediaIndexesRequest
-	38,  // 111: foghorn.DVRControlService.RefinalizeDVR:input_type -> foghorn.RefinalizeDVRRequest
-	107, // 112: foghorn.ViewerControlService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
-	108, // 113: foghorn.ViewerControlService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
-	109, // 114: foghorn.VodControlService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
-	110, // 115: foghorn.VodControlService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
-	111, // 116: foghorn.VodControlService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
-	112, // 117: foghorn.VodControlService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
-	113, // 118: foghorn.VodControlService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
-	114, // 119: foghorn.VodControlService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
-	115, // 120: foghorn.VodControlService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
-	116, // 121: foghorn.VodControlService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
-	117, // 122: foghorn.VodControlService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
-	57,  // 123: foghorn.EdgeProvisioningService.PreRegisterEdge:input_type -> foghorn.PreRegisterEdgeRequest
-	69,  // 124: foghorn.NodeControlService.PushNodeCapacity:input_type -> foghorn.PushNodeCapacityRequest
-	118, // 125: foghorn.NodeControlService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
-	119, // 126: foghorn.NodeControlService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
-	120, // 127: foghorn.NodeControlService.ListNodeUpdateStatus:input_type -> foghorn_control.ListNodeUpdateStatusRequest
-	121, // 128: foghorn.NodeControlService.RetryNodeUpdate:input_type -> foghorn_control.RetryNodeUpdateRequest
-	122, // 129: foghorn.NodeControlService.GetClusterUpdateCompletion:input_type -> foghorn_control.GetClusterUpdateCompletionRequest
-	63,  // 130: foghorn.NodeControlService.DiagnoseInventory:input_type -> foghorn.DiagnoseInventoryRequest
-	59,  // 131: foghorn.NodeControlService.DiagnoseOperations:input_type -> foghorn.DiagnoseOperationsRequest
-	71,  // 132: foghorn.TenantControlService.GetTenantMediaFootprint:input_type -> foghorn.GetTenantMediaFootprintRequest
-	123, // 133: foghorn.TenantControlService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
-	124, // 134: foghorn.TenantControlService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
-	125, // 135: foghorn.TenantControlService.TerminateStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
-	125, // 136: foghorn.TenantControlService.TerminateClaimedStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
-	126, // 137: foghorn.TenantControlService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
-	76,  // 138: foghorn.TenantControlService.InvalidatePlaybackAuth:input_type -> foghorn.InvalidatePlaybackAuthRequest
-	73,  // 139: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:input_type -> foghorn.ApplyMediaAuthorityRequest
-	127, // 140: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:input_type -> google.protobuf.Empty
-	87,  // 141: foghorn.MediaPlacementControlService.DiagnoseStream:output_type -> foghorn.DiagnoseStreamResponse
-	84,  // 142: foghorn.MediaPlacementControlService.DiagnosePlayback:output_type -> foghorn.DiagnosePlaybackResponse
-	128, // 143: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:output_type -> media_placement.CapacityPreviewObservation
-	129, // 144: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:output_type -> media_placement.PushSourcePreviewObservation
-	130, // 145: foghorn.ClipControlService.CreateClip:output_type -> shared.CreateClipResponse
-	131, // 146: foghorn.ClipControlService.DeleteClip:output_type -> shared.DeleteClipResponse
-	132, // 147: foghorn.ClipControlService.DeleteStreamThumbnails:output_type -> shared.DeleteStreamThumbnailsResponse
-	133, // 148: foghorn.DVRControlService.StartDVR:output_type -> shared.StartDVRResponse
-	134, // 149: foghorn.DVRControlService.StopDVR:output_type -> shared.StopDVRResponse
-	135, // 150: foghorn.DVRControlService.DeleteDVR:output_type -> shared.DeleteDVRResponse
-	136, // 151: foghorn.DVRControlService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
-	137, // 152: foghorn.DVRControlService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
-	79,  // 153: foghorn.DVRControlService.FindClipChapterCoverage:output_type -> foghorn.FindClipChapterCoverageResponse
-	81,  // 154: foghorn.DVRControlService.OverrideArtifactRetention:output_type -> foghorn.OverrideArtifactRetentionResponse
-	138, // 155: foghorn.DVRControlService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
-	50,  // 156: foghorn.DVRControlService.DiagnoseDVR:output_type -> foghorn.DiagnoseDVRResponse
-	30,  // 157: foghorn.DVRControlService.InspectAsset:output_type -> foghorn.InspectAssetResponse
-	2,   // 158: foghorn.DVRControlService.ListTenantMediaExport:output_type -> foghorn.ListTenantMediaExportResponse
-	5,   // 159: foghorn.DVRControlService.RetainAsset:output_type -> foghorn.RetainAssetResponse
-	9,   // 160: foghorn.DVRControlService.AuditStorageAttempts:output_type -> foghorn.AuditStorageAttemptsResponse
-	12,  // 161: foghorn.DVRControlService.ShareAsset:output_type -> foghorn.ShareAssetResponse
-	14,  // 162: foghorn.DVRControlService.IssueOperatorViewerGrant:output_type -> foghorn.IssueOperatorViewerGrantResponse
-	16,  // 163: foghorn.DVRControlService.ReindexAsset:output_type -> foghorn.ReindexAssetResponse
-	18,  // 164: foghorn.DVRControlService.UndeleteAsset:output_type -> foghorn.UndeleteAssetResponse
-	22,  // 165: foghorn.DVRControlService.AuditMediaRetention:output_type -> foghorn.AuditMediaRetentionResponse
-	25,  // 166: foghorn.DVRControlService.BeginAssetRestore:output_type -> foghorn.BeginAssetRestoreResponse
-	27,  // 167: foghorn.DVRControlService.CompleteAssetRestore:output_type -> foghorn.CompleteAssetRestoreResponse
-	49,  // 168: foghorn.DVRControlService.ResetFailedDVRChapters:output_type -> foghorn.ResetFailedDVRChaptersResponse
-	45,  // 169: foghorn.DVRControlService.DiagnoseMediaIndexes:output_type -> foghorn.DiagnoseMediaIndexesResponse
-	39,  // 170: foghorn.DVRControlService.RefinalizeDVR:output_type -> foghorn.RefinalizeDVRResponse
-	139, // 171: foghorn.ViewerControlService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
-	140, // 172: foghorn.ViewerControlService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
-	141, // 173: foghorn.VodControlService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
-	142, // 174: foghorn.VodControlService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
-	143, // 175: foghorn.VodControlService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
-	144, // 176: foghorn.VodControlService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
-	145, // 177: foghorn.VodControlService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
-	146, // 178: foghorn.VodControlService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
-	147, // 179: foghorn.VodControlService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
-	148, // 180: foghorn.VodControlService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
-	149, // 181: foghorn.VodControlService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
-	58,  // 182: foghorn.EdgeProvisioningService.PreRegisterEdge:output_type -> foghorn.PreRegisterEdgeResponse
-	70,  // 183: foghorn.NodeControlService.PushNodeCapacity:output_type -> foghorn.PushNodeCapacityResponse
-	150, // 184: foghorn.NodeControlService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
-	151, // 185: foghorn.NodeControlService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
-	152, // 186: foghorn.NodeControlService.ListNodeUpdateStatus:output_type -> foghorn_control.ListNodeUpdateStatusResponse
-	153, // 187: foghorn.NodeControlService.RetryNodeUpdate:output_type -> foghorn_control.RetryNodeUpdateResponse
-	154, // 188: foghorn.NodeControlService.GetClusterUpdateCompletion:output_type -> foghorn_control.GetClusterUpdateCompletionResponse
-	68,  // 189: foghorn.NodeControlService.DiagnoseInventory:output_type -> foghorn.DiagnoseInventoryResponse
-	61,  // 190: foghorn.NodeControlService.DiagnoseOperations:output_type -> foghorn.DiagnoseOperationsResponse
-	72,  // 191: foghorn.TenantControlService.GetTenantMediaFootprint:output_type -> foghorn.TenantMediaFootprint
-	155, // 192: foghorn.TenantControlService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
-	156, // 193: foghorn.TenantControlService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	156, // 194: foghorn.TenantControlService.TerminateStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	156, // 195: foghorn.TenantControlService.TerminateClaimedStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
-	157, // 196: foghorn.TenantControlService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
-	77,  // 197: foghorn.TenantControlService.InvalidatePlaybackAuth:output_type -> foghorn.InvalidatePlaybackAuthResponse
-	74,  // 198: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:output_type -> foghorn.ApplyMediaAuthorityResponse
-	75,  // 199: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:output_type -> foghorn.MediaCellPlacementCapability
-	141, // [141:200] is the sub-list for method output_type
-	82,  // [82:141] is the sub-list for method input_type
-	82,  // [82:82] is the sub-list for extension type_name
-	82,  // [82:82] is the sub-list for extension extendee
-	0,   // [0:82] is the sub-list for field type_name
+	37,  // 7: foghorn.AuditedStorageAsset.reclaim_objects:type_name -> foghorn.InspectedStorageObject
+	37,  // 8: foghorn.AuditedStorageAttempt.object:type_name -> foghorn.InspectedStorageObject
+	8,   // 9: foghorn.AuditStorageAttemptsResponse.attempts:type_name -> foghorn.AuditedStorageAttempt
+	7,   // 10: foghorn.AuditStorageAttemptsResponse.assets:type_name -> foghorn.AuditedStorageAsset
+	10,  // 11: foghorn.AuditStorageAttemptsResponse.index_problems:type_name -> foghorn.AuditedMediaIndexProblem
+	91,  // 12: foghorn.AuditedMediaIndexProblem.next_repair_at:type_name -> google.protobuf.Timestamp
+	92,  // 13: foghorn.ShareAssetRequest.name:type_name -> shared.MediaDownloadName
+	91,  // 14: foghorn.ShareAssetResponse.expires_at:type_name -> google.protobuf.Timestamp
+	91,  // 15: foghorn.IssueOperatorViewerGrantResponse.expires_at:type_name -> google.protobuf.Timestamp
+	91,  // 16: foghorn.UndeleteAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
+	19,  // 17: foghorn.UndeleteAssetResponse.media:type_name -> foghorn.UndeletedMedia
+	20,  // 18: foghorn.UndeleteAssetResponse.refused:type_name -> foghorn.UndeleteRefusal
+	23,  // 19: foghorn.AuditMediaRetentionResponse.mismatches:type_name -> foghorn.MediaRetentionMismatch
+	91,  // 20: foghorn.MediaRetentionMismatch.retention_until:type_name -> google.protobuf.Timestamp
+	91,  // 21: foghorn.MediaRetentionMismatch.chosen_until:type_name -> google.protobuf.Timestamp
+	28,  // 22: foghorn.CompleteAssetRestoreResponse.drop_failures:type_name -> foghorn.AssetRestoreDropFailure
+	91,  // 23: foghorn.InspectAssetResponse.retention_until:type_name -> google.protobuf.Timestamp
+	36,  // 24: foghorn.InspectAssetResponse.chapters:type_name -> foghorn.InspectedChapter
+	37,  // 25: foghorn.InspectAssetResponse.objects:type_name -> foghorn.InspectedStorageObject
+	91,  // 26: foghorn.InspectAssetResponse.operator_retain_until:type_name -> google.protobuf.Timestamp
+	91,  // 27: foghorn.InspectAssetResponse.last_sync_attempt:type_name -> google.protobuf.Timestamp
+	33,  // 28: foghorn.InspectAssetResponse.node_copies:type_name -> foghorn.InspectedNodeCopy
+	32,  // 29: foghorn.InspectAssetResponse.operator_restore:type_name -> foghorn.InspectedRestore
+	91,  // 30: foghorn.InspectAssetResponse.deleted_at:type_name -> google.protobuf.Timestamp
+	31,  // 31: foghorn.InspectAssetResponse.object_heads:type_name -> foghorn.InspectedObjectHead
+	34,  // 32: foghorn.InspectAssetResponse.relay_caches:type_name -> foghorn.InspectedRelayCache
+	35,  // 33: foghorn.InspectAssetResponse.version_drops:type_name -> foghorn.InspectedVersionDrop
+	91,  // 34: foghorn.InspectedRestore.committed_at:type_name -> google.protobuf.Timestamp
+	91,  // 35: foghorn.InspectedRelayCache.reported_at:type_name -> google.protobuf.Timestamp
+	91,  // 36: foghorn.InspectedVersionDrop.told_at:type_name -> google.protobuf.Timestamp
+	91,  // 37: foghorn.InspectedVersionDrop.answered_at:type_name -> google.protobuf.Timestamp
+	91,  // 38: foghorn.InspectedStorageObject.modified_at:type_name -> google.protobuf.Timestamp
+	42,  // 39: foghorn.DiagnoseMediaIndexesResponse.requirements:type_name -> foghorn.MediaIndexRequirement
+	43,  // 40: foghorn.DiagnoseMediaIndexesResponse.counts:type_name -> foghorn.MediaIndexCount
+	44,  // 41: foghorn.DiagnoseMediaIndexesResponse.outdated:type_name -> foghorn.OutdatedMediaIndex
+	41,  // 42: foghorn.DiagnoseMediaIndexesResponse.mismatched:type_name -> foghorn.MismatchedMediaIndex
+	48,  // 43: foghorn.ResetFailedDVRChaptersResponse.chapters:type_name -> foghorn.ResetDVRChapter
+	51,  // 44: foghorn.DiagnoseDVRResponse.recording:type_name -> foghorn.DVRRecordingDiagnosis
+	54,  // 45: foghorn.DiagnoseDVRResponse.segments:type_name -> foghorn.DVRSegmentSummary
+	55,  // 46: foghorn.DiagnoseDVRResponse.chapters:type_name -> foghorn.DVRChapterDiagnosis
+	56,  // 47: foghorn.DiagnoseDVRResponse.pending_finalize:type_name -> foghorn.DVRPendingFinalize
+	91,  // 48: foghorn.DVRRecordingDiagnosis.last_sync_attempt:type_name -> google.protobuf.Timestamp
+	91,  // 49: foghorn.DVRRecordingDiagnosis.started_at:type_name -> google.protobuf.Timestamp
+	91,  // 50: foghorn.DVRRecordingDiagnosis.ended_at:type_name -> google.protobuf.Timestamp
+	91,  // 51: foghorn.DVRRecordingDiagnosis.retention_until:type_name -> google.protobuf.Timestamp
+	91,  // 52: foghorn.DVRRecordingDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
+	52,  // 53: foghorn.DVRSegmentSummary.by_status:type_name -> foghorn.DVRSegmentStatusCount
+	53,  // 54: foghorn.DVRSegmentSummary.gaps:type_name -> foghorn.DVRSegmentGap
+	91,  // 55: foghorn.DVRChapterDiagnosis.finalize_started_at:type_name -> google.protobuf.Timestamp
+	91,  // 56: foghorn.DVRChapterDiagnosis.frozen_at:type_name -> google.protobuf.Timestamp
+	91,  // 57: foghorn.DVRChapterDiagnosis.reclaim_started_at:type_name -> google.protobuf.Timestamp
+	91,  // 58: foghorn.DVRChapterDiagnosis.created_at:type_name -> google.protobuf.Timestamp
+	91,  // 59: foghorn.DVRPendingFinalize.finalize_started_at:type_name -> google.protobuf.Timestamp
+	91,  // 60: foghorn.DVRPendingFinalize.queued_at:type_name -> google.protobuf.Timestamp
+	93,  // 61: foghorn.PreRegisterEdgeResponse.telemetry:type_name -> common.EdgeTelemetryConfig
+	91,  // 62: foghorn.DiagnoseOperationsResponse.observed_at:type_name -> google.protobuf.Timestamp
+	60,  // 63: foghorn.DiagnoseOperationsResponse.signals:type_name -> foghorn.OperationSignal
+	90,  // 64: foghorn.DiagnoseOperationsResponse.unavailable:type_name -> foghorn.DiagnoseOperationsResponse.UnavailableEntry
+	62,  // 65: foghorn.DiagnoseOperationsResponse.edge_versions:type_name -> foghorn.ReportedNodeVersions
+	65,  // 66: foghorn.InventoryNodeDiagnosis.failures:type_name -> foghorn.InventoryFailureCount
+	62,  // 67: foghorn.InventoryNodeDiagnosis.component_versions:type_name -> foghorn.ReportedNodeVersions
+	64,  // 68: foghorn.InventoryReplicaDiagnosis.pools:type_name -> foghorn.InventoryPoolStats
+	67,  // 69: foghorn.DiagnoseInventoryResponse.replicas:type_name -> foghorn.InventoryReplicaDiagnosis
+	66,  // 70: foghorn.DiagnoseInventoryResponse.nodes:type_name -> foghorn.InventoryNodeDiagnosis
+	94,  // 71: foghorn.ApplyMediaAuthorityRequest.authority:type_name -> media_authority.SignedAuthorityEnvelope
+	0,   // 72: foghorn.ApplyMediaAuthorityResponse.outcome:type_name -> foghorn.MediaAuthorityApplyOutcome
+	95,  // 73: foghorn.ApplyMediaAuthorityResponse.authority_kind:type_name -> media_authority.AuthorityKind
+	75,  // 74: foghorn.ApplyMediaAuthorityResponse.placement_capability:type_name -> foghorn.MediaCellPlacementCapability
+	91,  // 75: foghorn.OverrideArtifactRetentionRequest.retention_until:type_name -> google.protobuf.Timestamp
+	91,  // 76: foghorn.OverrideArtifactRetentionResponse.retention_until:type_name -> google.protobuf.Timestamp
+	91,  // 77: foghorn.DiagnosePlaybackRequest.since:type_name -> google.protobuf.Timestamp
+	85,  // 78: foghorn.DiagnosePlaybackResponse.counts:type_name -> foghorn.PlaybackOutcomeCount
+	86,  // 79: foghorn.DiagnosePlaybackResponse.replica_errors:type_name -> foghorn.PlaybackReplicaError
+	91,  // 80: foghorn.PlaybackOutcomeCount.last:type_name -> google.protobuf.Timestamp
+	88,  // 81: foghorn.DiagnoseStreamResponse.sessions:type_name -> foghorn.StreamIngestDiagnosis
+	89,  // 82: foghorn.DiagnoseStreamResponse.authorities:type_name -> foghorn.StreamHeldAuthorityDiagnosis
+	82,  // 83: foghorn.MediaPlacementControlService.DiagnoseStream:input_type -> foghorn.DiagnoseStreamRequest
+	83,  // 84: foghorn.MediaPlacementControlService.DiagnosePlayback:input_type -> foghorn.DiagnosePlaybackRequest
+	96,  // 85: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:input_type -> media_placement.CapacityPreviewQuery
+	97,  // 86: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:input_type -> media_placement.PushSourcePreviewQuery
+	98,  // 87: foghorn.ClipControlService.CreateClip:input_type -> shared.CreateClipRequest
+	99,  // 88: foghorn.ClipControlService.DeleteClip:input_type -> shared.DeleteClipRequest
+	100, // 89: foghorn.ClipControlService.DeleteStreamThumbnails:input_type -> shared.DeleteStreamThumbnailsRequest
+	101, // 90: foghorn.DVRControlService.StartDVR:input_type -> shared.StartDVRRequest
+	102, // 91: foghorn.DVRControlService.StopDVR:input_type -> shared.StopDVRRequest
+	103, // 92: foghorn.DVRControlService.DeleteDVR:input_type -> shared.DeleteDVRRequest
+	104, // 93: foghorn.DVRControlService.RetrieveDVRChapter:input_type -> foghorn_control.RetrieveDVRChapterRequest
+	105, // 94: foghorn.DVRControlService.ListDVRChapters:input_type -> foghorn_control.ListDVRChaptersRequest
+	78,  // 95: foghorn.DVRControlService.FindClipChapterCoverage:input_type -> foghorn.FindClipChapterCoverageRequest
+	80,  // 96: foghorn.DVRControlService.OverrideArtifactRetention:input_type -> foghorn.OverrideArtifactRetentionRequest
+	106, // 97: foghorn.DVRControlService.TestPlaybackAccess:input_type -> foghorn_control.TestPlaybackAccessRequest
+	46,  // 98: foghorn.DVRControlService.DiagnoseDVR:input_type -> foghorn.DiagnoseDVRRequest
+	29,  // 99: foghorn.DVRControlService.InspectAsset:input_type -> foghorn.InspectAssetRequest
+	1,   // 100: foghorn.DVRControlService.ListTenantMediaExport:input_type -> foghorn.ListTenantMediaExportRequest
+	4,   // 101: foghorn.DVRControlService.RetainAsset:input_type -> foghorn.RetainAssetRequest
+	6,   // 102: foghorn.DVRControlService.AuditStorageAttempts:input_type -> foghorn.AuditStorageAttemptsRequest
+	11,  // 103: foghorn.DVRControlService.ShareAsset:input_type -> foghorn.ShareAssetRequest
+	13,  // 104: foghorn.DVRControlService.IssueOperatorViewerGrant:input_type -> foghorn.IssueOperatorViewerGrantRequest
+	15,  // 105: foghorn.DVRControlService.ReindexAsset:input_type -> foghorn.ReindexAssetRequest
+	17,  // 106: foghorn.DVRControlService.UndeleteAsset:input_type -> foghorn.UndeleteAssetRequest
+	21,  // 107: foghorn.DVRControlService.AuditMediaRetention:input_type -> foghorn.AuditMediaRetentionRequest
+	24,  // 108: foghorn.DVRControlService.BeginAssetRestore:input_type -> foghorn.BeginAssetRestoreRequest
+	26,  // 109: foghorn.DVRControlService.CompleteAssetRestore:input_type -> foghorn.CompleteAssetRestoreRequest
+	47,  // 110: foghorn.DVRControlService.ResetFailedDVRChapters:input_type -> foghorn.ResetFailedDVRChaptersRequest
+	40,  // 111: foghorn.DVRControlService.DiagnoseMediaIndexes:input_type -> foghorn.DiagnoseMediaIndexesRequest
+	38,  // 112: foghorn.DVRControlService.RefinalizeDVR:input_type -> foghorn.RefinalizeDVRRequest
+	107, // 113: foghorn.ViewerControlService.ResolveViewerEndpoint:input_type -> shared.ViewerEndpointRequest
+	108, // 114: foghorn.ViewerControlService.ResolveIngestEndpoint:input_type -> shared.IngestEndpointRequest
+	109, // 115: foghorn.VodControlService.CreateVodUpload:input_type -> shared.CreateVodUploadRequest
+	110, // 116: foghorn.VodControlService.ImportVodAsset:input_type -> shared.ImportVodAssetRequest
+	111, // 117: foghorn.VodControlService.CompleteVodUpload:input_type -> shared.CompleteVodUploadRequest
+	112, // 118: foghorn.VodControlService.AbortVodUpload:input_type -> shared.AbortVodUploadRequest
+	113, // 119: foghorn.VodControlService.GetVodUploadStatus:input_type -> shared.GetVodUploadStatusRequest
+	114, // 120: foghorn.VodControlService.DeleteVodAsset:input_type -> shared.DeleteVodAssetRequest
+	115, // 121: foghorn.VodControlService.CreateVodOriginalDownload:input_type -> shared.CreateVodOriginalDownloadRequest
+	116, // 122: foghorn.VodControlService.DeleteVodOriginal:input_type -> shared.DeleteVodOriginalRequest
+	117, // 123: foghorn.VodControlService.CreateMediaDownload:input_type -> shared.CreateMediaDownloadRequest
+	57,  // 124: foghorn.EdgeProvisioningService.PreRegisterEdge:input_type -> foghorn.PreRegisterEdgeRequest
+	69,  // 125: foghorn.NodeControlService.PushNodeCapacity:input_type -> foghorn.PushNodeCapacityRequest
+	118, // 126: foghorn.NodeControlService.SetNodeOperationalMode:input_type -> foghorn_control.SetNodeModeRequest
+	119, // 127: foghorn.NodeControlService.GetNodeHealth:input_type -> foghorn_control.GetNodeHealthRequest
+	120, // 128: foghorn.NodeControlService.ListNodeUpdateStatus:input_type -> foghorn_control.ListNodeUpdateStatusRequest
+	121, // 129: foghorn.NodeControlService.RetryNodeUpdate:input_type -> foghorn_control.RetryNodeUpdateRequest
+	122, // 130: foghorn.NodeControlService.GetClusterUpdateCompletion:input_type -> foghorn_control.GetClusterUpdateCompletionRequest
+	63,  // 131: foghorn.NodeControlService.DiagnoseInventory:input_type -> foghorn.DiagnoseInventoryRequest
+	59,  // 132: foghorn.NodeControlService.DiagnoseOperations:input_type -> foghorn.DiagnoseOperationsRequest
+	71,  // 133: foghorn.TenantControlService.GetTenantMediaFootprint:input_type -> foghorn.GetTenantMediaFootprintRequest
+	123, // 134: foghorn.TenantControlService.GetStreamIngestStates:input_type -> foghorn_control.GetStreamIngestStatesRequest
+	124, // 135: foghorn.TenantControlService.TerminateTenantStreams:input_type -> foghorn_control.TerminateTenantStreamsRequest
+	125, // 136: foghorn.TenantControlService.TerminateStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
+	125, // 137: foghorn.TenantControlService.TerminateClaimedStreamSessions:input_type -> foghorn_control.TerminateStreamSessionsRequest
+	126, // 138: foghorn.TenantControlService.InvalidateTenantCache:input_type -> foghorn_control.InvalidateTenantCacheRequest
+	76,  // 139: foghorn.TenantControlService.InvalidatePlaybackAuth:input_type -> foghorn.InvalidatePlaybackAuthRequest
+	73,  // 140: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:input_type -> foghorn.ApplyMediaAuthorityRequest
+	127, // 141: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:input_type -> google.protobuf.Empty
+	87,  // 142: foghorn.MediaPlacementControlService.DiagnoseStream:output_type -> foghorn.DiagnoseStreamResponse
+	84,  // 143: foghorn.MediaPlacementControlService.DiagnosePlayback:output_type -> foghorn.DiagnosePlaybackResponse
+	128, // 144: foghorn.MediaPlacementControlService.ObserveMediaPlacementCapacity:output_type -> media_placement.CapacityPreviewObservation
+	129, // 145: foghorn.MediaPlacementControlService.ObserveMediaPlacementPushSource:output_type -> media_placement.PushSourcePreviewObservation
+	130, // 146: foghorn.ClipControlService.CreateClip:output_type -> shared.CreateClipResponse
+	131, // 147: foghorn.ClipControlService.DeleteClip:output_type -> shared.DeleteClipResponse
+	132, // 148: foghorn.ClipControlService.DeleteStreamThumbnails:output_type -> shared.DeleteStreamThumbnailsResponse
+	133, // 149: foghorn.DVRControlService.StartDVR:output_type -> shared.StartDVRResponse
+	134, // 150: foghorn.DVRControlService.StopDVR:output_type -> shared.StopDVRResponse
+	135, // 151: foghorn.DVRControlService.DeleteDVR:output_type -> shared.DeleteDVRResponse
+	136, // 152: foghorn.DVRControlService.RetrieveDVRChapter:output_type -> foghorn_control.RetrieveDVRChapterResponse
+	137, // 153: foghorn.DVRControlService.ListDVRChapters:output_type -> foghorn_control.ListDVRChaptersResponse
+	79,  // 154: foghorn.DVRControlService.FindClipChapterCoverage:output_type -> foghorn.FindClipChapterCoverageResponse
+	81,  // 155: foghorn.DVRControlService.OverrideArtifactRetention:output_type -> foghorn.OverrideArtifactRetentionResponse
+	138, // 156: foghorn.DVRControlService.TestPlaybackAccess:output_type -> foghorn_control.TestPlaybackAccessResponse
+	50,  // 157: foghorn.DVRControlService.DiagnoseDVR:output_type -> foghorn.DiagnoseDVRResponse
+	30,  // 158: foghorn.DVRControlService.InspectAsset:output_type -> foghorn.InspectAssetResponse
+	2,   // 159: foghorn.DVRControlService.ListTenantMediaExport:output_type -> foghorn.ListTenantMediaExportResponse
+	5,   // 160: foghorn.DVRControlService.RetainAsset:output_type -> foghorn.RetainAssetResponse
+	9,   // 161: foghorn.DVRControlService.AuditStorageAttempts:output_type -> foghorn.AuditStorageAttemptsResponse
+	12,  // 162: foghorn.DVRControlService.ShareAsset:output_type -> foghorn.ShareAssetResponse
+	14,  // 163: foghorn.DVRControlService.IssueOperatorViewerGrant:output_type -> foghorn.IssueOperatorViewerGrantResponse
+	16,  // 164: foghorn.DVRControlService.ReindexAsset:output_type -> foghorn.ReindexAssetResponse
+	18,  // 165: foghorn.DVRControlService.UndeleteAsset:output_type -> foghorn.UndeleteAssetResponse
+	22,  // 166: foghorn.DVRControlService.AuditMediaRetention:output_type -> foghorn.AuditMediaRetentionResponse
+	25,  // 167: foghorn.DVRControlService.BeginAssetRestore:output_type -> foghorn.BeginAssetRestoreResponse
+	27,  // 168: foghorn.DVRControlService.CompleteAssetRestore:output_type -> foghorn.CompleteAssetRestoreResponse
+	49,  // 169: foghorn.DVRControlService.ResetFailedDVRChapters:output_type -> foghorn.ResetFailedDVRChaptersResponse
+	45,  // 170: foghorn.DVRControlService.DiagnoseMediaIndexes:output_type -> foghorn.DiagnoseMediaIndexesResponse
+	39,  // 171: foghorn.DVRControlService.RefinalizeDVR:output_type -> foghorn.RefinalizeDVRResponse
+	139, // 172: foghorn.ViewerControlService.ResolveViewerEndpoint:output_type -> shared.ViewerEndpointResponse
+	140, // 173: foghorn.ViewerControlService.ResolveIngestEndpoint:output_type -> shared.IngestEndpointResponse
+	141, // 174: foghorn.VodControlService.CreateVodUpload:output_type -> shared.CreateVodUploadResponse
+	142, // 175: foghorn.VodControlService.ImportVodAsset:output_type -> shared.ImportVodAssetResponse
+	143, // 176: foghorn.VodControlService.CompleteVodUpload:output_type -> shared.CompleteVodUploadResponse
+	144, // 177: foghorn.VodControlService.AbortVodUpload:output_type -> shared.AbortVodUploadResponse
+	145, // 178: foghorn.VodControlService.GetVodUploadStatus:output_type -> shared.GetVodUploadStatusResponse
+	146, // 179: foghorn.VodControlService.DeleteVodAsset:output_type -> shared.DeleteVodAssetResponse
+	147, // 180: foghorn.VodControlService.CreateVodOriginalDownload:output_type -> shared.CreateVodOriginalDownloadResponse
+	148, // 181: foghorn.VodControlService.DeleteVodOriginal:output_type -> shared.DeleteVodOriginalResponse
+	149, // 182: foghorn.VodControlService.CreateMediaDownload:output_type -> shared.CreateMediaDownloadResponse
+	58,  // 183: foghorn.EdgeProvisioningService.PreRegisterEdge:output_type -> foghorn.PreRegisterEdgeResponse
+	70,  // 184: foghorn.NodeControlService.PushNodeCapacity:output_type -> foghorn.PushNodeCapacityResponse
+	150, // 185: foghorn.NodeControlService.SetNodeOperationalMode:output_type -> foghorn_control.SetNodeModeResponse
+	151, // 186: foghorn.NodeControlService.GetNodeHealth:output_type -> foghorn_control.GetNodeHealthResponse
+	152, // 187: foghorn.NodeControlService.ListNodeUpdateStatus:output_type -> foghorn_control.ListNodeUpdateStatusResponse
+	153, // 188: foghorn.NodeControlService.RetryNodeUpdate:output_type -> foghorn_control.RetryNodeUpdateResponse
+	154, // 189: foghorn.NodeControlService.GetClusterUpdateCompletion:output_type -> foghorn_control.GetClusterUpdateCompletionResponse
+	68,  // 190: foghorn.NodeControlService.DiagnoseInventory:output_type -> foghorn.DiagnoseInventoryResponse
+	61,  // 191: foghorn.NodeControlService.DiagnoseOperations:output_type -> foghorn.DiagnoseOperationsResponse
+	72,  // 192: foghorn.TenantControlService.GetTenantMediaFootprint:output_type -> foghorn.TenantMediaFootprint
+	155, // 193: foghorn.TenantControlService.GetStreamIngestStates:output_type -> foghorn_control.GetStreamIngestStatesResponse
+	156, // 194: foghorn.TenantControlService.TerminateTenantStreams:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	156, // 195: foghorn.TenantControlService.TerminateStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	156, // 196: foghorn.TenantControlService.TerminateClaimedStreamSessions:output_type -> foghorn_control.TerminateTenantStreamsResponse
+	157, // 197: foghorn.TenantControlService.InvalidateTenantCache:output_type -> foghorn_control.InvalidateTenantCacheResponse
+	77,  // 198: foghorn.TenantControlService.InvalidatePlaybackAuth:output_type -> foghorn.InvalidatePlaybackAuthResponse
+	74,  // 199: foghorn.MediaAuthorityControlService.ApplyMediaAuthority:output_type -> foghorn.ApplyMediaAuthorityResponse
+	75,  // 200: foghorn.MediaAuthorityControlService.GetMediaCellPlacementCapability:output_type -> foghorn.MediaCellPlacementCapability
+	142, // [142:201] is the sub-list for method output_type
+	83,  // [83:142] is the sub-list for method input_type
+	83,  // [83:83] is the sub-list for extension type_name
+	83,  // [83:83] is the sub-list for extension extendee
+	0,   // [0:83] is the sub-list for field type_name
 }
 
 func init() { file_foghorn_proto_init() }

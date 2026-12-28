@@ -310,5 +310,31 @@ class ProxyTest(unittest.TestCase):
         self.assertEqual(sum(1 for m, p, _, _ in self.backend.seen if p == served and m == "PUT"), 3)
 
 
+
+class AgeTest(unittest.TestCase):
+    LISTING = (b"<ListBucketResult><Contents><Key>vod/t/orphan/orphan.mov.dtsh</Key>"
+               b"<LastModified>2026-12-28T10:00:00.000Z</LastModified><Size>5</Size></Contents>"
+               b"<Contents><Key>vod/t/fresh/fresh.mov.dtsh</Key>"
+               b"<LastModified>2026-12-28T10:00:00.000Z</LastModified><Size>6</Size></Contents></ListBucketResult>")
+
+    def tearDown(self):
+        proxy.AGE.arm([], 0)
+
+    def test_only_listed_objects_under_armed_prefixes_are_aged(self):
+        proxy.AGE.arm(["vod/t/orphan/"], 3 * 86400)
+        self.assertTrue(proxy.AGE.applies("GET", "/bucket?list-type=2&prefix=vod%2F"))
+        self.assertFalse(proxy.AGE.applies("GET", "/bucket/vod/t/orphan/orphan.mov.dtsh"))
+        self.assertFalse(proxy.AGE.applies("PUT", "/bucket?list-type=2"))
+        body = proxy.AGE.rewrite(self.LISTING)
+        orphan, fresh = body.split(b"</Contents>")[:2]
+        self.assertNotIn(b"2026-12-28T10:00:00.000Z", orphan)
+        stamp = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 3 * 86400)).encode()
+        self.assertIn(b"<LastModified>" + stamp, orphan)
+        self.assertIn(b"2026-12-28T10:00:00.000Z", fresh)
+
+    def test_a_disarmed_fixture_changes_no_listing(self):
+        self.assertFalse(proxy.AGE.applies("GET", "/bucket?list-type=2"))
+
+
 if __name__ == "__main__":
     unittest.main()

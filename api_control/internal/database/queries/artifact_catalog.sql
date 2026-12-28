@@ -175,3 +175,13 @@ WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND dvr_hash = sqlc.arg(asset_key);
 SELECT origin_cluster_id, catalog_revision, thumbnail_serving_cluster_id
 FROM commodore.vod_assets
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND vod_hash = sqlc.arg(asset_key);
+
+-- name: ListArtifactCatalogTombstonesByHash :many
+-- Reads every tenant's deletions of a hash on purpose: a media cell asks for an object key, and thumbnails/<asset>/
+-- names no tenant. Only services call it (ResolveDeletedArtifact), and its answer only ever keeps objects, so a
+-- tenant filter could only drop a reason to keep them. idx_commodore_artifact_tombstones_hash serves it.
+SELECT tenant_id::text AS tenant_id, kind, origin_cluster_id, deleted_at::timestamptz AS deleted_at
+FROM commodore.artifact_catalog_tombstones
+WHERE artifact_hash = sqlc.arg(asset_key)::text
+ORDER BY tenant_id, kind
+LIMIT 10;

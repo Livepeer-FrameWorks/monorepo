@@ -8,6 +8,7 @@ package commodoredb
 import (
 	"context"
 	"database/sql"
+	"time"
 )
 
 const applyClipCatalogSnapshot = `-- name: ApplyClipCatalogSnapshot :one
@@ -506,6 +507,52 @@ func (q *Queries) GetVODCatalogState(ctx context.Context, arg GetVODCatalogState
 	var i GetVODCatalogStateRow
 	err := row.Scan(&i.OriginClusterID, &i.CatalogRevision, &i.ThumbnailServingClusterID)
 	return i, err
+}
+
+const listArtifactCatalogTombstonesByHash = `-- name: ListArtifactCatalogTombstonesByHash :many
+SELECT tenant_id::text AS tenant_id, kind, origin_cluster_id, deleted_at::timestamptz AS deleted_at
+FROM commodore.artifact_catalog_tombstones
+WHERE artifact_hash = $1::text
+ORDER BY tenant_id, kind
+LIMIT 10
+`
+
+type ListArtifactCatalogTombstonesByHashRow struct {
+	TenantID        string    `db:"tenant_id" json:"tenant_id"`
+	Kind            string    `db:"kind" json:"kind"`
+	OriginClusterID string    `db:"origin_cluster_id" json:"origin_cluster_id"`
+	DeletedAt       time.Time `db:"deleted_at" json:"deleted_at"`
+}
+
+// Reads every tenant's deletions of a hash on purpose: a media cell asks for an object key, and thumbnails/<asset>/
+// names no tenant. Only services call it (ResolveDeletedArtifact), and its answer only ever keeps objects, so a
+// tenant filter could only drop a reason to keep them. idx_commodore_artifact_tombstones_hash serves it.
+func (q *Queries) ListArtifactCatalogTombstonesByHash(ctx context.Context, assetKey string) ([]ListArtifactCatalogTombstonesByHashRow, error) {
+	rows, err := q.db.QueryContext(ctx, listArtifactCatalogTombstonesByHash, assetKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListArtifactCatalogTombstonesByHashRow{}
+	for rows.Next() {
+		var i ListArtifactCatalogTombstonesByHashRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.Kind,
+			&i.OriginClusterID,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const upsertArtifactCatalogTombstone = `-- name: UpsertArtifactCatalogTombstone :one

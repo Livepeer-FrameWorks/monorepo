@@ -223,6 +223,13 @@ service InternalService {
   // may repeat it.
   rpc RestoreExpiredMedia(RestoreExpiredMediaRequest) returns (RestoreExpiredMediaResponse);
 
+  // ResolveDeletedArtifact names the catalog deletions recorded for an artifact
+  // hash, whatever its tenant. The markers outlive the catalog entries, so a
+  // media cell learns from them that an artifact existed and which cell
+  // deleted it. A key longer than an artifact hash names no artifact and has
+  // none.
+  rpc ResolveDeletedArtifact(ResolveDeletedArtifactRequest) returns (ResolveDeletedArtifactResponse);
+
   // Resolve clip hash to tenant context (for analytics enrichment and playback)
   rpc ResolveClipHash(ResolveClipHashRequest) returns (ResolveClipHashResponse);
 
@@ -1380,6 +1387,21 @@ message MediaRetentionQuestion {
   // creation of any other asset. Unset when the cell cannot tell.
   google.protobuf.Timestamp anchor_at = 5;
   google.protobuf.Timestamp retention_until = 6; // the cell's horizon; unset = keep forever
+}
+
+message ResolveDeletedArtifactRequest {
+  string artifact_hash = 1;
+}
+
+message DeletedArtifact {
+  string tenant_id = 1;
+  string kind = 2;              // clip | dvr | vod (chapters are vod)
+  string origin_cluster_id = 3; // the cluster whose cell deleted it
+  google.protobuf.Timestamp deleted_at = 4;
+}
+
+message ResolveDeletedArtifactResponse {
+  repeated DeletedArtifact deleted = 1;
 }
 
 message RestoreExpiredMediaRequest {

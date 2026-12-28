@@ -21,8 +21,43 @@ import (
 
 const maxRestoredMedia = 2000
 
+// maxArtifactHashLength is the width of commodore.artifact_catalog_tombstones.artifact_hash.
+const maxArtifactHashLength = 32
+
 // errRestoreDryRun rolls a completed dry run back.
 var errRestoreDryRun = errors.New("dry run")
+
+// ResolveDeletedArtifact names the catalog deletions recorded for an artifact
+// hash across tenants. Only a service may ask: the answer crosses tenants. A
+// key longer than an artifact hash, such as a stream's UUID, has none.
+func (s *CommodoreServer) ResolveDeletedArtifact(ctx context.Context, req *commodorepb.ResolveDeletedArtifactRequest) (*commodorepb.ResolveDeletedArtifactResponse, error) {
+	if err := requireServiceAuthentication(ctx, "ResolveDeletedArtifact"); err != nil {
+		return nil, err
+	}
+	hash := strings.TrimSpace(req.GetArtifactHash())
+	if hash == "" {
+		return nil, status.Error(codes.InvalidArgument, "artifact_hash is required")
+	}
+	if len(hash) > maxArtifactHashLength {
+		return &commodorepb.ResolveDeletedArtifactResponse{}, nil
+	}
+	var rows []commodoredb.ListArtifactCatalogTombstonesByHashRow
+	if err := s.retryPostgres(ctx, func() error {
+		var err error
+		rows, err = commodoredb.New(s.db).ListArtifactCatalogTombstonesByHash(ctx, hash)
+		return err
+	}); err != nil {
+		s.logger.WithError(err).Error("Read catalog deletions of an artifact failed")
+		return nil, status.Error(codes.Internal, "could not read catalog deletions")
+	}
+	resp := &commodorepb.ResolveDeletedArtifactResponse{}
+	for _, row := range rows {
+		resp.Deleted = append(resp.Deleted, &commodorepb.DeletedArtifact{
+			TenantId: row.TenantID, Kind: row.Kind, OriginClusterId: row.OriginClusterID, DeletedAt: timestamppb.New(row.DeletedAt),
+		})
+	}
+	return resp, nil
+}
 
 // RestoreExpiredMedia registers media again that retention deleted against the
 // customer's choice, with its original playback ID and routing name.

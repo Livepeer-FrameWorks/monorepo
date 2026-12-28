@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"testing"
+	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
@@ -63,6 +64,37 @@ func TestRestoreExpiredMediaKeepsCustomersApart(t *testing.T) {
 	mock.ExpectRollback()
 	if _, err := s.RestoreExpiredMedia(serviceCtx(), req); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("customer A's asset restored for customer B: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The deletions of a hash are named to a service only: they cross tenants. A
+// stream's UUID is longer than any artifact hash and has no deletion.
+func TestResolveDeletedArtifactAnswersServicesOnly(t *testing.T) {
+	s, mock, done := placementServer(t)
+	defer done()
+	req := &commodorepb.ResolveDeletedArtifactRequest{ArtifactHash: "hash-a"}
+	if _, err := s.ResolveDeletedArtifact(ctxAs("user-b", restoreTenantB, "owner"), req); status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("a customer's session got the deletions of a hash: %v", err)
+	}
+	deletedAt := time.Date(2026, 6, 3, 10, 0, 0, 0, time.UTC)
+	if _, err := s.ResolveDeletedArtifact(serviceCtx(), &commodorepb.ResolveDeletedArtifactRequest{}); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("deletions were read without a hash: %v", err)
+	}
+	streamKey := "0f6c5e1a-3d2b-4c8e-9f7a-1b2c3d4e5f60"
+	if resp, err := s.ResolveDeletedArtifact(serviceCtx(), &commodorepb.ResolveDeletedArtifactRequest{ArtifactHash: streamKey}); err != nil || len(resp.GetDeleted()) != 0 {
+		t.Fatalf("a stream's thumbnail key got %v, %v; want no deletion", resp, err)
+	}
+	mock.ExpectQuery("ListArtifactCatalogTombstonesByHash").WithArgs("hash-a").WillReturnRows(
+		sqlmock.NewRows([]string{"tenant_id", "kind", "origin_cluster_id", "deleted_at"}).AddRow(restoreTenantA, "vod", "us-media", deletedAt))
+	resp, err := s.ResolveDeletedArtifact(serviceCtx(), req)
+	if err != nil || len(resp.GetDeleted()) != 1 {
+		t.Fatalf("deletions = %v, %v", resp, err)
+	}
+	if got := resp.GetDeleted()[0]; got.GetTenantId() != restoreTenantA || got.GetKind() != "vod" || got.GetOriginClusterId() != "us-media" || !got.GetDeletedAt().AsTime().Equal(deletedAt) {
+		t.Fatalf("deletion = %v", got)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

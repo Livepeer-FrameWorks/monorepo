@@ -481,6 +481,10 @@ type Querier interface {
 	ListActiveBlocklistValues(ctx context.Context, arg ListActiveBlocklistValuesParams) ([]ListActiveBlocklistValuesRow, error)
 	ListActiveMediaAuthorityCells(ctx context.Context, arg ListActiveMediaAuthorityCellsParams) ([]string, error)
 	ListActivePlaybackSigningKeys(ctx context.Context, tenantID string) ([]ListActivePlaybackSigningKeysRow, error)
+	// Reads every tenant's deletions of a hash on purpose: a media cell asks for an object key, and thumbnails/<asset>/
+	// names no tenant. Only services call it (ResolveDeletedArtifact), and its answer only ever keeps objects, so a
+	// tenant filter could only drop a reason to keep them. idx_commodore_artifact_tombstones_hash serves it.
+	ListArtifactCatalogTombstonesByHash(ctx context.Context, assetKey string) ([]ListArtifactCatalogTombstonesByHashRow, error)
 	ListArtifactMediaAuthoritySources(ctx context.Context) ([]ListArtifactMediaAuthoritySourcesRow, error)
 	// Platform-wide owner discovery for the migration. Each cap read and mutation
 	// rechecks the discovered tenant and user before changing session state.

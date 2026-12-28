@@ -58,6 +58,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/monitoring"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -1734,6 +1735,22 @@ func main() {
 	foghornServer.SetLocalIngestResolver(triggerProcessor)
 	foghornServer.SetCommodoreOutageBackoff(triggerProcessor.CommodoreOutageBackoff())
 	foghornServer.SetLocalPlaybackPolicyEvaluator(triggerProcessor)
+	if qmClient != nil {
+		foghornServer.SetStorageKeyspaceClusters(func(ctx context.Context, after string) ([]*quartermasterpb.InfrastructureCluster, string, error) {
+			page := &commonpb.CursorPaginationRequest{First: 200}
+			if after != "" {
+				page.After = &after
+			}
+			resp, err := qmClient.ListClusters(ctx, page)
+			if err != nil {
+				return nil, "", err
+			}
+			if !resp.GetPagination().GetHasNextPage() {
+				return resp.GetClusters(), "", nil
+			}
+			return resp.GetClusters(), resp.GetPagination().GetEndCursor(), nil
+		}, controlCellID)
+	}
 	var authorityStore *localauthority.Store
 	mediaAuthorityCellID := cfg.MediaAuthorityCellID
 	// appconfig.Foghorn.Validate guarantees a cell ID and a complete seal key
