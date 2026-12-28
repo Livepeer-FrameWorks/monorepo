@@ -182,14 +182,21 @@ groups:
   - name: process.rules
     rules:
       # NRestarts counts only restarts systemd made under Restart=, never an
-      # operator or deploy restart, so any increase is a crash or exit.
+      # operator or deploy restart. An edge program that replaces itself or is
+      # replaced by Helmsman exits cleanly and lets Restart= start the new one;
+      # the host crash scan reports 0 for a unit whose restarts all followed a
+      # clean exit. A unit it does not report counts as crashed. The scan runs
+      # once a minute, so `for` leaves it time to report a restart.
       - alert: SystemdServiceRestarting
-        expr: increase(node_systemd_service_restart_total[15m]) > 0
+        expr: |
+          increase(node_systemd_service_restart_total[15m]) > 0
+          unless on (job, instance, node_id, frameworks_node, name) (frameworks_host_service_unclean_restarts == 0)
+        for: 2m
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.name }} on {{ $labels.node_id }}{{ $labels.frameworks_node }} was restarted by systemd"
-          description: "systemd restarted {{ $labels.name }} {{ $value }} time(s) in the last fifteen minutes after it exited or crashed. The unit journal holds the exit status."
+          description: "systemd restarted {{ $labels.name }} {{ $value }} time(s) in the last fifteen minutes, not only after clean exits. The unit journal holds the exit status."
 
       - alert: SystemdServiceRestartLoop
         expr: increase(node_systemd_service_restart_total[30m]) >= 3

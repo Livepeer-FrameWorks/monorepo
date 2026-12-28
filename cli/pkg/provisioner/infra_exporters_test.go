@@ -108,6 +108,55 @@ func TestHostCrashScanCountsKernelAndCoredumpReports(t *testing.T) {
 	}
 }
 
+// Helmsman's own update and the Caddy and Mist restarts it asks for end the
+// main process cleanly and let Restart=always start the new program. The scan
+// tells those restarts from the ones that followed a crash.
+func TestHostCrashScanTellsCleanRestartsFromCrashes(t *testing.T) {
+	awk, err := exec.LookPath("awk")
+	if err != nil {
+		t.Skip("awk not installed")
+	}
+	journal := strings.Join([]string{
+		"frameworks-helmsman.service: Deactivated successfully.",
+		"frameworks-helmsman.service: Scheduled restart job, restart counter is at 1.",
+		"legacy.service: Succeeded.",
+		"legacy.service: Scheduled restart job, restart counter is at 1.",
+		"frameworks-caddy.service: Deactivated successfully.",
+		"frameworks-caddy.service: Scheduled restart job, restart counter is at 1.",
+		"frameworks-caddy.service: Main process exited, code=exited, status=2/INVALIDARGUMENT",
+		"frameworks-caddy.service: Failed with result 'exit-code'.",
+		"frameworks-caddy.service: Scheduled restart job, restart counter is at 2.",
+		"unseen.service: Scheduled restart job, restart counter is at 4.",
+		"oneshot.service: Deactivated successfully.",
+		"Started frameworks-helmsman.service - FrameWorks Helmsman (edge sidecar).",
+	}, "\n") + "\n"
+	cmd := exec.CommandContext(t.Context(), awk, "-f", "../../../"+rolesDir+"prometheus_stack/files/host-crash-scan.awk")
+	cmd.Stdin = strings.NewReader(journal)
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("awk: %v", err)
+	}
+	got := string(out)
+	for _, want := range []string{
+		"# TYPE frameworks_host_service_unclean_restarts gauge\n",
+		"frameworks_host_service_unclean_restarts{name=\"frameworks-helmsman.service\"} 0\n",
+		"frameworks_host_service_unclean_restarts{name=\"legacy.service\"} 0\n",
+		"frameworks_host_service_unclean_restarts{name=\"frameworks-caddy.service\"} 1\n",
+		"frameworks_host_service_unclean_restarts{name=\"unseen.service\"} 1\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("crash scan output missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Count(got, "frameworks_host_service_unclean_restarts{") != 4 {
+		t.Fatalf("crash scan reported a unit systemd did not restart:\n%s", got)
+	}
+	script := readRepoFile(t, rolesDir+"prometheus_stack/files/host-crash-scan.sh")
+	if !strings.Contains(script, "_PID=1") {
+		t.Fatalf("crash scan does not read the systemd manager's messages:\n%s", script)
+	}
+}
+
 // Brokers and controllers expose the KRaft quorum, replication and controller
 // queue only over JMX; the javaagent serves them to the host-local vmagent.
 func TestKafkaRoleLoadsJMXExporter(t *testing.T) {

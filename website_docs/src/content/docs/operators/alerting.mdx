@@ -51,8 +51,11 @@ fatal-signal reports (`segfault at`, general protection and trap faults) and `sy
 dumps in the journal over the last fifteen minutes. It catches crashes of child processes, such
 as Mist's `MistProc*` workers, that never fail a systemd unit. `HostProcessCrashed` names the
 process; `journalctl -k` and `coredumpctl list` on the host hold the details.
-`SystemdServiceRestarting` fires on any restart systemd makes under `Restart=`; operator and deploy
-restarts do not count.
+`SystemdServiceRestarting` fires on a restart systemd makes under `Restart=` after a crash or a failed
+exit; operator and deploy restarts do not count. The scan also reports, for every unit systemd
+restarted, how many of its restarts had no clean exit before them, so an edge service that exits to
+start its updated program does not alert. `SystemdServiceRestartLoop` counts every restart: three in
+thirty minutes alert whatever the exits were.
 
 A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
 `HostClockErrorHigh` fires when the kernel's bound on a platform host's clock error passes 250 ms, which
