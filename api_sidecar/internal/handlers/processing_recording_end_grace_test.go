@@ -70,6 +70,9 @@ type recordingGeometry struct {
 	// storage is the node's storage, for a job that runs again after a
 	// restart; a new directory when empty.
 	storage string
+	// onBoot runs once, when the job first boots its stream, before the fake
+	// Mist answers: where MistServer reads its input's header.
+	onBoot func()
 }
 
 const (
@@ -92,6 +95,7 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 	var fallbackSignalled atomic.Bool
 	var readinessExitSignalled atomic.Bool
 	var startupListed sync.Once
+	var bootHook sync.Once
 	startupListedCh := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -108,6 +112,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			return
 		case r.URL.Path == "/json_"+hx.streamName+".js":
 			// Like Mist, a /json_ request is a viewer that boots the stream.
+			if shape.onBoot != nil {
+				bootHook.Do(shape.onBoot)
+			}
 			booted.Store(true)
 			_, _ = w.Write([]byte("{}"))
 			return

@@ -85,10 +85,10 @@ func renditionCoverageError(tracks []*ipcpb.StreamTrack) error {
 }
 
 // recordingDurationError rejects a recording shorter than the source by more
-// than the rendition shortfall allowance. sourceDurationMs comes from the
-// readiness probe, which can understate a source but never overstates it, so
-// it only ever lets a short recording through, never rejects a full one.
-// Unknown durations (zero) are not judged.
+// than the rendition shortfall allowance. sourceDurationMs is the longer of
+// what the processing stream played and the media span of the source's
+// header (processingSourceDurationMs); neither overstates the source, so it
+// never rejects a full recording. Unknown durations (zero) are not judged.
 func recordingDurationError(mediaDurationMs, sourceDurationMs int64) error {
 	if mediaDurationMs <= 0 || sourceDurationMs <= 0 {
 		return nil
@@ -101,7 +101,7 @@ func recordingDurationError(mediaDurationMs, sourceDurationMs int64) error {
 
 // vodOutputError is the gate a processed VOD recording passes before it is
 // published: every recorded rendition covers its source and the recording
-// covers the source duration the readiness probe measured. inputOutputs are
+// covers the source duration (recordingDurationError). inputOutputs are
 // the readiness outputs, which describe the processing input.
 func vodOutputError(recordingEnd ProcessingRecordingEndEvent, inputOutputs map[string]string, sourceDurationMs int64) error {
 	err := renditionCoverageError(recordingEnd.FullTracks)

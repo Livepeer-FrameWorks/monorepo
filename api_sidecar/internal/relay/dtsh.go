@@ -99,6 +99,7 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 				return
 			}
 			defer f.Close()
+			noteProcessingInputHeader(kind, hash, localPath)
 			http.ServeContent(c.Writer, c.Request, filepath.Base(localPath), info.ModTime(), f)
 			return
 		}
@@ -200,6 +201,7 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 	if c.Request.Method == http.MethodHead {
 		return
 	}
+	noteProcessingInputHeaderBytes(kind, hash, result.body)
 	if _, writeErr := c.Writer.Write(result.body); writeErr != nil && s.logger != nil {
 		s.logger.WithError(writeErr).Debug("relay dtsh stream aborted")
 	}
@@ -627,6 +629,7 @@ func (s *Server) putSidecarWithStream(c *gin.Context, kind, streamInternal strin
 		s.serverError(c, "rename sidecar", err)
 		return
 	}
+	noteProcessingInputHeader(kind, hash, localPath)
 
 	// Persisting the freshly-generated .dtsh to durable storage is the freeze subsystem's job, via the
 	// server-assigned STAGED publication: OnLocalDtshGenerated reports the index, also when the media is only

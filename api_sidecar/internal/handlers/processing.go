@@ -1180,6 +1180,7 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	defer relay.TakeProcessingInputDefect(req.GetArtifactHash())
 	relay.TakeProcessingInputUnavailable(req.GetArtifactHash())
 	defer relay.TakeProcessingInputUnavailable(req.GetArtifactHash())
+	defer relay.ForgetProcessingInputHeader(req.GetArtifactHash())
 	processesJSON := strings.TrimSpace(req.GetProcessesJson())
 	if processesJSON == "" {
 		h.sendResult(send, req.GetJobId(), "failed", "processing job is missing processes_json", nil, "", 0)
@@ -1404,7 +1405,8 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 	if first, err := strconv.ParseFloat(outputs["source_first_ms"], 64); err == nil {
 		sourceStartMs = first
 	}
-	sourceEndMs := sourceStartMs + float64(sourceDurationMs)
+	sourceEndMs := processingSourceEndMs(req.GetArtifactHash(), sourceStartMs, sourceStartMs+float64(sourceDurationMs))
+	sourceDurationMs = processingSourceDurationMs(req.GetArtifactHash(), sourceDurationMs)
 	sampleSourceEnd := func() {
 		if data, err := h.getActiveProcessingStreamData(mistClient, streamName); err == nil {
 			if first, ok := mapInt64(data, "firstms"); ok {
@@ -1414,6 +1416,8 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 				sourceEndMs = max(sourceEndMs, float64(end))
 			}
 		}
+		sourceDurationMs = processingSourceDurationMs(req.GetArtifactHash(), sourceDurationMs)
+		sourceEndMs = processingSourceEndMs(req.GetArtifactHash(), sourceStartMs, sourceEndMs)
 	}
 	h.sendSourceStaged(send, req.GetJobId(), sourceDurationMs, stagedProcessingSourceSize(req.GetArtifactHash(), stagedSourcePath))
 
@@ -1482,13 +1486,17 @@ func (h *ProcessingJobHandler) Handle(req *ipcpb.ProcessingJobRequest, send func
 		recordingEnd = nil
 		awaitRecordingEnd.stop()
 		var waitErr error
+		priorDuration := sourceDurationMs
 		outputs, sourceDurationMs, waitErr = h.waitForProcessingStreamReady(context.Background(), log, mistClient, req, streamName, effectiveProcessesJSON, processExitCh, processAVCh, livepeerSegmentCh, ignoredProcessExitBootCounts)
 		if waitErr != nil {
 			h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 			h.sendResult(send, req.GetJobId(), processingReadinessFailureStatus(waitErr), fmt.Sprintf("livepeer fallback readiness: %v", waitErr), processingReadinessFailureOutputs(waitErr), "", 0)
 			return false
 		}
-		sourceEndMs = max(sourceEndMs, sourceStartMs+float64(sourceDurationMs))
+		// The restarted stream lists only what it has played again; the
+		// source is as long as the previous generation found it.
+		sourceEndMs = processingSourceEndMs(req.GetArtifactHash(), sourceStartMs, max(sourceEndMs, sourceStartMs+float64(sourceDurationMs)))
+		sourceDurationMs = processingSourceDurationMs(req.GetArtifactHash(), max(priorDuration, sourceDurationMs))
 		currentPushStartedAt = time.Now().Unix()
 		activePushID, pushTargetURI, pushErr = h.startProcessingPush(log, mistClient, req, outputDir, streamName, outputPath, h.processingRecordingSelector(log, mistClient, streamName, effectiveProcessesJSON, outputs))
 		if pushErr != nil {
@@ -1697,6 +1705,22 @@ loop:
 		}
 	}
 
+	// Source bytes storage never delivered mean Mist did not read the whole
+	// source, however it ended the recording: its input and processes take a
+	// silent source for its end and finish cleanly with the media they had.
+	if relay.ProcessingInputFailing(req.GetArtifactHash()) {
+		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
+		incomplete := errors.New("recording ended before storage delivered the whole source")
+		if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, incomplete) {
+			return
+		}
+		if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
+			log.Warn("Processing stream still active after cleanup; the retry may attach to it")
+		}
+		h.sendResult(send, req.GetJobId(), processingResultRetryable, incomplete.Error(), nil, "", 0)
+		return
+	}
+
 	if recordingEnd != nil {
 		if err := validateProcessingRecordingEnd(*recordingEnd, outputPath); err != nil {
 			log.WithError(err).WithFields(logging.Fields{
@@ -1716,7 +1740,9 @@ loop:
 		}
 		// Every recorded rendition must cover the source it was made from,
 		// whichever path (Livepeer, fallback, local AV) produced it, and the
-		// recording must cover the source as the readiness probe measured it.
+		// recording must cover the source: the longer of what the processing
+		// stream played and the length the source's header states.
+		sourceDurationMs = processingSourceDurationMs(req.GetArtifactHash(), sourceDurationMs)
 		if err := vodOutputError(*recordingEnd, outputs, sourceDurationMs); err != nil {
 			h.logProcessingTrackDivergence(log, mistClient, streamName, recordingEnd.Tracks)
 			log.WithError(err).Error("Processed output does not hold the source; refusing to publish")
@@ -2061,6 +2087,30 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 			return nil, 0, ctx.Err()
 		}
 	}
+}
+
+// processingSourceDurationMs is the source duration a processing attempt's
+// output must cover: the longer of observedMs, what the realtime processing
+// stream has played, and the media span of the source's header, which the
+// relay recorded when MistServer read or wrote the input's index. The stream
+// lists only what it played, so a source that stopped delivering would
+// otherwise look exactly as long as the media Mist got from it.
+func processingSourceDurationMs(artifactHash string, observedMs int64) int64 {
+	if span, ok := relay.ProcessingInputHeaderSpanMs(artifactHash); ok {
+		return max(observedMs, span)
+	}
+	return observedMs
+}
+
+// processingSourceEndMs is the source end a processing attempt's video
+// renditions must reach: the later of observedEndMs and sourceStartMs plus the
+// video span of the source's header. Video renditions are held to the video
+// span alone, since a source's audio may run past its video.
+func processingSourceEndMs(artifactHash string, sourceStartMs, observedEndMs float64) float64 {
+	if span, ok := relay.ProcessingInputHeaderVideoSpanMs(artifactHash); ok {
+		return max(observedEndMs, sourceStartMs+float64(span))
+	}
+	return observedEndMs
 }
 
 func sourceDurationFromOutputs(outputs map[string]string) int64 {
