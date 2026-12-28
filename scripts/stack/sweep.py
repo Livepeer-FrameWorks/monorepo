@@ -18,7 +18,8 @@ properties of every entity the run created, whichever scenario created it:
              and none failed; every segment the reclaim sweep deleted lies in
              the finalized artifact of the chapter that owns it; every ended
              recording's status agrees with the media its segment ledger and
-             chapters hold, and no segment stays unstored on a connected node
+             chapters hold, and no segment stays unstored on a connected node;
+             no recording or chapter would go before the customer chose
   doctor     the operator CLI's cluster doctor reports no unexplained FAIL; when
              a Kafka controller restarted inside the doctor's quorum window,
              every Kafka KRaft quorum check ran and passed
@@ -47,6 +48,7 @@ Subcommands:
   leftovers <file> edge files of deleted artifacts in {"deleted":[...],"edges":{...}}
   reclaimed <file> reclaimed segments whose copies remain or whose chapter artifact lacks them in {"segments":[...]}
   recordings <file> status/media disagreements of {"nowMs":N,"recordings":[...]}
+  retention <file> recordings kept shorter than chosen of {"recordings":[...]}
   lifecycle <file> lifecycle alerts of {"first":[exposition...],"last":[exposition...]}
   lifecycle-rules <file>  LIFECYCLE_ALERTS against the alert rule file
 
@@ -748,6 +750,44 @@ def recording_status_violations(recordings, now_ms, await_ms=DVR_AWAIT_BOUND_MS)
         if not problems:
             del out[entity]
     return out, notes
+
+
+# Commodore's and the cell's clock readings of one recording's end may differ.
+RETENTION_TOLERANCE_S = 3600
+
+
+def fmt_date(seconds):
+    return time.strftime("%Y-%m-%d %H:%M", time.gmtime(seconds))
+
+
+def retention_choice_violations(recordings):
+    """Ended recordings that their cell would delete before the customer's
+    choice, per "dvr <hash>" entity. Each carries dvr, endedS, unresolved (the
+    choice could not be read when it was created and nothing settled it since),
+    choiceDays (0 = keep forever, None = not recorded), override (the retention
+    was set on the recording itself), overrideUntilS (None = keep forever) and
+    media ([{hash, untilS}], the recording and its chapters at the cell, untilS
+    None = keep forever). A horizon later than the choice is no violation: it may
+    have been granted."""
+    out = {}
+    for rec in recordings:
+        problems = []
+        if rec["unresolved"]:
+            problems.append("the customer's retention choice was never settled")
+        elif rec["override"] or rec["choiceDays"] is not None:
+            if rec["override"]:
+                chosen = rec["overrideUntilS"]
+            else:
+                chosen = rec["endedS"] + rec["choiceDays"] * 86400 if rec["choiceDays"] else None
+            for m in rec["media"]:
+                if m["untilS"] is None or (chosen is not None and m["untilS"] + RETENTION_TOLERANCE_S >= chosen):
+                    continue
+                want = "forever" if chosen is None else f"until {fmt_date(chosen)}"
+                what = "it" if m["hash"] == rec["dvr"] else f"its chapter {m['hash'][:12]}"
+                problems.append(f"{what} is kept until {fmt_date(m['untilS'])}, but the customer chose {want}")
+        if problems:
+            out[f"dvr {rec['dvr']}"] = problems
+    return out
 
 
 # ---- allowlist, scenario attribution, result lines ---------------------------
@@ -1504,6 +1544,7 @@ def run(args):
     media_index_checks(report, src, foghorn_dbs, since, owned)
     thumbnail_leftover_checks(report, src, foghorn_dbs)
     dvr_status_checks(report, src, foghorn_dbs, since, deadline, owned=owned)
+    dvr_retention_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + RETENTION_SETTLE_S), owned=owned)
     # Foghorn's recovery drain re-sends an owed stop once it is two minutes old.
     dvr_stop_obligation_checks(report, src, foghorn_dbs, since, max(deadline, time.time() + 300), owned=owned)
 
@@ -1826,6 +1867,61 @@ def dvr_status_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=
     report.note("dvr", f"{len(recs) - len(bad)}/{len(recs)} ended recording(s) hold the media their status says")
 
 
+# Commodore settles a retention it could not read within one pass of its sweep
+# (5 minutes).
+RETENTION_SETTLE_S = 420
+
+
+def collect_recording_retention(src, foghorn_dbs, since, owned=None):
+    """The ended recordings created since the run started, for
+    retention_choice_violations; None when a database is unreadable."""
+    t, recs = src.tenant, {}
+    choices = src.pg("commodore", f"""SELECT dvr_hash, retention_unresolved, COALESCE(retention_choice_days::text, ''),
+        COALESCE(retention_source, '') = 'per_asset_override', COALESCE(floor(EXTRACT(EPOCH FROM retention_override_until))::bigint::text, '')
+        FROM commodore.dvr_recordings WHERE tenant_id = '{t}' AND created_at >= to_timestamp({int(since)})""")
+    if choices is None:
+        return None
+    choice = {r[0]: r[1:] for r in choices}
+    for db in foghorn_dbs:
+        rows = src.pg(db, f"""SELECT a.artifact_hash, m.artifact_hash, COALESCE(floor(EXTRACT(EPOCH FROM m.retention_until))::bigint::text, ''),
+            floor(EXTRACT(EPOCH FROM a.ended_at))::bigint, extract(epoch FROM a.created_at)::bigint,
+            COALESCE(a.stream_internal_name, ''), COALESCE(a.stream_id::text, '')
+            FROM foghorn.artifacts a JOIN foghorn.artifacts m ON m.tenant_id = a.tenant_id AND m.status <> 'deleted'
+                AND (m.artifact_hash = a.artifact_hash OR m.artifact_hash IN
+                    (SELECT c.playback_artifact_hash FROM foghorn.dvr_chapters c WHERE c.artifact_hash = a.artifact_hash))
+            WHERE a.artifact_type = 'dvr' AND a.status IN ('completed', 'completed_partial', 'failed') AND a.ended_at IS NOT NULL
+              AND NOT a.federated_pointer AND a.tenant_id = '{t}' AND a.created_at >= to_timestamp({int(since)})""")
+        if rows is None:
+            return None
+        for h, media, until, ended, created, stream, stream_id in rows:
+            if h not in choice or not in_artifact_scope(owned, h, stream, stream_id):
+                continue
+            unresolved, days, override, override_until = choice[h]
+            rec = recs.setdefault(h, {"dvr": h, "endedS": int(ended), "unresolved": unresolved == "t",
+                                      "choiceDays": int(days) if days else None, "override": override == "t",
+                                      "overrideUntilS": int(override_until) if override_until else None,
+                                      "media": [], "createdAt": int(created), "ids": (h, stream, bare_name(stream))})
+            rec["media"].append({"hash": media, "untilS": int(until) if until else None})
+    return recs
+
+
+def dvr_retention_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=None):
+    """No ended recording goes before the customer chose, in either cell."""
+    while True:
+        recs = collect_recording_retention(src, foghorn_dbs, since, owned)
+        if recs is None:
+            report.block("dvr", "recording retention or the customer's choice unreadable")
+            return
+        bad = retention_choice_violations(list(recs.values()))
+        if not bad or time.time() >= deadline:
+            break
+        time.sleep(poll)
+    for entity, problems in sorted(bad.items()):
+        rec = recs[entity[4:]]
+        report.check("dvr", entity, problems, at=rec["createdAt"], ids=rec["ids"])
+    report.note("dvr", f"{len(recs) - len(bad)}/{len(recs)} ended recording(s) are kept as long as the customer chose")
+
+
 def dvr_stop_obligation_checks(report, src, foghorn_dbs, since, deadline, poll=10, owned=None):
     """Every recording created during the run ends owing its edge no stop. An owed
     stop is re-sent until the edge's DVRStopped settles the recording, so one
@@ -2074,6 +2170,8 @@ def main(argv):
     rc.add_argument("file")
     rs = sub.add_parser("recordings")
     rs.add_argument("file")
+    rc2 = sub.add_parser("retention")
+    rc2.add_argument("file")
     lo = sub.add_parser("leftovers")
     lo.add_argument("file")
     mi = sub.add_parser("media-index")
@@ -2155,6 +2253,9 @@ def main(argv):
         for k, lines in sorted(notes.items()):
             for line in lines:
                 print(f"NOTE  {k}: {line}")
+        problems = [f"{k}: {p}" for k, ps in sorted(bad.items()) for p in ps]
+    elif o.cmd == "retention":
+        bad = retention_choice_violations(json.load(open(o.file))["recordings"])
         problems = [f"{k}: {p}" for k, ps in sorted(bad.items()) for p in ps]
     elif o.cmd == "leftovers":
         doc = json.load(open(o.file))

@@ -99,6 +99,27 @@ func TestStackCLIClusterContextLoadsAsClusterManifest(t *testing.T) {
 	}
 }
 
+// A command about media of cell B has to reach cell B's Foghorn.
+func TestStackCLIClusterContextReachesTheNamedCell(t *testing.T) {
+	writeStackCLIContext(t, `stack_cli_cluster_context "$STACK_STATE_DIR/work" demo-media-us b`)
+	rc, err := resolveClusterManifest(newClusterEdgesRolloutStatusCmd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Cleanup()
+	if svc := rc.Manifest.Services["foghorn-b"]; svc.Cluster != "demo-media-us" || svc.Host != "stack-b" {
+		t.Fatalf("cell B's Foghorn entry = %+v", svc)
+	}
+	cfg, err := fwcfg.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := cfg.Contexts["stack"]
+	if ctx.ClusterID != "demo-media-us" || !strings.HasPrefix(ctx.Endpoints.FoghornGRPCAddr, "foghorn-b:") {
+		t.Fatalf("stack context: cluster_id=%q foghorn_grpc_addr=%q, want demo-media-us and cell B's Foghorn", ctx.ClusterID, ctx.Endpoints.FoghornGRPCAddr)
+	}
+}
+
 // The default stack manifest carries only the service token's env file; a
 // cluster command refuses it, which is why cluster commands need the cluster
 // context.

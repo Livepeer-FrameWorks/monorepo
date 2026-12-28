@@ -536,6 +536,31 @@ recent() {
 }
 expect "a pending segment a minute after the end passes" recent
 
+# ---- retention against the customer's choice -----------------------------------------
+# kept <choice days|null> <recording kept days|null> <chapter kept days|null> [jq edit]:
+# a recording that ended at 1766300000 with one chapter.
+kept() {
+  jq -n --argjson days "$1" --argjson rec "$2" --argjson chapter "$3" 'def at: if . == null then null else 1766300000 + . * 86400 end;
+    {recordings: [{dvr: "20261228retentionfixture0000001", endedS: 1766300000, unresolved: false, choiceDays: $days, override: false,
+      overrideUntilS: null, media: [{hash: "20261228retentionfixture0000001", untilS: ($rec|at)}, {hash: "c0ffee0000000001", untilS: ($chapter|at)}]}]}' |
+    jq "${4:-.}" >"$work/kept.json"
+  sweep retention "$work/kept.json"
+}
+kept_short() { ! kept "$@"; }
+expect "a recording kept forever as chosen passes" kept 0 null null
+expect "a keep-forever recording with the 30-day substitute fails" kept_short 0 30 30
+expect "  ...naming the choice" said '^dvr 20261228retentionfixture0000001: it is kept until .*, but the customer chose forever'
+expect "a chapter that would go before its keep-forever recording fails" kept_short 0 null 30
+expect "  ...naming the chapter" said 'its chapter c0ffee000000 is kept until'
+expect "a recording kept its chosen days passes" kept 14 14 14
+expect "a recording kept shorter than its chosen days fails" kept_short 90 30 30
+expect "a recording kept longer than chosen passes" kept 14 30 null
+expect "a recording whose choice was never settled fails" kept_short null 30 30 '.recordings[0].unresolved = true'
+expect "a recording without a recorded choice is not judged" kept null 30 30
+expect "a retention set on the recording itself comes before the choice" kept 0 7 7 \
+  '.recordings[0] |= (.override = true | .overrideUntilS = 1766300000 + 7 * 86400)'
+expect "keep forever set on the recording itself is held to" kept_short 14 14 14 '.recordings[0].override = true'
+
 reclaim_scope() {
   python3 - "$here" <<'PY'
 import sys

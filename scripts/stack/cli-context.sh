@@ -24,18 +24,19 @@ export XDG_CONFIG_HOME="$STACK_STATE_DIR/cli-xdg"
 export XDG_DATA_HOME="$STACK_STATE_DIR/cli-xdg-data"
 mkdir -p "$XDG_CONFIG_HOME/frameworks" "$XDG_DATA_HOME"
 
-# stack_cli_write_config <manifest path> [cluster id]: points the stack
-# context at the manifest. With a cluster id, the context names that cluster
-# and reaches cell A's first Foghorn replica directly, on its internal gRPC
-# port. Every gRPC endpoint serves an internal-pki leaf, which the CLI
-# verifies with the internal CA, as an operator's context does.
+# stack_cli_write_config <manifest path> [cluster id] [foghorn host]: points the
+# stack context at the manifest. With a cluster id, the context names that
+# cluster and reaches one Foghorn replica directly, cell A's first unless a host
+# is named, on its internal gRPC port. Every gRPC endpoint serves an
+# internal-pki leaf, which the CLI verifies with the internal CA, as an
+# operator's context does.
 stack_cli_write_config() {
-  local manifest=$1 cluster=${2:-} cluster_line='' foghorn_line=''
+  local manifest=$1 cluster=${2:-} foghorn=${3:-foghorn} cluster_line='' foghorn_line=''
   if [ -n "$cluster" ]; then
     cluster_line="
     cluster_id: $cluster"
     foghorn_line="
-      foghorn_grpc_addr: foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}"
+      foghorn_grpc_addr: $foghorn:${FOGHORN_INTERNAL_GRPC_PORT:-18019}"
   fi
   cat >"$XDG_CONFIG_HOME/frameworks/config.yaml" <<EOF
 current: stack
@@ -58,13 +59,14 @@ contexts:
 EOF
 }
 
-# stack_cli_cluster_context <work dir> <cluster id>: writes a cluster manifest
-# for cell A into the work dir, as an operator's is: one host, the cluster,
-# its Foghorn, and the service token in its env files. The stack context then
-# names that cluster and manifest.
+# stack_cli_cluster_context <work dir> <cluster id> [a|b]: writes a cluster
+# manifest for that cell (A by default) into the work dir, as an operator's is:
+# one host, the cluster, its Foghorn, and the service token in its env files. The
+# stack context then names that cluster and manifest and reaches that cell.
 stack_cli_cluster_context() {
-  local work=$1 cluster=$2
+  local work=$1 cluster=$2 cell=${3:-a} foghorn=foghorn
   [ -n "$work" ] && [ -n "$cluster" ] || { echo 'stack_cli_cluster_context: need a work dir and a cluster id' >&2; return 2; }
+  [ "$cell" = a ] || foghorn=foghorn-$cell
   mkdir -p "$work" && cp "$STACK_STATE_DIR/cli-auth.env" "$work/cli-auth.env" || return 1
   cat >"$work/cli-manifest.yaml" <<YAML
 version: v1
@@ -74,24 +76,24 @@ root_domain: frameworks.test
 env_files:
   - cli-auth.env
 hosts:
-  stack-a:
+  stack-$cell:
     external_ip: 127.0.0.1
     cluster: $cluster
 clusters:
   $cluster:
-    name: Stack Media A
+    name: Stack Media $(tr a-z A-Z <<<"$cell")
     type: edge
-    cell: cell-a
-    control_cell: cell-a
+    cell: cell-$cell
+    control_cell: cell-$cell
 services:
-  foghorn-a:
+  foghorn-$cell:
     enabled: true
     mode: native
     deploy: foghorn
-    host: stack-a
+    host: stack-$cell
     cluster: $cluster
 YAML
-  stack_cli_write_config "$work/cli-manifest.yaml" "$cluster"
+  stack_cli_write_config "$work/cli-manifest.yaml" "$cluster" "$foghorn"
 }
 
 manifest_path=${STACK_CLI_MANIFEST:-$STACK_STATE_DIR/cli-manifest.yaml}

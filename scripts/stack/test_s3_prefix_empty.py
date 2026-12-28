@@ -5,6 +5,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 
@@ -64,6 +65,41 @@ class PrefixEmptyTest(unittest.TestCase):
 
     def test_rejected_credentials_refuse(self):
         self.assertEqual(self.run_check("forbidden"), 2)
+
+
+class TakeObjectTest(unittest.TestCase):
+    def test_saves_the_object_and_deletes_it(self):
+        objects, calls = {"/bucket/vod/a.mkv": b"media"}, []
+
+        class Objects(Store):
+            def do_GET(self):
+                calls.append("GET")
+                body = objects.get(self.path)
+                self.send_response(200 if body else 404)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def do_DELETE(self):
+                calls.append("DELETE")
+                objects.pop(self.path, None)
+                self.send_response(204)
+                self.end_headers()
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Objects)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        env = dict(os.environ, STACK_S3_ENDPOINT=f"http://127.0.0.1:{server.server_address[1]}")
+        with tempfile.TemporaryDirectory() as folder:
+            target = pathlib.Path(folder, "original")
+            take = [sys.executable, str(SCRIPT.with_name("s3-take-object.py")), "s3://bucket/vod/a.mkv", str(target)]
+            first = subprocess.run(take, env=env, capture_output=True, text=True)
+            self.assertEqual(first.returncode, 0, first.stderr)
+            self.assertEqual((target.read_bytes(), objects), (b"media", {}))
+            # An object that is not there is reported, not deleted once more.
+            self.assertNotEqual(subprocess.run(take, env=env, capture_output=True).returncode, 0)
+        server.shutdown()
+        server.server_close()
+        self.assertEqual(calls, ["GET", "DELETE", "GET"])
 
 
 if __name__ == "__main__":
