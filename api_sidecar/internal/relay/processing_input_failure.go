@@ -136,7 +136,10 @@ type processingInputRead struct {
 	// sourceOffsetUnknown until the response's range is known.
 	next      int64
 	waitSince time.Time
-	writeErr  error
+	// writing is set while a Write to the reader is in progress: bytes the
+	// source delivered are then waiting on the reader, not on storage.
+	writing  bool
+	writeErr error
 }
 
 func newProcessingInputRead(w gin.ResponseWriter, hash string) *processingInputRead {
@@ -144,9 +147,13 @@ func newProcessingInputRead(w gin.ResponseWriter, hash string) *processingInputR
 }
 
 func (r *processingInputRead) Write(p []byte) (int, error) {
+	r.mu.Lock()
+	r.writing = true
+	r.mu.Unlock()
 	n, err := r.ResponseWriter.Write(p)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.writing = false
 	if n > 0 {
 		noteProcessingInputServed(r.hash, r.next, r.next+int64(n))
 		r.next += int64(n)
@@ -178,7 +185,8 @@ var processingInputSilenceCheck = 250 * time.Millisecond
 
 // watch notes the source as failing once the upstream has kept the reader
 // waiting mistSourceReadTimeout for its next byte, while the read is still
-// open: Mist gives a silent source up and may end its stream as finished
+// open and no write to the reader is in progress (a reader that reads slowly
+// holds the source's bytes up itself): Mist gives a silent source up and may end its stream as finished
 // long before the relay's own upstream attempt runs out. A byte served later
 // ends the note (noteProcessingInputServed). The returned func ends the watch.
 func (r *processingInputRead) watch() func() {
@@ -193,7 +201,7 @@ func (r *processingInputRead) watch() func() {
 			case <-ticker.C:
 				r.mu.Lock()
 				silent := time.Since(r.waitSince)
-				if r.writeErr == nil && silent >= mistSourceReadTimeout {
+				if r.writeErr == nil && !r.writing && silent >= mistSourceReadTimeout {
 					noteProcessingInputFailure(r.hash, r.next, upstreamSilenceError{silent: silent.Round(time.Second)})
 				}
 				r.mu.Unlock()

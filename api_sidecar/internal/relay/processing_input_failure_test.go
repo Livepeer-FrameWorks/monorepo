@@ -3,6 +3,7 @@ package relay
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -252,6 +253,34 @@ func TestProcessingInputSilenceIsNotedWhileTheReadIsOpen(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	<-readDone
+}
+
+// A reader that stops reading a response storage delivers in full, as Mist
+// does with the rest of an open-ended range it does not need yet, keeps the
+// relay's write waiting on itself: that is no silence of the source.
+func TestProcessingInputSlowReaderIsNotASilentSource(t *testing.T) {
+	const size = 64 << 20
+	ts := processingInputRelay(t, newStallUpstream(t, patternBody(size), func(int, *http.Request) int { return -1 }), "slowreader", size, size)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/internal/artifact/upload/slowreader.mp4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Range", "bytes=0-")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.ReadFull(resp.Body, make([]byte, 1024)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(mistSourceReadTimeout + 2*time.Second)
+	for time.Now().Before(deadline) {
+		if ProcessingInputFailing("slowreader") {
+			t.Fatal("a reader that paused reading a source storage delivered was noted as a silent source")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // A reader that closes a response it is being served, as Mist does to read
