@@ -69,11 +69,15 @@ local_jobs_have_reserved_capacity() {
     'wait_reason',wait_reason)), '[]')::text FROM foghorn.processing_jobs
     WHERE tenant_id='$STACK_TENANT_ID' AND artifact_hash IN ('${local_hashes[0]}','${local_hashes[1]}')") || return 1
   # Adaptive encoder plans may safely admit both jobs. Require durable memory
-  # reservations within the node's reported budget, or real retry-free backpressure.
+  # reservations within the node's reported budget, or real retry-free
+  # backpressure: a queued job waits for the node's memory or its processing
+  # slots (a two-CPU edge runs one job at a time), and a job may finish
+  # between two polls.
   jq -e 'length==2 and all(.[]; .retry_count==0) and
     any(.[]; .status=="processing" and .memory_reserved_bytes>0) and
     all(.[]; ((.status=="processing" or .status=="dispatched") and .memory_reserved_bytes>0 and (.processing_node_id|length)>0)
-      or (.status=="queued" and .wait_reason=="memory"))' <<<"$rows" >/dev/null || return 1
+      or (.status=="queued" and (.wait_reason=="memory" or .wait_reason=="slots"))
+      or .status=="completed")' <<<"$rows" >/dev/null || return 1
   while IFS='|' read -r node reserved; do
     [ -n "$node" ] || return 1
     budget=$(stack_exec foghorn-redis valkey-cli --raw get "{$CELL_A_CLUSTER}:nodes:$node") || return 1
