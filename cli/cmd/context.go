@@ -262,6 +262,8 @@ func newContextShowCmd() *cobra.Command {
 			fmt.Fprintf(cmd.OutOrStdout(), "  foghorn grpc:        %s\n", ep.FoghornGRPCAddr)
 			fmt.Fprintf(cmd.OutOrStdout(), "  decklog grpc:        %s\n", ep.DecklogGRPCAddr)
 			fmt.Fprintf(cmd.OutOrStdout(), "  navigator grpc:      %s\n", ep.NavigatorGRPCAddr)
+			fmt.Fprintf(cmd.OutOrStdout(), "  lookout grpc:        %s\n", ep.LookoutGRPCAddr)
+			fmt.Fprintf(cmd.OutOrStdout(), "  skipper grpc:        %s\n", ep.SkipperGRPCAddr)
 			fmt.Fprintf(cmd.OutOrStdout(), "Executor: %s\n", c.Executor.Type)
 			return nil
 		},
@@ -335,6 +337,10 @@ func setEndpointURL(ep *fwcfg.Endpoints, svc, url string) error {
 		ep.DecklogGRPCAddr = url
 	case "navigator-grpc":
 		ep.NavigatorGRPCAddr = url
+	case "lookout-grpc":
+		ep.LookoutGRPCAddr = url
+	case "skipper-grpc":
+		ep.SkipperGRPCAddr = url
 	default:
 		return fmt.Errorf("unknown service: %s", svc)
 	}

@@ -12,6 +12,8 @@ type Endpoints struct {
 	SignalmanWSURL        string `yaml:"signalman_ws_url" json:"signalman_ws_url"`
 	SignalmanGRPCAddr     string `yaml:"signalman_grpc_addr" json:"signalman_grpc_addr"`
 	NavigatorGRPCAddr     string `yaml:"navigator_grpc_addr" json:"navigator_grpc_addr"`
+	LookoutGRPCAddr       string `yaml:"lookout_grpc_addr" json:"lookout_grpc_addr"`
+	SkipperGRPCAddr       string `yaml:"skipper_grpc_addr" json:"skipper_grpc_addr"`
 
 	// TLS configuration for external (non-mesh) connections
 	UseTLS        bool   `yaml:"use_tls" json:"use_tls"`                 // Enable TLS for gRPC connections (via Caddy proxy)

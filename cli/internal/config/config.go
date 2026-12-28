@@ -24,6 +24,8 @@ func defaultEndpoints() Endpoints {
 		SignalmanWSURL:        "ws://localhost:18009",
 		SignalmanGRPCAddr:     "localhost:19005",
 		NavigatorGRPCAddr:     "localhost:18011",
+		LookoutGRPCAddr:       "localhost:19008",
+		SkipperGRPCAddr:       "localhost:19007",
 	}
 }
 

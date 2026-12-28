@@ -88,6 +88,16 @@ var grpcServices = map[string]serviceSpec{
 		manifestID: "navigator",
 		localAddr:  func(ep fwcfg.Endpoints) string { return ep.NavigatorGRPCAddr },
 	},
+	"lookout": {
+		configName: "lookout_grpc_addr",
+		manifestID: "lookout",
+		localAddr:  func(ep fwcfg.Endpoints) string { return ep.LookoutGRPCAddr },
+	},
+	"skipper": {
+		configName: "skipper_grpc_addr",
+		manifestID: "skipper",
+		localAddr:  func(ep fwcfg.Endpoints) string { return ep.SkipperGRPCAddr },
+	},
 	"foghorn": {
 		configName: "foghorn_grpc_addr",
 		manifestID: "foghorn",
