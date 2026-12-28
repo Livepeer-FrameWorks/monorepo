@@ -2,7 +2,6 @@ package relay
 
 import (
 	"os"
-	"slices"
 	"sync"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dtsh"
@@ -15,14 +14,14 @@ import (
 // it holds the source's whole length.
 var processingInputHeaderSpans sync.Map
 
-// headerSpans are an index's spans in milliseconds: media over its audio and
-// video tracks together, video over its video tracks alone (zero without
-// video).
+// headerSpans are an index's spans in milliseconds: video from the earliest
+// video start to the latest video end (zero without video), and audio the
+// span of its shortest audio track (zero without audio).
 type headerSpans struct {
-	media, video int64
+	video, audio int64
 }
 
-// noteProcessingInputHeader records the media span of the index at path when
+// noteProcessingInputHeader records the spans of the index at path when
 // it belongs to a processing input (kind upload).
 func noteProcessingInputHeader(kind, assetHash, path string) {
 	if kind != "upload" || assetHash == "" {
@@ -35,9 +34,9 @@ func noteProcessingInputHeader(kind, assetHash, path string) {
 	noteProcessingInputHeaderBytes(kind, assetHash, data)
 }
 
-// noteProcessingInputHeaderBytes records the media span of the index data
-// when it belongs to a processing input (kind upload). An index that cannot
-// be read or holds no audio or video span replaces nothing.
+// noteProcessingInputHeaderBytes records the spans of the index data when it
+// belongs to a processing input (kind upload). An index that cannot be read
+// or holds no audio or video span replaces nothing.
 func noteProcessingInputHeaderBytes(kind, assetHash string, data []byte) {
 	if kind != "upload" || assetHash == "" {
 		return
@@ -46,18 +45,33 @@ func noteProcessingInputHeaderBytes(kind, assetHash string, data []byte) {
 	if err != nil {
 		return
 	}
-	if media := spanMs(spans, "video", "audio"); media > 0 {
-		processingInputHeaderSpans.Store(assetHash, headerSpans{media: media, video: spanMs(spans, "video")})
+	header := headerSpans{video: videoSpanMs(spans), audio: shortestAudioSpanMs(spans)}
+	if header.video > 0 || header.audio > 0 {
+		processingInputHeaderSpans.Store(assetHash, header)
 	}
 }
 
-// spanMs is the span from the earliest start to the latest end of an
-// index's tracks of the given types.
-func spanMs(spans []dtsh.TrackSpan, types ...string) int64 {
+// shortestAudioSpanMs is the span of an index's shortest audio track.
+func shortestAudioSpanMs(spans []dtsh.TrackSpan) int64 {
+	var shortest int64
+	for _, s := range spans {
+		if s.Type != "audio" || s.LastMs <= s.FirstMs {
+			continue
+		}
+		if span := s.LastMs - s.FirstMs; shortest == 0 || span < shortest {
+			shortest = span
+		}
+	}
+	return shortest
+}
+
+// videoSpanMs is the span from the earliest start to the latest end of an
+// index's video tracks.
+func videoSpanMs(spans []dtsh.TrackSpan) int64 {
 	var first, last int64
 	found := false
 	for _, s := range spans {
-		if !slices.Contains(types, s.Type) || s.LastMs <= s.FirstMs {
+		if s.Type != "video" || s.LastMs <= s.FirstMs {
 			continue
 		}
 		if !found || s.FirstMs < first {
@@ -74,12 +88,17 @@ func spanMs(spans []dtsh.TrackSpan, types ...string) int64 {
 	return last - first
 }
 
-// ProcessingInputHeaderSpanMs returns the media span (audio and video
-// together) of the index MistServer last read or wrote for assetHash's
-// processing input.
+// ProcessingInputHeaderSpanMs returns the span every recording of assetHash's
+// processing input must cover, from the index MistServer last read or wrote
+// for it: its video span, or for a source without video its shortest audio
+// track's. A recording carries the source's video but not necessarily every
+// audio track, so a longer audio track bounds nothing.
 func ProcessingInputHeaderSpanMs(assetHash string) (int64, bool) {
 	spans, ok := processingInputHeader(assetHash)
-	return spans.media, ok
+	if spans.video > 0 {
+		return spans.video, ok
+	}
+	return spans.audio, ok && spans.audio > 0
 }
 
 // ProcessingInputHeaderVideoSpanMs returns the video span of the index

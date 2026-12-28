@@ -238,12 +238,19 @@ func (h *ProcessingJobHandler) reportSourceStall(log *logrus.Entry, mistClient *
 	if !errors.As(err, &stall) {
 		return false
 	}
+	h.sendSourceStall(log, mistClient, send, jobID, streamName, stall)
+	return true
+}
+
+// sendSourceStall reports a torn-down attempt as the source stall stall,
+// once its processing stream has stopped.
+func (h *ProcessingJobHandler) sendSourceStall(log *logrus.Entry, mistClient *mist.Client, send func(*ipcpb.ControlMessage), jobID, streamName string, stall *processingSourceStallError) {
+	var err error = stall
 	log.WithError(err).Warn("Processing attempt ended while storage did not deliver its source; requeueing")
 	if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
 		log.Warn("Processing stream still active after cleanup; the retry may attach to it")
 	}
 	h.sendResult(send, jobID, processingResultRetryable, err.Error(), processingReadinessFailureOutputs(err), "", 0)
-	return true
 }
 
 // sourceDownloadError is a failed direct download of a job's source: a source

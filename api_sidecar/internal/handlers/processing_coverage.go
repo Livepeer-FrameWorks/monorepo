@@ -86,9 +86,9 @@ func renditionCoverageError(tracks []*ipcpb.StreamTrack) error {
 
 // recordingDurationError rejects a recording shorter than the source by more
 // than the rendition shortfall allowance. sourceDurationMs is the longer of
-// what the processing stream played and the media span of the source's
-// header (processingSourceDurationMs); neither overstates the source, so it
-// never rejects a full recording. Unknown durations (zero) are not judged.
+// what the processing stream played and the span the source's header bounds
+// every recording by (processingSourceDurationMs); neither overstates what a
+// full recording holds, so it never rejects one. Unknown durations (zero) are not judged.
 func recordingDurationError(mediaDurationMs, sourceDurationMs int64) error {
 	if mediaDurationMs <= 0 || sourceDurationMs <= 0 {
 		return nil

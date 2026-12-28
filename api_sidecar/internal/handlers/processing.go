@@ -1708,16 +1708,12 @@ loop:
 	// Source bytes storage never delivered mean Mist did not read the whole
 	// source, however it ended the recording: its input and processes take a
 	// silent source for its end and finish cleanly with the media they had.
-	if relay.ProcessingInputFailing(req.GetArtifactHash()) {
+	// The note is taken before cleanup: stopping the stream closes Mist's
+	// reads, and a write they cut short could otherwise end the note first.
+	if reason, failing := relay.TakeProcessingInputFailure(req.GetArtifactHash()); failing {
 		h.cleanupFailedProcessing(log, mistClient, streamName, outputPath)
 		incomplete := errors.New("recording ended before storage delivered the whole source")
-		if h.reportSourceStall(log, mistClient, send, req.GetJobId(), streamName, incomplete) {
-			return
-		}
-		if !waitProcessingStreamStopped(mistClient, streamName, processingStreamStopTimeout) {
-			log.Warn("Processing stream still active after cleanup; the retry may attach to it")
-		}
-		h.sendResult(send, req.GetJobId(), processingResultRetryable, incomplete.Error(), nil, "", 0)
+		h.sendSourceStall(log, mistClient, send, req.GetJobId(), streamName, &processingSourceStallError{boot: incomplete, sourceRead: reason})
 		return
 	}
 
@@ -2091,8 +2087,9 @@ func (h *ProcessingJobHandler) waitForProcessingStreamReady(ctx context.Context,
 
 // processingSourceDurationMs is the source duration a processing attempt's
 // output must cover: the longer of observedMs, what the realtime processing
-// stream has played, and the media span of the source's header, which the
-// relay recorded when MistServer read or wrote the input's index. The stream
+// stream has played, and the span the source's header bounds every recording
+// by (relay.ProcessingInputHeaderSpanMs), which the relay recorded when
+// MistServer read or wrote the input's index. The stream
 // lists only what it played, so a source that stopped delivering would
 // otherwise look exactly as long as the media Mist got from it.
 func processingSourceDurationMs(artifactHash string, observedMs int64) int64 {

@@ -204,3 +204,56 @@ func TestSourceWithAudioPastVideoIsPublished(t *testing.T) {
 		t.Fatalf("status = %q (%s), want completed", result.GetStatus(), result.GetError())
 	}
 }
+
+// The stall note is decided before the attempt is torn down: tearing the
+// stream down closes Mist's reads of the source, and a read cut short there
+// can end the note before the attempt reports it.
+func TestSourceStallNoteEndedByTeardownStillReportsTheStall(t *testing.T) {
+	setRecordingEndGraceForTest(t, 0)
+	const hash = "stallteardown"
+	geometry := recordingGeometry{width: 640, height: 360, sourceEnd: 1000, completedEnd: outageRecordedMs, processes: local180p}
+	geometry.onBoot = func() { putSourceIndexThroughRelay(t, hash, outageSourceMs) }
+	geometry.onNuke = func() { relay.TakeProcessingInputFailure(hash) }
+	hx := startRecordingGraceJob(t, "vod", hash, geometry)
+	if err := os.WriteFile(hx.outputPath, []byte("mkv bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stallJobSource(t, hash)
+	endRecordingCleanly(hx, outageRecordedMs)
+	requireSourceStall(t, hx.awaitResult(t, 45*time.Second))
+}
+
+// A source with a second audio track longer than its video is published when
+// the recording holds its video: the recording need not carry every audio
+// track, so a longer one bounds nothing.
+func TestSourceWithLongerSecondAudioIsPublished(t *testing.T) {
+	setRecordingEndGraceForTest(t, 0)
+	const hash = "headersecondaudio"
+	track := func(kind, codec string, lastMs uint64) []byte {
+		return packedObject(
+			packedMember("type", packedString(kind)),
+			packedMember("codec", packedString(codec)),
+			packedMember("firstms", packedInt(0)),
+			packedMember("lastms", packedInt(lastMs)),
+		)
+	}
+	index := dtscHeaderPacket(packedObject(
+		packedMember("version", packedInt(1)),
+		packedMember("tracks", packedObject(
+			packedMember("1", track("video", "H264", outageSourceMs)),
+			packedMember("2", track("audio", "AAC", outageSourceMs)),
+			packedMember("3", track("audio", "AAC", outageSourceMs+10000)),
+		)),
+	))
+	geometry := recordingGeometry{width: 640, height: 360, sourceEnd: 1000, completedEnd: outageSourceMs, processes: local180p}
+	geometry.onBoot = func() { putIndexThroughRelay(t, hash, index) }
+	hx := startRecordingGraceJob(t, "vod", hash, geometry)
+	if err := os.WriteFile(hx.outputPath, []byte("mkv bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	endRecordingCleanly(hx, outageSourceMs)
+	result := hx.awaitResult(t, 45*time.Second)
+	if result.GetStatus() != "completed" {
+		t.Fatalf("status = %q (%s), want completed", result.GetStatus(), result.GetError())
+	}
+}

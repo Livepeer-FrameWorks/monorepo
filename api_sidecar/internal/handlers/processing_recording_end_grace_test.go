@@ -73,6 +73,9 @@ type recordingGeometry struct {
 	// onBoot runs once, when the job first boots its stream, before the fake
 	// Mist answers: where MistServer reads its input's header.
 	onBoot func()
+	// onNuke runs when the job tears its processing stream down, where Mist
+	// closes the stream's reads.
+	onNuke func()
 }
 
 const (
@@ -148,6 +151,9 @@ func startRecordingGraceJob(t *testing.T, kind, artifactHash string, geometry ..
 			hx.nuked.Store(true)
 			hx.nukeCount.Add(1)
 			booted.Store(false)
+			if shape.onNuke != nil {
+				shape.onNuke()
+			}
 		}
 		// The processing stream is active only between a boot and a nuke, as
 		// in Mist; a job boots it only after claiming it, so the handler's
