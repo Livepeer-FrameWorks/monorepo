@@ -159,10 +159,10 @@ func (e *Eraser) Run(ctx context.Context, tenantID, requestedBy string, streamsP
 	case !authority.Expired && authority.Lifecycle == "active":
 		return Result{}, ErrTenantOpen
 	}
-	if err := p.queries.StartTenantErasure(ctx, tenantID); err != nil {
+	if err = p.queries.StartTenantErasure(ctx, tenantID); err != nil {
 		return Result{}, fmt.Errorf("record the erasure: %w", err)
 	}
-	if _, err := p.queries.RecordTenantErasureAssets(ctx, tenantID); err != nil {
+	if _, err = p.queries.RecordTenantErasureAssets(ctx, tenantID); err != nil {
 		return Result{}, fmt.Errorf("record the account's asset keys: %w", err)
 	}
 	p.run(ctx)
