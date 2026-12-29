@@ -214,6 +214,9 @@ type DVRManager struct {
 	// policy, not a liveness proof. Guarded by mutex.
 	absenceEvidence map[string]*dvrAbsenceState
 
+	// adoptedSendFunc delivers the reports of jobs rebuilt after a restart (nil = the control stream);
+	// tests read them here.
+	adoptedSendFunc func(*ipcpb.ControlMessage)
 	// nowFn is the clock (nil = time.Now); tests inject a controllable clock so the
 	// time-based absence grace/interval and the push-confirmation windows are
 	// deterministic.
@@ -1604,6 +1607,20 @@ func (dm *DVRManager) recoverOneDVRDir(dir localDVRDirectory, pushes []mist.Push
 		return
 	}
 
+	job := dm.newRecoveredDVRJobLocked(dir, meta, push.StreamName, push.ID, push.TargetURI, logger)
+	dm.startMonitor(job)
+	logger.WithFields(logging.Fields{
+		"dvr_hash":      dir.dvrHash,
+		"stream_id":     dir.streamID,
+		"push_id":       push.ID,
+		"stream_name":   push.StreamName,
+		"manifest_path": dir.manifestPath,
+	}).Warn("Recovered active DVR job from Mist after restart")
+}
+
+// newRecoveredDVRJobLocked rebuilds the job of a recording found on disk after a restart and registers
+// it; the caller starts its monitor. The caller holds dm.mutex.
+func (dm *DVRManager) newRecoveredDVRJobLocked(dir localDVRDirectory, meta dvrJobMeta, streamName string, pushID int, targetURI string, logger logging.Logger) *DVRJob {
 	duration := dvrManifestDuration(dir.manifestPath)
 	startTime := time.Now()
 	if duration > 0 {
@@ -1616,14 +1633,18 @@ func (dm *DVRManager) recoverOneDVRDir(dir localDVRDirectory, pushes []mist.Push
 		SourceURL:               meta.SourceURL,
 		writerControllerID:      meta.WriterControllerID,
 		writerConfirmedAtMillis: meta.WriterConfirmedAtMillis,
-		StreamName:              push.StreamName,
+		StreamName:              streamName,
 		Config:                  meta.dvrConfig(),
 		StartTime:               startTime,
-		PushID:                  push.ID,
+		PushID:                  pushID,
 		OutputDir:               dir.outputDir,
 		ManifestPath:            dir.manifestPath,
-		TargetURI:               push.TargetURI,
+		TargetURI:               targetURI,
 		SendFunc: func(msg *ipcpb.ControlMessage) {
+			if dm.adoptedSendFunc != nil {
+				dm.adoptedSendFunc(msg)
+				return
+			}
 			if err := sendControlMessage(msg); err != nil {
 				logger.WithError(err).WithField("dvr_hash", dir.dvrHash).Warn("Recovered DVR report was not delivered immediately")
 			}
@@ -1641,14 +1662,76 @@ func (dm *DVRManager) recoverOneDVRDir(dir localDVRDirectory, pushes []mist.Push
 		RegisterDVRSourceOverride(meta.SourceRuntimeName, meta.SourceURL, dir.dvrHash)
 	}
 	dm.jobs[dir.dvrHash] = job
+	return job
+}
+
+// dvrNoWriter is the push id of a job adopted after a restart while Mist ran no writer for it: unlike 0
+// (a start whose push has not shown up yet) no writer can exist, so the monitor treats the writer as
+// gone and a stop has nothing to stop.
+const dvrNoWriter = -1
+
+// adoptWriterlessRecording takes back, after a restart, a recording whose writer Mist no longer runs,
+// when Foghorn's restart answer says the recording is open and dispatched to this node. A recording
+// still 'recording' waits held for its publisher and resumes on a new writer when the media returns;
+// one 'stopping' was asked to end, so it ledgers what it holds and reports its stop. A recording with a
+// writer in Mist is recovered from the push list instead, and nothing is adopted on an answer without
+// the recording's state.
+func (dm *DVRManager) adoptWriterlessRecording(dir localDVRDirectory, status, nodeID string, logger logging.Logger) bool {
+	if status != "recording" && status != "stopping" {
+		return false
+	}
+	if nodeID == "" || nodeID != getNodeID() {
+		return false
+	}
+	meta, ok := readDVRJobMeta(dir.outputDir)
+	if !ok || meta.Handoff != nil {
+		return false
+	}
+	pushes, err := dm.mistClient.PushList()
+	if err != nil {
+		return false
+	}
+	if _, found := findExactDVRPush(pushes, meta.SourceRuntimeName, "", dir.dvrHash); found {
+		return false
+	}
+	dm.mutex.Lock()
+	if _, active := dm.jobs[dir.dvrHash]; active {
+		dm.mutex.Unlock()
+		return false
+	}
+	target := dvrTargetURI(dir.outputDir, dir.dvrHash, meta.dvrConfig(), meta.SourceRuntimeName)
+	job := dm.newRecoveredDVRJobLocked(dir, meta, meta.SourceRuntimeName, dvrNoWriter, target, logger)
+	fields := logging.Fields{"dvr_hash": dir.dvrHash, "stream_name": job.StreamName, "recording_status": status}
+	if status == "stopping" {
+		job.Status = "completed"
+		job.pushGeneration++
+		delete(dm.jobs, dir.dvrHash)
+		ClearDVRSourceOverride(job.StreamName)
+		dm.mutex.Unlock()
+		dm.syncNewSegments(job)
+		logger.WithFields(fields).Warn("Finished a stopping DVR recording without a writer after restart")
+		dm.sendCompletion(job, "success", "")
+		return true
+	}
+	job.awaitingPublisher = true
 	dm.startMonitor(job)
-	logger.WithFields(logging.Fields{
-		"dvr_hash":      dir.dvrHash,
-		"stream_id":     dir.streamID,
-		"push_id":       push.ID,
-		"stream_name":   push.StreamName,
-		"manifest_path": dir.manifestPath,
-	}).Warn("Recovered active DVR job from Mist after restart")
+	dm.mutex.Unlock()
+	logger.WithFields(fields).Warn("Adopted a DVR recording without a writer after restart; it waits for its publisher")
+	return true
+}
+
+// AdoptWriterlessDVRRecording is adoptWriterlessRecording for the startup reconciliation of dvrDir.
+func AdoptWriterlessDVRRecording(dvrHash, dvrDir, status, nodeID string, logger logging.Logger) bool {
+	if dvrManager == nil {
+		return false
+	}
+	dir := localDVRDirectory{
+		streamID:     filepath.Base(filepath.Dir(dvrDir)),
+		dvrHash:      dvrHash,
+		outputDir:    dvrDir,
+		manifestPath: filepath.Join(dvrDir, dvrHash+".m3u8"),
+	}
+	return dvrManager.adoptWriterlessRecording(dir, status, nodeID, logger)
 }
 
 func scanLocalDVRDirectories(basePath string) ([]localDVRDirectory, error) {
@@ -1857,12 +1940,13 @@ func (dm *DVRManager) stopRecording(dvrHash string, sendFunc func(*ipcpb.Control
 	// a writer may still be live.
 	stopConfirmed := true
 	stopRequestedAt := dm.now()
+	// A job adopted with no writer (dvrNoWriter) and none started since has nothing to stop.
 	if stopPushID > 0 {
 		if err := dm.mistClient.PushStop(stopPushID); err != nil {
 			job.Logger.WithError(err).Warn("Failed to stop MistServer push; leaving stop obligation open")
 			stopConfirmed = false
 		}
-	} else {
+	} else if stopPushID != dvrNoWriter {
 		// PushID 0 means an accepted-but-unconfirmed start/recreate whose id we never
 		// resolved. A push MAY be live under our identity. We can ONLY confirm a stop
 		// by finding it in the list and stopping it: absence from a successful list is

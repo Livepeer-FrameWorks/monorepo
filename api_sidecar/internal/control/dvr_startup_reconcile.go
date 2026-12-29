@@ -263,6 +263,7 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 
 	// Ask Foghorn for current ledger state, batched.
 	ledger := make(map[string]*ipcpb.DVRSegmentRef, len(names))
+	var recordingStatus, recordingNode string
 	const batchSize = 500
 	for i := 0; i < len(names); i += batchSize {
 		end := i + batchSize
@@ -275,6 +276,9 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		}
 		for _, s := range resp.GetSegments() {
 			ledger[s.GetSegmentName()] = s
+		}
+		if recordingStatus == "" {
+			recordingStatus, recordingNode = resp.GetRecordingStatus(), resp.GetRecordingNodeId()
 		}
 	}
 
@@ -414,7 +418,15 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		}).Warn("Skipped missing segments with no playlist PDT timing; cannot create tombstones")
 	}
 	updateSegmentHolds(dvrHash, dvrDir, disk, diskScanned, holds, tracked, logger)
+	// The ledger now holds what the directory could give it; a recording Foghorn still has open on this
+	// node whose writer is gone continues from here.
+	adoptWriterlessDVR(dvrHash, dvrDir, recordingStatus, recordingNode, logger)
 	return nil
+}
+
+// adoptWriterlessDVR is AdoptWriterlessDVRRecording; tests replace it.
+var adoptWriterlessDVR = func(dvrHash, dvrDir, status, nodeID string, logger logging.Logger) {
+	AdoptWriterlessDVRRecording(dvrHash, dvrDir, status, nodeID, logger)
 }
 
 // updateSegmentHolds holds the files on disk whose segment the ledger does not hold, so no deletion path removes
