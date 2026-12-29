@@ -471,11 +471,12 @@ for available_kb in 80000000 200000000; do
     bash "$repo/scripts/remote-dev.sh" run job-test bash -c 'touch "$REMOTE_DEV_TEST_CASE_DIR/after-release"'
 done
 
-# Memory admission: every occupied heavy-job slot needs 16 decimal GB of
-# MemAvailable. Jobs keep growing after admission (database engines on tmpfs,
-# compilers), and three jobs that each fit when admitted exhausted the 62 GB
-# host together, so the kernel OOM-killed another job's Yugabyte backends.
-for available_kb in 15624999 15625000; do
+# Memory admission: a job needs MemAvailable for its class budget (a lane job
+# 12 decimal GB until its class has measured history) plus what running jobs
+# may still grow into. Jobs keep growing after admission (database engines on
+# tmpfs, compilers), and three jobs that each fit when admitted exhausted the
+# 62 GB host together, so the kernel OOM-killed another job's Yugabyte backends.
+for available_kb in 11999999 12000000; do
   printf 'MemTotal: 65760456 kB\nMemAvailable: %s kB\n' "$available_kb" > "$fixture/meminfo-$available_kb"
   set +e
   PATH="$fixture/bin:$PATH" REMOTE_DEV_TEST_ROOT="$fixture/remote" \
@@ -484,19 +485,19 @@ for available_kb in 15624999 15625000; do
     bash "$repo/scripts/remote-dev.sh" run job-test --max-wait 2 bash -c 'touch "$REMOTE_DEV_TEST_MARK"' >"$fixture/memory.err" 2>&1
   status=$?
   set -e
-  if [[ "$available_kb" = 15624999 ]]; then
+  if [[ "$available_kb" = 11999999 ]]; then
     [[ "$status" = 75 && ! -e "$fixture/memory-$available_kb" ]] || {
-      echo "FAIL: remote job started with less than 16 decimal GB of available memory (status $status)" >&2
+      echo "FAIL: remote job started with less than its 12 decimal GB memory budget available (status $status)" >&2
       exit 1
     }
-    grep -qF 'memory is below 16 GB available for 1 occupied heavy-job slots' "$fixture/memory.err" || {
+    grep -qF 'memory is below 12.0 GB available: this job job' "$fixture/memory.err" || {
       echo 'FAIL: memory refusal did not name the budget' >&2
       cat "$fixture/memory.err" >&2
       exit 1
     }
   else
     [[ "$status" = 0 && -e "$fixture/memory-$available_kb" ]] || {
-      echo "FAIL: remote job was refused with exactly 16 decimal GB of available memory (status $status)" >&2
+      echo "FAIL: remote job was refused with exactly its 12 decimal GB memory budget available (status $status)" >&2
       exit 1
     }
   fi
@@ -539,7 +540,9 @@ if [[ -n $started_early || $status != 0 || ! -e "$capacity/second-started" ]]; t
   exit 1
 fi
 
-for available_kb in 31249999 31250000; do
+# A running job that has not grown keeps its reserve: a second lane job needs
+# its own budget plus the first one's, less the few MB the first one holds.
+for available_kb in 23900000 24000000; do
   capacity="$fixture/memory-capacity-$available_kb"
   mkdir -p "$capacity"
   printf 'MemTotal: 65760456 kB\nMemAvailable: %s kB\n' "$available_kb" > "$capacity/meminfo"
@@ -571,7 +574,7 @@ for available_kb in 31249999 31250000; do
   set -e
   touch "$capacity/release"
   wait "$first_job"
-  if [[ "$available_kb" = 31249999 ]]; then
+  if [[ "$available_kb" = 23900000 ]]; then
     [[ "$status" = 75 && ! -e "$capacity/second-started" ]] || {
       echo "FAIL: concurrent remote jobs shared one memory budget (status $status)" >&2
       exit 1
@@ -638,6 +641,86 @@ for job in "$gate_a" "$gate_b" "$short_c" "$job_d" "$job_e"; do
 done
 [[ $(awk '{print $2}' "$queue_case/started" | tr '\n' ' ') == 'gate-a short-c job-d gate-b job-e ' ]] || {
   echo "FAIL: jobs started out of queue order: $(awk '{print $2}' "$queue_case/started" | tr '\n' ' ')" >&2
+  exit 1
+}
+
+# Memory admission counts what running jobs may still grow into, not their
+# whole budgets again: MemAvailable already leaves out what they hold. With 16 GB
+# per running job counted on top of MemAvailable, three light jobs and 47 of
+# 62 GB available kept every further job waiting. The fixture jobs' measured
+# peaks are tiny, so budgets are the class floors: lane jobs 12 GB, short 6 GB.
+mem_case="$fixture/memory-admission"
+mkdir -p "$mem_case"
+set_available() { printf 'MemTotal: 65760456 kB\nMemAvailable: %s kB\n' "$1" >"$mem_case/meminfo"; }
+mem_job() { # mem_job <name> <class>: a job that runs until $mem_case/release-<name> exists
+  REMOTE_DEV_TEST_AVAILABLE_KB=400000000 REMOTE_DEV_TEST_MEMINFO="$mem_case/meminfo" remote_dev submit job-test --class "$2" bash -c '
+    echo "$1" >>"$REMOTE_DEV_TEST_FIXTURE/memory-admission/started"
+    while [[ ! -e "$REMOTE_DEV_TEST_FIXTURE/memory-admission/release-$1" ]]; do sleep 0.05; done
+  ' bash "$1"
+}
+started_mem() { grep -qx "$1" "$mem_case/started" 2>/dev/null; }
+set_available 200000000
+lane_1=$(mem_job lane-1 job)
+lane_2=$(mem_job lane-2 job)
+short_1=$(mem_job short-1 short)
+wait_state "$lane_1" 'running in lane'
+wait_state "$lane_2" 'running in lane'
+wait_state "$short_1" 'running in lane'
+# Three light jobs run and 47 GB are available: a short job starts.
+set_available 47000000
+short_2=$(mem_job short-2 short)
+wait_state "$short_2" 'running in lane'
+# Two short jobs run beside the lanes at most.
+short_3=$(mem_job short-3 short)
+wait_state "$short_3" 'short jobs run, the most that run beside the lanes'
+touch "$mem_case/release-short-1" "$mem_case/release-short-2"
+wait_state "$short_3" 'running in lane'
+touch "$mem_case/release-short-3"
+for job in "$short_1" "$short_2" "$short_3"; do remote_dev attach "$job" >/dev/null 2>&1; done
+# Running jobs that have not grown keep their reserve: with two light lane jobs,
+# a short job needs 6 + 12 + 12 GB less the few MB they hold.
+set_available 29900000
+short_4=$(mem_job short-4 short)
+wait_state "$short_4" 'host memory is below 29.9 GB available'
+set_available 30100000
+wait_state "$short_4" 'running in lane'
+touch "$mem_case/release-short-4"
+remote_dev attach "$short_4" >/dev/null 2>&1
+# Really short of memory: a short job waits even with no lane taken.
+touch "$mem_case/release-lane-1" "$mem_case/release-lane-2"
+remote_dev attach "$lane_1" >/dev/null 2>&1 || true
+remote_dev attach "$lane_2" >/dev/null 2>&1 || true
+set_available 3000000
+short_5=$(mem_job short-5 short)
+wait_state "$short_5" 'host memory is below 6.0 GB available'
+set_available 200000000
+wait_state "$short_5" 'running in lane'
+touch "$mem_case/release-short-5"
+remote_dev attach "$short_5" >/dev/null 2>&1
+# The head of the queue is not starved by short jobs: a gate (24 GB) waits for a
+# lane that two light lane jobs hold. With 40 GB available a short job would fit
+# (6 + 12 + 12), and once a lane came free the gate would need 24 + 12 + 6 GB
+# and wait for the short job. A short job passes the head only with the head's
+# budget left free, so here it waits and the gate starts when the lane is free.
+set_available 200000000
+lane_3=$(mem_job lane-3 job)
+lane_4=$(mem_job lane-4 job)
+wait_state "$lane_3" 'running in lane'
+wait_state "$lane_4" 'running in lane'
+head_job=$(mem_job head gate)
+wait_state "$head_job" 'both lanes are busy'
+set_available 40000000
+short_6=$(mem_job short-6 short)
+wait_state "$short_6" 'and the budget of the head of the queue'
+touch "$mem_case/release-lane-3"
+wait_state "$head_job" 'running in lane'
+started_mem short-6 && { echo 'FAIL: a short job took the memory the head of the queue needed' >&2; exit 1; }
+touch "$mem_case/release-head"
+wait_state "$short_6" 'running in lane'
+touch "$mem_case/release-lane-4" "$mem_case/release-short-6"
+for job in "$lane_3" "$lane_4" "$head_job" "$short_6"; do remote_dev attach "$job" >/dev/null 2>&1; done
+grep -qE "^[0-9]+ job [0-9]+ " "$fixture/remote/cache/queue/memory-history" || {
+  echo 'FAIL: finished jobs did not record their measured memory peaks' >&2
   exit 1
 }
 

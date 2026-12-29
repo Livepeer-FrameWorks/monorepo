@@ -62,7 +62,7 @@ job says what it needs:
 | `gate`  | a whole lane; one gate at a time; never beside a stack | `verify-prepush`, `verify-schema-migrations`, `make test`/`verify` |
 | `stack` | a whole lane; never beside a gate                      | `verify-stack`, `scripts/stack/...`                                |
 | `job`   | a whole lane                                           | anything else                                                      |
-| `short` | no lane of its own; runs beside the others             | nothing: pass `--class short`                                      |
+| `short` | no lane of its own; up to two run beside the others    | nothing: pass `--class short`                                      |
 
 There are two lanes. Give single-package tests, one scenario against a running stack
 (`STACK_REUSE=1`), syncs and builds `--class short` so they do not wait for a lane. The job at the
@@ -145,10 +145,25 @@ temporary paths with persistent ad hoc cache directories; Go, pnpm, and Cargo ca
 persist separately. Environment generation, compose verification and test selection honor the
 configured shared Go cache. An uncatchable host/process kill can still require orphan cleanup.
 
-Admission budgets 48 GB of free workspace disk and 16 GB of available memory per running job,
-counting slots held outside the queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The
-first job needs 48 GB free, a second needs 96 GB, and a third needs 144 GB. Admissions share a
-lock so simultaneous starts cannot reuse one allocation. A job short of memory or disk waits in
+Memory admission works from budgets per class. A running job measures what it holds every 15
+seconds: the anonymous and tmpfs memory of its processes and of the containers it started (through
+`docker run` or as a compose project from its tree); page cache is left out, as the kernel's
+`MemAvailable` counts it as available. Each finished job records its peak in
+`/srv/frameworks-dev/cache/queue/memory-history`, and a class's budget is the largest peak of its
+last 20 jobs plus a quarter, at most a lane's 28 GiB and never below the class's floor: 24 GB for a
+gate, 12 GB for a job, 8 GB for a stack and 6 GB for a short job. The floors come from measured
+peaks (a stack held 4.0 GB, a short Go test with its database 4.5 GB) with room for memory no job
+is charged for, such as a `docker build` inside dockerd. A job is admitted when
+`MemAvailable` covers its own budget plus what each running job may still grow into (its budget
+less what it holds now); what running jobs hold is already missing from `MemAvailable` and is not
+counted again. A job that passes the head of the queue also leaves the head's budget free, so
+short jobs cannot hold the head back once its lane comes free. At most two short jobs run at a
+time. `status <job>` shows a running job's memory now and at its peak.
+
+Admission budgets 48 GB of free workspace disk per running job, counting slots held outside the
+queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The first job needs 48 GB free, a
+second needs 96 GB, and a third needs 144 GB. Admissions share a lock so simultaneous starts
+cannot reuse one allocation. A job short of memory or disk waits in
 the queue and says so in `status` and `queue`; it starts when a running job ends or space comes free.
 The budget is measured on the filesystem that holds the job trees and the slots: a queued job's
 tree already occupies its space when admission measures, and the tree's builds count against the

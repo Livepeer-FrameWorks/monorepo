@@ -17,6 +17,7 @@
 #   output.log   append-only command output; every attempt starts with a header
 #   supervisor   "<pid> <process start time> <boot id>" of the supervising process
 #   state        preflight | queued: <position and reason> | running in lane <a|b>
+#   memory       "<now> <peak>" kB the running job holds (see Memory admission)
 #   tree/        the job's own checkout of the slot as it was at submission
 #   tree.lock    held by the supervisor that works in tree/
 #   kept         compose projects still up from tree/, which keep it (STACK_KEEP)
@@ -438,6 +439,110 @@ remove_orphan_containers() {
   done < <(docker ps -a --filter label=frameworks.remote-dev.runner --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' 2>/dev/null || true)
 }
 
+# ---------------------------------------------------------------------------
+# Memory admission
+#
+# Every class has a memory budget: the largest peak measured over its last 20
+# finished jobs (memory-history) plus a quarter, never below the class floor
+# below and never above a lane slice's 28 GiB MemoryMax. The floors come from
+# peaks measured on the host (a stack held 4.0 GB, a short go test with its
+# database 4.5 GB) with room for what is not attributed to a job, such as
+# docker build inside dockerd; a run of trivial jobs cannot lower a class's
+# budget under its floor. A job is admitted when MemAvailable
+# covers its own budget plus what each running job may still grow into: its
+# budget less what it holds now. MemAvailable already leaves out what running
+# jobs hold, so that part is not counted again. A running job that has not
+# measured itself yet (one started by the scripts before this rule) keeps its
+# whole budget.
+# ---------------------------------------------------------------------------
+memory_sample_seconds=${REMOTE_DEV_MEMORY_SAMPLE_SECONDS:-15}
+lane_memory_max_kb=$((28 * 1024 * 1024))
+# Short jobs beside the lanes; more would take CPU from the stacks and gates.
+short_job_cap=2
+
+floor_memory_budget_kb() {
+  case $1 in
+    gate) echo $((24 * 1000000)) ;;
+    job) echo $((12 * 1000000)) ;;
+    stack) echo $((8 * 1000000)) ;;
+    *) echo $((6 * 1000000)) ;;
+  esac
+}
+
+memory_budget_kb() {
+  local budget floor
+  floor=$(floor_memory_budget_kb "$1")
+  budget=$(awk -v class="$1" '$2 == class {print $3}' "$queue_dir/memory-history" 2>/dev/null | tail -n 20 |
+    awk '{if ($1 > max) max = $1} END {print int(max * 1.25)}')
+  ((budget > floor)) || budget=$floor
+  ((budget > lane_memory_max_kb)) && budget=$lane_memory_max_kb
+  echo "$budget"
+}
+
+# The memory running record $1 may still take: its class budget less what its
+# job measured it holds now.
+memory_reserve_kb() {
+  local job_dir class budget current=0
+  job_dir=$(record_field "$1" 1)
+  class=$(record_field "$1" 2)
+  budget=$(memory_budget_kb "$class")
+  [[ -f $job_dir/memory ]] && read -r current _ <"$job_dir/memory"
+  [[ $current =~ ^[0-9]+$ ]] || current=0
+  ((current >= budget)) && echo 0 || echo $((budget - current))
+}
+
+# Memory anonymous or in tmpfs (kB) of the processes under the runner $1 and of
+# the containers the job started: through the runner's docker shim, or as a
+# compose project from its tree. Page cache is left out: MemAvailable counts it
+# as available.
+job_memory_kb() {
+  local runner=$1 total=0 pid id dir owner boot stat
+  local -A children=()
+  while read -r pid parent; do children[$parent]+=" $pid"; done < <(
+    awk '{pid = $1; sub(/^.*\) /, ""); print pid, $2}' /proc/[0-9]*/stat 2>/dev/null)
+  local pending=$runner descendants=''
+  while [[ -n ${pending// /} ]]; do
+    read -r pid pending <<<"$pending"
+    descendants+=" $pid"
+    pending+=" ${children[$pid]:-}"
+  done
+  for pid in $descendants; do
+    total=$((total + $(awk '/^Pss_(Anon|Shmem):/ {s += $2} END {print s + 0}' "/proc/$pid/smaps_rollup" 2>/dev/null || echo 0)))
+  done
+  if command -v docker >/dev/null 2>&1; then
+    read -r boot </proc/sys/kernel/random/boot_id
+    owner="$boot/$runner/$(process_start "$runner")"
+    while read -r id dir; do
+      [[ $dir == "$owner" || ( -n ${run_tree:-} && $(readlink -m "$dir") == "$(readlink -m "$run_tree")" ) ]] || continue
+      for stat in /sys/fs/cgroup/*/docker-"$id".scope/memory.stat /sys/fs/cgroup/*/*/docker-"$id".scope/memory.stat; do
+        [[ -r $stat ]] || continue
+        total=$((total + $(awk '$1 == "anon" || $1 == "shmem" {s += $2} END {print int(s / 1024)}' "$stat")))
+        break
+      done
+    done < <(docker ps --no-trunc --format '{{.ID}} {{.Label "frameworks.remote-dev.runner"}}' \
+      --filter label=frameworks.remote-dev.runner 2>/dev/null
+    docker ps --no-trunc --format '{{.ID}} {{.Label "com.docker.compose.project.working_dir"}}' \
+      --filter label=com.docker.compose.project.working_dir 2>/dev/null)
+  fi
+  echo "$total"
+}
+
+# Writes "<now kB> <peak kB>" to $job_dir/memory while the runner $1 lives.
+# Runs in a subshell of the supervisor that holds none of its locks and works
+# outside the tree: it may outlive the supervisor by one sleep.
+sample_memory() {
+  local now peak=0
+  cd / || return
+  exec {slot_fd}>&- {tree_fd}>&-
+  [[ -z ${adopted_fd:-} ]] || exec {adopted_fd}>&-
+  while kill -0 "$1" 2>/dev/null; do
+    now=$(job_memory_kb "$1")
+    ((now > peak)) && peak=$now
+    write_atomically "$job_dir/memory" "$now $peak"
+    sleep "$memory_sample_seconds"
+  done
+}
+
 # Tries to admit this job now. Returns 0 holding its slot lock, 1 with
 # $wait_reason and $wait_kind (exclusion | lane | disk | memory) set.
 # Succeeds, with $wait_reason set, when a running job's class rules out
@@ -461,10 +566,15 @@ excluded() {
 
 try_admit() {
   local lane_lock admission_fd occupied foreign required_gb available_kb
-  local required_memory_gb available_memory_kb running_short lane_holder=''
+  local required_memory_kb available_memory_kb running_short lane_holder='' record
   wait_kind=exclusion
   excluded "$class" && return 1
   running_short=$(grep -ls "^[^ ]* short " "$queue_dir"/running/* | wc -l)
+  if [[ $class == short ]] && ((running_short >= short_job_cap)); then
+    wait_kind=lane
+    wait_reason="$running_short short jobs run, the most that run beside the lanes"
+    return 1
+  fi
 
   wait_kind=lane
   # Older scripts take this lock and may hold it while they wait for slots;
@@ -528,11 +638,20 @@ try_admit() {
     slot_fd=''
     return 1
   fi
-  required_memory_gb=$((minimum_free_memory_gb * occupied))
+  required_memory_kb=$(memory_budget_kb "$class")
+  for record in "$queue_dir"/running/*; do
+    [[ -f $record ]] || continue
+    required_memory_kb=$((required_memory_kb + $(memory_reserve_kb "$record")))
+  done
+  # A slot held outside the queue may grow as far as a lane job.
+  required_memory_kb=$((required_memory_kb + foreign * $(memory_budget_kb job)))
+  # A job passing the head of the queue leaves the head's budget free, so a
+  # stream of short jobs cannot hold the head back once its lane comes free.
+  [[ -z ${passing_head_class:-} ]] || required_memory_kb=$((required_memory_kb + $(memory_budget_kb "$passing_head_class")))
   available_memory_kb=$(awk '$1 == "MemAvailable:" {print $2}' "$meminfo")
-  if [[ ! $available_memory_kb =~ ^[0-9]+$ ]] || ((available_memory_kb * 1024 < required_memory_gb * 1000000000)); then
+  if [[ ! $available_memory_kb =~ ^[0-9]+$ ]] || ((available_memory_kb < required_memory_kb)); then
     wait_kind=memory
-    wait_reason="host memory is below $required_memory_gb GB available for $occupied occupied heavy-job slots"
+    wait_reason="host memory is below $((required_memory_kb / 1000000)).$((required_memory_kb % 1000000 / 100000)) GB available: this $class job's budget plus what the running jobs may still grow into${passing_head_class:+, and the budget of the head of the queue}"
     exec {slot_fd}>&- {admission_fd}>&-
     slot_fd=''
     return 1
@@ -590,6 +709,8 @@ admit() {
           passable=1
         fi
       fi
+      passing_head_class=''
+      [[ -z $passable ]] || passing_head_class=$(record_field "$head" 2)
       if [[ $head == "$ticket_file" || -n $passable ]]; then
         try_admit
         status=$?
@@ -628,13 +749,16 @@ admit() {
 }
 
 finish() {
-  local status=$1 elapsed
+  local status=$1 elapsed peak
   trap '' TERM INT
+  [[ -z ${sampler:-} ]] || kill "$sampler" 2>/dev/null
   dequeue
   elapsed=$((SECONDS - started_seconds))
   if [[ -f $queue_dir/running/${job_dir##*/} ]]; then
     rm -f -- "$queue_dir/running/${job_dir##*/}"
     printf '%s %s %s %s\n' "$(date +%s)" "$class" "$((SECONDS - admitted_seconds))" "$status" >>"$queue_dir/history"
+    [[ -f $job_dir/memory ]] && read -r _ peak <"$job_dir/memory" &&
+      printf '%s %s %s %s\n' "$(date +%s)" "$class" "$peak" "${job_dir##*/}" >>"$queue_dir/memory-history"
   fi
   release_job_tree
   write_atomically "$job_dir/exit" "$status"
@@ -671,6 +795,7 @@ on_signal() {
 cmd_supervise() {
   job_dir=$1
   child=''
+  sampler=''
   started_seconds=$SECONDS
   local repo='' tree='' head_commit=''
   run_tree=''
@@ -707,8 +832,6 @@ cmd_supervise() {
     printf '%s\n' 'remote-dev: REMOTE_DEV_MIN_FREE_GB must be a positive integer below 10000' >&2
     finish 2
   }
-  # Memory each occupied heavy-job slot keeps available on the 62 GB host.
-  minimum_free_memory_gb=16
   admit || finish $?
   admitted_seconds=$SECONDS
   export FW_LANE=$lane FW_LANE_SLICE='' FW_LANE_CPUS=''
@@ -736,6 +859,8 @@ cmd_supervise() {
     exec bash "$job_dir/bin/remote-dev-job.sh" "${REMOTE_DEV_JOB_TMP:-$base/cache/$user_name/job-tmp}" "${argv[@]}" </dev/null
   ) &
   child=$!
+  sample_memory "$child" &
+  sampler=$!
   wait "$child"
   finish $?
 }
@@ -796,6 +921,7 @@ cmd_status() {
     find_job "$1"
     printf 'job:     %s\nstate:   %s\n' "${job_dir##*/}" "$(job_state "$job_dir")"
     sed -n 's/^\(user\|slot\|commit\|class\|command\)=/\1: /p' "$job_dir/meta"
+    [[ ! -f $job_dir/memory ]] || printf 'memory:  %s\n' "$(awk '{printf "%.1f GB now, %.1f GB peak", $1 / 1e6, $2 / 1e6}' "$job_dir/memory")"
     [[ ! -d $job_dir/tree ]] || printf 'tree:    %s\n' "$job_dir/tree"
     [[ ! -f $job_dir/kept ]] || printf 'kept for: %s\n' "$(tr '\n' ' ' <"$job_dir/kept")"
     [[ ! -d $job_dir/stack ]] || printf 'stack evidence: %s\n' "$job_dir/stack"
