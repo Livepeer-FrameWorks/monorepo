@@ -249,12 +249,13 @@ WHERE service.tenant_id = completed.tenant_id AND service.service = ANY(sqlc.arg
 SELECT COUNT(*) FILTER (WHERE request.state <> 'completed' OR rechecks.found) AS open,
     COUNT(*) FILTER (WHERE (request.state <> 'completed' AND request.progressed_at < NOW() - INTERVAL '7 days') OR rechecks.overdue) AS stalled
 FROM commodore.account_erasures request
-CROSS JOIN LATERAL (
-    SELECT COALESCE(bool_or(service.found_at IS NOT NULL), false) AS found,
+LEFT JOIN (
+    SELECT service.tenant_id, bool_or(service.found_at IS NOT NULL) AS found,
         COALESCE(bool_or(service.recheck_at < NOW() - INTERVAL '7 days' OR service.found_at < NOW() - INTERVAL '7 days'), false) AS overdue
     FROM commodore.account_erasure_services service
-    WHERE service.tenant_id = request.tenant_id
-) rechecks;
+    WHERE service.found_at IS NOT NULL OR service.recheck_at < NOW() - INTERVAL '7 days'
+    GROUP BY service.tenant_id
+) rechecks ON rechecks.tenant_id = request.tenant_id;
 
 -- name: ListTenantAbuseHolds :many
 -- Decisions about abuse that erasing the account would end, one row for each,
