@@ -41,7 +41,7 @@ type contentCase struct {
 func newContentCase(ledgerSegments, fileFrom, fileTo int) *contentCase {
 	c := &contentCase{segments: map[string][]keyframe{}}
 	for i, row := range chapterLedgerRows(ledgerSegments) {
-		row.DownloadUrl = fmt.Sprintf("https://storage.test/%d.ts", i)
+		row.DownloadUrl, row.Reclaimed = fmt.Sprintf("https://storage.test/%d.ts", i), false
 		c.rows = append(c.rows, row)
 		c.segments[row.DownloadUrl] = segmentPictures(i, 90000)
 	}
@@ -296,8 +296,9 @@ func TestStoredObjectExistsTellsA404FromOtherAnswers(t *testing.T) {
 // without stored copies, and the rows without an object stay lacking.
 func TestCoveragePlacesByTimestampsWhenNoStoredCopyHasAnObject(t *testing.T) {
 	c := newContentCase(4, 0, 3)
-	// 2.ts and 3.ts have no stored copy; 0.ts and 1.ts name copies that are gone.
+	// 2.ts and 3.ts were reclaimed; 0.ts and 1.ts name copies that are gone.
 	c.rows[2].DownloadUrl, c.rows[3].DownloadUrl = "", ""
+	c.rows[2].Reclaimed, c.rows[3].Reclaimed = true, true
 	c.failing = map[string]error{"https://storage.test/0.ts": errNoStoredObject, "https://storage.test/1.ts": errNoStoredObject}
 	fake, out := c.record(t)
 	s := onlySettle(t, fake, out)
@@ -306,43 +307,6 @@ func TestCoveragePlacesByTimestampsWhenNoStoredCopyHasAnObject(t *testing.T) {
 	}
 	if s.GetMediaStartMs() != 50000 || s.GetMediaEndMs() != 74000 {
 		t.Fatalf("span [%d,%d), want [50000,74000)", s.GetMediaStartMs(), s.GetMediaEndMs())
-	}
-}
-
-// A rebuild settles the segments it spliced in and names the other rows the
-// published file it was built from holds. That file was built without the
-// spliced segments, so their stored copies, here the chapter's only ones, are
-// never compared with it: the file is placed by its timestamps among the
-// other rows, which have no stored copy.
-func TestPublishedCoveredLeavesTheSplicedSegmentsOutOfTheComparison(t *testing.T) {
-	rows := chapterLedgerRows(6)
-	rows[3].DownloadUrl = "https://storage.test/3.ts"
-	prevTracks, prevFrames := probeCoverageTracks, probeKeyframes
-	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
-		return [][]mediaSpan{runPackets([]mediaSpan{{0, 18000}, {24000, 36000}})}, nil
-	}
-	probeKeyframes = func(_ context.Context, source string) ([]keyframe, error) {
-		if source == "/published.mkv" {
-			var file []keyframe
-			for _, n := range []int{0, 1, 2, 4, 5} {
-				file = append(file, segmentPictures(n, int64(n)*6000)...)
-			}
-			return file, nil
-		}
-		if source == rows[3].DownloadUrl {
-			return segmentPictures(3, 90000), nil
-		}
-		return nil, fmt.Errorf("no such object %s", source)
-	}
-	t.Cleanup(func() { probeCoverageTracks, probeKeyframes = prevTracks, prevFrames })
-	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", ActualMediaStartMs: 50000, Ledger: rows}
-	var out bytes.Buffer
-	covered, err := publishedCovered(t.Context(), &out, chapterRebuild{Published: "/published.mkv"}, chapter, []string{"3.ts"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"0.ts", "1.ts", "2.ts", "4.ts", "5.ts"}; !slices.Equal(covered, want) {
-		t.Fatalf("covered %v, want %v; output:\n%s", covered, want, out.String())
 	}
 }
 

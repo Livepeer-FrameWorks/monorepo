@@ -234,17 +234,44 @@ type filePlacement struct {
 	// noObject lists the rows whose stored copy storage has no object for:
 	// none is named, as if it had no copy.
 	noObject []string
+	// uncompared lists the rows the file covers by its timestamps that have
+	// no stored copy to compare and whose copies are not gone for good
+	// (pending, failed or lost): none is named, so a copy that arrives later
+	// is compared before it counts as held.
+	uncompared []string
+}
+
+// byTimestamps names, of the rows a file covers at offset by its timestamps
+// (coveredLedgerRows), those whose copies are gone for good (reclaimed): a
+// wrong name there deletes nothing, now or later. Any other row without a
+// compared copy is returned as uncompared.
+func byTimestamps(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offset int64, skip func(string) bool) (named, uncompared []string) {
+	reclaimed := map[string]bool{}
+	for _, r := range rows {
+		reclaimed[r.GetSegmentName()] = r.GetReclaimed()
+	}
+	for _, name := range coveredLedgerRows(tracks, rows, offset) {
+		switch {
+		case skip(name):
+		case reclaimed[name]:
+			named = append(named, name)
+		default:
+			uncompared = append(uncompared, name)
+		}
+	}
+	return named, uncompared
 }
 
 // placeRestoredFile proves where a restored file (source, probed as tracks)
 // sits on the chapter's ledger and names the rows it holds. A row with a
 // stored copy is named only when that copy's content is in the file at its
-// place, so no copy is ever reclaimed on timestamps alone. A row whose copy
+// place, so no copy is ever reclaimed on timestamps alone; a row without one
+// only when its copies are gone for good (byTimestamps). A row whose copy
 // storage has no object for (errNoStoredObject) is compared with nothing and
 // not named; any other failure to read a copy fails the placement. The place itself
 // comes from that content; only a chapter without any stored copy, or whose
-// copies storage has no object for, where a wrong name deletes nothing, is
-// placed by timestamps (fileLedgerOffset).
+// copies storage has no object for, is placed by timestamps
+// (fileLedgerOffset).
 func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (filePlacement, error) {
 	var stored []*foghornpb.DVRSegmentRepairRow
 	for _, r := range rows {
@@ -257,7 +284,9 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		if !ok {
 			return filePlacement{reason: "the chapter has no stored segment to compare with, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
 		}
-		return filePlacement{offsetMs: offset, covered: coveredLedgerRows(tracks, rows, offset)}, nil
+		placement := filePlacement{offsetMs: offset}
+		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, func(string) bool { return false })
+		return placement, nil
 	}
 	file, err := probeKeyframes(ctx, source)
 	if err != nil {
@@ -301,11 +330,7 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 			return filePlacement{noObject: noObject, reason: "storage has no object for any of the chapter's stored segments, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
 		}
 		placement := filePlacement{offsetMs: offset, noObject: noObject}
-		for _, name := range coveredLedgerRows(tracks, rows, offset) {
-			if !slices.Contains(noObject, name) {
-				placement.covered = append(placement.covered, name)
-			}
-		}
+		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, func(name string) bool { return slices.Contains(noObject, name) })
 		return placement, nil
 	}
 	proof := proveByContent(file, compared)
@@ -318,10 +343,14 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		storedNames[r.GetSegmentName()] = true
 	}
 	for _, name := range coveredLedgerRows(tracks, rows, proof.offsetMs) {
-		if !storedNames[name] || proof.held[name] {
+		if storedNames[name] && proof.held[name] {
 			placement.covered = append(placement.covered, name)
 		}
 	}
+	named, uncompared := byTimestamps(tracks, rows, proof.offsetMs, func(name string) bool { return storedNames[name] })
+	placement.covered = append(placement.covered, named...)
+	placement.uncompared = uncompared
+	slices.SortFunc(placement.covered, func(a, b string) int { return ledgerOrder(rows, a) - ledgerOrder(rows, b) })
 	return placement, nil
 }
 
@@ -331,4 +360,9 @@ func writeNoObject(w io.Writer, chapterID string, rows []string) {
 		_, _ = fmt.Fprintf(w, "Chapter %s: storage has no object for the stored copies of %s; they are not compared and stay lacking\n",
 			chapterID, strings.Join(rows, ", "))
 	}
+}
+
+// ledgerOrder is the index of a row in the chapter's ledger.
+func ledgerOrder(rows []*foghornpb.DVRSegmentRepairRow, name string) int {
+	return slices.IndexFunc(rows, func(r *foghornpb.DVRSegmentRepairRow) bool { return r.GetSegmentName() == name })
 }

@@ -151,7 +151,10 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(se
 -- settled (a plain restore, the settled one included, says nothing of what its
 -- file holds). The settled rows are the stored ones the restore's media filled
 -- (segment_names) and those the CLI's probe found the media holding
--- (covered_names). Then source_max_sequence
+-- (covered_names) that are stored, whose content the CLI compared, or
+-- reclaimed, whose copies are gone for good. A covered row that is pending,
+-- failed or lost at this moment stays lacking: a copy that arrives later was
+-- never compared with the media. Then source_max_sequence
 -- rises to the highest settled sequence (it stays NULL when unset), the media
 -- span widens to the settled media, and source_omitted_sequences becomes
 -- exactly the lacking rows the settle did not name, whatever their status.
@@ -175,7 +178,8 @@ WITH ch AS (
 ), judged AS (
     SELECT s.sequence, s.media_start_ms, s.media_end_ms,
            COALESCE(s.segment_name = ANY(sqlc.arg(segment_names)::text[])
-                    OR s.segment_name = ANY(sqlc.arg(covered_names)::text[]), false) AS settled,
+                    OR (s.segment_name = ANY(sqlc.arg(covered_names)::text[])
+                        AND s.status IN ('uploaded', 'deleted_local', 'reclaimed')), false) AS settled,
            (ch.restored
             OR s.sequence = ANY(ch.source_omitted_sequences)
             OR s.sequence > COALESCE(ch.source_max_sequence, s.sequence)
@@ -203,8 +207,11 @@ WHERE d.artifact_hash = sqlc.arg(artifact_hash)::text AND d.chapter_id = sqlc.ar
 -- that chapter, for the CLI to name the rows a published file holds. stored_key
 -- is the object of a row whose stored copy exists, '' otherwise: the CLI
 -- compares such a copy's content with the file before naming the row.
+-- reclaimed marks a row whose copies are gone for good, the only kind the CLI
+-- may name by the file's timestamps.
 SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms,
-       (CASE WHEN s.status IN ('uploaded', 'deleted_local') THEN s.s3_key ELSE '' END)::text AS stored_key
+       (CASE WHEN s.status IN ('uploaded', 'deleted_local') THEN s.s3_key ELSE '' END)::text AS stored_key,
+       (s.status = 'reclaimed')::boolean AS reclaimed
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 JOIN foghorn.dvr_segments s

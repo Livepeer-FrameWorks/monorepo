@@ -44,7 +44,7 @@ func chapterLedgerRows(n int) []*foghornpb.DVRSegmentRepairRow {
 	rows := make([]*foghornpb.DVRSegmentRepairRow, 0, n)
 	for i := range n {
 		rows = append(rows, &foghornpb.DVRSegmentRepairRow{
-			SegmentName: fmt.Sprintf("%d.ts", i), MediaStartMs: 50000 + int64(i)*6000, MediaEndMs: 50000 + int64(i+1)*6000,
+			SegmentName: fmt.Sprintf("%d.ts", i), MediaStartMs: 50000 + int64(i)*6000, MediaEndMs: 50000 + int64(i+1)*6000, Reclaimed: true,
 		})
 	}
 	return rows

@@ -678,7 +678,10 @@ type DVRSegmentRepairRow struct {
 	MediaEndMs   int64                  `protobuf:"varint,3,opt,name=media_end_ms,json=mediaEndMs,proto3" json:"media_end_ms,omitempty"`
 	DownloadUrl  string                 `protobuf:"bytes,4,opt,name=download_url,json=downloadUrl,proto3" json:"download_url,omitempty"`
 	// An operator segment repair added the row or restored its media.
-	Repaired      bool `protobuf:"varint,5,opt,name=repaired,proto3" json:"repaired,omitempty"`
+	Repaired bool `protobuf:"varint,5,opt,name=repaired,proto3" json:"repaired,omitempty"`
+	// The row's copies are gone for good (reclaimed): the only kind of row
+	// without a stored copy that a file's timestamps may name as held.
+	Reclaimed     bool `protobuf:"varint,6,opt,name=reclaimed,proto3" json:"reclaimed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -744,6 +747,13 @@ func (x *DVRSegmentRepairRow) GetDownloadUrl() string {
 func (x *DVRSegmentRepairRow) GetRepaired() bool {
 	if x != nil {
 		return x.Repaired
+	}
+	return false
+}
+
+func (x *DVRSegmentRepairRow) GetReclaimed() bool {
+	if x != nil {
+		return x.Reclaimed
 	}
 	return false
 }
@@ -9033,14 +9043,15 @@ const file_foghorn_proto_rawDesc = "" +
 	"\fmedia_end_ms\x18\x02 \x01(\x03R\n" +
 	"mediaEndMs\x12\x1f\n" +
 	"\vduration_ms\x18\x03 \x01(\x03R\n" +
-	"durationMs\"\xbf\x01\n" +
+	"durationMs\"\xdd\x01\n" +
 	"\x13DVRSegmentRepairRow\x12!\n" +
 	"\fsegment_name\x18\x01 \x01(\tR\vsegmentName\x12$\n" +
 	"\x0emedia_start_ms\x18\x02 \x01(\x03R\fmediaStartMs\x12 \n" +
 	"\fmedia_end_ms\x18\x03 \x01(\x03R\n" +
 	"mediaEndMs\x12!\n" +
 	"\fdownload_url\x18\x04 \x01(\tR\vdownloadUrl\x12\x1a\n" +
-	"\brepaired\x18\x05 \x01(\bR\brepaired\"\x9a\x05\n" +
+	"\brepaired\x18\x05 \x01(\bR\brepaired\x12\x1c\n" +
+	"\treclaimed\x18\x06 \x01(\bR\treclaimed\"\x9a\x05\n" +
 	"\x17DVRSegmentRepairChapter\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x1f\n" +

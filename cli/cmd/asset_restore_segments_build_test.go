@@ -92,6 +92,16 @@ func TestBuildChapterSpliceFillsHolesWithRealMedia(t *testing.T) {
 	if err = checkAssetRestoreTracks(mustTracks(t, out), nil, false); err != nil {
 		t.Fatal(err)
 	}
+	// Each restored segment's pictures are in the rebuilt file at its place;
+	// another segment's copy is not.
+	if missing, lackErr := spliceLacks(ctx, out, splice); lackErr != nil || len(missing) != 0 {
+		t.Fatalf("the rebuilt file lacks %v (%v)", missing, lackErr)
+	}
+	swapped := splice
+	swapped.Filled = []lackingSegment{{Name: "seg_3.ts", StartMs: start + 12000, EndMs: start + 18000, Source: segments[5]}}
+	if missing, lackErr := spliceLacks(ctx, out, swapped); lackErr != nil || len(missing) != 1 {
+		t.Fatalf("another segment's copy passed as seg_3.ts: missing %v (%v)", missing, lackErr)
+	}
 }
 
 func mustTracks(t *testing.T, path string) []assetRestoreTrack {

@@ -252,6 +252,9 @@ message DVRSegmentRepairRow {
   string download_url = 4;
   // An operator segment repair added the row or restored its media.
   bool repaired = 5;
+  // The row's copies are gone for good (reclaimed): the only kind of row
+  // without a stored copy that a file's timestamps may name as held.
+  bool reclaimed = 6;
 }
 
 message DVRSegmentRepairChapter {

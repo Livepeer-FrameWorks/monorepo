@@ -828,6 +828,8 @@ type Querier interface {
 	// that chapter, for the CLI to name the rows a published file holds. stored_key
 	// is the object of a row whose stored copy exists, '' otherwise: the CLI
 	// compares such a copy's content with the file before naming the row.
+	// reclaimed marks a row whose copies are gone for good, the only kind the CLI
+	// may name by the file's timestamps.
 	ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapterLedgerRowsParams) ([]ListDVRChapterLedgerRowsRow, error)
 	// Per chapter of a tenant's recording whose media is published: what the
 	// ledger can supply of the media its artifact holds, as
@@ -1555,7 +1557,10 @@ type Querier interface {
 	// settled (a plain restore, the settled one included, says nothing of what its
 	// file holds). The settled rows are the stored ones the restore's media filled
 	// (segment_names) and those the CLI's probe found the media holding
-	// (covered_names). Then source_max_sequence
+	// (covered_names) that are stored, whose content the CLI compared, or
+	// reclaimed, whose copies are gone for good. A covered row that is pending,
+	// failed or lost at this moment stays lacking: a copy that arrives later was
+	// never compared with the media. Then source_max_sequence
 	// rises to the highest settled sequence (it stays NULL when unset), the media
 	// span widens to the settled media, and source_omitted_sequences becomes
 	// exactly the lacking rows the settle did not name, whatever their status.

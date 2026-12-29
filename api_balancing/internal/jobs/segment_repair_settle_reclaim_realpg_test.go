@@ -181,3 +181,76 @@ func TestSegmentRepairSettleKeepsWhatTheMediaLacks_RealPG(t *testing.T) {
 		})
 	}
 }
+
+// A settle names a row without a stored copy as held only when its copies are
+// gone for good (reclaimed): a pending, failed or lost row the CLI's probe
+// found covered by the media's timestamps stays lacking, so when its segment
+// arrives later the reclaim sweep keeps the copy no comparison has judged.
+func TestSegmentRepairSettleKeepsACoveredRowThatArrivesLater_RealPG(t *testing.T) {
+	conn := startRealPGForCleanup(t)
+	prevDB := control.GetDB()
+	control.SetDB(conn)
+	useControlS3Client(t, settleS3Stub{})
+	t.Cleanup(func() { control.SetDB(prevDB) })
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v\n%s", err, query)
+		}
+	}
+	for i, status := range []string{"pending", "failed_upload", "lost_local"} {
+		t.Run(status, func(t *testing.T) {
+			dvr := "late-" + status
+			restore := fmt.Sprintf("dddddddd-0000-0000-0000-00000000000%d", i)
+			exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, stream_internal_name)
+				VALUES ($1, 'dvr', $2, 'completed', 'live')`, dvr, ledgerTenant)
+			exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+				VALUES ($1, 'vod', $2, 'ready', 'dvr_chapter', $3)`, dvr+"-pb", ledgerTenant, dvr+"-ch")
+			exec(`INSERT INTO foghorn.dvr_chapters
+				(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+				 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
+				 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
+				VALUES ($1::text, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1::text, 2, true, 0, 12000, 5, '{}',
+				        NOW() - INTERVAL '3 hours', NOW() - INTERVAL '3 hours')`, dvr+"-ch", dvr, dvr+"-pb")
+			for _, r := range []struct {
+				name   string
+				seq    int64
+				status string
+				reason any
+			}{{"0.ts", 0, "reclaimed", "chapter_reclaim"}, {"1.ts", 1, "reclaimed", "chapter_reclaim"}, {"2.ts", 2, "reclaimed", "chapter_reclaim"},
+				{"3.ts", 3, status, nil}, {"4.ts", 4, "uploaded", nil}} {
+				exec(`INSERT INTO foghorn.dvr_segments
+					(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason,
+					 size_bytes, uploaded_at)
+					VALUES ($1::text, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, $1::text || '/' || $2::text,
+					        $4, $5, 10, NOW() - INTERVAL '2 hours')`, dvr, r.name, r.seq, r.status, r.reason)
+			}
+			exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
+				backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms, segment_repair)
+				VALUES ($1::uuid, $2, $3::text, $3::text::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
+				        NOW() - INTERVAL '30 minutes', 30000, true)`, ledgerTenant, dvr+"-pb", restore)
+			if _, err := control.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+				TenantId: ledgerTenant, DvrHash: dvr, ChapterId: dvr + "-ch", SegmentNames: []string{"4.ts"},
+				CoveredSegmentNames: []string{"2.ts", "3.ts"}, RestoreAttemptId: restore,
+			}); err != nil {
+				t.Fatalf("settle: %v", err)
+			}
+			// The segment arrives after the settle.
+			exec(`UPDATE foghorn.dvr_segments SET status = 'uploaded', drop_reason = NULL, uploaded_at = NOW()
+				WHERE artifact_hash = $1 AND segment_name = '3.ts'`, dvr)
+			deleted, ordered := reclaimOnce(t, conn, dvr, int64(5))
+			if slices.Contains(deleted, dvr+"/3.ts") || slices.Contains(ordered, "3.ts") {
+				t.Fatalf("the reclaim sweep deleted 3.ts (objects %v, local deletes %v), which the settle named only by timestamps while it was %s",
+					deleted, ordered, status)
+			}
+			var st string
+			if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.dvr_segments WHERE artifact_hash = $1 AND segment_name = '3.ts'`, dvr).Scan(&st); err != nil {
+				t.Fatal(err)
+			}
+			if st != "uploaded" {
+				t.Fatalf("3.ts is %s after the reclaim sweep, want its copy kept", st)
+			}
+		})
+	}
+}

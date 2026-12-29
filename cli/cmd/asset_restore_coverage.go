@@ -194,30 +194,66 @@ func mediaSpanOf(tracks [][]mediaSpan) (mediaSpan, bool) {
 	return span, found
 }
 
+// heldByContent is the one place the ledger rows a settle names come from. It
+// places file, the media published now or the rebuilt file about to be
+// published, on the chapter's ledger and names the rows it holds there
+// (placeRestoredFile): a row with a stored copy only when that copy's content
+// is in the file at its place, never by overlap, name, duration or
+// timestamps. chapter comes from a plan read after this run's last commit, so
+// rows restored in the run are compared with their new copies. Rows it cannot
+// compare, and stored copies the file does not hold, are named in w and stay
+// unsettled; when the file's place cannot be proven it names no row.
+func heldByContent(ctx context.Context, w io.Writer, chapter *foghornpb.DVRSegmentRepairChapter, file string) (filePlacement, [][]mediaSpan, error) {
+	tracks, err := probeCoverageTracks(ctx, file)
+	if err != nil {
+		return filePlacement{}, nil, err
+	}
+	placement, err := placeRestoredFile(ctx, file, tracks, chapter.GetLedger())
+	if err != nil {
+		return filePlacement{}, nil, err
+	}
+	writeNoObject(w, chapter.GetChapterId(), placement.noObject)
+	if placement.reason != "" {
+		_, _ = fmt.Fprintf(w, "Chapter %s: where its media sits among its %d ledger segments cannot be proven: %s. No segment is settled as held, and the chapter keeps its segment copies\n",
+			chapter.GetChapterId(), len(chapter.GetLedger()), placement.reason)
+		placement.covered = nil
+		return placement, tracks, nil
+	}
+	var kept []string
+	for _, r := range chapter.GetLedger() {
+		name := r.GetSegmentName()
+		if r.GetDownloadUrl() != "" && !slices.Contains(placement.noObject, name) && !slices.Contains(placement.covered, name) {
+			kept = append(kept, name)
+		}
+	}
+	if len(kept) > 0 {
+		_, _ = fmt.Fprintf(w, "Chapter %s: its media does not hold the content of the stored copies of %s; they stay unsettled\n",
+			chapter.GetChapterId(), strings.Join(kept, ", "))
+	}
+	if len(placement.uncompared) > 0 {
+		_, _ = fmt.Fprintf(w, "Chapter %s: %s have no stored copy to compare with its media and are not reclaimed; they stay unsettled until a copy is compared\n",
+			chapter.GetChapterId(), strings.Join(placement.uncompared, ", "))
+	}
+	return placement, tracks, nil
+}
+
 // recordChapterCoverage records in the chapter's provenance which of its
-// ledger rows the media a plain operator restore published holds, and the
-// span of that media, by probing it (source): until then no row counts as
-// held by it and reclaim keeps every copy. It deletes nothing. When the
-// file's place on the ledger cannot be proven (placeRestoredFile), it records
-// nothing and says why, and the chapter keeps every copy.
+// ledger rows the media a plain operator restore published holds
+// (heldByContent), and the span of that media, by probing it (source): until
+// then no row counts as held by it and reclaim keeps every copy. When the
+// file's place on the ledger cannot be proven, it records nothing and the
+// chapter keeps every copy.
 func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCoverageClient, tenantID, dvrHash string, chapter *foghornpb.DVRSegmentRepairChapter, source, attemptID string) error {
-	tracks, err := probeCoverageTracks(ctx, source)
+	placement, tracks, err := heldByContent(ctx, w, chapter, source)
 	if err != nil {
 		return err
+	}
+	if placement.reason != "" {
+		return nil
 	}
 	span, ok := mediaSpanOf(tracks)
 	if !ok {
 		return fmt.Errorf("the restored media has no packets")
-	}
-	placement, err := placeRestoredFile(ctx, source, tracks, chapter.GetLedger())
-	if err != nil {
-		return err
-	}
-	writeNoObject(w, chapter.GetChapterId(), placement.noObject)
-	if placement.reason != "" {
-		_, _ = fmt.Fprintf(w, "Chapter %s: where the restored media sits among its %d ledger segments cannot be proven: %s. Nothing is recorded, and reclaim keeps every segment copy of the chapter\n",
-			chapter.GetChapterId(), len(chapter.GetLedger()), placement.reason)
-		return nil
 	}
 	offset, covered := placement.offsetMs, placement.covered
 	if _, err = client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{

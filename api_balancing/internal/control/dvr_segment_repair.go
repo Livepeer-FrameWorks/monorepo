@@ -378,7 +378,7 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 			return nil, status.Errorf(codes.Unavailable, "read chapter ledger rows: %v", ledgerErr)
 		}
 		for _, r := range rows {
-			row := &foghornpb.DVRSegmentRepairRow{SegmentName: r.SegmentName, MediaStartMs: r.MediaStartMs, MediaEndMs: r.MediaEndMs}
+			row := &foghornpb.DVRSegmentRepairRow{SegmentName: r.SegmentName, MediaStartMs: r.MediaStartMs, MediaEndMs: r.MediaEndMs, Reclaimed: r.Reclaimed}
 			// A stored copy is offered for the CLI to compare with the file.
 			if r.StoredKey != "" {
 				if row.DownloadUrl, err = s3Client.GeneratePresignedGET(r.StoredKey, segmentRepairURLTTL); err != nil {

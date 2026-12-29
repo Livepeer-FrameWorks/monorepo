@@ -3,9 +3,11 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -89,6 +91,19 @@ func (f *fakeSegmentRepair) PlanDVRSegmentRepair(_ context.Context, req *foghorn
 				chapter.Lacking = append(chapter.Lacking, &foghornpb.DVRSegmentRepairRow{SegmentName: segName(n), MediaStartMs: span[0], MediaEndMs: span[1], DownloadUrl: "http://stored.invalid/" + segName(n), Repaired: true})
 			}
 		}
+		// The ledger rows of the chapter: only the unsettled repaired rows
+		// still have a stored copy.
+		for n := int64(1); n <= 8; n++ {
+			span, ok := f.ledger[segName(n)]
+			if !ok {
+				continue
+			}
+			row := &foghornpb.DVRSegmentRepairRow{SegmentName: segName(n), MediaStartMs: span[0], MediaEndMs: span[1], Reclaimed: !f.lost[segName(n)]}
+			if (n == 5 || n == 6) && !f.settledN[segName(n)] {
+				row.DownloadUrl, row.Repaired, row.Reclaimed = "http://stored.invalid/"+segName(n), true, false
+			}
+			chapter.Ledger = append(chapter.Ledger, row)
+		}
 	}
 	resp.Chapters = []*foghornpb.DVRSegmentRepairChapter{chapter}
 	if f.splitAt > 0 {
@@ -153,13 +168,40 @@ func stubSegmentMedia(t *testing.T, dir string, names ...int64) {
 			t.Fatal(err)
 		}
 	}
-	prevCoverage := probeCoverageTracks
-	// The published media's one main track is its probed video runs.
-	probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpan, error) {
+	prevCoverage, prevFrames := probeCoverageTracks, probeKeyframes
+	// The published media's one main track is its probed video runs; a
+	// rebuilt file holds the whole recording.
+	fileRuns := func(ctx context.Context, source string) ([]mediaSpan, error) {
+		if strings.HasSuffix(source, "spliced.mkv") {
+			return []mediaSpan{{0, 48000}}, nil
+		}
 		_, runs, err := probePublishedMedia(ctx, source)
+		return runs, err
+	}
+	probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpan, error) {
+		runs, err := fileRuns(ctx, source)
 		return [][]mediaSpan{runPackets(runs)}, err
 	}
-	t.Cleanup(func() { probeCoverageTracks = prevCoverage })
+	// A stored copy of a_1_N holds segment N's pictures; a file holds the
+	// pictures of every segment its runs hold, at the segment's place.
+	probeKeyframes = func(ctx context.Context, source string) ([]keyframe, error) {
+		if name, ok := strings.CutPrefix(source, "http://stored.invalid/"); ok {
+			return segmentPictures(int(name[4]-'0'), 90000), nil
+		}
+		runs, err := fileRuns(ctx, source)
+		if err != nil {
+			return nil, err
+		}
+		var frames []keyframe
+		for n := int64(1); n <= 8; n++ {
+			start, end := (n-1)*6000, n*6000
+			if slices.ContainsFunc(runs, func(r mediaSpan) bool { return r.StartMs <= start && r.EndMs >= end }) {
+				frames = append(frames, segmentPictures(int(n), start)...)
+			}
+		}
+		return frames, nil
+	}
+	t.Cleanup(func() { probeCoverageTracks, probeKeyframes = prevCoverage, prevFrames })
 	prev := probeSegmentMedia
 	probeSegmentMedia = func(_ context.Context, source string) (int64, int64, error) {
 		base := filepath.Base(source)
@@ -489,5 +531,108 @@ func TestSegmentRepairAssignsASegmentToTheChapterItStartsIn(t *testing.T) {
 	out.Reset()
 	if err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir, Apply: true}); err != nil {
 		t.Fatalf("apply: %v\n%s", err, out.String())
+	}
+}
+
+// Publishing the rebuilt media replaces the published object, which the
+// staging cleanup then deletes: the rows a rebuild settles are found in the
+// rebuilt file, never in the published object after the publish.
+func TestRebuildPlacesThePublishedFileBeforeReplacingIt(t *testing.T) {
+	ledger := chapterLedgerRows(4)
+	lacking := &foghornpb.DVRSegmentRepairRow{SegmentName: "2.ts", MediaStartMs: ledger[2].GetMediaStartMs(), MediaEndMs: ledger[2].GetMediaEndMs(),
+		DownloadUrl: "http://stored.invalid/2.ts", Repaired: true}
+	ledger[2] = lacking
+	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", PlaybackArtifactHash: "p1", State: "reclaimed", RebuiltFromPublished: true,
+		StartMs: 50000, EndMs: 74000, ActualMediaStartMs: 50000, Ledger: ledger, Lacking: []*foghornpb.DVRSegmentRepairRow{lacking}}
+	published := false
+	prevPublished, prevSplice, prevCoverage, prevFrames := probePublishedMedia, spliceChapter, probeCoverageTracks, probeKeyframes
+	probePublishedMedia = func(context.Context, string) ([]assetRestoreTrack, []mediaSpan, error) {
+		return nil, []mediaSpan{{0, 12000}, {18000, 24000}}, nil
+	}
+	spliceChapter = func(_ context.Context, dir, _ string, _ []mediaSpan, _ chapterSplice) (string, error) {
+		return filepath.Join(dir, "spliced.mkv"), nil
+	}
+	probeCoverageTracks = func(_ context.Context, source string) ([][]mediaSpan, error) {
+		if !strings.HasSuffix(source, "spliced.mkv") {
+			return nil, fmt.Errorf("probed %s, not the rebuilt file", source)
+		}
+		return [][]mediaSpan{runPackets([]mediaSpan{{0, 24000}})}, nil
+	}
+	probeKeyframes = func(_ context.Context, source string) ([]keyframe, error) {
+		switch {
+		case source == lacking.GetDownloadUrl():
+			return segmentPictures(2, 90000), nil
+		case strings.HasSuffix(source, "spliced.mkv"):
+			var frames []keyframe
+			for n := range 4 {
+				frames = append(frames, segmentPictures(n, int64(n)*6000)...)
+			}
+			return frames, nil
+		case published:
+			return nil, errors.New("Server returned 404 Not Found")
+		}
+		return nil, fmt.Errorf("probed %s, not the rebuilt file", source)
+	}
+	t.Cleanup(func() {
+		probePublishedMedia, spliceChapter, probeCoverageTracks, probeKeyframes = prevPublished, prevSplice, prevCoverage, prevFrames
+	})
+	fake := newFakeSegmentRepair()
+	opts := segmentRepairOptions{Apply: true,
+		PublishedURL: func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error) {
+			return "http://share.invalid/c1", nil
+		},
+		Publish: func(context.Context, *foghornpb.DVRSegmentRepairChapter, string, []assetRestoreTrack) (string, error) {
+			published = true
+			return "attempt-1", nil
+		}}
+	var out bytes.Buffer
+	if err := rebuildChapter(t.Context(), &out, fake, opts, chapter); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	if len(fake.settled) != 1 || !slices.Equal(fake.settled[0].GetSegmentNames(), []string{"2.ts"}) ||
+		!slices.Equal(fake.settled[0].GetCoveredSegmentNames(), []string{"0.ts", "1.ts", "3.ts"}) {
+		t.Fatalf("settled %v\n%s", fake.settled, out.String())
+	}
+}
+
+// A rebuilt file that lacks a filled segment's pictures at its place is never
+// published: the customer's published recording is replaced only by a file
+// that holds every segment spliced into it.
+func TestRebuildRefusesAFileThatLacksAFilledSegment(t *testing.T) {
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 5, 6)
+	fake := newFakeSegmentRepair()
+	fake.reclaim = true
+	prevUpload, prevPublished, prevSplice, filePictures := uploadSegment, probePublishedMedia, spliceChapter, probeKeyframes
+	uploadSegment = func(context.Context, string, string) error { return nil }
+	probePublishedMedia = func(context.Context, string) ([]assetRestoreTrack, []mediaSpan, error) {
+		return nil, []mediaSpan{{0, 24000}, {36000, 48000}}, nil
+	}
+	spliceChapter = func(_ context.Context, dir, _ string, _ []mediaSpan, _ chapterSplice) (string, error) {
+		return filepath.Join(dir, "spliced.mkv"), nil
+	}
+	// The rebuilt file holds a_1_5 but not a_1_6's pictures.
+	probeKeyframes = func(ctx context.Context, source string) ([]keyframe, error) {
+		frames, err := filePictures(ctx, source)
+		if !strings.HasSuffix(source, "spliced.mkv") {
+			return frames, err
+		}
+		return slices.DeleteFunc(frames, func(k keyframe) bool { return strings.HasPrefix(k.Hash, "seg6-") }), err
+	}
+	t.Cleanup(func() {
+		uploadSegment, probePublishedMedia, spliceChapter, probeKeyframes = prevUpload, prevPublished, prevSplice, filePictures
+	})
+	var published []string
+	opts := segmentRepairOptions{Folder: dir, Apply: true, PublishedURL: func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error) {
+		return "http://share.invalid/c1", nil
+	},
+		Publish: func(_ context.Context, c *foghornpb.DVRSegmentRepairChapter, _ string, _ []assetRestoreTrack) (string, error) {
+			published = append(published, c.GetChapterId())
+			return "attempt-1", nil
+		}}
+	var out bytes.Buffer
+	err := runSegmentRepair(context.Background(), &out, fake, opts)
+	if len(published) != 0 || len(fake.settled) != 0 || err == nil || !strings.Contains(err.Error(), "a_1_6.ts") {
+		t.Fatalf("published %v settled %v err %v, want no publish and an error naming a_1_6.ts\n%s", published, fake.settled, err, out.String())
 	}
 }
