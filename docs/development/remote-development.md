@@ -46,8 +46,21 @@ the job runs exactly what the slot held when it was submitted. A later sync chan
 queued nor a running job. The tree shares the slot's Git objects, so it costs a checkout of the
 tracked files (about 350 MB and one second) and holds no dependencies or build outputs: the job
 installs and builds into it from the shared Go and pnpm caches. When the job ends, by success,
-failure, cancel, a preflight refusal or `--max-wait`, the tree is removed and its `.stack`
-directory moves to the job directory as `stack/`. The tree of a job whose supervisor was killed
+failure, cancel, a preflight refusal or `--max-wait`, the tree is removed and the diagnostics in
+its `.stack` directory move to the job directory as `stack/`: logs, result tables, the text files
+of the runner's scenario state and a staging run's fault records, each file up to 16 MB
+(`compose.log` up to 512 MB). Build outputs (`bin/`, the Mist build and its context), caches,
+certificates, generated secrets and the packages, executables and media scenarios fetch into
+`runner-state/` go with the tree; the job output and `status <job>` name what else was left out
+(`stack-left-out` in the job directory). Measured on the host's earlier runs, a run of one or two
+scenarios keeps 3-9 MB, passed or failed, and a full default run 160-215 MB; nearly all of it is
+`compose.log`. The whole `.stack` of the same runs held 63-435 MB and up to 3 GB.
+The files that carry over between runs stay in the slot and seed every new tree: scenario durations,
+each stack slot's failed scenarios (`STACK_SCENARIOS=failed`) and the staging edge release journal.
+Nothing else passes between jobs through `.stack`: the scenario reader `bootstrapdecl` is built
+once per tree (a kept stack tree keeps it), and the Mist build reuses Docker's build cache. Run
+`scripts/staging-rollout.sh`, whose `--resume` reads its earlier run under `.stack`, from your own
+checkout. The tree of a job whose supervisor was killed
 (host reboot) is removed by the next submission once no process works in it. A slot holds the
 Git objects of its jobs' trees: delete a slot only when none of its jobs is queued, running or
 keeping a stack.
@@ -139,8 +152,8 @@ job has no exit file: `attach` and `status` report it as `lost` (exit 70) instea
 Each job owns a private temporary directory under the developer cache and sets `TMPDIR` and
 `GOTMPDIR` to it. Completion, failure and a cancel stop the command's process group before
 deleting its temporary files; a hangup does not. Background children belong to that job and
-stop when it ends. Keep durable diagnostics in the tree's `.stack` directory, which the job
-directory keeps as `stack/` (`status <job>` names it). Do not override
+stop when it ends. Keep durable diagnostics as text files in the tree's `.stack` directory,
+which the job directory keeps as `stack/` (`status <job>` names it). Do not override
 temporary paths with persistent ad hoc cache directories; Go, pnpm, and Cargo caches already
 persist separately. Environment generation, compose verification and test selection honor the
 configured shared Go cache. An uncatchable host/process kill can still require orphan cleanup.
@@ -507,6 +520,9 @@ cover the runner's SSH port or the mesh tunnel's carrier. After a killed run:
 ```bash
 bash scripts/stack/run-disruptive.sh restore .stack/staging-<run>/faults
 ```
+
+For a run that ran as a remotedev job, the fault records are in its job directory:
+`/srv/frameworks-dev/cache/jobs/<user>/<job>/stack/staging-<run>/faults`.
 
 The run records `cluster status --evidence` and `cluster edges rollout status
 --evidence` before and after the scenarios, and `scripts/stack/deployment_evidence.py`

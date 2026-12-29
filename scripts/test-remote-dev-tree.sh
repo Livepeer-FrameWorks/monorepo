@@ -135,6 +135,52 @@ job=$(remote_dev submit tree-test bash -c 'cat .stack/slot-7/failed-scenarios.tx
 finished "$job" 0
 [[ $(cat "$fixture/seeded" 2>/dev/null) == 01 ]] || fail "a new tree did not get the slot's failed scenarios (STACK_SCENARIOS=failed)"
 
+# Stack evidence is diagnostics only. A passed stack run left 62 MB per job
+# (the bootstrapdecl binary), older ones up to 750 MB (the Mist build and its
+# context, release packages in runner-state), and some .stack directories held
+# a Go cache or native builds. Build outputs, certificates and generated
+# secrets go with the tree; an oversized file or an unknown directory is left
+# out and named in the job output.
+# shellcheck disable=SC2016
+job=$(remote_dev submit tree-test bash -c 'd=.stack/slot-8; mkdir -p $d/bin $d/certs $d/mist $d/mist-context/source $d/runner-state/edge-release .stack/go-cache
+  echo bin >$d/bin/bootstrapdecl; echo key >$d/certs/stack-ca.key; echo pw >$d/secrets.env; echo env >$d/stack.env
+  echo tar >$d/mist/mist.tar.gz; echo src >$d/mist-context/source/main.c; echo cache >.stack/go-cache/entry
+  echo compose >$d/compose.log; printf "01\tPASS\n" >$d/scenario-results.tsv; echo note >$d/runner-state/edge-release/steps.log
+  head -c 17000000 /dev/zero >$d/runner-state/edge-release/mist.tar.gz; head -c 17000000 /dev/zero | tr "\\0" a >$d/runner-state/huge.log
+  echo token >$d/runner-state/qa.jwt; echo x >$d/unknown.bin; echo ok >.stack/galaxy.log
+  r=.stack/staging-20261229T120000Z-42; mkdir -p $r/faults $r/sdk-venv/bin; echo fault >$r/faults/edge-a; echo py >$r/sdk-venv/bin/python
+  echo cookie >$r/operator.jar; printf "01\tPASS\n" >$r/scenario-results.tsv')
+finished "$job" 0
+no_tree_left "$job" 'passed stack'
+evidence=$jobs_dir/$job/stack
+for left in slot-8/bin slot-8/certs slot-8/secrets.env slot-8/stack.env slot-8/mist slot-8/mist-context go-cache \
+  slot-8/runner-state/edge-release/mist.tar.gz slot-8/runner-state/huge.log slot-8/runner-state/qa.jwt slot-8/unknown.bin staging-20261229T120000Z-42/sdk-venv \
+  staging-20261229T120000Z-42/operator.jar; do
+  [[ ! -e $evidence/$left ]] || fail "a passed job kept $left as stack evidence"
+done
+[[ $(cat "$evidence/slot-8/compose.log" 2>/dev/null) == compose && -s $evidence/slot-8/scenario-results.tsv &&
+  $(cat "$evidence/slot-8/runner-state/edge-release/steps.log" 2>/dev/null) == note && -s $evidence/galaxy.log &&
+  $(cat "$evidence/staging-20261229T120000Z-42/faults/edge-a" 2>/dev/null) == fault &&
+  -s $evidence/staging-20261229T120000Z-42/scenario-results.tsv ]] ||
+  fail "a passed job did not keep its stack diagnostics: $(cd "$evidence" 2>/dev/null && find . -type f | sort | tr '\n' ' ')"
+for named in 'go-cache (not stack evidence)' 'slot-8/unknown.bin (not stack evidence)' \
+  'slot-8/runner-state/edge-release: 1 binary file, 16 MB (packages, executables or media, not diagnostics)' \
+  'slot-8/runner-state/huge.log (16 MB, over the 16 MB bound for one file)'; do
+  grep -qF "remote-dev:   $named" "$fixture/attach.out" || { cat "$fixture/attach.out" >&2; fail "the job output does not name what was left out: $named"; }
+done
+grep -qE '^(slot-8/(bin|certs|secrets\.env|stack\.env|mist|mist-context|runner-state/qa\.jwt)|staging-20261229T120000Z-42/(sdk-venv|operator\.jar)) ' "$jobs_dir/$job/stack-left-out" &&
+  fail 'build outputs, certificates and secrets, which stack evidence never holds, are named as left out'
+# The staging edge release journal stops the next staging run while an earlier
+# one has not put the release targets back; it lives in the slot between jobs.
+job=$(remote_dev submit tree-test bash -c 'echo open >.stack/staging-edge-release-open.json')
+finished "$job" 0
+[[ -s $slot/.stack/staging-edge-release-open.json ]] || fail 'the slot did not keep the staging edge release journal'
+# shellcheck disable=SC2016
+job=$(remote_dev submit tree-test bash -c 'test -s .stack/staging-edge-release-open.json && touch "$F/journal-seen"; rm .stack/staging-edge-release-open.json')
+finished "$job" 0
+[[ -e $fixture/journal-seen && ! -e $slot/.stack/staging-edge-release-open.json ]] ||
+  fail 'the staging edge release journal did not follow the jobs that opened and closed it'
+
 # shellcheck disable=SC2016
 job=$(remote_dev submit tree-test bash -c 'touch "$F/cancel-ready"; sleep 60 & wait')
 wait_for "$fixture/cancel-ready" 'the job to cancel did not start'
@@ -218,7 +264,7 @@ no_tree_left "$queued" 'queued across a sync'
 # and the job that takes the stack down removes the tree.
 # shellcheck disable=SC2016
 keeper=$(remote_dev submit tree-test bash -c 'pwd >"$F/keeper.pwd"; mkdir -p .stack/slot-9
-  echo kept-run >.stack/slot-9/ready; printf "fw-stack-9 %s\n" "$PWD" >>"$F/compose"' STACK_KEEP=1 scripts/stack/verify.sh)
+  echo kept-run >.stack/slot-9/scenario-results.tsv; printf "fw-stack-9 %s\n" "$PWD" >>"$F/compose"' STACK_KEEP=1 scripts/stack/verify.sh)
 finished "$keeper" 0
 [[ -d $jobs_dir/$keeper/tree && $(cat "$jobs_dir/$keeper/kept" 2>/dev/null) == fw-stack-9 ]] ||
   fail 'a job whose stack is still up did not keep its tree'
@@ -232,14 +278,14 @@ git -C "$slot" -c user.name=t -c user.email=t@t commit -qam third
 third_commit=$(git -C "$slot" rev-parse HEAD)
 # shellcheck disable=SC2016
 reuser=$(remote_dev submit tree-test bash -c 'pwd >"$F/reuser.pwd"
-  echo "$(git rev-parse HEAD) $(<marker.txt) $(<.stack/slot-9/ready)" >"$F/reuser.seen"; sed -i "/^fw-stack-9 /d" "$F/compose"' STACK_REUSE=1 scripts/stack/verify.sh)
+  echo "$(git rev-parse HEAD) $(<marker.txt) $(<.stack/slot-9/scenario-results.tsv)" >"$F/reuser.seen"; sed -i "/^fw-stack-9 /d" "$F/compose"' STACK_REUSE=1 scripts/stack/verify.sh)
 finished "$reuser" 0
 [[ $(<"$fixture/reuser.pwd") == "$jobs_dir/$keeper/tree" ]] || fail "the STACK_REUSE job ran in $(<"$fixture/reuser.pwd"), not in the kept tree"
 [[ $(<"$fixture/reuser.seen") == "$third_commit v3 kept-run" ]] ||
   fail "the STACK_REUSE job did not see its own submission over the kept stack state: $(<"$fixture/reuser.seen")"
 [[ ! -e $jobs_dir/$keeper/tree && ! -e $jobs_dir/$keeper/kept && ! -e $jobs_dir/$reuser/tree ]] ||
   fail 'the job that took the stack down left a tree behind'
-[[ $(cat "$jobs_dir/$reuser/stack/slot-9/ready" 2>/dev/null) == kept-run ]] || fail 'the kept stack evidence did not reach the last job'
+[[ $(cat "$jobs_dir/$reuser/stack/slot-9/scenario-results.tsv" 2>/dev/null) == kept-run ]] || fail 'the kept stack evidence did not reach the last job'
 no_tree_left "$reuser" 'stack reuse'
 
 # A kept stack removed outside any job releases its tree at the next submission.

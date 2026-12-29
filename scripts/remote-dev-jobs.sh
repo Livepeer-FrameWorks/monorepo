@@ -21,7 +21,8 @@
 #   tree/        the job's own checkout of the slot as it was at submission
 #   tree.lock    held by the supervisor that works in tree/
 #   kept         compose projects still up from tree/, which keep it (STACK_KEEP)
-#   stack/       the tree's .stack directory (stack evidence) once the tree is gone
+#   stack/       the stack diagnostics of the tree's .stack once the tree is gone
+#   stack-left-out what of the tree's .stack was not kept in stack/, and why
 #   exit         the exit code, written last
 #
 # Job trees. A queued job can wait for hours, and a job that ran straight from
@@ -29,8 +30,8 @@
 # the slot's HEAD as a Git worktree in tree/ and copies over the slot's modified
 # and untracked files (what sync mirrored there); deletions carry over too. The
 # job runs in tree/, and the slot can be synced again at once. A job ends by
-# moving the tree's .stack into stack/ and removing the tree, whatever its exit
-# code. A tree stays only while a compose project brought up from it runs (its
+# moving the diagnostics in the tree's .stack into stack/ and removing the tree,
+# whatever its exit code. A tree stays only while a compose project brought up from it runs (its
 # containers' working_dir label names the tree): a later stack job of the same
 # slot then runs in that tree, brought to its own submitted state first, and the
 # tree goes when a job ends with no stack up from it. Every submission releases
@@ -141,21 +142,127 @@ create_tree() {
     head_commit=$head
 }
 
-# Stack files that outlive one run and belong to the slot: scheduling durations
-# and the scenarios each stack slot's last run failed (STACK_SCENARIOS=failed).
-# Copies them from checkout $1 to checkout $2; with $3 = keep, files already in
-# $2 stay.
+# Stack files that outlive one run and belong to the slot: scheduling durations,
+# the scenarios each stack slot's last run failed (STACK_SCENARIOS=failed) and
+# the staging edge release journal, which stops the next staging run while an
+# earlier one has not put the release targets back. Copies them from checkout $1
+# to checkout $2; with $3 = keep, files already in $2 stay. The journal follows
+# $1 both ways: a run that put the targets back removed it.
+stack_journal=staging-edge-release-open.json
 carry_stack_state() {
   local from=$1/.stack to=$2/.stack file
   [[ -d $from ]] || return 0
+  [[ ${3:-} == keep || -e $from/$stack_journal ]] || rm -f -- "$to/$stack_journal"
   (
     cd "$from" || exit 0
-    for file in scenario-durations.tsv slot-*/failed-scenarios.txt; do
+    for file in scenario-durations.tsv ./*-scenario-durations.tsv "$stack_journal" slot-*/failed-scenarios.txt; do
+      file=${file#./}
       [[ -f $file ]] || continue
       [[ ${3:-} == keep && -e $to/$file ]] && continue
       mkdir -p "$to/$(dirname "$file")" && cp -p "$file" "$to/$file"
     done
   )
+}
+
+# Stack evidence keeps diagnostics only: logs, result tables, a staging run's
+# fault records and the text files of the runner's per-scenario state, each
+# file within a bound. Build outputs (bin, the Mist build and its context, the
+# release packages and media scenarios fetch into runner-state), caches,
+# certificates and generated secrets go with the tree.
+stack_evidence_file_bytes=$((16 * 1024 * 1024))
+stack_compose_log_bytes=$((512 * 1024 * 1024))
+
+# Moves regular file $1 to $2 when it is at most $4 bytes; otherwise prints
+# label $3 with the reason it stays out.
+keep_evidence_file() {
+  local size
+  if [[ -L $1 || ! -f $1 ]]; then
+    printf '%s (not a regular file)\n' "$3"
+    return
+  fi
+  size=$(stat -c %s -- "$1")
+  if ((size > $4)); then
+    printf '%s (%s MB, over the %s MB bound for one file)\n' "$3" "$((size / 1048576))" "$(($4 / 1048576))"
+    return
+  fi
+  mkdir -p -- "${2%/*}" && mv -f -- "$1" "$2"
+}
+
+# Moves the text files of directory $1 into $2. Binary files (packages,
+# executables, media) stay out and are counted per directory; a text file over
+# the bound is named. Secrets are never kept. Prints what it leaves out, each
+# line prefixed by $3.
+keep_text_files() {
+  local from=$1 to=$2 prefix=$3 file rel name size key
+  local -A binary_files=() binary_bytes=()
+  while IFS= read -r -d '' file; do
+    rel=${file#"$from"/}
+    name=${rel##*/}
+    case $name in
+      *.jwt | *.cookies | *.jar | *.env | *.key | *.pem | *.crt | *.p12) continue ;;
+    esac
+    size=$(stat -c %s -- "$file")
+    if ((size > 0)) && ! LC_ALL=C grep -qI . -- "$file" 2>/dev/null; then
+      key=${rel%/*}
+      [[ $key == "$rel" ]] && key=.
+      binary_files[$key]=$((${binary_files[$key]:-0} + 1))
+      binary_bytes[$key]=$((${binary_bytes[$key]:-0} + size))
+      continue
+    fi
+    keep_evidence_file "$file" "$to/$rel" "$prefix$rel" "$stack_evidence_file_bytes"
+  done < <(find "$from" -type f -print0)
+  for key in "${!binary_files[@]}"; do
+    name=files
+    ((binary_files[$key] > 1)) || name='file'
+    printf '%s%s: %s binary %s, %s MB (packages, executables or media, not diagnostics)\n' \
+      "$prefix" "${key%.}" "${binary_files[$key]}" "$name" "$((binary_bytes[$key] / 1048576))"
+  done
+}
+
+# Moves the diagnostics of run state directory $1 (a stack slot's, or a staging
+# run's) into $2; prints, one line each and prefixed by $3, the unknown and
+# oversized entries left out. A staging run's faults/ is what
+# run-disruptive.sh restore reads after a killed run.
+keep_run_evidence() {
+  local from=$1 to=$2 prefix=$3 entry name
+  for entry in "$from"/* "$from"/.[!.]*; do
+    [[ -e $entry || -L $entry ]] || continue
+    name=${entry##*/}
+    case $name in
+      bin | certs | mist | mist-context | secrets.env | stack.env | reset.yml | ready | ready-services | \
+        sdk-venv | operator.jar | login.*) ;;
+      runner-state | scenario-logs | faults)
+        if [[ -L $entry || ! -d $entry ]]; then
+          printf '%s%s (not a directory)\n' "$prefix" "$name"
+        else
+          keep_text_files "$entry" "$to/$name" "$prefix$name/"
+        fi
+        ;;
+      compose.log) keep_evidence_file "$entry" "$to/$name" "$prefix$name" "$stack_compose_log_bytes" ;;
+      *.log | *.tsv | *.txt | *.json) keep_evidence_file "$entry" "$to/$name" "$prefix$name" "$stack_evidence_file_bytes" ;;
+      *) printf '%s%s (not stack evidence)\n' "$prefix" "$name" ;;
+    esac
+  done
+}
+
+# Moves the diagnostics of stack state directory $1 (a checkout's .stack) into
+# $2; prints, one line each, the unknown and oversized entries left out.
+keep_stack_evidence() {
+  local from=$1 to=$2 entry name
+  for entry in "$from"/* "$from"/.[!.]*; do
+    [[ -e $entry || -L $entry ]] || continue
+    name=${entry##*/}
+    # slot-N: a stack slot; <cluster>-<UTC time>-<pid>: a staging run (verify-target.sh).
+    if [[ $name =~ ^(slot-[0-9]+|[a-z0-9-]+-[0-9]{8}T[0-9]{6}Z-[0-9]+)$ && -d $entry && ! -L $entry ]]; then
+      keep_run_evidence "$entry" "$to/$name" "$name/"
+      continue
+    fi
+    case $name in
+      last-job | edge-dist.lock) ;;
+      *.log | *.tsv | *.txt | *.json) keep_evidence_file "$entry" "$to/$name" "$name" "$stack_evidence_file_bytes" ;;
+      *) printf '%s (not stack evidence)\n' "$name" ;;
+    esac
+  done
 }
 
 # Prints the compose projects with containers brought up from directory $1;
@@ -172,8 +279,8 @@ stack_projects_from() {
   done <<<"$listing" | sort -u
 }
 
-# Releases the tree of job directory $1, whose tree.lock the caller holds: its
-# .stack moves into $2/stack, the slot keeps its lasting stack files, and Git
+# Releases the tree of job directory $1, whose tree.lock the caller holds: the
+# diagnostics of its .stack move into $2/stack, the slot keeps its lasting stack files, and Git
 # forgets the worktree. Returns 1, recording the projects in $1/kept, while a
 # stack brought up from the tree still runs; 2 when the tree could not go.
 release_tree() {
@@ -190,11 +297,8 @@ release_tree() {
   slot_repo=${slot_repo%/.git}
   [[ -z $slot_repo || ! -d $slot_repo ]] || carry_stack_state "$tree" "$slot_repo"
   if [[ -d $tree/.stack ]]; then
-    if [[ -e $evidence/stack ]]; then
-      cp -a "$tree/.stack/." "$evidence/stack/" && rm -rf -- "$tree/.stack"
-    else
-      mv -- "$tree/.stack" "$evidence/stack"
-    fi
+    keep_stack_evidence "$tree/.stack" "$evidence/stack" >>"$evidence/stack-left-out"
+    [[ -s $evidence/stack-left-out ]] || rm -f -- "$evidence/stack-left-out"
   fi
   if ! rm -rf -- "$tree" 2>/dev/null; then
     chmod -R u+w -- "$tree" 2>/dev/null
@@ -777,7 +881,13 @@ release_job_tree() {
   cd / || return 0
   release_tree "$tree_owner" "$job_dir"
   case $? in
-    0) [[ ! -d $job_dir/stack ]] || printf 'remote-dev: stack evidence of this job: %s (paths above under %s/.stack now live there)\n' "$job_dir/stack" "$run_tree" ;;
+    0)
+      [[ ! -d $job_dir/stack ]] || printf 'remote-dev: stack evidence of this job: %s (paths above under %s/.stack now live there)\n' "$job_dir/stack" "$run_tree"
+      if [[ -s $job_dir/stack-left-out ]]; then
+        printf 'remote-dev: not kept as stack evidence (listed in %s):\n' "$job_dir/stack-left-out"
+        sed 's/^/remote-dev:   /' "$job_dir/stack-left-out"
+      fi
+      ;;
     1)
       event "tree kept: compose projects $(tr '\n' ' ' <"$tree_owner/kept")are up from $run_tree"
       printf 'remote-dev: kept %s for the stack still up from it (%s); the next stack job of slot %s runs there, and the job that takes the stack down removes the tree\n' \
@@ -929,6 +1039,7 @@ cmd_status() {
     [[ ! -d $job_dir/tree ]] || printf 'tree:    %s\n' "$job_dir/tree"
     [[ ! -f $job_dir/kept ]] || printf 'kept for: %s\n' "$(tr '\n' ' ' <"$job_dir/kept")"
     [[ ! -d $job_dir/stack ]] || printf 'stack evidence: %s\n' "$job_dir/stack"
+    [[ ! -s $job_dir/stack-left-out ]] || printf 'not kept as stack evidence: %s\n' "$(paste -sd, "$job_dir/stack-left-out" | sed 's/,/, /g')"
     printf '%s\n' '--- events' && cat "$job_dir/events.log"
     printf '%s\n' '--- last output' && tail -n 20 "$job_dir/output.log"
     return 0
