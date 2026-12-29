@@ -185,7 +185,8 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 	// The size of the current version goes with every answer for a VOD this
 	// cluster owns, whatever source it names: a node's whole copy of another
 	// size is a previous version, and its relay does not serve it. A pointer
-	// to another cluster's artifact does not know that cluster's replaces.
+	// to another cluster's artifact does not know that cluster's replaces; the
+	// origin cluster's answer carries its size (fillCrossClusterArtifact).
 	if artifactType == "vod" && sizeBytes.Valid && sizeBytes.Int64 > 0 && relayPeerCluster(storageClusterID, originClusterID) == "" {
 		resp.CurrentSizeBytes = uint64(sizeBytes.Int64)
 	}
@@ -814,6 +815,12 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 		// Block cache needs total size up-front to plan range splits;
 		// without it, the relay degrades to no-cache pass-through.
 		resp.ExpectedSizeBytes = result.SizeBytes
+		// The origin cluster read the size from its own row, so it is the
+		// current version after a replace there: the requesting node's relay
+		// serves no whole copy or block cache of another size.
+		if artifactType == "vod" {
+			resp.CurrentSizeBytes = result.SizeBytes
+		}
 	}
 	logger.WithFields(logging.Fields{
 		"asset_hash":         req.GetAssetHash(),

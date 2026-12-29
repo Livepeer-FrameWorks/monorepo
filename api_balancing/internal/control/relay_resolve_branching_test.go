@@ -517,3 +517,39 @@ func TestFillFileArtifactResolveLocalOriginNeverFederates(t *testing.T) {
 		})
 	}
 }
+
+// A cell that plays another cell's VOD holds a pointer row whose size is the
+// version it adopted. The origin cell's answer names its current size, so a
+// node of the playing cell is told it with every resolve: after the origin
+// replaces the VOD (a chapter repair or operator restore), that node's relay
+// stops serving its whole copy or block cache of the previous version.
+func TestFillFileArtifactResolveCrossClusterCarriesTheOriginsCurrentSize(t *testing.T) {
+	ctx := context.Background()
+	mock, _, _ := setupArtifactTestDeps(t)
+	t.Cleanup(SetupTestRegistry("edge-node-b", &dvrSourceStream{}, NodeFetchPolicyProtocolMin))
+	entitlePlatformNode(t, "edge-node-b")
+	previous := crossClusterDeps
+	t.Cleanup(func() { SetCrossClusterArtifactDeps(previous) })
+	fed := &fakeCrossClusterFedClient{responses: []*foghornfederationpb.PrepareArtifactResponse{{
+		Ready: true, Format: "mkv", Url: "https://s3.example/demo-media/h.mkv?sig=1", SizeBytes: 5678,
+	}}}
+	SetCrossClusterArtifactDeps(makeCCDeps(fed, map[string]string{"demo-media": "foghorn:18019"}))
+
+	mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
+		WillReturnRows(fileArtifactRows().AddRow(
+			"", int64(1234), "mkv", false, "",
+			"synced", "demo-media", "", "t1", "vod", "", false))
+	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-b").WillReturnError(sql.ErrNoRows)
+
+	resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
+	fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: ".mkv"}, resp, "edge-node-b", logging.NewLogger())
+	if resp.GetState() != ipcpb.AssetState_ASSET_STATE_PLAYABLE || resp.GetMediaPresignedUrl() == "" {
+		t.Fatalf("state=%s url=%q, want the origin's presigned URL", resp.GetState(), resp.GetMediaPresignedUrl())
+	}
+	if resp.GetCurrentSizeBytes() != 5678 {
+		t.Fatalf("current size = %d, want the origin cell's 5678, not the adopted 1234", resp.GetCurrentSizeBytes())
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
