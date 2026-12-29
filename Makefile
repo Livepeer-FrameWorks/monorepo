@@ -2653,12 +2653,13 @@ verify-release-ci-status:
 	@cd scripts/release-ci-status && go test ./... -count=1
 
 # The CI go paths filter lists the files Go code embeds or keeps in testdata; ci-go-filter rewrites those entries
-# from go list and verify-ci-go-filter fails when they are out of date.
+# from go list and verify-ci-go-filter fails when they are out of date. go list sees the files the CLI embeds only
+# once they are staged, so both stage them first.
 .PHONY: ci-go-filter verify-ci-go-filter test-go-test-failures
-ci-go-filter:
+ci-go-filter: cli-embed-assets
 	@cd scripts/ci-go-filter && go run . -repo ../..
 
-verify-ci-go-filter:
+verify-ci-go-filter: cli-embed-assets
 	@cd scripts/ci-go-filter && go test ./... -count=1 && go run . -repo ../.. -check
 
 # test-junit prints the output of failed tests through this script.
