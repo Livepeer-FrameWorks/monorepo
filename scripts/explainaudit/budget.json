@@ -1301,6 +1301,18 @@
     "read_requests": 1,
     "rows_scanned": 20000
   },
+  "foghorn:ListUnrecordedRestoreChapters@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 26,
+    "rows_scanned": 16500,
+    "reason": "Reads only the index of unrecorded restores and, per unrecorded restore, its playback artifact's chapters and their recordings: the reads are bounded by the number of open restores. The fixture leaves about 1200 of its 3000 restores unrecorded and gives their chapters other tenants, so few rows come back."
+  },
+  "foghorn:ListUnrecordedRestoreChapters@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 26,
+    "rows_scanned": 14600,
+    "reason": "Reads only the index of unrecorded restores and, per unrecorded restore, its playback artifact's chapters and their recordings: the reads are bounded by the number of open restores. The fixture leaves about 1200 of its 3000 restores unrecorded and gives their chapters other tenants, so few rows come back."
+  },
   "foghorn:MarkFailedArtifactsDeleted@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "MANY_READ_RPCS", "READ_AMPLIFICATION", "SLOW"],
     "read_requests": 1738,

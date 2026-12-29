@@ -1228,6 +1228,10 @@ type Querier interface {
 	// the chapter's playback artifact, after the chapter's last finalize, not yet
 	// recorded (as foghorn.dvr_chapter_unrecorded_restore_ms decides per
 	// chapter). Operator listing across tenants.
+	// RecordRestoreProvenance records every restore of the artifact committed up
+	// to the recorded one, so a restore committed after an unrecorded one is
+	// itself unrecorded: comparing with the unrecorded restores alone finds the
+	// latest, and the listing reads only the unrecorded restores' index.
 	ListUnrecordedRestoreChapters(ctx context.Context, rowLimit int32) ([]ListUnrecordedRestoreChaptersRow, error)
 	ListUnsweptTenantErasureAssets(ctx context.Context, arg ListUnsweptTenantErasureAssetsParams) ([]string, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)

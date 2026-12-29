@@ -609,7 +609,8 @@ JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = 
 WHERE o.committed_at IS NOT NULL AND NOT o.provenance_recorded
   AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
   AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores l
-                  WHERE l.tenant_id = o.tenant_id AND l.artifact_hash = o.artifact_hash AND l.committed_at > o.committed_at)
+                  WHERE l.tenant_id = o.tenant_id AND l.artifact_hash = o.artifact_hash
+                    AND l.committed_at IS NOT NULL AND NOT l.provenance_recorded AND l.committed_at > o.committed_at)
 ORDER BY o.committed_at DESC, c.chapter_id
 LIMIT $1
 `
@@ -628,6 +629,10 @@ type ListUnrecordedRestoreChaptersRow struct {
 // the chapter's playback artifact, after the chapter's last finalize, not yet
 // recorded (as foghorn.dvr_chapter_unrecorded_restore_ms decides per
 // chapter). Operator listing across tenants.
+// RecordRestoreProvenance records every restore of the artifact committed up
+// to the recorded one, so a restore committed after an unrecorded one is
+// itself unrecorded: comparing with the unrecorded restores alone finds the
+// latest, and the listing reads only the unrecorded restores' index.
 func (q *Queries) ListUnrecordedRestoreChapters(ctx context.Context, rowLimit int32) ([]ListUnrecordedRestoreChaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listUnrecordedRestoreChapters, rowLimit)
 	if err != nil {

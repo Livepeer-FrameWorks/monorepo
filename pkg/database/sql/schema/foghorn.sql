@@ -570,9 +570,11 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_asset_restores (
     PRIMARY KEY (tenant_id, artifact_hash, sha256)
 );
 -- The restores whose media no settle has described yet: the operator listing
--- of unrecorded restores reads only these.
+-- of unrecorded restores reads only these, each artifact's together, and
+-- answers from the index alone.
 CREATE INDEX IF NOT EXISTS idx_foghorn_operator_asset_restores_unrecorded
-    ON foghorn.operator_asset_restores(committed_at DESC)
+    ON foghorn.operator_asset_restores(tenant_id, artifact_hash, committed_at)
+    INCLUDE (restored_duration_ms)
     WHERE committed_at IS NOT NULL AND NOT provenance_recorded;
 
 -- The read-through relay block caches each node last reported. They are not
