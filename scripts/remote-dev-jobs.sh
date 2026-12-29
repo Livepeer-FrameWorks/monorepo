@@ -18,7 +18,9 @@
 #   supervisor   "<pid> <process start time> <boot id>" of the supervising process
 #   state        preflight | queued: <position and reason> | running in lane <a|b>
 #   memory       "<now> <peak>" kB the running job holds (see Memory admission)
-#   tree/        the job's own checkout of the slot as it was at submission
+#   tree/        the job's own checkout of the slot as it was at submission; from
+#                admission a link to the run path it moved to (see Job trees)
+#   tree.next    that link while the tree moves
 #   tree.lock    held by the supervisor that works in tree/
 #   kept         compose projects still up from tree/, which keep it (STACK_KEEP)
 #   stack/       the stack diagnostics of the tree's .stack once the tree is gone
@@ -28,8 +30,9 @@
 # Job trees. A queued job can wait for hours, and a job that ran straight from
 # its slot changed under every later sync of that slot. So submission checks out
 # the slot's HEAD as a Git worktree in tree/ and copies over the slot's modified
-# and untracked files (what sync mirrored there); deletions carry over too. The
-# job runs in tree/, and the slot can be synced again at once. A job ends by
+# and untracked files (what sync mirrored there); deletions carry over too. At
+# admission the tree moves to run-N beside the slot's checkout, the lowest N no
+# tree holds, and the job runs there; the slot can be synced again at once. A job ends by
 # moving the diagnostics in the tree's .stack into stack/ and removing the tree,
 # whatever its exit code. A tree stays only while a compose project brought up from it runs (its
 # containers' working_dir label names the tree): a later stack job of the same
@@ -284,8 +287,13 @@ stack_projects_from() {
 # forgets the worktree. Returns 1, recording the projects in $1/kept, while a
 # stack brought up from the tree still runs; 2 when the tree could not go.
 release_tree() {
-  local owner=$1 evidence=$2 tree=$1/tree projects slot_repo
-  [[ -d $tree ]] || { rm -f "$owner/kept"; return 0; }
+  local owner=$1 evidence=$2 tree=$1/tree projects slot_repo real
+  if [[ ! -d $tree ]]; then
+    rm -f -- "$owner/kept" "$owner/tree.next"
+    [[ ! -L $tree ]] || rm -f -- "$tree"
+    return 0
+  fi
+  real=$(readlink -f "$tree")
   if ! projects=$(stack_projects_from "$tree"); then
     projects='(unknown: docker ps failed)'
   fi
@@ -300,10 +308,11 @@ release_tree() {
     keep_stack_evidence "$tree/.stack" "$evidence/stack" >>"$evidence/stack-left-out"
     [[ -s $evidence/stack-left-out ]] || rm -f -- "$evidence/stack-left-out"
   fi
-  if ! rm -rf -- "$tree" 2>/dev/null; then
-    chmod -R u+w -- "$tree" 2>/dev/null
-    rm -rf -- "$tree" 2>/dev/null || return 2
+  if ! rm -rf -- "$real" 2>/dev/null; then
+    chmod -R u+w -- "$real" 2>/dev/null
+    rm -rf -- "$real" 2>/dev/null || return 2
   fi
+  rm -f -- "$tree"
   [[ -z $slot_repo || ! -d $slot_repo ]] || git -C "$slot_repo" worktree prune 2>/dev/null
   rm -f "$owner/kept"
   return 0
@@ -326,6 +335,10 @@ reap_trees() {
   local dir fd
   for dir in "$jobs_root/$user_name"/*/; do
     dir=${dir%/}
+    # A supervisor lost while it moved the tree to its run path.
+    if [[ -L $dir/tree.next ]]; then
+      if [[ -e $dir/tree || -L $dir/tree ]]; then rm -f -- "$dir/tree.next"; else mv -- "$dir/tree.next" "$dir/tree"; fi
+    fi
     [[ -d $dir/tree && -f $dir/supervisor ]] || continue
     supervisor_alive "$dir" && continue
     tree_in_use "$(readlink -m "$dir/tree")" && continue
@@ -371,13 +384,39 @@ adopt_kept_tree() {
     carry_stack_state "$tree" "$owner/tree" keep
     rm -rf -- "$tree"
     git -C "$repo" worktree prune 2>/dev/null
-    run_tree=$owner/tree
+    run_tree=$(readlink -f "$owner/tree")
     tree_owner=$owner
     adopted_fd=$fd
     event "running in the stack tree kept by ${owner##*/}"
     printf 'remote-dev: running in the stack tree that job %s kept (%s)\n' "${owner##*/}" "$run_tree"
     return 0
   done < <(stat -c '%Y %n' "$jobs_root/$user_name"/*/kept 2>/dev/null | sort -rn)
+}
+
+# A job runs at a path its slot reuses: run-N beside the slot's checkout, N the
+# lowest free. Go keys compiled packages and test results by package directory,
+# so a new path per job rebuilt and retested every package the job touched.
+# The tree moves there at admission and tree/ in the job directory links to
+# it; a job whose tree cannot move runs where it is. A tree kept for a stack
+# keeps its run path, so a job of the slot beside it takes the next one.
+move_to_run_path() {
+  local slot_dir=${repo%/*} lock_fd n
+  [[ ! -L $job_dir/tree ]] || { run_tree=$(readlink -f "$job_dir/tree"); return 0; }
+  exec {lock_fd}>"$slot_dir/.run-paths.lock" || return 0
+  if flock -w 60 "$lock_fd"; then
+    n=0
+    while [[ -e $slot_dir/run-$n || -L $slot_dir/run-$n ]]; do n=$((n + 1)); done
+    if ln -s "$slot_dir/run-$n" "$job_dir/tree.next" &&
+      git -C "$repo" worktree move "$job_dir/tree" "$slot_dir/run-$n" 2>/dev/null; then
+      mv -- "$job_dir/tree.next" "$job_dir/tree"
+      run_tree=$slot_dir/run-$n
+      event "running at $run_tree"
+    else
+      rm -f -- "$job_dir/tree.next"
+      event "could not move the tree to $slot_dir/run-$n; running in $run_tree"
+    fi
+  fi
+  exec {lock_fd}>&-
 }
 
 launch_supervisor() {
@@ -961,6 +1000,7 @@ cmd_supervise() {
 
   if [[ -n $run_tree ]]; then
     uses_stack "${argv[@]}" && adopt_kept_tree
+    [[ $tree_owner != "$job_dir" ]] || move_to_run_path
     cd "$run_tree" || finish 1
     carry_stack_state "$repo" "$run_tree" keep
   fi
@@ -1036,7 +1076,7 @@ cmd_status() {
     printf 'job:     %s\nstate:   %s\n' "${job_dir##*/}" "$(job_state "$job_dir")"
     sed -n 's/^\(user\|slot\|commit\|class\|command\)=/\1: /p' "$job_dir/meta"
     [[ ! -f $job_dir/memory ]] || printf 'memory:  %s\n' "$(awk '{printf "%.1f GB now, %.1f GB peak", $1 / 1e6, $2 / 1e6}' "$job_dir/memory")"
-    [[ ! -d $job_dir/tree ]] || printf 'tree:    %s\n' "$job_dir/tree"
+    [[ ! -d $job_dir/tree ]] || printf 'tree:    %s\n' "$(readlink -f "$job_dir/tree")"
     [[ ! -f $job_dir/kept ]] || printf 'kept for: %s\n' "$(tr '\n' ' ' <"$job_dir/kept")"
     [[ ! -d $job_dir/stack ]] || printf 'stack evidence: %s\n' "$job_dir/stack"
     [[ ! -s $job_dir/stack-left-out ]] || printf 'not kept as stack evidence: %s\n' "$(paste -sd, "$job_dir/stack-left-out" | sed 's/,/, /g')"

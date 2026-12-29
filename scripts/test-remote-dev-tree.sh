@@ -102,8 +102,11 @@ no_tree_left() { # no_tree_left <job> <case>
   [[ $(git -C "$slot" worktree list | wc -l) == 1 ]] ||
     fail "the slot still lists a worktree of the $2 job: $(git -C "$slot" worktree list)"
 }
+# A job's tree moves at admission to a run path its slot reuses, run-N beside
+# the slot's checkout (Go keys its caches by package directory).
 ran_in_own_tree() { # ran_in_own_tree <job> <recorded pwd file> <case>
-  [[ $(<"$2") == "$jobs_dir/$1/tree" ]] || fail "the $3 job ran in $(<"$2"), not in its own tree $jobs_dir/$1/tree"
+  [[ $(<"$2") =~ ^${slot%/*}/run-[0-9]+$ ]] || fail "the $3 job ran in $(<"$2"), not in its own tree at a run path of its slot"
+  grep -qE "running at ${slot%/*}/run-[0-9]+$" "$jobs_dir/$1/events.log" || fail "the $3 job's events do not name its run path"
 }
 
 # Other workspaces' stacks run on the host throughout.
@@ -123,6 +126,10 @@ job=$(remote_dev submit tree-test bash -c 'pwd >"$F/failed.pwd"; mkdir -p .stack
   echo 01 >.stack/slot-7/failed-scenarios.txt; printf "01\t60\n" >.stack/scenario-durations.tsv; exit 7')
 finished "$job" 7
 ran_in_own_tree "$job" "$fixture/failed.pwd" failed
+# Consecutive jobs of a slot run at the same path, so Go's build and test
+# caches carry over: a new path per job rebuilt and retested every package.
+[[ $(<"$fixture/failed.pwd") == "$(<"$fixture/ok.pwd")" ]] ||
+  fail "consecutive jobs of a slot ran at different paths: $(<"$fixture/ok.pwd"), then $(<"$fixture/failed.pwd")"
 no_tree_left "$job" failed
 [[ $(cat "$jobs_dir/$job/stack/slot-7/compose.log" 2>/dev/null) == compose-evidence &&
   $(cat "$jobs_dir/$job/stack/slot-7/runner-state/upload.log" 2>/dev/null) == scenario ]] ||
@@ -268,7 +275,7 @@ keeper=$(remote_dev submit tree-test bash -c 'pwd >"$F/keeper.pwd"; mkdir -p .st
 finished "$keeper" 0
 [[ -d $jobs_dir/$keeper/tree && $(cat "$jobs_dir/$keeper/kept" 2>/dev/null) == fw-stack-9 ]] ||
   fail 'a job whose stack is still up did not keep its tree'
-grep -qF "kept $jobs_dir/$keeper/tree for the stack still up from it (fw-stack-9)" "$fixture/attach.out" ||
+grep -qF "kept $(<"$fixture/keeper.pwd") for the stack still up from it (fw-stack-9)" "$fixture/attach.out" ||
   fail 'the kept tree is not reported in the job output'
 # A submission meanwhile keeps the tree too.
 finished "$(remote_dev submit tree-test true)" 0
@@ -280,7 +287,7 @@ third_commit=$(git -C "$slot" rev-parse HEAD)
 reuser=$(remote_dev submit tree-test bash -c 'pwd >"$F/reuser.pwd"
   echo "$(git rev-parse HEAD) $(<marker.txt) $(<.stack/slot-9/scenario-results.tsv)" >"$F/reuser.seen"; sed -i "/^fw-stack-9 /d" "$F/compose"' STACK_REUSE=1 scripts/stack/verify.sh)
 finished "$reuser" 0
-[[ $(<"$fixture/reuser.pwd") == "$jobs_dir/$keeper/tree" ]] || fail "the STACK_REUSE job ran in $(<"$fixture/reuser.pwd"), not in the kept tree"
+[[ $(<"$fixture/reuser.pwd") == "$(<"$fixture/keeper.pwd")" ]] || fail "the STACK_REUSE job ran in $(<"$fixture/reuser.pwd"), not in the kept tree"
 [[ $(<"$fixture/reuser.seen") == "$third_commit v3 kept-run" ]] ||
   fail "the STACK_REUSE job did not see its own submission over the kept stack state: $(<"$fixture/reuser.seen")"
 [[ ! -e $jobs_dir/$keeper/tree && ! -e $jobs_dir/$keeper/kept && ! -e $jobs_dir/$reuser/tree ]] ||

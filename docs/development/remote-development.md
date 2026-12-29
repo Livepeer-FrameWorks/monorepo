@@ -48,7 +48,13 @@ the job's own directory (`tree/`) and copies the slot's modified and untracked f
 the job runs exactly what the slot held when it was submitted. A later sync changes neither a
 queued nor a running job. The tree shares the slot's Git objects, so it costs a checkout of the
 tracked files (about 350 MB and one second) and holds no dependencies or build outputs: the job
-installs and builds into it from the shared Go and pnpm caches. When the job ends, by success,
+installs and builds into it from the shared Go and pnpm caches. When the job is admitted, its tree
+moves to a path the slot reuses, `run-N` beside the slot's checkout
+(`/srv/frameworks-dev/workspaces/<user>/<slot>/run-0` for the slot's only running job), and runs
+there; `tree/` in the job directory links to it. Go keys compiled packages and test results by the
+package's directory, so a new path per job rebuilt and retested every package the job touched.
+A tree kept for a stack holds its run path until it goes, so a job of the same slot beside it runs
+at `run-1` and starts with a cold Go cache for that path. When the job ends, by success,
 failure, cancel, a preflight refusal or `--max-wait`, the tree is removed and the diagnostics in
 its `.stack` directory move to the job directory as `stack/`: logs, result tables, the text files
 of the runner's scenario state and a staging run's fault records, each file up to 16 MB
@@ -314,7 +320,7 @@ compose profile `selfhosted`).
   one workspace at a time on the host's Docker engine: `make verify-stack`, `make stack-up`, and
   `make stack-down` from another workspace refuse a slot that is up or coming up elsewhere and name
   the workspace holding it; for a stack a job brought up, that is the job's tree
-  (`/srv/frameworks-dev/cache/jobs/<user>/<job>/tree`). Pick a different `STACK_SLOT`, or free it from that workspace.
+  (`/srv/frameworks-dev/workspaces/<user>/<slot>/run-N`). Pick a different `STACK_SLOT`, or free it from that workspace.
 
 `make verify-mist-vod-idle` checks the first HLS segment across VOD input idle
 shutdown. Set `MIST_CONTRACT_IMAGE` to the immutable Mist image under test and
