@@ -140,8 +140,8 @@ func (h *PlaybackTelemetryHandler) buildTrigger(contentID string, body *playback
 		ClusterAttributed: false,
 
 		ContentId:         contentID,
-		SessionId:         body.SessionID,
-		TraceId:           body.TraceID,
+		SessionId:         beaconText(body.SessionID, beaconMaxID),
+		TraceId:           beaconText(body.TraceID, beaconMaxID),
 		ClientTimestampMs: time.Now().UnixMilli(),
 
 		TotalTtfMs:       body.TotalTtfMs,
@@ -151,14 +151,14 @@ func (h *PlaybackTelemetryHandler) buildTrigger(contentID string, body *playback
 		ConnectMs:        body.Spans.ConnectMs,
 		PrebufferMs:      body.Spans.PrebufferMs,
 
-		Outcome:        body.Outcome,
-		ErrorCode:      body.ErrorCode,
-		PlayerType:     body.PlayerType,
-		Protocol:       body.Protocol,
-		ContentType:    contentType,
+		Outcome:        beaconLabel(body.Outcome),
+		ErrorCode:      beaconLabel(body.ErrorCode),
+		PlayerType:     beaconLabel(body.PlayerType),
+		Protocol:       beaconLabel(body.Protocol),
+		ContentType:    beaconLabel(contentType),
 		IsLive:         body.IsLive,
-		ConnectionType: body.ConnectionType,
-		PlayerVersion:  body.PlayerVersion,
+		ConnectionType: beaconLabel(body.ConnectionType),
+		PlayerVersion:  beaconLabel(body.PlayerVersion),
 	}
 	if attr.tenantID != "" {
 		boot.TenantId = &attr.tenantID
@@ -180,9 +180,9 @@ func (h *PlaybackTelemetryHandler) buildTrigger(contentID string, body *playback
 		boot.ClusterAttributed = true
 	}
 
-	for _, r := range body.Resources {
+	for _, r := range body.Resources[:min(len(body.Resources), beaconMaxResources)] {
 		res := &ipcpb.PlaybackBootResource{
-			Kind:            r.Kind,
+			Kind:            beaconLabel(r.Kind),
 			Url:             redactURL(r.URL),
 			TtfbMs:          r.TtfbMs,
 			DurationMs:      r.DurationMs,
@@ -191,7 +191,8 @@ func (h *PlaybackTelemetryHandler) buildTrigger(contentID string, body *playback
 			DecodedBodySize: r.DecodedBodySize,
 		}
 		if r.CacheStatus != "" {
-			res.CacheStatus = &r.CacheStatus
+			cacheStatus := beaconLabel(r.CacheStatus)
+			res.CacheStatus = &cacheStatus
 		}
 		if r.AgeSeconds != nil {
 			res.AgeSeconds = r.AgeSeconds

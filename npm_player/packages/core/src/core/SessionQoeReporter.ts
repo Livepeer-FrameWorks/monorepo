@@ -521,7 +521,7 @@ export class SessionQoeReporter {
 
   private closeStall(): void {
     if (!this.stallKind) return;
-    const dur = Math.max(0, now() - this.stallStart);
+    const dur = Math.max(0, Math.round(now() - this.stallStart));
     if (this.stallKind === "rebuffer") {
       this.rebufferMs += dur;
     } else {

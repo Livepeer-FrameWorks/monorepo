@@ -56,26 +56,26 @@ type playbackSessionBody struct {
 	FlushReason string `json:"flushReason"`
 
 	// Additive deltas for the window since the previous beacon.
-	PlayedMs      uint64 `json:"playedMs"`
-	RebufferMs    uint64 `json:"rebufferMs"`
-	RebufferCount uint32 `json:"rebufferCount"`
-	SeekWaitMs    uint64 `json:"seekWaitMs"`
+	PlayedMs      beaconCount `json:"playedMs"`
+	RebufferMs    beaconCount `json:"rebufferMs"`
+	RebufferCount uint32      `json:"rebufferCount"`
+	SeekWaitMs    beaconCount `json:"seekWaitMs"`
 
-	FrameStatsSupported bool   `json:"frameStatsSupported"`
-	FramesDecoded       uint64 `json:"framesDecoded"`
-	FramesDropped       uint64 `json:"framesDropped"`
-	FramesCorrupted     uint64 `json:"framesCorrupted"`
+	FrameStatsSupported bool        `json:"frameStatsSupported"`
+	FramesDecoded       beaconCount `json:"framesDecoded"`
+	FramesDropped       beaconCount `json:"framesDropped"`
+	FramesCorrupted     beaconCount `json:"framesCorrupted"`
 
 	FirstFrame bool   `json:"firstFrame"`
 	FatalError bool   `json:"fatalError"`
 	ErrorCode  string `json:"errorCode"`
 
 	// Delivery quality (time-weighted bitrate, ABR switches, EBVS, live-edge).
-	BitrateBpsSeconds  uint64 `json:"bitrateBpsSeconds"`
-	AbrUpswitchCount   uint32 `json:"abrUpswitchCount"`
-	AbrDownswitchCount uint32 `json:"abrDownswitchCount"`
-	PlayIntent         bool   `json:"playIntent"`
-	LiveEdgeLatencyMs  uint32 `json:"liveEdgeLatencyMs"`
+	BitrateBpsSeconds  beaconCount `json:"bitrateBpsSeconds"`
+	AbrUpswitchCount   uint32      `json:"abrUpswitchCount"`
+	AbrDownswitchCount uint32      `json:"abrDownswitchCount"`
+	PlayIntent         bool        `json:"playIntent"`
+	LiveEdgeLatencyMs  uint32      `json:"liveEdgeLatencyMs"`
 
 	// VOD retention histogram (absent for live). Sparse parallel arrays of
 	// per-bucket watched-seconds deltas for this window.
@@ -125,6 +125,12 @@ func (h *PlaybackSessionHandler) Handle(c *gin.Context) {
 	}
 	body.SessionID = sessionID // store the trimmed id (the dedupe key)
 
+	if !body.possible() {
+		h.intake.observe("session", "invalid_values")
+		c.Status(http.StatusNoContent)
+		return
+	}
+
 	// Per-(IP, session) budget: each viewer session gets its own allowance so many
 	// viewers behind one NAT don't starve each other's heartbeats.
 	if h.intake.rateLimitedKey(c, "sessionqoe:"+sharedmw.AttributedClientIP(c)+":"+sessionID, beaconSessionLimit, beaconSessionBurst) {
@@ -173,49 +179,39 @@ func (h *PlaybackSessionHandler) buildTrigger(contentID string, body *playbackSe
 
 		BeaconSeq:   body.BeaconSeq,
 		IsFinal:     body.IsFinal,
-		FlushReason: body.FlushReason,
+		FlushReason: beaconLabel(body.FlushReason),
 
-		PlayerType:     body.PlayerType,
-		Protocol:       body.Protocol,
-		ContentType:    contentType,
+		PlayerType:     beaconLabel(body.PlayerType),
+		Protocol:       beaconLabel(body.Protocol),
+		ContentType:    beaconLabel(contentType),
 		IsLive:         body.IsLive,
-		ConnectionType: body.ConnectionType,
-		PlayerVersion:  body.PlayerVersion,
+		ConnectionType: beaconLabel(body.ConnectionType),
+		PlayerVersion:  beaconLabel(body.PlayerVersion),
 
-		PlayedMs:      body.PlayedMs,
-		RebufferMs:    body.RebufferMs,
+		PlayedMs:      uint64(body.PlayedMs),
+		RebufferMs:    uint64(body.RebufferMs),
 		RebufferCount: body.RebufferCount,
-		SeekWaitMs:    body.SeekWaitMs,
+		SeekWaitMs:    uint64(body.SeekWaitMs),
 
 		FrameStatsSupported: body.FrameStatsSupported,
-		FramesDecoded:       body.FramesDecoded,
-		FramesDropped:       body.FramesDropped,
-		FramesCorrupted:     body.FramesCorrupted,
+		FramesDecoded:       uint64(body.FramesDecoded),
+		FramesDropped:       uint64(body.FramesDropped),
+		FramesCorrupted:     uint64(body.FramesCorrupted),
 
 		FirstFrame: body.FirstFrame,
 		FatalError: body.FatalError,
-		ErrorCode:  body.ErrorCode,
+		ErrorCode:  beaconLabel(body.ErrorCode),
 
-		BitrateBpsSeconds:  body.BitrateBpsSeconds,
+		BitrateBpsSeconds:  uint64(body.BitrateBpsSeconds),
 		AbrUpswitchCount:   body.AbrUpswitchCount,
 		AbrDownswitchCount: body.AbrDownswitchCount,
 		PlayIntent:         body.PlayIntent,
 		LiveEdgeLatencyMs:  body.LiveEdgeLatencyMs,
-		// VOD timeline geometry + session reach — carried whenever the client knows
-		// the timeline (bucket_width_s > 0), independent of watched buckets. A positive
-		// bucket_width_s is the read layer's "real VOD reach sample" presence gate, so a
-		// seek-only session still contributes reach + geometry.
-		BucketWidthS:     body.BucketWidthS,
-		AssetDurationS:   body.AssetDurationS,
-		MaxBucketReached: body.MaxBucketReached,
 	}
-
-	// VOD retention histogram: parallel arrays must match length or the mapping is
-	// ambiguous — drop a malformed histogram rather than mis-attribute buckets.
-	if len(body.RetentionBuckets) > 0 && len(body.RetentionBuckets) == len(body.RetentionSecondsWatched) {
-		qoe.RetentionBuckets = body.RetentionBuckets
-		qoe.RetentionSecondsWatched = body.RetentionSecondsWatched
-	}
+	// The VOD timeline and the furthest position are carried whenever the client
+	// knows the timeline, independent of watched buckets, so a seek-only session
+	// still counts in the retention curve.
+	body.applyTimeline(qoe)
 	if attr.tenantID != "" {
 		qoe.TenantId = &attr.tenantID
 	}

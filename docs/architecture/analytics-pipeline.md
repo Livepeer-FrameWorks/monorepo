@@ -474,7 +474,12 @@ viewer, account, or billing identity, and a boot-tracer re-anchor does not rotat
 
 Same trust boundary as the boot beacon (server-derived attribution, token-gated
 `cluster_attributed`), forwarded by Bridge at `/playback/telemetry/session` via the shared
-`BeaconIntake`. **Dedup is two-sided and the keys are not interchangeable:** the
+`BeaconIntake`. Anyone who knows a public playback ID can post one, so these rows are viewer
+statistics and never billing input, and Bridge holds each report to what one player can have
+seen (`beacon_limits.go`): a report with impossible counters is dropped, a timeline or
+retention histogram that does not fit the asset is left out, and label text is cut to 64 bytes.
+
+**Dedup is two-sided and the keys are not interchangeable:** the
 Bridge-minted `event_id` covers Kafka replay, while a double-fired _client_ beacon is
 collapsed by the table's `ReplacingMergeTree` on the client-stable
 `(tenant_id, content_id, session_id, beacon_seq)` (Bridge mints a fresh `event_id` per HTTP

@@ -107,16 +107,17 @@ describe("SessionQoeReporter", () => {
     clock = 200;
     video._fire("playing");
 
-    // Genuine rebuffer: waiting → (500ms) → playing.
+    // Genuine rebuffer: waiting → (500ms) → playing. performance.now has
+    // fractions; the beacon carries whole milliseconds.
     clock = 1000;
     video._fire("waiting");
-    clock = 1500;
+    clock = 1500.3;
     video._fire("playing");
 
     // Seek-induced wait: seeking → waiting → (300ms) → seeked. Not a rebuffer.
     clock = 2000;
     video._fire("seeking");
-    clock = 2100;
+    clock = 2100.4;
     video._fire("waiting");
     clock = 2400;
     video._fire("seeked");
