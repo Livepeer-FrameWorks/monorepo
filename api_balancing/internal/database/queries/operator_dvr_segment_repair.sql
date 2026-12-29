@@ -233,8 +233,10 @@ WHERE n.tenant_id = sqlc.arg(tenant_id)::uuid AND n.artifact_hash = sqlc.arg(pla
 
 -- name: ListUnrecordedRestoreChapters :many
 -- The cell's DVR chapters whose media an operator restore replaced with no
--- recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms), newest
--- restore first. Operator listing across tenants.
+-- recorded provenance, newest restore first: the latest committed restore of
+-- the chapter's playback artifact, after the chapter's last finalize, not yet
+-- recorded (as foghorn.dvr_chapter_unrecorded_restore_ms decides per
+-- chapter). Operator listing across tenants.
 SELECT p.tenant_id::text AS tenant_id, c.artifact_hash AS dvr_hash, c.chapter_id,
        COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        o.committed_at::timestamptz AS restored_at, COALESCE(o.restored_duration_ms, 0)::bigint AS restored_duration_ms
@@ -242,9 +244,9 @@ FROM foghorn.operator_asset_restores o
 JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = o.artifact_hash
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = o.tenant_id
 WHERE o.committed_at IS NOT NULL AND NOT o.provenance_recorded
-  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NOT NULL
-  AND o.committed_at = (SELECT MAX(l.committed_at) FROM foghorn.operator_asset_restores l
-                        WHERE l.tenant_id = o.tenant_id AND l.artifact_hash = o.artifact_hash AND l.committed_at IS NOT NULL)
+  AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
+  AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores l
+                  WHERE l.tenant_id = o.tenant_id AND l.artifact_hash = o.artifact_hash AND l.committed_at > o.committed_at)
 ORDER BY o.committed_at DESC, c.chapter_id
 LIMIT sqlc.arg(row_limit);
 
@@ -289,4 +291,11 @@ WHERE request_id = sqlc.arg(request_id)::uuid AND artifact_hash = sqlc.arg(artif
   AND node_id = sqlc.arg(node_id) AND reported_at IS NULL;
 
 -- name: DeleteExpiredDVRSegmentRepairEdgeRequests :execrows
-DELETE FROM foghorn.dvr_segment_repair_edge_requests WHERE created_at < NOW() - INTERVAL '7 days';
+-- At most 100 requests older than 7 days per call, oldest first through the
+-- created_at index; every from-edge plan creates one request and calls this.
+DELETE FROM foghorn.dvr_segment_repair_edge_requests
+WHERE request_id IN (
+    SELECT r.request_id FROM foghorn.dvr_segment_repair_edge_requests r
+    WHERE r.created_at < NOW() - INTERVAL '7 days'
+    ORDER BY r.created_at
+    LIMIT 100);

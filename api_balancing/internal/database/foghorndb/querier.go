@@ -340,6 +340,8 @@ type Querier interface {
 	DeleteDeliveredPushTargetStatus(ctx context.Context, arg DeleteDeliveredPushTargetStatusParams) (int64, error)
 	DeleteDeliveredSigningKeyUse(ctx context.Context, arg DeleteDeliveredSigningKeyUseParams) (int64, error)
 	DeleteErasedAssetCleanupRows(ctx context.Context, assetKey string) error
+	// At most 100 requests older than 7 days per call, oldest first through the
+	// created_at index; every from-edge plan creates one request and calls this.
 	DeleteExpiredDVRSegmentRepairEdgeRequests(ctx context.Context) (int64, error)
 	DeleteExpiredNodeAdmissionProofNonces(ctx context.Context) error
 	DeleteFencedFederatedArtifactPointer(ctx context.Context, arg DeleteFencedFederatedArtifactPointerParams) (int64, error)
@@ -1220,8 +1222,10 @@ type Querier interface {
 	// A chapter comes with its recording while its chapter row still names it.
 	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
 	// The cell's DVR chapters whose media an operator restore replaced with no
-	// recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms), newest
-	// restore first. Operator listing across tenants.
+	// recorded provenance, newest restore first: the latest committed restore of
+	// the chapter's playback artifact, after the chapter's last finalize, not yet
+	// recorded (as foghorn.dvr_chapter_unrecorded_restore_ms decides per
+	// chapter). Operator listing across tenants.
 	ListUnrecordedRestoreChapters(ctx context.Context, rowLimit int32) ([]ListUnrecordedRestoreChaptersRow, error)
 	ListUnsweptTenantErasureAssets(ctx context.Context, arg ListUnsweptTenantErasureAssetsParams) ([]string, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)

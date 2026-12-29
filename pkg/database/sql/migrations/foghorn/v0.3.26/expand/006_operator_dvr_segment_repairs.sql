@@ -29,6 +29,11 @@ ALTER TABLE foghorn.operator_asset_restores
 -- published media holds (foghorn.dvr_chapter_unrecorded_restore_ms).
 ALTER TABLE foghorn.operator_asset_restores
     ADD COLUMN IF NOT EXISTS provenance_recorded BOOLEAN NOT NULL DEFAULT FALSE;
+-- The restores whose media no settle has described yet: the operator listing
+-- of unrecorded restores reads only these.
+CREATE INDEX IF NOT EXISTS idx_foghorn_operator_asset_restores_unrecorded
+    ON foghorn.operator_asset_restores(committed_at DESC)
+    WHERE committed_at IS NOT NULL AND NOT provenance_recorded;
 
 -- An operator's request that a recording's node list the segment files it
 -- holds and upload those without a ledger row to their storage keys. Any

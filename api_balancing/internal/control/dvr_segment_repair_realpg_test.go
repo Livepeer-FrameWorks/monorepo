@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"google.golang.org/grpc/codes"
@@ -390,5 +391,31 @@ func TestSegmentRepairRefusesAnErasedAccount_RealPG(t *testing.T) {
 		if err := step(); status.Code(err) != codes.FailedPrecondition {
 			t.Errorf("%s of an erased account: %v, want FailedPrecondition", name, err)
 		}
+	}
+}
+
+// Each from-edge plan removes at most 100 node reports older than 7 days,
+// oldest first, and never a newer one.
+func TestEdgeRequestExpiryRemovesABoundedBatchOfOldRequests_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	seed := repairSeed{t: t, conn: conn}
+	seed.exec(`INSERT INTO foghorn.dvr_segment_repair_edge_requests (request_id, tenant_id, artifact_hash, node_id, created_at)
+		SELECT gen_random_uuid(), $1::uuid, 'expiry', 'edge-1', NOW() - INTERVAL '8 days' - n * INTERVAL '1 minute'
+		FROM generate_series(1, 150) AS n`, repairTenant)
+	seed.exec(`INSERT INTO foghorn.dvr_segment_repair_edge_requests (request_id, tenant_id, artifact_hash, node_id)
+		VALUES (gen_random_uuid(), $1::uuid, 'expiry', 'edge-1')`, repairTenant)
+	q := foghorndb.New(conn)
+	for _, want := range []int64{100, 50, 0} {
+		got, err := q.DeleteExpiredDVRSegmentRepairEdgeRequests(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("removed %d requests, want %d", got, want)
+		}
+	}
+	var left int
+	if err := conn.QueryRowContext(t.Context(), `SELECT count(*) FROM foghorn.dvr_segment_repair_edge_requests WHERE artifact_hash = 'expiry'`).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("%d requests left (%v), want the new one", left, err)
 	}
 }

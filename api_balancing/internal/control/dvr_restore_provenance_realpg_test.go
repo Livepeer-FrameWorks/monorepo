@@ -3,8 +3,11 @@
 package control
 
 import (
+	"fmt"
 	"maps"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -175,5 +178,44 @@ func TestPlanOffersTheStoredCopiesOfARestoredChapter_RealPG(t *testing.T) {
 	}
 	if !maps.Equal(got, want) {
 		t.Fatalf("ledger copies %v, want %v", got, want)
+	}
+}
+
+// The operator listing names each chapter whose latest committed restore,
+// after its last finalize, no settle recorded, once, with that restore. A
+// restore before the finalize, or one a settle recorded, is not listed.
+func TestUnrecordedRestoreListingNamesTheLatestUnrecordedRestore_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev, prevS3 := db, s3Client
+	db, s3Client = conn, &mockS3Client{}
+	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	seed := repairSeed{t: t, conn: conn}
+	for _, dvr := range []string{"list-before", "list-latest", "list-recorded", "list-other"} {
+		restoreChapterSeed(seed, dvr, 0, 6000, 1, map[string]string{"0.ts": "reclaimed"})
+	}
+	// The chapters were finalized 4 hours ago.
+	seed.restore("list-before", "dddddddd-0000-0000-0000-0000000000d1", 300, false)
+	seed.restore("list-latest", "dddddddd-0000-0000-0000-0000000000d2", 120, false)
+	seed.restore("list-latest", "dddddddd-0000-0000-0000-0000000000d3", 60, false)
+	seed.restore("list-recorded", "dddddddd-0000-0000-0000-0000000000d4", 30, false)
+	seed.exec(`UPDATE foghorn.operator_asset_restores SET provenance_recorded = TRUE WHERE attempt_id = 'dddddddd-0000-0000-0000-0000000000d4'`)
+	seed.restore("list-other", "dddddddd-0000-0000-0000-0000000000d5", 90, false)
+	resp, err := ListUnrecordedRestoreChapters(t.Context(), &foghornpb.ListUnrecordedRestoreChaptersRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range resp.GetChapters() {
+		got = append(got, fmt.Sprintf("%s@%d", c.GetChapterId(), time.Since(c.GetRestoredAt().AsTime()).Round(time.Minute)/time.Minute))
+	}
+	if want := []string{"list-latest-ch@60", "list-other-ch@90"}; !slices.Equal(got, want) || resp.GetTruncated() {
+		t.Fatalf("listed %v (truncated %v), want %v", got, resp.GetTruncated(), want)
+	}
+	resp, err = ListUnrecordedRestoreChapters(t.Context(), &foghornpb.ListUnrecordedRestoreChaptersRequest{Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.GetChapters()) != 1 || !resp.GetTruncated() {
+		t.Fatalf("limit 1: %d chapters, truncated %v; want 1 and truncated", len(resp.GetChapters()), resp.GetTruncated())
 	}
 }
