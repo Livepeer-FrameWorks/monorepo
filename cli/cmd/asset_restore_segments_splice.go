@@ -318,16 +318,20 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 	for _, index := range publishedMain {
 		args = append(args, "-map", "0:"+strconv.Itoa(index))
 	}
+	// Each audio frame goes into its own PES packet with its own timestamp:
+	// MPEG-TS gives the frames of one PES consecutive times, which would close
+	// a timestamp gap in the audio and move it to the next PES start.
 	args = append(args, "-c", "copy")
 	runPath := func(i int) string { return filepath.Join(dir, fmt.Sprintf("run_%04d.ts", i)) }
 	if len(runs) == 1 {
-		args = append(args, "-f", "mpegts", runPath(0))
+		args = append(args, "-pes_payload_size", "0", "-f", "mpegts", runPath(0))
 	} else {
 		cuts := make([]string, 0, len(runs)-1)
 		for i := 1; i < len(runs); i++ {
 			cuts = append(cuts, strconv.FormatFloat(float64(runs[i-1].EndMs+runs[i].StartMs)/2000, 'f', 3, 64))
 		}
-		args = append(args, "-f", "segment", "-segment_format", "mpegts", "-segment_times", strings.Join(cuts, ","),
+		args = append(args, "-f", "segment", "-segment_format", "mpegts", "-segment_format_options", "pes_payload_size=0",
+			"-segment_times", strings.Join(cuts, ","),
 			"-reset_timestamps", "1", filepath.Join(dir, "run_%04d.ts"))
 	}
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); runErr != nil {
@@ -455,7 +459,8 @@ func copyMainTracks(ctx context.Context, source, path string, want int) error {
 	for _, index := range main {
 		args = append(args, "-map", "0:"+strconv.Itoa(index))
 	}
-	args = append(args, "-c", "copy", "-f", "mpegts", path)
+	// One PES per audio frame keeps every frame's timestamp, as in the cut.
+	args = append(args, "-c", "copy", "-pes_payload_size", "0", "-f", "mpegts", path)
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); runErr != nil {
 		return fmt.Errorf("ffmpeg could not copy it: %w", toolFailure(runErr, out))
 	}
