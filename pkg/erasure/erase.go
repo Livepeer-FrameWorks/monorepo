@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 )
 
 // Request names one erasure and the account it erases.
@@ -194,40 +196,30 @@ func (b *sqlBuilder) eraseTable(ctx context.Context, conn *sql.DB, name string, 
 	}
 }
 
+// run executes one batch in its own transaction. A batch that lost a conflict to
+// live traffic runs again; rows it already changed no longer match.
 func (b *sqlBuilder) run(ctx context.Context, conn *sql.DB, statement string, args []any) (affected int64, err error) {
-	tx, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer func() {
-		if err != nil {
-			err = errors.Join(err, ignoreDone(tx.Rollback()))
-		}
-	}()
 	settings := map[string]string{erasingSetting: b.tenant}
 	for name, value := range b.db.Settings {
 		settings[name] = value
 	}
-	for _, name := range sortedKeys(settings) {
-		if _, err = tx.ExecContext(ctx, "SELECT set_config($1, $2, true)", name, settings[name]); err != nil {
-			return 0, err
+	err = database.WithRetryablePostgresTx(ctx, conn, nil, func(tx *sql.Tx) error {
+		for _, name := range sortedKeys(settings) {
+			if _, settingErr := tx.ExecContext(ctx, "SELECT set_config($1, $2, true)", name, settings[name]); settingErr != nil {
+				return settingErr
+			}
 		}
-	}
-	done, err := tx.ExecContext(ctx, statement, args...)
+		done, runErr := tx.ExecContext(ctx, statement, args...)
+		if runErr != nil {
+			return runErr
+		}
+		affected, runErr = done.RowsAffected()
+		return runErr
+	})
 	if err != nil {
 		return 0, err
 	}
-	if affected, err = done.RowsAffected(); err != nil {
-		return 0, err
-	}
-	return affected, tx.Commit()
-}
-
-func ignoreDone(err error) error {
-	if errors.Is(err, sql.ErrTxDone) {
-		return nil
-	}
-	return err
+	return affected, nil
 }
 
 // eraseOrder lists the tables that are erased, each before the tables its rows
