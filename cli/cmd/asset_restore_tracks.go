@@ -234,6 +234,24 @@ func repairOutstanding(report *foghornpb.InspectAssetResponse, size int64) []str
 			pending = append(pending, fmt.Sprintf("%s holds %d bytes, a previous version", node.GetNodeId(), node.GetSizeBytes()))
 		}
 	}
+	for _, cache := range report.GetRelayCaches() {
+		if cache.GetTotalSizeBytes() > 0 && cache.GetTotalSizeBytes() != size {
+			pending = append(pending, fmt.Sprintf("%s holds a relay cache of a %d-byte version", cache.GetNodeId(), cache.GetTotalSizeBytes()))
+		}
+	}
+	// Only the drops of this version count, and only from nodes that are
+	// online: an offline node is told again when it returns.
+	for _, drop := range report.GetVersionDrops() {
+		if drop.GetCurrentSizeBytes() != size || !drop.GetNodeOnline() {
+			continue
+		}
+		switch drop.GetOutcome() {
+		case "refused":
+			pending = append(pending, fmt.Sprintf("%s refused to drop the previous version (told %d times): %s", drop.GetNodeId(), drop.GetTellCount(), drop.GetReason()))
+		case "told":
+			pending = append(pending, fmt.Sprintf("%s has not answered the drop of the previous version (told %d times)", drop.GetNodeId(), drop.GetTellCount()))
+		}
+	}
 	switch {
 	case report.GetIndexProblem() != "":
 		pending = append(pending, report.GetIndexProblem())

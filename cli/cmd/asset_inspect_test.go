@@ -111,3 +111,29 @@ func TestAssetInspectShowsNodeCopiesAndIndexProblem(t *testing.T) {
 		}
 	}
 }
+
+// Inspection shows each node's relay cache and its answer to the drop of a
+// previous version, so an operator sees which node still holds or refuses it.
+func TestAssetInspectShowsRelayCachesAndDropAnswers(t *testing.T) {
+	size := int64(803014)
+	var out bytes.Buffer
+	err := writeAssetInspect(&out, "foghorn-us", &commodorepb.AdminResolveAssetResponse{PlaybackId: "chapter-play"},
+		&foghornpb.InspectAssetResponse{ArtifactHash: "asset", SizeBytes: &size,
+			RelayCaches: []*foghornpb.InspectedRelayCache{{NodeId: "edge-eu-1", TotalSizeBytes: 302819, CachedBytes: 64}},
+			VersionDrops: []*foghornpb.InspectedVersionDrop{
+				{NodeId: "edge-us-1", CurrentSizeBytes: size, Outcome: "refused", Reason: "lease held", TellCount: 2, NodeOnline: true},
+				{NodeId: "edge-ap-1", CurrentSizeBytes: size, Outcome: "told", TellCount: 1},
+			}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"Relay cache edge-eu-1 64 of 302819 bytes  (another version than the stored media)",
+		"Drop edge-us-1 refused for 803014 bytes, told 2 times: lease held",
+		"Drop edge-ap-1 told for 803014 bytes, told 1 times (offline)",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("text missing %q in %s", want, out.String())
+		}
+	}
+}

@@ -194,6 +194,45 @@ func TestAssetRepairWaitsUntilEveryCopyAndTheIndexAreReplaced(t *testing.T) {
 	}
 }
 
+// A repair is not done while a node holds a relay cache of the previous
+// version, or an online node told to drop the previous version has refused
+// or not answered; each is named per node. A node that is offline is shown
+// but does not hold the wait: it is told again when it returns.
+func TestAssetRepairWaitsForRelayCachesAndEveryNodesAnswer(t *testing.T) {
+	size, end := int64(803014), int64(46766)
+	stored := func(caches []*foghornpb.InspectedRelayCache, drops []*foghornpb.InspectedVersionDrop) *foghornpb.InspectAssetResponse {
+		return &foghornpb.InspectAssetResponse{SizeBytes: &size, ActiveDtshKey: "index", IndexEndMs: &end, RelayCaches: caches, VersionDrops: drops}
+	}
+	pending := repairOutstanding(stored(
+		[]*foghornpb.InspectedRelayCache{{NodeId: "edge-eu-1", TotalSizeBytes: 302819, CachedBytes: 64}, {NodeId: "edge-eu-2", TotalSizeBytes: size}},
+		[]*foghornpb.InspectedVersionDrop{
+			{NodeId: "edge-us-1", CurrentSizeBytes: size, Outcome: "refused", Reason: "lease held", TellCount: 2, NodeOnline: true},
+			{NodeId: "edge-us-2", CurrentSizeBytes: size, Outcome: "told", TellCount: 1, NodeOnline: true},
+			{NodeId: "edge-ap-1", CurrentSizeBytes: size, Outcome: "told", TellCount: 1, NodeOnline: false},
+			{NodeId: "edge-eu-3", CurrentSizeBytes: size, Outcome: "dropped", NodeOnline: true},
+			{NodeId: "edge-eu-4", CurrentSizeBytes: size, Outcome: "not_held", NodeOnline: true},
+			{NodeId: "edge-old", CurrentSizeBytes: 302819, Outcome: "told", NodeOnline: true},
+		}), size)
+	got := strings.Join(pending, "; ")
+	for _, want := range []string{
+		"edge-eu-1 holds a relay cache of a 302819-byte version",
+		"edge-us-1 refused to drop the previous version (told 2 times): lease held",
+		"edge-us-2 has not answered the drop of the previous version (told 1 times)",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("outstanding %q lacks %q", got, want)
+		}
+	}
+	for _, unwanted := range []string{"edge-eu-2", "edge-ap-1", "edge-eu-3", "edge-eu-4", "edge-old"} {
+		if strings.Contains(got, unwanted) {
+			t.Fatalf("outstanding %q names %s, which does not hold the repair", got, unwanted)
+		}
+	}
+	if pending := repairOutstanding(stored(nil, []*foghornpb.InspectedVersionDrop{{NodeId: "edge-us-1", CurrentSizeBytes: size, Outcome: "dropped", NodeOnline: true}}), size); len(pending) != 0 {
+		t.Fatalf("outstanding %v after every node dropped", pending)
+	}
+}
+
 // Asset commands send each Foghorn call with the operator's current token:
 // an upload of a large file outlives the 15-minute token the command started
 // with, and its final publish was refused with "invalid token".

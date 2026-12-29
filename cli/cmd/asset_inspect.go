@@ -244,6 +244,23 @@ func writeAssetInspect(w io.Writer, entry string, identity *commodorepb.AdminRes
 		}
 		fmt.Fprintf(&body, "  Node copy %s %s %s%s\n", node.GetNodeId(), size, state, mark)
 	}
+	for _, cache := range report.GetRelayCaches() {
+		mark := ""
+		if cache.GetTotalSizeBytes() > 0 && report.SizeBytes != nil && cache.GetTotalSizeBytes() != report.GetSizeBytes() {
+			mark = "  (another version than the stored media)"
+		}
+		fmt.Fprintf(&body, "  Relay cache %s %d of %d bytes%s\n", cache.GetNodeId(), cache.GetCachedBytes(), cache.GetTotalSizeBytes(), mark)
+	}
+	for _, drop := range report.GetVersionDrops() {
+		line := fmt.Sprintf("  Drop %s %s for %d bytes, told %d times", drop.GetNodeId(), drop.GetOutcome(), drop.GetCurrentSizeBytes(), drop.GetTellCount())
+		if drop.GetReason() != "" {
+			line += ": " + drop.GetReason()
+		}
+		if !drop.GetNodeOnline() {
+			line += " (offline)"
+		}
+		fmt.Fprintln(&body, line)
+	}
 	for _, chapter := range report.GetChapters() {
 		fmt.Fprintf(&body, "  Chapter %s  %s  playback=%s  artifact=%s  %d–%d ms\n", chapter.GetChapterId(), chapter.GetState(), dashIfEmpty(chapter.GetPlaybackId()), dashIfEmpty(chapter.GetPlaybackArtifactHash()), chapter.GetStartMs(), chapter.GetEndMs())
 	}
