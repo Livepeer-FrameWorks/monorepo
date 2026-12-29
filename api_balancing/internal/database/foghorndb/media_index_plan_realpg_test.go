@@ -320,16 +320,28 @@ func analyzeMediaIndexPlanTables(t *testing.T, conn *sql.DB) {
 // explainingDB explains each query it is given instead of running it.
 type explainingDB struct {
 	*sql.DB
-	plan []byte
+	plan   []byte
+	rowErr error
 }
 
 var errExplained = errors.New("explained")
 
 func (db *explainingDB) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
-	if err := db.QueryRowContext(ctx, "EXPLAIN (ANALYZE, DIST, FORMAT JSON) "+query, args...).Scan(&db.plan); err != nil {
+	if err := db.explain(ctx, query, args...); err != nil {
 		return nil, err
 	}
 	return nil, errExplained
+}
+
+// QueryRowContext also returns the query's row: a sql.Row cannot carry
+// errExplained.
+func (db *explainingDB) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	db.rowErr = db.explain(ctx, query, args...)
+	return db.DB.QueryRowContext(ctx, query, args...)
+}
+
+func (db *explainingDB) explain(ctx context.Context, query string, args ...any) error {
+	return db.DB.QueryRowContext(ctx, "EXPLAIN (ANALYZE, DIST, FORMAT JSON) "+query, args...).Scan(&db.plan)
 }
 
 // explainMediaIndexPlan explains the call's query twice, because the first run
@@ -339,8 +351,11 @@ func explainMediaIndexPlan(t *testing.T, conn *sql.DB, call func(*Queries) error
 	t.Helper()
 	db := &explainingDB{DB: conn}
 	for range 2 {
-		if err := call(New(db)); !errors.Is(err, errExplained) {
+		if err := call(New(db)); err != nil && !errors.Is(err, errExplained) {
 			t.Fatal(err)
+		}
+		if db.rowErr != nil {
+			t.Fatal(db.rowErr)
 		}
 	}
 	raw := db.plan
