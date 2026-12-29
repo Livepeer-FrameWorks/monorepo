@@ -55,21 +55,23 @@ media rebuilt with the restored segments and published through asset restore
 				opts := segmentRepairOptions{
 					TenantID: identity.GetTenantId(), DVRHash: dvrHash, FromEdge: fromEdge, Folder: from, Apply: apply, WorkDir: workDir,
 				}
-				opts.Publish = func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) error {
+				opts.Publish = func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) (string, error) {
 					chapterIdentity, err := resolve(ctx, chapter.GetChapterId())
 					if err != nil {
-						return err
+						return "", err
 					}
 					if chapterIdentity.GetArtifactHash() != chapter.GetPlaybackArtifactHash() {
-						return fmt.Errorf("chapter %s resolves to %s, Foghorn names %s", chapter.GetChapterId(), chapterIdentity.GetArtifactHash(), chapter.GetPlaybackArtifactHash())
+						return "", fmt.Errorf("chapter %s resolves to %s, Foghorn names %s", chapter.GetChapterId(), chapterIdentity.GetArtifactHash(), chapter.GetPlaybackArtifactHash())
 					}
-					return runAssetRestore(ctx, cmd.OutOrStdout(), client, chapterIdentity, file, assetRestoreOptions{
-						Repair: true, Wait: wait,
+					var attempt string
+					err = runAssetRestore(ctx, cmd.OutOrStdout(), client, chapterIdentity, file, assetRestoreOptions{
+						Repair: true, Wait: wait, Published: func(id string) { attempt = id },
 						StoredTracks: func(context.Context) ([]assetRestoreTrack, error) { return published, nil },
 						Inspect: func(ctx context.Context) (*foghornpb.InspectAssetResponse, error) {
 							return client.InspectAsset(ctx, &foghornpb.InspectAssetRequest{TenantId: chapterIdentity.GetTenantId(), ArtifactHash: chapterIdentity.GetArtifactHash()})
 						},
 					})
+					return attempt, err
 				}
 				opts.PublishedURL = func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter) (string, error) {
 					chapterIdentity, err := resolve(ctx, chapter.GetChapterId())
@@ -117,7 +119,8 @@ type segmentRepairOptions struct {
 	Apply             bool
 	WorkDir           string
 	PublishedURL      func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error)
-	Publish           func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) error
+	// Publish returns the attempt of the restore that published the file.
+	Publish func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) (string, error)
 }
 
 // segmentRepairPollInterval is how often a repair asks whether the node has
@@ -288,6 +291,9 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		for _, id := range committed.GetRequeuedChapterIds() {
 			_, _ = fmt.Fprintf(w, "Queued chapter %s for finalization from its stored segments\n", id)
 		}
+		if err = checkChaptersTakeSegments(plan.GetChapters(), fit.Placed, committed); err != nil {
+			return err
+		}
 	}
 	if len(splices) == 0 {
 		return nil
@@ -306,6 +312,41 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		if err = rebuildChapter(ctx, w, client, opts, chapter); err != nil {
 			return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), err)
 		}
+	}
+	return nil
+}
+
+// checkChaptersTakeSegments returns an error naming each published chapter
+// that holds placed segments in its range while the commit neither queued it
+// for finalization nor listed it for a splice: its media would stay without
+// them.
+func checkChaptersTakeSegments(chapters []*foghornpb.DVRSegmentRepairChapter, placed []dvrpolicy.SegmentPlacement, committed *foghornpb.CommitDVRSegmentRepairResponse) error {
+	taken := map[string]bool{}
+	for _, id := range committed.GetRequeuedChapterIds() {
+		taken[id] = true
+	}
+	for _, id := range committed.GetSpliceChapterIds() {
+		taken[id] = true
+	}
+	var left []string
+	for _, chapter := range chapters {
+		switch chapter.GetState() {
+		case "finalized", "frozen", "reclaimed":
+		default:
+			continue
+		}
+		if taken[chapter.GetChapterId()] {
+			continue
+		}
+		for _, p := range placed {
+			if p.StartMs < chapter.GetEndMs() && p.EndMs > chapter.GetStartMs() {
+				left = append(left, chapter.GetChapterId())
+				break
+			}
+		}
+	}
+	if len(left) > 0 {
+		return fmt.Errorf("segments stored, but chapters %s were neither queued for finalization nor listed for a splice; run the repair again to rebuild them", strings.Join(left, ", "))
 	}
 	return nil
 }
@@ -489,7 +530,8 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	if err != nil {
 		return err
 	}
-	if err = opts.Publish(ctx, chapter, file, rebuild.Tracks); err != nil {
+	attempt, err := opts.Publish(ctx, chapter, file, rebuild.Tracks)
+	if err != nil {
 		return err
 	}
 	names := make([]string, 0, len(rebuild.Splice.Filled))
@@ -498,7 +540,8 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	}
 	settled, err := client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 		TenantId: opts.TenantID, DvrHash: opts.DVRHash, ChapterId: chapter.GetChapterId(), SegmentNames: names,
-		RemainingGaps: int32(rebuild.Splice.HolesAfter), //nolint:gosec // bounded by the chapter's segment count
+		RemainingGaps:    int32(rebuild.Splice.HolesAfter), //nolint:gosec // bounded by the chapter's segment count
+		RestoreAttemptId: attempt,
 	})
 	if err != nil {
 		return err
@@ -558,6 +601,9 @@ func writeSegmentRepairChapters(w io.Writer, chapters []*foghornpb.DVRSegmentRep
 		label := fmt.Sprintf("Chapter %s (%s, %s, %s - %s)", chapter.GetChapterId(), chapter.GetPlaybackId(), chapter.GetState(),
 			dvrpolicy.WallTime(chapter.GetStartMs()), dvrpolicy.WallTime(chapter.GetEndMs()))
 		if !rebuilt {
+			if chapter.GetRebuiltFromPublished() {
+				continue
+			}
 			_, _ = fmt.Fprintf(w, "%s: finalized again from its stored segments, %d of them restored\n", label, inRange)
 			continue
 		}

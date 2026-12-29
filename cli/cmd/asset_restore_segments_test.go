@@ -24,6 +24,8 @@ type fakeSegmentRepair struct {
 	lost map[string]bool
 	// edge names the files the recording's node holds, for from_edge.
 	edge []int64
+	// takeNone makes a commit queue no chapter and list none for a splice.
+	takeNone bool
 }
 
 func newFakeSegmentRepair() *fakeSegmentRepair {
@@ -96,6 +98,13 @@ func (f *fakeSegmentRepair) CommitDVRSegmentRepair(_ context.Context, req *fogho
 		}
 		f.ledger[s.GetSegmentName()] = [2]int64{s.GetMediaStartMs(), s.GetMediaEndMs()}
 		resp.Inserted = append(resp.Inserted, s.GetSegmentName())
+	}
+	switch {
+	case f.takeNone:
+	case f.reclaim:
+		resp.SpliceChapterIds = []string{"c1"}
+	default:
+		resp.RequeuedChapterIds = []string{"c1"}
 	}
 	return resp, nil
 }
@@ -210,9 +219,9 @@ func TestSegmentRepairRebuildsAReclaimedChapter(t *testing.T) {
 	opts := segmentRepairOptions{Folder: dir, PublishedURL: func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error) {
 		return "http://share.invalid/c1", nil
 	},
-		Publish: func(_ context.Context, c *foghornpb.DVRSegmentRepairChapter, _ string, _ []assetRestoreTrack) error {
+		Publish: func(_ context.Context, c *foghornpb.DVRSegmentRepairChapter, _ string, _ []assetRestoreTrack) (string, error) {
 			published = append(published, c.GetChapterId())
-			return nil
+			return "attempt-1", nil
 		}}
 	var out bytes.Buffer
 	if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
@@ -226,7 +235,8 @@ func TestSegmentRepairRebuildsAReclaimedChapter(t *testing.T) {
 	if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
 		t.Fatal(err)
 	}
-	if len(published) != 1 || len(fake.settled) != 1 || len(fake.settled[0].GetSegmentNames()) != 2 || fake.settled[0].GetRemainingGaps() != 0 {
+	if len(published) != 1 || len(fake.settled) != 1 || len(fake.settled[0].GetSegmentNames()) != 2 || fake.settled[0].GetRemainingGaps() != 0 ||
+		fake.settled[0].GetRestoreAttemptId() != "attempt-1" {
 		t.Fatalf("published %v settled %v\n%s", published, fake.settled, out.String())
 	}
 	if len(spliced) != 1 || spliced[0].Filled[0].Source != "http://stored.invalid/a_1_5.ts" {
@@ -331,5 +341,47 @@ func TestSegmentRepairRefusesALostRowCopyOffTheAnchoredTimeline(t *testing.T) {
 	}
 	if len(fake.commits) != 0 || len(uploads) != 0 || !strings.Contains(out.String(), "a_1_3.ts: its media lands at") {
 		t.Fatalf("commits %v uploads %v: a copy off the anchored timeline was not refused:\n%s", fake.commits, uploads, out.String())
+	}
+}
+
+// A commit that stores segments in a published chapter's range but neither
+// queues that chapter nor lists it for a splice fails the repair, naming the
+// chapter, instead of reporting it rebuilt.
+func TestSegmentRepairFailsWhenNoChapterTakesTheSegments(t *testing.T) {
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 5, 6)
+	prev := uploadSegment
+	uploadSegment = func(context.Context, string, string) error { return nil }
+	t.Cleanup(func() { uploadSegment = prev })
+	fake := newFakeSegmentRepair()
+	fake.takeNone = true
+	var out bytes.Buffer
+	err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir, Apply: true})
+	if err == nil || !strings.Contains(err.Error(), "chapters c1 were neither queued for finalization nor listed for a splice") {
+		t.Fatalf("err = %v, want the untaken chapter named\n%s", err, out.String())
+	}
+}
+
+// A chapter whose published media the ledger cannot supply and already holds
+// the placed segments is never shown as finalized again from them.
+func TestSegmentRepairDryRunNeverCallsASpliceAFinalize(t *testing.T) {
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 5, 6)
+	prevPublished := probePublishedMedia
+	probePublishedMedia = func(context.Context, string) ([]assetRestoreTrack, []mediaSpan, error) {
+		return nil, []mediaSpan{{0, 48000}}, nil
+	}
+	t.Cleanup(func() { probePublishedMedia = prevPublished })
+	fake := newFakeSegmentRepair()
+	fake.reclaim = true
+	var out bytes.Buffer
+	opts := segmentRepairOptions{Folder: dir, PublishedURL: func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error) {
+		return "http://share.invalid/c1", nil
+	}}
+	if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "finalized again") {
+		t.Fatalf("a chapter rebuilt from its published media was reported finalized again:\n%s", out.String())
 	}
 }

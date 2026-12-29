@@ -85,7 +85,9 @@ SELECT EXISTS (
 -- rows describe its media does not qualify either: the rows of some of its
 -- media are gone, so a version built from the ledger would lose that media.
 -- Nor does a chapter whose published media an operator restore replaced after
--- its last finalize: the ledger does not describe that media.
+-- its last finalize: the ledger does not describe that media. A recording
+-- that takes no more media (deleted, expired, aborted, or its tenant inactive
+-- or tombstoned; see GetArrivedDVRSegmentParent) gets no chapter requeued.
 WITH requeued AS (
     UPDATE foghorn.dvr_chapters c
     SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
@@ -97,7 +99,9 @@ WITH requeued AS (
       AND (c.reclaim_started_at IS NULL
         OR c.reclaim_started_at < NOW() - make_interval(secs => sqlc.arg(reclaim_stale_seconds)::double precision))
       AND p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
-      AND p.artifact_type = 'dvr' AND p.status <> 'deleted' AND NOT p.federated_pointer
+      AND p.artifact_type = 'dvr' AND p.status NOT IN ('deleted', 'expired', 'aborted') AND NOT p.federated_pointer
+      AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection t
+                      WHERE t.tenant_id = p.tenant_id AND t.lifecycle IN ('inactive', 'tombstone'))
       AND EXISTS (
             SELECT 1 FROM foghorn.artifacts v WHERE v.artifact_hash = c.playback_artifact_hash
               AND v.tenant_id = p.tenant_id AND v.origin_type = 'dvr_chapter' AND NOT v.federated_pointer

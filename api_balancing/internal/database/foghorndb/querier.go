@@ -507,8 +507,8 @@ type Querier interface {
 	// replayable_chapters counts the recording's chapters that have been
 	// finalized, including this one once it is marked.
 	GetChapterRecordingContext(ctx context.Context, chapterID string) (GetChapterRecordingContextRow, error)
-	// The chapter, and when an operator restore last published its playback
-	// artifact's media, or a zero time.
+	// The chapter, and the operator restore that last published its playback
+	// artifact's media and when, or an empty attempt and a zero time.
 	GetChapterRepairPublication(ctx context.Context, arg GetChapterRepairPublicationParams) (GetChapterRepairPublicationRow, error)
 	GetClipForDeletion(ctx context.Context, arg GetClipForDeletionParams) (GetClipForDeletionRow, error)
 	GetClipFulfilledSourceParams(ctx context.Context, arg GetClipFulfilledSourceParamsParams) (sql.NullString, error)
@@ -828,10 +828,11 @@ type Querier interface {
 	// after reclaim started); ledger_rows counts the rows of the media it holds,
 	// against the segment_count its playlist holds. restored_at is when an
 	// operator restore last replaced the published media after the chapter's last
-	// finalize, and restored_duration_ms the duration it published: the chapter's
-	// span, source_max_sequence and omitted list then describe the version before
-	// it, so lacking lists every stored segment in its range. Otherwise lacking
-	// lists the stored segments the artifact lacks.
+	// finalize, restored_duration_ms the duration it published, and
+	// restore_settled whether a segment repair settled it. Unless settled, the
+	// chapter's span, source_max_sequence and omitted list describe the version
+	// before it, so lacking lists every stored segment in its range. Otherwise
+	// lacking lists the stored segments the artifact lacks.
 	ListDVRChapterLedgerSupply(ctx context.Context, arg ListDVRChapterLedgerSupplyParams) ([]ListDVRChapterLedgerSupplyRow, error)
 	// The playable chapters of the stream overlapping the clip range, largest
 	// overlap first: finalized, frozen or reclaimed, or closed again while the
@@ -864,8 +865,9 @@ type Querier interface {
 	// Ledger rows of other names that overlap an arrived segment by more than
 	// tolerance_ms, one row per arrived segment and row.
 	ListDVRSegmentOverlaps(ctx context.Context, arg ListDVRSegmentOverlapsParams) ([]ListDVRSegmentOverlapsRow, error)
-	// Stored rows that end where a ledger gap starts or start where one ends:
-	// their media ties the recording's media timeline to the wall clock.
+	// Stored rows that end where a ledger gap starts or start where one ends, or
+	// with no gap the recording's first stored rows: their media ties the
+	// recording's media timeline to the wall clock.
 	ListDVRSegmentRepairAnchors(ctx context.Context, arg ListDVRSegmentRepairAnchorsParams) ([]ListDVRSegmentRepairAnchorsRow, error)
 	// The recording's chapters, with the duration their published media holds:
 	// the duration the last operator restore published, or the catalog's.
@@ -874,7 +876,8 @@ type Querier interface {
 	// Stored rows whose media starts in the range of a chapter with published
 	// media that its media may not hold: recorded after its finalize attempt
 	// read the ledger, left out by it, or outside its media span, or every stored
-	// row once an operator restore replaced the media after its last finalize.
+	// row once an operator restore that no repair settled replaced the media
+	// after its last finalize.
 	ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
@@ -1100,7 +1103,9 @@ type Querier interface {
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
 	// Finalized or frozen chapters that lack a stored segment while the ledger
 	// supplies every segment their artifact holds: the chapters
-	// RequeueDVRChaptersForStoredSegments returns to the queue. Chapters that
+	// RequeueDVRChaptersForStoredSegments returns to the queue, under the same
+	// conditions on the recording, its tenant and the playback artifact, so a
+	// listed chapter is requeued and a batch never fills with ones that are not. Chapters that
 	// need their published media spliced instead are left out, so a pass over
 	// them does not pick the same ones again, as are chapters whose published
 	// media an operator restore replaced. A segment counts as lacking here
@@ -1509,6 +1514,10 @@ type Querier interface {
 	RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
+	// The restore whose media now holds the settled segments describes the
+	// chapter: the splice listing stops treating it as a restore after the
+	// chapter's last finalize.
+	RecordRepairSettledRestore(ctx context.Context, arg RecordRepairSettledRestoreParams) error
 	// The chapter's media now holds the repaired segments.
 	RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRepairedChapterRebuiltParams) error
 	// The node's answer to a drop request, or its report of a previous version it
@@ -1634,7 +1643,9 @@ type Querier interface {
 	// rows describe its media does not qualify either: the rows of some of its
 	// media are gone, so a version built from the ledger would lose that media.
 	// Nor does a chapter whose published media an operator restore replaced after
-	// its last finalize: the ledger does not describe that media.
+	// its last finalize: the ledger does not describe that media. A recording
+	// that takes no more media (deleted, expired, aborted, or its tenant inactive
+	// or tombstoned; see GetArrivedDVRSegmentParent) gets no chapter requeued.
 	RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error)
 	// Returns failed chapters of one recording to 'closed' for the finalization
 	// queue, and their failed playback artifacts to 'finalizing', the state they

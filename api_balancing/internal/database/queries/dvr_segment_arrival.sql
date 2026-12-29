@@ -123,12 +123,14 @@ WHERE c.chapter_id = (
 -- after reclaim started); ledger_rows counts the rows of the media it holds,
 -- against the segment_count its playlist holds. restored_at is when an
 -- operator restore last replaced the published media after the chapter's last
--- finalize, and restored_duration_ms the duration it published: the chapter's
--- span, source_max_sequence and omitted list then describe the version before
--- it, so lacking lists every stored segment in its range. Otherwise lacking
--- lists the stored segments the artifact lacks.
+-- finalize, restored_duration_ms the duration it published, and
+-- restore_settled whether a segment repair settled it. Unless settled, the
+-- chapter's span, source_max_sequence and omitted list describe the version
+-- before it, so lacking lists every stored segment in its range. Otherwise
+-- lacking lists the stored segments the artifact lacks.
 SELECT c.chapter_id, c.state, c.segment_count,
-       r.committed_at AS restored_at, COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
+       r.committed_at AS restored_at, COALESCE(r.settled, false)::boolean AS restore_settled,
+       COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
        (SELECT COUNT(*) FROM foghorn.dvr_segments s
         WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
           AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local')
@@ -147,7 +149,7 @@ SELECT c.chapter_id, c.state, c.segment_count,
                  FROM foghorn.dvr_segments s
                  WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
                    AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
-                   AND (r.committed_at IS NOT NULL
+                   AND ((r.committed_at IS NOT NULL AND NOT r.settled)
                      OR s.sequence = ANY(c.source_omitted_sequences)
                      OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
                      OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
@@ -155,7 +157,11 @@ SELECT c.chapter_id, c.state, c.segment_count,
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 LEFT JOIN LATERAL (
-    SELECT o.committed_at, o.restored_duration_ms FROM foghorn.operator_asset_restores o
+    SELECT o.committed_at, o.restored_duration_ms,
+           EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
+                   WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
+                     AND o.attempt_id = ANY(d.settled_restore_attempts)) AS settled
+    FROM foghorn.operator_asset_restores o
     WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
       AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
     ORDER BY o.committed_at DESC LIMIT 1) r ON true
@@ -165,7 +171,9 @@ ORDER BY c.start_ms;
 -- name: ListRequeuableDVRChapters :many
 -- Finalized or frozen chapters that lack a stored segment while the ledger
 -- supplies every segment their artifact holds: the chapters
--- RequeueDVRChaptersForStoredSegments returns to the queue. Chapters that
+-- RequeueDVRChaptersForStoredSegments returns to the queue, under the same
+-- conditions on the recording, its tenant and the playback artifact, so a
+-- listed chapter is requeued and a batch never fills with ones that are not. Chapters that
 -- need their published media spliced instead are left out, so a pass over
 -- them does not pick the same ones again, as are chapters whose published
 -- media an operator restore replaced. A segment counts as lacking here
@@ -177,6 +185,12 @@ FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
  AND p.status NOT IN ('deleted', 'expired', 'aborted') AND NOT p.federated_pointer
 WHERE c.state IN ('finalized', 'frozen')
+  AND NOT EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection t
+                  WHERE t.tenant_id = p.tenant_id AND t.lifecycle IN ('inactive', 'tombstone'))
+  AND EXISTS (
+        SELECT 1 FROM foghorn.artifacts v WHERE v.artifact_hash = c.playback_artifact_hash
+          AND v.tenant_id = p.tenant_id AND v.origin_type = 'dvr_chapter' AND NOT v.federated_pointer
+          AND v.status = 'ready')
   AND (c.reclaim_started_at IS NULL
     OR c.reclaim_started_at < NOW() - make_interval(secs => sqlc.arg(reclaim_stale_seconds)::double precision))
   AND EXISTS (

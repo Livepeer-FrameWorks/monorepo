@@ -2762,7 +2762,13 @@ published media:
   stays a jump. The CLI checks that the result holds the planned media, then
   publishes it through `asset restore --repair`, with the same track checks,
   replacement of edge copies, wait and audit. After the publish, the storage
-  copies of the restored segments are reclaimed like the rest of the chapter.
+  copies of the restored segments are reclaimed like the rest of the chapter,
+  only while that restore is still the chapter's latest: if another restore
+  replaced the media since, the copies stay.
+
+If the repair stores segments in a published chapter's range and Foghorn
+neither queues that chapter nor lists it for a splice, the command fails and
+names the chapter; running it again rebuilds it.
 
 The rebuilt chapter keeps the main video and audio tracks. The dry run shows
 each chapter's duration, its media before and after the splice, and its holes.

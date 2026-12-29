@@ -1,7 +1,8 @@
 -- One row per applied operator repair that added segments whose media still
 -- existed to a recording's segment ledger: who ran it, where the media came
 -- from, and the rows it inserted. chapter_ids lists the chapters whose media
--- was rebuilt with those segments.
+-- was rebuilt with those segments, settled_restore_attempts the operator
+-- restores that published that media.
 CREATE TABLE IF NOT EXISTS foghorn.operator_dvr_segment_repairs (
     repair_id UUID PRIMARY KEY,
     tenant_id UUID NOT NULL,
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_dvr_segment_repairs (
     segment_sequences BIGINT[] NOT NULL,
     filled_ms BIGINT NOT NULL,
     chapter_ids TEXT[] NOT NULL DEFAULT '{}',
+    settled_restore_attempts UUID[] NOT NULL DEFAULT '{}',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_operator_dvr_segment_repairs_artifact

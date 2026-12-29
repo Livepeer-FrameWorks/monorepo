@@ -115,8 +115,8 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 	// ch-1's published media holds 4 segments; reclaim took one of them and a
 	// stored segment it lacks can only be spliced in.
 	mock.ExpectQuery("held_unstored").WithArgs("tenant-b", "dvr-1").WillReturnRows(
-		sqlmock.NewRows([]string{"chapter_id", "state", "segment_count", "restored_at", "restored_duration_ms", "held_unstored", "ledger_rows", "lacking"}).
-			AddRow("ch-1", "reclaimed", int32(4), nil, int64(0), int64(1), int64(4), "{seg_9.ts}"))
+		sqlmock.NewRows([]string{"chapter_id", "state", "segment_count", "restored_at", "restore_settled", "restored_duration_ms", "held_unstored", "ledger_rows", "lacking"}).
+			AddRow("ch-1", "reclaimed", int32(4), nil, false, int64(0), int64(1), int64(4), "{seg_9.ts}"))
 
 	server := NewFoghornGRPCServer(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil)
 	resp, err := server.DiagnoseDVR(diagnoseCtx("jwt", "user-op", true), &foghornpb.DiagnoseDVRRequest{DvrHash: "dvr-1"})

@@ -42,12 +42,14 @@ ORDER BY g.media_start_ms
 LIMIT sqlc.arg(row_limit);
 
 -- name: ListDVRSegmentRepairAnchors :many
--- Stored rows that end where a ledger gap starts or start where one ends:
--- their media ties the recording's media timeline to the wall clock.
+-- Stored rows that end where a ledger gap starts or start where one ends, or
+-- with no gap the recording's first stored rows: their media ties the
+-- recording's media timeline to the wall clock.
 SELECT segment_name, media_start_ms, s3_key
 FROM foghorn.dvr_segments
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND status IN ('uploaded', 'deleted_local') AND s3_key <> ''
-  AND (media_end_ms = ANY(sqlc.arg(gap_starts)::bigint[]) OR media_start_ms = ANY(sqlc.arg(gap_ends)::bigint[]))
+  AND (cardinality(sqlc.arg(gap_starts)::bigint[]) = 0
+    OR media_end_ms = ANY(sqlc.arg(gap_starts)::bigint[]) OR media_start_ms = ANY(sqlc.arg(gap_ends)::bigint[]))
 ORDER BY media_start_ms
 LIMIT sqlc.arg(row_limit);
 
@@ -71,7 +73,8 @@ ORDER BY c.start_ms;
 -- Stored rows whose media starts in the range of a chapter with published
 -- media that its media may not hold: recorded after its finalize attempt
 -- read the ledger, left out by it, or outside its media span, or every stored
--- row once an operator restore replaced the media after its last finalize.
+-- row once an operator restore that no repair settled replaced the media
+-- after its last finalize.
 SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
@@ -83,9 +86,13 @@ WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.state IN ('finalized', 'fr
     OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
     OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
     OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)
-    OR EXISTS (SELECT 1 FROM foghorn.operator_asset_restores o
-               WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
-                 AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)))
+    OR (SELECT NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
+                           WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
+                             AND o.attempt_id = ANY(d.settled_restore_attempts))
+        FROM foghorn.operator_asset_restores o
+        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
+        ORDER BY o.committed_at DESC LIMIT 1))
 ORDER BY s.media_start_ms;
 
 -- name: RecordOperatorDVRSegmentRepair :exec
@@ -99,14 +106,17 @@ INSERT INTO foghorn.operator_dvr_segment_repairs (
 );
 
 -- name: GetChapterRepairPublication :one
--- The chapter, and when an operator restore last published its playback
--- artifact's media, or a zero time.
+-- The chapter, and the operator restore that last published its playback
+-- artifact's media and when, or an empty attempt and a zero time.
 SELECT c.state, c.start_ms, c.end_ms, COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
-       COALESCE((SELECT MAX(r.committed_at) FROM foghorn.operator_asset_restores r
-                 WHERE r.tenant_id = sqlc.arg(tenant_id)::uuid AND r.artifact_hash = c.playback_artifact_hash),
-                'epoch'::timestamptz)::timestamptz AS published_at
+       COALESCE(r.committed_at, 'epoch'::timestamptz)::timestamptz AS published_at,
+       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+LEFT JOIN LATERAL (
+    SELECT o.committed_at, o.attempt_id FROM foghorn.operator_asset_restores o
+    WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+    ORDER BY o.committed_at DESC LIMIT 1) r ON true
 WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.chapter_id = sqlc.arg(chapter_id);
 
 -- name: ListStoredDVRSegmentsInRange :many
@@ -128,6 +138,16 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(se
 UPDATE foghorn.dvr_chapters
 SET segment_count = segment_count + sqlc.arg(added)::int, has_gaps = sqlc.arg(has_gaps)::boolean
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND chapter_id = sqlc.arg(chapter_id);
+
+-- name: RecordRepairSettledRestore :exec
+-- The restore whose media now holds the settled segments describes the
+-- chapter: the splice listing stops treating it as a restore after the
+-- chapter's last finalize.
+UPDATE foghorn.operator_dvr_segment_repairs
+SET settled_restore_attempts = array_append(settled_restore_attempts, sqlc.arg(attempt_id)::uuid)
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)
+  AND segment_names && sqlc.arg(segment_names)::text[]
+  AND NOT (sqlc.arg(attempt_id)::uuid = ANY(settled_restore_attempts));
 
 -- name: RecordOperatorDVRSegmentRepairChapter :exec
 UPDATE foghorn.operator_dvr_segment_repairs

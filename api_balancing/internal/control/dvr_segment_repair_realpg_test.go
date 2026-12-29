@@ -1,0 +1,279 @@
+//go:build schema_verify
+
+package control
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+const repairTenant = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+
+type repairSeed struct {
+	t    *testing.T
+	conn *sql.DB
+}
+
+func (s repairSeed) exec(query string, args ...any) {
+	s.t.Helper()
+	if _, err := s.conn.ExecContext(s.t.Context(), query, args...); err != nil {
+		s.t.Fatalf("%v\n%s", err, query)
+	}
+}
+
+func (s repairSeed) recording(dvr, tenant, status string) {
+	s.t.Helper()
+	s.exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, stream_internal_name)
+		VALUES ($1::text, 'dvr', $2::uuid, $3::text, 'live')`, dvr, tenant, status)
+}
+
+// requeuableChapter seeds a frozen chapter at startMs whose published media
+// holds segment seq, while segment seq+1, recorded after its finalize, is
+// stored: the ledger supplies its media and it lacks a stored segment.
+func (s repairSeed) requeuableChapter(dvr, tenant, chapter string, seq, startMs int64, playbackStatus string) {
+	s.t.Helper()
+	s.exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+		VALUES ($1::text, 'vod', $2::uuid, $3::text, 'dvr_chapter', $4::text)`, chapter+"-pb", tenant, playbackStatus, chapter)
+	s.exec(`INSERT INTO foghorn.dvr_segments
+		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, size_bytes)
+		VALUES ($1::text, $2::text, $3::bigint, $4::bigint, $4::bigint + 6000, 6000, 'k/' || $2::text, 'uploaded', 10),
+		       ($1::text, $5::text, $3::bigint + 1, $4::bigint + 6000, $4::bigint + 12000, 6000, 'k/' || $5::text, 'uploaded', 10)`,
+		dvr, fmt.Sprintf("%d.ts", seq), seq, startMs, fmt.Sprintf("%d.ts", seq+1))
+	s.exec(`INSERT INTO foghorn.dvr_chapters
+		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+		 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
+		 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
+		VALUES ($1::text, $2::text, 'fixed_interval', 60, $3::bigint, $3::bigint + 60000, 'frozen', 1, $4::text, $1::text, 1, false,
+		        $3::bigint, $3::bigint + 6000, $5::bigint, '{}', NOW(), NOW() - INTERVAL '1 day')`,
+		chapter, dvr, startMs, chapter+"-pb", seq)
+}
+
+func repairChapterState(t *testing.T, conn *sql.DB, chapter string) string {
+	t.Helper()
+	var state string
+	if err := conn.QueryRowContext(t.Context(), `SELECT state FROM foghorn.dvr_chapters WHERE chapter_id = $1`, chapter).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+// The periodic pass lists only chapters the requeue takes: 50 chapters whose
+// playback artifact is not ready, sorted before a requeuable one, never fill
+// its batch, so the requeuable one is finalized again. A recording that takes
+// no more media (expired, aborted, or its tenant inactive) is neither listed
+// nor requeued.
+func TestPeriodicChapterRebuildListsWhatTheRequeueTakes_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	db = conn
+	t.Cleanup(func() { db = prev })
+	ctx := t.Context()
+	seed := repairSeed{t: t, conn: conn}
+
+	seed.recording("a-stuck", repairTenant, "completed")
+	for i := int64(0); i < 50; i++ {
+		seed.requeuableChapter("a-stuck", repairTenant, fmt.Sprintf("a-stuck-%02d", i), 2*i, i*60000, "processing")
+	}
+	seed.recording("b-good", repairTenant, "completed")
+	seed.requeuableChapter("b-good", repairTenant, "b-good-ch", 0, 0, "ready")
+
+	n, err := RebuildChaptersLackingStoredSegments(ctx, 50, logging.NewLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 || repairChapterState(t, conn, "b-good-ch") != "closed" {
+		t.Errorf("requeued %d, b-good-ch is %s: want the ready chapter requeued past the 50 that are not", n, repairChapterState(t, conn, "b-good-ch"))
+	}
+
+	const inactiveTenant = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+	seed.exec(`INSERT INTO foghorn.tenant_authority_projection
+		(tenant_id, authority_version, lifecycle, billing_decision, billing_model, valid_until)
+		VALUES ($1::uuid, 1, 'inactive', 'inactive', 'postpaid', NOW() + INTERVAL '1 day')`, inactiveTenant)
+	for _, c := range []struct{ dvr, tenant, status string }{
+		{"c-expired", repairTenant, "expired"},
+		{"c-aborted", repairTenant, "aborted"},
+		{"c-inactive", inactiveTenant, "completed"},
+	} {
+		seed.recording(c.dvr, c.tenant, c.status)
+		seed.requeuableChapter(c.dvr, c.tenant, c.dvr+"-ch", 0, 0, "ready")
+	}
+	if n, err = RebuildChaptersLackingStoredSegments(ctx, 50, logging.NewLogger()); err != nil || n != 0 {
+		t.Errorf("periodic pass requeued %d (err %v) of recordings that take no more media", n, err)
+	}
+	for _, c := range []struct{ dvr, tenant string }{{"c-expired", repairTenant}, {"c-aborted", repairTenant}, {"c-inactive", inactiveTenant}} {
+		requeued, refErr := RefinalizeChaptersForStoredSegments(ctx, c.tenant, c.dvr, "", nil)
+		if refErr != nil || len(requeued) != 0 || repairChapterState(t, conn, c.dvr+"-ch") != "frozen" {
+			t.Errorf("%s: requeued %v (err %v), want none", c.dvr, requeued, refErr)
+		}
+	}
+}
+
+// A plan reports a chapter whose published media the ledger cannot supply as
+// rebuilt from that media even before any stored row is lacking, so a
+// segment placed now, without a row or on a lost_local row, is spliced in.
+// It reads anchors for a candidate without a row when the ledger has no gap,
+// and looks up storage for many files at once, at most 16.
+func TestSegmentRepairPlan_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev, prevS3 := db, s3Client
+	db = conn
+	var inFlight, peak atomic.Int32
+	var mu sync.Mutex
+	s3Client = &mockS3Client{headObjectInfoFn: func(context.Context, string) (bool, int64, string, error) {
+		n := inFlight.Add(1)
+		mu.Lock()
+		if n > peak.Load() {
+			peak.Store(n)
+		}
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+		inFlight.Add(-1)
+		return false, 0, "", nil
+	}}
+	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	ctx := t.Context()
+	seed := repairSeed{t: t, conn: conn}
+
+	// 0.ts, 1.ts and 3.ts are held by the reclaimed chapter, their copies gone;
+	// 2.ts has no row (absent) or a lost_local row (lost).
+	for _, lost := range []bool{false, true} {
+		dvr := "reclaimed-absent"
+		if lost {
+			dvr = "reclaimed-lost"
+		}
+		seed.recording(dvr, repairTenant, "completed")
+		seed.exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+			VALUES ($1::text, 'vod', $2::uuid, 'ready', 'dvr_chapter', $3::text)`, dvr+"-pb", repairTenant, dvr+"-ch")
+		seed.exec(`INSERT INTO foghorn.dvr_segments
+			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, size_bytes)
+			VALUES ($1::text, '0.ts', 0, 0, 6000, 6000, 'k/0.ts', 'reclaimed', 10),
+			       ($1::text, '1.ts', 1, 6000, 12000, 6000, 'k/1.ts', 'reclaimed', 10),
+			       ($1::text, '3.ts', 3, 18000, 24000, 6000, 'k/3.ts', 'reclaimed', 10)`, dvr)
+		if lost {
+			seed.exec(`INSERT INTO foghorn.dvr_segments
+				(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason, dropped_at)
+				VALUES ($1::text, '2.ts', 2, 12000, 18000, 6000, 'k/2.ts', 'lost_local', 'missing_at_startup', NOW())`, dvr)
+		}
+		seed.exec(`INSERT INTO foghorn.dvr_chapters
+			(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+			 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
+			 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at, reclaim_started_at)
+			VALUES ($1::text, $2::text, 'fixed_interval', 60, 0, 60000, 'reclaimed', 1, $3::text, $1::text, 3, true, 0, 24000, 3, '{2}',
+			        NOW(), NOW() - INTERVAL '1 day', NOW() - INTERVAL '1 hour')`, dvr+"-ch", dvr, dvr+"-pb")
+		plan, err := PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
+			TenantId: repairTenant, DvrHash: dvr, Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "2.ts", SizeBytes: 10}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(plan.GetChapters()) != 1 || !plan.GetChapters()[0].GetRebuiltFromPublished() || plan.GetChapters()[0].GetLedgerShortfall() == "" {
+			t.Errorf("%s: chapters %+v, want the reclaimed chapter rebuilt from its published media with the reason", dvr, plan.GetChapters())
+		}
+	}
+
+	// Two stored rows and no gap: the copy without a row still gets anchors.
+	seed.recording("nogap", repairTenant, "completed")
+	seed.exec(`INSERT INTO foghorn.dvr_segments
+		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, size_bytes)
+		VALUES ('nogap', '0.ts', 0, 0, 6000, 6000, 'k/0.ts', 'uploaded', 10),
+		       ('nogap', '1.ts', 1, 6000, 12000, 6000, 'k/1.ts', 'uploaded', 10)`)
+	files := make([]*foghornpb.DVRSegmentRepairFile, 0, 40)
+	for i := 0; i < 40; i++ {
+		files = append(files, &foghornpb.DVRSegmentRepairFile{SegmentName: fmt.Sprintf("x%02d.ts", i), SizeBytes: 10})
+	}
+	peak.Store(0)
+	plan, err := PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{TenantId: repairTenant, DvrHash: "nogap", Files: files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.GetGaps()) != 0 || len(plan.GetAnchors()) == 0 {
+		t.Errorf("gaps %v anchors %v: want anchors for the copies without a row", plan.GetGaps(), plan.GetAnchors())
+	}
+	if p := peak.Load(); p < 2 || p > dvrUploadHeadWorkers {
+		t.Errorf("storage lookups ran %d at once, want between 2 and %d", p, dvrUploadHeadWorkers)
+	}
+}
+
+// Settling deletes stored segments only when the rebuilt media was published
+// by the named restore and that restore is still the chapter's latest: after
+// an unrelated restore, the splice's restore or none is refused and the
+// objects stay. A settle by the latest restore reclaims them and the chapter
+// leaves the splice listing.
+func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev, prevS3 := db, s3Client
+	db = conn
+	mock := &mockS3Client{}
+	s3Client = mock
+	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	ctx := t.Context()
+	seed := repairSeed{t: t, conn: conn}
+
+	seed.recording("settle", repairTenant, "completed")
+	seed.exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+		VALUES ('settle-pb', 'vod', $1::uuid, 'ready', 'dvr_chapter', 'settle-ch')`, repairTenant)
+	seed.exec(`INSERT INTO foghorn.dvr_segments
+		(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, size_bytes, uploaded_at)
+		VALUES ('settle', '0.ts', 0, 0, 6000, 6000, 'k/0.ts', 'uploaded', 10, NOW() - INTERVAL '4 hours'),
+		       ('settle', '1.ts', 1, 6000, 12000, 6000, 'k/1.ts', 'uploaded', 10, NOW() - INTERVAL '2 hours')`)
+	seed.exec(`INSERT INTO foghorn.dvr_chapters
+		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+		 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
+		 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
+		VALUES ('settle-ch', 'settle', 'fixed_interval', 60, 0, 60000, 'frozen', 1, 'settle-pb', 'settle-ch', 1, false, 0, 6000, 0, '{}',
+		        NOW(), NOW() - INTERVAL '3 hours')`)
+	const spliceRestore, laterRestore = "cccccccc-0000-0000-0000-000000000001", "cccccccc-0000-0000-0000-000000000002"
+	seed.exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
+		backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms)
+		VALUES ($1::uuid, 'settle-pb', 'splice', $2::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day', NOW() - INTERVAL '1 hour', 12000),
+		       ($1::uuid, 'settle-pb', 'older-backup', $3::uuid, 100, 'b', 'new', 'old', 'op', NOW() + INTERVAL '1 day', NOW() - INTERVAL '30 minutes', 6000)`,
+		repairTenant, spliceRestore, laterRestore)
+	seed.exec(`INSERT INTO foghorn.operator_dvr_segment_repairs
+		(repair_id, tenant_id, artifact_hash, actor_user_id, source, segment_names, segment_sequences, filled_ms)
+		VALUES ('dddddddd-0000-0000-0000-000000000001', $1::uuid, 'settle', 'op', 'folder', '{1.ts}', '{1}', 6000)`, repairTenant)
+
+	settle := func(attempt string) error {
+		_, err := SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+			TenantId: repairTenant, DvrHash: "settle", ChapterId: "settle-ch", SegmentNames: []string{"1.ts"}, RestoreAttemptId: attempt,
+		})
+		return err
+	}
+	untouched := func(what string) {
+		t.Helper()
+		var st string
+		if err := conn.QueryRowContext(ctx, `SELECT status FROM foghorn.dvr_segments WHERE artifact_hash = 'settle' AND segment_name = '1.ts'`).Scan(&st); err != nil {
+			t.Fatal(err)
+		}
+		if len(mock.deleteCalls) != 0 || st != "uploaded" {
+			t.Fatalf("%s: deleted %v, 1.ts is %s; want the object and row kept", what, mock.deleteCalls, st)
+		}
+	}
+	if err := settle(""); status.Code(err) != codes.InvalidArgument {
+		t.Fatalf("settle without a restore: %v, want InvalidArgument", err)
+	}
+	untouched("settle without a restore")
+	if err := settle(spliceRestore); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("settle by a restore a later one replaced: %v, want FailedPrecondition", err)
+	}
+	untouched("settle by a replaced restore")
+
+	if err := settle(laterRestore); err != nil {
+		t.Fatalf("settle by the latest restore: %v", err)
+	}
+	if len(mock.deleteCalls) != 1 || mock.deleteCalls[0] != "k/1.ts" {
+		t.Fatalf("deleted %v, want k/1.ts", mock.deleteCalls)
+	}
+	if splice, err := ListDVRChaptersAwaitingSplice(ctx, repairTenant, "settle"); err != nil || len(splice) != 0 {
+		t.Fatalf("after the settle: awaiting splice %+v (err %v), want none", splice, err)
+	}
+}

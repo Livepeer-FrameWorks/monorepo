@@ -575,8 +575,10 @@ type DVRSegmentRepairChapter struct {
 	// published file and these.
 	Lacking []*DVRSegmentRepairRow `protobuf:"bytes,10,rep,name=lacking,proto3" json:"lacking,omitempty"`
 	// The ledger cannot supply every segment the chapter's published media
-	// holds (they were reclaimed, or their rows are gone): segments it lacks
-	// are spliced into its published file, never finalized from the ledger.
+	// holds (they were reclaimed, or their rows are gone), whether or not a
+	// stored row is lacking yet: segments it lacks, stored or placed by this
+	// repair, are spliced into its published file, never finalized from the
+	// ledger.
 	RebuiltFromPublished bool `protobuf:"varint,11,opt,name=rebuilt_from_published,json=rebuiltFromPublished,proto3" json:"rebuilt_from_published,omitempty"`
 	// Why the ledger cannot supply the chapter's published media, with
 	// rebuilt_from_published.
@@ -990,9 +992,12 @@ type CommitDVRSegmentRepairResponse struct {
 	Inserted           []string               `protobuf:"bytes,2,rep,name=inserted,proto3" json:"inserted,omitempty"`
 	RequeuedChapterIds []string               `protobuf:"bytes,3,rep,name=requeued_chapter_ids,json=requeuedChapterIds,proto3" json:"requeued_chapter_ids,omitempty"`
 	// lost_local rows whose media the repair stored; they keep their timing.
-	Restored      []string `protobuf:"bytes,4,rep,name=restored,proto3" json:"restored,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Restored []string `protobuf:"bytes,4,rep,name=restored,proto3" json:"restored,omitempty"`
+	// Chapters that lack stored segments only a splice into their published
+	// media adds; the CLI rebuilds them.
+	SpliceChapterIds []string `protobuf:"bytes,5,rep,name=splice_chapter_ids,json=spliceChapterIds,proto3" json:"splice_chapter_ids,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *CommitDVRSegmentRepairResponse) Reset() {
@@ -1053,6 +1058,13 @@ func (x *CommitDVRSegmentRepairResponse) GetRestored() []string {
 	return nil
 }
 
+func (x *CommitDVRSegmentRepairResponse) GetSpliceChapterIds() []string {
+	if x != nil {
+		return x.SpliceChapterIds
+	}
+	return nil
+}
+
 type SettleDVRSegmentRepairChapterRequest struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	TenantId     string                 `protobuf:"bytes,1,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
@@ -1061,8 +1073,11 @@ type SettleDVRSegmentRepairChapterRequest struct {
 	SegmentNames []string               `protobuf:"bytes,4,rep,name=segment_names,json=segmentNames,proto3" json:"segment_names,omitempty"`
 	// Ledger gaps the rebuilt media still has in the chapter's range.
 	RemainingGaps int32 `protobuf:"varint,5,opt,name=remaining_gaps,json=remainingGaps,proto3" json:"remaining_gaps,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// The operator restore that published the rebuilt media. It must be the
+	// playback artifact's latest committed restore.
+	RestoreAttemptId string `protobuf:"bytes,6,opt,name=restore_attempt_id,json=restoreAttemptId,proto3" json:"restore_attempt_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *SettleDVRSegmentRepairChapterRequest) Reset() {
@@ -1128,6 +1143,13 @@ func (x *SettleDVRSegmentRepairChapterRequest) GetRemainingGaps() int32 {
 		return x.RemainingGaps
 	}
 	return 0
+}
+
+func (x *SettleDVRSegmentRepairChapterRequest) GetRestoreAttemptId() string {
+	if x != nil {
+		return x.RestoreAttemptId
+	}
+	return ""
 }
 
 type SettleDVRSegmentRepairChapterResponse struct {
@@ -8777,19 +8799,21 @@ const file_foghorn_proto_rawDesc = "" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12\x1b\n" +
 	"\tfrom_edge\x18\x03 \x01(\bR\bfromEdge\x12&\n" +
 	"\x0fedge_request_id\x18\x04 \x01(\tR\redgeRequestId\x12>\n" +
-	"\bsegments\x18\x05 \x03(\v2\".foghorn.DVRSegmentRepairPlacementR\bsegments\"\xa7\x01\n" +
+	"\bsegments\x18\x05 \x03(\v2\".foghorn.DVRSegmentRepairPlacementR\bsegments\"\xd5\x01\n" +
 	"\x1eCommitDVRSegmentRepairResponse\x12\x1b\n" +
 	"\trepair_id\x18\x01 \x01(\tR\brepairId\x12\x1a\n" +
 	"\binserted\x18\x02 \x03(\tR\binserted\x120\n" +
 	"\x14requeued_chapter_ids\x18\x03 \x03(\tR\x12requeuedChapterIds\x12\x1a\n" +
-	"\brestored\x18\x04 \x03(\tR\brestored\"\xc9\x01\n" +
+	"\brestored\x18\x04 \x03(\tR\brestored\x12,\n" +
+	"\x12splice_chapter_ids\x18\x05 \x03(\tR\x10spliceChapterIds\"\xf7\x01\n" +
 	"$SettleDVRSegmentRepairChapterRequest\x12\x1b\n" +
 	"\ttenant_id\x18\x01 \x01(\tR\btenantId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x03 \x01(\tR\tchapterId\x12#\n" +
 	"\rsegment_names\x18\x04 \x03(\tR\fsegmentNames\x12%\n" +
-	"\x0eremaining_gaps\x18\x05 \x01(\x05R\rremainingGaps\"E\n" +
+	"\x0eremaining_gaps\x18\x05 \x01(\x05R\rremainingGaps\x12,\n" +
+	"\x12restore_attempt_id\x18\x06 \x01(\tR\x10restoreAttemptId\"E\n" +
 	"%SettleDVRSegmentRepairChapterResponse\x12\x1c\n" +
 	"\treclaimed\x18\x01 \x01(\x03R\treclaimed\"q\n" +
 	"\x1cListTenantMediaExportRequest\x12\x1b\n" +

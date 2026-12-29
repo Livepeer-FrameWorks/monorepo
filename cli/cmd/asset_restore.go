@@ -85,6 +85,9 @@ type assetRestoreOptions struct {
 	// waitForRepairedMedia), which Inspect reads; 0 or nil returns at publish.
 	Wait    time.Duration
 	Inspect func(context.Context) (*foghornpb.InspectAssetResponse, error)
+	// Published, when set, receives the attempt Foghorn committed, before the
+	// wait.
+	Published func(attemptID string)
 }
 
 func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, opts assetRestoreOptions) error {
@@ -160,6 +163,9 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	result, err := client.CompleteAssetRestore(ctx, complete)
 	if err != nil {
 		return err
+	}
+	if opts.Published != nil {
+		opts.Published(begin.GetAttemptId())
 	}
 	if err = writeAssetRestore(w, result, jsonOutput); err != nil {
 		return err

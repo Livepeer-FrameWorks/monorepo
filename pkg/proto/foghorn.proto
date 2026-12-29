@@ -242,8 +242,10 @@ message DVRSegmentRepairChapter {
   // published file and these.
   repeated DVRSegmentRepairRow lacking = 10;
   // The ledger cannot supply every segment the chapter's published media
-  // holds (they were reclaimed, or their rows are gone): segments it lacks
-  // are spliced into its published file, never finalized from the ledger.
+  // holds (they were reclaimed, or their rows are gone), whether or not a
+  // stored row is lacking yet: segments it lacks, stored or placed by this
+  // repair, are spliced into its published file, never finalized from the
+  // ledger.
   bool rebuilt_from_published = 11;
   // Why the ledger cannot supply the chapter's published media, with
   // rebuilt_from_published.
@@ -288,6 +290,9 @@ message CommitDVRSegmentRepairResponse {
   repeated string requeued_chapter_ids = 3;
   // lost_local rows whose media the repair stored; they keep their timing.
   repeated string restored = 4;
+  // Chapters that lack stored segments only a splice into their published
+  // media adds; the CLI rebuilds them.
+  repeated string splice_chapter_ids = 5;
 }
 
 message SettleDVRSegmentRepairChapterRequest {
@@ -297,6 +302,9 @@ message SettleDVRSegmentRepairChapterRequest {
   repeated string segment_names = 4;
   // Ledger gaps the rebuilt media still has in the chapter's range.
   int32 remaining_gaps = 5;
+  // The operator restore that published the rebuilt media. It must be the
+  // playback artifact's latest committed restore.
+  string restore_attempt_id = 6;
 }
 
 message SettleDVRSegmentRepairChapterResponse {
