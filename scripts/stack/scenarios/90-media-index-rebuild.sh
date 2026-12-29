@@ -125,10 +125,11 @@ jobs_done() {
   [ "${n:-0}" -ge "$1" ]
 }
 
-# index_writes <since>: how often a MistServer stored an index of the VOD it
-# built, whether the stored one was missing or outdated
+# index_writes <since>: how often a MistServer stored an index of a VOD it
+# built, whether the stored one was missing or outdated. Helmsman logs the path
+# without the artifact hash; the scenario runs alone, so every write is this VOD's.
 index_writes() {
-  log_json "$1" "select(.msg == \"HTTP request\" and .method == \"PUT\") | .path | select(contains(\"$VHASH\") and endswith(\".dtsh\"))" "${EDGES[@]}" | wc -l | tr -d ' '
+  log_json "$1" "select(.msg == \"HTTP request\" and .method == \"PUT\") | .path | select(startswith(\"/internal/artifact/vod/\") and endswith(\".dtsh\"))" "${EDGES[@]}" | wc -l | tr -d ' '
 }
 
 log "arrange: storage holds an index of version $OLD"
