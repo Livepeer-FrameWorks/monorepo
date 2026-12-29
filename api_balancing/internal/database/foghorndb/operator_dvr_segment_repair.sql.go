@@ -667,50 +667,75 @@ func (q *Queries) RecordRepairSettledRestore(ctx context.Context, arg RecordRepa
 }
 
 const recordRepairedChapterProvenance = `-- name: RecordRepairedChapterProvenance :exec
-WITH settled AS (
-    SELECT s.sequence, s.media_start_ms, s.media_end_ms
-    FROM foghorn.dvr_segments s
-    JOIN foghorn.dvr_chapters c ON c.artifact_hash = s.artifact_hash AND c.chapter_id = $2
-    WHERE s.artifact_hash = $1 AND s.segment_name = ANY($3::text[])
-      AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+WITH ch AS (
+    SELECT c.artifact_hash, c.start_ms, c.end_ms, c.source_max_sequence, c.source_omitted_sequences,
+           c.actual_media_start_ms, c.actual_media_end_ms,
+           EXISTS (
+               SELECT 1 FROM foghorn.operator_asset_restores o
+               WHERE o.tenant_id = $3::uuid AND o.artifact_hash = c.playback_artifact_hash
+                 AND o.committed_at IS NOT NULL AND o.attempt_id <> $4::uuid
+                 AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
+                 AND NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
+                                 WHERE d.tenant_id = o.tenant_id AND d.artifact_hash = c.artifact_hash
+                                   AND o.attempt_id = ANY(d.settled_restore_attempts))) AS restored
+    FROM foghorn.dvr_chapters c
+    WHERE c.artifact_hash = $1::text AND c.chapter_id = $2::text
+), judged AS (
+    SELECT s.sequence, s.media_start_ms, s.media_end_ms,
+           s.segment_name = ANY($5::text[]) AS settled,
+           (ch.restored
+            OR s.sequence = ANY(ch.source_omitted_sequences)
+            OR s.sequence > COALESCE(ch.source_max_sequence, s.sequence)
+            OR s.media_start_ms < COALESCE(ch.actual_media_start_ms, s.media_start_ms)
+            OR s.media_end_ms > COALESCE(ch.actual_media_end_ms, s.media_end_ms)) AS lacking
+    FROM foghorn.dvr_segments s, ch
+    WHERE s.artifact_hash = ch.artifact_hash AND s.media_start_ms >= ch.start_ms AND s.media_start_ms < ch.end_ms
 ), bounds AS (
-    SELECT MAX(sequence) AS max_seq, MIN(media_start_ms) AS lo, MAX(media_end_ms) AS hi FROM settled
+    SELECT MAX(sequence) FILTER (WHERE settled) AS max_seq,
+           MIN(media_start_ms) FILTER (WHERE settled) AS lo,
+           MAX(media_end_ms) FILTER (WHERE settled) AS hi
+    FROM judged
 )
 UPDATE foghorn.dvr_chapters d
 SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
                                ELSE GREATEST(d.source_max_sequence, b.max_seq) END,
-    source_omitted_sequences = ARRAY(
-        SELECT x FROM unnest(d.source_omitted_sequences) AS x WHERE x NOT IN (SELECT sequence FROM settled)
-        UNION
-        SELECT s.sequence FROM foghorn.dvr_segments s
-        WHERE d.source_max_sequence IS NOT NULL AND s.artifact_hash = d.artifact_hash
-          AND s.media_start_ms >= d.start_ms AND s.media_start_ms < d.end_ms
-          AND s.sequence > d.source_max_sequence AND s.sequence <= b.max_seq
-          AND s.sequence NOT IN (SELECT sequence FROM settled)
-        ORDER BY 1),
+    source_omitted_sequences = ARRAY(SELECT j.sequence FROM judged j WHERE j.lacking AND NOT j.settled ORDER BY 1),
     actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
     actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
 FROM bounds b
-WHERE d.artifact_hash = $1 AND d.chapter_id = $2 AND b.max_seq IS NOT NULL
+WHERE d.artifact_hash = $1::text AND d.chapter_id = $2::text AND b.max_seq IS NOT NULL
 `
 
 type RecordRepairedChapterProvenanceParams struct {
-	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
-	ChapterID    string   `db:"chapter_id" json:"chapter_id"`
-	SegmentNames []string `db:"segment_names" json:"segment_names"`
+	ArtifactHash     string   `db:"artifact_hash" json:"artifact_hash"`
+	ChapterID        string   `db:"chapter_id" json:"chapter_id"`
+	TenantID         string   `db:"tenant_id" json:"tenant_id"`
+	RestoreAttemptID string   `db:"restore_attempt_id" json:"restore_attempt_id"`
+	SegmentNames     []string `db:"segment_names" json:"segment_names"`
 }
 
 // The chapter's published media now holds the settled segments: its
-// provenance says so, as for segments its dispatch read. source_max_sequence
-// rises to the highest settled sequence, the settled sequences leave
-// source_omitted_sequences, the chapter's other segments in the raised range
-// join it, and the media span widens to the settled media. Readers that decide
-// which segments the chapter's artifact holds (the reclaim sweep and its
-// repair pass, clip dispatch, the requeue and the splice listing) then count
-// the settled segments as held. A chapter that records no source_max_sequence
-// holds every sequence; only its omitted list changes.
+// provenance says so, as for segments its dispatch read, and it says every
+// other segment of the chapter that its media lacked before the settle is
+// still lacking. Before any column changes, every row whose media starts in
+// the chapter's range is judged as the splice listing judges it: lacking when
+// omitted, above source_max_sequence, outside the media span, or when an
+// operator restore other than the settled one replaced the media after the
+// chapter's last finalize and no repair settled it. Then source_max_sequence
+// rises to the highest settled sequence (it stays NULL when unset), the media
+// span widens to the settled media, and source_omitted_sequences becomes
+// exactly the lacking rows the settle did not name, whatever their status.
+// Readers that decide which segments the chapter's artifact holds (the
+// reclaim sweep and its repair pass, clip dispatch, the requeue and the
+// splice listing) then count the settled segments as held and no others.
 func (q *Queries) RecordRepairedChapterProvenance(ctx context.Context, arg RecordRepairedChapterProvenanceParams) error {
-	_, err := q.db.ExecContext(ctx, recordRepairedChapterProvenance, arg.ArtifactHash, arg.ChapterID, pq.Array(arg.SegmentNames))
+	_, err := q.db.ExecContext(ctx, recordRepairedChapterProvenance,
+		arg.ArtifactHash,
+		arg.ChapterID,
+		arg.TenantID,
+		arg.RestoreAttemptID,
+		pq.Array(arg.SegmentNames),
+	)
 	return err
 }
 

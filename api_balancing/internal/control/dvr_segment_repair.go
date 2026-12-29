@@ -643,17 +643,19 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 		if markErr := EnqueueStagingCleanupsTx(ctx, tx, keys); markErr != nil {
 			return markErr
 		}
+		// The provenance is judged first, against the columns before the settle.
+		if markErr := qtx.RecordRepairedChapterProvenance(ctx, foghorndb.RecordRepairedChapterProvenanceParams{
+			TenantID: rec.tenantID, RestoreAttemptID: req.GetRestoreAttemptId(), ArtifactHash: rec.hash,
+			ChapterID: req.GetChapterId(), SegmentNames: settle,
+		}); markErr != nil {
+			return markErr
+		}
 		var markErr error
 		if reclaimed, markErr = qtx.MarkRepairedDVRSegmentsReclaimed(ctx, foghorndb.MarkRepairedDVRSegmentsReclaimedParams{ArtifactHash: rec.hash, SegmentNames: settle}); markErr != nil {
 			return markErr
 		}
 		if markErr = qtx.RecordRepairSettledRestore(ctx, foghorndb.RecordRepairSettledRestoreParams{
 			TenantID: rec.tenantID, ArtifactHash: rec.hash, AttemptID: req.GetRestoreAttemptId(), SegmentNames: settle,
-		}); markErr != nil {
-			return markErr
-		}
-		if markErr = qtx.RecordRepairedChapterProvenance(ctx, foghorndb.RecordRepairedChapterProvenanceParams{
-			ArtifactHash: rec.hash, ChapterID: req.GetChapterId(), SegmentNames: settle,
 		}); markErr != nil {
 			return markErr
 		}

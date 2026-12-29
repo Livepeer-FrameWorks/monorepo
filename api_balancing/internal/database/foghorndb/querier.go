@@ -1524,14 +1524,19 @@ type Querier interface {
 	// chapter's last finalize.
 	RecordRepairSettledRestore(ctx context.Context, arg RecordRepairSettledRestoreParams) error
 	// The chapter's published media now holds the settled segments: its
-	// provenance says so, as for segments its dispatch read. source_max_sequence
-	// rises to the highest settled sequence, the settled sequences leave
-	// source_omitted_sequences, the chapter's other segments in the raised range
-	// join it, and the media span widens to the settled media. Readers that decide
-	// which segments the chapter's artifact holds (the reclaim sweep and its
-	// repair pass, clip dispatch, the requeue and the splice listing) then count
-	// the settled segments as held. A chapter that records no source_max_sequence
-	// holds every sequence; only its omitted list changes.
+	// provenance says so, as for segments its dispatch read, and it says every
+	// other segment of the chapter that its media lacked before the settle is
+	// still lacking. Before any column changes, every row whose media starts in
+	// the chapter's range is judged as the splice listing judges it: lacking when
+	// omitted, above source_max_sequence, outside the media span, or when an
+	// operator restore other than the settled one replaced the media after the
+	// chapter's last finalize and no repair settled it. Then source_max_sequence
+	// rises to the highest settled sequence (it stays NULL when unset), the media
+	// span widens to the settled media, and source_omitted_sequences becomes
+	// exactly the lacking rows the settle did not name, whatever their status.
+	// Readers that decide which segments the chapter's artifact holds (the
+	// reclaim sweep and its repair pass, clip dispatch, the requeue and the
+	// splice listing) then count the settled segments as held and no others.
 	RecordRepairedChapterProvenance(ctx context.Context, arg RecordRepairedChapterProvenanceParams) error
 	// The chapter's media now holds the repaired segments.
 	RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRepairedChapterRebuiltParams) error
