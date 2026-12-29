@@ -872,9 +872,19 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 		// signing against the wrong endpoint.
 		if !s.canLocallyMintFor(ctx, tenantID, authoritativeCluster.String) {
 			log.Info("PrepareArtifact: storage owned elsewhere — redirecting")
-			return &foghornfederationpb.PrepareArtifactResponse{
+			redirect := &foghornfederationpb.PrepareArtifactResponse{
 				RedirectClusterId: authoritativeCluster.String,
-			}, nil
+			}
+			// The cell that published the object names its version even when
+			// another cluster stores it: a cell told of a replaced version asks
+			// the origin which version is current, and the storage cell only
+			// holds a pointer. Callers that follow the redirect take size and
+			// URLs from the storage cell's own answer.
+			if strings.EqualFold(strings.TrimSpace(syncStatus), "synced") && recordedObjectKey != "" && sizeBytes.Valid && sizeBytes.Int64 > 0 {
+				redirect.SizeBytes = uint64(sizeBytes.Int64)
+				redirect.ObjectVersion = control.ObjectVersion(recordedObjectKey)
+			}
+			return redirect, nil
 		}
 	}
 
@@ -2496,15 +2506,16 @@ func (s *FederationServer) senderSpeaksForOrigin(sender, origin string) bool {
 //
 // Only the origin can cause a drop. The command acts on this cell's own
 // pointer to the tenant's artifact, and only when the sender is the origin
-// that pointer records or the control cell that serves it. What is dropped is decided by the origin's answer to a
-// direct PrepareArtifact, never by the command: a command whose version
+// that pointer records or the control cell that serves it. What is dropped is
+// decided by the origin's answer to a direct PrepareArtifact, never by the
+// command: a command whose version
 // disagrees with that answer is stale or forged, and drops nothing. Telling a
 // node the same version again is harmless, so the origin can retell freely.
 // Handled reports that this cell's nodes were told; an empty answer without an
 // error means there is nothing to do here, which settles the origin's notice.
 // It is given only when this cell has no live pointer to the artifact or the
-// origin (or the cell holding its storage) says the artifact is gone; any
-// other answer is an error, so the origin tells again.
+// origin says the artifact is gone; any other answer is an error, so the
+// origin tells again.
 func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) (*foghornfederationpb.ForwardArtifactCommandResponse, error) {
 	artifactHash, tenantID := req.GetArtifactHash(), req.GetTenantId()
 	if s.db == nil || isNilDependency(s.originPreparer) || isNilDependency(s.peerManager) {
@@ -2586,40 +2597,29 @@ func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req 
 }
 
 // originCurrentVersion asks the artifact's origin cell for the current
-// version of its vod file, following one storage redirect to the cell that
-// holds its storage as CrossClusterArtifactDeps.Resolve does for an adopted
-// pointer. gone reports that the origin or the storage cell says the artifact
-// does not exist; otherwise why is non-empty when the answer names no
-// current version to keep (not ready, not stored, a lookup or presign that
-// failed, an unknown address), which is not final.
+// version of its vod file. An origin whose storage is another cluster answers
+// with a redirect that still names the size and version it published, and
+// that answer decides: the storage cell holds only a pointer. gone reports
+// that the origin says the artifact does not exist; otherwise why is non-empty
+// when the answer names no current version to keep (not ready, not stored, a
+// redirect without a version, a lookup or presign that failed, an unknown
+// address), which is not final.
 func (s *FederationServer) originCurrentVersion(ctx context.Context, origin, artifactHash, tenantID string) (resp *foghornfederationpb.PrepareArtifactResponse, gone bool, why string) {
-	ask := func(cluster string) (*foghornfederationpb.PrepareArtifactResponse, string) {
-		addr := s.peerManager.GetPeerAddr(cluster)
-		if addr == "" {
-			return nil, "cluster " + cluster + " address unknown"
-		}
-		r, err := s.originPreparer.PrepareArtifact(ctx, cluster, addr, &foghornfederationpb.PrepareArtifactRequest{
-			ArtifactId: artifactHash, RequestingCluster: s.clusterID, ArtifactType: "vod", TenantId: tenantID,
-		})
-		if err != nil {
-			return nil, "cluster " + cluster + " unreachable: " + err.Error()
-		}
-		return r, ""
+	addr := s.peerManager.GetPeerAddr(origin)
+	if addr == "" {
+		return nil, false, "cluster " + origin + " address unknown"
 	}
-	resp, why = ask(origin)
-	if why != "" {
-		return nil, false, why
+	resp, err := s.originPreparer.PrepareArtifact(ctx, origin, addr, &foghornfederationpb.PrepareArtifactRequest{
+		ArtifactId: artifactHash, RequestingCluster: s.clusterID, ArtifactType: "vod", TenantId: tenantID,
+	})
+	if err != nil {
+		return nil, false, "cluster " + origin + " unreachable: " + err.Error()
 	}
 	if redirect := strings.TrimSpace(resp.GetRedirectClusterId()); redirect != "" {
-		if redirect == origin || redirect == s.clusterID {
-			return nil, false, "storage redirect loop: " + origin + " -> " + redirect
+		if resp.GetSizeBytes() == 0 || resp.GetObjectVersion() == "" {
+			return nil, false, "origin redirects to storage cluster " + redirect + " without naming the stored version"
 		}
-		if resp, why = ask(redirect); why != "" {
-			return nil, false, why
-		}
-		if chained := strings.TrimSpace(resp.GetRedirectClusterId()); chained != "" {
-			return nil, false, "chained storage redirect: " + origin + " -> " + redirect + " -> " + chained
-		}
+		return resp, false, ""
 	}
 	switch {
 	case resp.GetError() == control.PrepareArtifactNotFoundRefusal:

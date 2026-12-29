@@ -284,23 +284,35 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 		})
 	}
 
-	t.Run("storage held by another cell is asked through the redirect", func(t *testing.T) {
-		const hash = "delegatedstorage0000000000000001"
+	t.Run("an origin whose storage is another cluster names the version in its redirect", func(t *testing.T) {
+		// media-us stands for a cluster this cell serves, cell-st for another
+		// cell's: the origin's answer decides either way, and no storage cell
+		// is asked.
+		for i, storage := range []string{"media-us", "cell-st"} {
+			hash := []string{"redirectserved000000000000000001", "redirectother0000000000000000001"}[i]
+			c := newReplacedVersionCase(t, conn, map[string]originVersion{hash: {8192, "v4"}}, hash)
+			c.origin.override["cell-eu/"+hash] = &foghornfederationpb.PrepareArtifactResponse{RedirectClusterId: storage, SizeBytes: 8192, ObjectVersion: "v4"}
+			if r := c.command(hash, tenant, "cell-eu", 8192, "v4"); !r.GetHandled() || r.GetError() != "" {
+				t.Errorf("command for storage in %s = %+v, want handled", storage, r)
+			}
+			if len(c.origin.asked) != 1 || c.origin.asked[0] != "cell-eu/vod/"+hash {
+				t.Errorf("storage in %s: asked %v, want only the origin", storage, c.origin.asked)
+			}
+			if len(c.drops) != 1 || c.drops[0] != (toldDrop{hash, tenant, "v4", 8192}) {
+				t.Errorf("storage in %s: drops = %+v, want v4 at 8192 bytes", storage, c.drops)
+			}
+		}
+	})
+
+	t.Run("a redirect that names no version is told again", func(t *testing.T) {
+		const hash = "redirectnoversion000000000000001"
 		c := newReplacedVersionCase(t, conn, map[string]originVersion{hash: {8192, "v4"}}, hash)
 		c.origin.override["cell-eu/"+hash] = &foghornfederationpb.PrepareArtifactResponse{RedirectClusterId: "cell-st"}
-		if r := c.command(hash, tenant, "cell-eu", 8192, "v4"); !r.GetHandled() || r.GetError() != "" {
-			t.Errorf("command for delegated storage = %+v, want handled", r)
-		}
-		if len(c.origin.asked) != 2 || c.origin.asked[1] != "cell-st/vod/"+hash {
-			t.Errorf("asked %v, want the origin and then the storage cell cell-st", c.origin.asked)
-		}
-		if len(c.drops) != 1 || c.drops[0] != (toldDrop{hash, tenant, "v4", 8192}) {
-			t.Fatalf("drops = %+v, want v4 at 8192 bytes", c.drops)
-		}
-		// A storage cell that names yet another cell is refused, not followed.
-		c.origin.override["cell-st/"+hash] = &foghornfederationpb.PrepareArtifactResponse{RedirectClusterId: "cell-xx"}
 		if r := c.command(hash, tenant, "cell-eu", 8192, "v4"); r.GetHandled() || r.GetError() == "" {
-			t.Fatalf("chained redirect = %+v, want an error", r)
+			t.Errorf("command while the origin's redirect names no version = %+v, want an error so the origin tells again", r)
+		}
+		if len(c.drops) != 0 || len(c.origin.asked) != 1 {
+			t.Fatalf("drops %+v, asked %v; want no drops and only the origin asked", c.drops, c.origin.asked)
 		}
 	})
 }
