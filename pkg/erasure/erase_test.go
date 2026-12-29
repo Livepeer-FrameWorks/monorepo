@@ -112,6 +112,8 @@ func (s *seeder) value(table, column string) string {
 		return fmt.Sprintf(`ARRAY['m%07dx']`, n)
 	case "uuid[]":
 		return "ARRAY['" + uuid.NewString() + "']::uuid[]"
+	case "bigint[]", "integer[]", "smallint[]":
+		return fmt.Sprintf("ARRAY[%d]::%s", n%30000, kind)
 	case "inet", "cidr":
 		return fmt.Sprintf("'10.%d.%d.%d'", n>>16&255, n>>8&255, n&255)
 	case "date":
