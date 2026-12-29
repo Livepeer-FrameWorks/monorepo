@@ -1,7 +1,17 @@
+-- Credited deposits whose block is due for a check: never checked, or last
+-- checked longer ago than the interval for their age. skip_ids are the ones
+-- whose block could not be read a short while ago.
 -- name: ListAllocatedDepositsForCanonicalityCheck :many
-SELECT id::text AS id, block_number, block_hash
+SELECT id::text AS id, block_number, block_hash,
+       COALESCE(allocated_at > NOW() - make_interval(secs => sqlc.arg(recent_seconds)::float8), FALSE)::boolean AS recent
 FROM purser.crypto_deposit_events
 WHERE network = sqlc.arg(network) AND canonical AND status = 'allocated'
+  AND (last_canonical_checked_at IS NULL OR last_canonical_checked_at < NOW() - make_interval(secs =>
+        CASE WHEN allocated_at > NOW() - make_interval(secs => sqlc.arg(recent_seconds)::float8)
+             THEN sqlc.arg(recent_interval_seconds)::float8
+             ELSE sqlc.arg(interval_seconds)::float8
+        END))
+  AND id <> ALL(sqlc.arg(skip_ids)::text[]::uuid[])
 ORDER BY last_canonical_checked_at ASC NULLS FIRST, block_number DESC
 LIMIT sqlc.arg(row_limit);
 

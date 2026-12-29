@@ -1,7 +1,56 @@
+-- Anchors a network's first cursor. A failed scan can have left a row at block 0
+-- before any anchor was known; it has no safe head and takes the anchor too.
 -- name: EnsureCryptoScanCursor :exec
 INSERT INTO purser.crypto_scan_cursors (network, next_block, safe_head_block, updated_at)
 VALUES (sqlc.arg(network), sqlc.arg(next_block), sqlc.arg(safe_head_block), NOW())
-ON CONFLICT (network) DO NOTHING;
+ON CONFLICT (network) DO UPDATE
+SET next_block = EXCLUDED.next_block, safe_head_block = EXCLUDED.safe_head_block, updated_at = NOW()
+WHERE purser.crypto_scan_cursors.next_block = 0
+  AND purser.crypto_scan_cursors.last_scanned_block IS NULL
+  AND purser.crypto_scan_cursors.safe_head_block IS NULL;
+
+-- When the network's cursor last reached the finalized head. A cursor that never
+-- did ages from the network's first deposit address, or from the wallet key.
+-- name: GetCryptoScannerCaughtUpTime :one
+SELECT COALESCE(
+    cursor.scanned_at,
+    (SELECT MIN(wallet.created_at) FROM purser.crypto_wallets wallet WHERE wallet.network = cursor.network),
+    (SELECT state.created_at FROM purser.hd_wallet_state state WHERE state.id = 1),
+    cursor.updated_at
+)::timestamptz AS caught_up_at
+FROM purser.crypto_scan_cursors cursor
+WHERE cursor.network = sqlc.arg(network);
+
+-- For every known deposit address: the nonce of its last native balance check
+-- before a block, and the balance it had then plus the native value recorded as
+-- arriving since, before that block. An address never checked starts from zero.
+-- name: ListCryptoNativeFloors :many
+WITH address AS (
+    SELECT DISTINCT LOWER(wallet.wallet_address)::text AS wallet_address
+    FROM purser.crypto_wallets wallet
+    WHERE wallet.network = sqlc.arg(network)
+), baseline AS (
+    SELECT check_row.address, check_row.block_number, check_row.nonce, check_row.balance_base_units
+    FROM purser.crypto_native_balance_checks check_row
+    WHERE check_row.network = sqlc.arg(network)
+      AND check_row.block_number < sqlc.arg(next_block)::bigint
+), inflow AS (
+    SELECT event.to_address, SUM(event.amount_base_units) AS amount
+    FROM purser.crypto_deposit_events event
+    LEFT JOIN baseline ON baseline.address = event.to_address
+    WHERE event.network = sqlc.arg(network)
+      AND event.status IN ('observed', 'confirmed', 'allocated', 'review_required')
+      AND event.canonical AND event.asset = 'ETH'
+      AND event.block_number > COALESCE(baseline.block_number, -1)
+      AND event.block_number < sqlc.arg(next_block)::bigint
+    GROUP BY event.to_address
+)
+SELECT address.wallet_address,
+       COALESCE(baseline.nonce, 0)::bigint AS nonce,
+       (COALESCE(baseline.balance_base_units, 0) + COALESCE(inflow.amount, 0))::text AS balance_base_units
+FROM address
+LEFT JOIN baseline ON baseline.address = address.wallet_address
+LEFT JOIN inflow ON inflow.to_address = address.wallet_address;
 
 -- name: GetCryptoScanCursor :one
 SELECT next_block, last_scanned_block, last_scanned_block_hash

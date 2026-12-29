@@ -36,7 +36,9 @@ report also proves the x402 and sweep-relayer accounts can fund at least one
 transaction at the current bounded fee ceiling.
 
 An absent gate keeps the affected method hidden/fail-closed. It is not a warning
-that operators may ignore.
+that operators may ignore. Gates that belong to a network (its endpoints,
+treasury, relayer, gas and scanner) close only the payments on that network:
+direct deposits and x402 payments on the others stay available.
 
 ## Chain RPC endpoints
 
@@ -56,9 +58,9 @@ comma-separated list, plus the single-endpoint setting when that is set:
 BASE_RPC_ENDPOINTS=https://base.publicnode.com,https://mainnet.base.org,https://base.drpc.org
 ```
 
-A batch of blocks is recorded only when a majority of the endpoints (at least
+A range of blocks is recorded only when a majority of the endpoints (at least
 two once two or more are configured) report the same finalized block, the same
-block hashes, and the same transfers: asset, transaction, recipient, sender,
+hash for the range's last block, and the same transfers: asset, transaction, recipient, sender,
 amount and, for native ETH, a successful receipt. The finalized head used is
 the highest block a majority has finalized. Every endpoint's `eth_chainId` is
 checked against the network once; an endpoint serving another chain is
@@ -74,6 +76,25 @@ endpoints fail does not delay deposits on the others. An endpoint that sends not
 for 15 seconds fails the call. The scanner goes on as soon as a majority agrees, so
 one silent endpoint of three does not stop a network. A block range that fails is
 scanned again on the next tick.
+
+USDC transfers come from `eth_getLogs`. For native ETH, the scanner reads the
+balance and nonce of every deposit address at the finalized block. An address with
+an unchanged nonce, no contract code, and exactly the balance that its recorded
+deposits explain received nothing in between, so those blocks are not read, and a
+range of up to 10,000 blocks takes a few calls. Where an address did change, the
+scanner halves the range with older balances and reads the full blocks around the
+change. It reads every full block when an endpoint no longer serves balances that
+old, when an address carries contract code (an EIP-7702 delegation), or when there
+are more addresses than blocks to cover.
+
+The scanner adapts to an endpoint's limits by itself. A read refused for its size is
+split, down to one block or one call. An endpoint that answers with a rate limit is
+left alone for 20 seconds, doubling up to 5 minutes, and everything recorded so far
+is kept. An endpoint has to serve the logs and blocks of the whole range the scanner
+is behind; some public endpoints refuse both beyond the last hundred or so blocks,
+and the scan then waits with reason `authentication` or `rpc_response`. Older
+balances are optional, but a network that has been behind for long catches up
+faster with an endpoint that has them.
 
 With both settings empty, the scanner uses three public endpoints from
 different providers per network. Configuring only one endpoint keeps the
@@ -112,7 +133,7 @@ row; use an audited compensating operation backed by canonical evidence.
 
 Native ETH can reach a deposit address through a contract's internal call,
 which leaves no transaction to the address and no log for the block scan to
-see. After each scan, Purser reads the native balance and nonce of up to 25
+see. When a scan has reached the finalized block, Purser reads the native balance and nonce of up to 25
 deposit addresses per network at the last scanned finalized block, through the
 same endpoint quorum, and explains the change since the address's previous
 check with the native transfers recorded for it and the value its own sweep
@@ -126,17 +147,27 @@ deposit metrics. The last check per address is kept in
 
 Gas paid by a sweep is not recorded, so in a window where the address sent a
 sweep the check can miss an unexplained amount up to that gas; it never reports
-an amount that did not arrive. A failed check (for example, no endpoint
-quorum) records nothing and is retried on the next tick; it is counted in
-`purser_crypto_scanner_errors_total` with stage `native_balance`.
+an amount that did not arrive. When an address's check fails (for example, no
+endpoint quorum), nothing is recorded for it, the pass goes on with the other
+addresses, and the address is due again after 10 minutes. When an endpoint
+refuses the request rate, the pass ends and the check waits before it starts
+again. A pass with failures is counted in `purser_crypto_scanner_errors_total`
+with stage `native_balance`.
 
 ## Reorg behavior
 
 Credits are issued only after consensus-labelled finality and a canonical block
-hash check. Allocated deposits continue to be rechecked. A later canonical
-mismatch reverses prepaid credit, reopens/claws back invoice allocation, creates
+hash check. The blocks of credited deposits are checked again: right after the
+credit, every 10 minutes for 24 hours, and once a day from then on. A later
+canonical mismatch, confirmed by a majority of the endpoints, reverses prepaid credit, reopens/claws back invoice allocation, creates
 a linked credit note where a customer document exists, and lets ordinary prepaid
 admission block on the resulting balance. There is no paid-request bypass.
+
+The recheck runs after the scan and never holds it up. A block that no majority of
+the endpoints returns is not a mismatch: the deposit keeps its credit, the other
+deposits are still checked, and the failure is counted in
+`purser_crypto_scanner_errors_total` with stage `canonicality`. Purser needs an
+endpoint that serves old block headers to recheck old deposits.
 
 ## Customer records and retention
 

@@ -8,6 +8,8 @@ package purserdb
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const cryptoReversalBalanceTransactionExists = `-- name: CryptoReversalBalanceTransactionExists :one
@@ -221,26 +223,48 @@ func (q *Queries) InsertReorgedCryptoTopupCreditNote(ctx context.Context, arg In
 }
 
 const listAllocatedDepositsForCanonicalityCheck = `-- name: ListAllocatedDepositsForCanonicalityCheck :many
-SELECT id::text AS id, block_number, block_hash
+SELECT id::text AS id, block_number, block_hash,
+       COALESCE(allocated_at > NOW() - make_interval(secs => $1::float8), FALSE)::boolean AS recent
 FROM purser.crypto_deposit_events
-WHERE network = $1 AND canonical AND status = 'allocated'
+WHERE network = $2 AND canonical AND status = 'allocated'
+  AND (last_canonical_checked_at IS NULL OR last_canonical_checked_at < NOW() - make_interval(secs =>
+        CASE WHEN allocated_at > NOW() - make_interval(secs => $1::float8)
+             THEN $3::float8
+             ELSE $4::float8
+        END))
+  AND id <> ALL($5::text[]::uuid[])
 ORDER BY last_canonical_checked_at ASC NULLS FIRST, block_number DESC
-LIMIT $2
+LIMIT $6
 `
 
 type ListAllocatedDepositsForCanonicalityCheckParams struct {
-	Network  string `db:"network" json:"network"`
-	RowLimit int32  `db:"row_limit" json:"row_limit"`
+	RecentSeconds         float64  `db:"recent_seconds" json:"recent_seconds"`
+	Network               string   `db:"network" json:"network"`
+	RecentIntervalSeconds float64  `db:"recent_interval_seconds" json:"recent_interval_seconds"`
+	IntervalSeconds       float64  `db:"interval_seconds" json:"interval_seconds"`
+	SkipIds               []string `db:"skip_ids" json:"skip_ids"`
+	RowLimit              int32    `db:"row_limit" json:"row_limit"`
 }
 
 type ListAllocatedDepositsForCanonicalityCheckRow struct {
 	ID          string `db:"id" json:"id"`
 	BlockNumber int64  `db:"block_number" json:"block_number"`
 	BlockHash   string `db:"block_hash" json:"block_hash"`
+	Recent      bool   `db:"recent" json:"recent"`
 }
 
+// Credited deposits whose block is due for a check: never checked, or last
+// checked longer ago than the interval for their age. skip_ids are the ones
+// whose block could not be read a short while ago.
 func (q *Queries) ListAllocatedDepositsForCanonicalityCheck(ctx context.Context, arg ListAllocatedDepositsForCanonicalityCheckParams) ([]ListAllocatedDepositsForCanonicalityCheckRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllocatedDepositsForCanonicalityCheck, arg.Network, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listAllocatedDepositsForCanonicalityCheck,
+		arg.RecentSeconds,
+		arg.Network,
+		arg.RecentIntervalSeconds,
+		arg.IntervalSeconds,
+		pq.Array(arg.SkipIds),
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +272,12 @@ func (q *Queries) ListAllocatedDepositsForCanonicalityCheck(ctx context.Context,
 	items := []ListAllocatedDepositsForCanonicalityCheckRow{}
 	for rows.Next() {
 		var i ListAllocatedDepositsForCanonicalityCheckRow
-		if err := rows.Scan(&i.ID, &i.BlockNumber, &i.BlockHash); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.BlockNumber,
+			&i.BlockHash,
+			&i.Recent,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

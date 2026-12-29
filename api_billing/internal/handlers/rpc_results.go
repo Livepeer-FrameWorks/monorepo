@@ -11,6 +11,10 @@ import (
 	"strings"
 )
 
+// errRPCResultNull marks a call the endpoint answered with no value, as some do
+// for state they do not keep.
+var errRPCResultNull = errors.New("RPC result is null")
+
 // decodeRPCResult decodes a JSON-RPC result. A reply without a result is an
 // error. null is an answer only to a caller that passes a pointer to a pointer,
 // as for the receipt of a transaction that is not mined; to every other caller
@@ -21,7 +25,7 @@ func decodeRPCResult(raw json.RawMessage, result any) error {
 	}
 	if string(raw) == "null" {
 		if target := reflect.TypeOf(result); target == nil || target.Kind() != reflect.Pointer || target.Elem().Kind() != reflect.Pointer {
-			return errors.New("RPC result is null")
+			return errRPCResultNull
 		}
 	}
 	return json.Unmarshal(raw, result)

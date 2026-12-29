@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,14 +26,21 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+// cryptoScanBatchBlocks is how many full blocks one step reads when it cannot
+// prove from account state that they hold no native transfer to a known address.
 const cryptoScanBatchBlocks = int64(100)
+
+// cryptoScanStepBlocks is the largest range one step commits when it needs no
+// full blocks: the widest eth_getLogs range that common providers accept.
+const cryptoScanStepBlocks = int64(10_000)
+
 const cryptoScanTopicBatchSize = 100
 
 // One tick scans a network until its cursor reaches the finalized head, up to
-// 50 batches or 20 s. Arbitrum's finalized head advances in jumps of thousands
-// of blocks when L1 finalizes a batch; 50 batches (5,000 blocks) clear such a
-// jump in one tick, and the time bound keeps a slow provider from delaying the
-// credit of the deposits the tick already recorded.
+// 50 steps or 20 s. Arbitrum's finalized head advances in jumps of thousands
+// of blocks when L1 finalizes a batch; the steps clear such a jump in one tick,
+// and the time bound keeps a slow provider from delaying the credit of the
+// deposits the tick already recorded.
 const cryptoScanTickMaxBatches = int64(50)
 
 const cryptoScanTickBudget = 20 * time.Second
@@ -84,25 +92,29 @@ type observedDeposit struct {
 }
 
 // scanNetworkDeposits runs one tick of one network: it records the network's
-// finalized deposits, credits them, and then reconciles its deposit addresses'
-// native balances. Confirmed deposits are credited when the scan fails too.
+// finalized deposits and credits them. Confirmed deposits are credited when the
+// scan fails too, and while the network waits after a rate limit.
+//
+// Two checks follow a scan that ended without an error: of the deposit
+// addresses' native balances, at the finalized head only, because many endpoints
+// keep no older state, and of the blocks of credited deposits. Their failures
+// have their own error stage, log lines and waits; they never fail the scan,
+// whose result decides whether the network takes new payments.
 func (cm *CryptoMonitor) scanNetworkDeposits(ctx context.Context, network NetworkConfig) {
 	if !cm.depositScanActive(ctx) {
+		if cm.metrics != nil && cm.metrics.CryptoScannerCaughtUp != nil {
+			cm.metrics.CryptoScannerCaughtUp.DeleteLabelValues(network.Name)
+		}
 		cm.allocateConfirmedDepositEvents(ctx, network.Name)
 		return
 	}
-	cm.mu.Lock()
-	stamped := cm.caughtUpStamped[network.Name]
-	if !stamped {
-		if cm.caughtUpStamped == nil {
-			cm.caughtUpStamped = map[string]bool{}
-		}
-		cm.caughtUpStamped[network.Name] = true
+	cm.stampCaughtUp(ctx, network.Name)
+	pace := cm.networkScan(network.Name)
+	if pace.waiting(time.Now()) {
+		cm.allocateConfirmedDepositEvents(ctx, network.Name)
+		return
 	}
-	cm.mu.Unlock()
-	if !stamped {
-		cm.noteCaughtUp(network.Name, time.Now())
-	}
+	pace.begin()
 	var err error
 	if len(network.GetRPCEndpoints()) == 0 {
 		err = newCryptoScannerError("configuration", fmt.Errorf("%s is not configured", network.RPCEndpointEnv))
@@ -111,9 +123,60 @@ func (cm *CryptoMonitor) scanNetworkDeposits(ctx context.Context, network Networ
 	}
 	cm.allocateConfirmedDepositEvents(ctx, network.Name)
 	cm.noteNetworkScanResult(ctx, network.Name, err)
-	if err == nil {
-		cm.noteNativeBalanceResult(network.Name, cm.reconcileNativeBalances(ctx, network))
+	cm.stampCaughtUp(ctx, network.Name)
+	pace.end(err, time.Now())
+	if err != nil {
+		return
 	}
+	if pace.atHead && !pace.balanceWait.waiting(time.Now()) {
+		balanceErr := cm.reconcileNativeBalances(ctx, network)
+		// A pass that only left out failed addresses has not recovered from them.
+		if balanceErr != nil || len(pace.failedBalances) == 0 {
+			cm.noteNativeBalanceResult(network.Name, balanceErr)
+		}
+		pace.balanceWait.endCheck(balanceErr, time.Now())
+	}
+	if !pace.recheckWait.waiting(time.Now()) {
+		recheckErr := cm.reconcileAllocatedDepositCanonicality(ctx, network)
+		// A pass that only left out unread blocks has not recovered from them.
+		if recheckErr != nil || len(pace.unread) == 0 {
+			cm.noteCheckResult(network.Name, "canonicality", "Crypto deposit recheck", recheckErr)
+		}
+		pace.recheckWait.endCheck(recheckErr, time.Now())
+	}
+}
+
+// noteCheckResult counts a failed check behind the scan in the scanner error
+// metric under its stage, and logs a network's failure only when its reason
+// changes, plus once on recovery. It leaves the cursor row alone, whose error
+// stops new payments.
+func (cm *CryptoMonitor) noteCheckResult(network, stage, check string, err error) {
+	key := network + "/" + stage
+	if err == nil {
+		cm.mu.Lock()
+		_, failing := cm.checkFailures[key]
+		delete(cm.checkFailures, key)
+		cm.mu.Unlock()
+		if failing {
+			cm.logger.WithField("network", network).Info(check + " recovered")
+		}
+		return
+	}
+	reason := cryptoScannerErrorReason(err)
+	if cm.metrics != nil && cm.metrics.CryptoScannerErrors != nil {
+		cm.metrics.CryptoScannerErrors.WithLabelValues(network, stage, reason).Inc()
+	}
+	cm.mu.Lock()
+	previous, failing := cm.checkFailures[key]
+	if cm.checkFailures == nil {
+		cm.checkFailures = map[string]string{}
+	}
+	cm.checkFailures[key] = reason
+	cm.mu.Unlock()
+	if failing && previous == reason {
+		return
+	}
+	cm.logger.WithError(err).WithFields(logging.Fields{"network": network, "reason": reason}).Warn(check + " failed")
 }
 
 // reconcileCryptoAccounting runs one tick of the work no single network scan
@@ -207,9 +270,6 @@ func (cm *CryptoMonitor) scanRPCNetworkBlocks(ctx context.Context, network Netwo
 		cm.metrics.CryptoScannerBlocks.WithLabelValues(network.Name, "latest").Set(float64(latest))
 		cm.metrics.CryptoScannerBlocks.WithLabelValues(network.Name, "finalized").Set(float64(finality.Number))
 	}
-	if err := cm.reconcileAllocatedDepositCanonicality(ctx, network); err != nil {
-		return newCryptoScannerError("canonicality", err)
-	}
 	safeHead := finality.Number
 	next, lastBlock, lastHash, err := cm.loadOrCreateScanCursor(ctx, network, safeHead)
 	if err != nil {
@@ -231,24 +291,35 @@ func (cm *CryptoMonitor) scanRPCNetworkBlocks(ctx context.Context, network Netwo
 			next = rewind
 		}
 	}
+	pace := cm.networkScan(network.Name)
 	if next > safeHead {
+		pace.atHead = true
 		return newCryptoScannerError("cursor_update", cm.recordCaughtUp(ctx, network.Name, safeHead))
 	}
 	addresses, err := cm.knownDepositAddresses(ctx, network.Name)
 	if err != nil {
 		return newCryptoScannerError("deposit_addresses", err)
 	}
+	previousHash := ""
+	if next == lastBlock.Int64+1 {
+		previousHash = lastHash.String
+	}
+	head, err := cm.readNativeHead(ctx, network, finality, next, previousHash, addresses)
+	if err != nil {
+		return newCryptoScannerError("native_state", err)
+	}
 	started := time.Now()
-	for batch := int64(0); next <= safeHead; batch++ {
-		if batch == cryptoScanTickMaxBatches || time.Since(started) >= cryptoScanTickBudget {
+	for step := int64(0); next <= safeHead; step++ {
+		if step == cryptoScanTickMaxBatches || time.Since(started) >= cryptoScanTickBudget {
 			return nil
 		}
-		end, err := cm.scanBatch(ctx, network, next, safeHead, addresses)
+		end, err := cm.scanStep(ctx, network, next, head, addresses)
 		if err != nil {
 			return err
 		}
 		next = end + 1
 	}
+	pace.atHead = true
 	return nil
 }
 
@@ -261,26 +332,21 @@ type scannedBatch struct {
 	key      string
 }
 
-// scanBatch scans one batch from next toward safeHead and commits it, returning
-// the last block it covered. Every configured endpoint scans the range; the
-// batch is committed only when a quorum of them reports the same block hashes
-// and the same deposits.
+// scanBatch reads one batch of full blocks from next toward safeHead and
+// commits it, returning the last block it covered. Every configured endpoint
+// scans the range; the batch is committed only when a quorum of them reports
+// the same block hashes and the same deposits.
 func (cm *CryptoMonitor) scanBatch(ctx context.Context, network NetworkConfig, next, safeHead int64, addresses map[string]struct{}) (int64, error) {
-	end := next + cryptoScanBatchBlocks - 1
-	if end > safeHead {
-		end = safeHead
-	}
+	scan := cm.networkScan(network.Name)
+	end := min(next+min(cryptoScanBatchBlocks, scan.stepLimit())-1, safeHead)
+	scan.attempted = end - next + 1
 	batch, err := quorumRead(ctx, cm.quorumSource(), network, fmt.Sprintf("blocks %d..%d", next, end),
 		func(ctx context.Context, endpoint string) (scannedBatch, error) {
 			return cm.scanEndpointBatch(ctx, endpoint, network, next, end, addresses)
 		},
 		func(batch scannedBatch) string { return batch.key })
 	if err != nil {
-		var scanErr *cryptoScannerError
-		if errors.As(err, &scanErr) {
-			return 0, err
-		}
-		return 0, newCryptoScannerError("deposit_quorum", err)
+		return 0, quorumStageError(err)
 	}
 	return end, newCryptoScannerError("batch_commit", cm.commitScanBatch(ctx, network.Name, next, end, safeHead, batch.lastHash, batch.events))
 }
@@ -298,14 +364,42 @@ func (cm *CryptoMonitor) scanEndpointBatch(ctx context.Context, endpoint string,
 	if err != nil {
 		return scannedBatch{}, newCryptoScannerError("usdc_logs", err)
 	}
-	blocks, err := cm.endpointBlocksByNumber(ctx, endpoint, next, end, true)
+	native, hashes, err := cm.endpointNativeTransfers(ctx, endpoint, next, end, addresses)
 	if err != nil {
-		return scannedBatch{}, newCryptoScannerError("block_batch", err)
+		return scannedBatch{}, err
+	}
+	events = append(events, native...)
+	return scannedBatch{
+		lastHash: hashes[len(hashes)-1], events: events,
+		key: strings.Join(hashes, ",") + "#" + depositsKey(events),
+	}, nil
+}
+
+// depositsKey is the canonical form of a set of deposits, which endpoints must
+// report identically.
+func depositsKey(events []observedDeposit) string {
+	facts := make([]string, len(events))
+	for index, event := range events {
+		facts[index] = strings.ToLower(fmt.Sprintf("%s|%s|%d|%d|%s|%s|%s|%s",
+			event.Asset, event.TxHash, event.LogIndex, event.BlockNumber, event.BlockHash, event.From, event.To, event.Amount))
+	}
+	sort.Strings(facts)
+	return strings.Join(facts, ",")
+}
+
+// endpointNativeTransfers reads the full blocks from..to and returns the
+// successful native transfers to the addresses and every block's hash. Its
+// errors carry their scanner stage.
+func (cm *CryptoMonitor) endpointNativeTransfers(ctx context.Context, endpoint string, from, to int64, addresses map[string]struct{}) ([]observedDeposit, []string, error) {
+	blocks, err := cm.endpointBlocksByNumber(ctx, endpoint, from, to, true)
+	if err != nil {
+		return nil, nil, newCryptoScannerError("block_batch", err)
 	}
 	var native []observedDeposit
+	hashes := make([]string, len(blocks))
 	for index := range blocks {
-		blockNumber := next + int64(index)
 		block := &blocks[index]
+		hashes[index] = strings.ToLower(block.Hash)
 		for _, transaction := range block.Transactions {
 			to := strings.ToLower(transaction.To)
 			if _, ok := addresses[to]; !ok {
@@ -313,37 +407,23 @@ func (cm *CryptoMonitor) scanEndpointBatch(ctx context.Context, endpoint string,
 			}
 			amount, err := hexQuantityToDecimal(transaction.Value)
 			if err != nil {
-				return scannedBatch{}, newCryptoScannerError("native_value", fmt.Errorf("transaction %s: %w", transaction.Hash, err))
+				return nil, nil, newCryptoScannerError("native_value", fmt.Errorf("transaction %s: %w", transaction.Hash, err))
 			}
 			if amount == "0" {
 				continue
 			}
 			native = append(native, observedDeposit{
 				Asset: "ETH", TxHash: transaction.Hash, LogIndex: -1,
-				BlockNumber: blockNumber, BlockHash: block.Hash,
+				BlockNumber: from + int64(index), BlockHash: block.Hash,
 				From: strings.ToLower(transaction.From), To: to, Amount: amount,
 			})
 		}
 	}
 	succeeded, err := cm.endpointSucceededTransfers(ctx, endpoint, native)
 	if err != nil {
-		return scannedBatch{}, newCryptoScannerError("native_receipts", err)
+		return nil, nil, newCryptoScannerError("native_receipts", err)
 	}
-	events = append(events, succeeded...)
-	hashes := make([]string, len(blocks))
-	for index := range blocks {
-		hashes[index] = strings.ToLower(blocks[index].Hash)
-	}
-	facts := make([]string, len(events))
-	for index, event := range events {
-		facts[index] = strings.ToLower(fmt.Sprintf("%s|%s|%d|%d|%s|%s|%s|%s",
-			event.Asset, event.TxHash, event.LogIndex, event.BlockNumber, event.BlockHash, event.From, event.To, event.Amount))
-	}
-	sort.Strings(facts)
-	return scannedBatch{
-		lastHash: blocks[len(blocks)-1].Hash, events: events,
-		key: strings.Join(hashes, ",") + "#" + strings.Join(facts, ","),
-	}, nil
+	return succeeded, hashes, nil
 }
 
 type rpcReceipt struct {
@@ -424,17 +504,26 @@ func cryptoScannerErrorReason(err error) string {
 		return "timeout"
 	case errors.Is(err, context.Canceled):
 		return "canceled"
+	case errors.Is(err, errRPCResultNull):
+		return "invalid_response"
+	}
+	var refusal *rpcError
+	if errors.As(err, &refusal) {
+		switch {
+		case refusal.rateLimited():
+			return "rate_limited"
+		case refusal.accessRefused():
+			return "authentication"
+		case refusal.sizeRefused():
+			return "response_too_large"
+		case refusal.status == http.StatusOK:
+			return "rpc_response"
+		default:
+			return "provider_http"
+		}
 	}
 	message := strings.ToLower(err.Error())
 	switch {
-	case strings.Contains(message, "rpc http 429"):
-		return "rate_limited"
-	case strings.Contains(message, "rpc http 401"), strings.Contains(message, "rpc http 403"):
-		return "authentication"
-	case strings.Contains(message, "rpc http 5"):
-		return "provider_http"
-	case strings.Contains(message, "rpc error:"):
-		return "rpc_response"
 	case strings.Contains(message, "invalid character"), strings.Contains(message, "cannot unmarshal"), strings.Contains(message, "no usable"):
 		return "invalid_response"
 	case strings.Contains(message, "not configured"), strings.Contains(message, "is required in production"), strings.Contains(message, "chain id mismatch"):
@@ -450,10 +539,12 @@ func cryptoScannerErrorReason(err error) string {
 func (cm *CryptoMonitor) loadOrCreateScanCursor(ctx context.Context, network NetworkConfig, safeHead int64) (int64, sql.NullInt64, sql.NullString, error) {
 	queries := purserdb.New(cm.db)
 	cursor, err := queries.GetCryptoScanCursor(ctx, network.Name)
-	if err == nil {
+	// A failure recorded before the first cursor leaves a row at block 0, which
+	// is no place to start: it is anchored like a missing one.
+	if err == nil && (cursor.NextBlock > 0 || cursor.LastScannedBlock.Valid) {
 		return cursor.NextBlock, cursor.LastScannedBlock, cursor.LastScannedBlockHash, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return 0, sql.NullInt64{}, sql.NullString{}, err
 	}
 	addresses, err := queries.ListKnownCryptoDepositAddresses(ctx, network.Name)
@@ -588,28 +679,69 @@ func (cm *CryptoMonitor) scanUSDCLogs(ctx context.Context, endpoint string, netw
 	return events, nil
 }
 
+// scanUSDCLogShard reads the transfers to the topics' addresses in from..to, in
+// ranges no wider than the endpoint has shown to accept.
+//
+// A query refused for its size is split at once, by blocks, or by addresses
+// when the refusal names them or one block is left. Any other failure ends the
+// read. If a smaller query could still avoid it, the endpoint's next read asks
+// for half the blocks: a limit reported in words this code does not know, or a
+// query too slow to answer, delays the scan by a few ticks instead of holding
+// it for good.
 func (cm *CryptoMonitor) scanUSDCLogShard(ctx context.Context, endpoint string, network NetworkConfig, from, to int64, transferTopic string, destinationTopics []string) ([]rpcLog, error) {
+	key := chainEndpointKey(network, endpoint)
+	if blocks, limit := to-from+1, cm.logSpan(key); blocks > limit {
+		var logs []rpcLog
+		for start := from; start <= to; {
+			end := min(start+cm.logSpan(key)-1, to)
+			part, err := cm.scanUSDCLogShard(ctx, endpoint, network, start, end, transferTopic, destinationTopics)
+			if err != nil {
+				return nil, err
+			}
+			logs = append(logs, part...)
+			start = end + 1
+		}
+		return logs, nil
+	}
 	var logs []rpcLog
 	err := cm.rpc.CallEndpoint(ctx, endpoint, "eth_getLogs", []any{map[string]any{
 		"fromBlock": fmt.Sprintf("0x%x", from), "toBlock": fmt.Sprintf("0x%x", to),
 		"address": network.USDCContract, "topics": []any{transferTopic, nil, destinationTopics},
 	}}, &logs)
 	if err == nil {
+		cm.noteLogSpanAccepted(key, to-from+1)
 		return logs, nil
 	}
-	// A smaller filter helps against a provider's result limit, not against an
-	// endpoint that does not answer.
-	if len(destinationTopics) <= 1 || ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) {
+	var refusal *rpcError
+	answered := errors.As(err, &refusal)
+	if ctx.Err() != nil || (answered && (refusal.rateLimited() || refusal.accessRefused() || (refusal.status >= http.StatusInternalServerError && !refusal.sizeRefused()))) ||
+		(!answered && !errors.Is(err, context.DeadlineExceeded)) {
 		return nil, err
 	}
-	middle := len(destinationTopics) / 2
-	left, leftErr := cm.scanUSDCLogShard(ctx, endpoint, network, from, to, transferTopic, destinationTopics[:middle])
-	if leftErr != nil {
-		return nil, leftErr
+	blocks := to - from + 1
+	byAddress := len(destinationTopics) > 1 && (blocks == 1 || (answered && containsAny(refusal.message, []string{"topic", "address"})))
+	if !byAddress {
+		cm.shrinkLogSpan(key, blocks/2)
 	}
-	right, rightErr := cm.scanUSDCLogShard(ctx, endpoint, network, from, to, transferTopic, destinationTopics[middle:])
-	if rightErr != nil {
-		return nil, rightErr
+	if !answered || (!refusal.sizeRefused() && !byAddress) || (blocks == 1 && !byAddress) {
+		return nil, err
+	}
+	leftTo, rightFrom := to, from
+	leftTopics, rightTopics := destinationTopics, destinationTopics
+	if byAddress {
+		middle := len(destinationTopics) / 2
+		leftTopics, rightTopics = destinationTopics[:middle], destinationTopics[middle:]
+	} else {
+		leftTo = from + blocks/2 - 1
+		rightFrom = leftTo + 1
+	}
+	left, err := cm.scanUSDCLogShard(ctx, endpoint, network, from, leftTo, transferTopic, leftTopics)
+	if err != nil {
+		return nil, err
+	}
+	right, err := cm.scanUSDCLogShard(ctx, endpoint, network, rightFrom, to, transferTopic, rightTopics)
+	if err != nil {
+		return nil, err
 	}
 	return append(left, right...), nil
 }
@@ -648,9 +780,7 @@ func (cm *CryptoMonitor) commitScanBatch(ctx context.Context, network string, fr
 	if cm.metrics != nil && cm.metrics.CryptoScannerBlocks != nil {
 		cm.metrics.CryptoScannerBlocks.WithLabelValues(network, "cursor").Set(float64(to))
 	}
-	if to >= safeHead {
-		cm.noteCaughtUp(network, time.Now())
-	}
+	cm.networkScan(network).committed(from, to, lastHash, events)
 	return nil
 }
 
@@ -761,22 +891,28 @@ func (cm *CryptoMonitor) endpointBlocksByNumber(ctx context.Context, endpoint st
 }
 
 func (cm *CryptoMonitor) recordCaughtUp(ctx context.Context, network string, safeHead int64) error {
-	err := purserdb.New(cm.db).RecordCryptoScannerCaughtUp(ctx, purserdb.RecordCryptoScannerCaughtUpParams{
+	return purserdb.New(cm.db).RecordCryptoScannerCaughtUp(ctx, purserdb.RecordCryptoScannerCaughtUpParams{
 		SafeHeadBlock: sql.NullInt64{Int64: safeHead, Valid: true}, Network: network,
 	})
-	if err == nil {
-		cm.noteCaughtUp(network, time.Now())
-	}
-	return err
 }
 
-// noteCaughtUp stamps the network's caught-up gauge. The first scan of a
-// network in this process stamps its start, so a scanner that never catches up
-// after a restart ages from then instead of exporting nothing.
-func (cm *CryptoMonitor) noteCaughtUp(network string, at time.Time) {
-	if cm.metrics != nil && cm.metrics.CryptoScannerCaughtUp != nil {
-		cm.metrics.CryptoScannerCaughtUp.WithLabelValues(network).Set(float64(at.Unix()))
+// stampCaughtUp exports when the network's cursor last reached the finalized
+// head, as its row records it, so a restarted process and every replica show
+// the same time. A network that never caught up shows since when it could have:
+// its first deposit address, or the wallet key. A network without a cursor row
+// shows nothing until its first tick ends.
+func (cm *CryptoMonitor) stampCaughtUp(ctx context.Context, network string) {
+	if cm.metrics == nil || cm.metrics.CryptoScannerCaughtUp == nil {
+		return
 	}
+	at, err := purserdb.New(cm.db).GetCryptoScannerCaughtUpTime(ctx, network)
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			cm.logger.WithError(err).WithField("network", network).Warn("Failed to read when the crypto scanner last caught up")
+		}
+		return
+	}
+	cm.metrics.CryptoScannerCaughtUp.WithLabelValues(network).Set(float64(at.Unix()))
 }
 
 // CryptoScannerReadinessError reports why a network's deposit scanner cannot

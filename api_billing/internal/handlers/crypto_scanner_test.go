@@ -45,11 +45,12 @@ func TestCryptoScannerErrorReason(t *testing.T) {
 		want string
 	}{
 		"timeout":          {err: context.DeadlineExceeded, want: "timeout"},
-		"rate limited":     {err: errors.New("RPC HTTP 429: quota exceeded"), want: "rate_limited"},
-		"authentication":   {err: errors.New("RPC HTTP 403: denied"), want: "authentication"},
-		"provider failure": {err: errors.New("RPC HTTP 503: unavailable"), want: "provider_http"},
-		"RPC response":     {err: errors.New("RPC error: method disabled"), want: "rpc_response"},
+		"rate limited":     {err: newRPCStatusError(429, nil, []byte("quota exceeded")), want: "rate_limited"},
+		"authentication":   {err: newRPCStatusError(403, nil, []byte("denied")), want: "authentication"},
+		"provider failure": {err: newRPCStatusError(503, nil, []byte("unavailable")), want: "provider_http"},
+		"RPC response":     {err: newRPCResponseError("RPC error: method disabled", []byte(`{"code":-32601,"message":"method disabled"}`)), want: "rpc_response"},
 		"invalid response": {err: errors.New("RPC returned no usable finalized head"), want: "invalid_response"},
+		"no value":         {err: fmt.Errorf("block 5: %w", errRPCResultNull), want: "invalid_response"},
 		"configuration":    {err: errors.New("RPC endpoint is not configured"), want: "configuration"},
 		"internal":         {err: errors.New("database write failed"), want: "internal"},
 	}
@@ -373,10 +374,15 @@ func TestScanUSDCLogsRecursivelySplitsRejectedShard(t *testing.T) {
 func TestScanUSDCLogsFailedShardCanReplayWholeRange(t *testing.T) {
 	fail := true
 	calls := 0
+	covered := map[int64]int{}
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		defer request.Body.Close()
 		var payload struct {
-			ID int `json:"id"`
+			ID     int `json:"id"`
+			Params []struct {
+				FromBlock string `json:"fromBlock"`
+				ToBlock   string `json:"toBlock"`
+			} `json:"params"`
 		}
 		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
 			t.Fatal(err)
@@ -387,6 +393,9 @@ func TestScanUSDCLogsFailedShardCanReplayWholeRange(t *testing.T) {
 			response["error"] = map[string]any{"code": -32000, "message": "temporary provider failure"}
 		} else {
 			response["result"] = []any{}
+			for block := parseHexInt64(payload.Params[0].FromBlock); block <= parseHexInt64(payload.Params[0].ToBlock); block++ {
+				covered[block]++
+			}
 		}
 		_ = json.NewEncoder(writer).Encode(response)
 	}))
@@ -398,12 +407,20 @@ func TestScanUSDCLogsFailedShardCanReplayWholeRange(t *testing.T) {
 	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 50, 60, addresses); err == nil {
 		t.Fatal("failed shard unexpectedly succeeded")
 	}
+	if calls != 1 {
+		t.Fatalf("RPC calls for a failing provider = %d, want 1", calls)
+	}
 	fail = false
 	if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 50, 60, addresses); err != nil {
 		t.Fatalf("whole-range replay failed: %v", err)
 	}
-	if calls != 2 {
-		t.Fatalf("RPC calls=%d want=2", calls)
+	for block := int64(50); block <= 60; block++ {
+		if covered[block] != 1 {
+			t.Fatalf("block %d replayed %d times, want once", block, covered[block])
+		}
+	}
+	if len(covered) != 11 {
+		t.Fatalf("replay covered %d blocks, want 11", len(covered))
 	}
 }
 

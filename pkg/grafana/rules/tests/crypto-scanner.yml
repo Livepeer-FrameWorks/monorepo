@@ -1,0 +1,30 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      # Two replicas show the time the cursor row holds. It stands still from
+      # minute 2, and one replica restarts at minute 4.
+      - series: 'purser_crypto_scanner_caught_up_timestamp_seconds{instance="purser-1",region="r1",network="arbitrum"}'
+        values: "0 60 120x18"
+      - series: 'purser_crypto_scanner_caught_up_timestamp_seconds{instance="purser-2",region="r1",network="arbitrum"}'
+        values: "0 60 120 120 _ 120x14"
+      - series: 'purser_crypto_scanner_caught_up_timestamp_seconds{instance="purser-1",region="r1",network="base"}'
+        values: "0+60x20"
+    alert_rule_test:
+      - eval_time: 7m
+        groupname: frameworks.rules
+        alertname: CryptoScannerLagging
+        exp_alerts: []
+      - eval_time: 10m
+        groupname: frameworks.rules
+        alertname: CryptoScannerLagging
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              region: r1
+              network: arbitrum
+            exp_annotations:
+              summary: "Crypto scanner is behind on arbitrum"
+              description: "The arbitrum deposit cursor has not reached the finalized head for 8m 0s, so production readiness does not offer new crypto payments on it. Check purser_crypto_scanner_errors_total and the cursor's last_error."

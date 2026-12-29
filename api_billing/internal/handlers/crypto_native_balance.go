@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"time"
 
 	"frameworks/api_billing/internal/database/purserdb"
 
@@ -18,6 +19,10 @@ import (
 // balance one scanner tick reconciles per network; addresses never checked go
 // first, then the longest unchecked.
 const cryptoNativeBalanceChecksPerTick = 25
+
+// cryptoNativeBalanceRetry is when an address whose check failed is due again.
+// Until then the check reads other addresses instead.
+const cryptoNativeBalanceRetry = 10 * time.Minute
 
 const cryptoNativeBalanceReviewReason = "native balance rose by an amount no observed transfer explains"
 
@@ -48,6 +53,9 @@ type nativeBalanceState struct {
 // Sweep gas is not recorded, so a window in which the address sent a sweep can
 // hide an unexplained amount up to the gas that sweep paid; it never reports an
 // amount that did not arrive.
+//
+// An address whose check fails keeps its last check. The pass goes on with the
+// others and reports the failure at the end. A rate limit ends the pass.
 func (cm *CryptoMonitor) reconcileNativeBalances(ctx context.Context, network NetworkConfig) error {
 	queries := purserdb.New(cm.db)
 	cursor, err := queries.GetCryptoScanCursor(ctx, network.Name)
@@ -61,32 +69,58 @@ func (cm *CryptoMonitor) reconcileNativeBalances(ctx context.Context, network Ne
 		return nil
 	}
 	block, blockHash := cursor.LastScannedBlock.Int64, cursor.LastScannedBlockHash.String
+	scan := cm.networkScan(network.Name)
+	started := time.Now()
 	rows, err := queries.ListCryptoNativeBalanceTargets(ctx, purserdb.ListCryptoNativeBalanceTargetsParams{
-		Network: network.Name, RowLimit: cryptoNativeBalanceChecksPerTick,
+		Network: network.Name, SkipAddresses: scan.failedBalances.skip(started), RowLimit: cryptoNativeBalanceChecksPerTick,
 	})
 	if err != nil {
 		return fmt.Errorf("load deposit addresses: %w", err)
 	}
-	targets := make([]nativeBalanceTarget, 0, len(rows))
+	var firstErr error
+	failed := 0
 	for _, row := range rows {
-		target := nativeBalanceTarget{walletID: row.WalletID, address: row.Address, balance: new(big.Int), block: -1}
-		if row.BlockNumber.Valid {
-			if row.BlockNumber.Int64 >= block {
-				continue
-			}
-			if _, ok := target.balance.SetString(row.BalanceBaseUnits, 10); !ok {
-				return fmt.Errorf("balance check for %s has unreadable balance %q", row.Address, row.BalanceBaseUnits)
-			}
-			target.block, target.nonce = row.BlockNumber.Int64, row.Nonce.Int64
+		if time.Since(started) >= cryptoCheckBudget {
+			break
 		}
-		targets = append(targets, target)
+		if row.BlockNumber.Valid && row.BlockNumber.Int64 >= block {
+			continue
+		}
+		target, err := newNativeBalanceTarget(row)
+		if err == nil {
+			err = cm.reconcileNativeBalance(ctx, network, target, block, blockHash)
+		}
+		if err == nil {
+			continue
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, limited := rateLimitOf(err); limited {
+			return fmt.Errorf("native balance check stopped at %s after %d other failures: %w", row.Address, failed, err)
+		}
+		scan.failedBalances.add(row.Address, time.Now().Add(cryptoNativeBalanceRetry))
+		failed++
+		if firstErr == nil {
+			firstErr = fmt.Errorf("reconcile native balance of %s: %w", row.Address, err)
+		}
 	}
-	for _, target := range targets {
-		if err := cm.reconcileNativeBalance(ctx, network, target, block, blockHash); err != nil {
-			return fmt.Errorf("reconcile native balance of %s: %w", target.address, err)
-		}
+	if firstErr != nil {
+		return fmt.Errorf("%d of %d native balances not checked, first: %w", failed, len(rows), firstErr)
 	}
 	return nil
+}
+
+func newNativeBalanceTarget(row purserdb.ListCryptoNativeBalanceTargetsRow) (nativeBalanceTarget, error) {
+	target := nativeBalanceTarget{walletID: row.WalletID, address: row.Address, balance: new(big.Int), block: -1}
+	if !row.BlockNumber.Valid {
+		return target, nil
+	}
+	if _, ok := target.balance.SetString(row.BalanceBaseUnits, 10); !ok {
+		return target, fmt.Errorf("last check has unreadable balance %q", row.BalanceBaseUnits)
+	}
+	target.block, target.nonce = row.BlockNumber.Int64, row.Nonce.Int64
+	return target, nil
 }
 
 func (cm *CryptoMonitor) reconcileNativeBalance(ctx context.Context, network NetworkConfig, target nativeBalanceTarget, block int64, blockHash string) error {
@@ -172,6 +206,10 @@ func (cm *CryptoMonitor) endpointNativeState(ctx context.Context, endpoint, addr
 	}); err != nil {
 		return nativeBalanceState{}, err
 	}
+	return parseNativeState(balanceHex, nonceHex)
+}
+
+func parseNativeState(balanceHex, nonceHex string) (nativeBalanceState, error) {
 	balance, ok := new(big.Int).SetString(strings.TrimPrefix(balanceHex, "0x"), 16)
 	if !ok || balance.Sign() < 0 {
 		return nativeBalanceState{}, fmt.Errorf("RPC returned no usable balance %q", balanceHex)
@@ -183,34 +221,8 @@ func (cm *CryptoMonitor) endpointNativeState(ctx context.Context, endpoint, addr
 	return nativeBalanceState{balance: balance, nonce: nonce.Int64()}, nil
 }
 
-// noteNativeBalanceResult counts every failed balance reconciliation in the
-// scanner error metric under stage native_balance, and logs a network's
-// failure only when its reason changes, plus once on recovery. A failed check
-// records nothing and is retried on the next tick.
+// noteNativeBalanceResult notes the result of one balance reconciliation under
+// stage native_balance. A failed check records nothing and is retried later.
 func (cm *CryptoMonitor) noteNativeBalanceResult(network string, err error) {
-	if err == nil {
-		cm.mu.Lock()
-		_, failing := cm.nativeBalanceFailures[network]
-		delete(cm.nativeBalanceFailures, network)
-		cm.mu.Unlock()
-		if failing {
-			cm.logger.WithField("network", network).Info("Crypto native balance check recovered")
-		}
-		return
-	}
-	reason := cryptoScannerErrorReason(err)
-	if cm.metrics != nil && cm.metrics.CryptoScannerErrors != nil {
-		cm.metrics.CryptoScannerErrors.WithLabelValues(network, "native_balance", reason).Inc()
-	}
-	cm.mu.Lock()
-	previous, failing := cm.nativeBalanceFailures[network]
-	if cm.nativeBalanceFailures == nil {
-		cm.nativeBalanceFailures = map[string]string{}
-	}
-	cm.nativeBalanceFailures[network] = reason
-	cm.mu.Unlock()
-	if failing && previous == reason {
-		return
-	}
-	cm.logger.WithError(err).WithFields(logging.Fields{"network": network, "reason": reason}).Warn("Crypto native balance check failed")
+	cm.noteCheckResult(network, "native_balance", "Crypto native balance check", err)
 }

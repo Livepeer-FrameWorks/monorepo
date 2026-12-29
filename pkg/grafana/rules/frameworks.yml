@@ -769,7 +769,7 @@ groups:
           severity: critical
         annotations:
           summary: "Crypto scanner is behind on {{ $labels.network }}"
-          description: "No Purser replica has seen the {{ $labels.network }} deposit cursor reach the finalized head for more than five minutes, so production readiness has stopped offering new crypto payments on it. Check purser_crypto_scanner_errors_total and the cursor's last_error."
+          description: "The {{ $labels.network }} deposit cursor has not reached the finalized head for {{ $value | humanizeDuration }}, so production readiness does not offer new crypto payments on it. Check purser_crypto_scanner_errors_total and the cursor's last_error."
 
       - alert: CryptoScannerErrors
         expr: sum by (region, cluster, network, stage, reason) (increase(purser_crypto_scanner_errors_total{stage!="", reason!=""}[5m])) > 0

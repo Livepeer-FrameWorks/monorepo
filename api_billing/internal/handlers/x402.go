@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -213,10 +214,84 @@ func (h *X402Handler) GetSupportedNetworks() []NetworkConfig {
 	return mainnets
 }
 
-// Readiness validates the dependencies required to advertise a new x402
-// payment. Reconciliation remains independent so an operator can disable or
-// repair creation without abandoning already-submitted transactions.
+// Readiness validates everything new x402 payments depend on, on every network
+// they are offered on. It is the operator's report; whether one payment can be
+// taken depends on its own network only, see PaymentReadiness and ReadyNetworks.
+// Reconciliation remains independent so an operator can disable or repair
+// creation without abandoning already-submitted transactions.
 func (h *X402Handler) Readiness(ctx context.Context) error {
+	missing := h.missingConfiguration(ctx)
+	networks, err := h.GetAdvertisableX402Networks(ctx)
+	if err != nil {
+		missing = append(missing, "reachable facilitator with v2 exact support")
+	}
+	if len(networks) == 0 {
+		missing = append(missing, "supported settlement network")
+	}
+	for _, network := range networks {
+		missing = append(missing, h.missingOnNetwork(ctx, network)...)
+	}
+	return x402NotReady(missing)
+}
+
+// PaymentReadiness validates what a payment depends on: the general
+// configuration and the network of its accepted requirements, which its quote is
+// bound to. A network that is not on offer is not ready. A payment without
+// accepted requirements names no network; verification refuses it.
+func (h *X402Handler) PaymentReadiness(ctx context.Context, accepted *X402AcceptedRequirements) error {
+	missing := h.missingConfiguration(ctx)
+	networks, err := h.GetAdvertisableX402Networks(ctx)
+	if err != nil {
+		missing = append(missing, "reachable facilitator with v2 exact support")
+	}
+	if accepted == nil || err != nil {
+		return x402NotReady(missing)
+	}
+	offered := slices.IndexFunc(networks, func(network NetworkConfig) bool {
+		caip2, networkErr := x402CAIP2Network(network)
+		return networkErr == nil && caip2 == accepted.Network
+	})
+	if offered < 0 {
+		return x402NotReady(append(missing, fmt.Sprintf("settlement on network %q", accepted.Network)))
+	}
+	return x402NotReady(append(missing, h.missingOnNetwork(ctx, networks[offered])...))
+}
+
+// ReadyNetworks returns the networks that can take a new payment now. It fails
+// when there is none, with what each of them lacks.
+func (h *X402Handler) ReadyNetworks(ctx context.Context) ([]NetworkConfig, error) {
+	missing := h.missingConfiguration(ctx)
+	networks, err := h.GetAdvertisableX402Networks(ctx)
+	if err != nil {
+		missing = append(missing, "reachable facilitator with v2 exact support")
+	}
+	if len(missing) > 0 {
+		return nil, x402NotReady(missing)
+	}
+	var ready []NetworkConfig
+	for _, network := range networks {
+		lacks := h.missingOnNetwork(ctx, network)
+		if len(lacks) == 0 {
+			ready = append(ready, network)
+			continue
+		}
+		h.logger.WithError(x402NotReady(lacks)).WithField("network", network.Name).Warn("x402 payments are not offered on a network that cannot settle them")
+		missing = append(missing, lacks...)
+	}
+	if len(ready) == 0 {
+		return nil, x402NotReady(append(missing, "supported settlement network"))
+	}
+	return ready, nil
+}
+
+func x402NotReady(missing []string) error {
+	if len(missing) == 0 {
+		return nil
+	}
+	return fmt.Errorf("x402 not ready: %s", strings.Join(missing, ", "))
+}
+
+func (h *X402Handler) missingConfiguration(ctx context.Context) []string {
 	var missing []string
 	if h.facilitatorProvider == "self" {
 		if strings.TrimSpace(h.gasWalletPrivKey) == "" {
@@ -235,32 +310,25 @@ func (h *X402Handler) Readiness(ctx context.Context) error {
 	if h.supplierName == "" || h.supplierAddress == "" || h.supplierVAT == "" || h.supplierRegistration == "" || len(h.supplierCountry) != 2 {
 		missing = append(missing, "supplier invoice configuration")
 	}
-	networks, facilitatorErr := h.GetAdvertisableX402Networks(ctx)
-	if facilitatorErr != nil {
-		missing = append(missing, "reachable facilitator with v2 exact support")
+	return missing
+}
+
+func (h *X402Handler) missingOnNetwork(ctx context.Context, network NetworkConfig) []string {
+	var missing []string
+	if network.GetRPCEndpointWithDefault() == "" {
+		missing = append(missing, network.RPCEndpointEnv)
 	}
-	if len(networks) == 0 {
-		missing = append(missing, "supported settlement network")
-	}
-	for _, network := range networks {
-		if network.GetRPCEndpointWithDefault() == "" {
-			missing = append(missing, network.RPCEndpointEnv)
-		}
-		if h.facilitatorProvider == "self" {
-			if err := ValidateGasRunway(ctx, h.rpc, network, h.gasWalletAddress, 150_000); err != nil {
-				missing = append(missing, err.Error())
-			}
-		}
-		if appconfig.Runtime().IsProduction() {
-			if err := ValidateCryptoCustodyNetwork(ctx, h.rpc, network, "USDC"); err != nil {
-				missing = append(missing, err.Error())
-			}
+	if h.facilitatorProvider == "self" {
+		if err := ValidateGasRunway(ctx, h.rpc, network, h.gasWalletAddress, 150_000); err != nil {
+			missing = append(missing, err.Error())
 		}
 	}
-	if len(missing) > 0 {
-		return fmt.Errorf("x402 not ready: %s", strings.Join(missing, ", "))
+	if appconfig.Runtime().IsProduction() {
+		if err := ValidateCryptoCustodyNetwork(ctx, h.rpc, network, "USDC"); err != nil {
+			missing = append(missing, err.Error())
+		}
 	}
-	return nil
+	return missing
 }
 
 // PlatformX402Index is retained for legacy recovery of payments created before
@@ -404,6 +472,9 @@ func (h *X402Handler) VerifyPayment(ctx context.Context, tenantID string, payloa
 	}
 	if payload.X402Version != 1 && payload.X402Version != 2 {
 		return &VerifyResult{Valid: false, Error: "unsupported x402 version"}, nil
+	}
+	if payload.X402Version == 2 && payload.Accepted == nil {
+		return &VerifyResult{Valid: false, Error: "accepted requirements are required"}, nil
 	}
 	if payload.Scheme != "exact" {
 		return &VerifyResult{Valid: false, Error: "unsupported x402 scheme"}, nil
@@ -816,6 +887,15 @@ func (h *X402Handler) existingSettlementForPayload(ctx context.Context, tenantID
 	return &row, nil
 }
 
+// paidTerms is the scheme and network the payment is for. A stored payment can
+// carry other top-level values than the accepted requirements it was settled by.
+func (p *X402PaymentPayload) paidTerms() (scheme, network string) {
+	if p.X402Version == 2 && p.Accepted != nil {
+		return p.Accepted.Scheme, p.Accepted.Network
+	}
+	return p.Scheme, p.Network
+}
+
 func sameX402Payload(stored string, current *X402PaymentPayload) bool {
 	var prev X402PaymentPayload
 	if err := json.Unmarshal([]byte(stored), &prev); err != nil {
@@ -826,9 +906,11 @@ func sameX402Payload(stored string, current *X402PaymentPayload) bool {
 		return false
 	}
 	a, b := prev.Payload.Authorization, current.Payload.Authorization
+	prevScheme, prevNetwork := prev.paidTerms()
+	scheme, network := current.paidTerms()
 	return prev.X402Version == current.X402Version &&
-		prev.Scheme == current.Scheme &&
-		prev.Network == current.Network &&
+		prevScheme == scheme &&
+		prevNetwork == network &&
 		prev.Payload.Signature == current.Payload.Signature &&
 		a.From == b.From &&
 		a.To == b.To &&

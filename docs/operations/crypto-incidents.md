@@ -42,10 +42,13 @@ incident record.
 
 1. Inspect `purser_crypto_scanner_caught_up_timestamp_seconds` (when the
    cursor last reached the finalized head; readiness refuses new crypto
-   payments after five minutes without it), `purser_crypto_scanner_block`, and
-   the scanner error count. A finalized head that jumps by thousands of blocks,
-   as Arbitrum's does when L1 finalizes a batch, is normal and clears within a
-   tick or two.
+   payments on that network after five minutes without it, other networks keep
+   taking them), `purser_crypto_scanner_block`, and the scanner error count. The
+   time comes from the cursor's row, so restarting Purser does not change it. A
+   finalized head that jumps by thousands of blocks, as Arbitrum's does when L1
+   finalizes a batch, is normal and clears within a tick or two. Errors under the
+   stages `native_balance` and `canonicality` come from checks behind the scan:
+   they do not hold up the scan or its credits and do not stop new payments.
 2. Verify each configured endpoint (`<NETWORK>_RPC_ENDPOINTS` plus
    `<NETWORK>_RPC_ENDPOINT`) can return the chain's `finalized` block and the
    recorded block hash. Do not substitute `latest` or a guessed depth. Errors
@@ -53,9 +56,33 @@ incident record.
    records nothing until a majority agrees again. Endpoints that disagree on a
    finalized hash or a transfer are an incident in their own right: identify
    the endpoint that differs before replacing it.
-3. Replace or add an approved, independent RPC endpoint through configuration
+3. Read the error's `reason`:
+
+   | Reason               | Meaning                                                                                                              |
+   | -------------------- | -------------------------------------------------------------------------------------------------------------------- |
+   | `quorum`             | Too few endpoints answered, or they disagree.                                                                        |
+   | `rate_limited`       | The endpoint refuses the request rate. The network waits 20 seconds, doubling up to 5 minutes, and keeps its cursor. |
+   | `response_too_large` | The endpoint refuses even the smallest read of its kind for its size. Larger reads are split without an error.       |
+   | `authentication`     | HTTP 401 or 403: the endpoint's key or plan does not allow the read.                                                 |
+   | `rpc_response`       | Another JSON-RPC error; the text is in `last_error`.                                                                 |
+   | `provider_http`      | Another HTTP failure of the endpoint.                                                                                |
+   | `timeout`            | No answer in time.                                                                                                   |
+   | `network`            | The endpoint could not be reached.                                                                                   |
+   | `invalid_response`   | The answer was empty or could not be read.                                                                           |
+   | `configuration`      | No usable endpoint is configured.                                                                                    |
+   | `canceled`           | Purser stopped during the read.                                                                                      |
+   | `internal`           | None of the above, for example a database error.                                                                     |
+
+4. A cursor far behind catches up by itself. Watch `next_block` in
+   `purser.crypto_scan_cursors`: it moves in steps of up to 10,000 blocks while
+   account state proves that no native ETH arrived, and in steps of up to 100
+   blocks where full blocks have to be read. Full blocks are needed when a
+   native deposit lies deep in the gap and the endpoint keeps no state that
+   old. If the cursor then moves too slowly, configure an endpoint that serves
+   historical state (an archive endpoint).
+5. Replace or add an approved, independent RPC endpoint through configuration
    management.
-4. Deposits remain pending while finality is unavailable. Never credit them
+6. Deposits remain pending while finality is unavailable. Never credit them
    manually merely to clear customer support pressure.
 
 ## Consumed authorization with no transaction hash
@@ -93,6 +120,31 @@ customer document exists, and blocks ordinary prepaid admission.
 3. Contact the customer with the affected transaction and document references.
 4. Do not waive the negative balance by editing it; an approved compensating
    credit must use the normal audited operator-credit path.
+
+### Credited deposits that cannot be rechecked
+
+Errors with stage `canonicality` mean that Purser could not read the block of a
+deposit it already credited. The scan, new credits and new payments go on. The
+deposit keeps its credit: it is reversed only when a majority of the endpoints
+agrees on a different hash for its block, never because a block is unavailable.
+
+1. Find the deposits that are overdue:
+
+   ```sql
+   SELECT network, COUNT(*), MIN(block_number), MAX(block_number), MIN(last_canonical_checked_at)
+   FROM purser.crypto_deposit_events
+   WHERE status = 'allocated' AND canonical
+     AND (last_canonical_checked_at IS NULL OR last_canonical_checked_at < NOW() - INTERVAL '25 hours')
+   GROUP BY network;
+   ```
+
+2. Read the first error in the Purser log line `Crypto deposit recheck failed`.
+   Endpoints that refuse old blocks report `rpc_response`, `authentication`,
+   `invalid_response` or, with several endpoints, `quorum`. Purser asks for such a block
+   again after 10 minutes for a deposit credited in the last 24 hours, and after an
+   hour for an older one. Configure an endpoint that serves old block headers.
+3. `rate_limited` ends the pass. The recheck then waits on its own, 20 seconds
+   doubling to 5 minutes, and the scan does not wait with it.
 
 ## Late or unsupported deposit
 

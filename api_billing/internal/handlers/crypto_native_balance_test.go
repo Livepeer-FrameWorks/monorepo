@@ -15,8 +15,6 @@ const nativeBalanceWalletID = "00000000-0000-0000-0000-0000000000a1"
 // expectCaughtUpScan mocks one scanner tick whose cursor already covers the
 // finalized head 110.
 func expectCaughtUpScan(mock sqlmock.Sqlmock, chain *fakeChain, network string) {
-	mock.ExpectQuery("FROM purser.crypto_deposit_events").WithArgs(network, int32(cryptoCanonicalityBatchSize)).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "block_number", "block_hash"}))
 	mock.ExpectQuery("FROM purser.crypto_scan_cursors").WithArgs(network).
 		WillReturnRows(sqlmock.NewRows([]string{"next_block", "last_scanned_block", "last_scanned_block_hash"}).
 			AddRow(int64(111), int64(110), chain.blockHash(110)))
@@ -43,7 +41,7 @@ func TestScannerRecordsUnexplainedNativeBalanceRiseForReview(t *testing.T) {
 	}
 	defer db.Close()
 	expectCaughtUpScan(mock, chain, network.Name)
-	mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, int32(cryptoNativeBalanceChecksPerTick)).
+	mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, "{}", int32(cryptoNativeBalanceChecksPerTick)).
 		WillReturnRows(sqlmock.NewRows(nativeBalanceTargetColumns).AddRow(nativeBalanceWalletID, quorumTestAddress, nil, "", nil, nil))
 	mock.ExpectQuery("SUM\\(amount_base_units\\)").WithArgs(network.Name, quorumTestAddress, int64(-1), int64(110)).
 		WillReturnRows(sqlmock.NewRows([]string{"amount"}).AddRow("1000"))
@@ -91,7 +89,7 @@ func TestScannerNativeBalanceCheckAccountsForSweeps(t *testing.T) {
 			}
 			defer db.Close()
 			expectCaughtUpScan(mock, chain, network.Name)
-			mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, int32(cryptoNativeBalanceChecksPerTick)).
+			mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, "{}", int32(cryptoNativeBalanceChecksPerTick)).
 				WillReturnRows(sqlmock.NewRows(nativeBalanceTargetColumns).
 					AddRow(nativeBalanceWalletID, quorumTestAddress, int64(100), "4000", int64(0), nil))
 			mock.ExpectQuery("SUM\\(amount_base_units\\)").WithArgs(network.Name, quorumTestAddress, int64(100), int64(110)).
@@ -135,7 +133,7 @@ func TestScannerNativeBalanceCheckNeedsQuorum(t *testing.T) {
 	}
 	defer db.Close()
 	expectCaughtUpScan(mock, first, network.Name)
-	mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, int32(cryptoNativeBalanceChecksPerTick)).
+	mock.ExpectQuery("FROM purser.crypto_native_balance_checks").WithArgs(network.Name, "{}", int32(cryptoNativeBalanceChecksPerTick)).
 		WillReturnRows(sqlmock.NewRows(nativeBalanceTargetColumns).AddRow(nativeBalanceWalletID, quorumTestAddress, nil, "", nil, nil))
 
 	logger, hook := logtest.NewNullLogger()

@@ -55,7 +55,11 @@ func (q *Queries) AdvanceCryptoScanCursor(ctx context.Context, arg AdvanceCrypto
 const ensureCryptoScanCursor = `-- name: EnsureCryptoScanCursor :exec
 INSERT INTO purser.crypto_scan_cursors (network, next_block, safe_head_block, updated_at)
 VALUES ($1, $2, $3, NOW())
-ON CONFLICT (network) DO NOTHING
+ON CONFLICT (network) DO UPDATE
+SET next_block = EXCLUDED.next_block, safe_head_block = EXCLUDED.safe_head_block, updated_at = NOW()
+WHERE purser.crypto_scan_cursors.next_block = 0
+  AND purser.crypto_scan_cursors.last_scanned_block IS NULL
+  AND purser.crypto_scan_cursors.safe_head_block IS NULL
 `
 
 type EnsureCryptoScanCursorParams struct {
@@ -64,6 +68,8 @@ type EnsureCryptoScanCursorParams struct {
 	SafeHeadBlock sql.NullInt64 `db:"safe_head_block" json:"safe_head_block"`
 }
 
+// Anchors a network's first cursor. A failed scan can have left a row at block 0
+// before any anchor was known; it has no safe head and takes the anchor too.
 func (q *Queries) EnsureCryptoScanCursor(ctx context.Context, arg EnsureCryptoScanCursorParams) error {
 	_, err := q.db.ExecContext(ctx, ensureCryptoScanCursor, arg.Network, arg.NextBlock, arg.SafeHeadBlock)
 	return err
@@ -86,6 +92,26 @@ func (q *Queries) GetCryptoScanCursor(ctx context.Context, network string) (GetC
 	var i GetCryptoScanCursorRow
 	err := row.Scan(&i.NextBlock, &i.LastScannedBlock, &i.LastScannedBlockHash)
 	return i, err
+}
+
+const getCryptoScannerCaughtUpTime = `-- name: GetCryptoScannerCaughtUpTime :one
+SELECT COALESCE(
+    cursor.scanned_at,
+    (SELECT MIN(wallet.created_at) FROM purser.crypto_wallets wallet WHERE wallet.network = cursor.network),
+    (SELECT state.created_at FROM purser.hd_wallet_state state WHERE state.id = 1),
+    cursor.updated_at
+)::timestamptz AS caught_up_at
+FROM purser.crypto_scan_cursors cursor
+WHERE cursor.network = $1
+`
+
+// When the network's cursor last reached the finalized head. A cursor that never
+// did ages from the network's first deposit address, or from the wallet key.
+func (q *Queries) GetCryptoScannerCaughtUpTime(ctx context.Context, network string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getCryptoScannerCaughtUpTime, network)
+	var caught_up_at time.Time
+	err := row.Scan(&caught_up_at)
+	return caught_up_at, err
 }
 
 const listConfirmedCryptoDepositAllocations = `-- name: ListConfirmedCryptoDepositAllocations :many
@@ -191,6 +217,72 @@ func (q *Queries) ListConfirmedCryptoDepositAllocations(ctx context.Context, net
 			&i.InvoiceAmount,
 			&i.InvoiceCurrency,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCryptoNativeFloors = `-- name: ListCryptoNativeFloors :many
+WITH address AS (
+    SELECT DISTINCT LOWER(wallet.wallet_address)::text AS wallet_address
+    FROM purser.crypto_wallets wallet
+    WHERE wallet.network = $1
+), baseline AS (
+    SELECT check_row.address, check_row.block_number, check_row.nonce, check_row.balance_base_units
+    FROM purser.crypto_native_balance_checks check_row
+    WHERE check_row.network = $1
+      AND check_row.block_number < $2::bigint
+), inflow AS (
+    SELECT event.to_address, SUM(event.amount_base_units) AS amount
+    FROM purser.crypto_deposit_events event
+    LEFT JOIN baseline ON baseline.address = event.to_address
+    WHERE event.network = $1
+      AND event.status IN ('observed', 'confirmed', 'allocated', 'review_required')
+      AND event.canonical AND event.asset = 'ETH'
+      AND event.block_number > COALESCE(baseline.block_number, -1)
+      AND event.block_number < $2::bigint
+    GROUP BY event.to_address
+)
+SELECT address.wallet_address,
+       COALESCE(baseline.nonce, 0)::bigint AS nonce,
+       (COALESCE(baseline.balance_base_units, 0) + COALESCE(inflow.amount, 0))::text AS balance_base_units
+FROM address
+LEFT JOIN baseline ON baseline.address = address.wallet_address
+LEFT JOIN inflow ON inflow.to_address = address.wallet_address
+`
+
+type ListCryptoNativeFloorsParams struct {
+	Network   string `db:"network" json:"network"`
+	NextBlock int64  `db:"next_block" json:"next_block"`
+}
+
+type ListCryptoNativeFloorsRow struct {
+	WalletAddress    string `db:"wallet_address" json:"wallet_address"`
+	Nonce            int64  `db:"nonce" json:"nonce"`
+	BalanceBaseUnits string `db:"balance_base_units" json:"balance_base_units"`
+}
+
+// For every known deposit address: the nonce of its last native balance check
+// before a block, and the balance it had then plus the native value recorded as
+// arriving since, before that block. An address never checked starts from zero.
+func (q *Queries) ListCryptoNativeFloors(ctx context.Context, arg ListCryptoNativeFloorsParams) ([]ListCryptoNativeFloorsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCryptoNativeFloors, arg.Network, arg.NextBlock)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListCryptoNativeFloorsRow{}
+	for rows.Next() {
+		var i ListCryptoNativeFloorsRow
+		if err := rows.Scan(&i.WalletAddress, &i.Nonce, &i.BalanceBaseUnits); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

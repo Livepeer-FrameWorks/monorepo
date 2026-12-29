@@ -8,6 +8,8 @@ package purserdb
 import (
 	"context"
 	"database/sql"
+
+	"github.com/lib/pq"
 )
 
 const ensureCryptoNativeBalanceCheck = `-- name: EnsureCryptoNativeBalanceCheck :exec
@@ -72,13 +74,15 @@ SELECT wallet_id::text AS wallet_id, address, block_number,
        nonce, checked_at
 FROM purser.crypto_native_balance_checks
 WHERE network = $1
+  AND address <> ALL($2::text[])
 ORDER BY checked_at ASC NULLS FIRST
-LIMIT $2
+LIMIT $3
 `
 
 type ListCryptoNativeBalanceTargetsParams struct {
-	Network  string `db:"network" json:"network"`
-	RowLimit int32  `db:"row_limit" json:"row_limit"`
+	Network       string   `db:"network" json:"network"`
+	SkipAddresses []string `db:"skip_addresses" json:"skip_addresses"`
+	RowLimit      int32    `db:"row_limit" json:"row_limit"`
 }
 
 type ListCryptoNativeBalanceTargetsRow struct {
@@ -91,9 +95,10 @@ type ListCryptoNativeBalanceTargetsRow struct {
 }
 
 // The deposit addresses whose native balance is due for a check: never-checked
-// addresses first, then the longest unchecked.
+// addresses first, then the longest unchecked. skip_addresses are the ones whose
+// check failed a short while ago.
 func (q *Queries) ListCryptoNativeBalanceTargets(ctx context.Context, arg ListCryptoNativeBalanceTargetsParams) ([]ListCryptoNativeBalanceTargetsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCryptoNativeBalanceTargets, arg.Network, arg.RowLimit)
+	rows, err := q.db.QueryContext(ctx, listCryptoNativeBalanceTargets, arg.Network, pq.Array(arg.SkipAddresses), arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}

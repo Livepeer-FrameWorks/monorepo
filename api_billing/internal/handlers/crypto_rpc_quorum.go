@@ -38,6 +38,8 @@ func chainEndpointKey(network NetworkConfig, endpoint string) string {
 type rpcQuorumError struct {
 	message  string
 	timedOut bool
+	failures []error // of the endpoints that did not answer
+	distinct int     // different answers among those that did
 }
 
 func (e *rpcQuorumError) Error() string { return e.message }
@@ -190,7 +192,6 @@ func quorumRead[T any](ctx context.Context, source quorumSource, network Network
 	}
 
 	counts := map[string]int{}
-	best := 0
 	var failures []error
 	for received := 1; received <= len(endpoints); received++ {
 		answer := <-answers
@@ -200,7 +201,6 @@ func quorumRead[T any](ctx context.Context, source quorumSource, network Network
 		}
 		k := key(answer.value)
 		counts[k]++
-		best = max(best, counts[k])
 		if counts[k] >= need {
 			go func() {
 				defer cancel()
@@ -213,14 +213,20 @@ func quorumRead[T any](ctx context.Context, source quorumSource, network Network
 	if len(counts) > 1 {
 		cryptoRPCDisagreements.Inc()
 	}
+	return zero, newRPCQuorumError(network, what, len(endpoints), need, counts, failures)
+}
+
+func newRPCQuorumError(network NetworkConfig, what string, endpoints, need int, counts map[string]int, failures []error) *rpcQuorumError {
 	detail := ""
 	if len(failures) > 0 {
 		detail = fmt.Sprintf("; first failure: %v", failures[0])
 	}
-	return zero, &rpcQuorumError{
+	return &rpcQuorumError{
 		message: fmt.Sprintf("%v for %s on %s: %d of %d endpoints agree, %d needed, %d distinct answers, %d failed%s",
-			errRPCQuorum, what, network.Name, best, len(endpoints), need, len(counts), len(failures), detail),
+			errRPCQuorum, what, network.Name, mostVotes(counts), endpoints, need, len(counts), len(failures), detail),
 		timedOut: slices.ContainsFunc(failures, func(err error) bool { return errors.Is(err, context.DeadlineExceeded) }),
+		failures: failures,
+		distinct: len(counts),
 	}
 }
 

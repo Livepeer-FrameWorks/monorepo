@@ -295,6 +295,8 @@ type Querier interface {
 	EnsureBootstrapPrepaidBalance(ctx context.Context, arg EnsureBootstrapPrepaidBalanceParams) error
 	// Registers a newly issued deposit address for native balance checks.
 	EnsureCryptoNativeBalanceCheck(ctx context.Context, arg EnsureCryptoNativeBalanceCheckParams) error
+	// Anchors a network's first cursor. A failed scan can have left a row at block 0
+	// before any anchor was known; it has no safe head and takes the anchor too.
 	EnsureCryptoScanCursor(ctx context.Context, arg EnsureCryptoScanCursorParams) error
 	EnsureCryptoSweepRelayerNonce(ctx context.Context, arg EnsureCryptoSweepRelayerNonceParams) error
 	// A new account's billing interval starts when it exists, not at the month's
@@ -396,6 +398,9 @@ type Querier interface {
 	GetCryptoDocumentBillingProfile(ctx context.Context, tenantID string) (GetCryptoDocumentBillingProfileRow, error)
 	GetCryptoInvoiceDocument(ctx context.Context, arg GetCryptoInvoiceDocumentParams) (GetCryptoInvoiceDocumentRow, error)
 	GetCryptoScanCursor(ctx context.Context, network string) (GetCryptoScanCursorRow, error)
+	// When the network's cursor last reached the finalized head. A cursor that never
+	// did ages from the network's first deposit address, or from the wallet key.
+	GetCryptoScannerCaughtUpTime(ctx context.Context, network string) (time.Time, error)
 	GetCryptoScannerHealth(ctx context.Context, network string) (GetCryptoScannerHealthRow, error)
 	GetCryptoScannerReadiness(ctx context.Context, network string) (GetCryptoScannerReadinessRow, error)
 	GetCryptoSweepBatchNetwork(ctx context.Context, batchID string) (string, error)
@@ -823,6 +828,9 @@ type Querier interface {
 	// without a provider subscription, presented outside EUR, with a card
 	// provider on file, whose current period has no base-fee invoice yet.
 	ListAdvanceBaseFeeCandidates(ctx context.Context, now time.Time) ([]ListAdvanceBaseFeeCandidatesRow, error)
+	// Credited deposits whose block is due for a check: never checked, or last
+	// checked longer ago than the interval for their age. skip_ids are the ones
+	// whose block could not be read a short while ago.
 	ListAllocatedDepositsForCanonicalityCheck(ctx context.Context, arg ListAllocatedDepositsForCanonicalityCheckParams) ([]ListAllocatedDepositsForCanonicalityCheckRow, error)
 	// Platform worker selects tenant IDs; every tenant mutation rechecks under its own locks.
 	ListAutomaticTopupCandidates(ctx context.Context) ([]string, error)
@@ -856,8 +864,13 @@ type Querier interface {
 	ListCryptoFailedSweepMetrics(ctx context.Context) ([]ListCryptoFailedSweepMetricsRow, error)
 	ListCryptoLedgerReversalMetrics(ctx context.Context) ([]ListCryptoLedgerReversalMetricsRow, error)
 	// The deposit addresses whose native balance is due for a check: never-checked
-	// addresses first, then the longest unchecked.
+	// addresses first, then the longest unchecked. skip_addresses are the ones whose
+	// check failed a short while ago.
 	ListCryptoNativeBalanceTargets(ctx context.Context, arg ListCryptoNativeBalanceTargetsParams) ([]ListCryptoNativeBalanceTargetsRow, error)
+	// For every known deposit address: the nonce of its last native balance check
+	// before a block, and the balance it had then plus the native value recorded as
+	// arriving since, before that block. An address never checked starts from zero.
+	ListCryptoNativeFloors(ctx context.Context, arg ListCryptoNativeFloorsParams) ([]ListCryptoNativeFloorsRow, error)
 	ListCryptoPendingDepositMetrics(ctx context.Context) ([]ListCryptoPendingDepositMetricsRow, error)
 	ListCryptoSweepCandidates(ctx context.Context, arg ListCryptoSweepCandidatesParams) ([]ListCryptoSweepCandidatesRow, error)
 	ListCryptoSweepReconcileItems(ctx context.Context, batchID string) ([]ListCryptoSweepReconcileItemsRow, error)

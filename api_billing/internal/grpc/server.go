@@ -54,6 +54,7 @@ import (
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
 	tenantlimitspb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/tenant_limits"
+	x402pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/x402"
 	fwserver "github.com/Livepeer-FrameWorks/monorepo/pkg/server"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/tenantstate"
 	sharedx402 "github.com/Livepeer-FrameWorks/monorepo/pkg/x402"
@@ -2488,8 +2489,22 @@ func (s *PurserServer) getAvailablePaymentMethods(ctx context.Context) []string 
 		methods = append(methods, "card")
 	}
 
-	if s.cryptoDepositReadiness(ctx) == nil {
-		methods = append(methods, "crypto_eth", "crypto_usdc")
+	if s.cryptoDepositConfiguration(ctx) != nil {
+		return methods
+	}
+	ready := map[string]bool{}
+	for _, offer := range []struct{ method, asset string }{{"crypto_eth", "ETH"}, {"crypto_usdc", "USDC"}} {
+		network := defaultNetworkForAsset(offer.asset)
+		if _, checked := ready[network]; !checked {
+			err := s.cryptoNetworkReadiness(ctx, network)
+			if err != nil {
+				s.logger.WithError(err).WithField("network", network).Warn("Crypto payments are not offered while their network is not ready")
+			}
+			ready[network] = err == nil
+		}
+		if ready[network] {
+			methods = append(methods, offer.method)
+		}
 	}
 
 	return methods
@@ -2504,7 +2519,17 @@ func (s *PurserServer) hasHDWalletXpub(ctx context.Context) bool {
 	return strings.TrimSpace(xpub) != ""
 }
 
-func (s *PurserServer) cryptoDepositReadiness(ctx context.Context) error {
+// cryptoDepositReadiness reports why a new deposit on the network cannot be
+// taken. The state of other networks does not matter to it.
+func (s *PurserServer) cryptoDepositReadiness(ctx context.Context, network string) error {
+	if err := s.cryptoDepositConfiguration(ctx); err != nil {
+		return err
+	}
+	return s.cryptoNetworkReadiness(ctx, network)
+}
+
+// cryptoDepositConfiguration checks what every crypto deposit depends on.
+func (s *PurserServer) cryptoDepositConfiguration(ctx context.Context) error {
 	rt := appconfig.Runtime()
 	if !rt.CryptoDepositsEnabled {
 		return fmt.Errorf("new crypto deposits are temporarily disabled")
@@ -2521,27 +2546,36 @@ func (s *PurserServer) cryptoDepositReadiness(ctx context.Context) error {
 			return fmt.Errorf("complete supplier invoice configuration is required")
 		}
 	}
-	for _, network := range handlers.DepositNetworks(rt.X402IncludeTestnets) {
-		if network.GetRPCEndpointWithDefault() == "" {
-			return fmt.Errorf("%s is required", network.RPCEndpointEnv)
-		}
-		if err := handlers.ValidateCryptoScannerStart(network.Name); err != nil {
+	return nil
+}
+
+// cryptoNetworkReadiness checks what a deposit on one network depends on: an
+// endpoint, custody of what it receives, and a scan that sees it arrive.
+func (s *PurserServer) cryptoNetworkReadiness(ctx context.Context, name string) error {
+	network, ok := handlers.Networks[name]
+	if !ok {
+		return fmt.Errorf("unknown network %q", name)
+	}
+	if network.GetRPCEndpointWithDefault() == "" {
+		return fmt.Errorf("%s is required", network.RPCEndpointEnv)
+	}
+	if err := handlers.ValidateCryptoScannerStart(network.Name); err != nil {
+		return err
+	}
+	if !appconfig.Runtime().IsProduction() {
+		return nil
+	}
+	for _, asset := range []string{"ETH", "USDC"} {
+		if err := handlers.ValidateCryptoCustodyNetwork(ctx, s.rpcClient, network, asset); err != nil {
 			return err
 		}
-		if rt.IsProduction() {
-			for _, asset := range []string{"ETH", "USDC"} {
-				if err := handlers.ValidateCryptoCustodyNetwork(ctx, s.rpcClient, network, asset); err != nil {
-					return err
-				}
-			}
-			readiness, err := purserdb.New(s.db).GetCryptoScannerReadiness(ctx, network.Name)
-			if err != nil {
-				return fmt.Errorf("crypto scanner for %s has no readiness state: %w", network.Name, err)
-			}
-			if err := handlers.CryptoScannerReadinessError(readiness.ScannedAt, readiness.LastError, readiness.LagBlocks, time.Now()); err != nil {
-				return fmt.Errorf("crypto scanner for %s %w", network.Name, err)
-			}
-		}
+	}
+	readiness, err := purserdb.New(s.db).GetCryptoScannerReadiness(ctx, network.Name)
+	if err != nil {
+		return fmt.Errorf("crypto scanner for %s has no readiness state: %w", network.Name, err)
+	}
+	if err := handlers.CryptoScannerReadinessError(readiness.ScannedAt, readiness.LastError, readiness.LagBlocks, time.Now()); err != nil {
+		return fmt.Errorf("crypto scanner for %s %w", network.Name, err)
 	}
 	return nil
 }
@@ -6074,7 +6108,7 @@ func (s *PurserServer) CreateCryptoTopup(ctx context.Context, req *purserpb.Crea
 	if !ok {
 		return nil, status.Errorf(codes.Internal, "unknown network %q", networkName)
 	}
-	if err := s.cryptoDepositReadiness(ctx); err != nil {
+	if err := s.cryptoDepositReadiness(ctx, networkName); err != nil {
 		return nil, status.Errorf(codes.Unavailable, "new crypto deposits are not ready: %v", err)
 	}
 	tokenDecimals, ok := handlers.TokenDecimals(assetStr)
@@ -8414,7 +8448,7 @@ func (s *PurserServer) UpdateBillingDetails(ctx context.Context, req *purserpb.U
 // ============================================================================
 
 // GetPaymentRequirements returns the x402 payment requirements for a 402 response
-// Returns multiple network options (Base + Arbitrum) so clients can choose their preferred network.
+// Returns every network that can settle a payment now (Base, Arbitrum) so clients can choose their preferred network.
 // Each requirement is bound to the tenant that will receive the prepaid credit.
 //
 //nolint:nilerr // x402 advertises protocol failures in the response document, not as gRPC transport errors.
@@ -8426,7 +8460,8 @@ func (s *PurserServer) GetPaymentRequirements(ctx context.Context, req *purserpb
 			TopupUrl:    "/account/billing",
 		}, nil
 	}
-	if err := s.x402handler.Readiness(ctx); err != nil {
+	networks, err := s.x402handler.ReadyNetworks(ctx)
+	if err != nil {
 		s.logger.WithError(err).Warn("x402 requirements withheld because settlement is not ready")
 		return &purserpb.PaymentRequirements{
 			X402Version: 2,
@@ -8464,15 +8499,6 @@ func (s *PurserServer) GetPaymentRequirements(ctx context.Context, req *purserpb
 		}, nil
 	}
 
-	// Get all x402-enabled networks from the registry
-	networks, err := s.x402handler.GetAdvertisableX402Networks(ctx)
-	if err != nil {
-		return &purserpb.PaymentRequirements{
-			X402Version: 2,
-			Error:       "x402 facilitator is unavailable",
-			TopupUrl:    "/account/billing",
-		}, nil
-	}
 	resource := req.GetResource()
 
 	resourceURL := x402ResourceURL(resource)
@@ -8549,9 +8575,6 @@ func (s *PurserServer) VerifyX402Payment(ctx context.Context, req *purserpb.Veri
 	if !appconfig.Runtime().X402PaymentsEnabled {
 		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
 	}
-	if err := s.x402handler.Readiness(ctx); err != nil {
-		return nil, status.Error(codes.Unavailable, err.Error())
-	}
 	tenantID := req.GetTenantId()
 
 	payment := req.GetPayment()
@@ -8559,43 +8582,10 @@ func (s *PurserServer) VerifyX402Payment(ctx context.Context, req *purserpb.Veri
 		return nil, status.Error(codes.InvalidArgument, "payment required")
 	}
 
-	// Convert proto to handler type
-	handlerPayload := &handlers.X402PaymentPayload{
-		X402Version:          int(payment.GetX402Version()),
-		Scheme:               payment.GetScheme(),
-		Network:              payment.GetNetwork(),
-		CanonicalPayloadJSON: append([]byte(nil), payment.GetCanonicalPayloadJson()...),
-		QuoteID:              payment.GetQuoteId(),
+	handlerPayload := x402PaymentFromProto(payment)
+	if err := s.x402handler.PaymentReadiness(ctx, handlerPayload.Accepted); err != nil {
+		return nil, status.Error(codes.Unavailable, err.Error())
 	}
-	if payment.GetAccepted() != nil {
-		accepted := payment.GetAccepted()
-		handlerPayload.Accepted = &handlers.X402AcceptedRequirements{
-			Scheme:            accepted.GetScheme(),
-			Network:           accepted.GetNetwork(),
-			Asset:             accepted.GetAsset(),
-			Amount:            accepted.GetAmount(),
-			PayTo:             accepted.GetPayTo(),
-			MaxTimeoutSeconds: int(accepted.GetMaxTimeoutSeconds()),
-			ExtraJSON:         append([]byte(nil), accepted.GetExtraJson()...),
-		}
-	}
-	if payment.GetPayload() != nil {
-		handlerPayload.Payload = &handlers.X402ExactPayload{
-			Signature: payment.GetPayload().GetSignature(),
-		}
-		if payment.GetPayload().GetAuthorization() != nil {
-			auth := payment.GetPayload().GetAuthorization()
-			handlerPayload.Payload.Authorization = &handlers.X402Authorization{
-				From:        auth.GetFrom(),
-				To:          auth.GetTo(),
-				Value:       auth.GetValue(),
-				ValidAfter:  auth.GetValidAfter(),
-				ValidBefore: auth.GetValidBefore(),
-				Nonce:       auth.GetNonce(),
-			}
-		}
-	}
-
 	result, err := s.x402handler.VerifyPayment(ctx, tenantID, handlerPayload, req.GetClientIp())
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "verification failed: %v", err)
@@ -8611,28 +8601,22 @@ func (s *PurserServer) VerifyX402Payment(ctx context.Context, req *purserpb.Veri
 	}, nil
 }
 
-// SettleX402Payment settles a tenant-bound x402 payment and credits the balance.
-func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.SettleX402PaymentRequest) (*purserpb.SettleX402PaymentResponse, error) {
-	if !appconfig.Runtime().X402PaymentsEnabled {
-		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
-	}
-	if err := s.x402handler.Readiness(ctx); err != nil {
-		return nil, status.Error(codes.Unavailable, err.Error())
-	}
-	tenantID := req.GetTenantId()
-
-	payment := req.GetPayment()
-	if payment == nil {
-		return nil, status.Error(codes.InvalidArgument, "payment required")
-	}
-
-	// Convert proto to handler type
+// x402PaymentFromProto converts a payment for the x402 handler. The scheme and
+// network of an x402 v2 payment are those of its accepted requirements, which
+// the quote is bound to. The v2 format has no top-level scheme or network, so
+// what a sender puts there is ignored, like any other unknown field. In v1 they
+// are the payment's own; no new v1 payment is taken, but a retry of a settled
+// one gets its result.
+func x402PaymentFromProto(payment *x402pb.X402PaymentPayload) *handlers.X402PaymentPayload {
 	handlerPayload := &handlers.X402PaymentPayload{
 		X402Version:          int(payment.GetX402Version()),
-		Scheme:               payment.GetScheme(),
-		Network:              payment.GetNetwork(),
 		CanonicalPayloadJSON: append([]byte(nil), payment.GetCanonicalPayloadJson()...),
 		QuoteID:              payment.GetQuoteId(),
+	}
+	if payment.GetX402Version() == 2 {
+		handlerPayload.Scheme, handlerPayload.Network = payment.GetAccepted().GetScheme(), payment.GetAccepted().GetNetwork()
+	} else {
+		handlerPayload.Scheme, handlerPayload.Network = payment.GetScheme(), payment.GetNetwork()
 	}
 	if payment.GetAccepted() != nil {
 		accepted := payment.GetAccepted()
@@ -8662,7 +8646,25 @@ func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.Sett
 			}
 		}
 	}
+	return handlerPayload
+}
 
+// SettleX402Payment settles a tenant-bound x402 payment and credits the balance.
+func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.SettleX402PaymentRequest) (*purserpb.SettleX402PaymentResponse, error) {
+	if !appconfig.Runtime().X402PaymentsEnabled {
+		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
+	}
+	tenantID := req.GetTenantId()
+
+	payment := req.GetPayment()
+	if payment == nil {
+		return nil, status.Error(codes.InvalidArgument, "payment required")
+	}
+
+	handlerPayload := x402PaymentFromProto(payment)
+	if err := s.x402handler.PaymentReadiness(ctx, handlerPayload.Accepted); err != nil {
+		return nil, status.Error(codes.Unavailable, err.Error())
+	}
 	result, err := s.x402handler.SettlePayment(ctx, tenantID, handlerPayload, req.GetClientIp())
 	if errors.Is(err, handlers.ErrTenantMayNotSettle) {
 		return nil, err

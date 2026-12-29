@@ -33124,6 +33124,27 @@ fresh restore can be attempted.
 - The ClickHouse schema is not restored. Every column in the backup must still exist in the live table.
 - Restoring ClickHouse is supported on a single-node cluster only.
 
+## Erased accounts after a restore
+
+A backup that was made before an [account erasure](/operators/cli-reference/#frameworks-admin-tenants-erase)
+finished still holds that account, and restoring it brings the account back. `cluster restore` reads the
+erasure requests before it replaces a database and prints a command for each one that was open, or that
+finished after the backup was made. `restore finish` prints them once more for a request that the restored
+Commodore database does not have. Run those commands before the platform is used again:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --again --reference CASE-17 --verified-by "signed request"
+```
+
+`--again` starts a recorded erasure from the beginning, and also works when the restored database has no
+record of the request. The command asks for the tenant's current name, which is `erased-` and part of its
+ID when Quartermaster's erasure was not undone. If the restored account is open, close it first with
+`frameworks admin tenants deactivate`. The earlier confirmations of stores no longer hold and have to be
+given again.
+
+If the requests could not be read, for example because the database was lost, the restore says so. Use your
+own case records then: run every erasure again that was not complete when the backup was made.
+
 ## Limits
 
 - A restore replaces whole databases; there is no point-in-time or single-table restore.
@@ -35982,7 +36003,8 @@ An upload or clip whose processing had failed comes back as failed, with its
 original in storage. The command does not process it again.
 
 The command refuses media that somebody deleted, media whose retention ended as
-the customer chose, and a chapter that cannot be linked to its recording.
+the customer chose, a chapter that cannot be linked to its recording, and any
+media of an account that is closed.
 
 An item is restored only while its object is in storage with the recorded size.
 For any other item the report says `object missing, needs re-upload` with the
@@ -36600,6 +36622,180 @@ See [Close a tenant](/operators/trial-accounts/#close-a-tenant).
 
 ```bash
 frameworks admin tenants deactivate <UUID> --yes --tenant-name "Exact Tenant Name" --reason "Account closed"
+```
+
+#### frameworks admin tenants erase
+
+Preview what erasing a tenant account would delete, anonymise and keep, or request the erasure
+with `--apply`. Requires a platform-operator session. A preview is appended to the operator
+account's private history before anything is read, and a request is appended when it is recorded.
+
+Without `--apply` the command erases nothing. It shows for every service and store whether the
+account is erased there, as recorded in the erasure request, and for each store that you have to
+confirm yourself where to look. [`erase status`](#frameworks-admin-tenants-erase-status) explains the
+states.
+
+For each service the output counts the rows that belong to the account and says what the erasure
+rules mean for them:
+
+| Column          | Meaning                                                                   |
+| --------------- | ------------------------------------------------------------------------- |
+| Would delete    | Rows without a reason to stay, or whose keep date has passed              |
+| Would anonymise | Rows that stay, with the listed columns cleared                           |
+| Kept            | Rows that stay until the shown date, with the reason                      |
+| Expires         | Rows that the database removes by itself, at the latest on the shown date |
+
+Analytics rows that also name another account stay, because they are that account's data too. The
+erased account's identifiers in them are cleared, and they are shown under Would anonymise.
+
+Rows can be both kept and anonymised. Foghorn is counted once for each cell. Object storage,
+Kafka topics, Redis keys and outside systems, and tables whose rows name no account, are listed
+without a count. The network observer is shown as not counted.
+
+Blockers are what must be settled first:
+
+| Blocker             | Meaning                                                                                                    |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `account_open`      | The account is not closed with `tenants deactivate`                                                        |
+| `system_tenant`     | The tenant runs the platform                                                                               |
+| `platform_operator` | An active user of the account is a platform operator                                                       |
+| `open_billing`      | An invoice, subscription, top-up or deposit is open, or billing closure still runs                         |
+| `prepaid_balance`   | The prepaid balance is not zero                                                                            |
+| `owned_clusters`    | A cluster of the account is active, or other tenants can use it                                            |
+| `owned_nodes`       | A node in a cluster of the account is not retired or evicted                                               |
+| `suspended`         | An operator suspended the account. Access refused for unpaid bills does not count                          |
+| `contained`         | An operator blocked streams of the account                                                                 |
+| `watched`           | An operator watches the account for abuse                                                                  |
+| `blocklisted`       | An active blocklist entry for abuse came from the account, or names one of its wallets, mailboxes or cards |
+
+If a service cannot be counted, the output names it and the command exits with an error after
+printing the rest. A service that is not in the manifest is shown as not deployed.
+
+```bash
+frameworks admin tenants erase <UUID>
+frameworks admin tenants erase <UUID> --output json
+```
+
+With `--apply` the command records a request to erase the account and asks for the tenant name.
+For unattended use pass `--yes --tenant-name` with the exact name. Commodore refuses the request
+while the account is open, Quartermaster has not confirmed the closure, or a blocker remains, and
+names every blocker. An erasure cannot be undone or stopped.
+
+The last four blockers are decisions about abuse. Settle them one by one with
+`--settle <blocker>=<reason>`, using the name that the preview shows, for example `suspended:3`. The
+name belongs to that one decision: a later suspension or a changed blocklist entry has another name
+and has to be settled again. Nothing settles all of them at once, and the other blockers cannot be
+settled. Each reason is stored in the request with your user ID and the time. If such a decision is
+made after the request, the erasure waits; repeat the command with the same reference and
+`--settle` to continue. The entries that closing the account placed on its wallets do not block.
+
+| Flag            | Meaning                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `--reference`   | Case number of the request. It is kept, so an e-mail address is refused                                               |
+| `--verified-by` | How you verified the requester. It is kept, so an e-mail address is refused                                           |
+| `--settle`      | `<blocker>=<reason>` or `<store>=<what you checked>`, repeatable. It is kept, so an e-mail address is refused         |
+| `--backups`     | With `--settle backups=...`: a directory or `s3://` URL that holds backups, repeatable                                |
+| `--again`       | Erase the account again after a [restore](/operators/backup-restore/#erased-accounts-after-a-restore) brought it back |
+
+Repeating the command with the same reference shows the existing request.
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "suspended:3=Case 12 closed, no further abuse"
+```
+
+##### Confirm the stores that no service can erase
+
+No service can look into backups, service logs, metrics, operator notifications, language models and
+search providers. Sent mail without JMAP access and a newsletter without credentials are the same. When
+every service has finished and the last count found nothing, `erase status` prints for each of them what
+to look at and the command that confirms it. Confirm one store at a time, with what you checked:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "service logs=Oldest line on all hosts is newer than the closure"
+```
+
+A confirmation is refused before that point, for a store that is `not applicable`, and without a
+reason. Your user ID, the time and the reason are stored with the request, and the store is shown as
+`confirmed by the operator`, never as `erased`.
+
+For backups, also name every location that holds them. The command lists each backup that was started
+before the account was gone, deletes none, and refuses the confirmation while one is left:
+
+```bash
+frameworks admin tenants erase status <UUID> --backups s3://ops-backups/frameworks
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "backups=All older sets deleted, no other copies" --backups s3://ops-backups/frameworks
+```
+
+The request completes with the last confirmation.
+
+#### frameworks admin tenants erase status
+
+Show how far each service is. Commodore works in stages: the outside systems and the services that
+hold data beside the account, then Purser and Navigator, whose customer IDs and domain names find the
+account outside, then Quartermaster, and Commodore's users and streams, then a recount of all
+of them, and last the copies outside the services. A stage starts when the one before it is erased.
+
+`waiting` names what the service waits for, such as open billing, an analytics server that still
+rewrites its files, or a store that nothing erases yet. A failing service is called again after a
+minute, later after up to an hour, and shows its last error. The alert `CommodoreTenantErasureStalled`
+fires after a week without progress, also when only your confirmations are missing.
+
+| State                        | Meaning                                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `not erased`                 | The service has not finished                                                                         |
+| `waiting`                    | The service waits for the reason shown                                                               |
+| `waiting for the last count` | The service found nothing left, but late events can still arrive                                     |
+| `erased`                     | The last count found nothing; it is repeated every day                                               |
+| `needs confirmation`         | No service can answer; look yourself and [confirm it](#confirm-the-stores-that-no-service-can-erase) |
+| `confirmed by the operator`  | An operator checked it; the reason is listed                                                         |
+| `not applicable`             | This installation does not use the system                                                            |
+
+The last count starts ten minutes after the last service finished. By then consumers have read that they
+must drop events of the account. A consumer that cannot reach Commodore goes on with the last list it
+read, so it can still store a late event. Every service that stores events is therefore counted again
+each day after the request is complete, and what is found is erased. Commodore logs each find with the
+account and the service. The request stays complete, and your confirmations stay valid.
+
+A decision about abuse that is made after the request stops every step until it is settled. Rows that
+have to be kept are deleted when their date passes, also after the request is complete.
+
+Outside systems are erased by the account's IDs, domain names and e-mail addresses. An address that
+another account also uses, in any service, is left alone and reported. Nothing is deleted outside while
+a service that stores addresses does not answer. A system that the installation does not use is
+`not applicable`. Payment records are kept at the payment provider and listed as kept.
+
+| System                  | Erased                                                                                 | Still there                                  |
+| ----------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------- |
+| Stripe                  | Subscriptions are cancelled and the customer is deleted                                | Payments and invoices                        |
+| Mollie                  | Subscriptions and mandates are cancelled and the customer is deleted                   | Payments                                     |
+| Chatwoot                | The contact and its conversations                                                      |                                              |
+| Listmonk                | The subscriber, with its opt-out                                                       |                                              |
+| Mail provider           | Sent mail to the account, when `EMAIL_JMAP_SESSION_URL` and `EMAIL_JMAP_TOKEN` are set | Mail in the recipients' own mailboxes        |
+| DNS providers           | The records of the subdomain and custom domains                                        |                                              |
+| Certificate authorities | The account's certificate accounts are deactivated                                     | Names in issued certificates and public logs |
+
+The `media` step covers every media cell of the account: recordings, clips, uploads, thumbnails, the
+copies on edges, and Foghorn's rows. It takes at least 30 minutes, because an upload that was allowed
+before the deletion can still arrive. Its reason lists what remains per cell and edge. An edge that is
+offline is named and holds the step open until it returns and deletes its files. If it never comes
+back, evict it with `frameworks cluster nodes evict`; that writes its copies off. An edge that never
+connected, or that was evicted or retired before the media was made, is not named.
+
+`deletion not confirmed` lists what no service could confirm. It holds the request open only for a store
+that needs your confirmation, not for what was written off: files on an
+edge that was evicted or retired, a cell that was retired and does not answer, and a bucket whose
+store does not show whether it keeps old versions of deleted objects. In a bucket that keeps old
+versions, thumbnails of streams and videos that were deleted long before the erasure can remain,
+because their path does not name the account. Wipe those disks and check the versioning of those
+buckets by hand. `still there` lists what an outside system keeps.
+
+```bash
+frameworks admin tenants erase status <UUID>
+frameworks admin tenants erase status <UUID> --output json
 ```
 
 #### frameworks admin tenants suspend
@@ -39312,7 +39508,7 @@ frameworks context set-url quartermaster-grpc quartermaster.internal:19002 --all
 frameworks context set-url foghorn-grpc 10.88.0.10:18019 --allow-insecure
 ```
 
-Valid service keys: `bridge`, `signalman-ws`, `commodore-grpc`, `quartermaster-grpc`, `purser-grpc`, `periscope-grpc`, `signalman-grpc`, `foghorn-grpc`, `decklog-grpc`, `navigator-grpc`.
+Valid service keys: `bridge`, `signalman-ws`, `commodore-grpc`, `quartermaster-grpc`, `purser-grpc`, `periscope-grpc`, `signalman-grpc`, `foghorn-grpc`, `decklog-grpc`, `navigator-grpc`, `bosun-grpc`, `lookout-grpc`, `skipper-grpc`.
 Saved non-local gRPC endpoints do not infer transport from hostname or IP shape. Pass `--tls` for TLS endpoints and `--allow-insecure` for plaintext endpoints.
 
 ---
@@ -41121,6 +41317,12 @@ Read by `api_control/cmd/commodore`.
 | `NAVIGATOR_GRPC_ADDR` | string |  |  | v0.3.0 | Navigator gRPC address for tenant alias status. Empty disables tenant alias lookups. |
 | `PURSER_GRPC_ADDR` | string | `purser:19003` |  | v0.3.0 | Purser gRPC address for billing and user-limit checks. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.0 | Decklog gRPC address for service events. |
+| `PERISCOPE_GRPC_ADDR` | string |  |  | v0.3.26 | Periscope Query gRPC address for erasing the analytics of a closed account. While it is empty, erasure requests stay open. |
+| `SKIPPER_GRPC_ADDR` | string |  |  | v0.3.26 | Skipper gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `LOOKOUT_GRPC_ADDR` | string |  |  | v0.3.26 | Lookout gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `DECKHAND_GRPC_ADDR` | string |  |  | v0.3.26 | Deckhand gRPC address for erasing the support contact and conversations of a closed account. Empty means that this installation has no support desk. |
+| `BOSUN_GRPC_ADDR` | string |  |  | v0.3.26 | Bosun gRPC address for erasing a closed account. While it is empty, erasure requests stay open. |
+| `NETWORK_OBSERVER_URL` | string |  |  | v0.3.26 | Network observer URL for erasing a closed account. While it is empty, erasure requests stay open. |
 | `FOGHORN_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for Foghorn connections. Empty uses the canonical internal name. |
 | `NAVIGATOR_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Navigator connection. Empty uses the canonical internal name. |
 | `PURSER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Purser connection. Empty uses the canonical internal name. |
@@ -41142,6 +41344,8 @@ Read by `api_control/cmd/commodore`.
 | `SMTP_PASSWORD` | string |  | secret | v0.3.0 | SMTP authentication password for SMTP_USER. Re-read after an env-file reload. |
 | `FROM_EMAIL` | string | `noreply@frameworks.network` |  | v0.3.0 | Sender address for email verification and password reset messages. Re-read after an env-file reload. |
 | `FROM_NAME` | string |  |  | v0.3.0 | Sender display name for email verification and password reset messages. Empty uses FrameWorks. Re-read after an env-file reload. |
+| `EMAIL_JMAP_SESSION_URL` | string |  |  | v0.3.26 | HTTPS address of the JMAP session of the mailbox that keeps the mail sent through SMTP_HOST, for deleting the mail of an erased account. Used with EMAIL_JMAP_TOKEN. Without both, an erasure reports that sent mail stays at the provider. |
+| `EMAIL_JMAP_TOKEN` | string |  | secret | v0.3.26 | Bearer token with read and write access to the mail behind EMAIL_JMAP_SESSION_URL. |
 | `SMTP_ALLOW_INSECURE` | boolean | `false` |  | v0.3.10 | Sends email verification and password reset messages to an SMTP server that does not offer STARTTLS. For an isolated development or test relay only; never set it in production. Re-read after an env-file reload. |
 
 ### bootstrap subcommand
@@ -41510,9 +41714,12 @@ Read by `api_network_observer/cmd/network-observer`.
 | `GRPC_TLS_KEY_PATH` | string |  |  | v0.3.0 | Private key for GRPC_TLS_CERT_PATH. |
 | `CLUSTER_ID` | string |  |  | v0.3.0 | Cluster the instance registers under in Quartermaster. Empty lets Quartermaster resolve it. |
 | `NODE_ID` | string |  |  | v0.3.0 | Node the instance registers under in Quartermaster. |
+| `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `NETWORK_OBSERVER_PORT` | string | `18024` |  | v0.3.13 | HTTP port for observer ingest, assignments and candidate feeds. |
 | `NETWORK_OBSERVER_INTERNAL_PORT` | string | `18034` |  | v0.3.13 | HTTPS port serving the same API to mesh callers such as Bridge with the internal-CA certificate in GRPC_TLS_CERT_PATH/GRPC_TLS_KEY_PATH; not opened when those are unset. |
 | `NETWORK_OBSERVER_HOST` | string | `network-observer` |  | v0.3.13 | Host name this instance advertises when it registers with Quartermaster. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string |  |  | v0.3.13 | Quartermaster gRPC address for service registration, which publishes the observer's mesh DNS name to Bridge. Empty skips registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.13 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `NETWORK_OBSERVER_TENANT_ID` | string |  | required | v0.3.13 | Server-owned platform tenant scope for inventory and prober observations. |
@@ -41526,7 +41733,7 @@ Read by `api_network_observer/cmd/network-observer`.
 | `LIVEPEER_CONTROLLER` | string |  | required | v0.3.13 | Livepeer controller contract used to resolve BondingManager and ServiceRegistry. |
 | `NETWORK_CATALOG_INTERVAL_SECONDS` | integer | `900` |  | v0.3.13 | Contract catalog refresh interval. |
 | `DECKLOG_GRPC_ADDR` | string |  | required | v0.3.13 | Decklog telemetry ingest address. |
-| `SERVICE_TOKEN` | string |  | required, secret | v0.3.13 | Internal service token for Decklog. |
+| `SERVICE_TOKEN` | string |  | required, secret | v0.3.13 | Internal service token for Decklog, and the credential that erases an account's data here. |
 | `KAFKA_BROKERS` | list |  | required | v0.3.13 | Analytics Kafka brokers for gateway discoveries. |
 | `KAFKA_CLUSTER_ID` | string | `local` |  | v0.3.13 | Kafka cluster identifier. |
 | `MIRROR_REGION_PREFIXES` | list |  |  | v0.3.13 | MirrorMaker2 source aliases whose analytics topic copies carry gateway discovery from other regions; empty consumes local analytics only. |
@@ -41589,6 +41796,8 @@ Read by `api_analytics_ingest/cmd/periscope`.
 | `DECKLOG_DLQ_KAFKA_TOPIC` | string | `decklog_events_dlq` |  | v0.3.0 | Kafka topic that receives analytics and service events whose handler failed with a non-retryable error. |
 | `RAW_MIST_TRIGGERS_KAFKA_TOPIC` | string | `analytics.raw_mist_triggers` |  | v0.3.0 | Kafka topic of raw MistTrigger envelopes projected into raw_mist_triggers. - disables consumption on this instance. |
 | `MIRROR_REGION_PREFIXES` | list |  |  | v0.3.0 | Comma-separated MirrorMaker2 source cluster aliases. The mirrored copy of every consumed topic, including the raw MistTrigger topic, is also consumed for each alias. Empty consumes only local topics. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that lists erased accounts, whose late events are not stored. Without an answer the last list stays in use and every other event is processed. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address used for service registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `PERISCOPE_INGEST_HOST` | string | `periscope-ingest` |  | v0.3.0 | Host name this instance advertises when it registers with Quartermaster. |
@@ -41996,6 +42205,8 @@ Read by `api_dns/cmd/navigator`.
 | `SERVICE_TOKEN_ACCEPTED` | string |  | secret | v0.3.18 | Additional bearer token accepted on incoming service calls during rotation. |
 | `SERVICE_TOKEN` | string |  | required, secret | v0.3.0 | Shared service-to-service bearer token. Authenticates gRPC callers, the internal TLS bundle endpoint, and Navigator calls to Quartermaster. |
 | `FIELD_ENCRYPTION_KEY` | string |  | required, secret | v0.3.0 | Key material from which Navigator derives the encryption key for stored certificate and CA private keys. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address for cluster, node, and bootstrap token lookups and self-registration. |
 | `QUARTERMASTER_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.0 | TLS server name override for the Quartermaster connection. Empty uses the canonical internal name. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.11 | Decklog gRPC address that receives custom domain domain events from Navigator's outbox. Events wait in the outbox while Decklog is unreachable. |
@@ -42109,6 +42320,8 @@ Read by `api_ticketing/cmd/deckhand`.
 | `DECKHAND_WEBHOOK_RATE_LIMIT_PER_MIN` | integer | `600` |  | v0.3.0 | Chatwoot webhook requests allowed per client per minute. 0 or less disables the limit. |
 | `REDIS_ADDR` | string |  |  | v0.3.0 | Redis address for Chatwoot webhook deduplication. Empty or unreachable disables deduplication. |
 | `REGION` | string |  |  | v0.3.0 | Region label attached to service events sent to Decklog. |
+| `COMMODORE_GRPC_ADDR` | string | `commodore:19001` |  | v0.3.26 | Commodore gRPC address that confirms a request to erase a closed account. Without an answer nothing is erased. |
+| `COMMODORE_GRPC_TLS_SERVER_NAME` | string |  |  | v0.3.26 | TLS server name override for the Commodore connection. Empty uses the canonical internal name. |
 | `QUARTERMASTER_GRPC_ADDR` | string | `quartermaster:19002` |  | v0.3.0 | Quartermaster gRPC address for tenant lookups, service events, and registration. |
 | `PURSER_GRPC_ADDR` | string | `purser:19003` |  | v0.3.0 | Purser gRPC address for billing context lookups. |
 | `DECKLOG_GRPC_ADDR` | string | `decklog:18006` |  | v0.3.0 | Decklog gRPC address for realtime service events. |
@@ -42309,7 +42522,9 @@ report also proves the x402 and sweep-relayer accounts can fund at least one
 transaction at the current bounded fee ceiling.
 
 An absent gate keeps the affected method hidden/fail-closed. It is not a warning
-that operators may ignore.
+that operators may ignore. Gates that belong to a network (its endpoints,
+treasury, relayer, gas and scanner) close only the payments on that network:
+direct deposits and x402 payments on the others stay available.
 
 ## Chain RPC endpoints
 
@@ -42329,9 +42544,9 @@ comma-separated list, plus the single-endpoint setting when that is set:
 BASE_RPC_ENDPOINTS=https://base.publicnode.com,https://mainnet.base.org,https://base.drpc.org
 ```
 
-A batch of blocks is recorded only when a majority of the endpoints (at least
+A range of blocks is recorded only when a majority of the endpoints (at least
 two once two or more are configured) report the same finalized block, the same
-block hashes, and the same transfers: asset, transaction, recipient, sender,
+hash for the range's last block, and the same transfers: asset, transaction, recipient, sender,
 amount and, for native ETH, a successful receipt. The finalized head used is
 the highest block a majority has finalized. Every endpoint's `eth_chainId` is
 checked against the network once; an endpoint serving another chain is
@@ -42347,6 +42562,25 @@ endpoints fail does not delay deposits on the others. An endpoint that sends not
 for 15 seconds fails the call. The scanner goes on as soon as a majority agrees, so
 one silent endpoint of three does not stop a network. A block range that fails is
 scanned again on the next tick.
+
+USDC transfers come from `eth_getLogs`. For native ETH, the scanner reads the
+balance and nonce of every deposit address at the finalized block. An address with
+an unchanged nonce, no contract code, and exactly the balance that its recorded
+deposits explain received nothing in between, so those blocks are not read, and a
+range of up to 10,000 blocks takes a few calls. Where an address did change, the
+scanner halves the range with older balances and reads the full blocks around the
+change. It reads every full block when an endpoint no longer serves balances that
+old, when an address carries contract code (an EIP-7702 delegation), or when there
+are more addresses than blocks to cover.
+
+The scanner adapts to an endpoint's limits by itself. A read refused for its size is
+split, down to one block or one call. An endpoint that answers with a rate limit is
+left alone for 20 seconds, doubling up to 5 minutes, and everything recorded so far
+is kept. An endpoint has to serve the logs and blocks of the whole range the scanner
+is behind; some public endpoints refuse both beyond the last hundred or so blocks,
+and the scan then waits with reason `authentication` or `rpc_response`. Older
+balances are optional, but a network that has been behind for long catches up
+faster with an endpoint that has them.
 
 With both settings empty, the scanner uses three public endpoints from
 different providers per network. Configuring only one endpoint keeps the
@@ -42385,7 +42619,7 @@ row; use an audited compensating operation backed by canonical evidence.
 
 Native ETH can reach a deposit address through a contract's internal call,
 which leaves no transaction to the address and no log for the block scan to
-see. After each scan, Purser reads the native balance and nonce of up to 25
+see. When a scan has reached the finalized block, Purser reads the native balance and nonce of up to 25
 deposit addresses per network at the last scanned finalized block, through the
 same endpoint quorum, and explains the change since the address's previous
 check with the native transfers recorded for it and the value its own sweep
@@ -42399,17 +42633,27 @@ deposit metrics. The last check per address is kept in
 
 Gas paid by a sweep is not recorded, so in a window where the address sent a
 sweep the check can miss an unexplained amount up to that gas; it never reports
-an amount that did not arrive. A failed check (for example, no endpoint
-quorum) records nothing and is retried on the next tick; it is counted in
-`purser_crypto_scanner_errors_total` with stage `native_balance`.
+an amount that did not arrive. When an address's check fails (for example, no
+endpoint quorum), nothing is recorded for it, the pass goes on with the other
+addresses, and the address is due again after 10 minutes. When an endpoint
+refuses the request rate, the pass ends and the check waits before it starts
+again. A pass with failures is counted in `purser_crypto_scanner_errors_total`
+with stage `native_balance`.
 
 ## Reorg behavior
 
 Credits are issued only after consensus-labelled finality and a canonical block
-hash check. Allocated deposits continue to be rechecked. A later canonical
-mismatch reverses prepaid credit, reopens/claws back invoice allocation, creates
+hash check. The blocks of credited deposits are checked again: right after the
+credit, every 10 minutes for 24 hours, and once a day from then on. A later
+canonical mismatch, confirmed by a majority of the endpoints, reverses prepaid credit, reopens/claws back invoice allocation, creates
 a linked credit note where a customer document exists, and lets ordinary prepaid
 admission block on the resulting balance. There is no paid-request bypass.
+
+The recheck runs after the scan and never holds it up. A block that no majority of
+the endpoints returns is not a mismatch: the deposit keeps its credit, the other
+deposits are still checked, and the failure is counted in
+`purser_crypto_scanner_errors_total` with stage `canonicality`. Purser needs an
+endpoint that serves old block headers to recheck old deposits.
 
 ## Customer records and retention
 
@@ -49043,6 +49287,47 @@ account's closure and session-stop state, with:
 frameworks admin tenants get <UUID>
 frameworks admin tenants history <UUID>
 ```
+
+### Erase a closed tenant
+
+Closing a tenant does not erase its data. To see what the platform holds of an account, what an
+erasure would delete, anonymise or keep and until when, and what blocks it, run the preview:
+
+```bash
+frameworks admin tenants erase <UUID>
+```
+
+After you verified the person who asked, request the erasure. It cannot be undone:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request"
+frameworks admin tenants erase status <UUID>
+```
+
+The request completes only when every service and store has erased its part. The payment providers,
+support desk, newsletter, mail provider, DNS records and certificate accounts are erased with it.
+Backups, service logs, metrics, operator notifications, language models and search providers cannot be
+erased by a service. Once all services have finished, the status says for each one what to look at.
+Confirm them one by one, and for backups name every location that holds them:
+
+```bash
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "metrics=Retention of 15 days has passed since the closure"
+frameworks admin tenants erase <UUID> --apply --reference CASE-17 --verified-by "signed request" \
+  --settle "backups=All older sets deleted" --backups s3://ops-backups/frameworks
+```
+
+Do not tell the person that everything is gone before the status says that the erasure was completed.
+The status also names each edge that still has files of the account,
+what was written off without a confirmation, and what an outside system keeps. Billing,
+Quartermaster and user records are erased after media and outside systems. Billing documents are kept until their
+retention date with the recipient they were issued to.
+
+An account that is suspended, contained, watched or on the platform blocklist for abuse is refused.
+Read the reason, then settle each decision by name with `--settle <blocker>=<reason>`; the reason is
+stored with the request. The wallet block of the closure itself and unpaid bills do not count. The
+[CLI reference](/operators/cli-reference/#frameworks-admin-tenants-erase) explains each column,
+blocker and state.
 
 ## Declare a test account in bootstrap
 

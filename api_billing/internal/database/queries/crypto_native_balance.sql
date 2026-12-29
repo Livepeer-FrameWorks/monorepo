@@ -1,11 +1,13 @@
 -- The deposit addresses whose native balance is due for a check: never-checked
--- addresses first, then the longest unchecked.
+-- addresses first, then the longest unchecked. skip_addresses are the ones whose
+-- check failed a short while ago.
 -- name: ListCryptoNativeBalanceTargets :many
 SELECT wallet_id::text AS wallet_id, address, block_number,
        COALESCE(balance_base_units::text, '')::text AS balance_base_units,
        nonce, checked_at
 FROM purser.crypto_native_balance_checks
 WHERE network = sqlc.arg(network)
+  AND address <> ALL(sqlc.arg(skip_addresses)::text[])
 ORDER BY checked_at ASC NULLS FIRST
 LIMIT sqlc.arg(row_limit);
 

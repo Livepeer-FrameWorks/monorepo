@@ -47,13 +47,15 @@ type CryptoMonitor struct {
 	scanState *string
 	// networkFailures holds each failing network's last logged stage/reason.
 	networkFailures map[string]string
-	// nativeBalanceFailures holds each network's last logged native balance
-	// check failure reason.
-	nativeBalanceFailures map[string]string
-	// caughtUpStamped holds the networks whose caught-up gauge this process
-	// has stamped at least once.
-	caughtUpStamped map[string]bool
-	chains          chainVerifier
+	// checkFailures holds, by network and stage, the last logged failure reason
+	// of the checks that run behind the scan.
+	checkFailures map[string]string
+	// scans holds each network's scan state between ticks.
+	scans map[string]*networkScan
+	// logSpans holds, by chainEndpointKey, how many blocks an endpoint accepts
+	// in one eth_getLogs call.
+	logSpans map[string]*logSpan
+	chains   chainVerifier
 }
 
 // CryptoTransaction represents a blockchain transaction

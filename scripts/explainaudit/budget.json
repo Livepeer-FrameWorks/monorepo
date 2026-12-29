@@ -2002,6 +2002,18 @@
     "read_requests": 20,
     "rows_scanned": 20000
   },
+  "purser:GetCryptoScannerCaughtUpTime@declared": {
+    "reason": "The oldest address of a network is read only until its cursor first reaches the finalized head; after that the cursor row answers alone.",
+    "flags": ["SEQ_SCAN_LARGE"],
+    "read_requests": 1,
+    "rows_scanned": 1
+  },
+  "purser:GetCryptoScannerCaughtUpTime@distributed": {
+    "reason": "The oldest address of a network is read only until its cursor first reaches the finalized head; after that the cursor row answers alone.",
+    "flags": ["SEQ_SCAN_LARGE"],
+    "read_requests": 1,
+    "rows_scanned": 1
+  },
   "purser:GetInvoicePaymentFXBasis@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 8,
@@ -2093,6 +2105,18 @@
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 3,
     "rows_scanned": 19961
+  },
+  "purser:ListCryptoNativeFloors@declared": {
+    "reason": "The scanner checks every deposit address of a network, so it reads them all once per pass.",
+    "flags": ["SEQ_SCAN_LARGE"],
+    "read_requests": 4,
+    "rows_scanned": 22650
+  },
+  "purser:ListCryptoNativeFloors@distributed": {
+    "reason": "The scanner checks every deposit address of a network, so it reads them all once per pass.",
+    "flags": ["SEQ_SCAN_LARGE"],
+    "read_requests": 4,
+    "rows_scanned": 22650
   },
   "purser:ListCryptoPendingDepositMetrics@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
