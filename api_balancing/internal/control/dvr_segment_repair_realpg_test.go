@@ -360,3 +360,35 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 		t.Fatalf("after the settle: plan names restore %q and lacking %v, want neither", attempt, repaired)
 	}
 }
+
+// No repair step brings back media of an account that is being erased or is
+// closed or suspended: each refuses before it reads or writes the ledger.
+func TestSegmentRepairRefusesAnErasedAccount_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev, prevS3 := db, s3Client
+	db, s3Client = conn, &mockS3Client{}
+	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	seed := repairSeed{t: t, conn: conn}
+	const dvr = "erased-repair"
+	seed.recording(dvr, repairTenant, "completed")
+	seed.exec(`INSERT INTO foghorn.tenant_erasures (tenant_id) VALUES ($1::uuid)`, repairTenant)
+	steps := map[string]func() error{
+		"plan": func() error {
+			_, err := PlanDVRSegmentRepair(t.Context(), &foghornpb.PlanDVRSegmentRepairRequest{TenantId: repairTenant, DvrHash: dvr})
+			return err
+		},
+		"commit": func() error {
+			_, err := CommitDVRSegmentRepair(t.Context(), &foghornpb.CommitDVRSegmentRepairRequest{TenantId: repairTenant, DvrHash: dvr}, "operator")
+			return err
+		},
+		"settle": func() error {
+			_, err := SettleDVRSegmentRepairChapter(t.Context(), &foghornpb.SettleDVRSegmentRepairChapterRequest{TenantId: repairTenant, DvrHash: dvr, ChapterId: "c1"})
+			return err
+		},
+	}
+	for name, step := range steps {
+		if err := step(); status.Code(err) != codes.FailedPrecondition {
+			t.Errorf("%s of an erased account: %v, want FailedPrecondition", name, err)
+		}
+	}
+}

@@ -50,12 +50,14 @@ func TestDVRSegmentRepairKeepsCustomersApart(t *testing.T) {
 		if err := call(customer, tenantA); status.Code(err) != codes.PermissionDenied {
 			t.Fatalf("%s: customer B's session reached customer A's recording: %v", name, err)
 		}
+		mock.ExpectQuery("IsTenantInactiveInCell").WithArgs(tenantB).WillReturnRows(sqlmock.NewRows([]string{"inactive"}).AddRow(false))
 		mock.ExpectQuery("GetDVRSegmentRepairRecording").WithArgs("dvra", tenantB).WillReturnError(sql.ErrNoRows)
 		if err := call(operator, tenantB); status.Code(err) != codes.NotFound {
 			t.Fatalf("%s: customer A's recording named under customer B: %v, want NotFound", name, err)
 		}
 		// Named under its owner the recording is found; this cell has no
 		// object store, so the repair stops there.
+		mock.ExpectQuery("IsTenantInactiveInCell").WithArgs(tenantA).WillReturnRows(sqlmock.NewRows([]string{"inactive"}).AddRow(false))
 		mock.ExpectQuery("GetDVRSegmentRepairRecording").WithArgs("dvra", tenantA).
 			WillReturnRows(sqlmock.NewRows([]string{"status", "s3_url", "stream_internal_name", "recording_node"}).AddRow("completed", "", "live", "edge-1"))
 		if err := call(operator, tenantA); status.Code(err) != codes.Unavailable {

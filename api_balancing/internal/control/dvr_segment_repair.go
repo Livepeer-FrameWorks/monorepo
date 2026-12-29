@@ -80,6 +80,15 @@ func loadSegmentRepairRecording(ctx context.Context, tenantID, hash string) (seg
 		return segmentRepairRecording{}, status.Error(codes.InvalidArgument, "invalid tenant or recording")
 	}
 	q := foghorndb.New(db)
+	// A repair brings media back, so it refuses an account being erased,
+	// closed or suspended, as an undelete does.
+	inactive, err := q.IsTenantInactiveInCell(ctx, tenantID)
+	if err != nil {
+		return segmentRepairRecording{}, status.Errorf(codes.Unavailable, "read the account's state: %v", err)
+	}
+	if inactive {
+		return segmentRepairRecording{}, status.Error(codes.FailedPrecondition, "the account is closed, suspended or being erased; its media is not repaired")
+	}
 	row, err := q.GetDVRSegmentRepairRecording(ctx, foghorndb.GetDVRSegmentRepairRecordingParams{ArtifactHash: hash, TenantID: tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return segmentRepairRecording{}, status.Error(codes.NotFound, "recording was not found on this cell")
