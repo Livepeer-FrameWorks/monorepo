@@ -2,10 +2,12 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -199,7 +201,7 @@ func probeMainMedia(ctx context.Context, source string) (tracks []assetRestoreTr
 		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "stream=index,codec_name,codec_type",
 		"-show_entries", "packet=stream_index,pts_time,duration_time", "-of", "compact", target).Output()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("ffprobe could not read %s: %w", redactURL(source), err)
+		return nil, nil, nil, fmt.Errorf("ffprobe could not read %s: %w", redactURL(source), probeFailure(err))
 	}
 	tracks = parseAssetRestoreTracks(string(out))
 	main = mainTrackIndexes(tracks)
@@ -256,12 +258,45 @@ func mainTrackIndexes(tracks []assetRestoreTrack) []int {
 	return []int{video, audio}
 }
 
-// redactURL drops a presigned URL's query, which carries its signature.
-func redactURL(source string) string {
-	if before, _, ok := strings.Cut(source, "?"); ok {
-		return before
+// redactURL drops the query of every HTTP(S) URL in text, which in a
+// presigned URL carries its signature: errors and ffmpeg or ffprobe output
+// pass through it before they are shown.
+func redactURL(text string) string {
+	return urlQuery.ReplaceAllString(text, "$1")
+}
+
+// urlQuery matches an HTTP(S) URL with its query, the presigned signature of
+// a storage URL, up to the next space or quote.
+var urlQuery = regexp.MustCompile(`(https?://[^\s?"']+)\?[^\s"']*`)
+
+// redactedError is err with the query of every URL in its text left out; it
+// still unwraps to err.
+type redactedError struct{ err error }
+
+func (e redactedError) Error() string { return redactURL(e.err.Error()) }
+func (e redactedError) Unwrap() error { return e.err }
+
+// toolFailure is why ffmpeg or ffprobe failed: err with the tool's output,
+// the query of every URL in it left out.
+func toolFailure(err error, out []byte) error {
+	return redactedError{fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))}
+}
+
+// probeFailure is why ffprobe or ffmpeg could not read a source: err with the
+// last lines the tool wrote to stderr, every URL's query redacted from them.
+func probeFailure(err error) error {
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) {
+		return err
 	}
-	return source
+	lines := strings.Split(strings.TrimSpace(redactURL(string(exit.Stderr))), "\n")
+	if len(lines) > 3 {
+		lines = lines[len(lines)-3:]
+	}
+	if detail := strings.TrimSpace(strings.Join(lines, "; ")); detail != "" {
+		return fmt.Errorf("%w: %s", err, detail)
+	}
+	return err
 }
 
 // buildChapterSplice writes the spliced media of one chapter into dir and
@@ -296,7 +331,7 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 			"-reset_timestamps", "1", filepath.Join(dir, "run_%04d.ts"))
 	}
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); runErr != nil {
-		return "", fmt.Errorf("ffmpeg could not cut the published media into its runs: %w: %s", runErr, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("ffmpeg could not cut the published media into its runs: %w", toolFailure(runErr, out))
 	}
 	for i, r := range runs {
 		_, _, packets, probeErr := probeMainMedia(ctx, runPath(i))
@@ -349,7 +384,7 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 	outPath := filepath.Join(dir, "spliced.mkv")
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-protocol_whitelist", "file",
 		"-i", listPath, "-map", "0", "-c", "copy", "-f", "matroska", outPath).CombinedOutput(); runErr != nil {
-		return "", fmt.Errorf("ffmpeg could not join the spliced media: %w: %s", runErr, strings.TrimSpace(string(out)))
+		return "", fmt.Errorf("ffmpeg could not join the spliced media: %w", toolFailure(runErr, out))
 	}
 	_, _, packets, err := probeMainMedia(ctx, outPath)
 	if err != nil {
@@ -372,7 +407,7 @@ func pieceVideoLead(ctx context.Context, path string) (int64, error) {
 	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "file", "-show_entries",
 		"format=start_time:stream=codec_type,start_time", "-of", "compact", path).Output()
 	if err != nil {
-		return 0, fmt.Errorf("ffprobe could not read it: %w", err)
+		return 0, fmt.Errorf("ffprobe could not read it: %w", probeFailure(err))
 	}
 	formatStart, videoStart := -1.0, -1.0
 	for _, line := range strings.Split(string(out), "\n") {
@@ -422,7 +457,7 @@ func copyMainTracks(ctx context.Context, source, path string, want int) error {
 	}
 	args = append(args, "-c", "copy", "-f", "mpegts", path)
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); runErr != nil {
-		return fmt.Errorf("ffmpeg could not copy it: %w: %s", runErr, strings.TrimSpace(string(out)))
+		return fmt.Errorf("ffmpeg could not copy it: %w", toolFailure(runErr, out))
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -305,5 +306,82 @@ func TestCoveragePlacesByTimestampsWhenNoStoredCopyHasAnObject(t *testing.T) {
 	}
 	if s.GetMediaStartMs() != 50000 || s.GetMediaEndMs() != 74000 {
 		t.Fatalf("span [%d,%d), want [50000,74000)", s.GetMediaStartMs(), s.GetMediaEndMs())
+	}
+}
+
+// A rebuild settles the segments it spliced in and names the other rows the
+// published file it was built from holds. That file was built without the
+// spliced segments, so their stored copies, here the chapter's only ones, are
+// never compared with it: the file is placed by its timestamps among the
+// other rows, which have no stored copy.
+func TestPublishedCoveredLeavesTheSplicedSegmentsOutOfTheComparison(t *testing.T) {
+	rows := chapterLedgerRows(6)
+	rows[3].DownloadUrl = "https://storage.test/3.ts"
+	prevTracks, prevFrames := probeCoverageTracks, probeKeyframes
+	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
+		return [][]mediaSpan{runPackets([]mediaSpan{{0, 18000}, {24000, 36000}})}, nil
+	}
+	probeKeyframes = func(_ context.Context, source string) ([]keyframe, error) {
+		if source == "/published.mkv" {
+			var file []keyframe
+			for _, n := range []int{0, 1, 2, 4, 5} {
+				file = append(file, segmentPictures(n, int64(n)*6000)...)
+			}
+			return file, nil
+		}
+		if source == rows[3].DownloadUrl {
+			return segmentPictures(3, 90000), nil
+		}
+		return nil, fmt.Errorf("no such object %s", source)
+	}
+	t.Cleanup(func() { probeCoverageTracks, probeKeyframes = prevTracks, prevFrames })
+	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", ActualMediaStartMs: 50000, Ledger: rows}
+	var out bytes.Buffer
+	covered, err := publishedCovered(t.Context(), &out, chapterRebuild{Published: "/published.mkv"}, chapter, []string{"3.ts"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"0.ts", "1.ts", "2.ts", "4.ts", "5.ts"}; !slices.Equal(covered, want) {
+		t.Fatalf("covered %v, want %v; output:\n%s", covered, want, out.String())
+	}
+}
+
+// A probe that fails says why in ffprobe's own words, with the URL's
+// signature left out.
+func TestProbeFailureCarriesFFprobeReasonWithoutTheSignature(t *testing.T) {
+	if _, err := exec.LookPath("ffprobe"); err != nil {
+		t.Skip("ffprobe is not installed")
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	_, _, _, err := probeMainMedia(t.Context(), srv.URL+"/vod/a.mkv.att-1?X-Amz-Signature=secret")
+	if err == nil || !strings.Contains(err.Error(), "403") || strings.Contains(err.Error(), "secret") {
+		t.Fatalf("err %v, want ffprobe's 403 without the signature", err)
+	}
+}
+
+// No error shows a presigned URL's signature: not a failed PUT of a segment
+// copy, not a failed GET of a stored copy, and not ffmpeg's or ffprobe's own
+// output, which echoes the URLs it read.
+func TestErrorsAndToolOutputCarryNoURLSignature(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	signed := srv.URL + "/seg.ts?X-Amz-Credential=key&X-Amz-Signature=secret"
+	srv.Close()
+	copyPath := filepath.Join(t.TempDir(), "seg.ts")
+	if err := os.WriteFile(copyPath, []byte("ts"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := uploadSegmentCopy(t.Context(), copyPath, signed)
+	get := storedObjectExists(t.Context(), signed)
+	tool := toolFailure(errors.New("exit status 1"), []byte("[in#0] Error opening input "+signed+": Connection refused\nhttps://b.test/x.ts?X-Amz-Signature=secret2 failed"))
+	for name, err := range map[string]error{"PUT": put, "GET": get, "ffmpeg output": tool} {
+		if err == nil || strings.Contains(err.Error(), "Signature") || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s: %v, want an error without the signature", name, err)
+		}
+		if !strings.Contains(err.Error(), "seg.ts") {
+			t.Fatalf("%s: %v, want the URL without its query", name, err)
+		}
 	}
 }

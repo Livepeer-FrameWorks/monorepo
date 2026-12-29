@@ -543,7 +543,7 @@ func uploadSegmentCopy(ctx context.Context, path, url string) error {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("upload failed: %w", err)
+		return fmt.Errorf("upload failed: %w", redactedError{err})
 	}
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK {
@@ -648,10 +648,18 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 
 // publishedCovered names the chapter's ledger rows, other than exclude, that
 // the published file the splice was built from holds (placeRestoredFile): the
-// rebuilt media holds them too, so the settle records them. When the file's
+// rebuilt media holds them too, so the settle records them. The file was
+// built without the excluded rows, the segments spliced in, so they are left
+// out of its placement: their stored copies are not in it. When the file's
 // place cannot be proven it names none and says why.
 func publishedCovered(ctx context.Context, w io.Writer, rebuild chapterRebuild, chapter *foghornpb.DVRSegmentRepairChapter, exclude []string) ([]string, error) {
-	if len(chapter.GetLedger()) == 0 {
+	var ledger []*foghornpb.DVRSegmentRepairRow
+	for _, row := range chapter.GetLedger() {
+		if !slices.Contains(exclude, row.GetSegmentName()) {
+			ledger = append(ledger, row)
+		}
+	}
+	if len(ledger) == 0 {
 		return nil, nil
 	}
 	tracks, err := probeCoverageTracks(ctx, rebuild.Published)
@@ -660,7 +668,7 @@ func publishedCovered(ctx context.Context, w io.Writer, rebuild chapterRebuild, 
 	}
 	// The splice's own offset may be its default when no hole matched, so the
 	// place is proven again here.
-	placement, err := placeRestoredFile(ctx, rebuild.Published, tracks, chapter.GetLedger())
+	placement, err := placeRestoredFile(ctx, rebuild.Published, tracks, ledger)
 	if err != nil {
 		return nil, err
 	}

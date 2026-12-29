@@ -45,7 +45,7 @@ func storedObjectExists(ctx context.Context, url string) error {
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	response, err := client.Do(request)
 	if err != nil {
-		return fmt.Errorf("read %s: %w", redactURL(url), err)
+		return fmt.Errorf("read %s: %w", redactURL(url), redactedError{err})
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16)) //nolint:errcheck // drained only to reuse the connection
@@ -76,7 +76,7 @@ var probeKeyframes = func(ctx context.Context, source string) ([]keyframe, error
 		"-skip_frame", "nokey", "-copyts", "-i", target, "-map", "0:v:0", "-fps_mode", "passthrough",
 		"-enc_time_base:v", "demux", "-f", "framemd5", "-").Output()
 	if err != nil {
-		return nil, fmt.Errorf("ffmpeg could not read the key frames of %s: %w", redactURL(source), err)
+		return nil, fmt.Errorf("ffmpeg could not read the key frames of %s: %w", redactURL(source), probeFailure(err))
 	}
 	return keyframesFromFrameMD5(string(out))
 }

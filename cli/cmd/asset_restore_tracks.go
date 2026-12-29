@@ -48,7 +48,7 @@ func probeAssetRestoreSourceTracks(ctx context.Context, from string, withPackets
 	}
 	out, err := exec.CommandContext(ctx, "ffprobe", append(args, "-of", "compact", target)...).Output()
 	if err != nil {
-		return nil, fmt.Errorf("ffprobe could not read the tracks of %s: %w", from, err)
+		return nil, fmt.Errorf("ffprobe could not read the tracks of %s: %w", redactURL(from), probeFailure(err))
 	}
 	return parseAssetRestoreTracks(string(out)), nil
 }

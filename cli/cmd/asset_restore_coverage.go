@@ -32,7 +32,7 @@ var probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpa
 		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "stream=index,codec_name,codec_type",
 		"-show_entries", "packet=stream_index,pts_time,duration_time", "-of", "compact", target).Output()
 	if err != nil {
-		return nil, fmt.Errorf("ffprobe could not read %s: %w", redactURL(source), err)
+		return nil, fmt.Errorf("ffprobe could not read %s: %w", redactURL(source), probeFailure(err))
 	}
 	return coverageTracksFromProbe(string(out))
 }
