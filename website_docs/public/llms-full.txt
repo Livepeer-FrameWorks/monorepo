@@ -36104,14 +36104,16 @@ may hold a relay cache of it.
 A chapter can be repaired while edges still hold its previous version, once
 no finalize of it is running. Foghorn keeps those copies out of routing and
 tells the nodes to drop them, as after a chapter is finalized again; a node
-that misses the request is told again on its next report. Unless a node holds
-a copy of the repaired size, it stops every stream that reads its copy of the
-previous version or reads the asset through its relay, so their viewers
-reconnect to the repaired media, and then removes the copy. A forced index job
-also stops the stream whose index it replaces. Edges tell the
-previous version only by its size, so a repaired file of the stored size,
-or of the size an edge copy has, waits until no edge holds a complete copy.
-A VOD that is not a chapter also waits until no edge holds a complete copy.
+that misses the request is told again on its next report. The request names
+the repaired size and the new stored object, so a node drops a copy of the
+repaired or the stored size too: it stops every stream that reads its copy or
+reads the asset through its relay, so their viewers reconnect to the repaired
+media, and then removes the copy. A forced index job also stops the stream
+whose index it replaces. A node whose Helmsman predates the object version
+keeps a copy of the repaired size; that copy stays out of routing and the node
+is told again until its update drops it. A chapter repair waits while an edge
+holds a complete copy of unknown size, and a VOD that is not a chapter waits
+until no edge holds a complete copy.
 
 ### frameworks storage audit
 

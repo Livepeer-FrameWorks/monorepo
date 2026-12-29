@@ -133,6 +133,16 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 	}); err != nil || n != 0 {
 		t.Fatalf("retell of a version the row no longer names changed %d rows, %v; want 0", n, err)
 	}
+	// A node on a Helmsman that ignores the object version keeps a same-size
+	// copy and answers without a version: the versioned drop stays open, so the
+	// copy stays out of routing and the node is told again until its update
+	// drops it.
+	HandleVodVersionDropResult(t.Context(), "edge-b", &ipcpb.VodVersionDropResult{
+		VodHash: hash, RequestId: "req-5", CurrentSizeBytes: 9000, Outcome: ipcpb.VodVersionDropResult_OUTCOME_NOT_HELD,
+	})
+	if b := mustDrop(t, q, hash, "edge-b"); b.Outcome != "told" {
+		t.Fatalf("edge-b's versioned drop after an answer naming no version = %+v, want it still told", b)
+	}
 	if n, err := q.RetellReplacedCopyDrop(t.Context(), foghorndb.RetellReplacedCopyDropParams{
 		ArtifactHash: hash, NodeID: "edge-b", RequestID: "req-7", CurrentSizeBytes: 9000, CurrentObjectVersion: "v9",
 	}); err != nil || n != 1 {

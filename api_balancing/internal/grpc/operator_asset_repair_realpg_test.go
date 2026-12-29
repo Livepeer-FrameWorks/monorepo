@@ -3,12 +3,14 @@
 package grpc
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -178,8 +180,9 @@ func TestOperatorRepairPublishesResizedChapterOverEdgeCopy_RealPG(t *testing.T) 
 }
 
 // Repair only replaces media whose previous copies the platform can drop:
-// a chapter's, of another size than every copy. Otherwise it waits and says
-// for what.
+// a chapter's whose every copy has a known size. The drop names the published
+// object, so a copy of the repaired or the stored size is dropped like any
+// other. Otherwise repair waits and says for what.
 func TestOperatorRepairRefusesWhatEdgesCannotTellApart_RealPG(t *testing.T) {
 	const stored, repaired = int64(1000), int64(1500)
 	f := newRepairFixture(t, repaired)
@@ -187,8 +190,12 @@ func TestOperatorRepairRefusesWhatEdgesCannotTellApart_RealPG(t *testing.T) {
 	f.addEdgeCopy(t, "upload", "edge-a", stored)
 	f.insertStoredVOD(t, "clip", "clip", stored, "", "")
 	f.insertStoredVOD(t, "refinalizing", "vod", stored, "closed", "edge-a")
+	f.insertStoredVOD(t, "unknownsize", "vod", stored, "frozen", "edge-a")
+	f.addEdgeCopy(t, "unknownsize", "edge-b", 0)
 	f.insertStoredVOD(t, "samesize", "vod", stored, "frozen", "edge-a")
 	f.addEdgeCopy(t, "samesize", "edge-b", repaired)
+	f.insertStoredVOD(t, "storedsize", "vod", stored, "frozen", "edge-a")
+	f.addEdgeCopy(t, "storedsize", "edge-b", stored)
 
 	for _, tc := range []struct {
 		hash, message string
@@ -196,11 +203,36 @@ func TestOperatorRepairRefusesWhatEdgesCannotTellApart_RealPG(t *testing.T) {
 		{"upload", "until no edge holds a complete copy"},
 		{"clip", "not clips"},
 		{"refinalizing", "being finalized again"},
-		{"samesize", "until no edge holds a complete copy"},
+		{"unknownsize", "until no edge holds a complete copy of unknown size"},
 	} {
 		if _, err := f.begin(tc.hash, repaired, true); status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), tc.message) {
 			t.Fatalf("repair of %s: %v, want %q", tc.hash, err, tc.message)
 		}
+	}
+	var dropSize uint64
+	var dropVersion string
+	previousDrop := replaceNodeArtifactVersion
+	replaceNodeArtifactVersion = func(_ context.Context, _, _ string, size uint64, objectVersion string) map[string]error {
+		dropSize, dropVersion = size, objectVersion
+		return nil
+	}
+	t.Cleanup(func() { replaceNodeArtifactVersion = previousDrop })
+	previousVersion := control.ObjectVersion(f.mediaKey(t, "samesize"))
+	sameSize, err := f.begin("samesize", repaired, true)
+	if err != nil {
+		t.Fatalf("repair of a chapter with an edge copy of the repaired size: %v", err)
+	}
+	if _, err = f.server.CompleteAssetRestore(diagnoseCtx("jwt", "operator", true), &foghornpb.CompleteAssetRestoreRequest{
+		TenantId: f.tenant, ArtifactHash: "samesize", AttemptId: sameSize.GetAttemptId()}); err != nil {
+		t.Fatalf("publish of a repair of the size an edge copy has: %v", err)
+	}
+	// The edge copy has the repaired size; the drop tells it apart by the
+	// published object.
+	if published := control.ObjectVersion(f.mediaKey(t, "samesize")); dropSize != uint64(repaired) || dropVersion != published || published == previousVersion {
+		t.Fatalf("drop named size %d version %q, want %d and the published object %q replacing %q", dropSize, dropVersion, repaired, published, previousVersion)
+	}
+	if _, err := f.begin("storedsize", stored, true); err != nil {
+		t.Fatalf("repair of a chapter at its stored size over an edge copy: %v", err)
 	}
 
 	f.exec(t, `DELETE FROM foghorn.artifact_nodes WHERE artifact_hash = 'upload'`)
