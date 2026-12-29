@@ -840,7 +840,12 @@ type PrepareArtifactResponse struct {
 	PeerRelaySourceClusterId string `protobuf:"bytes,21,opt,name=peer_relay_source_cluster_id,json=peerRelaySourceClusterId,proto3" json:"peer_relay_source_cluster_id,omitempty"`
 	// Finalized MediaTrack array for the returned bytes, in catalog JSON format.
 	// Empty when the origin has no inventory or predates this field.
-	TracksJson    string `protobuf:"bytes,22,opt,name=tracks_json,json=tracksJson,proto3" json:"tracks_json,omitempty"`
+	TracksJson string `protobuf:"bytes,22,opt,name=tracks_json,json=tracksJson,proto3" json:"tracks_json,omitempty"`
+	// Opaque token of the stored object url reads, which changes with every
+	// publish of the artifact's media (an operator repair, a chapter finalized
+	// again) even when the size does not. Empty for a peer-relay answer and
+	// from an origin that predates this field.
+	ObjectVersion string `protobuf:"bytes,23,opt,name=object_version,json=objectVersion,proto3" json:"object_version,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -997,6 +1002,13 @@ func (x *PrepareArtifactResponse) GetPeerRelaySourceClusterId() string {
 func (x *PrepareArtifactResponse) GetTracksJson() string {
 	if x != nil {
 		return x.TracksJson
+	}
+	return ""
+}
+
+func (x *PrepareArtifactResponse) GetObjectVersion() string {
+	if x != nil {
+		return x.ObjectVersion
 	}
 	return ""
 }
@@ -3170,8 +3182,17 @@ type ForwardArtifactCommandRequest struct {
 	TenantId          string                 `protobuf:"bytes,3,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
 	StreamId          string                 `protobuf:"bytes,4,opt,name=stream_id,json=streamId,proto3" json:"stream_id,omitempty"`                                // Optional, used by StopDVR for stream context
 	RequestedByUserId string                 `protobuf:"bytes,5,opt,name=requested_by_user_id,json=requestedByUserId,proto3" json:"requested_by_user_id,omitempty"` // Optional, deletion requester for the artifact_deleted audit event
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// replaced_artifact_version: the current version the sending origin cell
+	// published. The receiving cell acts only on what the origin answers when
+	// asked directly; a command that disagrees with that answer is stale and
+	// drops nothing.
+	CurrentSizeBytes     uint64 `protobuf:"varint,6,opt,name=current_size_bytes,json=currentSizeBytes,proto3" json:"current_size_bytes,omitempty"`
+	CurrentObjectVersion string `protobuf:"bytes,7,opt,name=current_object_version,json=currentObjectVersion,proto3" json:"current_object_version,omitempty"`
+	// The cell that sends the command. replaced_artifact_version is accepted
+	// only from the origin cell the receiver's pointer records.
+	SenderClusterId string `protobuf:"bytes,8,opt,name=sender_cluster_id,json=senderClusterId,proto3" json:"sender_cluster_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ForwardArtifactCommandRequest) Reset() {
@@ -3235,6 +3256,27 @@ func (x *ForwardArtifactCommandRequest) GetStreamId() string {
 func (x *ForwardArtifactCommandRequest) GetRequestedByUserId() string {
 	if x != nil {
 		return x.RequestedByUserId
+	}
+	return ""
+}
+
+func (x *ForwardArtifactCommandRequest) GetCurrentSizeBytes() uint64 {
+	if x != nil {
+		return x.CurrentSizeBytes
+	}
+	return 0
+}
+
+func (x *ForwardArtifactCommandRequest) GetCurrentObjectVersion() string {
+	if x != nil {
+		return x.CurrentObjectVersion
+	}
+	return ""
+}
+
+func (x *ForwardArtifactCommandRequest) GetSenderClusterId() string {
+	if x != nil {
+		return x.SenderClusterId
 	}
 	return ""
 }
@@ -3810,7 +3852,7 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x12requesting_cluster\x18\x03 \x01(\tR\x11requestingCluster\x12#\n" +
 	"\rartifact_type\x18\x04 \x01(\tR\fartifactType\x12\x1b\n" +
 	"\ttenant_id\x18\x05 \x01(\tR\btenantIdJ\x04\b\x06\x10\aJ\x04\b\a\x10\bR\fdvr_start_msR\n" +
-	"dvr_end_ms\"\xae\a\n" +
+	"dvr_end_ms\"\xd5\a\n" +
 	"\x17PrepareArtifactResponse\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x1d\n" +
 	"\n" +
@@ -3833,7 +3875,8 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x1edvr_latest_chapter_playback_id\x18\x14 \x01(\tR\x1advrLatestChapterPlaybackId\x12>\n" +
 	"\x1cpeer_relay_source_cluster_id\x18\x15 \x01(\tR\x18peerRelaySourceClusterId\x12\x1f\n" +
 	"\vtracks_json\x18\x16 \x01(\tR\n" +
-	"tracksJson\x1a>\n" +
+	"tracksJson\x12%\n" +
+	"\x0eobject_version\x18\x17 \x01(\tR\robjectVersion\x1a>\n" +
 	"\x10SegmentUrlsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01J\x04\b\x04\x10\x05J\x04\b\v\x10\fJ\x04\b\r\x10\x0eJ\x04\b\x0f\x10\x10R\x11est_ready_secondsR\fdvr_segmentsR\x10peer_relay_tokenR\x15peer_relay_dtsh_token\"\xe4\x03\n" +
@@ -4044,13 +4087,16 @@ const file_foghorn_federation_proto_rawDesc = "" +
 	"\x1fMigrateArtifactMetadataResponse\x12%\n" +
 	"\x0emigrated_count\x18\x01 \x01(\x05R\rmigratedCount\x12%\n" +
 	"\x0ealready_exists\x18\x02 \x01(\x05R\ralreadyExists\x12\x14\n" +
-	"\x05error\x18\x03 \x01(\tR\x05error\"\xc9\x01\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error\"\xd9\x02\n" +
 	"\x1dForwardArtifactCommandRequest\x12\x18\n" +
 	"\acommand\x18\x01 \x01(\tR\acommand\x12#\n" +
 	"\rartifact_hash\x18\x02 \x01(\tR\fartifactHash\x12\x1b\n" +
 	"\ttenant_id\x18\x03 \x01(\tR\btenantId\x12\x1b\n" +
 	"\tstream_id\x18\x04 \x01(\tR\bstreamId\x12/\n" +
-	"\x14requested_by_user_id\x18\x05 \x01(\tR\x11requestedByUserId\"P\n" +
+	"\x14requested_by_user_id\x18\x05 \x01(\tR\x11requestedByUserId\x12,\n" +
+	"\x12current_size_bytes\x18\x06 \x01(\x04R\x10currentSizeBytes\x124\n" +
+	"\x16current_object_version\x18\a \x01(\tR\x14currentObjectVersion\x12*\n" +
+	"\x11sender_cluster_id\x18\b \x01(\tR\x0fsenderClusterId\"P\n" +
 	"\x1eForwardArtifactCommandResponse\x12\x18\n" +
 	"\ahandled\x18\x01 \x01(\bR\ahandled\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\"\xff\x03\n" +

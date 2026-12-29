@@ -16,12 +16,12 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// fileArtifactRows builds the 12-column row fillFileArtifactResolve scans.
+// fileArtifactRows builds the 13-column row fillFileArtifactResolve scans.
 func fileArtifactRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{
 		"s3_url", "size_bytes", "format", "dtsh_synced", "stream_internal_name",
 		"sync_status", "origin_cluster_id", "storage_cluster_id", "tenant_id", "artifact_type",
-		"active_dtsh_key", "durable_backend_local",
+		"active_dtsh_key", "durable_backend_local", "media_key",
 	})
 }
 
@@ -77,7 +77,7 @@ func TestFillFileArtifactResolve(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 			WillReturnRows(fileArtifactRows().AddRow(
 				"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
-				"synced", "", "", "t1", "vod", "", true))
+				"synced", "", "", "t1", "vod", "", true, ""))
 		resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 		fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod"}, resp, "node-1", log)
 		if resp.GetState() != ipcpb.AssetState_ASSET_STATE_PLAYABLE {
@@ -103,7 +103,7 @@ func TestFillFileArtifactResolve(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 			WillReturnRows(fileArtifactRows().AddRow(
 				"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
-				"synced", "", "", "tenant-b", "vod", "", true))
+				"synced", "", "", "tenant-b", "vod", "", true, ""))
 		resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 		fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod"}, resp, "byoc-a-node", log)
 		if resp.GetMediaPresignedUrl() != "" || resp.GetCurrentSizeBytes() != 0 {
@@ -121,7 +121,7 @@ func TestFillFileArtifactResolve(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 			WillReturnRows(fileArtifactRows().AddRow(
 				"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
-				"pending", "", "", "t1", "vod", "", false))
+				"pending", "", "", "t1", "vod", "", false, ""))
 		// Peer-relay fallback queries artifact_nodes for a local origin; none here.
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "node-1").WillReturnError(sql.ErrNoRows)
 		resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
@@ -345,7 +345,7 @@ func TestFillFileArtifactResolvePeerRelayExcludesRequester(t *testing.T) {
 	mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 		WillReturnRows(fileArtifactRows().AddRow(
 			"s3://bucket/key.mp4", int64(1234), "mp4", false, "stream1",
-			"pending", "", "", "t1", "vod", "", false))
+			"pending", "", "", "t1", "vod", "", false, ""))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "node-1").
 		WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("node-2", "https://edge-b.example:8443"))
 	mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("node-2").WillReturnError(sql.ErrNoRows)
@@ -433,7 +433,7 @@ func TestFillFileArtifactResolveCrossClusterPeerRelayNeverAddressesRequester(t *
 			mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 				WillReturnRows(fileArtifactRows().AddRow(
 					"", int64(1234), "mkv", false, "",
-					"pending", "demo-media", "", "t1", "vod", "", false))
+					"pending", "demo-media", "", "t1", "vod", "", false, ""))
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-1").WillReturnError(sql.ErrNoRows)
 			mock.ExpectQuery(`FROM foghorn.node_outputs`).WithArgs("edge-node-1").
 				WillReturnRows(sqlmock.NewRows([]string{"base_url", "outputs_json", "playback_formats_json"}).AddRow(tc.baseURL, "{}", ""))
@@ -493,7 +493,7 @@ func TestFillFileArtifactResolveLocalOriginNeverFederates(t *testing.T) {
 			mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 				WillReturnRows(fileArtifactRows().AddRow(
 					tc.s3URL, int64(1234), "mkv", false, "",
-					tc.sync, "staging-media-eu", "", "t1", "vod", "", false))
+					tc.sync, "staging-media-eu", "", "t1", "vod", "", false, ""))
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "fw-stg-edge-eu").WillReturnError(sql.ErrNoRows)
 
 			logger, hook := logrustest.NewNullLogger()
@@ -538,7 +538,7 @@ func TestFillFileArtifactResolveCrossClusterCarriesTheOriginsCurrentSize(t *test
 	mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 		WillReturnRows(fileArtifactRows().AddRow(
 			"", int64(1234), "mkv", false, "",
-			"synced", "demo-media", "", "t1", "vod", "", false))
+			"synced", "demo-media", "", "t1", "vod", "", false, ""))
 	mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-b").WillReturnError(sql.ErrNoRows)
 
 	resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}

@@ -284,8 +284,8 @@ func Init(log logging.Logger, m *HandlerMetrics, nodeID string) {
 	control.SetDeleteVodHandler(func(vodHash string) (uint64, error) {
 		return Current().DeleteVOD(vodHash)
 	})
-	control.SetDropReplacedVodHandler(func(vodHash string, currentSize uint64) (control.ReplacedVodDrop, error) {
-		return Current().DropReplacedVOD(vodHash, currentSize)
+	control.SetDropReplacedVodHandler(func(vodHash string, currentSize uint64, objectVersion string) (control.ReplacedVodDrop, error) {
+		return Current().DropReplacedVODVersion(vodHash, currentSize, objectVersion)
 	})
 	control.SetActiveProcessingJobsProvider(ActiveProcessingJobIDs)
 	initPlaybackGrants(logger)

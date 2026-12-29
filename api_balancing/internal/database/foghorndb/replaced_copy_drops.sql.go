@@ -199,7 +199,8 @@ func (q *Queries) ListRelayCacheHolderNodes(ctx context.Context, artifactHash st
 
 const listReplacedCopyDropsToRetell = `-- name: ListReplacedCopyDropsToRetell :many
 SELECT d.artifact_hash::text AS artifact_hash, d.node_id::text AS node_id,
-       d.current_size_bytes::bigint AS current_size_bytes, d.outcome::text AS outcome, d.tell_count::int AS tell_count
+       d.current_size_bytes::bigint AS current_size_bytes, d.current_object_version::text AS current_object_version,
+       d.outcome::text AS outcome, d.tell_count::int AS tell_count
 FROM foghorn.replaced_copy_drops d
 JOIN foghorn.artifacts a ON a.artifact_hash = d.artifact_hash
 WHERE d.node_id = ANY($1::text[])
@@ -218,16 +219,19 @@ type ListReplacedCopyDropsToRetellParams struct {
 }
 
 type ListReplacedCopyDropsToRetellRow struct {
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
-	NodeID           string `db:"node_id" json:"node_id"`
-	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
-	Outcome          string `db:"outcome" json:"outcome"`
-	TellCount        int32  `db:"tell_count" json:"tell_count"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID               string `db:"node_id" json:"node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	Outcome              string `db:"outcome" json:"outcome"`
+	TellCount            int32  `db:"tell_count" json:"tell_count"`
 }
 
 // The drop requests of the given nodes that were refused or not answered and
-// whose version is still the artifact's current one, once their backoff (one
-// minute per telling, at most ten) has passed.
+// whose size is still the artifact's current one, once their backoff (one
+// minute per telling, at most ten) has passed. A later replace of the same
+// size overwrites the row with its own object version, so a row always names
+// the newest version told.
 func (q *Queries) ListReplacedCopyDropsToRetell(ctx context.Context, arg ListReplacedCopyDropsToRetellParams) ([]ListReplacedCopyDropsToRetellRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReplacedCopyDropsToRetell, pq.Array(arg.NodeIds), arg.BaseBackoffSeconds, arg.RowLimit)
 	if err != nil {
@@ -241,7 +245,68 @@ func (q *Queries) ListReplacedCopyDropsToRetell(ctx context.Context, arg ListRep
 			&i.ArtifactHash,
 			&i.NodeID,
 			&i.CurrentSizeBytes,
+			&i.CurrentObjectVersion,
 			&i.Outcome,
+			&i.TellCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReplacedVersionPeerNoticesToRetell = `-- name: ListReplacedVersionPeerNoticesToRetell :many
+SELECT n.artifact_hash::text AS artifact_hash, n.peer_cluster_id::text AS peer_cluster_id,
+       n.tenant_id::text AS tenant_id, n.current_size_bytes::bigint AS current_size_bytes,
+       n.current_object_version::text AS current_object_version, n.tell_count::int AS tell_count
+FROM foghorn.replaced_version_peer_notices n
+JOIN foghorn.artifacts a ON a.artifact_hash = n.artifact_hash
+WHERE n.outcome = 'pending'
+  AND a.status = 'ready'
+  AND a.size_bytes = n.current_size_bytes
+  AND n.told_at < NOW() - make_interval(secs => $1::int * LEAST(GREATEST(n.tell_count, 1), 10))
+ORDER BY n.told_at
+LIMIT $2::int
+`
+
+type ListReplacedVersionPeerNoticesToRetellParams struct {
+	BaseBackoffSeconds int32 `db:"base_backoff_seconds" json:"base_backoff_seconds"`
+	RowLimit           int32 `db:"row_limit" json:"row_limit"`
+}
+
+type ListReplacedVersionPeerNoticesToRetellRow struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	PeerClusterID        string `db:"peer_cluster_id" json:"peer_cluster_id"`
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	TellCount            int32  `db:"tell_count" json:"tell_count"`
+}
+
+// The pending notices whose version is still the artifact's current one, once
+// their backoff (one minute per telling, at most ten) has passed.
+func (q *Queries) ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg ListReplacedVersionPeerNoticesToRetellParams) ([]ListReplacedVersionPeerNoticesToRetellRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacedVersionPeerNoticesToRetell, arg.BaseBackoffSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReplacedVersionPeerNoticesToRetellRow{}
+	for rows.Next() {
+		var i ListReplacedVersionPeerNoticesToRetellRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.PeerClusterID,
+			&i.TenantID,
+			&i.CurrentSizeBytes,
+			&i.CurrentObjectVersion,
 			&i.TellCount,
 		); err != nil {
 			return nil, err
@@ -312,14 +377,14 @@ func (q *Queries) ListSupersededRelayCaches(ctx context.Context, arg ListSuperse
 
 const recordReplacedCopyDropAnswer = `-- name: RecordReplacedCopyDropAnswer :execrows
 INSERT INTO foghorn.replaced_copy_drops (
-    artifact_hash, node_id, tenant_id, current_size_bytes, request_id, outcome, reason,
+    artifact_hash, node_id, tenant_id, current_size_bytes, current_object_version, request_id, outcome, reason,
     held_size_bytes, relay_cache_bytes, tell_count, told_at, answered_at
 )
 SELECT a.artifact_hash, $1::text, a.tenant_id, $2::bigint,
-       $3::text, $4::text, $5::text,
-       $6::bigint, $7::bigint, 0, NOW(), NOW()
+       $3::text, $4::text, $5::text, $6::text,
+       $7::bigint, $8::bigint, 0, NOW(), NOW()
 FROM foghorn.artifacts a
-WHERE a.artifact_hash = $8::text
+WHERE a.artifact_hash = $9::text
 ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     outcome = EXCLUDED.outcome,
     reason = EXCLUDED.reason,
@@ -327,17 +392,19 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     relay_cache_bytes = EXCLUDED.relay_cache_bytes,
     answered_at = NOW()
 WHERE foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+  AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
 `
 
 type RecordReplacedCopyDropAnswerParams struct {
-	NodeID           string `db:"node_id" json:"node_id"`
-	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
-	RequestID        string `db:"request_id" json:"request_id"`
-	Outcome          string `db:"outcome" json:"outcome"`
-	Reason           string `db:"reason" json:"reason"`
-	HeldSizeBytes    int64  `db:"held_size_bytes" json:"held_size_bytes"`
-	RelayCacheBytes  int64  `db:"relay_cache_bytes" json:"relay_cache_bytes"`
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID               string `db:"node_id" json:"node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	RequestID            string `db:"request_id" json:"request_id"`
+	Outcome              string `db:"outcome" json:"outcome"`
+	Reason               string `db:"reason" json:"reason"`
+	HeldSizeBytes        int64  `db:"held_size_bytes" json:"held_size_bytes"`
+	RelayCacheBytes      int64  `db:"relay_cache_bytes" json:"relay_cache_bytes"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
 }
 
 // The node's answer to a drop request, or its report of a previous version it
@@ -347,6 +414,7 @@ func (q *Queries) RecordReplacedCopyDropAnswer(ctx context.Context, arg RecordRe
 	result, err := q.db.ExecContext(ctx, recordReplacedCopyDropAnswer,
 		arg.NodeID,
 		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
 		arg.RequestID,
 		arg.Outcome,
 		arg.Reason,
@@ -362,43 +430,151 @@ func (q *Queries) RecordReplacedCopyDropAnswer(ctx context.Context, arg RecordRe
 
 const recordReplacedCopyDropTold = `-- name: RecordReplacedCopyDropTold :exec
 INSERT INTO foghorn.replaced_copy_drops (
-    artifact_hash, node_id, tenant_id, current_size_bytes, request_id, outcome, tell_count, told_at
+    artifact_hash, node_id, tenant_id, current_size_bytes, current_object_version, request_id, outcome, tell_count, told_at
 )
 SELECT a.artifact_hash, $1::text, a.tenant_id, $2::bigint,
-       $3::text, 'told', 1, NOW()
+       $3::text, $4::text, 'told', 1, NOW()
 FROM foghorn.artifacts a
-WHERE a.artifact_hash = $4::text
+WHERE a.artifact_hash = $5::text
 ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     request_id = EXCLUDED.request_id,
     outcome = 'told',
     reason = '',
     tell_count = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                       AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                       THEN foghorn.replaced_copy_drops.tell_count + 1 ELSE 1 END,
     held_size_bytes = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                            AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                            THEN foghorn.replaced_copy_drops.held_size_bytes ELSE 0 END,
     relay_cache_bytes = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                              AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                              THEN foghorn.replaced_copy_drops.relay_cache_bytes ELSE 0 END,
     current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
     answered_at = NULL
 `
 
 type RecordReplacedCopyDropToldParams struct {
-	NodeID           string `db:"node_id" json:"node_id"`
-	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
-	RequestID        string `db:"request_id" json:"request_id"`
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID               string `db:"node_id" json:"node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	RequestID            string `db:"request_id" json:"request_id"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
 }
 
-// A request to drop a previous version of an artifact went to the node. A
-// request for the same current version counts one more telling; a request
-// for another current version starts over.
+// A request to drop a previous version of an artifact went to the node, or
+// could not reach it and is sent again once the node is connected. A request
+// for the same current version counts one more telling; a request for another
+// current version starts over.
 func (q *Queries) RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error {
 	_, err := q.db.ExecContext(ctx, recordReplacedCopyDropTold,
 		arg.NodeID,
 		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
 		arg.RequestID,
 		arg.ArtifactHash,
 	)
+	return err
+}
+
+const recordReplacedVersionPeerAnswer = `-- name: RecordReplacedVersionPeerAnswer :execrows
+UPDATE foghorn.replaced_version_peer_notices
+SET outcome = CASE WHEN $1::text = '' THEN 'answered' ELSE 'pending' END,
+    last_error = $1::text,
+    answered_at = CASE WHEN $1::text = '' THEN NOW() ELSE NULL END
+WHERE artifact_hash = $2::text
+  AND peer_cluster_id = $3::text
+  AND current_size_bytes = $4::bigint
+  AND current_object_version = $5::text
+`
+
+type RecordReplacedVersionPeerAnswerParams struct {
+	LastError            string `db:"last_error" json:"last_error"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	PeerClusterID        string `db:"peer_cluster_id" json:"peer_cluster_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+}
+
+// The peer answered the notice of this version, or failed to (last_error set,
+// still pending). An answer about another version than the recorded one
+// changes nothing.
+func (q *Queries) RecordReplacedVersionPeerAnswer(ctx context.Context, arg RecordReplacedVersionPeerAnswerParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordReplacedVersionPeerAnswer,
+		arg.LastError,
+		arg.ArtifactHash,
+		arg.PeerClusterID,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const recordReplacedVersionPeerNotice = `-- name: RecordReplacedVersionPeerNotice :exec
+INSERT INTO foghorn.replaced_version_peer_notices (
+    artifact_hash, peer_cluster_id, tenant_id, current_size_bytes, current_object_version, outcome, tell_count, told_at
+)
+SELECT a.artifact_hash, $1::text, a.tenant_id, $2::bigint,
+       $3::text, 'pending', 1, NOW()
+FROM foghorn.artifacts a
+WHERE a.artifact_hash = $4::text
+  AND a.tenant_id = $5::uuid
+ON CONFLICT (artifact_hash, peer_cluster_id) DO UPDATE SET
+    outcome = 'pending',
+    last_error = '',
+    tell_count = CASE WHEN foghorn.replaced_version_peer_notices.current_size_bytes = EXCLUDED.current_size_bytes
+                       AND foghorn.replaced_version_peer_notices.current_object_version = EXCLUDED.current_object_version
+                      THEN foghorn.replaced_version_peer_notices.tell_count + 1 ELSE 1 END,
+    current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
+    told_at = NOW(),
+    answered_at = NULL
+`
+
+type RecordReplacedVersionPeerNoticeParams struct {
+	PeerClusterID        string `db:"peer_cluster_id" json:"peer_cluster_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+}
+
+// This origin cell is about to tell a peer cell of a replaced version. A
+// notice of the same version counts one more telling; a newer version starts
+// over and an answer to an older one no longer settles the row.
+func (q *Queries) RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) error {
+	_, err := q.db.ExecContext(ctx, recordReplacedVersionPeerNotice,
+		arg.PeerClusterID,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+		arg.ArtifactHash,
+		arg.TenantID,
+	)
+	return err
+}
+
+const setFederatedPointerCurrentSize = `-- name: SetFederatedPointerCurrentSize :exec
+UPDATE foghorn.artifacts
+SET size_bytes = $1::bigint
+WHERE artifact_hash = $2::text
+  AND tenant_id = $3::uuid
+  AND federated_pointer = true
+  AND status <> 'deleted'
+`
+
+type SetFederatedPointerCurrentSizeParams struct {
+	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// A peer cell's pointer takes the size its origin cell answers after a
+// replace there, so this cell's drop ledger retells at the current size.
+func (q *Queries) SetFederatedPointerCurrentSize(ctx context.Context, arg SetFederatedPointerCurrentSizeParams) error {
+	_, err := q.db.ExecContext(ctx, setFederatedPointerCurrentSize, arg.SizeBytes, arg.ArtifactHash, arg.TenantID)
 	return err
 }

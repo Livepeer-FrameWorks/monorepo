@@ -123,6 +123,10 @@ type CrossClusterArtifactURL struct {
 	// without it, serveViaBlockCache degrades to no-cache pass-
 	// through (handler.go:38). Zero means "not reported".
 	SizeBytes uint64
+	// ObjectVersion is the origin's token of the stored object URL reads
+	// (PrepareArtifactResponse.object_version); "" from an older origin or
+	// for a peer-relay answer.
+	ObjectVersion string
 	// PeerRelayURL / PeerRelayDtshURL are populated when origin returned a
 	// hot-but-unsynced peer-relay fallback instead of an S3 URL. When set,
 	// URL is empty — the relay fetches from the peer node directly.
@@ -302,6 +306,7 @@ func (d *CrossClusterArtifactDeps) Resolve(ctx context.Context, artifactHash, co
 		TracksJSON:         resp.GetTracksJson(),
 		StreamInternalName: resp.GetStreamInternalName(),
 		SizeBytes:          resp.GetSizeBytes(),
+		ObjectVersion:      resp.GetObjectVersion(),
 		PeerRelayURL:       resp.GetPeerRelayUrl(),
 		PeerRelayDtshURL:   resp.GetPeerRelayDtshUrl(),
 		PeerRelayGrantID:   resp.GetPeerRelayGrantId(),

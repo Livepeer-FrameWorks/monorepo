@@ -91,9 +91,13 @@ stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" || { fail 'configure CLI con
 jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"stack-operator-password"} + $bot' |
   curl -sf -m 20 -c "$work/operator.cookies" -o /dev/null -H 'Content-Type: application/json' --data-binary @- "$BRIDGE_URL/auth/login" ||
   { fail 'log in as the stack operator'; finish; }
-operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
-[ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
-operator() { FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"; }
+[ -n "$(jar_session_token "$work/operator.cookies")" ] || { fail 'operator session missing'; finish; }
+# The session's access token outlives no long step: each command takes a fresh one.
+operator() {
+  local token
+  token=$(jar_session_token "$work/operator.cookies") || return 1
+  FW_USER_TOKEN="$token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"
+}
 
 log "a short recording on edge A finalizes and freezes one chapter"
 S=$(create_stream "stack-chapter-repair-$(date +%s)" true)
@@ -176,8 +180,24 @@ copies_of_other_size() {
     stack_exec "$edge" find "$STORAGE" -type f -name "$CHASH.*" -printf '%f %s\n' 2>/dev/null |
       awk -v want="$1" -v h="$CHASH" -v e="$edge" '$1 !~ "^" h "\\.[a-z0-9]+$" {next} $2 != want {print e, $1, $2}'
   done
-  pg "$FOGHORN_A_DB" "SELECT 'foghorn ' || node_id || ' ' || size_bytes FROM foghorn.artifact_nodes
-    WHERE artifact_hash='$CHASH' AND is_complete AND NOT is_orphaned AND size_bytes <> $1"
+  local db
+  for db in "$FOGHORN_A_DB" "$FOGHORN_B_DB"; do
+    pg "$db" "SELECT '$db ' || node_id || ' copy ' || size_bytes FROM foghorn.artifact_nodes
+      WHERE artifact_hash='$CHASH' AND is_complete AND NOT is_orphaned AND size_bytes <> $1
+      UNION ALL
+      SELECT '$db ' || node_id || ' relay cache ' || total_size_bytes FROM foghorn.node_relay_caches
+      WHERE artifact_hash='$CHASH' AND total_size_bytes <> $1"
+  done
+}
+# peer_cell_drops_answered <size>: the cell that relays the chapter from its
+# origin cell told its own nodes to drop the previous version, at the repaired
+# size, and every node it told answered dropped or not held.
+peer_cell_drops_answered() {
+  local rows
+  rows=$(pg "$FOGHORN_B_DB" "SELECT node_id || ' ' || current_size_bytes || ' ' || outcome FROM foghorn.replaced_copy_drops
+    WHERE artifact_hash='$CHASH' ORDER BY node_id")
+  echo "    cell B drops: $(tr '\n' ';' <<<"$rows")"
+  awk -v want="$1" 'NF == 3 && $2 == want {n++; if ($3 != "dropped" && $3 != "not_held") bad++} END {exit !(n > 0 && bad == 0)}' <<<"$rows"
 }
 no_copy_of_other_size() {
   local left
@@ -247,7 +267,9 @@ repair_with() {
   local file=$1 cut=${2:-} size ms
   size=$(wc -c <"$work/$file")
   ms=$(duration_ms "$work/$file")
-  eventually 120 "a viewer gets the stored ${STORED_MS} ms version from every edge before the repair" every_edge_plays "$STORED_MS" || return 1
+  # A failure here is the previous repair's, already reported; this repair's
+  # checks still run.
+  eventually 120 "a viewer gets the stored ${STORED_MS} ms version from every edge before the repair" every_edge_plays "$STORED_MS"
   eventually 60 'a viewer plays the chapter on edge A' watch_on_edge_a || return 1
   if ! operator asset restore "$CPB" --from "http://127.0.0.1:$PORT/$file" --repair --output json >"$work/restore.json" 2>"$work/restore.err"; then
     fail "repair the chapter from $file: $(tail -3 "$work/restore.err")"
@@ -255,12 +277,15 @@ repair_with() {
   fi
   check "the repair from $file is published at $size bytes" jq -e --argjson size "$size" '.status == "published" and (.size_bytes | tonumber) == $size' "$work/restore.json"
   check "the repair from $file told every node to drop the previous version" jq -e '(.drop_failures // []) | length == 0' "$work/restore.json"
-  eventually 180 "no node keeps a copy of another size than the repaired $size bytes" no_copy_of_other_size "$size"
+  eventually 180 "no node of any cell keeps a copy or relay cache of another size than the repaired $size bytes" no_copy_of_other_size "$size"
+  eventually 180 "the cell that relays the chapter told its nodes to drop the previous version and each answered" peer_cell_drops_answered "$size"
   kill "$VIEWER" 2>/dev/null
   VIEWER=''
   check "the catalog has the repaired size and duration" catalog_matches "$size" "$ms"
-  eventually 180 "every edge that held the previous version replaced it: a viewer gets the repaired $ms ms media from every edge" every_edge_plays "$ms"
-  STORED_MS=$ms
+  # The stored version the next repair starts from moves only once every edge serves it.
+  if eventually 180 "every edge that held the previous version replaced it: a viewer gets the repaired $ms ms media from every edge" every_edge_plays "$ms"; then
+    STORED_MS=$ms
+  fi
   eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches "$cut"
   eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
   check 'asset inspect reports no index problem' inspect_clean

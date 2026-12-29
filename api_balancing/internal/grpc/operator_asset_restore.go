@@ -121,18 +121,17 @@ func validateOperatorRestoreAsset(asset foghorndb.GetInspectedAssetRow, tenant, 
 // attempt is building another version of the chapter's media.
 var chapterServesCurrentVersion = map[string]bool{"finalized": true, "frozen": true, "reclaimed": true}
 
-// replacesNodeCopies reports whether publishing size replaces the media of a
-// chapter whose complete node copies the replaced-version path can drop: the
-// size differs from the stored one and from every copy, and every copy has a
-// known size. Nodes, routing and index uploads tell a previous version only
-// by its size.
-func replacesNodeCopies(asset foghorndb.GetInspectedAssetRow, target foghorndb.GetOperatorRepairTargetRow, size int64) bool {
-	if target.OriginType != "dvr_chapter" || !chapterServesCurrentVersion[target.ChapterState] ||
-		!asset.SizeBytes.Valid || asset.SizeBytes.Int64 == size {
+// replacesNodeCopies reports whether publishing replaces the media of a
+// chapter whose complete node copies the replaced-version path can drop:
+// every copy has a known size. The drop names the new stored object as well
+// as its size, so a node drops a copy of the same size that it does not know
+// to be the new object too.
+func replacesNodeCopies(asset foghorndb.GetInspectedAssetRow, target foghorndb.GetOperatorRepairTargetRow, _ int64) bool {
+	if target.OriginType != "dvr_chapter" || !chapterServesCurrentVersion[target.ChapterState] || !asset.SizeBytes.Valid {
 		return false
 	}
 	for _, copySize := range target.CopySizes {
-		if copySize <= 0 || copySize == size {
+		if copySize <= 0 {
 			return false
 		}
 	}
@@ -158,7 +157,7 @@ func operatorRestoreTargetError(asset foghorndb.GetInspectedAssetRow, target fog
 			"repair of a VOD waits until no edge holds a complete copy (%d do): only a chapter's edge copies are dropped when its media is replaced", len(target.CopySizes))
 	default:
 		return status.Errorf(codes.FailedPrecondition,
-			"repair of the stored size, or of the size an edge copy has, waits until no edge holds a complete copy (%d do): edges tell a previous version only by its size", len(target.CopySizes))
+			"repair waits until no edge holds a complete copy of unknown size (%d edges hold copies)", len(target.CopySizes))
 	}
 }
 
@@ -314,7 +313,7 @@ func (s *FoghornGRPCServer) CompleteAssetRestore(ctx context.Context, req *fogho
 	}
 	control.NotifyCatalogDirty()
 	if replaced {
-		failures := replaceNodeArtifactVersion(ctx, hash, tenant.String(), uint64(attempt.SourceSizeBytes)) //nolint:gosec // source sizes are positive
+		failures := replaceNodeArtifactVersion(ctx, hash, tenant.String(), uint64(attempt.SourceSizeBytes), control.ObjectVersion(attempt.CandidateKey)) //nolint:gosec // source sizes are positive
 		nodes := make([]string, 0, len(failures))
 		for nodeID := range failures {
 			nodes = append(nodes, nodeID)
@@ -353,19 +352,22 @@ func (s *FoghornGRPCServer) queueRepairedMediaIndex(ctx context.Context, tenantI
 	}
 }
 
-// replaceNodeArtifactVersion keeps every node copy of another size than the
-// published media out of routing and tells the nodes that may hold the
-// tenant's media to drop a copy of another size, its index and the relay's
-// block caches of the asset. A node that misses the request and returns with
-// a chapter's previous version is told again on its next report.
-var replaceNodeArtifactVersion = func(ctx context.Context, hash, tenantID string, size uint64) map[string]error {
-	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size)
-	return control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size)
+// replaceNodeArtifactVersion keeps every node copy that is not the published
+// media out of routing and tells the nodes that may hold the tenant's media to
+// drop such a copy, its index, the relay's block caches of the asset and the
+// streams that read them. A node that misses the request and returns with
+// a chapter's previous version is told again on its next report. The peer
+// cells are told as well, for the nodes that relay the asset there.
+var replaceNodeArtifactVersion = func(ctx context.Context, hash, tenantID string, size uint64, objectVersion string) map[string]error {
+	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size, objectVersion)
+	failures := control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size, objectVersion)
+	control.TellPeersOfReplacedVersion(tenantID, hash, size, objectVersion)
+	return failures
 }
 
 // publishOperatorRestore makes the verified candidate the asset's active media
-// and reports whether it replaced media of another size, whose node copies and
-// caches the caller then has dropped.
+// and reports whether it replaced a VOD's media, whose node copies, caches
+// and running streams the caller then has dropped.
 func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore foghorndb.FoghornOperatorAssetRestore, durationMs int64) (bool, error) {
 	var replaced bool
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
@@ -438,10 +440,13 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 				}
 			}
 		}
+		// Every publish writes a new stored object, so the media is replaced
+		// whatever its size: nodes and peer cells drop what they hold of the
+		// previous object.
+		replaced = asset.ArtifactType == "vod"
 		if resized {
 			// The lifecycle state carries the size the analytics and storage
 			// views report; no public event announces replaced media.
-			replaced = true
 			size, now := uint64(restore.SourceSizeBytes), time.Now().Unix() //nolint:gosec // source sizes are positive
 			lifecycle := &ipcpb.VodLifecycleData{
 				Status: ipcpb.VodLifecycleData_STATUS_COMPLETED, VodHash: restore.ArtifactHash, TenantId: &restore.TenantID,

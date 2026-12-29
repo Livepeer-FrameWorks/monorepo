@@ -1,12 +1,13 @@
 -- name: RecordReplacedCopyDropTold :exec
--- A request to drop a previous version of an artifact went to the node. A
--- request for the same current version counts one more telling; a request
--- for another current version starts over.
+-- A request to drop a previous version of an artifact went to the node, or
+-- could not reach it and is sent again once the node is connected. A request
+-- for the same current version counts one more telling; a request for another
+-- current version starts over.
 INSERT INTO foghorn.replaced_copy_drops (
-    artifact_hash, node_id, tenant_id, current_size_bytes, request_id, outcome, tell_count, told_at
+    artifact_hash, node_id, tenant_id, current_size_bytes, current_object_version, request_id, outcome, tell_count, told_at
 )
 SELECT a.artifact_hash, sqlc.arg(node_id)::text, a.tenant_id, sqlc.arg(current_size_bytes)::bigint,
-       sqlc.arg(request_id)::text, 'told', 1, NOW()
+       sqlc.arg(current_object_version)::text, sqlc.arg(request_id)::text, 'told', 1, NOW()
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = sqlc.arg(artifact_hash)::text
 ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
@@ -14,12 +15,16 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     outcome = 'told',
     reason = '',
     tell_count = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                       AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                       THEN foghorn.replaced_copy_drops.tell_count + 1 ELSE 1 END,
     held_size_bytes = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                            AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                            THEN foghorn.replaced_copy_drops.held_size_bytes ELSE 0 END,
     relay_cache_bytes = CASE WHEN foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+                              AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version
                              THEN foghorn.replaced_copy_drops.relay_cache_bytes ELSE 0 END,
     current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
     answered_at = NULL;
 
@@ -28,11 +33,11 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
 -- found and dropped itself. An answer about another current version than the
 -- recorded one is out of date and changes nothing.
 INSERT INTO foghorn.replaced_copy_drops (
-    artifact_hash, node_id, tenant_id, current_size_bytes, request_id, outcome, reason,
+    artifact_hash, node_id, tenant_id, current_size_bytes, current_object_version, request_id, outcome, reason,
     held_size_bytes, relay_cache_bytes, tell_count, told_at, answered_at
 )
 SELECT a.artifact_hash, sqlc.arg(node_id)::text, a.tenant_id, sqlc.arg(current_size_bytes)::bigint,
-       sqlc.arg(request_id)::text, sqlc.arg(outcome)::text, sqlc.arg(reason)::text,
+       sqlc.arg(current_object_version)::text, sqlc.arg(request_id)::text, sqlc.arg(outcome)::text, sqlc.arg(reason)::text,
        sqlc.arg(held_size_bytes)::bigint, sqlc.arg(relay_cache_bytes)::bigint, 0, NOW(), NOW()
 FROM foghorn.artifacts a
 WHERE a.artifact_hash = sqlc.arg(artifact_hash)::text
@@ -42,14 +47,18 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     held_size_bytes = EXCLUDED.held_size_bytes,
     relay_cache_bytes = EXCLUDED.relay_cache_bytes,
     answered_at = NOW()
-WHERE foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes;
+WHERE foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+  AND foghorn.replaced_copy_drops.current_object_version = EXCLUDED.current_object_version;
 
 -- name: ListReplacedCopyDropsToRetell :many
 -- The drop requests of the given nodes that were refused or not answered and
--- whose version is still the artifact's current one, once their backoff (one
--- minute per telling, at most ten) has passed.
+-- whose size is still the artifact's current one, once their backoff (one
+-- minute per telling, at most ten) has passed. A later replace of the same
+-- size overwrites the row with its own object version, so a row always names
+-- the newest version told.
 SELECT d.artifact_hash::text AS artifact_hash, d.node_id::text AS node_id,
-       d.current_size_bytes::bigint AS current_size_bytes, d.outcome::text AS outcome, d.tell_count::int AS tell_count
+       d.current_size_bytes::bigint AS current_size_bytes, d.current_object_version::text AS current_object_version,
+       d.outcome::text AS outcome, d.tell_count::int AS tell_count
 FROM foghorn.replaced_copy_drops d
 JOIN foghorn.artifacts a ON a.artifact_hash = d.artifact_hash
 WHERE d.node_id = ANY(sqlc.arg(node_ids)::text[])
@@ -120,3 +129,64 @@ WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid
   AND r.artifact_hash = sqlc.arg(artifact_hash)::text
   AND r.asset_type = 'vod'
 ORDER BY r.node_id;
+
+-- name: RecordReplacedVersionPeerNotice :exec
+-- This origin cell is about to tell a peer cell of a replaced version. A
+-- notice of the same version counts one more telling; a newer version starts
+-- over and an answer to an older one no longer settles the row.
+INSERT INTO foghorn.replaced_version_peer_notices (
+    artifact_hash, peer_cluster_id, tenant_id, current_size_bytes, current_object_version, outcome, tell_count, told_at
+)
+SELECT a.artifact_hash, sqlc.arg(peer_cluster_id)::text, a.tenant_id, sqlc.arg(current_size_bytes)::bigint,
+       sqlc.arg(current_object_version)::text, 'pending', 1, NOW()
+FROM foghorn.artifacts a
+WHERE a.artifact_hash = sqlc.arg(artifact_hash)::text
+  AND a.tenant_id = sqlc.arg(tenant_id)::uuid
+ON CONFLICT (artifact_hash, peer_cluster_id) DO UPDATE SET
+    outcome = 'pending',
+    last_error = '',
+    tell_count = CASE WHEN foghorn.replaced_version_peer_notices.current_size_bytes = EXCLUDED.current_size_bytes
+                       AND foghorn.replaced_version_peer_notices.current_object_version = EXCLUDED.current_object_version
+                      THEN foghorn.replaced_version_peer_notices.tell_count + 1 ELSE 1 END,
+    current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
+    told_at = NOW(),
+    answered_at = NULL;
+
+-- name: RecordReplacedVersionPeerAnswer :execrows
+-- The peer answered the notice of this version, or failed to (last_error set,
+-- still pending). An answer about another version than the recorded one
+-- changes nothing.
+UPDATE foghorn.replaced_version_peer_notices
+SET outcome = CASE WHEN sqlc.arg(last_error)::text = '' THEN 'answered' ELSE 'pending' END,
+    last_error = sqlc.arg(last_error)::text,
+    answered_at = CASE WHEN sqlc.arg(last_error)::text = '' THEN NOW() ELSE NULL END
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND peer_cluster_id = sqlc.arg(peer_cluster_id)::text
+  AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
+  AND current_object_version = sqlc.arg(current_object_version)::text;
+
+-- name: ListReplacedVersionPeerNoticesToRetell :many
+-- The pending notices whose version is still the artifact's current one, once
+-- their backoff (one minute per telling, at most ten) has passed.
+SELECT n.artifact_hash::text AS artifact_hash, n.peer_cluster_id::text AS peer_cluster_id,
+       n.tenant_id::text AS tenant_id, n.current_size_bytes::bigint AS current_size_bytes,
+       n.current_object_version::text AS current_object_version, n.tell_count::int AS tell_count
+FROM foghorn.replaced_version_peer_notices n
+JOIN foghorn.artifacts a ON a.artifact_hash = n.artifact_hash
+WHERE n.outcome = 'pending'
+  AND a.status = 'ready'
+  AND a.size_bytes = n.current_size_bytes
+  AND n.told_at < NOW() - make_interval(secs => sqlc.arg(base_backoff_seconds)::int * LEAST(GREATEST(n.tell_count, 1), 10))
+ORDER BY n.told_at
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: SetFederatedPointerCurrentSize :exec
+-- A peer cell's pointer takes the size its origin cell answers after a
+-- replace there, so this cell's drop ledger retells at the current size.
+UPDATE foghorn.artifacts
+SET size_bytes = sqlc.arg(size_bytes)::bigint
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND tenant_id = sqlc.arg(tenant_id)::uuid
+  AND federated_pointer = true
+  AND status <> 'deleted';

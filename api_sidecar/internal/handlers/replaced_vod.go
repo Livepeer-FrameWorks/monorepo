@@ -40,6 +40,15 @@ func nukeMistStream(name string) error {
 // reconciliation has not run yet, which cannot tell which streams hold the
 // files, leaves them for Foghorn to ask again.
 func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (control.ReplacedVodDrop, error) {
+	return h.DropReplacedVODVersion(vodHash, currentSize, "")
+}
+
+// DropReplacedVODVersion is DropReplacedVOD for a replace that names the
+// current version's stored object as well. A whole copy on a node is written
+// by the node itself and records no stored object, so it cannot be shown to be
+// that object: with objectVersion set, a copy of the current size goes too, as
+// a repair can keep the byte count. Block caches go in either case.
+func (h *Handlers) DropReplacedVODVersion(vodHash string, currentSize uint64, objectVersion string) (control.ReplacedVodDrop, error) {
 	var result control.ReplacedVodDrop
 	noteRelayCurrentVersion("vod", vodHash, currentSize)
 	matches, err := h.assetLocalPaths(vodHash)
@@ -63,7 +72,7 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (control.
 		case info.IsDir() && strings.HasSuffix(name, ".blocks"):
 			paths = append(paths, p)
 		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), ".") &&
-			uint64(info.Size()) == currentSize:
+			uint64(info.Size()) == currentSize && objectVersion == "":
 			holdsCurrent = true
 			result.HeldSizeBytes = currentSize
 		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), "."):

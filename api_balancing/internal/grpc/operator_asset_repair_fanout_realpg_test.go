@@ -20,7 +20,7 @@ func TestOperatorRepairDropsPreviousVersionOnNodes_RealPG(t *testing.T) {
 	}
 	var sent []replacement
 	previous := replaceNodeArtifactVersion
-	replaceNodeArtifactVersion = func(_ context.Context, hash, tenantID string, size uint64) map[string]error {
+	replaceNodeArtifactVersion = func(_ context.Context, hash, tenantID string, size uint64, _ string) map[string]error {
 		sent = append(sent, replacement{hash, tenantID, size})
 		return map[string]error{"edge-gone": errors.New("node not connected")}
 	}

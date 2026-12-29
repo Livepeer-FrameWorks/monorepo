@@ -129,7 +129,7 @@ func TestSendReplacedChapterToClusterNodes_SkipsTheNewVersionsNode(t *testing.T)
 		*sent = append(*sent, nodeID)
 		return nil
 	}
-	failures := SendReplacedChapterToClusterNodes(t.Context(), chapterHash32, holderTenant, "node-1", 8192)
+	failures := SendReplacedChapterToClusterNodes(t.Context(), chapterHash32, holderTenant, "node-1", 8192, "")
 	if len(*sent) != 0 || len(failures) != 1 || failures["node-2"] == nil {
 		t.Fatalf("sent=%v failures=%v, want node-1 skipped and node-2's failure returned", *sent, failures)
 	}

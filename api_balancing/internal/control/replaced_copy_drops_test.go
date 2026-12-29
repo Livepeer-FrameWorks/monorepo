@@ -83,7 +83,7 @@ func TestSendReplacedChapterTellsTheNodesThatReportRelayCachesAndRecordsEachTell
 	rec := installFanOutSeams(t, &nodes)
 	store.cacheNodes["chapterhash"] = []string{"edge-cache"}
 
-	if failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "", 8192); len(failures) != 0 {
+	if failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "", 8192, ""); len(failures) != 0 {
 		t.Fatalf("failures = %v", failures)
 	}
 	if len(rec.vod["edge-cache"]) != 1 {

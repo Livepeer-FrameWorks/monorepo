@@ -51,7 +51,8 @@ SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format,
             OR dtsh_media_key = COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')))::boolean AS dtsh_synced,
        stream_internal_name, sync_status, origin_cluster_id, storage_cluster_id,
        tenant_id, artifact_type, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
-       COALESCE(durable_backend_local, false)::boolean AS durable_backend_local
+       COALESCE(durable_backend_local, false)::boolean AS durable_backend_local,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key
 FROM foghorn.artifacts
 WHERE artifact_hash = $1
   AND status != 'deleted'
@@ -71,6 +72,7 @@ type GetRelayArtifactRow struct {
 	ArtifactType        string         `db:"artifact_type" json:"artifact_type"`
 	ActiveDtshKey       string         `db:"active_dtsh_key" json:"active_dtsh_key"`
 	DurableBackendLocal bool           `db:"durable_backend_local" json:"durable_backend_local"`
+	MediaKey            string         `db:"media_key" json:"media_key"`
 }
 
 // dtsh_synced: a stored index is served only while it describes the current
@@ -91,6 +93,7 @@ func (q *Queries) GetRelayArtifact(ctx context.Context, artifactHash string) (Ge
 		&i.ArtifactType,
 		&i.ActiveDtshKey,
 		&i.DurableBackendLocal,
+		&i.MediaKey,
 	)
 	return i, err
 }

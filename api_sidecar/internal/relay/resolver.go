@@ -65,7 +65,10 @@ type ResolveResult struct {
 	// CurrentSizeBytes is the size of the artifact's current version, 0 when
 	// Foghorn did not say.
 	CurrentSizeBytes uint64
-	cachedAt         time.Time
+	// CurrentObjectVersion is Foghorn's token of the current version's stored
+	// object, "" when Foghorn did not say.
+	CurrentObjectVersion string
+	cachedAt             time.Time
 }
 
 // UpstreamURL returns the URL the block-cache fetcher should GET: the
@@ -91,7 +94,9 @@ func (r *ResolveResult) fromTenantSource() bool {
 }
 
 // objectIdentity names the object r's upstream bytes come from, or "" when r
-// does not say which object that is.
+// does not say which object that is. It has up to two parts, joined by a
+// space: the stored object's address, and "v:" with the version token
+// Foghorn names for the artifact's current stored object.
 //
 // A presigned storage URL without its query names the object key, and Foghorn
 // never rewrites the bytes under a key: an upload keeps its key and every
@@ -99,23 +104,61 @@ func (r *ResolveResult) fromTenantSource() bool {
 // (FreezePublishKey). Renewing the signature for the same object therefore
 // keeps the identity, while a resolution that moved to another object (the
 // processed output after the upload) changes it. A peer-relay URL names the
-// artifact on an origin node, not the version its file holds, so it has no
-// identity; neither has a tenant import source, whose bytes the tenant owns.
+// artifact on an origin node, not the version its file holds, so only the
+// version token Foghorn names identifies its bytes; a tenant import source,
+// whose bytes the tenant owns, has no identity.
 func (r *ResolveResult) objectIdentity() string {
-	if r == nil || r.PeerRelayURL != "" || r.MediaPresignedURL == "" {
+	if r == nil || r.fromTenantSource() {
 		return ""
 	}
-	u, err := url.Parse(r.MediaPresignedURL)
-	if err != nil || u.Host == "" {
-		return ""
+	address := ""
+	if r.PeerRelayURL == "" && r.MediaPresignedURL != "" {
+		if u, err := url.Parse(r.MediaPresignedURL); err == nil && u.Host != "" {
+			address = u.Scheme + "://" + u.Host + u.EscapedPath()
+		}
 	}
-	return u.Scheme + "://" + u.Host + u.EscapedPath()
+	version := ""
+	if r.CurrentObjectVersion != "" {
+		version = "v:" + r.CurrentObjectVersion
+	}
+	switch {
+	case address != "" && version != "":
+		return address + " " + version
+	case address != "":
+		return address
+	default:
+		return version
+	}
 }
 
-// sameObject reports whether two object identities can name the same object:
-// equal, or at least one of them unknown.
+// identityParts splits an object identity into its address and version.
+func identityParts(id string) (address, version string) {
+	if strings.HasPrefix(id, "v:") {
+		return "", id
+	}
+	address, version, _ = strings.Cut(id, " ")
+	return address, version
+}
+
+// sameObject reports whether two object identities can name the same object.
+// Two versions decide when both name one, else two addresses. An unknown
+// identity can be any object, except one Foghorn names a version for: bytes
+// fetched from a source that named no version (a peer relay of media not
+// stored yet) cannot be shown to be that version, and a repair can keep the
+// size.
 func sameObject(a, b string) bool {
-	return a == "" || b == "" || a == b
+	addressA, versionA := identityParts(a)
+	addressB, versionB := identityParts(b)
+	switch {
+	case a == "" || b == "":
+		return versionA == "" && versionB == ""
+	case versionA != "" && versionB != "":
+		return versionA == versionB
+	case addressA != "" && addressB != "":
+		return addressA == addressB
+	default:
+		return false
+	}
 }
 
 // IntentFromHint maps a Foghorn-provided CacheDecisionHint to the local
@@ -181,9 +224,10 @@ func resolveResult(rc ResolveContext, resp *ipcpb.RelayResolveResponse) *Resolve
 
 		PeerRelayPrivateAllowed: resp.GetPeerRelayPrivateAllowed(),
 
-		AssetHash:        rc.AssetHash,
-		CurrentSizeBytes: resp.GetCurrentSizeBytes(),
-		cachedAt:         time.Now(),
+		AssetHash:            rc.AssetHash,
+		CurrentSizeBytes:     resp.GetCurrentSizeBytes(),
+		CurrentObjectVersion: resp.GetCurrentObjectVersion(),
+		cachedAt:             time.Now(),
 	}
 }
 

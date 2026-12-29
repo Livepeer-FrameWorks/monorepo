@@ -41,7 +41,7 @@ func TestFinalizedAgainChapterRoutesOnlyToTheCurrentVersion(t *testing.T) {
 	const hash = "chapter-hash-refinalized"
 	sm := chapterHolders(t, hash)
 
-	sm.MarkArtifactVersionReplaced(hash, "new-node", 2000)
+	sm.MarkArtifactVersionReplaced(hash, "new-node", 2000, "")
 
 	if got := holders(sm, hash); !slices.Equal(got, []string{"new-node"}) {
 		t.Fatalf("holders = %v, want only new-node, which holds the current version", got)
@@ -103,7 +103,7 @@ func TestReplacedVersionStaysOutOfRoutingOnANodeThatWasUnhealthy(t *testing.T) {
 	const hash = "0123456789abcdef0123456789abcdef"
 	sm := chapterHolders(t, hash)
 	sm.SetNodeInfo("old-node", "http://old-node:8080", false, nil, nil, "", "", nil)
-	sm.MarkArtifactVersionReplaced(hash, "", 2000)
+	sm.MarkArtifactVersionReplaced(hash, "", 2000, "")
 	sm.SetNodeInfo("old-node", "http://old-node:8080", true, nil, nil, "", "", nil)
 	if got := holders(sm, hash); !slices.Equal(got, []string{"new-node"}) {
 		t.Fatalf("holders = %v, want only the node with the current version", got)

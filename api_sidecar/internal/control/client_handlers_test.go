@@ -296,7 +296,7 @@ func TestHandleVodDeleteOfAReplacedVersionDropsOnlyThatVersion(t *testing.T) {
 		reports int
 	}{{"previous version held", true, 1}, {"current version held", false, 0}} {
 		var gotSize uint64
-		dropReplacedFn = func(hash string, current uint64) (ReplacedVodDrop, error) {
+		dropReplacedFn = func(hash string, current uint64, _ string) (ReplacedVodDrop, error) {
 			gotSize = current
 			return ReplacedVodDrop{FreedBytes: 1000, Dropped: tc.dropped, Removed: tc.dropped}, nil
 		}
@@ -336,7 +336,7 @@ func TestHandleVodDeleteOfAReplacedVersionAnswersEveryRequest(t *testing.T) {
 		{"nothing held", ReplacedVodDrop{HeldSizeBytes: 2000}, nil, ipcpb.VodVersionDropResult_OUTCOME_NOT_HELD, ""},
 		{"refused", ReplacedVodDrop{RelayCacheBytes: 64}, errors.New("lease held until the first Mist reconciliation"), ipcpb.VodVersionDropResult_OUTCOME_REFUSED, "lease held until the first Mist reconciliation"},
 	} {
-		dropReplacedFn = func(string, uint64) (ReplacedVodDrop, error) { return tc.drop, tc.err }
+		dropReplacedFn = func(string, uint64, string) (ReplacedVodDrop, error) { return tc.drop, tc.err }
 		var results []*ipcpb.VodVersionDropResult
 		handleVodDelete(logging.NewLogger(), &ipcpb.VodDeleteRequest{VodHash: "vod-hash-a", RequestId: "req-a", CurrentSizeBytes: 2000},
 			func(m *ipcpb.ControlMessage) {

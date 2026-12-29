@@ -12,18 +12,26 @@ import (
 )
 
 const listSupersededChapterCopies = `-- name: ListSupersededChapterCopies :many
-SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes
+SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes,
+       COALESCE(d.current_object_version, '')::text AS open_object_version
 FROM (
     SELECT unnest($1::text[]) AS artifact_hash,
            unnest($2::bigint[]) AS size_bytes
 ) AS r
 JOIN foghorn.artifacts a ON a.artifact_hash = r.artifact_hash
 JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.replaced_copy_drops d
+       ON d.artifact_hash = a.artifact_hash AND d.node_id = $3::text
+      AND d.outcome IN ('told', 'refused') AND d.current_size_bytes = a.size_bytes
+      AND d.current_object_version <> ''
 WHERE a.origin_type = 'dvr_chapter'
   AND a.status = 'ready'
   AND a.size_bytes > 0
   AND r.size_bytes > 0
-  AND r.size_bytes <> a.size_bytes
+  -- Another size, or a copy the node has not yet answered a drop of the
+  -- current version for: a repair can keep the size, and a node cannot show
+  -- its copy is the new stored object.
+  AND (r.size_bytes <> a.size_bytes OR d.artifact_hash IS NOT NULL)
   AND c.state IN ('finalized', 'frozen', 'reclaimed')
   AND (c.last_finalize_node_id IS DISTINCT FROM $3::text
        OR EXISTS (
@@ -40,12 +48,14 @@ type ListSupersededChapterCopiesParams struct {
 }
 
 type ListSupersededChapterCopiesRow struct {
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
-	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	ArtifactHash      string `db:"artifact_hash" json:"artifact_hash"`
+	CurrentSizeBytes  int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	OpenObjectVersion string `db:"open_object_version" json:"open_object_version"`
 }
 
-// The chapter copies a node reports whose size is not the size of the
-// chapter's current version. A chapter finalized again on another node
+// The chapter copies a node reports that are not the chapter's current
+// version: of another size, or of the size of a repair the node has not
+// answered yet. A chapter finalized again on another node
 // replaces its media under the same hash; a node that missed that replacement
 // still holds the previous version. The node that produced the current
 // version is never named: its scan can report the replaced file's size for a
@@ -53,6 +63,7 @@ type ListSupersededChapterCopiesRow struct {
 // published the current version after that node's finalize ended: then that
 // node's copy is a previous version too. A chapter that is being finalized
 // again still serves its current version and names no copy.
+// An unanswered drop of the current version that names its stored object.
 func (q *Queries) ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listSupersededChapterCopies, pq.Array(arg.ArtifactHashes), pq.Array(arg.ReportedSizes), arg.NodeID)
 	if err != nil {
@@ -62,7 +73,7 @@ func (q *Queries) ListSupersededChapterCopies(ctx context.Context, arg ListSuper
 	items := []ListSupersededChapterCopiesRow{}
 	for rows.Next() {
 		var i ListSupersededChapterCopiesRow
-		if err := rows.Scan(&i.ArtifactHash, &i.CurrentSizeBytes); err != nil {
+		if err := rows.Scan(&i.ArtifactHash, &i.CurrentSizeBytes, &i.OpenObjectVersion); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

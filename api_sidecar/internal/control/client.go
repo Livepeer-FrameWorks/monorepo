@@ -97,8 +97,9 @@ type ReplacedVodDrop struct {
 }
 
 // DropReplacedVodFunc drops a node's copies of a previous version of a VOD
-// replaced under the same hash.
-type DropReplacedVodFunc func(vodHash string, currentSize uint64) (ReplacedVodDrop, error)
+// replaced under the same hash. objectVersion, when set, names the current
+// version's stored object (see ipc VodDeleteRequest.current_object_version).
+type DropReplacedVodFunc func(vodHash string, currentSize uint64, objectVersion string) (ReplacedVodDrop, error)
 
 type streamConn struct {
 	publisher *publisherAdmissionConnection
@@ -3105,7 +3106,7 @@ func handleVodDelete(logger logging.Logger, req *ipcpb.VodDeleteRequest, send fu
 	requestID := req.GetRequestId()
 
 	if current := req.GetCurrentSizeBytes(); current > 0 {
-		handleReplacedVodDrop(logger, vodHash, requestID, current, send)
+		handleReplacedVodDrop(logger, vodHash, requestID, current, req.GetCurrentObjectVersion(), send)
 		return
 	}
 	logger.WithFields(logging.Fields{
@@ -3155,20 +3156,21 @@ func handleVodDelete(logger logging.Logger, req *ipcpb.VodDeleteRequest, send fu
 // so Foghorn confirms the node or tells it again. A dropped whole copy is
 // also reported as deleted: a node that holds the current version keeps its
 // placement.
-func handleReplacedVodDrop(logger logging.Logger, vodHash, requestID string, currentSize uint64, send func(*ipcpb.ControlMessage)) {
+func handleReplacedVodDrop(logger logging.Logger, vodHash, requestID string, currentSize uint64, objectVersion string, send func(*ipcpb.ControlMessage)) {
 	if dropReplacedFn == nil {
 		logger.Error("Replaced VOD handler not registered, cannot drop the previous version")
 		return
 	}
-	drop, err := dropReplacedFn(vodHash, currentSize)
+	drop, err := dropReplacedFn(vodHash, currentSize, objectVersion)
 	result := &ipcpb.VodVersionDropResult{
-		RequestId:        requestID,
-		VodHash:          vodHash,
-		CurrentSizeBytes: currentSize,
-		FreedBytes:       drop.FreedBytes,
-		HeldSizeBytes:    drop.HeldSizeBytes,
-		RelayCacheBytes:  drop.RelayCacheBytes,
-		NodeId:           getNodeID(),
+		RequestId:            requestID,
+		VodHash:              vodHash,
+		CurrentSizeBytes:     currentSize,
+		CurrentObjectVersion: objectVersion,
+		FreedBytes:           drop.FreedBytes,
+		HeldSizeBytes:        drop.HeldSizeBytes,
+		RelayCacheBytes:      drop.RelayCacheBytes,
+		NodeId:               getNodeID(),
 	}
 	switch {
 	case err != nil:
@@ -3209,7 +3211,7 @@ func DropReplacedVodLocally(logger logging.Logger, vodHash string, currentSize u
 			}
 		}
 	}
-	handleReplacedVodDrop(logger, vodHash, "", currentSize, send)
+	handleReplacedVodDrop(logger, vodHash, "", currentSize, "", send)
 }
 
 // SendDVRStreamEndNotification notifies Foghorn that a stream has ended and DVR recording should stop

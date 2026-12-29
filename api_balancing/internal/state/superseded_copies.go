@@ -14,8 +14,8 @@ import (
 type SupersededCopyReconciler func(ctx context.Context, nodeID string, artifacts []*ipcpb.StoredArtifact) (superseded map[string]uint64, ok bool)
 
 // supersededCopies holds, per node, the copies that are a previous version of
-// their artifact. A copy is named by its size, so the node's copy of the
-// current version is never matched.
+// their artifact, by size. A node's next report replaces its verdict, so a
+// copy of the current version it writes later is not kept out for long.
 type supersededCopies struct {
 	mu        sync.RWMutex
 	byNode    map[string]map[string]uint64
@@ -50,9 +50,11 @@ func (sm *StreamStateManager) ReplaceSupersededCopies(nodeID string, copies map[
 }
 
 // MarkArtifactVersionReplaced records every copy of the artifact that another
-// node than keepNodeID holds at another size than currentSize as a previous
-// version.
-func (sm *StreamStateManager) MarkArtifactVersionReplaced(hash, keepNodeID string, currentSize uint64) {
+// node than keepNodeID holds as a previous version: one of another size than
+// currentSize, and, when objectVersion names the new stored object, every
+// copy, since a node cannot show its copy is that object and a repair can keep
+// the size.
+func (sm *StreamStateManager) MarkArtifactVersionReplaced(hash, keepNodeID string, currentSize uint64, objectVersion string) {
 	// Stale and unhealthy nodes too: their copies must stay out of routing once they recover.
 	snapshot := sm.GetAllNodesSnapshot()
 	if snapshot == nil || hash == "" || currentSize == 0 {
@@ -65,7 +67,10 @@ func (sm *StreamStateManager) MarkArtifactVersionReplaced(hash, keepNodeID strin
 			continue
 		}
 		for _, artifact := range node.Artifacts {
-			if artifact.GetClipHash() != hash || artifact.GetSizeBytes() == 0 || artifact.GetSizeBytes() == currentSize {
+			if artifact.GetClipHash() != hash || artifact.GetSizeBytes() == 0 {
+				continue
+			}
+			if artifact.GetSizeBytes() == currentSize && objectVersion == "" {
 				continue
 			}
 			if sm.superseded.byNode == nil {

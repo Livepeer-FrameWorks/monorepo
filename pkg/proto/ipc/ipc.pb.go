@@ -11927,8 +11927,14 @@ type VodDeleteRequest struct {
 	// block caches of the hash. The artifact itself is not deleted, so work for
 	// it and a later copy of the current version on the node go on.
 	CurrentSizeBytes uint64 `protobuf:"varint,3,opt,name=current_size_bytes,json=currentSizeBytes,proto3" json:"current_size_bytes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Opaque token of the stored object of the current version, set when
+	// Foghorn knows it. The node then also drops a canonical copy of the
+	// current size: a node writes its copies itself and cannot show one is
+	// this object, and a repair can keep the byte count. Empty from a Foghorn that does not send it, or for
+	// media whose stored object is not known yet: the size alone decides.
+	CurrentObjectVersion string `protobuf:"bytes,4,opt,name=current_object_version,json=currentObjectVersion,proto3" json:"current_object_version,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *VodDeleteRequest) Reset() {
@@ -11982,6 +11988,13 @@ func (x *VodDeleteRequest) GetCurrentSizeBytes() uint64 {
 	return 0
 }
 
+func (x *VodDeleteRequest) GetCurrentObjectVersion() string {
+	if x != nil {
+		return x.CurrentObjectVersion
+	}
+	return ""
+}
+
 // VodVersionDropResult is a node's answer to a VodDeleteRequest that names a
 // current size: what it did with its copies of the VOD's previous version.
 type VodVersionDropResult struct {
@@ -11997,8 +12010,10 @@ type VodVersionDropResult struct {
 	// Bytes of relay block caches of the hash the node still holds.
 	RelayCacheBytes uint64 `protobuf:"varint,8,opt,name=relay_cache_bytes,json=relayCacheBytes,proto3" json:"relay_cache_bytes,omitempty"`
 	NodeId          string `protobuf:"bytes,9,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The current object version the request named, echoed.
+	CurrentObjectVersion string `protobuf:"bytes,10,opt,name=current_object_version,json=currentObjectVersion,proto3" json:"current_object_version,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *VodVersionDropResult) Reset() {
@@ -12094,6 +12109,13 @@ func (x *VodVersionDropResult) GetNodeId() string {
 	return ""
 }
 
+func (x *VodVersionDropResult) GetCurrentObjectVersion() string {
+	if x != nil {
+		return x.CurrentObjectVersion
+	}
+	return ""
+}
+
 // RelayCachedAsset is one read-through relay block cache a node holds: the
 // blocks of one stored object of an artifact, fetched for playback.
 type RelayCachedAsset struct {
@@ -12102,7 +12124,7 @@ type RelayCachedAsset struct {
 	AssetHash      string                 `protobuf:"bytes,2,opt,name=asset_hash,json=assetHash,proto3" json:"asset_hash,omitempty"`
 	TotalSizeBytes uint64                 `protobuf:"varint,3,opt,name=total_size_bytes,json=totalSizeBytes,proto3" json:"total_size_bytes,omitempty"` // size of the object the blocks are of
 	CachedBytes    uint64                 `protobuf:"varint,4,opt,name=cached_bytes,json=cachedBytes,proto3" json:"cached_bytes,omitempty"`            // bytes of complete blocks on disk
-	Object         string                 `protobuf:"bytes,5,opt,name=object,proto3" json:"object,omitempty"`                                          // storage object identity, "" when unknown (peer source)
+	Object         string                 `protobuf:"bytes,5,opt,name=object,proto3" json:"object,omitempty"`                                          // identity the blocks are keyed by: object address and/or version token, "" when unknown
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -13037,8 +13059,13 @@ type RelayResolveResponse struct {
 	// another size is a previous version (a chapter finalized again, media an
 	// operator repaired) and is not served.
 	CurrentSizeBytes uint64 `protobuf:"varint,22,opt,name=current_size_bytes,json=currentSizeBytes,proto3" json:"current_size_bytes,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Opaque token of the stored object of the current version; empty when
+	// Foghorn does not know it. The relay keys its block caches by it, so the
+	// blocks of one version are never completed with the bytes of another of
+	// the same size.
+	CurrentObjectVersion string `protobuf:"bytes,23,opt,name=current_object_version,json=currentObjectVersion,proto3" json:"current_object_version,omitempty"`
+	unknownFields        protoimpl.UnknownFields
+	sizeCache            protoimpl.SizeCache
 }
 
 func (x *RelayResolveResponse) Reset() {
@@ -13195,6 +13222,13 @@ func (x *RelayResolveResponse) GetCurrentSizeBytes() uint64 {
 		return x.CurrentSizeBytes
 	}
 	return 0
+}
+
+func (x *RelayResolveResponse) GetCurrentObjectVersion() string {
+	if x != nil {
+		return x.CurrentObjectVersion
+	}
+	return ""
 }
 
 // AuthorizeRelayPullRequest is sent by a SERVING edge's Helmsman to its
@@ -27623,12 +27657,13 @@ const file_ipc_proto_rawDesc = "" +
 	"\x10DVRDeleteRequest\x12\x19\n" +
 	"\bdvr_hash\x18\x01 \x01(\tR\advrHash\x12\x1d\n" +
 	"\n" +
-	"request_id\x18\x02 \x01(\tR\trequestId\"z\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\"\xb0\x01\n" +
 	"\x10VodDeleteRequest\x12\x19\n" +
 	"\bvod_hash\x18\x01 \x01(\tR\avodHash\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12,\n" +
-	"\x12current_size_bytes\x18\x03 \x01(\x04R\x10currentSizeBytes\"\xd1\x03\n" +
+	"\x12current_size_bytes\x18\x03 \x01(\x04R\x10currentSizeBytes\x124\n" +
+	"\x16current_object_version\x18\x04 \x01(\tR\x14currentObjectVersion\"\x87\x04\n" +
 	"\x14VodVersionDropResult\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
@@ -27640,7 +27675,9 @@ const file_ipc_proto_rawDesc = "" +
 	"freedBytes\x12&\n" +
 	"\x0fheld_size_bytes\x18\a \x01(\x04R\rheldSizeBytes\x12*\n" +
 	"\x11relay_cache_bytes\x18\b \x01(\x04R\x0frelayCacheBytes\x12\x17\n" +
-	"\anode_id\x18\t \x01(\tR\x06nodeId\"b\n" +
+	"\anode_id\x18\t \x01(\tR\x06nodeId\x124\n" +
+	"\x16current_object_version\x18\n" +
+	" \x01(\tR\x14currentObjectVersion\"b\n" +
 	"\aOutcome\x12\x17\n" +
 	"\x13OUTCOME_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fOUTCOME_DROPPED\x10\x01\x12\x14\n" +
@@ -27752,7 +27789,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\x16RELAY_HINT_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18RELAY_HINT_RANDOM_ACCESS\x10\x01\x12!\n" +
 	"\x1dRELAY_HINT_SEQUENTIAL_ONESHOT\x10\x02J\x04\b\x04\x10\x05R\n" +
-	"chapter_id\"\x9d\b\n" +
+	"chapter_id\"\xd3\b\n" +
 	"\x14RelayResolveResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -27774,7 +27811,8 @@ const file_ipc_proto_rawDesc = "" +
 	"\x11tenant_source_url\x18\x13 \x01(\tR\x0ftenantSourceUrl\x12;\n" +
 	"\x1apeer_relay_private_allowed\x18\x14 \x01(\bR\x17peerRelayPrivateAllowed\x12%\n" +
 	"\x0esource_refused\x18\x15 \x01(\bR\rsourceRefused\x12,\n" +
-	"\x12current_size_bytes\x18\x16 \x01(\x04R\x10currentSizeBytes\"f\n" +
+	"\x12current_size_bytes\x18\x16 \x01(\x04R\x10currentSizeBytes\x124\n" +
+	"\x16current_object_version\x18\x17 \x01(\tR\x14currentObjectVersion\"f\n" +
 	"\x11CacheDecisionHint\x12\x1a\n" +
 	"\x16CACHE_HINT_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CACHE_HINT_PREFER_DISK\x10\x01\x12\x19\n" +

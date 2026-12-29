@@ -99,23 +99,24 @@ func writeNodeRelayCaches(ctx context.Context, w relayCacheWriter, nodeID string
 	return nil
 }
 
-// tellReplacedCopyDrop sends a node the request to drop what it holds of a
-// previous version of hash and records the telling.
-func tellReplacedCopyDrop(ctx context.Context, nodeID, hash, requestID string, currentSize uint64) error {
-	if err := fanOutSendVod(nodeID, &ipcpb.VodDeleteRequest{VodHash: hash, RequestId: requestID, CurrentSizeBytes: currentSize}); err != nil {
-		return err
-	}
-	recordReplacedCopyDropTold(ctx, nodeID, hash, requestID, currentSize)
-	return nil
+// tellReplacedCopyDrop records and sends a node the request to drop what it
+// holds of a previous version of hash. The telling is recorded first, so a
+// node the request cannot reach now is told again once it is connected.
+func tellReplacedCopyDrop(ctx context.Context, nodeID, hash, requestID string, currentSize uint64, objectVersion string) error {
+	recordReplacedCopyDropTold(ctx, nodeID, hash, requestID, currentSize, objectVersion)
+	return fanOutSendVod(nodeID, &ipcpb.VodDeleteRequest{
+		VodHash: hash, RequestId: requestID, CurrentSizeBytes: currentSize, CurrentObjectVersion: objectVersion,
+	})
 }
 
-func recordReplacedCopyDropTold(ctx context.Context, nodeID, hash, requestID string, currentSize uint64) {
+func recordReplacedCopyDropTold(ctx context.Context, nodeID, hash, requestID string, currentSize uint64, objectVersion string) {
 	store := replacedCopyDrops()
 	if store == nil || currentSize == 0 {
 		return
 	}
 	if err := store.RecordReplacedCopyDropTold(ctx, foghorndb.RecordReplacedCopyDropToldParams{
 		ArtifactHash: hash, NodeID: nodeID, RequestID: requestID, CurrentSizeBytes: int64(currentSize), //nolint:gosec // artifact sizes fit int64
+		CurrentObjectVersion: objectVersion,
 	}); err != nil {
 		controlLogger().WithError(err).WithFields(logging.Fields{"node_id": nodeID, "artifact_hash": hash}).
 			Warn("Could not record a replaced-version drop request")
@@ -151,14 +152,15 @@ func HandleVodVersionDropResult(ctx context.Context, nodeID string, r *ipcpb.Vod
 		return
 	}
 	if _, err := store.RecordReplacedCopyDropAnswer(ctx, foghorndb.RecordReplacedCopyDropAnswerParams{
-		ArtifactHash:     r.GetVodHash(),
-		NodeID:           nodeID,
-		CurrentSizeBytes: int64(r.GetCurrentSizeBytes()), //nolint:gosec // artifact sizes fit int64
-		RequestID:        r.GetRequestId(),
-		Outcome:          outcome,
-		Reason:           truncateReason(r.GetReason()),
-		HeldSizeBytes:    int64(r.GetHeldSizeBytes()),   //nolint:gosec // file sizes fit int64
-		RelayCacheBytes:  int64(r.GetRelayCacheBytes()), //nolint:gosec // file sizes fit int64
+		ArtifactHash:         r.GetVodHash(),
+		NodeID:               nodeID,
+		CurrentSizeBytes:     int64(r.GetCurrentSizeBytes()), //nolint:gosec // artifact sizes fit int64
+		CurrentObjectVersion: r.GetCurrentObjectVersion(),
+		RequestID:            r.GetRequestId(),
+		Outcome:              outcome,
+		Reason:               truncateReason(r.GetReason()),
+		HeldSizeBytes:        int64(r.GetHeldSizeBytes()),   //nolint:gosec // file sizes fit int64
+		RelayCacheBytes:      int64(r.GetRelayCacheBytes()), //nolint:gosec // file sizes fit int64
 	}); err != nil {
 		controlLogger().WithError(err).WithFields(fields).Warn("Could not record a node's replaced-version drop answer")
 	}
@@ -194,18 +196,21 @@ func RetellReplacedCopyDrops(ctx context.Context) int {
 		size := uint64(row.CurrentSizeBytes) //nolint:gosec // stored sizes are positive
 		fields := logging.Fields{"node_id": row.NodeID, "artifact_hash": row.ArtifactHash, "current_size_bytes": size,
 			"previous_outcome": row.Outcome, "tell_count": row.TellCount}
-		if err := retellSendVod(row.NodeID, &ipcpb.VodDeleteRequest{VodHash: row.ArtifactHash, RequestId: requestID, CurrentSizeBytes: size}); err != nil {
+		if err := retellSendVod(row.NodeID, &ipcpb.VodDeleteRequest{
+			VodHash: row.ArtifactHash, RequestId: requestID, CurrentSizeBytes: size, CurrentObjectVersion: row.CurrentObjectVersion,
+		}); err != nil {
 			controlLogger().WithError(err).WithFields(fields).Debug("Could not send a replaced-version drop again")
 			continue
 		}
-		recordReplacedCopyDropTold(ctx, row.NodeID, row.ArtifactHash, requestID, size)
+		recordReplacedCopyDropTold(ctx, row.NodeID, row.ArtifactHash, requestID, size, row.CurrentObjectVersion)
 		controlLogger().WithFields(fields).Info("Told a node again to drop a previous version of a VOD")
 		sent++
 	}
 	return sent
 }
 
-// StartReplacedCopyDropRetells runs RetellReplacedCopyDrops until ctx ends.
+// StartReplacedCopyDropRetells runs RetellReplacedCopyDrops, and the retell of
+// the peer cells' pending replaced-version notices, until ctx ends.
 func StartReplacedCopyDropRetells(ctx context.Context) {
 	go func() {
 		ticker := time.NewTicker(replacedCopyDropRetellInterval)
@@ -217,6 +222,7 @@ func StartReplacedCopyDropRetells(ctx context.Context) {
 			case <-ticker.C:
 				passCtx, cancel := context.WithTimeout(ctx, replacedCopyDropRetellInterval)
 				RetellReplacedCopyDrops(passCtx)
+				retellReplacedVersionPeers(passCtx)
 				cancel()
 			}
 		}
@@ -330,7 +336,7 @@ func reconcileSupersededRelayCaches(ctx context.Context, nodeID string, caches [
 	for _, row := range rows {
 		size := uint64(row.CurrentSizeBytes) //nolint:gosec // stored sizes are positive
 		fields := logging.Fields{"node_id": nodeID, "artifact_hash": row.ArtifactHash, "current_size_bytes": size}
-		if err := tellReplacedCopyDrop(ctx, nodeID, row.ArtifactHash, uuid.NewString(), size); err != nil {
+		if err := tellReplacedCopyDrop(ctx, nodeID, row.ArtifactHash, uuid.NewString(), size, ""); err != nil {
 			controlLogger().WithError(err).WithFields(fields).Warn("Could not tell the node to drop a relay cache of a previous version")
 			continue
 		}

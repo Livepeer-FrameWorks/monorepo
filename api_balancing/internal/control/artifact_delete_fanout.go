@@ -106,7 +106,9 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 // every heartbeating node that may hold tenantID's media (see
 // TenantMediaHolders), except keep, the node that holds the new version, to
 // drop what it holds of a chapter's previous version: a copy of another size
-// than currentSize, its index and the relay's block caches of the chapter.
+// than currentSize or, when objectVersion is set, of another stored object
+// (a repair can keep the size), its index and the relay's block caches of
+// the chapter.
 // After the drop such a node fetches the chapter again and gets the new
 // version. The request deletes nothing else: the chapter can be finalized on
 // any of these nodes again. Each telling is recorded, the node answers it,
@@ -115,7 +117,7 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 // it returns, and ReconcileSupersededChapterCopies has it dropped then. The
 // per-hash delivery ledger is left alone: it serves the artifact's deletion,
 // which may still follow. Returns the per-node failures.
-func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64) map[string]error {
+func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64, objectVersion string) map[string]error {
 	if hash == "" {
 		return nil
 	}
@@ -156,7 +158,7 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 				continue
 			}
 		}
-		if err := tellReplacedCopyDrop(ctx, nodeID, hash, requestID, currentSize); err != nil {
+		if err := tellReplacedCopyDrop(ctx, nodeID, hash, requestID, currentSize, objectVersion); err != nil {
 			failures[nodeID] = err
 		}
 	}

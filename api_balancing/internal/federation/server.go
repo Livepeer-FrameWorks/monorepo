@@ -982,6 +982,7 @@ func (s *FederationServer) PrepareArtifact(ctx context.Context, req *foghornfede
 			InternalName:       internalName,
 			StreamInternalName: streamInternalName,
 			TracksJson:         descriptor.TracksJson,
+			ObjectVersion:      control.ObjectVersion(s3Key),
 		}, nil
 
 	default:
@@ -2270,6 +2271,9 @@ func (s *FederationServer) ForwardArtifactCommand(ctx context.Context, req *fogh
 	if req.GetCommand() == RetireArtifactPointerCommand {
 		return s.retireArtifactPointer(ctx, req.GetArtifactHash(), req.GetTenantId())
 	}
+	if req.GetCommand() == ReplacedArtifactVersionCommand {
+		return s.dropReplacedArtifactVersion(ctx, req)
+	}
 	if err := s.revalidateForwardedArtifact(ctx, req); err != nil {
 		if status.Code(err) == codes.NotFound {
 			return &foghornfederationpb.ForwardArtifactCommandResponse{Handled: false}, nil
@@ -2439,6 +2443,111 @@ func (s *FederationServer) retireArtifactPointer(ctx context.Context, artifactHa
 		control.SendArtifactDeleteToClusterNodes(ctx, control.NewTenantMediaHolders(), pointer.ArtifactType, artifactHash, tenantID, time.Time{}, nil)
 	}
 	return &foghornfederationpb.ForwardArtifactCommandResponse{Handled: retired}, nil
+}
+
+// ReplacedArtifactVersionCommand is the ForwardArtifactCommand an origin cell
+// sends its peers once it has replaced an artifact's media under the same hash
+// (an operator repair or restore, or a chapter finalized again). It names the
+// version the origin published and the sending cell.
+const ReplacedArtifactVersionCommand = "replaced_artifact_version"
+
+// dropReplacedVersionOnCellNodes keeps this cell's node copies of the previous
+// version out of routing and tells this cell's nodes to drop what they hold of
+// it, with the cell's drop ledger and its retells.
+var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID string, size uint64, objectVersion string) map[string]error {
+	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size, objectVersion)
+	return control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size, objectVersion)
+}
+
+// dropReplacedArtifactVersion has this cell's nodes drop the previous version
+// of an artifact its origin cell replaced. This cell's edges relay the media
+// from the origin's storage: a running stream input keeps the version it
+// loaded until told, and only this cell knows its nodes. A node that restarts
+// its input heals without the command: each relay resolve carries the
+// origin's current size and object version.
+//
+// Only the origin can cause a drop. The command acts on this cell's own
+// pointer to the tenant's artifact, and only when the sender is the origin
+// that pointer records. What is dropped is decided by the origin's answer to a
+// direct PrepareArtifact, never by the command: a command whose version
+// disagrees with that answer is stale or forged, and drops nothing. Telling a
+// node the same version again is harmless, so the origin can retell freely.
+// Handled reports that this cell's nodes were told; an empty answer without an
+// error means there is nothing to do here, which settles the origin's notice.
+func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) (*foghornfederationpb.ForwardArtifactCommandResponse, error) {
+	artifactHash, tenantID := req.GetArtifactHash(), req.GetTenantId()
+	if s.db == nil || isNilDependency(s.originPreparer) || isNilDependency(s.peerManager) {
+		s.logger.WithFields(logging.Fields{"artifact_hash": artifactHash, "tenant_id": tenantID}).
+			Error("Cannot drop a replaced artifact version: pointer store or origin lookup is not wired")
+		return nil, status.Error(codes.FailedPrecondition, "replaced version drop is not available")
+	}
+	log := s.logger.WithFields(logging.Fields{
+		"artifact_hash": artifactHash, "tenant_id": tenantID, "sender_cluster_id": req.GetSenderClusterId(),
+		"command_size_bytes": req.GetCurrentSizeBytes(), "command_object_version": req.GetCurrentObjectVersion(),
+	})
+	queries := foghorndb.New(s.db)
+	pointer, err := queries.GetLiveFederatedArtifactPointer(ctx, foghorndb.GetLiveFederatedArtifactPointerParams{
+		ArtifactHash: artifactHash, TenantID: tenantID,
+	})
+	if errors.Is(err, sql.ErrNoRows) {
+		// No pointer here, or the artifact was deleted: nothing relays it.
+		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
+	}
+	if err != nil {
+		log.WithError(err).Error("Failed to read the federated pointer of a replaced artifact")
+		return nil, status.Error(codes.Internal, "failed to read artifact pointer")
+	}
+	origin := pointer.OriginClusterID
+	if origin == "" || origin == s.clusterID || (pointer.ArtifactType != "vod" && pointer.ArtifactType != "chapter") {
+		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
+	}
+	if req.GetSenderClusterId() != origin {
+		log.WithField("origin_cluster_id", origin).Warn("Refused a replaced-version command from a cell that is not the artifact's origin")
+		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "sender is not the artifact's origin cell"}, nil
+	}
+	addr := s.peerManager.GetPeerAddr(origin)
+	if addr == "" {
+		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "origin cluster address unknown"}, nil
+	}
+	// Edges read both a VOD and a chapter through the relay's vod path, so
+	// the version that counts is the one the origin answers for the vod file.
+	resp, err := s.originPreparer.PrepareArtifact(ctx, origin, addr, &foghornfederationpb.PrepareArtifactRequest{
+		ArtifactId:        artifactHash,
+		RequestingCluster: s.clusterID,
+		ArtifactType:      "vod",
+		TenantId:          tenantID,
+	})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "origin cluster %s unreachable: %v", origin, err)
+	}
+	if resp.GetError() != "" || !resp.GetReady() || resp.GetSizeBytes() == 0 {
+		// The origin holds no current version to keep (deleted since, or not
+		// ready): nothing to drop to.
+		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
+	}
+	size, version := resp.GetSizeBytes(), resp.GetObjectVersion()
+	if req.GetCurrentSizeBytes() != size || (req.GetCurrentObjectVersion() != "" && version != "" && req.GetCurrentObjectVersion() != version) {
+		// A newer replace overtook this command; its own command follows.
+		log.WithFields(logging.Fields{"origin_size_bytes": size, "origin_object_version": version}).
+			Info("Replaced-version command disagrees with the origin's current version; dropping nothing")
+		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
+	}
+	if version == "" {
+		version = req.GetCurrentObjectVersion()
+	}
+	if err := queries.SetFederatedPointerCurrentSize(ctx, foghorndb.SetFederatedPointerCurrentSizeParams{
+		ArtifactHash: artifactHash, TenantID: tenantID, SizeBytes: int64(size), //nolint:gosec // artifact sizes fit int64
+	}); err != nil {
+		log.WithError(err).Error("Failed to record the origin's current size on the federated pointer")
+		return nil, status.Error(codes.Internal, "failed to update artifact pointer")
+	}
+	for nodeID, sendErr := range dropReplacedVersionOnCellNodes(ctx, artifactHash, tenantID, size, version) {
+		log.WithError(sendErr).WithField("target_node_id", nodeID).
+			Warn("Could not tell a node to drop the previous version of an artifact its origin replaced; the drop ledger tells it again")
+	}
+	log.WithFields(logging.Fields{"origin_cluster_id": origin, "current_size_bytes": size, "current_object_version": version}).
+		Info("Told this cell's nodes to drop the previous version of an artifact its origin replaced")
+	return &foghornfederationpb.ForwardArtifactCommandResponse{Handled: true}, nil
 }
 
 func (s *FederationServer) revalidateForwardedArtifact(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) error {

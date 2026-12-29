@@ -29,9 +29,9 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 		VALUES ($1, 'vod', $2::uuid, 'ready', 8192, 'mkv')`, hash, domainTenant)
 	q := foghorndb.New(conn)
 
-	recordReplacedCopyDropTold(t.Context(), "edge-a", hash, "req-1", 8192)
-	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-1", 8192)
-	recordReplacedCopyDropTold(t.Context(), "edge-a", hash, "req-2", 8192)
+	recordReplacedCopyDropTold(t.Context(), "edge-a", hash, "req-1", 8192, "")
+	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-1", 8192, "")
+	recordReplacedCopyDropTold(t.Context(), "edge-a", hash, "req-2", 8192, "")
 	HandleVodVersionDropResult(t.Context(), "edge-b", &ipcpb.VodVersionDropResult{
 		RequestId: "req-1", VodHash: hash, CurrentSizeBytes: 8192, Outcome: ipcpb.VodVersionDropResult_OUTCOME_DROPPED, FreedBytes: 4096,
 	})
@@ -89,7 +89,7 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 	if nodes := retell(); len(nodes) != 0 {
 		t.Fatalf("sent again for a version that is no longer current: %v", nodes)
 	}
-	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-3", 9000)
+	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-3", 9000, "")
 	if b := mustDrop(t, q, hash, "edge-b"); b.Outcome != "told" || b.TellCount != 1 || b.CurrentSizeBytes != 9000 {
 		t.Fatalf("edge-b after the next replace = %+v, want a fresh telling for 9000 bytes", b)
 	}

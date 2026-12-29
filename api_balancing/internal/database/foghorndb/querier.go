@@ -957,9 +957,14 @@ type Querier interface {
 	// The catalog IDs deleted artifacts had, from the signed authority this cell holds.
 	ListReplacedArtifactIDs(ctx context.Context, arg ListReplacedArtifactIDsParams) ([]ListReplacedArtifactIDsRow, error)
 	// The drop requests of the given nodes that were refused or not answered and
-	// whose version is still the artifact's current one, once their backoff (one
-	// minute per telling, at most ten) has passed.
+	// whose size is still the artifact's current one, once their backoff (one
+	// minute per telling, at most ten) has passed. A later replace of the same
+	// size overwrites the row with its own object version, so a row always names
+	// the newest version told.
 	ListReplacedCopyDropsToRetell(ctx context.Context, arg ListReplacedCopyDropsToRetellParams) ([]ListReplacedCopyDropsToRetellRow, error)
+	// The pending notices whose version is still the artifact's current one, once
+	// their backoff (one minute per telling, at most ten) has passed.
+	ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg ListReplacedVersionPeerNoticesToRetellParams) ([]ListReplacedVersionPeerNoticesToRetellRow, error)
 	// The tenant of each reported artifact this cell knows, and whether the
 	// reporting node already has a recorded copy of it.
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
@@ -1007,8 +1012,9 @@ type Querier interface {
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
 	ListStreamEndSparedIngestSessions(ctx context.Context, arg ListStreamEndSparedIngestSessionsParams) ([]ListStreamEndSparedIngestSessionsRow, error)
 	ListStuckIncompleteThumbnailAttemptIDs(ctx context.Context, arg ListStuckIncompleteThumbnailAttemptIDsParams) ([]string, error)
-	// The chapter copies a node reports whose size is not the size of the
-	// chapter's current version. A chapter finalized again on another node
+	// The chapter copies a node reports that are not the chapter's current
+	// version: of another size, or of the size of a repair the node has not
+	// answered yet. A chapter finalized again on another node
 	// replaces its media under the same hash; a node that missed that replacement
 	// still holds the previous version. The node that produced the current
 	// version is never named: its scan can report the replaced file's size for a
@@ -1016,6 +1022,7 @@ type Querier interface {
 	// published the current version after that node's finalize ended: then that
 	// node's copy is a previous version too. A chapter that is being finalized
 	// again still serves its current version and names no copy.
+	// An unanswered drop of the current version that names its stored object.
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
 	// The VOD block caches a node reports whose object is not of the size of the
 	// artifact's current version. A chapter that is being finalized again still
@@ -1345,10 +1352,19 @@ type Querier interface {
 	// found and dropped itself. An answer about another current version than the
 	// recorded one is out of date and changes nothing.
 	RecordReplacedCopyDropAnswer(ctx context.Context, arg RecordReplacedCopyDropAnswerParams) (int64, error)
-	// A request to drop a previous version of an artifact went to the node. A
-	// request for the same current version counts one more telling; a request
-	// for another current version starts over.
+	// A request to drop a previous version of an artifact went to the node, or
+	// could not reach it and is sent again once the node is connected. A request
+	// for the same current version counts one more telling; a request for another
+	// current version starts over.
 	RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error
+	// The peer answered the notice of this version, or failed to (last_error set,
+	// still pending). An answer about another version than the recorded one
+	// changes nothing.
+	RecordReplacedVersionPeerAnswer(ctx context.Context, arg RecordReplacedVersionPeerAnswerParams) (int64, error)
+	// This origin cell is about to tell a peer cell of a replaced version. A
+	// notice of the same version counts one more telling; a newer version starts
+	// over and an answer to an older one no longer settles the row.
+	RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error
@@ -1537,6 +1553,9 @@ type Querier interface {
 	// its most recently finalized chapter.
 	SetChapterParentRecordingTracks(ctx context.Context, arg SetChapterParentRecordingTracksParams) error
 	SetDVRChapterPlaybackID(ctx context.Context, arg SetDVRChapterPlaybackIDParams) error
+	// A peer cell's pointer takes the size its origin cell answers after a
+	// replace there, so this cell's drop ledger retells at the current size.
+	SetFederatedPointerCurrentSize(ctx context.Context, arg SetFederatedPointerCurrentSizeParams) error
 	SetFreezeMultipartUpload(ctx context.Context, arg SetFreezeMultipartUploadParams) (int64, error)
 	SetFreezePublicationLedgerCursor(ctx context.Context, lastKey string) error
 	SetLegacyActiveObjectKey(ctx context.Context, arg SetLegacyActiveObjectKeyParams) (int64, error)

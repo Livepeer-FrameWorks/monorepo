@@ -1003,12 +1003,12 @@ func TestProcessRelayResolveRequest_VODSyncedPlayable(t *testing.T) {
 
 	// fillFileArtifactResolve main lookup: s3_url set, sync_status='synced', durable_backend_local=true.
 	cols := []string{"s3_url", "size_bytes", "format", "dtsh_synced", "stream_internal_name",
-		"sync_status", "origin_cluster_id", "storage_cluster_id", "tenant_id", "artifact_type", "active_dtsh_key", "durable_backend_local"}
+		"sync_status", "origin_cluster_id", "storage_cluster_id", "tenant_id", "artifact_type", "active_dtsh_key", "durable_backend_local", "media_key"}
 	mock.ExpectQuery("FROM foghorn.artifacts").
 		WithArgs("h-ok").
 		WillReturnRows(sqlmock.NewRows(cols).AddRow(
 			"s3://bucket/vods/h-ok/file.mp4", 1234, "mp4", false, sql.NullString{},
-			"synced", "", "", "tenant-1", "vod", "", true))
+			"synced", "", "", "tenant-1", "vod", "", true, ""))
 
 	processRelayResolveRequest(&ipcpb.RelayResolveRequest{
 		RequestId: "rr3",

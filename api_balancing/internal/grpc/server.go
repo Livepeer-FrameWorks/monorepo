@@ -145,10 +145,12 @@ type FoghornGRPCServer struct {
 	remoteEdgeCache  *federation.RemoteEdgeCache
 	federationClient federationRPC
 	peerManager      peerAddrResolver
-	storageResolver  storageResolverFactory
-	clusterID        string
-	instanceID       string
-	redisStore       *state.RedisStateStore
+	// replacedVersionPeerStore overrides the peer notice ledger in tests.
+	replacedVersionPeerStore replacedVersionPeerStore
+	storageResolver          storageResolverFactory
+	clusterID                string
+	instanceID               string
+	redisStore               *state.RedisStateStore
 	// playbackWebhookTests limits the access tester when there is no redisStore.
 	playbackWebhookTests localPlaybackWebhookTests
 	// inventoryPools and inventoryNodes report this replica's database pools and node inventory state for
@@ -496,6 +498,166 @@ func (s *FoghornGRPCServer) retirePeerArtifactPointers(ctx context.Context, tena
 		}(clusterID, addr)
 	}
 	wg.Wait()
+}
+
+// replacedVersionPeerStore is the part of foghorndb the peer notices use.
+type replacedVersionPeerStore interface {
+	RecordReplacedVersionPeerNotice(ctx context.Context, arg foghorndb.RecordReplacedVersionPeerNoticeParams) error
+	RecordReplacedVersionPeerAnswer(ctx context.Context, arg foghorndb.RecordReplacedVersionPeerAnswerParams) (int64, error)
+	ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg foghorndb.ListReplacedVersionPeerNoticesToRetellParams) ([]foghorndb.ListReplacedVersionPeerNoticesToRetellRow, error)
+}
+
+func (s *FoghornGRPCServer) replacedVersionPeers() replacedVersionPeerStore {
+	if s.replacedVersionPeerStore != nil {
+		return s.replacedVersionPeerStore
+	}
+	if s.db == nil {
+		return nil
+	}
+	return foghorndb.New(s.db)
+}
+
+// replacedVersionPeerBackoff is the wait before a pending notice is sent
+// again, per telling so far (at most ten).
+const replacedVersionPeerBackoff = time.Minute
+
+// replacedVersionNotice is one notice of a replaced version to one peer cell.
+type replacedVersionNotice struct {
+	peer, addr, tenantID, hash string
+	size                       uint64
+	objectVersion              string
+}
+
+// TellPeersOfReplacedVersion tells every peer cell that this cell replaced an
+// artifact's media under the same hash with the given version. Each peer
+// confirms the version with this cell and has its own nodes drop the previous
+// one: its edges relay the media from this cell's storage, and only the peer
+// knows which of them run a stream of it. A notice per peer is recorded before
+// it is sent and settled by the peer's answer; one the peer did not answer, or
+// answered with an error (an older Foghorn answers an unknown command with
+// InvalidArgument or Unimplemented), stays pending and RetellReplacedVersionPeers
+// sends it again. Peers are asked in parallel, each under
+// artifactForwardPeerTimeout.
+func (s *FoghornGRPCServer) TellPeersOfReplacedVersion(ctx context.Context, tenantID, hash string, size uint64, objectVersion string) {
+	if s.federationClient == nil || s.peerManager == nil || tenantID == "" || hash == "" || size == 0 {
+		return
+	}
+	var notices []replacedVersionNotice
+	for clusterID, addr := range s.peerManager.GetPeers() {
+		if clusterID == s.clusterID || clusterID == "" {
+			continue
+		}
+		notices = append(notices, replacedVersionNotice{peer: clusterID, addr: addr, tenantID: tenantID, hash: hash, size: size, objectVersion: objectVersion})
+	}
+	store := s.replacedVersionPeers()
+	for _, n := range notices {
+		if store == nil {
+			break
+		}
+		if err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
+			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
+			CurrentSizeBytes: int64(n.size), CurrentObjectVersion: n.objectVersion, //nolint:gosec // artifact sizes fit int64
+		}); err != nil {
+			s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
+				Warn("Could not record a replaced-version notice to a peer cell")
+		}
+	}
+	s.sendReplacedVersionNotices(ctx, notices)
+}
+
+// RetellReplacedVersionPeers sends again the pending replaced-version notices
+// whose backoff passed. Returns how many were sent.
+func (s *FoghornGRPCServer) RetellReplacedVersionPeers(ctx context.Context) int {
+	store := s.replacedVersionPeers()
+	if store == nil || s.federationClient == nil || s.peerManager == nil {
+		return 0
+	}
+	rows, err := store.ListReplacedVersionPeerNoticesToRetell(ctx, foghorndb.ListReplacedVersionPeerNoticesToRetellParams{
+		BaseBackoffSeconds: int32(replacedVersionPeerBackoff / time.Second), RowLimit: 200,
+	})
+	if err != nil {
+		s.logger.WithError(err).Warn("Could not list replaced-version notices to send peer cells again")
+		return 0
+	}
+	notices := make([]replacedVersionNotice, 0, len(rows))
+	for _, row := range rows {
+		n := replacedVersionNotice{
+			peer: row.PeerClusterID, addr: s.peerManager.GetPeerAddr(row.PeerClusterID), tenantID: row.TenantID, hash: row.ArtifactHash,
+			size: uint64(row.CurrentSizeBytes), objectVersion: row.CurrentObjectVersion, //nolint:gosec // stored sizes are positive
+		}
+		if err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
+			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
+			CurrentSizeBytes: row.CurrentSizeBytes, CurrentObjectVersion: n.objectVersion,
+		}); err != nil {
+			s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
+				Warn("Could not record a retold replaced-version notice")
+			continue
+		}
+		notices = append(notices, n)
+	}
+	s.sendReplacedVersionNotices(ctx, notices)
+	return len(notices)
+}
+
+// sendReplacedVersionNotices sends each notice to its peer in parallel and
+// records the answer: settled when the peer answered without an error,
+// pending with the error otherwise.
+func (s *FoghornGRPCServer) sendReplacedVersionNotices(ctx context.Context, notices []replacedVersionNotice) {
+	store := s.replacedVersionPeers()
+	var wg sync.WaitGroup
+	for _, n := range notices {
+		wg.Add(1)
+		go func(n replacedVersionNotice) {
+			defer wg.Done()
+			fields := logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash, "tenant_id": n.tenantID,
+				"current_size_bytes": n.size, "current_object_version": n.objectVersion}
+			lastError := ""
+			if n.addr == "" {
+				lastError = "peer address unknown"
+			} else {
+				peerCtx, cancel := context.WithTimeout(ctx, artifactForwardPeerTimeout)
+				resp, err := s.federationClient.ForwardArtifactCommand(peerCtx, n.peer, n.addr, &foghornfederationpb.ForwardArtifactCommandRequest{
+					Command:              federation.ReplacedArtifactVersionCommand,
+					ArtifactHash:         n.hash,
+					TenantId:             n.tenantID,
+					CurrentSizeBytes:     n.size,
+					CurrentObjectVersion: n.objectVersion,
+					SenderClusterId:      s.clusterID,
+				})
+				cancel()
+				switch {
+				case err != nil:
+					lastError = err.Error()
+				case resp.GetError() != "":
+					lastError = resp.GetError()
+				case resp.GetHandled():
+					s.logger.WithFields(fields).Info("Peer cell told its nodes to drop the previous version of a replaced artifact")
+				}
+			}
+			if lastError != "" {
+				s.logger.WithFields(fields).WithField("error", lastError).
+					Warn("Peer cell did not act on a replaced artifact version; it is told again")
+			}
+			if store == nil {
+				return
+			}
+			if _, err := store.RecordReplacedVersionPeerAnswer(ctx, foghorndb.RecordReplacedVersionPeerAnswerParams{
+				ArtifactHash: n.hash, PeerClusterID: n.peer, LastError: truncateError(lastError),
+				CurrentSizeBytes: int64(n.size), CurrentObjectVersion: n.objectVersion, //nolint:gosec // artifact sizes fit int64
+			}); err != nil {
+				s.logger.WithError(err).WithFields(fields).Warn("Could not record a peer cell's answer to a replaced-version notice")
+			}
+		}(n)
+	}
+	wg.Wait()
+}
+
+func truncateError(msg string) string {
+	const maxError = 500
+	if len(msg) > maxError {
+		return msg[:maxError]
+	}
+	return msg
 }
 
 // A deleted artifact's objects are freed after its delete has answered, at most

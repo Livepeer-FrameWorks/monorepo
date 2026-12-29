@@ -189,6 +189,9 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 	// origin cluster's answer carries its size (fillCrossClusterArtifact).
 	if artifactType == "vod" && sizeBytes.Valid && sizeBytes.Int64 > 0 && relayPeerCluster(storageClusterID, originClusterID) == "" {
 		resp.CurrentSizeBytes = uint64(sizeBytes.Int64)
+		// The token of the stored object tells versions of the same size
+		// apart; media not stored yet has none, and the size alone decides.
+		resp.CurrentObjectVersion = ObjectVersion(row.MediaKey)
 	}
 	if s3URL == "" {
 		// Row was adopted (typically by playback.go's resolveRemoteArtifact)
@@ -820,6 +823,7 @@ func fillCrossClusterArtifact(ctx context.Context, req *ipcpb.RelayResolveReques
 		// serves no whole copy or block cache of another size.
 		if artifactType == "vod" {
 			resp.CurrentSizeBytes = result.SizeBytes
+			resp.CurrentObjectVersion = result.ObjectVersion
 		}
 	}
 	logger.WithFields(logging.Fields{

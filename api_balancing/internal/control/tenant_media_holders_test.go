@@ -157,7 +157,7 @@ func TestSendReplacedChapterToClusterNodesSkipsClustersThatNeverServedTheTenant(
 		rec.vod[nodeID] = append(rec.vod[nodeID], req.GetVodHash())
 		return nil
 	}
-	if failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "edge-own", 8192); len(failures) != 0 {
+	if failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "edge-own", 8192, ""); len(failures) != 0 {
 		t.Fatalf("failures = %v", failures)
 	}
 	if len(rec.vod["edge-platform"]) != 1 || len(rec.vod["edge-revoked"]) != 1 {
@@ -179,7 +179,7 @@ func TestSendReplacedChapterToClusterNodesTellsEveryNodeThatReportsACopy(t *test
 		ArtifactType: ipcpb.ArtifactEvent_ARTIFACT_TYPE_VOD})
 	nodes := []string{"edge-revoked", "edge-foreign"}
 	rec := installFanOutSeams(t, &nodes)
-	failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "", 8192)
+	failures := SendReplacedChapterToClusterNodes(t.Context(), "chapterhash", holderTenant, "", 8192, "")
 	if len(rec.vod["edge-revoked"]) != 1 {
 		t.Fatalf("deletes = %v, failures = %v: the node that reports a copy was not told to drop it", rec.vod, failures)
 	}

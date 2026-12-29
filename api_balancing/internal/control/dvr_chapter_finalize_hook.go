@@ -298,11 +298,14 @@ func handleChapterFinalizeResult(
 	if finalized.replaced {
 		// A node the delete below misses keeps the previous version until its next report
 		// names it; until then routing must not pick that copy.
-		state.DefaultManager().MarkArtifactVersionReplaced(resolvedHash, nodeID, uint64(sizeBytes))
-		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(ctx, resolvedHash, finalized.tenantID, nodeID, uint64(sizeBytes)) {
+		// The new version is not stored yet, so it has no object version: the
+		// size tells the versions apart until the chapter is synced.
+		state.DefaultManager().MarkArtifactVersionReplaced(resolvedHash, nodeID, uint64(sizeBytes), "")
+		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(ctx, resolvedHash, finalized.tenantID, nodeID, uint64(sizeBytes), "") {
 			logger.WithError(sendErr).WithFields(fields).WithField("target_node_id", failedNode).
 				Warn("Chapter finalize: could not tell a node to drop the chapter's previous version")
 		}
+		TellPeersOfReplacedVersion(finalized.tenantID, resolvedHash, uint64(sizeBytes), "")
 	}
 
 	// DTSH generation runs on the Helmsman side immediately after

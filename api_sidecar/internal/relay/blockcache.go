@@ -153,7 +153,9 @@ func (s *BlockStore) SaveMeta(m *BlockMeta) error {
 func (s *BlockStore) prepareMeta(assetHash, ext, object string, totalSize int64) (*BlockMeta, string, error) {
 	m, err := s.LoadMeta()
 	if err == nil && m.AssetHash == assetHash && m.TotalSize == totalSize && m.BlockSize == s.blockSize && sameObject(m.Object, object) {
-		if m.Object == "" && object != "" {
+		// Record the most the sources say of the object: an identity that
+		// adds an address or a version keeps the blocks and is stored with it.
+		if gainsIdentityPart(m.Object, object) {
 			m.Object = object
 			if saveErr := s.SaveMeta(m); saveErr != nil {
 				return nil, "", saveErr
@@ -397,4 +399,12 @@ func parseRangeHeader(h string, totalSize int64) (start, end int64, ok bool) {
 		}
 		return start, end, true
 	}
+}
+
+// gainsIdentityPart reports whether identity next names a part (an address or
+// a version) that the recorded identity lacks.
+func gainsIdentityPart(recorded, next string) bool {
+	recordedAddress, recordedVersion := identityParts(recorded)
+	nextAddress, nextVersion := identityParts(next)
+	return (recordedAddress == "" && nextAddress != "") || (recordedVersion == "" && nextVersion != "")
 }

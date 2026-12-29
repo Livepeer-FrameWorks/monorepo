@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_copy_drops (
     node_id VARCHAR(100) NOT NULL,
     tenant_id UUID NOT NULL,
     current_size_bytes BIGINT NOT NULL CHECK (current_size_bytes > 0),
+    -- Token of the current version's stored object (ObjectVersion); '' when
+    -- the request named only the size.
+    current_object_version TEXT NOT NULL DEFAULT '',
     request_id TEXT NOT NULL DEFAULT '',
     outcome TEXT NOT NULL DEFAULT 'told' CHECK (outcome IN ('told', 'dropped', 'not_held', 'refused')),
     reason TEXT NOT NULL DEFAULT '',
@@ -34,3 +37,23 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_copy_drops (
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_copy_drops_open
     ON foghorn.replaced_copy_drops(node_id, told_at) WHERE outcome IN ('told', 'refused');
+
+-- Per artifact and peer cell, the latest replaced version this origin cell
+-- told the peer about. The peer's own nodes relay the media from this cell's
+-- storage and only the peer can tell them to drop the previous version. A
+-- pending notice is sent again until the peer answers it.
+CREATE TABLE IF NOT EXISTS foghorn.replaced_version_peer_notices (
+    artifact_hash VARCHAR(32) NOT NULL REFERENCES foghorn.artifacts(artifact_hash) ON DELETE CASCADE,
+    peer_cluster_id VARCHAR(100) NOT NULL,
+    tenant_id UUID NOT NULL,
+    current_size_bytes BIGINT NOT NULL CHECK (current_size_bytes > 0),
+    current_object_version TEXT NOT NULL DEFAULT '',
+    outcome TEXT NOT NULL DEFAULT 'pending' CHECK (outcome IN ('pending', 'answered')),
+    last_error TEXT NOT NULL DEFAULT '',
+    tell_count INT NOT NULL DEFAULT 0,
+    told_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    answered_at TIMESTAMPTZ,
+    PRIMARY KEY (artifact_hash, peer_cluster_id)
+);
+CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_peer_notices_pending
+    ON foghorn.replaced_version_peer_notices(told_at) WHERE outcome = 'pending';

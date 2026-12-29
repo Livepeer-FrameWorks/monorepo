@@ -238,6 +238,11 @@ message PrepareArtifactResponse {
   // Finalized MediaTrack array for the returned bytes, in catalog JSON format.
   // Empty when the origin has no inventory or predates this field.
   string tracks_json = 22;
+  // Opaque token of the stored object url reads, which changes with every
+  // publish of the artifact's media (an operator repair, a chapter finalized
+  // again) even when the size does not. Empty for a peer-relay answer and
+  // from an origin that predates this field.
+  string object_version = 23;
   reserved 13, 15;  // retired self-signed peer_relay_token / peer_relay_dtsh_token
   reserved "peer_relay_token", "peer_relay_dtsh_token";
 }
@@ -547,6 +552,15 @@ message ForwardArtifactCommandRequest {
   string tenant_id = 3;
   string stream_id = 4;      // Optional, used by StopDVR for stream context
   string requested_by_user_id = 5;  // Optional, deletion requester for the artifact_deleted audit event
+  // replaced_artifact_version: the current version the sending origin cell
+  // published. The receiving cell acts only on what the origin answers when
+  // asked directly; a command that disagrees with that answer is stale and
+  // drops nothing.
+  uint64 current_size_bytes = 6;
+  string current_object_version = 7;
+  // The cell that sends the command. replaced_artifact_version is accepted
+  // only from the origin cell the receiver's pointer records.
+  string sender_cluster_id = 8;
 }
 
 message ForwardArtifactCommandResponse {

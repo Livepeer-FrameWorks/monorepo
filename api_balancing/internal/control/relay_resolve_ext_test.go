@@ -28,7 +28,7 @@ func TestRelayResolveRefusesExtensionOtherThanCurrentFormat(t *testing.T) {
 			mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 				WillReturnRows(fileArtifactRows().AddRow(
 					"s3://bucket/vod/h.mkv", int64(1234), "mkv", false, "",
-					"synced", "", "", "t1", "vod", "", true))
+					"synced", "", "", "t1", "vod", "", true, ""))
 			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 			fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod", Ext: tc.ext}, resp, "node-1", logging.NewLogger())
 			if tc.playable {
@@ -51,7 +51,7 @@ func TestRelayResolveRefusesExtensionOtherThanCurrentFormat(t *testing.T) {
 		mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 			WillReturnRows(fileArtifactRows().AddRow(
 				"s3://bucket/uploads/h.mp4", int64(1234), "mkv", false, "",
-				"pending", "", "", "t1", "vod", "", true))
+				"pending", "", "", "t1", "vod", "", true, ""))
 		mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "node-1").
 			WillReturnRows(sqlmock.NewRows([]string{"node_id", "base_url"}).AddRow("origin-1", "https://origin-1.example/view"))
 		mock.ExpectQuery(`FROM foghorn.node_config_seeds`).WithArgs("origin-1").WillReturnError(sql.ErrNoRows)
@@ -80,7 +80,7 @@ func TestRelayResolveRefusesExtensionOtherThanCurrentFormat(t *testing.T) {
 			mock.ExpectQuery(`FROM foghorn.artifacts`).WithArgs("h").
 				WillReturnRows(fileArtifactRows().AddRow(
 					"", int64(1234), "mp4", false, "",
-					"pending", "demo-media", "", "t1", "vod", "", false))
+					"pending", "demo-media", "", "t1", "vod", "", false, ""))
 			mock.ExpectQuery(`FROM foghorn.artifact_nodes`).WithArgs("h", "edge-node-1").WillReturnError(sql.ErrNoRows)
 
 			resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}

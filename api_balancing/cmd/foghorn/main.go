@@ -1988,6 +1988,7 @@ func main() {
 		handlers.SetPeerManager(peerManager)
 		foghornServer.SetPeerManager(peerManager)
 	}
+	control.SetReplacedVersionPeerNotifier(foghornServer.TellPeersOfReplacedVersion, foghornServer.RetellReplacedVersionPeers)
 
 	if fedPeers != nil {
 		var fedErr error

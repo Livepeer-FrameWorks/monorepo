@@ -1817,6 +1817,12 @@ message VodDeleteRequest {
   // block caches of the hash. The artifact itself is not deleted, so work for
   // it and a later copy of the current version on the node go on.
   uint64 current_size_bytes = 3;
+  // Opaque token of the stored object of the current version, set when
+  // Foghorn knows it. The node then also drops a canonical copy of the
+  // current size: a node writes its copies itself and cannot show one is
+  // this object, and a repair can keep the byte count. Empty from a Foghorn that does not send it, or for
+  // media whose stored object is not known yet: the size alone decides.
+  string current_object_version = 4;
 }
 
 // VodVersionDropResult is a node's answer to a VodDeleteRequest that names a
@@ -1839,6 +1845,8 @@ message VodVersionDropResult {
   // Bytes of relay block caches of the hash the node still holds.
   uint64 relay_cache_bytes = 8;
   string node_id = 9;
+  // The current object version the request named, echoed.
+  string current_object_version = 10;
 }
 
 // RelayCachedAsset is one read-through relay block cache a node holds: the
@@ -1848,7 +1856,7 @@ message RelayCachedAsset {
   string asset_hash = 2;
   uint64 total_size_bytes = 3;  // size of the object the blocks are of
   uint64 cached_bytes = 4;      // bytes of complete blocks on disk
-  string object = 5;            // storage object identity, "" when unknown (peer source)
+  string object = 5;            // identity the blocks are keyed by: object address and/or version token, "" when unknown
 }
 
 // FreezePermissionRequest is sent by Helmsman to request presigned URLs for freezing.
@@ -2075,6 +2083,11 @@ message RelayResolveResponse {
   // another size is a previous version (a chapter finalized again, media an
   // operator repaired) and is not served.
   uint64 current_size_bytes = 22;
+  // Opaque token of the stored object of the current version; empty when
+  // Foghorn does not know it. The relay keys its block caches by it, so the
+  // blocks of one version are never completed with the bytes of another of
+  // the same size.
+  string current_object_version = 23;
   reserved 15, 17;  // retired self-signed peer_relay_auth_token / _dtsh_auth_token
   reserved "peer_relay_auth_token", "peer_relay_dtsh_auth_token";
 }
