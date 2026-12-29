@@ -145,6 +145,42 @@ SET status = 'reclaimed', drop_reason = 'chapter_reclaim', deleted_local_at = NO
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(segment_names)::text[])
   AND status IN ('uploaded', 'deleted_local');
 
+-- name: RecordRepairedChapterProvenance :exec
+-- The chapter's published media now holds the settled segments: its
+-- provenance says so, as for segments its dispatch read. source_max_sequence
+-- rises to the highest settled sequence, the settled sequences leave
+-- source_omitted_sequences, the chapter's other segments in the raised range
+-- join it, and the media span widens to the settled media. Readers that decide
+-- which segments the chapter's artifact holds (the reclaim sweep and its
+-- repair pass, clip dispatch, the requeue and the splice listing) then count
+-- the settled segments as held. A chapter that records no source_max_sequence
+-- holds every sequence; only its omitted list changes.
+WITH settled AS (
+    SELECT s.sequence, s.media_start_ms, s.media_end_ms
+    FROM foghorn.dvr_segments s
+    JOIN foghorn.dvr_chapters c ON c.artifact_hash = s.artifact_hash AND c.chapter_id = sqlc.arg(chapter_id)
+    WHERE s.artifact_hash = sqlc.arg(artifact_hash) AND s.segment_name = ANY(sqlc.arg(segment_names)::text[])
+      AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+), bounds AS (
+    SELECT MAX(sequence) AS max_seq, MIN(media_start_ms) AS lo, MAX(media_end_ms) AS hi FROM settled
+)
+UPDATE foghorn.dvr_chapters d
+SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
+                               ELSE GREATEST(d.source_max_sequence, b.max_seq) END,
+    source_omitted_sequences = ARRAY(
+        SELECT x FROM unnest(d.source_omitted_sequences) AS x WHERE x NOT IN (SELECT sequence FROM settled)
+        UNION
+        SELECT s.sequence FROM foghorn.dvr_segments s
+        WHERE d.source_max_sequence IS NOT NULL AND s.artifact_hash = d.artifact_hash
+          AND s.media_start_ms >= d.start_ms AND s.media_start_ms < d.end_ms
+          AND s.sequence > d.source_max_sequence AND s.sequence <= b.max_seq
+          AND s.sequence NOT IN (SELECT sequence FROM settled)
+        ORDER BY 1),
+    actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
+    actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
+FROM bounds b
+WHERE d.artifact_hash = sqlc.arg(artifact_hash) AND d.chapter_id = sqlc.arg(chapter_id) AND b.max_seq IS NOT NULL;
+
 -- name: RecordRepairedChapterRebuilt :exec
 -- The chapter's media now holds the repaired segments.
 UPDATE foghorn.dvr_chapters

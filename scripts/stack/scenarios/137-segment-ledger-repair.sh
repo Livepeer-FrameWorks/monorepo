@@ -320,6 +320,25 @@ check 'the ledger has no gap and no lost row' test "$(ledger_gaps)/$(lost_rows)"
 check "the restored lost rows keep their sequence and are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 2
 eventually 300 "the folder-restored segments' stored objects are deleted" objects_gone $FOLDER_RANKS
+# The sweep's reclaim invariant, on the repaired recording's reclaimed rows:
+# each describes deleted copies its owning chapter's artifact holds.
+fpg "SELECT json_build_object('segments', COALESCE(json_agg(json_build_object(
+    'dvr', s.artifact_hash, 'name', s.segment_name, 'sequence', s.sequence,
+    'startMs', s.media_start_ms, 'endMs', s.media_end_ms, 'dropReason', COALESCE(s.drop_reason, ''),
+    'ownerState', COALESCE(o.state, ''), 'mediaStartMs', o.actual_media_start_ms, 'mediaEndMs', o.actual_media_end_ms,
+    'sourceMaxSequence', o.source_max_sequence, 'omittedSequences', COALESCE(o.source_omitted_sequences, '{}'),
+    'objectListed', NULL)), '[]'::json))
+  FROM foghorn.dvr_segments s LEFT JOIN LATERAL (
+    SELECT c.state, c.actual_media_start_ms, c.actual_media_end_ms, c.source_max_sequence, c.source_omitted_sequences
+    FROM foghorn.dvr_chapters c WHERE c.artifact_hash = s.artifact_hash
+      AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms ORDER BY c.start_ms DESC LIMIT 1) o ON true
+  WHERE s.artifact_hash = '$DVR' AND s.status = 'reclaimed'" >"$work/reclaimed.json"
+python3 "$STACK_LIB_DIR/sweep.py" reclaimed "$work/reclaimed.json" | sed 's/^/    /'
+check "every reclaimed row of the repaired recording is held by its chapter's artifact" \
+  python3 "$STACK_LIB_DIR/sweep.py" reclaimed "$work/reclaimed.json"
+check 'the sweep judged the five restored segments among the reclaimed rows' test \
+  "$(jq --argjson n "$(printf '%s\n' "${LOST[@]}" | jq -R . | jq -s .)" \
+     '[.segments[].name] as $s | [$n[] | select(. as $x | $s | index($x))] | length' "$work/reclaimed.json")" = 5
 read -r JUMPS FULL <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${FULL} ms span"
 check 'the published chapter has no jump' test "$JUMPS" = 0

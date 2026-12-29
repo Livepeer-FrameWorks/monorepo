@@ -666,6 +666,54 @@ func (q *Queries) RecordRepairSettledRestore(ctx context.Context, arg RecordRepa
 	return err
 }
 
+const recordRepairedChapterProvenance = `-- name: RecordRepairedChapterProvenance :exec
+WITH settled AS (
+    SELECT s.sequence, s.media_start_ms, s.media_end_ms
+    FROM foghorn.dvr_segments s
+    JOIN foghorn.dvr_chapters c ON c.artifact_hash = s.artifact_hash AND c.chapter_id = $2
+    WHERE s.artifact_hash = $1 AND s.segment_name = ANY($3::text[])
+      AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+), bounds AS (
+    SELECT MAX(sequence) AS max_seq, MIN(media_start_ms) AS lo, MAX(media_end_ms) AS hi FROM settled
+)
+UPDATE foghorn.dvr_chapters d
+SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
+                               ELSE GREATEST(d.source_max_sequence, b.max_seq) END,
+    source_omitted_sequences = ARRAY(
+        SELECT x FROM unnest(d.source_omitted_sequences) AS x WHERE x NOT IN (SELECT sequence FROM settled)
+        UNION
+        SELECT s.sequence FROM foghorn.dvr_segments s
+        WHERE d.source_max_sequence IS NOT NULL AND s.artifact_hash = d.artifact_hash
+          AND s.media_start_ms >= d.start_ms AND s.media_start_ms < d.end_ms
+          AND s.sequence > d.source_max_sequence AND s.sequence <= b.max_seq
+          AND s.sequence NOT IN (SELECT sequence FROM settled)
+        ORDER BY 1),
+    actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
+    actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
+FROM bounds b
+WHERE d.artifact_hash = $1 AND d.chapter_id = $2 AND b.max_seq IS NOT NULL
+`
+
+type RecordRepairedChapterProvenanceParams struct {
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	ChapterID    string   `db:"chapter_id" json:"chapter_id"`
+	SegmentNames []string `db:"segment_names" json:"segment_names"`
+}
+
+// The chapter's published media now holds the settled segments: its
+// provenance says so, as for segments its dispatch read. source_max_sequence
+// rises to the highest settled sequence, the settled sequences leave
+// source_omitted_sequences, the chapter's other segments in the raised range
+// join it, and the media span widens to the settled media. Readers that decide
+// which segments the chapter's artifact holds (the reclaim sweep and its
+// repair pass, clip dispatch, the requeue and the splice listing) then count
+// the settled segments as held. A chapter that records no source_max_sequence
+// holds every sequence; only its omitted list changes.
+func (q *Queries) RecordRepairedChapterProvenance(ctx context.Context, arg RecordRepairedChapterProvenanceParams) error {
+	_, err := q.db.ExecContext(ctx, recordRepairedChapterProvenance, arg.ArtifactHash, arg.ChapterID, pq.Array(arg.SegmentNames))
+	return err
+}
+
 const recordRepairedChapterRebuilt = `-- name: RecordRepairedChapterRebuilt :exec
 UPDATE foghorn.dvr_chapters
 SET segment_count = segment_count + $1::int, has_gaps = $2::boolean

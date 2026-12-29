@@ -1523,6 +1523,16 @@ type Querier interface {
 	// chapter: the splice listing stops treating it as a restore after the
 	// chapter's last finalize.
 	RecordRepairSettledRestore(ctx context.Context, arg RecordRepairSettledRestoreParams) error
+	// The chapter's published media now holds the settled segments: its
+	// provenance says so, as for segments its dispatch read. source_max_sequence
+	// rises to the highest settled sequence, the settled sequences leave
+	// source_omitted_sequences, the chapter's other segments in the raised range
+	// join it, and the media span widens to the settled media. Readers that decide
+	// which segments the chapter's artifact holds (the reclaim sweep and its
+	// repair pass, clip dispatch, the requeue and the splice listing) then count
+	// the settled segments as held. A chapter that records no source_max_sequence
+	// holds every sequence; only its omitted list changes.
+	RecordRepairedChapterProvenance(ctx context.Context, arg RecordRepairedChapterProvenanceParams) error
 	// The chapter's media now holds the repaired segments.
 	RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRepairedChapterRebuiltParams) error
 	// The node's answer to a drop request, or its report of a previous version it

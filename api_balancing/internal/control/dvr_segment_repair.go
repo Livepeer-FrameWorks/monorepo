@@ -652,6 +652,11 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 		}); markErr != nil {
 			return markErr
 		}
+		if markErr = qtx.RecordRepairedChapterProvenance(ctx, foghorndb.RecordRepairedChapterProvenanceParams{
+			ArtifactHash: rec.hash, ChapterID: req.GetChapterId(), SegmentNames: settle,
+		}); markErr != nil {
+			return markErr
+		}
 		if markErr = qtx.RecordRepairedChapterRebuilt(ctx, foghorndb.RecordRepairedChapterRebuiltParams{
 			Added: int32(reclaimed), HasGaps: req.GetRemainingGaps() > 0, ArtifactHash: rec.hash, ChapterID: req.GetChapterId(), //nolint:gosec // bounded by segmentRepairMaxFiles
 		}); markErr != nil {

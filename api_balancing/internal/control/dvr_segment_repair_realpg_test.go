@@ -332,6 +332,20 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 	if queued != 1 || len(mock.deleteCalls) != 0 {
 		t.Fatalf("queued %d, deleted inline %v: want k/1.ts queued for the cleanup worker, which retries a failed delete", queued, mock.deleteCalls)
 	}
+	// The chapter's provenance holds the settled segment, as the reclaim
+	// sweep's repair pass and clip dispatch read it: otherwise the repair pass
+	// judges the reclaimed row unheld and marks it lost.
+	var held bool
+	if err := conn.QueryRowContext(ctx, `SELECT s.sequence <= COALESCE(c.source_max_sequence, s.sequence)
+			AND s.sequence <> ALL(c.source_omitted_sequences)
+			AND s.media_start_ms >= c.actual_media_start_ms AND s.media_end_ms <= c.actual_media_end_ms
+		FROM foghorn.dvr_segments s JOIN foghorn.dvr_chapters c ON c.artifact_hash = s.artifact_hash AND c.chapter_id = 'settle-ch'
+		WHERE s.artifact_hash = 'settle' AND s.segment_name = '1.ts'`).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if !held {
+		t.Errorf("after the settle: the chapter's provenance does not hold 1.ts")
+	}
 	if splice, err := ListDVRChaptersAwaitingSplice(ctx, repairTenant, "settle"); err != nil || len(splice) != 0 {
 		t.Fatalf("after the settle: awaiting splice %+v (err %v), want none", splice, err)
 	}
