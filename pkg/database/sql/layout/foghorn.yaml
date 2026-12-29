@@ -36,6 +36,8 @@ distributed_tables:
   - foghorn.signing_key_use_outbox
   - foghorn.artifacts
   - foghorn.artifact_nodes
+  - foghorn.node_relay_caches
+  - foghorn.replaced_copy_drops
   - foghorn.artifact_node_deletion_watermark
   - foghorn.dvr_segments
   - foghorn.dvr_chapters

@@ -169,6 +169,9 @@ func (s *FoghornGRPCServer) headObjects(ctx context.Context, heads []*foghornpb.
 // inspectStoredIndex reads a stored index for asset inspection.
 var inspectStoredIndex = control.StoredIndexProblem
 
+// inspectOnlineNodeIDs lists the nodes that heartbeat to Foghorn now.
+var inspectOnlineNodeIDs = control.ArtifactDeleteFanOutNodeIDs
+
 func loadInspectedAssetRelations(ctx context.Context, q *foghorndb.Queries, report *foghornpb.InspectAssetResponse, chapterID string) error {
 	tenant, hash := report.GetTenantId(), report.GetArtifactHash()
 	nodes, err := q.ListInspectedAssetNodes(ctx, foghorndb.ListInspectedAssetNodesParams{TenantID: tenant, ArtifactHash: hash})
@@ -196,6 +199,35 @@ func loadInspectedAssetRelations(ctx context.Context, q *foghorndb.Queries, repo
 	}
 	for _, c := range copies {
 		report.NodeCopies = append(report.NodeCopies, &foghornpb.InspectedNodeCopy{NodeId: c.NodeID, SizeBytes: c.SizeBytes, Complete: c.IsComplete})
+	}
+	caches, err := q.ListInspectedRelayCaches(ctx, foghorndb.ListInspectedRelayCachesParams{TenantID: tenant, ArtifactHash: hash})
+	if err != nil {
+		return err
+	}
+	for _, c := range caches {
+		report.RelayCaches = append(report.RelayCaches, &foghornpb.InspectedRelayCache{
+			NodeId: c.NodeID, TotalSizeBytes: c.TotalSizeBytes, CachedBytes: c.CachedBytes, ReportedAt: timestamppb.New(c.ReportedAt),
+		})
+	}
+	drops, err := q.ListInspectedReplacedCopyDrops(ctx, foghorndb.ListInspectedReplacedCopyDropsParams{TenantID: tenant, ArtifactHash: hash})
+	if err != nil {
+		return err
+	}
+	online := map[string]bool{}
+	if len(drops) > 0 {
+		for _, id := range inspectOnlineNodeIDs() {
+			online[id] = true
+		}
+	}
+	for _, d := range drops {
+		drop := &foghornpb.InspectedVersionDrop{
+			NodeId: d.NodeID, CurrentSizeBytes: d.CurrentSizeBytes, Outcome: d.Outcome, Reason: d.Reason, TellCount: d.TellCount,
+			ToldAt: timestamppb.New(d.ToldAt), HeldSizeBytes: d.HeldSizeBytes, RelayCacheBytes: d.RelayCacheBytes, NodeOnline: online[d.NodeID],
+		}
+		if d.AnsweredAt.Valid {
+			drop.AnsweredAt = timestamppb.New(d.AnsweredAt.Time)
+		}
+		report.VersionDrops = append(report.VersionDrops, drop)
 	}
 	if report.ArtifactType == "dvr" {
 		report.DvrHash = hash

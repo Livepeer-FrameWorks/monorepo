@@ -322,6 +322,7 @@ type Querier interface {
 	DeleteNodeAdmission(ctx context.Context, canonicalNodeID string) error
 	DeleteNodeAdmissionByFingerprintAndKey(ctx context.Context, arg DeleteNodeAdmissionByFingerprintAndKeyParams) (int64, error)
 	DeleteNodeOutputs(ctx context.Context, nodeID string) error
+	DeleteNodeRelayCaches(ctx context.Context, nodeID string) error
 	DeleteOpenDVRChapters(ctx context.Context, artifactHash string) error
 	DeletePurgedArtifact(ctx context.Context, arg DeletePurgedArtifactParams) error
 	// Removes the listed rows once their objects are deleted, fenced on the lease token like FailStagingCleanupItems.
@@ -649,6 +650,7 @@ type Querier interface {
 	InsertMintArtifactShell(ctx context.Context, arg InsertMintArtifactShellParams) error
 	// The update flow's first mode write of a node that has none.
 	InsertNodeMaintenanceIfMissing(ctx context.Context, arg InsertNodeMaintenanceIfMissingParams) (int64, error)
+	InsertNodeRelayCaches(ctx context.Context, arg InsertNodeRelayCachesParams) error
 	// Saves the state of a node that has none yet. An empty attempt ID with a
 	// NULL attempt_includes_mist saves no attempt.
 	InsertNodeUpdateProgressIfMissing(ctx context.Context, arg InsertNodeUpdateProgressIfMissingParams) (int64, error)
@@ -833,6 +835,8 @@ type Querier interface {
 	ListInspectedAssetNodeCopies(ctx context.Context, arg ListInspectedAssetNodeCopiesParams) ([]ListInspectedAssetNodeCopiesRow, error)
 	ListInspectedAssetNodes(ctx context.Context, arg ListInspectedAssetNodesParams) ([]string, error)
 	ListInspectedChapters(ctx context.Context, arg ListInspectedChaptersParams) ([]ListInspectedChaptersRow, error)
+	ListInspectedRelayCaches(ctx context.Context, arg ListInspectedRelayCachesParams) ([]ListInspectedRelayCachesRow, error)
+	ListInspectedReplacedCopyDrops(ctx context.Context, arg ListInspectedReplacedCopyDropsParams) ([]ListInspectedReplacedCopyDropsRow, error)
 	ListInspectedTrackedObjects(ctx context.Context, arg ListInspectedTrackedObjectsParams) ([]ListInspectedTrackedObjectsRow, error)
 	// Cell-scoped maintenance; each candidate carries the tenant used by the retirement transaction.
 	ListLapsedPullAdmissions(ctx context.Context) ([]ListLapsedPullAdmissionsRow, error)
@@ -941,6 +945,8 @@ type Querier interface {
 	// discovery would use: tombstone wins, active authority restores only after
 	// cleanup settlement, and an authority-free old pointer remains a stale purge.
 	ListRecoverableFederatedArtifactPointerPurges(ctx context.Context, retentionInterval string) ([]ListRecoverableFederatedArtifactPointerPurgesRow, error)
+	// The nodes whose last report names a relay block cache of the VOD.
+	ListRelayCacheHolderNodes(ctx context.Context, artifactHash string) ([]string, error)
 	// Lists settled recordings whose media is in storage although their status
 	// says otherwise: a recording that failed with no playable segments and now
 	// holds a stored segment (uploaded, deleted_local, or reclaimed into its
@@ -950,6 +956,10 @@ type Querier interface {
 	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
 	// The catalog IDs deleted artifacts had, from the signed authority this cell holds.
 	ListReplacedArtifactIDs(ctx context.Context, arg ListReplacedArtifactIDsParams) ([]ListReplacedArtifactIDsRow, error)
+	// The drop requests of the given nodes that were refused or not answered and
+	// whose version is still the artifact's current one, once their backoff (one
+	// minute per telling, at most ten) has passed.
+	ListReplacedCopyDropsToRetell(ctx context.Context, arg ListReplacedCopyDropsToRetellParams) ([]ListReplacedCopyDropsToRetellRow, error)
 	// The tenant of each reported artifact this cell knows, and whether the
 	// reporting node already has a recorded copy of it.
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
@@ -1007,6 +1017,10 @@ type Querier interface {
 	// node's copy is a previous version too. A chapter that is being finalized
 	// again still serves its current version and names no copy.
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
+	// The VOD block caches a node reports whose object is not of the size of the
+	// artifact's current version. A chapter that is being finalized again still
+	// serves its current version and names no cache.
+	ListSupersededRelayCaches(ctx context.Context, arg ListSupersededRelayCachesParams) ([]ListSupersededRelayCachesRow, error)
 	// The row CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, supersededAt sql.NullTime) ([]string, error)
 	ListTenantArtifactNodes(ctx context.Context, arg ListTenantArtifactNodesParams) ([]string, error)
@@ -1327,6 +1341,14 @@ type Querier interface {
 	RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
+	// The node's answer to a drop request, or its report of a previous version it
+	// found and dropped itself. An answer about another current version than the
+	// recorded one is out of date and changes nothing.
+	RecordReplacedCopyDropAnswer(ctx context.Context, arg RecordReplacedCopyDropAnswerParams) (int64, error)
+	// A request to drop a previous version of an artifact went to the node. A
+	// request for the same current version counts one more telling; a request
+	// for another current version starts over.
+	RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error

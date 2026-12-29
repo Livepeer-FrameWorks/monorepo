@@ -7392,6 +7392,18 @@ func (p *Processor) handleNodeLifecycleUpdate(trigger *ipcpb.MistTrigger) (strin
 			}
 		}
 
+		// Relay block caches are kept for replace targeting and asset inspect
+		// only; they are not forwarded with the lifecycle event.
+		if nu.GetRelayCachesReported() {
+			nodeID, caches := nu.GetNodeId(), nu.GetRelayCaches()
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				control.RecordNodeRelayCaches(ctx, nodeID, caches)
+			}()
+			nu.RelayCaches = nil
+		}
+
 		// Enrich with database UUID for subscription lookups (frontend uses UUID, not logical name)
 		if uuid := p.resolveNodeUUID(nu.GetNodeId()); uuid != "" {
 			nu.NodeUuid = &uuid

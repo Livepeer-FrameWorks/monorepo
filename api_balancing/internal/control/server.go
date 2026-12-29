@@ -2938,6 +2938,12 @@ receiveLoop:
 			work.run(func() { processProcessingJobProgress(x.ProcessingJobProgress, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_MediaIndexBuilt:
 			work.run(func() { processMediaIndexBuilt(x.MediaIndexBuilt, session.NodeID(), registry.log) })
+		case *ipcpb.ControlMessage_VodVersionDropResult:
+			work.run(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				defer cancel()
+				HandleVodVersionDropResult(ctx, session.NodeID(), x.VodVersionDropResult)
+			})
 		case *ipcpb.ControlMessage_StreamTranscodeDegraded:
 			work.run(func() { processStreamTranscodeDegraded(x.StreamTranscodeDegraded, session.NodeID(), registry.log) })
 		case *ipcpb.ControlMessage_ThumbnailUploadRequest:

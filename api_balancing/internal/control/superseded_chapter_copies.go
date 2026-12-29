@@ -60,11 +60,13 @@ func reconcileSupersededChapterCopies(ctx context.Context, q supersededChapterCo
 			"node_id": nodeID, "artifact_hash": row.ArtifactHash,
 			"node_size_bytes": reported[row.ArtifactHash], "current_size_bytes": row.CurrentSizeBytes,
 		}
-		if err := send(nodeID, &ipcpb.VodDeleteRequest{VodHash: row.ArtifactHash, RequestId: uuid.NewString(), CurrentSizeBytes: uint64(row.CurrentSizeBytes)}); err != nil {
+		requestID := uuid.NewString()
+		if err := send(nodeID, &ipcpb.VodDeleteRequest{VodHash: row.ArtifactHash, RequestId: requestID, CurrentSizeBytes: uint64(row.CurrentSizeBytes)}); err != nil {
 			controlLogger().WithError(err).WithFields(fields).
 				Warn("Could not tell the node to drop a previous version of a chapter")
 			continue
 		}
+		recordReplacedCopyDropTold(ctx, nodeID, row.ArtifactHash, requestID, uint64(row.CurrentSizeBytes))
 		controlLogger().WithFields(fields).
 			Info("Told the node to drop a previous version of a chapter")
 	}

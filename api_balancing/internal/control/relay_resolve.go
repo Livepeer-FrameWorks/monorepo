@@ -182,6 +182,13 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 			Warn("RelayResolve denied: requesting node is not entitled to this artifact's tenant")
 		return
 	}
+	// The size of the current version goes with every answer for a VOD this
+	// cluster owns, whatever source it names: a node's whole copy of another
+	// size is a previous version, and its relay does not serve it. A pointer
+	// to another cluster's artifact does not know that cluster's replaces.
+	if artifactType == "vod" && sizeBytes.Valid && sizeBytes.Int64 > 0 && relayPeerCluster(storageClusterID, originClusterID) == "" {
+		resp.CurrentSizeBytes = uint64(sizeBytes.Int64)
+	}
 	if s3URL == "" {
 		// Row was adopted (typically by playback.go's resolveRemoteArtifact)
 		// but the bytes aren't on local S3. Two recovery paths apply in

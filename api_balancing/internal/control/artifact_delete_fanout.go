@@ -28,10 +28,13 @@ var (
 	fanOutArtifactHolders = func(hash string) []string {
 		return state.DefaultManager().ArtifactHolderNodeIDs(hash)
 	}
-	fanOutSendVod  = SendVodDelete
-	fanOutSendClip = SendClipDelete
-	fanOutNow      = time.Now
-	fanOutDelivery = &fanOutLedger{sent: map[string]*fanOutEntry{}}
+	// fanOutRelayCacheHolders lists the nodes whose last report names a relay
+	// block cache of a VOD.
+	fanOutRelayCacheHolders = relayCacheHolders
+	fanOutSendVod           = SendVodDelete
+	fanOutSendClip          = SendClipDelete
+	fanOutNow               = time.Now
+	fanOutDelivery          = &fanOutLedger{sent: map[string]*fanOutEntry{}}
 )
 
 // fanOutLedger records, per deletion of an artifact, the nodes this replica
@@ -99,18 +102,19 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 }
 
 // SendReplacedChapterToClusterNodes tells every node whose inventory names the
-// chapter, and every heartbeating node that may hold tenantID's media (see
-// TenantMediaHolders), except keep, the node that holds
-// the new version, to drop what it holds of a
-// chapter's previous version: a copy of another size than currentSize, its
-// index and the relay's block caches of the chapter. A relay cache that came
-// from a peer carries no version identity, so it would keep serving the old
-// bytes; after the drop such a node fetches the chapter again and gets the new
+// chapter, every node whose last report names a relay block cache of it, and
+// every heartbeating node that may hold tenantID's media (see
+// TenantMediaHolders), except keep, the node that holds the new version, to
+// drop what it holds of a chapter's previous version: a copy of another size
+// than currentSize, its index and the relay's block caches of the chapter.
+// After the drop such a node fetches the chapter again and gets the new
 // version. The request deletes nothing else: the chapter can be finalized on
-// any of these nodes again. A node that misses it reports the previous
-// version when it returns, and ReconcileSupersededChapterCopies has it dropped
-// then. The per-hash delivery ledger is left alone: it serves the artifact's
-// deletion, which may still follow. Returns the per-node failures.
+// any of these nodes again. Each telling is recorded, the node answers it,
+// and RetellReplacedCopyDrops sends it again until the node answers dropped
+// or not held. A node that misses it also reports the previous version when
+// it returns, and ReconcileSupersededChapterCopies has it dropped then. The
+// per-hash delivery ledger is left alone: it serves the artifact's deletion,
+// which may still follow. Returns the per-node failures.
 func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64) map[string]error {
 	if hash == "" {
 		return nil
@@ -120,6 +124,14 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 	failures := map[string]error{}
 	reported := map[string]bool{}
 	for _, nodeID := range fanOutArtifactHolders(hash) {
+		reported[nodeID] = true
+	}
+	cacheHolders, err := fanOutRelayCacheHolders(ctx, hash)
+	if err != nil {
+		controlLogger().WithError(err).WithField("artifact_hash", hash).
+			Warn("Could not list the nodes that hold relay caches of a replaced chapter")
+	}
+	for _, nodeID := range cacheHolders {
 		reported[nodeID] = true
 	}
 	targets := fanOutNodeIDs()
@@ -132,8 +144,8 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 		if nodeID == "" || nodeID == keep {
 			continue
 		}
-		// A node that reports a copy holds the tenant's media; the access
-		// history only finds the nodes that may hold a relay cache of it.
+		// A node that reports a copy or a relay cache holds the tenant's media;
+		// the access history finds the nodes that may hold one unreported.
 		if !reported[nodeID] {
 			mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
 			if err != nil {
@@ -144,7 +156,7 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 				continue
 			}
 		}
-		if err := fanOutSendVod(nodeID, &ipcpb.VodDeleteRequest{VodHash: hash, RequestId: requestID, CurrentSizeBytes: currentSize}); err != nil {
+		if err := tellReplacedCopyDrop(ctx, nodeID, hash, requestID, currentSize); err != nil {
 			failures[nodeID] = err
 		}
 	}

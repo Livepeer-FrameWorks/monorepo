@@ -2268,6 +2268,7 @@ func main() {
 	go control.StartConnAuthorityLoop(certRefreshCtx, control.ConnAuthorityCheckInterval)
 	go control.StartBlockedAddressLoop(certRefreshCtx, blocklistcache.RefreshInterval, platformBlocklist.BlockedTargetAddresses, logger)
 	go control.StartTerminalNodeLoop(certRefreshCtx, control.TerminalNodeCheckInterval, logger)
+	control.StartReplacedCopyDropRetells(certRefreshCtx)
 	go reportNodeAddressClaims(certRefreshCtx, metricsCollector.NewGauge(
 		"node_address_claims",
 		"Nodes whose base URL is an IP literal, by how it relates to their control connection's address on this replica",

@@ -89,6 +89,9 @@ func TestFillFileArtifactResolve(t *testing.T) {
 		if resp.GetExpectedSizeBytes() != 1234 || resp.GetContentType() != "video/mp4" {
 			t.Fatalf("size/content-type not populated: size=%d ct=%q", resp.GetExpectedSizeBytes(), resp.GetContentType())
 		}
+		if resp.GetCurrentSizeBytes() != 1234 {
+			t.Fatalf("current size = %d, want 1234", resp.GetCurrentSizeBytes())
+		}
 	})
 
 	t.Run("dedicated node is denied another tenant's artifact (no presigned URL leak)", func(t *testing.T) {
@@ -103,8 +106,8 @@ func TestFillFileArtifactResolve(t *testing.T) {
 				"synced", "", "", "tenant-b", "vod", "", true))
 		resp := &ipcpb.RelayResolveResponse{State: ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING}
 		fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod"}, resp, "byoc-a-node", log)
-		if resp.GetMediaPresignedUrl() != "" {
-			t.Fatal("a tenant-a node must NOT receive a presigned URL for a tenant-b artifact")
+		if resp.GetMediaPresignedUrl() != "" || resp.GetCurrentSizeBytes() != 0 {
+			t.Fatal("a tenant-a node must NOT receive a presigned URL or any fact of a tenant-b artifact")
 		}
 		if resp.GetState() != ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING {
 			t.Fatalf("cross-tenant request must stay source-missing, got %s", resp.GetState())
@@ -128,6 +131,12 @@ func TestFillFileArtifactResolve(t *testing.T) {
 		}
 		if resp.GetState() != ipcpb.AssetState_ASSET_STATE_SOURCE_MISSING {
 			t.Fatalf("no local origin must stay source-missing, got %s", resp.GetState())
+		}
+		// The node that finalized the chapter again is its only origin: it is
+		// told the current version's size, which is its own copy's, so its
+		// relay keeps serving that copy and no other node's previous one.
+		if resp.GetCurrentSizeBytes() != 1234 {
+			t.Fatalf("current size = %d, want 1234 in a source-missing answer too", resp.GetCurrentSizeBytes())
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatal(err)
@@ -344,6 +353,9 @@ func TestFillFileArtifactResolvePeerRelayExcludesRequester(t *testing.T) {
 	fillFileArtifactResolve(ctx, &ipcpb.RelayResolveRequest{AssetHash: "h", AssetKind: "vod"}, resp, "node-1", log)
 	if want := "https://edge-b.example:8443/internal/artifact/vod/h.mp4"; resp.GetPeerRelayUrl() != want {
 		t.Fatalf("peer relay url = %q, want %q", resp.GetPeerRelayUrl(), want)
+	}
+	if resp.GetCurrentSizeBytes() != 1234 {
+		t.Fatalf("current size = %d, want 1234 with a peer source", resp.GetCurrentSizeBytes())
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
