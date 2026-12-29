@@ -101,6 +101,10 @@ type DVRJob struct {
 	MaxRetries      int
 	TargetURI       string // Store for recreation
 	StreamName      string // Store for recreation
+	// awaitingPublisher: the writer ended because the publisher stopped feeding the
+	// source while its buffer stayed online. The recording waits for the media to come
+	// back instead of ending; set and cleared by maintainPushStatus under the manager lock.
+	awaitingPublisher bool
 
 	// Dual-storage: Incremental sync tracking
 	SyncedSegments map[string]bool // Track which segments already synced to S3
@@ -162,6 +166,9 @@ type DVRManager struct {
 	// sourceState reads the recording's source stream state from Mist for the stop
 	// report. Nil reports DVR_SOURCE_STATE_UNSPECIFIED.
 	sourceState func(streamName string) ipcpb.DVRSourceState
+	// sourceMedia reads whether the recording's source holds source media. Nil reads
+	// dvrSourceMediaUnknown, which keeps the monitor's handling of a gone writer as is.
+	sourceMedia func(streamName string) dvrSourceMedia
 
 	// startupTimeout / pushMonitorInterval override the package defaults per
 	// manager. Zero means use the default. Kept per-manager (not a mutable
@@ -499,6 +506,7 @@ func initDVRManager() {
 			storageCap:  sidecarcfg.GetStorageCapacityBytes(),
 			mistClient:  mistClient,
 			sourceState: mistDVRSourceState(mistClient),
+			sourceMedia: mistDVRSourceMedia(mistClient),
 		}
 
 		logger.WithField("storage_path", storagePath).Info("DVR manager initialized")
@@ -2529,6 +2537,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 	maxRetries := job.MaxRetries
 	lastAttempt := job.LastPushAttempt
 	segmentCount := job.SegmentCount
+	awaitingPublisher := job.awaitingPublisher
 	snap := pushIdentity{
 		streamName: job.StreamName,
 		targetURI:  job.TargetURI,
@@ -2609,11 +2618,39 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 		}
 	}
 
+	// The source media is read only when the writer is gone, once per pass.
+	media, mediaRead := dvrSourceMediaUnknown, false
+	sourceMedia := func() dvrSourceMedia {
+		if !mediaRead && dm.sourceMedia != nil {
+			media = dm.sourceMedia(snap.streamName)
+		}
+		mediaRead = true
+		return media
+	}
+
+	// A writer that ended because the publisher stopped feeding a buffer that stays
+	// online did not end the recording: Mist erases unfed tracks after its input
+	// timeout while the connection, or a metadata or derived track, keeps the buffer
+	// up. Reporting the recording stopped then has Foghorn record the live session
+	// afresh on a source without media, a recording that fails with no playable
+	// segments. The recording waits instead, resumes on a new writer appending to its
+	// playlist when the media returns, and ends with its segments when the source does.
+	resumeAfterPause := false
+	if !pushFound && segmentCount > 0 {
+		switch sourceMedia() {
+		case dvrSourceMediaPaused:
+			dm.awaitPublisher(job, snap)
+			return
+		case dvrSourceMediaPresent:
+			resumeAfterPause = awaitingPublisher && retryCount < maxRetries
+		}
+	}
+
 	// If the recorder push disappeared after producing segments, Mist has
 	// normally completed the recording and removed the push. Treat that as the
 	// terminal signal before trying to recreate anything; recreating here opens
 	// a fresh append/noendlist writer against a stopped source.
-	if !pushFound && segmentCount > 0 {
+	if !pushFound && segmentCount > 0 && !resumeAfterPause {
 		dm.mutex.Lock()
 		exists := dm.jobs[job.DVRHash] == job && job.pushGeneration == snap.generation && job.Status != "rebinding" && job.Status != "finalizing"
 		if exists {
@@ -2636,6 +2673,11 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 
 	// If push missing or has errors, attempt recreation (unless we've exceeded retries)
 	if (!pushFound || pushHasErrors) && retryCount < maxRetries {
+		// A writer started on a source without media aborts at once ("Stream not
+		// available for recording"); wait for the publisher without spending retries.
+		if !pushFound && sourceMedia() == dvrSourceMediaPaused {
+			return
+		}
 		// Calculate backoff delay
 		retryDelay := dm.calculateRetryDelay(retryCount)
 		if time.Since(lastAttempt) < retryDelay {
@@ -2689,6 +2731,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			j.pushGeneration++
 			j.RetryCount++
 			j.LastPushAttempt = issuedAt
+			j.awaitingPublisher = false
 			if j.Status == "starting" {
 				j.Status = "recording"
 			}
@@ -2731,6 +2774,25 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			dm.sendCompletion(job, "failed", fmt.Sprintf("Push failed after %d retries", retryCount))
 		}
 		return
+	}
+}
+
+// awaitPublisher holds a recording whose writer ended on a source left without media.
+// The first pass of a pause resets the writer retries, so the resume starts its writer
+// at once and the retries count failures of the resumed source only.
+func (dm *DVRManager) awaitPublisher(job *DVRJob, snap pushIdentity) {
+	started := false
+	dm.withFreshGeneration(snap, func(j *DVRJob) {
+		if j.awaitingPublisher {
+			return
+		}
+		j.awaitingPublisher = true
+		j.RetryCount = 0
+		j.LastPushAttempt = time.Time{}
+		started = true
+	})
+	if started {
+		job.Logger.WithField("dvr_hash", snap.dvrHash).Info("DVR writer ended while the publisher sends no media; holding the recording until the media returns or the source ends")
 	}
 }
 

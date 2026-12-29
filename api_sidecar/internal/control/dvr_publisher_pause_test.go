@@ -1,0 +1,180 @@
+package control
+
+import (
+	"testing"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+)
+
+// Mist's health lists a derived track with a "source" field; the recording selects
+// audio=source and video=source, so only tracks without one hold media it records.
+func TestDVRSourceMediaFromMistHealth(t *testing.T) {
+	const stream = "live+abc"
+	cases := []struct {
+		name string
+		body string
+		want dvrSourceMedia
+	}{
+		{"source video and audio", `{"active_streams":{"live+abc":{"status":"Online","health":{
+			"tracks":["H264 1920x1080","AAC 2ch"],
+			"H264 1920x1080":{"codec":"H264","width":1920,"height":1080},
+			"AAC 2ch":{"codec":"AAC","rate":48000,"channels":2}}}}}`, dvrSourceMediaPresent},
+		{"source audio only", `{"active_streams":{"live+abc":{"status":"Online","health":{
+			"tracks":["AAC 2ch"],"AAC 2ch":{"codec":"AAC","rate":48000,"channels":2}}}}}`, dvrSourceMediaPresent},
+		// prod 2026-12-26: Mist erased the publisher's H264 and AAC after 50 s unfed; the RTMP
+		// metadata track, the Livepeer renditions, the opus transcode and thumbnails stayed.
+		{"publisher tracks erased, derived and metadata tracks left", `{"active_streams":{"live+abc":{"status":"Online","health":{
+			"tracks":["H264 1280x720","opus 2ch","JSON meta","JPEG 320x180"],
+			"H264 1280x720":{"codec":"H264","width":1280,"height":720,"source":"Invalid track 2"},
+			"opus 2ch":{"codec":"opus","rate":48000,"channels":2,"source":"Invalid track 1"},
+			"JSON meta":{"codec":"JSON"},
+			"JPEG 320x180":{"codec":"JPEG","width":320,"height":180}}}}}`, dvrSourceMediaPaused},
+		{"online buffer without tracks", `{"active_streams":{"live+abc":{"status":"Online","health":{"tracks":null,"jitter":0}}}}`, dvrSourceMediaPaused},
+		{"online buffer without health", `{"active_streams":{"live+abc":{"status":"Online"}}}`, dvrSourceMediaUnknown},
+		{"buffer shutting down", `{"active_streams":{"live+abc":{"status":"Shutting down","health":{"tracks":null}}}}`, dvrSourceMediaUnknown},
+		{"stream not active", `{"active_streams":null}`, dvrSourceMediaUnknown},
+		{"buffer waiting for data", `{"active_streams":{"live+abc":{"status":"Waiting for data","health":{"tracks":null}}}}`, dvrSourceMediaUnknown},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &fakeActiveStreams{body: tc.body}
+			if got := mistDVRSourceMedia(reader)(stream); got != tc.want {
+				t.Fatalf("source media = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// pausedPublisherDVR is a recording that wrote segments and whose writer is gone from
+// Mist's push list, with the source media the test sets.
+func pausedPublisherDVR(t *testing.T, media *dvrSourceMedia) (*DVRManager, *erroredPushFakeMist, *DVRJob, *[]*ipcpb.DVRStopped) {
+	t.Helper()
+	const dvrHash = "hash-publisher-pause"
+	target := "/data/dvr/s/" + dvrHash + "/segments/$c.ts?m3u8=../" + dvrHash + ".m3u8&append=1"
+	mc := &erroredPushFakeMist{}
+	var stops []*ipcpb.DVRStopped
+	job := &DVRJob{
+		DVRHash: dvrHash, InternalName: "x", StreamName: "live+x", TargetURI: target, PushID: 7,
+		Config: &ipcpb.DVRConfig{}, Status: "recording", MaxRetries: MaxDVRRetries, SegmentCount: 146,
+		Logger: logging.NewLogger(), SyncedSegments: make(map[string]bool),
+		SendFunc: func(m *ipcpb.ControlMessage) {
+			if s := m.GetDvrStopped(); s != nil {
+				stops = append(stops, s)
+			}
+		},
+	}
+	dm := &DVRManager{
+		logger: logging.NewLogger(), jobs: map[string]*DVRJob{dvrHash: job}, mistClient: mc,
+		sourceMedia: func(string) dvrSourceMedia { return *media },
+		sourceState: func(string) ipcpb.DVRSourceState {
+			if *media == dvrSourceMediaUnknown {
+				return ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED
+			}
+			return ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE
+		},
+	}
+	return dm, mc, job, &stops
+}
+
+// prod 2026-12-23..27: an RTMP publisher stopped sending while its connection stayed open.
+// Mist erased its tracks after 50 s and ended the recording's writer, while the buffer
+// stayed online on the RTMP metadata track. Helmsman reported the recording stopped with a
+// live source, Foghorn recorded the session afresh on a source with no media, and that
+// recording failed with no playable segments once the connection closed. The recording
+// instead waits for the publisher: it stays open without a writer and without a report.
+func TestMaintainPushStatus_PublisherPauseKeepsRecordingOpen(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+
+	for range 3 {
+		dm.maintainPushStatus(job)
+	}
+
+	if len(*stops) != 0 {
+		t.Fatalf("a paused publisher ended the recording: %d stop reports, first %v", len(*stops), (*stops)[0])
+	}
+	if dm.jobs[job.DVRHash] != job {
+		t.Fatal("a paused publisher removed the recording's job")
+	}
+	if mc.startCalls != 0 {
+		t.Fatalf("a writer was started on a source without media: %d PushStart calls", mc.startCalls)
+	}
+}
+
+// When the publisher feeds the source again, the same recording resumes on a new writer
+// with the same target, which appends to the recording's playlist.
+func TestMaintainPushStatus_PublisherResumeContinuesRecording(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	job.RetryCount = MaxDVRRetries
+	dm.maintainPushStatus(job)
+
+	media = dvrSourceMediaPresent
+	dm.maintainPushStatus(job)
+
+	if len(*stops) != 0 {
+		t.Fatalf("the resumed recording was reported stopped: %v", (*stops)[0])
+	}
+	if mc.startCalls != 1 || len(mc.pushes) != 1 || mc.pushes[0].TargetURI != job.TargetURI {
+		t.Fatalf("want one new writer on the recording's target, got %d starts, pushes %+v", mc.startCalls, mc.pushes)
+	}
+	if dm.jobs[job.DVRHash] != job || job.PushID != mc.pushes[0].ID {
+		t.Fatalf("the recording does not follow the new writer: push id %d, pushes %+v", job.PushID, mc.pushes)
+	}
+}
+
+// When the source ends while the recording waits, the recording ends as a recording whose
+// source ended, with the segments it holds.
+func TestMaintainPushStatus_SourceEndWhilePausedCompletesRecording(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	dm.maintainPushStatus(job)
+
+	media = dvrSourceMediaUnknown
+	dm.maintainPushStatus(job)
+
+	if len(*stops) != 1 || (*stops)[0].GetStatus() != "success" || (*stops)[0].GetSourceState() != ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED {
+		t.Fatalf("want one success report with an ended source, got %v", *stops)
+	}
+	if _, kept := dm.jobs[job.DVRHash]; kept || mc.startCalls != 0 {
+		t.Fatalf("job kept=%v, PushStart calls %d; want the job removed and no writer", kept, mc.startCalls)
+	}
+}
+
+// A writer lost while the source still has media ends the recording as before: Foghorn
+// records the live session afresh.
+func TestMaintainPushStatus_WriterLostWithMediaStillCompletes(t *testing.T) {
+	media := dvrSourceMediaPresent
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+
+	dm.maintainPushStatus(job)
+
+	if len(*stops) != 1 || (*stops)[0].GetSourceState() != ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE || mc.startCalls != 0 {
+		t.Fatalf("want one report with a live source and no new writer, got %v and %d starts", *stops, mc.startCalls)
+	}
+}
+
+// A recording without segments whose source has no media yet does not spend its writer
+// retries on it: the 2026-12-26 recording started 7 writers that each aborted with
+// "Stream not available for recording".
+func TestMaintainPushStatus_NoWriterRetriesWithoutSourceMedia(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	job.SegmentCount = 0
+
+	for range 3 {
+		dm.maintainPushStatus(job)
+	}
+
+	if mc.startCalls != 0 || job.RetryCount != 0 || len(*stops) != 0 {
+		t.Fatalf("PushStart calls %d, retries %d, stop reports %d; want none while the source has no media",
+			mc.startCalls, job.RetryCount, len(*stops))
+	}
+
+	media = dvrSourceMediaPresent
+	dm.maintainPushStatus(job)
+	if mc.startCalls != 1 {
+		t.Fatalf("PushStart calls %d once the source has media, want 1", mc.startCalls)
+	}
+}

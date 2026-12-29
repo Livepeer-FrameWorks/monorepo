@@ -40,6 +40,85 @@ func mistDVRSourceState(client dvrSourceActiveStreamsReader) func(streamName str
 	}
 }
 
+// dvrSourceMedia is whether a recording's source holds media the recording reads.
+type dvrSourceMedia int
+
+const (
+	// dvrSourceMediaUnknown: the buffer is not online, or Mist's answer does not say.
+	dvrSourceMediaUnknown dvrSourceMedia = iota
+	// dvrSourceMediaPresent: the buffer is online and holds a source audio or video track.
+	dvrSourceMediaPresent
+	// dvrSourceMediaPaused: the buffer is online but holds no source audio or video track.
+	// Mist erases a publisher's tracks once they go unfed for its input timeout while the
+	// publisher's connection, and any metadata or derived track, keeps the buffer up.
+	dvrSourceMediaPaused
+)
+
+// mistDVRSourceMedia reads whether a recording's source stream holds source media.
+func mistDVRSourceMedia(client dvrSourceActiveStreamsReader) func(streamName string) dvrSourceMedia {
+	return func(streamName string) dvrSourceMedia {
+		if streamName == "" {
+			return dvrSourceMediaUnknown
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), dvrSourceStateTimeout)
+		defer cancel()
+		response, err := client.GetActiveStreamsFilteredContext(ctx, []string{streamName})
+		if err != nil {
+			return dvrSourceMediaUnknown
+		}
+		return classifyDVRSourceMedia(response, streamName)
+	}
+}
+
+// classifyDVRSourceMedia reads an online buffer's track health. The recording selects
+// audio=source and video=source: tracks Mist lists without a "source" field (derived
+// process outputs carry one), with video geometry or audio parameters. Thumbnail JPEG
+// tracks are not linked as derived tracks and are never recorded, so they do not count.
+func classifyDVRSourceMedia(response map[string]interface{}, streamName string) dvrSourceMedia {
+	if classifyDVRSourceState(response, streamName) != ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE {
+		return dvrSourceMediaUnknown
+	}
+	streams, ok := response["active_streams"].(map[string]interface{})
+	if !ok {
+		return dvrSourceMediaUnknown
+	}
+	info, ok := streams[streamName].(map[string]interface{})
+	if !ok {
+		return dvrSourceMediaUnknown
+	}
+	health, ok := info["health"].(map[string]interface{})
+	if !ok {
+		return dvrSourceMediaUnknown
+	}
+	// Mist writes "tracks" as null when the buffer holds no valid track.
+	tracks, listed := health["tracks"].([]interface{})
+	if !listed {
+		return dvrSourceMediaPaused
+	}
+	for _, raw := range tracks {
+		ident, isName := raw.(string)
+		if !isName {
+			continue
+		}
+		track, isTrack := health[ident].(map[string]interface{})
+		if !isTrack {
+			continue
+		}
+		if _, derived := track["source"]; derived {
+			continue
+		}
+		if codec, hasCodec := track["codec"].(string); hasCodec && codec == "JPEG" {
+			continue
+		}
+		_, video := track["width"]
+		_, audio := track["channels"]
+		if video || audio {
+			return dvrSourceMediaPresent
+		}
+	}
+	return dvrSourceMediaPaused
+}
+
 // classifyDVRSourceState maps Mist's active_streams answer for one stream to the source state.
 // Mist answers null when no active stream matched, so a present but empty answer means the
 // stream is not active. Only Mist's definitive states decide: an online buffer is LIVE; a
