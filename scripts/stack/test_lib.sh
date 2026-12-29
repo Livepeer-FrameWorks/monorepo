@@ -1770,6 +1770,22 @@ abuse_blocklist_reads_internal_name_by_uuid() {
 }
 expect 'scenario 117 resolves its internal name from the stream UUID and refuses an empty one' abuse_blocklist_reads_internal_name_by_uuid
 
+# ffprobe ends each packet line of TS over HLS with a comma. Read as text,
+# 9.96 > 10.0 + 1 and 99.96 > 100.0 + 1 would be jumps, so a gapless list
+# crossing 10 s and 100 s at 25 fps must count none.
+media_timeline_reads_packet_lines_as_numbers() {
+  local gapless gap
+  gapless=$(awk 'BEGIN { for (i = 0; i < 2600; i++) printf "%.6f,\n", i * 0.04 }' | media_timeline)
+  gap=$({
+    awk 'BEGIN { for (i = 0; i < 300; i++) printf "%.6f,\n", i * 0.04 }'
+    awk 'BEGIN { for (i = 0; i < 300; i++) printf "%.6f,\n", 15 + i * 0.04 }'
+    echo 'N/A,'
+  } | media_timeline)
+  [ "${gapless%% *}" = 0 ] && [ "$(cut -d' ' -f2 <<<"$gapless")" = 103960 ] && [ "${gap%% *}" = 1 ] &&
+    [ "$(printf '0.000000,0.040000\n2.000000,0.040000\n' | media_timeline)" = '1 2040 2040' ]
+}
+expect 'media_timeline counts no jump in a gapless comma-ended list and one per real gap' media_timeline_reads_packet_lines_as_numbers
+
 if [ "$failures" -gt 0 ]; then
   echo "lib.sh checks: $failures failed"
   exit 1

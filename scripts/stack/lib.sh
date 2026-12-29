@@ -664,6 +664,20 @@ set_fixed_chapters() {
 # next_chapter_boundary <seconds> <epoch>: the first fixed-interval chapter
 # boundary at or after the epoch; fixed chapters are aligned to Unix epoch 0.
 next_chapter_boundary() { echo $((($2 + $1 - 1) / $1 * $1)); }
+# media_timeline: reads the lines of `ffprobe -show_entries
+# packet=pts_time[,duration_time] -of csv=p=0` on stdin and prints
+# "<jumps> <span ms> <end ms>": the packets that start over one second after
+# every earlier packet ended, from the first timestamp to the latest end, and
+# that end. ffprobe ends a line with a comma for some inputs (TS over HLS), and
+# prints N/A for a missing timestamp or duration; the fields are split on the
+# comma and read as numbers so neither turns a comparison into a text one.
+media_timeline() {
+  sort -t, -k1,1g | awk -F, '$1 != "N/A" && $1 != "" {
+      t = $1 + 0; d = ($2 == "N/A" || $2 == "") ? 0 : $2 + 0; e = t + d
+      if (n++ == 0) { f = t; m = e } else { if (t > m + 1) j++; if (e > m) m = e }
+    }
+    END { printf "%d %d %d\n", j, (m - f) * 1000, m * 1000 + 0.5 }'
+}
 # sleep_until <epoch>: returns once the clock reaches the epoch.
 sleep_until() {
   local left=$(($1 - $(date +%s)))

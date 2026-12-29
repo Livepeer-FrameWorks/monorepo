@@ -160,8 +160,8 @@ duration_ms() {
   local d
   d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1")
   case "$d" in '' | N/A)
-    d=$(ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 "$1" |
-      awk -F, '$1 != "N/A" { e = $1 + ($2 == "N/A" ? 0 : $2); if (e > m) m = e } END { print m + 0 }') ;;
+    ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 "$1" | media_timeline | cut -d' ' -f3
+    return ;;
   esac
   awk -v d="$d" 'BEGIN { printf "%d\n", d * 1000 + 0.5 }'
 }

@@ -60,7 +60,13 @@ jq -cn --argjson bot "$(bot_fields)" '{email:"operator@stack.test",password:"sta
   { fail 'log in as the stack operator'; finish; }
 operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | tail -1)
 [ -n "$operator_token" ] || { fail 'operator session missing'; finish; }
-operator() { FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"; }
+# operator: the CLI as the stack operator, with the session refreshed first;
+# the access token lives 15 minutes and the scenario runs longer.
+operator() {
+  operator_token=$(jar_session_token "$work/operator.cookies") && [ -n "$operator_token" ] ||
+    { echo "    the operator session could not be refreshed" >&2; return 1; }
+  FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"
+}
 fpg() { pg "$FOGHORN_A_DB" "$1"; }
 s3_delete() {
   python3 -I - "$STACK_LIB_DIR/s3-prefix-empty.py" "$1" <<'PY'
@@ -178,8 +184,7 @@ ledger_gaps() {
 published_jumps() {
   operator asset share "$CPB" --output json >"$work/grant.json" 2>"$work/grant.err" || { tail -2 "$work/grant.err"; return 1; }
   ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 "$(jq -er '.download_url' "$work/grant.json")" |
-    sort -t, -k1,1g | awk -F, '$1 != "N/A" { e = $1 + ($2 == "N/A" ? 0 : $2); if (n++ == 0) f = $1; else if ($1 > m + 1) j++; if (e > m) m = e }
-      END { printf "%d %d\n", j, (m - f) * 1000 }'
+    media_timeline | cut -d' ' -f1,2
 }
 audit_counts() {
   fpg "SELECT (SELECT count(*) FROM foghorn.operator_dvr_segment_repairs WHERE artifact_hash='$DVR') || '|' ||
@@ -246,8 +251,7 @@ reads_whole_chapter() {
   local base=$1 loc got
   loc=$(location_at "$base" "$CPB")
   [ -n "$loc" ] || { echo "    $base routed nowhere ($(play_status "$base" "$CPB"))"; return 1; }
-  got=$(SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffprobe -v error -select_streams v:0 -show_entries packet=pts_time -of csv=p=0 "$loc" |
-    sort -g | awk 'NR == 1 {f = $1} $1 > p + 1 && NR > 1 {j++} {p = $1} END {printf "%d %d\n", j, (p - f) * 1000}')
+  got=$(SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffprobe -v error -select_streams v:0 -show_entries packet=pts_time -of csv=p=0 "$loc" | media_timeline | cut -d' ' -f1,2)
   echo "    $base -> ${loc%%\?*}: jumps and span $got"
   read -r j span <<<"$got"
   [ "$j" = 0 ] && [ $((SPAN - span)) -le 2000 ]
@@ -258,9 +262,20 @@ done < <(foghorn_replica_urls a)
 
 log "repeated runs from either source add nothing"
 AFTER=$(audit_counts)
-operator asset restore-segments "$DVR" --from "$work/copies" --apply >"$work/again-folder.out" 2>&1
-check 'a repeated folder run finds nothing to repair' grep -q 'Nothing to repair' "$work/again-folder.out"
-operator asset restore-segments "$DVR" --from-edge --apply >"$work/again-edge.out" 2>&1
-check 'a repeated edge run finds nothing to repair' grep -q 'Nothing to repair' "$work/again-edge.out"
+# repeat <name> <args...>: a repeated apply run that must succeed and find
+# nothing to repair; its output is printed when it does not.
+repeat() {
+  local name=$1 rc=0
+  shift
+  operator asset restore-segments "$DVR" "$@" --apply >"$work/again-$name.out" 2>&1 || rc=$?
+  if [ "$rc" = 0 ] && grep -q 'Nothing to repair' "$work/again-$name.out"; then
+    pass "a repeated $name run finds nothing to repair"
+  else
+    fail "a repeated $name run finds nothing to repair (exit $rc)"
+    sed 's/^/      /' "$work/again-$name.out" | tail -20
+  fi
+}
+repeat folder --from "$work/copies"
+repeat edge --from-edge
 check 'the repeated runs changed no row, publication or audit' test "$(audit_counts)" = "$AFTER"
 finish
