@@ -69,12 +69,13 @@ func remuxToMatroska(t *testing.T, path string) string {
 }
 
 // encodeSpliceTestMedia encodes seconds of 320x180 H.264 with B-frames at
-// rate and audioSeconds of AAC into an MPEG-TS file.
-func encodeSpliceTestMedia(t *testing.T, path string, rate int, seconds, audioSeconds float64) {
+// rate and audioSeconds of AAC starting audioOffset seconds after the video
+// into an MPEG-TS file.
+func encodeSpliceTestMedia(t *testing.T, path string, rate int, seconds, audioOffset, audioSeconds float64) {
 	t.Helper()
 	if out, err := exec.Command("ffmpeg", "-v", "error", "-y",
 		"-f", "lavfi", "-i", fmt.Sprintf("testsrc2=size=320x180:rate=%d:duration=%g", rate, seconds),
-		"-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=660:duration=%g", audioSeconds),
+		"-itsoffset", strconv.FormatFloat(audioOffset, 'f', -1, 64), "-f", "lavfi", "-i", fmt.Sprintf("sine=frequency=660:duration=%g", audioSeconds),
 		"-c:v", "libx264", "-bf", "3", "-g", strconv.Itoa(2*rate), "-c:a", "aac", "-f", "mpegts", path).CombinedOutput(); err != nil {
 		t.Fatalf("encode %s: %v: %s", path, err, out)
 	}
@@ -191,6 +192,9 @@ func assertSpliceCopiesPackets(t *testing.T, c spliceCase, sources []splicePiece
 	t.Helper()
 	got := spliceTestPackets(t, c.out)
 	for _, kind := range []string{"video", "audio"} {
+		if _, ok := sources[0].packets[kind]; !ok {
+			continue
+		}
 		total := 0
 		for _, s := range sources {
 			total += len(s.packets[kind])
@@ -254,11 +258,11 @@ func TestBuildChapterSpliceKeepsEveryAudioTimestamp(t *testing.T) {
 	const start = 1_796_000_000_000
 	dir := t.TempDir()
 	seg := sliceTestStream(t, dir, "seg", 5, 6)
-	// A restored segment's audio stops 200 ms before its video, so no
-	// piece's audio reaches into the next piece.
+	// A restored segment's audio starts 50 ms after its video and stops
+	// 200 ms before it, so no piece's audio overlaps the next piece's.
 	restored := func(name string) string {
 		path := filepath.Join(dir, name+".ts")
-		encodeSpliceTestMedia(t, path, 25, 6, 5.8)
+		encodeSpliceTestMedia(t, path, 25, 6, 0.05, 5.75)
 		return path
 	}
 
