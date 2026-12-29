@@ -48,8 +48,9 @@ tracked files (about 350 MB and one second) and holds no dependencies or build o
 installs and builds into it from the shared Go and pnpm caches. When the job ends, by success,
 failure, cancel, a preflight refusal or `--max-wait`, the tree is removed and its `.stack`
 directory moves to the job directory as `stack/`. The tree of a job whose supervisor was killed
-(host reboot) is removed by the next submission. A slot holds the Git objects of its jobs' trees:
-delete a slot only when none of its jobs is queued, running or keeping a stack.
+(host reboot) is removed by the next submission once no process works in it. A slot holds the
+Git objects of its jobs' trees: delete a slot only when none of its jobs is queued, running or
+keeping a stack.
 
 ### The queue
 

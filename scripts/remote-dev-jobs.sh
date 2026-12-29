@@ -18,7 +18,7 @@
 #   supervisor   "<pid> <process start time> <boot id>" of the supervising process
 #   state        preflight | queued: <position and reason> | running in lane <a|b>
 #   tree/        the job's own checkout of the slot as it was at submission
-#   tree.lock    held for as long as a process works in tree/
+#   tree.lock    held by the supervisor that works in tree/
 #   kept         compose projects still up from tree/, which keep it (STACK_KEEP)
 #   stack/       the tree's .stack directory (stack evidence) once the tree is gone
 #   exit         the exit code, written last
@@ -204,6 +204,17 @@ release_tree() {
   return 0
 }
 
+# Whether a process works in directory $1: a job command that outlived its
+# supervisor (killed outright) still runs in its tree.
+tree_in_use() {
+  local cwd target
+  for cwd in /proc/[0-9]*/cwd; do
+    target=$(readlink "$cwd" 2>/dev/null) || continue
+    [[ $target == "$1" || $target == "$1"/* ]] && return 0
+  done
+  return 1
+}
+
 # Releases the trees of this account's jobs that ended without releasing them:
 # a supervisor killed outright, or a kept stack removed from outside a job.
 reap_trees() {
@@ -212,6 +223,7 @@ reap_trees() {
     dir=${dir%/}
     [[ -d $dir/tree && -f $dir/supervisor ]] || continue
     supervisor_alive "$dir" && continue
+    tree_in_use "$(readlink -m "$dir/tree")" && continue
     exec {fd}>"$dir/tree.lock"
     if flock -n "$fd" && release_tree "$dir" "$dir"; then
       printf '%s tree released after the job ended\n' "$(now_iso)" >>"$dir/events.log"
@@ -256,6 +268,7 @@ adopt_kept_tree() {
     git -C "$repo" worktree prune 2>/dev/null
     run_tree=$owner/tree
     tree_owner=$owner
+    adopted_fd=$fd
     event "running in the stack tree kept by ${owner##*/}"
     printf 'remote-dev: running in the stack tree that job %s kept (%s)\n' "${owner##*/}" "$run_tree"
     return 0
@@ -664,7 +677,9 @@ cmd_supervise() {
   tree_owner=$job_dir
   # shellcheck disable=SC1091
   source "$job_dir/meta" || exit 1
-  # Held, and inherited by the command, while this job works in its tree.
+  # Held while this supervisor works in its tree. The command does not inherit
+  # it: a process the command leaves behind must not keep the tree forever.
+  adopted_fd=''
   exec {tree_fd}>"$job_dir/tree.lock"
   flock -n "$tree_fd" || exit 1
   trap '' HUP
@@ -715,7 +730,11 @@ cmd_supervise() {
   write_atomically "$job_dir/state" "running in lane $lane"
   # The slot's last use, for storage maintenance's idle check.
   mkdir -p "$repo/.stack" && touch "$repo/.stack/last-job"
-  bash "$job_dir/bin/remote-dev-job.sh" "${REMOTE_DEV_JOB_TMP:-$base/cache/$user_name/job-tmp}" "${argv[@]}" </dev/null &
+  (
+    exec {tree_fd}>&-
+    [[ -z $adopted_fd ]] || exec {adopted_fd}>&-
+    exec bash "$job_dir/bin/remote-dev-job.sh" "${REMOTE_DEV_JOB_TMP:-$base/cache/$user_name/job-tmp}" "${argv[@]}" </dev/null
+  ) &
   child=$!
   wait "$child"
   finish $?

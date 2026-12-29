@@ -160,17 +160,30 @@ job=$(TREE_TEST_GO=go1.20.1 remote_dev submit tree-test true)
 finished "$job" 78
 no_tree_left "$job" 'refused by the preflight'
 
+# Its command leaves two processes behind in their own sessions: one outside
+# the tree, which must not hold the tree, and one still working in it, which
+# keeps it until that process ends.
 # shellcheck disable=SC2016
-lost=$(remote_dev submit tree-test bash -c 'echo $$ >"$F/lost-group"; touch "$F/lost-ready"; sleep 60')
+lost=$(remote_dev submit tree-test bash -c 'echo $$ >"$F/lost-group"
+  setsid bash -c "cd /; exec sleep 120" </dev/null >/dev/null 2>&1 & echo $! >"$F/lost-outside"
+  setsid sleep 120 </dev/null >/dev/null 2>&1 & echo $! >"$F/lost-inside"
+  touch "$F/lost-ready"; sleep 60')
 wait_for "$fixture/lost-ready" 'the lost job did not start'
 read -r supervisor _ <"$jobs_dir/$lost/supervisor"
 kill -KILL "$supervisor"
 kill -KILL -- "-$(<"$fixture/lost-group")"
 sleep 0.3
 [[ -d $jobs_dir/$lost/tree ]] || fail 'the killed supervisor fixture already lost its tree'
+finished "$(remote_dev submit tree-test true)" 0
+[[ -d $jobs_dir/$lost/tree ]] || fail 'a submission removed the tree a process of a lost job still works in'
+kill "$(<"$fixture/lost-inside")"
+sleep 0.2
 job=$(remote_dev submit tree-test true)
 finished "$job" 0
+alive_outside=''
+kill "$(<"$fixture/lost-outside")" 2>/dev/null && alive_outside=1
 [[ ! -e $jobs_dir/$lost/tree ]] || fail 'the next submission did not release the tree of a job whose supervisor was killed'
+[[ -n $alive_outside ]] || fail 'the process left outside the tree ended before the check'
 grep -qF 'tree released after the job ended' "$jobs_dir/$lost/events.log" || fail 'the released lost tree has no event'
 no_tree_left "$job" 'after a lost one'
 
