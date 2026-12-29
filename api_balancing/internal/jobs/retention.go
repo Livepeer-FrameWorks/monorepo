@@ -136,8 +136,10 @@ func (j *RetentionJob) scan() {
 	// atomically. A bulk UPDATE followed by a fire-and-forget emit loses the analytics event on a
 	// crash/nil-client/enqueue error. Artifacts that stay (unknown choice) are paged past.
 	affected, waiting := 0, 0
-	for after := ""; ctx.Err() == nil; {
-		rows, err := foghorndb.New(j.db).ListExpiredArtifacts(ctx, foghorndb.ListExpiredArtifactsParams{RetentionDays: int32(j.retentionDays), AfterHash: after, PageLimit: retentionChoicePage})
+	queries := foghorndb.New(j.db)
+	after := foghorndb.ListExpiredArtifactsParams{PageLimit: retentionChoicePage}
+	for ctx.Err() == nil {
+		rows, err := queries.ListExpiredArtifacts(ctx, after)
 		if err != nil {
 			j.logger.WithError(err).Error("Failed to query expired artifacts")
 			break
@@ -145,14 +147,12 @@ func (j *RetentionJob) scan() {
 		if len(rows) == 0 {
 			break
 		}
-		after = rows[len(rows)-1].ArtifactHash
+		last := rows[len(rows)-1]
+		after.AfterUntil, after.AfterHash = last.RetentionUntil.Time, last.ArtifactHash
 		// The horizon on the artifact was written when it was created or finalized.
 		// Right before it costs the media, the owner of the choice confirms it.
 		var questions []retentionQuestion
 		for _, row := range rows {
-			if !row.RetentionUntil.Valid {
-				continue // a failed artifact without a horizon expires by age
-			}
 			artifactType := row.ArtifactType
 			if row.RecordingHash != "" {
 				artifactType = "chapter"
@@ -164,20 +164,39 @@ func (j *RetentionJob) scan() {
 		}
 		confirmed := askRetentionChoices(ctx, j.choices, j.logger, questions)
 		for _, row := range rows {
-			if row.RetentionUntil.Valid {
-				until, known := confirmed[row.ArtifactHash]
-				if !known {
-					waiting++
-					continue
-				}
-				if !until.Valid || until.Time.After(time.Now()) {
-					j.extendRetention(ctx, row, until)
-					continue
-				}
+			until, known := confirmed[row.ArtifactHash]
+			if !known {
+				waiting++
+				continue
+			}
+			if !until.Valid || until.Time.After(time.Now()) {
+				j.extendRetention(ctx, row, until)
+				continue
 			}
 			if j.expireArtifactTx(ctx, row.ArtifactHash, row.ArtifactType, row.StreamInternalName,
 				sql.NullString{String: row.TenantID, Valid: row.TenantID != ""}, sql.NullString{String: row.UserID, Valid: row.UserID != ""},
 				row.SizeBytes, row.RetentionUntil) {
+				affected++
+			}
+		}
+		if len(rows) < retentionChoicePage {
+			break
+		}
+	}
+	// What failed without media and without a horizon goes by its age; nobody
+	// chose a retention for it.
+	aged := foghorndb.ListAgedFailedArtifactsParams{RetentionDays: int32(j.retentionDays), PageLimit: retentionChoicePage}
+	for ctx.Err() == nil {
+		rows, err := queries.ListAgedFailedArtifacts(ctx, aged)
+		if err != nil {
+			j.logger.WithError(err).Error("Failed to query aged failed artifacts")
+			break
+		}
+		for _, row := range rows {
+			aged.AfterCreatedAt, aged.AfterHash = row.CreatedAt, row.ArtifactHash
+			if j.expireArtifactTx(ctx, row.ArtifactHash, row.ArtifactType, row.StreamInternalName,
+				sql.NullString{String: row.TenantID, Valid: row.TenantID != ""}, sql.NullString{String: row.UserID, Valid: row.UserID != ""},
+				row.SizeBytes, sql.NullTime{}) {
 				affected++
 			}
 		}

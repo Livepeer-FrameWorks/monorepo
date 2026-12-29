@@ -53,7 +53,7 @@ func TestOperatorRetentionGuardsExpiry_RealPG(t *testing.T) {
 			t.Fatalf("media recovery accepted held %s: %v", hash, expiryErr)
 		}
 	}
-	regular, err := q.ListExpiredArtifacts(ctx, foghorndb.ListExpiredArtifactsParams{RetentionDays: 30, PageLimit: 10})
+	regular, err := q.ListExpiredArtifacts(ctx, foghorndb.ListExpiredArtifactsParams{PageLimit: 10})
 	if err != nil || len(regular) != 1 || regular[0].ArtifactHash != "unheld-chapter" {
 		t.Fatalf("ordinary expiry candidates: %v, %v", regular, err)
 	}

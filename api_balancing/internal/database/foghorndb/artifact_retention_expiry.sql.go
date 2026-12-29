@@ -96,35 +96,107 @@ func (q *Queries) ExtendExpiredArtifactRetention(ctx context.Context, arg Extend
 	return result.RowsAffected()
 }
 
-const listExpiredArtifacts = `-- name: ListExpiredArtifacts :many
+const listAgedFailedArtifacts = `-- name: ListAgedFailedArtifacts :many
 SELECT artifact_hash, artifact_type, stream_internal_name, tenant_id::text AS tenant_id,
-       COALESCE(user_id::text, '')::text AS user_id, size_bytes, retention_until,
-       COALESCE((SELECT c.artifact_hash FROM foghorn.dvr_chapters c WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1), '')::text AS recording_hash,
-       COALESCE((SELECT p.ended_at FROM foghorn.dvr_chapters c JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
-                 WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1),
-                CASE WHEN artifact_type = 'dvr' THEN COALESCE(ended_at, created_at) ELSE created_at END)::timestamp AS anchor_at
+       COALESCE(user_id::text, '')::text AS user_id, size_bytes, created_at::timestamp AS created_at
 FROM foghorn.artifacts
-WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
+WHERE status = 'failed'
+  AND retention_until IS NULL
   AND federated_pointer = false
   AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
-  AND (
-      (retention_until IS NOT NULL AND retention_until < NOW())
-      OR (artifact_type <> 'dvr'
-          AND COALESCE(origin_type, '') <> 'dvr_chapter'
-          AND retention_until IS NULL
-          AND status = 'failed'
-          AND NOT foghorn.artifact_has_media(artifact_hash)
-          AND created_at < NOW() - make_interval(days => $1::integer))
-  )
-  AND artifact_hash > $2::text
-ORDER BY artifact_hash
-LIMIT $3
+  AND artifact_type <> 'dvr'
+  AND COALESCE(origin_type, '') <> 'dvr_chapter'
+  AND created_at < NOW() - make_interval(days => $1::integer)
+  AND NOT foghorn.artifact_has_media(artifact_hash)
+  AND created_at >= $2::timestamp
+  AND (created_at > $2::timestamp OR artifact_hash > $3::text)
+ORDER BY artifacts.created_at, artifact_hash
+LIMIT $4
+`
+
+type ListAgedFailedArtifactsParams struct {
+	RetentionDays  int32     `db:"retention_days" json:"retention_days"`
+	AfterCreatedAt time.Time `db:"after_created_at" json:"after_created_at"`
+	AfterHash      string    `db:"after_hash" json:"after_hash"`
+	PageLimit      int32     `db:"page_limit" json:"page_limit"`
+}
+
+type ListAgedFailedArtifactsRow struct {
+	ArtifactHash       string         `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactType       string         `db:"artifact_type" json:"artifact_type"`
+	StreamInternalName sql.NullString `db:"stream_internal_name" json:"stream_internal_name"`
+	TenantID           string         `db:"tenant_id" json:"tenant_id"`
+	UserID             string         `db:"user_id" json:"user_id"`
+	SizeBytes          sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
+	CreatedAt          time.Time      `db:"created_at" json:"created_at"`
+}
+
+// What failed without a horizon and without leaving media is cleaned up by its
+// age. A recording and its chapters are not. Pages by age, then hash.
+func (q *Queries) ListAgedFailedArtifacts(ctx context.Context, arg ListAgedFailedArtifactsParams) ([]ListAgedFailedArtifactsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAgedFailedArtifacts,
+		arg.RetentionDays,
+		arg.AfterCreatedAt,
+		arg.AfterHash,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgedFailedArtifactsRow{}
+	for rows.Next() {
+		var i ListAgedFailedArtifactsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.ArtifactType,
+			&i.StreamInternalName,
+			&i.TenantID,
+			&i.UserID,
+			&i.SizeBytes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listExpiredArtifacts = `-- name: ListExpiredArtifacts :many
+WITH expired AS MATERIALIZED (
+    SELECT a.artifact_hash, a.artifact_type, a.stream_internal_name, a.tenant_id, a.user_id, a.size_bytes,
+           a.retention_until, a.ended_at, a.created_at
+    FROM foghorn.artifacts a
+    WHERE a.retention_until < NOW()
+      AND a.retention_until >= $1::timestamp
+      AND (a.retention_until > $1::timestamp OR a.artifact_hash > $2::text)
+      AND a.status IN ('completed', 'completed_partial', 'ready', 'failed')
+      AND a.federated_pointer = false
+      AND (a.operator_retain_until IS NULL OR a.operator_retain_until <= NOW())
+    ORDER BY a.retention_until, a.artifact_hash
+    LIMIT $3
+)
+SELECT e.artifact_hash, e.artifact_type, e.stream_internal_name, e.tenant_id::text AS tenant_id,
+       COALESCE(e.user_id::text, '')::text AS user_id, e.size_bytes, e.retention_until,
+       COALESCE(c.artifact_hash, '')::text AS recording_hash,
+       COALESCE(p.ended_at, CASE WHEN e.artifact_type = 'dvr' THEN COALESCE(e.ended_at, e.created_at) ELSE e.created_at END)::timestamp AS anchor_at
+FROM expired e
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = e.artifact_hash
+LEFT JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
+ORDER BY e.retention_until, e.artifact_hash
 `
 
 type ListExpiredArtifactsParams struct {
-	RetentionDays int32  `db:"retention_days" json:"retention_days"`
-	AfterHash     string `db:"after_hash" json:"after_hash"`
-	PageLimit     int32  `db:"page_limit" json:"page_limit"`
+	AfterUntil time.Time `db:"after_until" json:"after_until"`
+	AfterHash  string    `db:"after_hash" json:"after_hash"`
+	PageLimit  int32     `db:"page_limit" json:"page_limit"`
 }
 
 type ListExpiredArtifactsRow struct {
@@ -139,9 +211,10 @@ type ListExpiredArtifactsRow struct {
 	AnchorAt           time.Time      `db:"anchor_at" json:"anchor_at"`
 }
 
-// recording_hash and anchor_at place a chapter with its recording.
+// Pages by horizon, then hash. recording_hash and anchor_at place a chapter with
+// its recording.
 func (q *Queries) ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listExpiredArtifacts, arg.RetentionDays, arg.AfterHash, arg.PageLimit)
+	rows, err := q.db.QueryContext(ctx, listExpiredArtifacts, arg.AfterUntil, arg.AfterHash, arg.PageLimit)
 	if err != nil {
 		return nil, err
 	}

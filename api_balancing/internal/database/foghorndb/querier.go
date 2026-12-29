@@ -712,6 +712,9 @@ type Querier interface {
 	ListActiveProcessingJobs(ctx context.Context, arg ListActiveProcessingJobsParams) ([]ListActiveProcessingJobsRow, error)
 	ListActivePushTargetActivationsForNodeRequeue(ctx context.Context, arg ListActivePushTargetActivationsForNodeRequeueParams) ([]ListActivePushTargetActivationsForNodeRequeueRow, error)
 	ListAdminArtifacts(ctx context.Context, limit int32) ([]ListAdminArtifactsRow, error)
+	// What failed without a horizon and without leaving media is cleaned up by its
+	// age. A recording and its chapters are not. Pages by age, then hash.
+	ListAgedFailedArtifacts(ctx context.Context, arg ListAgedFailedArtifactsParams) ([]ListAgedFailedArtifactsRow, error)
 	ListAllDVR(ctx context.Context) ([]ListAllDVRRow, error)
 	ListAllDVRSegmentsForArtifact(ctx context.Context, artifactHash string) ([]FoghornDvrSegment, error)
 	ListAllNodeArtifacts(ctx context.Context) ([]ListAllNodeArtifactsRow, error)
@@ -815,7 +818,8 @@ type Querier interface {
 	// its parent lock. node_id is the node holding the segment, empty for a row
 	// recorded before segments carried their node.
 	ListExistingDVRSegments(ctx context.Context, arg ListExistingDVRSegmentsParams) ([]ListExistingDVRSegmentsRow, error)
-	// recording_hash and anchor_at place a chapter with its recording.
+	// Pages by horizon, then hash. recording_hash and anchor_at place a chapter with
+	// its recording.
 	ListExpiredArtifacts(ctx context.Context, arg ListExpiredArtifactsParams) ([]ListExpiredArtifactsRow, error)
 	// The row FailExpiredThumbnailAttempts takes first, for naming the attempt whose settlement fails.
 	ListExpiredThumbnailAttemptIDs(ctx context.Context) ([]string, error)

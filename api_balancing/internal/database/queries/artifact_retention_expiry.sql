@@ -1,26 +1,45 @@
 -- name: ListExpiredArtifacts :many
--- recording_hash and anchor_at place a chapter with its recording.
+-- Pages by horizon, then hash. recording_hash and anchor_at place a chapter with
+-- its recording.
+WITH expired AS MATERIALIZED (
+    SELECT a.artifact_hash, a.artifact_type, a.stream_internal_name, a.tenant_id, a.user_id, a.size_bytes,
+           a.retention_until, a.ended_at, a.created_at
+    FROM foghorn.artifacts a
+    WHERE a.retention_until < NOW()
+      AND a.retention_until >= sqlc.arg(after_until)::timestamp
+      AND (a.retention_until > sqlc.arg(after_until)::timestamp OR a.artifact_hash > sqlc.arg(after_hash)::text)
+      AND a.status IN ('completed', 'completed_partial', 'ready', 'failed')
+      AND a.federated_pointer = false
+      AND (a.operator_retain_until IS NULL OR a.operator_retain_until <= NOW())
+    ORDER BY a.retention_until, a.artifact_hash
+    LIMIT sqlc.arg(page_limit)
+)
+SELECT e.artifact_hash, e.artifact_type, e.stream_internal_name, e.tenant_id::text AS tenant_id,
+       COALESCE(e.user_id::text, '')::text AS user_id, e.size_bytes, e.retention_until,
+       COALESCE(c.artifact_hash, '')::text AS recording_hash,
+       COALESCE(p.ended_at, CASE WHEN e.artifact_type = 'dvr' THEN COALESCE(e.ended_at, e.created_at) ELSE e.created_at END)::timestamp AS anchor_at
+FROM expired e
+LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = e.artifact_hash
+LEFT JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
+ORDER BY e.retention_until, e.artifact_hash;
+
+-- name: ListAgedFailedArtifacts :many
+-- What failed without a horizon and without leaving media is cleaned up by its
+-- age. A recording and its chapters are not. Pages by age, then hash.
 SELECT artifact_hash, artifact_type, stream_internal_name, tenant_id::text AS tenant_id,
-       COALESCE(user_id::text, '')::text AS user_id, size_bytes, retention_until,
-       COALESCE((SELECT c.artifact_hash FROM foghorn.dvr_chapters c WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1), '')::text AS recording_hash,
-       COALESCE((SELECT p.ended_at FROM foghorn.dvr_chapters c JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
-                 WHERE c.playback_artifact_hash = foghorn.artifacts.artifact_hash LIMIT 1),
-                CASE WHEN artifact_type = 'dvr' THEN COALESCE(ended_at, created_at) ELSE created_at END)::timestamp AS anchor_at
+       COALESCE(user_id::text, '')::text AS user_id, size_bytes, created_at::timestamp AS created_at
 FROM foghorn.artifacts
-WHERE status IN ('completed', 'completed_partial', 'ready', 'failed')
+WHERE status = 'failed'
+  AND retention_until IS NULL
   AND federated_pointer = false
   AND (operator_retain_until IS NULL OR operator_retain_until <= NOW())
-  AND (
-      (retention_until IS NOT NULL AND retention_until < NOW())
-      OR (artifact_type <> 'dvr'
-          AND COALESCE(origin_type, '') <> 'dvr_chapter'
-          AND retention_until IS NULL
-          AND status = 'failed'
-          AND NOT foghorn.artifact_has_media(artifact_hash)
-          AND created_at < NOW() - make_interval(days => sqlc.arg(retention_days)::integer))
-  )
-  AND artifact_hash > sqlc.arg(after_hash)::text
-ORDER BY artifact_hash
+  AND artifact_type <> 'dvr'
+  AND COALESCE(origin_type, '') <> 'dvr_chapter'
+  AND created_at < NOW() - make_interval(days => sqlc.arg(retention_days)::integer)
+  AND NOT foghorn.artifact_has_media(artifact_hash)
+  AND created_at >= sqlc.arg(after_created_at)::timestamp
+  AND (created_at > sqlc.arg(after_created_at)::timestamp OR artifact_hash > sqlc.arg(after_hash)::text)
+ORDER BY artifacts.created_at, artifact_hash
 LIMIT sqlc.arg(page_limit);
 
 -- name: ExtendExpiredArtifactRetention :execrows
