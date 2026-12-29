@@ -135,26 +135,35 @@ func (q *Queries) GetOperatorRepairTarget(ctx context.Context, arg GetOperatorRe
 }
 
 const markOperatorRestoreCommitted = `-- name: MarkOperatorRestoreCommitted :execrows
-UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = $1::text,
-    segment_repair = $2::boolean
-WHERE tenant_id = $3::uuid AND artifact_hash = $4
+UPDATE foghorn.operator_asset_restores SET committed_at = GREATEST(clock_timestamp(),
+        (SELECT MAX(l.committed_at) + INTERVAL '1 microsecond' FROM foghorn.operator_asset_restores l
+         WHERE l.tenant_id = $1::uuid AND l.artifact_hash = $2
+           AND l.committed_at IS NOT NULL)),
+    committed_by = $3::text,
+    segment_repair = $4::boolean
+WHERE tenant_id = $1::uuid AND artifact_hash = $2
   AND attempt_id = $5::uuid AND committed_at IS NULL AND expires_at > NOW()
 `
 
 type MarkOperatorRestoreCommittedParams struct {
-	ActorUserID   string `db:"actor_user_id" json:"actor_user_id"`
-	SegmentRepair bool   `db:"segment_repair" json:"segment_repair"`
 	TenantID      string `db:"tenant_id" json:"tenant_id"`
 	ArtifactHash  string `db:"artifact_hash" json:"artifact_hash"`
+	ActorUserID   string `db:"actor_user_id" json:"actor_user_id"`
+	SegmentRepair bool   `db:"segment_repair" json:"segment_repair"`
 	AttemptID     string `db:"attempt_id" json:"attempt_id"`
 }
 
+// Runs under the artifact's lock, so the commit written last publishes last.
+// committed_at is the time of this statement, after every restore of the
+// artifact already committed even when this transaction began before them:
+// every reader takes the latest restore by committed_at as the media
+// published last.
 func (q *Queries) MarkOperatorRestoreCommitted(ctx context.Context, arg MarkOperatorRestoreCommittedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markOperatorRestoreCommitted,
-		arg.ActorUserID,
-		arg.SegmentRepair,
 		arg.TenantID,
 		arg.ArtifactHash,
+		arg.ActorUserID,
+		arg.SegmentRepair,
 		arg.AttemptID,
 	)
 	if err != nil {

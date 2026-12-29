@@ -69,7 +69,16 @@ FROM foghorn.artifacts a
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid AND a.artifact_hash = sqlc.arg(artifact_hash);
 
 -- name: MarkOperatorRestoreCommitted :execrows
-UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = sqlc.arg(actor_user_id)::text,
+-- Runs under the artifact's lock, so the commit written last publishes last.
+-- committed_at is the time of this statement, after every restore of the
+-- artifact already committed even when this transaction began before them:
+-- every reader takes the latest restore by committed_at as the media
+-- published last.
+UPDATE foghorn.operator_asset_restores SET committed_at = GREATEST(clock_timestamp(),
+        (SELECT MAX(l.committed_at) + INTERVAL '1 microsecond' FROM foghorn.operator_asset_restores l
+         WHERE l.tenant_id = sqlc.arg(tenant_id)::uuid AND l.artifact_hash = sqlc.arg(artifact_hash)
+           AND l.committed_at IS NOT NULL)),
+    committed_by = sqlc.arg(actor_user_id)::text,
     segment_repair = sqlc.arg(segment_repair)::boolean
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)
   AND attempt_id = sqlc.arg(attempt_id)::uuid AND committed_at IS NULL AND expires_at > NOW();

@@ -374,6 +374,15 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		replaced = false
 		q := foghorndb.New(tx)
+		// Node inventory takes the same artifact lock before registering a copy.
+		// Read after taking it so a just-committed copy participates in the fence.
+		// The commit is written under it, so restores of the artifact commit in
+		// the order they publish.
+		if _, lockErr := q.LockOperatorStorageAuditArtifact(ctx, foghorndb.LockOperatorStorageAuditArtifactParams{
+			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, BackendID: restore.BackendID,
+		}); lockErr != nil {
+			return lockErr
+		}
 		committed, markErr := q.MarkOperatorRestoreCommitted(ctx, foghorndb.MarkOperatorRestoreCommittedParams{
 			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, AttemptID: restore.AttemptID, ActorUserID: ctxkeys.GetUserID(ctx),
 			SegmentRepair: segmentRepair,
@@ -389,13 +398,6 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 				return nil
 			}
 			return status.Error(codes.Aborted, "restore attempt expired or changed")
-		}
-		// Node inventory takes the same artifact lock before registering a copy.
-		// Read after taking it so a just-committed copy participates in the fence.
-		if _, lockErr := q.LockOperatorStorageAuditArtifact(ctx, foghorndb.LockOperatorStorageAuditArtifactParams{
-			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, BackendID: restore.BackendID,
-		}); lockErr != nil {
-			return lockErr
 		}
 		asset, readErr := q.GetInspectedAsset(ctx, foghorndb.GetInspectedAssetParams{TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash})
 		if readErr != nil {

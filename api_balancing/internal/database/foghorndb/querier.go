@@ -1375,6 +1375,11 @@ type Querier interface {
 	MarkMediaObjectAuthorityLocalSourceReady(ctx context.Context, arg MarkMediaObjectAuthorityLocalSourceReadyParams) (int64, error)
 	MarkOfflinePublisherDrainDone(ctx context.Context, arg MarkOfflinePublisherDrainDoneParams) (int64, error)
 	MarkOfflineTeardownDone(ctx context.Context, arg MarkOfflineTeardownDoneParams) (int64, error)
+	// Runs under the artifact's lock, so the commit written last publishes last.
+	// committed_at is the time of this statement, after every restore of the
+	// artifact already committed even when this transaction began before them:
+	// every reader takes the latest restore by committed_at as the media
+	// published last.
 	MarkOperatorRestoreCommitted(ctx context.Context, arg MarkOperatorRestoreCommittedParams) (int64, error)
 	MarkProcessingArtifactFailed(ctx context.Context, arg MarkProcessingArtifactFailedParams) (int64, error)
 	MarkProcessingArtifactReady(ctx context.Context, arg MarkProcessingArtifactReadyParams) (int64, error)
