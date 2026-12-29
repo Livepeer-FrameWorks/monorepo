@@ -649,7 +649,7 @@ release_job_tree() {
   cd / || return 0
   release_tree "$tree_owner" "$job_dir"
   case $? in
-    0) [[ ! -d $job_dir/stack ]] || printf 'remote-dev: stack evidence of this job: %s\n' "$job_dir/stack" ;;
+    0) [[ ! -d $job_dir/stack ]] || printf 'remote-dev: stack evidence of this job: %s (paths above under %s/.stack now live there)\n' "$job_dir/stack" "$run_tree" ;;
     1)
       event "tree kept: compose projects $(tr '\n' ' ' <"$tree_owner/kept")are up from $run_tree"
       printf 'remote-dev: kept %s for the stack still up from it (%s); the next stack job of slot %s runs there, and the job that takes the stack down removes the tree\n' \
