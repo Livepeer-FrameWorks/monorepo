@@ -1793,6 +1793,12 @@ message RestoreLocalSegmentIndexResponse {
   // Foghorn could not read the ledger for this request, so segments is empty
   // without saying that the names are untracked.
   bool unavailable = 4;
+  // The recording's status and the node it is dispatched to, set when the
+  // requesting node owns the recording. A restarted Helmsman adopts a recording
+  // whose writer is gone only when they say it is still open on this node;
+  // empty from a Foghorn that does not send them.
+  string recording_status = 5;
+  string recording_node_id = 6;
 }
 
 // ClipDeleteRequest tells Helmsman to delete clip files from storage

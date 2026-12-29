@@ -990,6 +990,12 @@ func processRestoreLocalSegmentIndexRequest(
 		})
 		_ = size
 	}
+	// A restarted Helmsman adopts a recording whose writer is gone only on this
+	// answer; a read error leaves both fields empty, which it treats as no.
+	if owner, ownerErr := foghorndb.New(conn).GetDVRReportAuthorization(ctx, foghorndb.GetDVRReportAuthorizationParams{ArtifactHash: dvrHash, TenantID: tenantID}); ownerErr == nil {
+		resp.RecordingStatus = owner.Status.String
+		resp.RecordingNodeId = owner.DispatchNode
+	}
 
 	sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 }

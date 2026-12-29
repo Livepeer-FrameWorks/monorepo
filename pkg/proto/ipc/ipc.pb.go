@@ -11747,9 +11747,15 @@ type RestoreLocalSegmentIndexResponse struct {
 	Segments  []*DVRSegmentRef       `protobuf:"bytes,3,rep,name=segments,proto3" json:"segments,omitempty"`
 	// Foghorn could not read the ledger for this request, so segments is empty
 	// without saying that the names are untracked.
-	Unavailable   bool `protobuf:"varint,4,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Unavailable bool `protobuf:"varint,4,opt,name=unavailable,proto3" json:"unavailable,omitempty"`
+	// The recording's status and the node it is dispatched to, set when the
+	// requesting node owns the recording. A restarted Helmsman adopts a recording
+	// whose writer is gone only when they say it is still open on this node;
+	// empty from a Foghorn that does not send them.
+	RecordingStatus string `protobuf:"bytes,5,opt,name=recording_status,json=recordingStatus,proto3" json:"recording_status,omitempty"`
+	RecordingNodeId string `protobuf:"bytes,6,opt,name=recording_node_id,json=recordingNodeId,proto3" json:"recording_node_id,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *RestoreLocalSegmentIndexResponse) Reset() {
@@ -11808,6 +11814,20 @@ func (x *RestoreLocalSegmentIndexResponse) GetUnavailable() bool {
 		return x.Unavailable
 	}
 	return false
+}
+
+func (x *RestoreLocalSegmentIndexResponse) GetRecordingStatus() string {
+	if x != nil {
+		return x.RecordingStatus
+	}
+	return ""
+}
+
+func (x *RestoreLocalSegmentIndexResponse) GetRecordingNodeId() string {
+	if x != nil {
+		return x.RecordingNodeId
+	}
+	return ""
 }
 
 // ClipDeleteRequest tells Helmsman to delete clip files from storage
@@ -27643,13 +27663,15 @@ const file_ipc_proto_rawDesc = "" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12#\n" +
 	"\rsegment_names\x18\x03 \x03(\tR\fsegmentNames\x12\x17\n" +
-	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\xba\x01\n" +
+	"\anode_id\x18\x04 \x01(\tR\x06nodeId\"\x91\x02\n" +
 	" RestoreLocalSegmentIndexResponse\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x19\n" +
 	"\bdvr_hash\x18\x02 \x01(\tR\advrHash\x12:\n" +
 	"\bsegments\x18\x03 \x03(\v2\x1e.helmsmancontrol.DVRSegmentRefR\bsegments\x12 \n" +
-	"\vunavailable\x18\x04 \x01(\bR\vunavailable\"O\n" +
+	"\vunavailable\x18\x04 \x01(\bR\vunavailable\x12)\n" +
+	"\x10recording_status\x18\x05 \x01(\tR\x0frecordingStatus\x12*\n" +
+	"\x11recording_node_id\x18\x06 \x01(\tR\x0frecordingNodeId\"O\n" +
 	"\x11ClipDeleteRequest\x12\x1b\n" +
 	"\tclip_hash\x18\x01 \x01(\tR\bclipHash\x12\x1d\n" +
 	"\n" +
