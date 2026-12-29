@@ -914,7 +914,7 @@ func processRestoreLocalSegmentIndexRequest(
 		DvrHash:   dvrHash,
 	}
 
-	if dvrHash == "" || len(names) == 0 {
+	if dvrHash == "" {
 		sendRestoreLocalSegmentIndexResponse(stream, resp, logger)
 		return
 	}
@@ -955,7 +955,13 @@ func processRestoreLocalSegmentIndexRequest(
 		return
 	}
 
-	rows, err := LookupDVRSegmentsByName(ctx, tenantID, dvrHash, names)
+	// A request without names asks for the recording's state alone: a restarted Helmsman whose
+	// recording directory holds no segment yet.
+	var rows []DVRSegmentRow
+	var err error
+	if len(names) > 0 {
+		rows, err = LookupDVRSegmentsByName(ctx, tenantID, dvrHash, names)
+	}
 	if err != nil {
 		logger.WithError(err).WithFields(logging.Fields{
 			"dvr_hash":   dvrHash,

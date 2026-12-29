@@ -54,4 +54,22 @@ func TestRestoreLookupReportsRecordingState_RealPG(t *testing.T) {
 	if reply := lookup("dvrrestorestate00000000000000001", "other"); reply.GetRecordingStatus() != "" || reply.GetRecordingNodeId() != "" || len(reply.GetSegments()) != 0 {
 		t.Fatalf("another node learned the recording: %+v", reply)
 	}
+
+	// A Helmsman that restarted before the recording's first segment has no segment name to ask about;
+	// it asks for the recording's state alone, which Foghorn answers to the owner and to no other node.
+	stateOnly := func(hash, node string) *ipcpb.RestoreLocalSegmentIndexResponse {
+		t.Helper()
+		stream := &fakeControlStream{}
+		processRestoreLocalSegmentIndexRequest(&ipcpb.RestoreLocalSegmentIndexRequest{
+			RequestId: "s", DvrHash: hash, NodeId: node,
+		}, node, stream, logging.NewLogger())
+		return restoreLookupReply(t, stream)
+	}
+	if reply := stateOnly("dvrrestorestate00000000000000001", "owner"); reply.GetRecordingStatus() != "recording" || reply.GetRecordingNodeId() != "owner" ||
+		len(reply.GetSegments()) != 0 || reply.GetUnavailable() {
+		t.Fatalf("state-only lookup answered %+v, want 'recording' on owner without segments", reply)
+	}
+	if reply := stateOnly("dvrrestorestate00000000000000001", "other"); reply.GetRecordingStatus() != "" || reply.GetRecordingNodeId() != "" {
+		t.Fatalf("another node learned the recording from a state-only lookup: %+v", reply)
+	}
 }
