@@ -36,6 +36,7 @@ type replacedCopyDropStore interface {
 	RecordReplacedCopyDropAnswer(ctx context.Context, arg foghorndb.RecordReplacedCopyDropAnswerParams) (int64, error)
 	ListReplacedCopyDropsToRetell(ctx context.Context, arg foghorndb.ListReplacedCopyDropsToRetellParams) ([]foghorndb.ListReplacedCopyDropsToRetellRow, error)
 	RetellReplacedCopyDrop(ctx context.Context, arg foghorndb.RetellReplacedCopyDropParams) (int64, error)
+	ListReplacedCopyDropNodesForVersion(ctx context.Context, arg foghorndb.ListReplacedCopyDropNodesForVersionParams) ([]string, error)
 	ListRelayCacheHolderNodes(ctx context.Context, artifactHash string) ([]string, error)
 	ListSupersededRelayCaches(ctx context.Context, arg foghorndb.ListSupersededRelayCachesParams) ([]foghorndb.ListSupersededRelayCachesRow, error)
 }

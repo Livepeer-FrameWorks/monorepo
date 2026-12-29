@@ -197,6 +197,47 @@ func (q *Queries) ListRelayCacheHolderNodes(ctx context.Context, artifactHash st
 	return items, nil
 }
 
+const listReplacedCopyDropNodesForVersion = `-- name: ListReplacedCopyDropNodesForVersion :many
+SELECT node_id::text AS node_id
+FROM foghorn.replaced_copy_drops
+WHERE artifact_hash = $1::text
+  AND current_size_bytes = $2::bigint
+  AND current_object_version = $3::text
+`
+
+type ListReplacedCopyDropNodesForVersionParams struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+}
+
+// The nodes already told to drop the previous version for this current
+// version, whatever they answered: a pass that tells the cell again leaves
+// them to the ledger, so a node that dropped and fetched the current media is
+// not told to drop it again.
+func (q *Queries) ListReplacedCopyDropNodesForVersion(ctx context.Context, arg ListReplacedCopyDropNodesForVersionParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacedCopyDropNodesForVersion, arg.ArtifactHash, arg.CurrentSizeBytes, arg.CurrentObjectVersion)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReplacedCopyDropsToRetell = `-- name: ListReplacedCopyDropsToRetell :many
 SELECT d.artifact_hash::text AS artifact_hash, d.node_id::text AS node_id,
        d.current_size_bytes::bigint AS current_size_bytes, d.current_object_version::text AS current_object_version,

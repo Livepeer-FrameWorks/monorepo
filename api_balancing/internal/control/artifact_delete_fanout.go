@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"slices"
 	"sync"
 	"time"
@@ -133,6 +134,24 @@ func sendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 		return nil, true
 	}
 	complete := true
+	// A node told of this version before (an earlier pass, a repeated
+	// command) is left to the drop ledger, which retells it while its drop is
+	// open: telling it again would drop the current media it fetched since,
+	// and the streams reading it.
+	alreadyTold := map[string]bool{}
+	if store := replacedCopyDrops(); store != nil && currentSize > 0 {
+		told, err := store.ListReplacedCopyDropNodesForVersion(ctx, foghorndb.ListReplacedCopyDropNodesForVersionParams{
+			ArtifactHash: hash, CurrentSizeBytes: int64(currentSize), CurrentObjectVersion: objectVersion, //nolint:gosec // artifact sizes fit int64
+		})
+		if err != nil {
+			controlLogger().WithError(err).WithField("artifact_hash", hash).
+				Warn("Could not read which nodes were told of a replaced version; telling none this pass")
+			return map[string]error{}, false
+		}
+		for _, nodeID := range told {
+			alreadyTold[nodeID] = true
+		}
+	}
 	requestID := uuid.NewString()
 	holders := NewTenantMediaHolders()
 	failures := map[string]error{}
@@ -156,7 +175,7 @@ func sendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 		}
 	}
 	for _, nodeID := range targets {
-		if nodeID == "" || nodeID == keep {
+		if nodeID == "" || nodeID == keep || alreadyTold[nodeID] {
 			continue
 		}
 		// A node that reports a copy or a relay cache holds the tenant's media;

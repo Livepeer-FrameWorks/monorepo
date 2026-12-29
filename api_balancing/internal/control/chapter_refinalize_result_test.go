@@ -81,10 +81,11 @@ func TestHandleChapterFinalizeResult_RefinalizeEmitsNoSecondChapterReady(t *test
 	}
 }
 
-// stubChapterFanOut makes node-1 and node-2 heartbeating and returns the VOD
-// deletes sent to them.
+// stubChapterFanOut makes node-1 and node-2 heartbeating, keeps the drop
+// ledger in memory, and returns the VOD deletes sent to them.
 func stubChapterFanOut(t *testing.T) *[]string {
 	t.Helper()
+	installDropStore(t)
 	oldIDs, oldSend := fanOutNodeIDs, fanOutSendVod
 	t.Cleanup(func() { fanOutNodeIDs, fanOutSendVod = oldIDs, oldSend })
 	installMediaHolders(t, map[string]string{"node-1": "platform-eu", "node-2": "platform-eu"})

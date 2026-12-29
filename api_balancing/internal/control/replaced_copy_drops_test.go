@@ -27,6 +27,18 @@ type fakeDropStore struct {
 	current map[string]string
 }
 
+func (f *fakeDropStore) ListReplacedCopyDropNodesForVersion(_ context.Context, arg foghorndb.ListReplacedCopyDropNodesForVersionParams) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var nodes []string
+	for _, r := range f.told {
+		if r.ArtifactHash == arg.ArtifactHash && r.CurrentSizeBytes == arg.CurrentSizeBytes && r.CurrentObjectVersion == arg.CurrentObjectVersion && !slices.Contains(nodes, r.NodeID) {
+			nodes = append(nodes, r.NodeID)
+		}
+	}
+	return nodes, nil
+}
+
 func (f *fakeDropStore) RetellReplacedCopyDrop(_ context.Context, arg foghorndb.RetellReplacedCopyDropParams) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -956,6 +956,11 @@ type Querier interface {
 	ListRepairableSettledDVRs(ctx context.Context, arg ListRepairableSettledDVRsParams) ([]ListRepairableSettledDVRsRow, error)
 	// The catalog IDs deleted artifacts had, from the signed authority this cell holds.
 	ListReplacedArtifactIDs(ctx context.Context, arg ListReplacedArtifactIDsParams) ([]ListReplacedArtifactIDsRow, error)
+	// The nodes already told to drop the previous version for this current
+	// version, whatever they answered: a pass that tells the cell again leaves
+	// them to the ledger, so a node that dropped and fetched the current media is
+	// not told to drop it again.
+	ListReplacedCopyDropNodesForVersion(ctx context.Context, arg ListReplacedCopyDropNodesForVersionParams) ([]string, error)
 	// The drop requests of the given nodes that were refused or not answered and
 	// whose size is still the artifact's current one, once their backoff (one
 	// minute per telling, at most ten) has passed. A later replace of the same

@@ -303,3 +303,14 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)::text
   AND state = 'pending'
   AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
   AND current_object_version = sqlc.arg(current_object_version)::text;
+
+-- name: ListReplacedCopyDropNodesForVersion :many
+-- The nodes already told to drop the previous version for this current
+-- version, whatever they answered: a pass that tells the cell again leaves
+-- them to the ledger, so a node that dropped and fetched the current media is
+-- not told to drop it again.
+SELECT node_id::text AS node_id
+FROM foghorn.replaced_copy_drops
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
+  AND current_object_version = sqlc.arg(current_object_version)::text;

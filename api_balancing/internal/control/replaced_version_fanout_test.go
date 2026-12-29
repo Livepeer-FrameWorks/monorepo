@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -186,5 +187,74 @@ func TestRetellOfAnOvertakenDropSendsNothing(t *testing.T) {
 	}
 	if drops.current["chapterhash/edge-1"] != "8200/v3" || len(drops.told) != 0 {
 		t.Fatalf("row = %s, tellings %+v; want the newer v3 left alone", drops.current["chapterhash/edge-1"], drops.told)
+	}
+}
+
+// A pass that tells the cell again, because one node could not be judged,
+// leaves alone the nodes told of this version before: node A answered and may
+// serve the current media by now, and telling it again would drop that copy
+// and the streams reading it. Only node B, not told yet, is tried again.
+func TestRepeatPassTellsOnlyTheNodesNotToldYet(t *testing.T) {
+	installMediaHolders(t, holderNodes)
+	served := listTenantClusterAccessFn
+	failNext := true
+	listTenantClusterAccessFn = func(ctx context.Context, tenantID string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
+		if failNext {
+			failNext = false
+			return nil, errors.New("rpc error: code = Unavailable")
+		}
+		return served(ctx, tenantID)
+	}
+	nodes := []string{"edge-platform", "edge-revoked"}
+	rec := installFanOutSeams(t, &nodes)
+	installDropStore(t)
+	store := &fakeFanoutStore{}
+	prevStore := replacedVersionFanouts
+	replacedVersionFanouts = func() replacedVersionFanoutStore { return store }
+	t.Cleanup(func() { replacedVersionFanouts = prevStore })
+	f := ReplacedVersionFanout{Hash: "chapterhash", TenantID: holderTenant, SizeBytes: 8192, ObjectVersion: "v2"}
+
+	RunReplacedVersionFanout(t.Context(), f)
+	if len(rec.vod["edge-platform"]) != 1 || len(rec.vod["edge-revoked"]) != 0 || store.settled[0].NodesTold {
+		t.Fatalf("first pass deletes %v settled %+v, want edge-platform told, edge-revoked not judged and the pass pending", rec.vod, store.settled)
+	}
+	f.NodesTold = false
+	RunReplacedVersionFanout(t.Context(), f)
+	if len(rec.vod["edge-platform"]) != 1 {
+		t.Fatalf("edge-platform got %d drops, want only the first: it was told of this version already", len(rec.vod["edge-platform"]))
+	}
+	if len(rec.vod["edge-revoked"]) != 1 {
+		t.Fatalf("edge-revoked got %v, want it told on the second pass", rec.vod["edge-revoked"])
+	}
+}
+
+// The operator restore's fan-out tells a node once per version too: running
+// it again (the background pass after the immediate one) tells nobody twice.
+func TestRestoreFanoutTellsANodeOncePerVersion(t *testing.T) {
+	installMediaHolders(t, holderNodes)
+	nodes := []string{"edge-platform"}
+	rec := installFanOutSeams(t, &nodes)
+	installDropStore(t)
+	store := &fakeFanoutStore{}
+	prevStore := replacedVersionFanouts
+	replacedVersionFanouts = func() replacedVersionFanoutStore { return store }
+	t.Cleanup(func() { replacedVersionFanouts = prevStore })
+	f := ReplacedVersionFanout{Hash: "chapterhash", TenantID: holderTenant, SizeBytes: 8192, ObjectVersion: "v2"}
+
+	ReplaceArtifactVersion(t.Context(), f)
+	// The background pass settles once it has run.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		store.mu.Lock()
+		settled := len(store.settled)
+		store.mu.Unlock()
+		if settled > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	RunReplacedVersionFanout(t.Context(), f)
+	if len(rec.vod["edge-platform"]) != 1 {
+		t.Fatalf("edge-platform got %d drops for one version, want 1", len(rec.vod["edge-platform"]))
 	}
 }
