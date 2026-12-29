@@ -23,12 +23,19 @@
 # reads HLS and MP4 to the catalog duration through viewer routing; the stored
 # active index describes the repaired media, judged by the duration in the
 # index against the file's own; `asset inspect` reports no index problem; the
-# cell's stored-index verification lists no index of other media; and no
-# service logged a PermissionDenied. After the truncated cut is published,
+# cell's stored-index verification lists no index of other media; edge A's
+# relay serves the repaired bytes; `asset inspect` lists no relay cache of
+# another size, and every online node told to drop the previous version
+# answered that it dropped it or held none; and no service logged a
+# PermissionDenied. After the truncated cut is published,
 # the probe holds the stored media to the cut's duration and reports the
 # operator restore instead of a stored-media-end failure, and a truncation of
 # that restored file in storage still fails the stored-media-end step.
-# After the second repair, the chapter's stored index is replaced by the index
+# Before repair 2 a range read through edge A's relay caches blocks of the
+# stored version, and `asset inspect` lists that relay cache. After repair 2
+# a whole copy of the previous version placed on edge A, which no drop
+# reaches, is not served by edge A's relay and is dropped. Then the chapter's
+# stored index is replaced by the index
 # of the truncated version, bound to that version's media, as an index stored
 # from a previous copy would be: the records audit lists it as an index of
 # other media, and Foghorn's verifier retires it and rebuilds the index from
@@ -42,8 +49,10 @@
 # built from that copy, whose node fan-out failed with PermissionDenied, and a
 # rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted;
 # a stored index of other media that the verifier only logged; protected
-# chapters that no operator command could probe on an edge; and a deliberately
-# shorter repair that the probe reported as a truncation.
+# chapters that no operator command could probe on an edge; a deliberately
+# shorter repair that the probe reported as a truncation; and edge relays that
+# served a warm copy of the previous version, caches no drop targeted, and
+# drops no node answered.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -124,6 +133,9 @@ NODE=$(edge_node_id "$EDGE")
 COPY_PATH=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(file_path,'') FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE' AND is_complete AND NOT is_orphaned")
 [ -n "$COPY_PATH" ] || { fail "edge A lists no complete copy of the finalized chapter"; finish; }
 echo "    chapter $CHAPTER_ID: playback $CPB, artifact $CHASH, edge A copy $COPY_PATH"
+
+# Edge A's relay URL of the chapter: its storage kind and file name.
+RELAY_URL="http://127.0.0.1:18007/internal/artifact/$(basename "$(dirname "$COPY_PATH")")/${COPY_PATH##*/}"
 
 log "the stored chapter and a truncated cut of it are served over HTTP byte ranges"
 operator asset share "$CPB" --output json >"$work/grant.json" || { fail 'share the stored chapter'; finish; }
@@ -244,6 +256,42 @@ repair_with() {
   eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
   check 'asset inspect reports no index problem' inspect_clean
   check "the cell's stored-index verification lists no index of other media" verification_clean
+  eventually 120 "edge A's relay serves the repaired $size bytes" relay_serves "$size"
+  eventually 180 'no relay cache of another size is listed and every online node told answered its drop' drops_answered "$size"
+}
+# relay_read <edge> [range]: "<status> <bytes>" the edge's relay serves Mist.
+relay_read() {
+  stack_exec "$1" curl -s -m 60 -A MistServer/stack ${2:+-r "$2"} -o /dev/null -w '%{http_code} %{size_download}' "$RELAY_URL"
+}
+relay_serves() {
+  local got
+  got=$(relay_read "$EDGE")
+  echo "    edge A relay: $got, want 200 $1"
+  [ "$got" = "200 $1" ]
+}
+# drops_answered <size>: inspect lists no relay cache of another size, at
+# least one node was told to drop the previous version, and every online node
+# told answered dropped or not held.
+drops_answered() {
+  operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>"$work/inspect.err" || { tail -3 "$work/inspect.err"; return 1; }
+  echo "    relay caches: $(jq -c '[.asset.relay_caches[]? | {node_id, total_size_bytes}]' "$work/inspect.json")"
+  echo "    drops: $(jq -c '[.asset.version_drops[]? | {node_id, current_size_bytes, outcome, reason, node_online}]' "$work/inspect.json")"
+  jq -e --arg size "$1" '[.asset.relay_caches[]? | select(.total_size_bytes != $size)] == []
+    and ([.asset.version_drops[]? | select(.current_size_bytes == $size)] | length > 0)
+    and [.asset.version_drops[]? | select(.current_size_bytes == $size and .node_online and (.outcome == "told" or .outcome == "refused"))] == []' \
+    "$work/inspect.json" >/dev/null
+}
+relay_cache_listed() {
+  operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>"$work/inspect.err" || { tail -3 "$work/inspect.err"; return 1; }
+  echo "    relay caches: $(jq -c '[.asset.relay_caches[]? | {node_id, total_size_bytes, cached_bytes}]' "$work/inspect.json")"
+  jq -e --arg node "$1" --arg size "$2" '[.asset.relay_caches[]? | select(.node_id == $node and .total_size_bytes == $size)] | length == 1' \
+    "$work/inspect.json" >/dev/null
+}
+# place_on_edge_a <file>: a whole copy of the file at edge A's copy path, with
+# the owner and mode of the files Helmsman writes there.
+place_on_edge_a() {
+  docker cp "$1" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null &&
+    docker exec -u 0 "$(container_of "$EDGE")" sh -c 'chown "$(stat -c %u:%g "$(dirname "$1")")" "$1" && chmod 0644 "$1"' _ "$COPY_PATH"
 }
 inspect_clean() {
   operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>"$work/inspect.err" || { tail -3 "$work/inspect.err"; return 1; }
@@ -299,20 +347,32 @@ check 'the probe fails the truncated restored media at its stored end' jq -e '(.
   and .operator_restore != null and .observed_seconds < .requested_seconds - 3)' "$work/probe.json"
 python3 -I "$STACK_LIB_DIR/s3-put-object.py" "$STORED_URL" "$work/short.mkv" || { fail "put the cut back at $STORED_URL"; finish; }
 
-log "repair 2: edge A holds a full copy of the truncated version; the full chapter is restored"
+log "repair 2: edge A caches blocks of and holds a full copy of the truncated version; the full chapter is restored"
 SHORT=$(wc -c <"$work/short.mkv")
-# The copy gets the owner and mode of the files Helmsman writes there.
-docker cp "$work/short.mkv" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null &&
-  docker exec -u 0 "$(container_of "$EDGE")" sh -c 'chown "$(stat -c %u:%g "$(dirname "$1")")" "$1" && chmod 0644 "$1"' _ "$COPY_PATH" ||
-  { fail 'place the copy on edge A'; finish; }
+# Without a whole copy on edge A, its relay reads the stored object into blocks.
+stack_exec "$EDGE" rm -f "$COPY_PATH" || { fail 'clear the whole copy on edge A'; finish; }
+check "edge A's relay serves a range of the stored version" test "$(relay_read "$EDGE" 0-65535)" = "206 65536"
+eventually 180 "asset inspect lists edge A's relay cache of the $SHORT-byte version" relay_cache_listed "$NODE" "$SHORT"
+place_on_edge_a "$work/short.mkv" || { fail 'place the copy on edge A'; finish; }
 # The first repair dropped edge A's row; a node's report only ever records a
 # cache copy, so the full file comes back as an incomplete cache row.
 edge_lists_copy() {
+  echo "    edge A disk: $(stack_exec "$EDGE" find "$STORAGE" -maxdepth 3 -name "$CHASH.*" -printf '%f:%s ' 2>/dev/null)"
+  echo "    foghorn: $(pg "$FOGHORN_A_DB" "SELECT string_agg(node_id || ':' || COALESCE(size_bytes,0) || ':' || is_complete || ':' || is_orphaned, ' ')
+    FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH'")"
   [ "$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM foghorn.artifact_nodes WHERE artifact_hash='$CHASH' AND node_id='$NODE'
     AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
 }
 eventually 180 "edge A reports its copy of the stored version" edge_lists_copy || finish
 repair_with full.mkv
+
+log "a whole copy of the previous version that no drop reaches is not served by edge A's relay"
+FULL=$(wc -c <"$work/full.mkv")
+place_on_edge_a "$work/short.mkv" || { fail 'place the previous version on edge A'; finish; }
+got=$(relay_read "$EDGE")
+echo "    edge A relay with the previous version on disk: $got"
+check "edge A's relay serves the repaired $FULL bytes, not the $SHORT-byte copy on its disk" test "$got" = "200 $FULL"
+eventually 120 "edge A dropped the previous version's copy" no_copy_of_other_size "$FULL"
 
 log "a stored index of the truncated version is retired and rebuilt from the stored media"
 FULL_MS=$(duration_ms "$work/full.mkv")
