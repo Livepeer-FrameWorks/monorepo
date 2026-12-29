@@ -258,3 +258,21 @@ func TestRestoreFanoutTellsANodeOncePerVersion(t *testing.T) {
 		t.Fatalf("edge-platform got %d drops for one version, want 1", len(rec.vod["edge-platform"]))
 	}
 }
+
+// A peer cell told of its origin's replace reports its nodes not all told
+// while the ledger of who was told cannot be read: it tells nobody then, and
+// tells them when the origin's next command comes.
+func TestPeerCellTellingWithoutTheLedgerIsIncomplete(t *testing.T) {
+	installMediaHolders(t, holderNodes)
+	nodes := []string{"edge-platform"}
+	rec := installFanOutSeams(t, &nodes)
+	drops := installDropStore(t)
+	drops.failToldRead = true
+
+	if _, complete := TellCellNodesOfReplacedVersion(t.Context(), "chapterhash", holderTenant, "", 8192, "v2"); complete || len(rec.vod["edge-platform"]) != 0 {
+		t.Fatalf("complete=%v deletes=%v while the ledger could not be read, want incomplete and nobody told", complete, rec.vod)
+	}
+	if _, complete := TellCellNodesOfReplacedVersion(t.Context(), "chapterhash", holderTenant, "", 8192, "v2"); !complete || len(rec.vod["edge-platform"]) != 1 {
+		t.Fatalf("complete=%v deletes=%v on the next command, want edge-platform told", complete, rec.vod)
+	}
+}

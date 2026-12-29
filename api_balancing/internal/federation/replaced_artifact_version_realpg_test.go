@@ -5,6 +5,7 @@ package federation
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"testing"
 
 	"frameworks/api_balancing/internal/control"
@@ -55,6 +56,9 @@ type replacedVersionCase struct {
 	srv    *FederationServer
 	origin *replacingOrigin
 	drops  []toldDrop
+	// incompleteOnce has the next telling of the cell's nodes leave a node
+	// without a ledger row, as a failed ledger read or an unjudged node does.
+	incompleteOnce bool
 }
 
 const (
@@ -77,9 +81,13 @@ func newReplacedVersionCase(t *testing.T, conn *sql.DB, current map[string]origi
 		}
 	}
 	previous := dropReplacedVersionOnCellNodes
-	dropReplacedVersionOnCellNodes = func(_ context.Context, hash, tenantID string, size uint64, objectVersion string) map[string]error {
+	dropReplacedVersionOnCellNodes = func(_ context.Context, hash, tenantID string, size uint64, objectVersion string) (map[string]error, bool) {
+		if c.incompleteOnce {
+			c.incompleteOnce = false
+			return map[string]error{"edge-1": errors.New("ledger read failed")}, false
+		}
 		c.drops = append(c.drops, toldDrop{hash, tenantID, objectVersion, size})
-		return nil
+		return nil, true
 	}
 	t.Cleanup(func() { dropReplacedVersionOnCellNodes = previous })
 	c.origin = &replacingOrigin{current: current, override: map[string]*foghornfederationpb.PrepareArtifactResponse{}}
@@ -136,6 +144,18 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 		c.command(hash, tenant, "cell-eu", 1004936, "v2")
 		if len(c.drops) != 2 || c.drops[1] != c.drops[0] {
 			t.Fatalf("repeated command drops = %+v, want the same drop again", c.drops)
+		}
+	})
+
+	t.Run("a cell whose nodes were not all told answers an error, and the next command tells them", func(t *testing.T) {
+		const hash = "incompletecell000000000000000001"
+		c := newReplacedVersionCase(t, conn, map[string]originVersion{hash: {1004936, "v2"}}, hash)
+		c.incompleteOnce = true
+		if r := c.command(hash, tenant, "cell-eu", 1004936, "v2"); r.GetHandled() || r.GetError() == "" {
+			t.Errorf("command while a node got no ledger row = %+v, want an error so the origin tells again", r)
+		}
+		if r := c.command(hash, tenant, "cell-eu", 1004936, "v2"); !r.GetHandled() || r.GetError() != "" || len(c.drops) != 1 {
+			t.Fatalf("next command = %+v, drops %+v; want handled with the nodes told", r, c.drops)
 		}
 	})
 

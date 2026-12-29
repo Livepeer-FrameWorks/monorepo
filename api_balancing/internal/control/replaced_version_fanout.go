@@ -138,3 +138,11 @@ func ReplaceArtifactVersion(ctx context.Context, f ReplacedVersionFanout) map[st
 	}()
 	return failures
 }
+
+// TellCellNodesOfReplacedVersion is tellCellNodesOfReplacedVersion for a peer
+// cell told of its origin's replace: complete is false while a node that may
+// need the drop has no ledger row, so the peer answers its origin with an
+// error and is told again.
+func TellCellNodesOfReplacedVersion(ctx context.Context, hash, tenantID, keepNodeID string, size uint64, objectVersion string) (map[string]error, bool) {
+	return tellCellNodesOfReplacedVersion(ctx, hash, tenantID, keepNodeID, size, objectVersion)
+}

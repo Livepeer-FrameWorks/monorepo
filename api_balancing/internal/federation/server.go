@@ -2453,10 +2453,11 @@ const ReplacedArtifactVersionCommand = "replaced_artifact_version"
 
 // dropReplacedVersionOnCellNodes keeps this cell's node copies of the previous
 // version out of routing and tells this cell's nodes to drop what they hold of
-// it, with the cell's drop ledger and its retells.
-var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID string, size uint64, objectVersion string) map[string]error {
-	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size, objectVersion)
-	return control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size, objectVersion)
+// it, with the cell's drop ledger and its retells. complete is false while a
+// node that may need the drop has no ledger row (the ledger could not be
+// read, a node could not be judged); nodes told before are not told again.
+var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID string, size uint64, objectVersion string) (map[string]error, bool) {
+	return control.TellCellNodesOfReplacedVersion(ctx, hash, tenantID, "", size, objectVersion)
 }
 
 // dropReplacedArtifactVersion has this cell's nodes drop the previous version
@@ -2541,9 +2542,16 @@ func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req 
 		log.WithError(err).Error("Failed to record the origin's current size on the federated pointer")
 		return nil, status.Error(codes.Internal, "failed to update artifact pointer")
 	}
-	for nodeID, sendErr := range dropReplacedVersionOnCellNodes(ctx, artifactHash, tenantID, size, version) {
+	failures, complete := dropReplacedVersionOnCellNodes(ctx, artifactHash, tenantID, size, version)
+	for nodeID, sendErr := range failures {
 		log.WithError(sendErr).WithField("target_node_id", nodeID).
-			Warn("Could not tell a node to drop the previous version of an artifact its origin replaced; the drop ledger tells it again")
+			Warn("Could not tell a node to drop the previous version of an artifact its origin replaced")
+	}
+	if !complete {
+		// A node here got no ledger row, so nothing in this cell tells it
+		// again: the origin's next telling does.
+		log.Warn("Not every node of this cell was told to drop the previous version; the origin tells again")
+		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "this cell's nodes are not all told yet"}, nil
 	}
 	log.WithFields(logging.Fields{"origin_cluster_id": origin, "current_size_bytes": size, "current_object_version": version}).
 		Info("Told this cell's nodes to drop the previous version of an artifact its origin replaced")

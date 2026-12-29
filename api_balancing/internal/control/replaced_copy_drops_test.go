@@ -25,11 +25,17 @@ type fakeDropStore struct {
 	// current is the size/version each hash/node row names now; a retell
 	// changes a row only while it names the listed version. Unset rows match.
 	current map[string]string
+	// failToldRead fails the next read of the nodes told of a version.
+	failToldRead bool
 }
 
 func (f *fakeDropStore) ListReplacedCopyDropNodesForVersion(_ context.Context, arg foghorndb.ListReplacedCopyDropNodesForVersionParams) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.failToldRead {
+		f.failToldRead = false
+		return nil, fmt.Errorf("connection reset")
+	}
 	var nodes []string
 	for _, r := range f.told {
 		if r.ArtifactHash == arg.ArtifactHash && r.CurrentSizeBytes == arg.CurrentSizeBytes && r.CurrentObjectVersion == arg.CurrentObjectVersion && !slices.Contains(nodes, r.NodeID) {
