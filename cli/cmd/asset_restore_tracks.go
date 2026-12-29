@@ -12,17 +12,20 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 )
 
 // assetRestoreTrack is one track of a restore source: its first packet and the
-// end of its last one, in milliseconds, or -1 for a track without packets.
+// end of its last one, in milliseconds, or -1 for a track without packets,
+// and how many packets it has (0 when the packets were not read).
 type assetRestoreTrack struct {
 	Index   int
 	Type    string
 	Codec   string
 	StartMs int64
 	EndMs   int64
+	Packets int
 }
 
 // probeAssetRestoreTracks reads every track of a restore source, with each
@@ -53,7 +56,7 @@ func probeAssetRestoreSourceTracks(ctx context.Context, from string, withPackets
 // parseAssetRestoreTracks reads ffprobe's compact stream and packet lines.
 func parseAssetRestoreTracks(out string) []assetRestoreTrack {
 	var tracks []assetRestoreTrack
-	starts, ends := map[int]int64{}, map[int]int64{}
+	starts, ends, packets := map[int]int64{}, map[int]int64{}, map[int]int{}
 	for _, line := range strings.Split(out, "\n") {
 		section, rest, _ := strings.Cut(strings.TrimSpace(line), "|")
 		fields := map[string]string{}
@@ -80,12 +83,13 @@ func parseAssetRestoreTracks(out string) []assetRestoreTrack {
 				starts[index] = start
 			}
 			ends[index] = max(ends[index], end)
+			packets[index]++
 		}
 	}
 	for i := range tracks {
 		tracks[i].StartMs, tracks[i].EndMs = -1, -1
 		if start, ok := starts[tracks[i].Index]; ok {
-			tracks[i].StartMs, tracks[i].EndMs = start, ends[tracks[i].Index]
+			tracks[i].StartMs, tracks[i].EndMs, tracks[i].Packets = start, ends[tracks[i].Index], packets[tracks[i].Index]
 		}
 	}
 	return tracks
@@ -96,17 +100,37 @@ func parseAssetRestoreTracks(out string) []assetRestoreTrack {
 // recording. Encoders end tracks a frame or a few audio packets apart.
 func trackGapToleranceMs(mediaMs int64) int64 { return max(2000, mediaMs/100) }
 
-// mainMediaCodecs are the codecs of a recording's main picture and sound. Other
-// audio and video tracks, such as the 2-packet JPEG thumbnail tracks Mist
-// writes into chapters, are not held to the span and layout rules.
-var mainMediaCodecs = map[string]bool{
-	"h264": true, "hevc": true, "av1": true, "vp9": true, "vp8": true, "mpeg2video": true,
-	"aac": true, "opus": true, "mp3": true, "mp2": true, "ac3": true, "eac3": true, "flac": true, "vorbis": true,
+// stillImageIntervalMs is the shortest mean time between the pictures of an
+// image-codec track of still images: the JPEG thumbnail tracks Mist writes
+// into chapters carry one picture every few seconds, video several a second.
+const stillImageIntervalMs = 1000
+
+// isMainMediaTrack reports whether a track is the recording's audio or video,
+// held to the span and layout rules. Every audio track and every video track
+// is, except a video-typed track of still images (mist.IsImageVideoCodec, as
+// in dvrpolicy.IsMediaTrack): one picture, or pictures at least a second
+// apart on average. An image-codec track without packets, or with pictures
+// closer together, is judged as video.
+func isMainMediaTrack(track assetRestoreTrack) bool {
+	switch track.Type {
+	case "audio":
+		return true
+	case "video":
+		return !mist.IsImageVideoCodec(track.Codec) || !isStillImageTrack(track)
+	}
+	return false
 }
 
-// isMainMediaTrack reports whether a track is the recording's main audio or video.
-func isMainMediaTrack(track assetRestoreTrack) bool {
-	return (track.Type == "audio" || track.Type == "video") && mainMediaCodecs[track.Codec]
+func isStillImageTrack(track assetRestoreTrack) bool {
+	span := track.EndMs - track.StartMs
+	switch {
+	case track.StartMs < 0:
+		return false
+	case track.Packets <= 1:
+		return span <= stillImageIntervalMs || track.Packets == 1
+	default:
+		return span/int64(track.Packets-1) >= stillImageIntervalMs
+	}
 }
 
 // mainMediaSpan is the first packet and the end of the last packet of the main
@@ -165,11 +189,13 @@ func checkAssetRestoreTracks(tracks, stored []assetRestoreTrack, allowLayoutChan
 	return nil
 }
 
-// trackLayout is the type and codec of each main audio and video track, in order.
+// trackLayout is the type and codec of each main audio and video track, in
+// order. An image-codec track whose packets were not read (the stored media
+// is probed without them) cannot be told from still images and is left out.
 func trackLayout(tracks []assetRestoreTrack) []string {
 	var layout []string
 	for _, track := range tracks {
-		if isMainMediaTrack(track) {
+		if isMainMediaTrack(track) && (track.StartMs >= 0 || !mist.IsImageVideoCodec(track.Codec)) {
 			layout = append(layout, track.Type+"/"+track.Codec)
 		}
 	}

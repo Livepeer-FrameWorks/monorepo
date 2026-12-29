@@ -29,8 +29,8 @@ func TestAssetRestoreTrackProbeReadsEachTrackSpan(t *testing.T) {
 		"stream|index=2|codec_name=mjpeg|codec_type=video",
 	}, "\n"))
 	want := []assetRestoreTrack{
-		{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800},
-		{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799},
+		{Index: 0, Type: "video", Codec: "h264", StartMs: 0, EndMs: 46800, Packets: 2},
+		{Index: 1, Type: "audio", Codec: "aac", StartMs: 0, EndMs: 12799, Packets: 2},
 		{Index: 2, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1},
 	}
 	if len(tracks) != len(want) {
@@ -247,5 +247,33 @@ func TestOperatorAssetCallsUseTheCurrentToken(t *testing.T) {
 	resolveOperatorToken = func() (string, error) { return "", errors.New("credential store locked") }
 	if got := source(); got != "token-at-start" {
 		t.Fatalf("call sent %q when the store could not be read, want the token the command started with", got)
+	}
+}
+
+// Thumbnails and cover art are video-typed still images: they neither have to
+// cover the media nor count in the track layout. An image-codec track of
+// pictures less than a second apart, and an audio or video track of any other
+// codec, is media and is held to both.
+func TestRestoreTrackCheckTellsStillImagesFromMedia(t *testing.T) {
+	// The stack's stored chapter, cut to 12 s: a thumbnail every 10 s.
+	tracks := []assetRestoreTrack{{Index: 0, Type: "video", Codec: "h264", EndMs: 12_219, Packets: 183}, {Index: 1, Type: "video", Codec: "mjpeg", StartMs: 21, EndMs: 10_022, Packets: 2},
+		{Index: 2, Type: "video", Codec: "mjpeg", StartMs: 21, EndMs: 22, Packets: 1}, {Index: 3, Type: "audio", Codec: "aac", EndMs: 12_200, Packets: 525}}
+	// The stored media is probed without packets.
+	stored := []assetRestoreTrack{{Index: 0, Type: "video", Codec: "h264", StartMs: -1, EndMs: -1}, {Index: 1, Type: "audio", Codec: "aac", StartMs: -1, EndMs: -1},
+		{Index: 2, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1}, {Index: 3, Type: "video", Codec: "mjpeg", StartMs: -1, EndMs: -1}}
+	if err := checkAssetRestoreTracks(tracks, stored, false); err != nil {
+		t.Fatalf("refused a source whose only short tracks are still images: %v", err)
+	}
+	for name, tc := range map[string]struct {
+		track assetRestoreTrack
+		want  string
+	}{
+		"motion JPEG video": {assetRestoreTrack{Index: 4, Type: "video", Codec: "mjpeg", StartMs: 0, EndMs: 4_000, Packets: 100}, "video track 4 (mjpeg) ends at 4.000 s"},
+		"PCM audio":         {assetRestoreTrack{Index: 4, Type: "audio", Codec: "pcm_s16le", StartMs: 0, EndMs: 4_000, Packets: 200}, "audio track 4 (pcm_s16le) ends at 4.000 s"},
+	} {
+		withTrack := append(append([]assetRestoreTrack{}, tracks...), tc.track)
+		if err := checkAssetRestoreTracks(withTrack, stored, false); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want %q", name, err, tc.want)
+		}
 	}
 }
