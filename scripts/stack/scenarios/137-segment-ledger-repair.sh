@@ -158,6 +158,28 @@ for rank in $EDGE_RANKS $FOLDER_RANKS; do
   s3_delete "s3://$BUCKET/$object" || { fail "delete the stored copy of segment $rank"; finish; }
 done
 names_sql=$(printf "'%s'," "${LOST[@]}")
+# objects_gone <rank...>: succeeds once the bucket lists none of the ranks'
+# segment objects. A settle queues them for the staging cleanup worker, which
+# drains about once a minute.
+objects_gone() {
+  local rank object listed=0
+  for rank in "$@"; do
+    object=$(key_at "$rank")
+    [ -z "$PREFIX" ] || object="${PREFIX%/}/$object"
+    # Exit 1 means not listed; a listing that fails counts as still there.
+    python3 -I - "$STACK_LIB_DIR/s3-prefix-empty.py" "$BUCKET" "$object" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("s3_prefix_empty", sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+keys, _ = module.list_prefix(sys.argv[2], sys.argv[3])
+sys.exit(0 if sys.argv[3] in keys else 1)
+PY
+    [ "$?" = 1 ] || listed=$((listed + 1))
+  done
+  echo "    segment objects still in the bucket: $listed"
+  [ "$listed" = 0 ]
+}
 EDGE_LOST=() FOLDER_LOST=()
 for rank in $EDGE_RANKS; do EDGE_LOST+=("$(name_at "$rank")"); done
 for rank in $FOLDER_RANKS; do FOLDER_LOST+=("$(name_at "$rank")"); done
@@ -279,6 +301,7 @@ read -r JUMPS _ <<<"$(published_jumps)"
 check 'the published chapter has two jumps left' test "$JUMPS" = 2
 check "the restored rows' stored copies are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${names_sql%,}) AND status <> 'reclaimed'")" = 0
+eventually 300 "the edge-restored segments' stored objects are deleted" objects_gone $EDGE_RANKS
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
@@ -296,6 +319,7 @@ check 'the 3 s cut is refused with the reason' grep -Eq "misfit-$first_copy: .*(
 check 'the ledger has no gap and no lost row' test "$(ledger_gaps)/$(lost_rows)" = 0/0
 check "the restored lost rows keep their sequence and are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 2
+eventually 300 "the folder-restored segments' stored objects are deleted" objects_gone $FOLDER_RANKS
 read -r JUMPS FULL <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${FULL} ms span"
 check 'the published chapter has no jump' test "$JUMPS" = 0
