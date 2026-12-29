@@ -15,25 +15,29 @@ import (
 
 const adoptCellStoreForErasedTenantArtifacts = `-- name: AdoptCellStoreForErasedTenantArtifacts :execrows
 UPDATE foghorn.artifacts AS a
-SET backend_id = ident.backend_id
+SET backend_id = ident.backend_id,
+    durable_backend_local = a.durable_backend_local OR NOT a.federated_pointer
 FROM foghorn.cell_storage_identity AS ident
 WHERE a.tenant_id = $1::uuid
   AND COALESCE(a.backend_id, '') = ''
   AND a.status = 'deleted'
   AND EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
   AND (a.durable_backend_local OR a.federated_pointer
-       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), $2::text)
-          = $2::text)
+       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), $2::text) = $2::text
+          AND (NULLIF(TRIM(a.storage_cluster_id), '') IS NOT NULL
+               OR COALESCE(NULLIF(TRIM(a.origin_cluster_id), ''), $2::text)
+                  = ANY($3::text[] || $2::text)))
 `
 
 type AdoptCellStoreForErasedTenantArtifactsParams struct {
-	TenantID       string `db:"tenant_id" json:"tenant_id"`
-	LocalClusterID string `db:"local_cluster_id" json:"local_cluster_id"`
+	TenantID         string   `db:"tenant_id" json:"tenant_id"`
+	LocalClusterID   string   `db:"local_cluster_id" json:"local_cluster_id"`
+	ServedClusterIds []string `db:"served_cluster_ids" json:"served_cluster_ids"`
 }
 
 // As AdoptCellStoreForUnattributedPurgeableArtifacts, for one erased tenant.
 func (q *Queries) AdoptCellStoreForErasedTenantArtifacts(ctx context.Context, arg AdoptCellStoreForErasedTenantArtifactsParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, adoptCellStoreForErasedTenantArtifacts, arg.TenantID, arg.LocalClusterID)
+	result, err := q.db.ExecContext(ctx, adoptCellStoreForErasedTenantArtifacts, arg.TenantID, arg.LocalClusterID, pq.Array(arg.ServedClusterIds))
 	if err != nil {
 		return 0, err
 	}

@@ -291,6 +291,7 @@ func (j *PurgeDeletedJob) adoptCellStoreForUnattributedArtifacts(ctx context.Con
 	n, err := foghorndb.New(j.db).AdoptCellStoreForUnattributedPurgeableArtifacts(ctx, foghorndb.AdoptCellStoreForUnattributedPurgeableArtifactsParams{
 		RetentionInterval: j.retentionAge.String(),
 		LocalClusterID:    j.cleaner.LocalCluster,
+		ServedClusterIds:  control.ServedClustersSnapshot(),
 	})
 	if err != nil {
 		j.logger.WithError(err).Warn("Purge: recording this cell's store on unattributed artifacts failed")

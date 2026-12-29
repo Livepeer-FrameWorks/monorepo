@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"frameworks/api_balancing/internal/artifacts"
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -22,7 +23,7 @@ func PurgeErasedTenantArtifacts(ctx context.Context, db *sql.DB, cleaner *artifa
 	}
 	queries := foghorndb.New(db)
 	if _, err := queries.AdoptCellStoreForErasedTenantArtifacts(ctx, foghorndb.AdoptCellStoreForErasedTenantArtifactsParams{
-		TenantID: tenantID, LocalClusterID: cleaner.LocalCluster,
+		TenantID: tenantID, LocalClusterID: cleaner.LocalCluster, ServedClusterIds: control.ServedClustersSnapshot(),
 	}); err != nil {
 		return 0, err
 	}

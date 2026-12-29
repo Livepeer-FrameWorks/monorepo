@@ -163,7 +163,7 @@ func expectMarkFailedDeleted(mock sqlmock.Sqlmock) {
 		WithArgs("720h0m0s").
 		WillReturnResult(sqlmock.NewResult(0, 0))
 	mock.ExpectExec(`SET backend_id = ident.backend_id`).
-		WithArgs("720h0m0s", "platform-eu").
+		WithArgs("720h0m0s", "platform-eu", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 0))
 }
 

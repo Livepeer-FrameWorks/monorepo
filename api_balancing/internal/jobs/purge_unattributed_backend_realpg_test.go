@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"frameworks/api_balancing/internal/artifacts"
+	"frameworks/api_balancing/internal/control"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 )
 
@@ -65,6 +66,51 @@ func TestPurgeAdoptsCellStoreForUnattributedLocalArtifacts_RealPG(t *testing.T) 
 			}
 			if remoteBackend.Valid {
 				t.Errorf("remote row was attributed to backend %q, want it left unattributed", remoteBackend.String)
+			}
+		})
+	}
+}
+
+// A chapter that is deleted before anything of it is stored names only the
+// cluster it was recorded in, which is one of the clusters the cell serves and
+// not the cell's own ID. Both purges free such a row. One of a cluster that
+// another cell serves stays, and so does one that records a storage cluster.
+func TestPurgeAdoptsUnstoredArtifactsOfServedClusters_RealPG(t *testing.T) {
+	control.AddServedCluster("media-eu-served")
+	const local, peer, stored = "unstored-of-served-cluster", "unstored-of-peer-cluster", "stored-by-served-cluster"
+	cleaner := func() *artifacts.Cleaner {
+		return &artifacts.Cleaner{LocalCluster: "platform-eu", LocalBackendID: "backend-eu", S3: &fakeS3{}}
+	}
+	for name, purge := range map[string]func(*sql.DB) error{
+		"retention": func(conn *sql.DB) error {
+			NewPurgeDeletedJob(PurgeDeletedConfig{DB: conn, Logger: logging.NewLogger(), RetentionAge: 30 * 24 * time.Hour, Cleaner: cleaner()}).purgeArtifactBytesAndRows(t.Context())
+			return nil
+		},
+		"erased account": func(conn *sql.DB) error {
+			execAll(t, conn, `INSERT INTO foghorn.tenant_erasures (tenant_id, media_deleted_at) VALUES ('`+erasedJobsTenant+`', NOW())`)
+			_, err := PurgeErasedTenantArtifacts(t.Context(), conn, cleaner(), logging.NewLogger(), erasedJobsTenant, []string{local})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := startRealPGForCleanup(t)
+			execAll(t, conn, `INSERT INTO foghorn.cell_storage_identity (backend_id, bucket, endpoint, region, prefix) VALUES ('backend-eu', 'media', 'https://s3.example', 'eu-central-1', '')`)
+			for hash, clusters := range map[string]string{local: `'media-eu-served', NULL`, peer: `'media-us', NULL`, stored: `'media-eu-served', 'media-eu-served'`} {
+				execAll(t, conn, `INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, origin_type, tenant_id, status, storage_location, sync_status, updated_at, deletion_cause, origin_cluster_id, storage_cluster_id)
+					VALUES ('`+hash+`', 'vod', 'dvr_chapter', '`+erasedJobsTenant+`', 'deleted', 'pending', 'pending', NOW() - INTERVAL '40 days', 'other', `+clusters+`)`,
+					`UPDATE foghorn.artifacts SET catalog_synced_rev = catalog_revision WHERE artifact_hash = '`+hash+`'`)
+			}
+			if err := purge(conn); err != nil {
+				t.Errorf("purge: %v", err)
+			}
+			if purgeRowExists(t, conn, local) {
+				t.Error("the chapter of a cluster this cell serves was kept")
+			}
+			for _, hash := range []string{peer, stored} {
+				var backend sql.NullString
+				if err := conn.QueryRowContext(t.Context(), `SELECT backend_id FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&backend); err != nil || backend.Valid {
+					t.Errorf("%s: backend %q, %v; want the row kept without one", hash, backend.String, err)
+				}
 			}
 		})
 	}

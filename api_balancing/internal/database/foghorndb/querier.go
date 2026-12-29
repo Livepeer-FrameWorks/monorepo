@@ -30,8 +30,11 @@ type Querier interface {
 	// the cell's first boot proved against the existing backend. A locally-owned
 	// row without a recorded backend was written before attribution existed or
 	// never recorded an upload; either way its bytes can only be on that store.
-	// "Locally owned" matches the artifact cleaner's routing: the durable local
-	// flag, or a storage (else origin) cluster that is empty or this cluster.
+	// "Locally owned" is the durable local flag, no cluster at all, this cluster as
+	// the storage cluster, or, without a storage cluster, an origin among the
+	// clusters this cell serves: an artifact deleted before anything of it was
+	// stored names only the cluster it was made in. The durable local flag is set
+	// with the backend, so the artifact cleaner routes the row the same way.
 	// backend_id is not a catalog-projected field, so the catalog ack stays valid.
 	AdoptCellStoreForUnattributedPurgeableArtifacts(ctx context.Context, arg AdoptCellStoreForUnattributedPurgeableArtifactsParams) (int64, error)
 	AdoptRemoteArtifact(ctx context.Context, arg AdoptRemoteArtifactParams) (int64, error)

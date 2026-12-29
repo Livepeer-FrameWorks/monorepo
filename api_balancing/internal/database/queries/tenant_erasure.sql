@@ -179,15 +179,18 @@ ORDER BY a.artifact_hash;
 -- As AdoptCellStoreForUnattributedPurgeableArtifacts, for one erased tenant.
 -- name: AdoptCellStoreForErasedTenantArtifacts :execrows
 UPDATE foghorn.artifacts AS a
-SET backend_id = ident.backend_id
+SET backend_id = ident.backend_id,
+    durable_backend_local = a.durable_backend_local OR NOT a.federated_pointer
 FROM foghorn.cell_storage_identity AS ident
 WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid
   AND COALESCE(a.backend_id, '') = ''
   AND a.status = 'deleted'
   AND EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = a.tenant_id)
   AND (a.durable_backend_local OR a.federated_pointer
-       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), NULLIF(TRIM(a.origin_cluster_id), ''), sqlc.arg(local_cluster_id)::text)
-          = sqlc.arg(local_cluster_id)::text);
+       OR COALESCE(NULLIF(TRIM(a.storage_cluster_id), ''), sqlc.arg(local_cluster_id)::text) = sqlc.arg(local_cluster_id)::text
+          AND (NULLIF(TRIM(a.storage_cluster_id), '') IS NOT NULL
+               OR COALESCE(NULLIF(TRIM(a.origin_cluster_id), ''), sqlc.arg(local_cluster_id)::text)
+                  = ANY(sqlc.arg(served_cluster_ids)::text[] || sqlc.arg(local_cluster_id)::text)));
 
 -- name: CountTenantErasureArtifacts :one
 SELECT count(*) FILTER (WHERE artifact.status IS DISTINCT FROM 'deleted') AS undeleted,
