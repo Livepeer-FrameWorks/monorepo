@@ -468,6 +468,7 @@ const (
 	DVRControlService_PlanDVRSegmentRepair_FullMethodName          = "/foghorn.DVRControlService/PlanDVRSegmentRepair"
 	DVRControlService_CommitDVRSegmentRepair_FullMethodName        = "/foghorn.DVRControlService/CommitDVRSegmentRepair"
 	DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName = "/foghorn.DVRControlService/SettleDVRSegmentRepairChapter"
+	DVRControlService_ListUnrecordedRestoreChapters_FullMethodName = "/foghorn.DVRControlService/ListUnrecordedRestoreChapters"
 )
 
 // DVRControlServiceClient is the client API for DVRControlService service.
@@ -577,6 +578,12 @@ type DVRControlServiceClient interface {
 	PlanDVRSegmentRepair(ctx context.Context, in *PlanDVRSegmentRepairRequest, opts ...grpc.CallOption) (*PlanDVRSegmentRepairResponse, error)
 	CommitDVRSegmentRepair(ctx context.Context, in *CommitDVRSegmentRepairRequest, opts ...grpc.CallOption) (*CommitDVRSegmentRepairResponse, error)
 	SettleDVRSegmentRepairChapter(ctx context.Context, in *SettleDVRSegmentRepairChapterRequest, opts ...grpc.CallOption) (*SettleDVRSegmentRepairChapterResponse, error)
+	// ListUnrecordedRestoreChapters lists this cell's DVR chapters whose media
+	// an operator restore replaced while no settle recorded which segments the
+	// restored file holds: reclaim keeps every segment copy of each until
+	// asset restore-segments records them. Read-only. Requires a
+	// platform-operator JWT.
+	ListUnrecordedRestoreChapters(ctx context.Context, in *ListUnrecordedRestoreChaptersRequest, opts ...grpc.CallOption) (*ListUnrecordedRestoreChaptersResponse, error)
 }
 
 type dVRControlServiceClient struct {
@@ -847,6 +854,16 @@ func (c *dVRControlServiceClient) SettleDVRSegmentRepairChapter(ctx context.Cont
 	return out, nil
 }
 
+func (c *dVRControlServiceClient) ListUnrecordedRestoreChapters(ctx context.Context, in *ListUnrecordedRestoreChaptersRequest, opts ...grpc.CallOption) (*ListUnrecordedRestoreChaptersResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListUnrecordedRestoreChaptersResponse)
+	err := c.cc.Invoke(ctx, DVRControlService_ListUnrecordedRestoreChapters_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DVRControlServiceServer is the server API for DVRControlService service.
 // All implementations must embed UnimplementedDVRControlServiceServer
 // for forward compatibility.
@@ -954,6 +971,12 @@ type DVRControlServiceServer interface {
 	PlanDVRSegmentRepair(context.Context, *PlanDVRSegmentRepairRequest) (*PlanDVRSegmentRepairResponse, error)
 	CommitDVRSegmentRepair(context.Context, *CommitDVRSegmentRepairRequest) (*CommitDVRSegmentRepairResponse, error)
 	SettleDVRSegmentRepairChapter(context.Context, *SettleDVRSegmentRepairChapterRequest) (*SettleDVRSegmentRepairChapterResponse, error)
+	// ListUnrecordedRestoreChapters lists this cell's DVR chapters whose media
+	// an operator restore replaced while no settle recorded which segments the
+	// restored file holds: reclaim keeps every segment copy of each until
+	// asset restore-segments records them. Read-only. Requires a
+	// platform-operator JWT.
+	ListUnrecordedRestoreChapters(context.Context, *ListUnrecordedRestoreChaptersRequest) (*ListUnrecordedRestoreChaptersResponse, error)
 	mustEmbedUnimplementedDVRControlServiceServer()
 }
 
@@ -1041,6 +1064,9 @@ func (UnimplementedDVRControlServiceServer) CommitDVRSegmentRepair(context.Conte
 }
 func (UnimplementedDVRControlServiceServer) SettleDVRSegmentRepairChapter(context.Context, *SettleDVRSegmentRepairChapterRequest) (*SettleDVRSegmentRepairChapterResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SettleDVRSegmentRepairChapter not implemented")
+}
+func (UnimplementedDVRControlServiceServer) ListUnrecordedRestoreChapters(context.Context, *ListUnrecordedRestoreChaptersRequest) (*ListUnrecordedRestoreChaptersResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListUnrecordedRestoreChapters not implemented")
 }
 func (UnimplementedDVRControlServiceServer) mustEmbedUnimplementedDVRControlServiceServer() {}
 func (UnimplementedDVRControlServiceServer) testEmbeddedByValue()                           {}
@@ -1531,6 +1557,24 @@ func _DVRControlService_SettleDVRSegmentRepairChapter_Handler(srv interface{}, c
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DVRControlService_ListUnrecordedRestoreChapters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListUnrecordedRestoreChaptersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DVRControlServiceServer).ListUnrecordedRestoreChapters(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DVRControlService_ListUnrecordedRestoreChapters_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DVRControlServiceServer).ListUnrecordedRestoreChapters(ctx, req.(*ListUnrecordedRestoreChaptersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DVRControlService_ServiceDesc is the grpc.ServiceDesc for DVRControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1641,6 +1685,10 @@ var DVRControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "SettleDVRSegmentRepairChapter",
 			Handler:    _DVRControlService_SettleDVRSegmentRepairChapter_Handler,
+		},
+		{
+			MethodName: "ListUnrecordedRestoreChapters",
+			Handler:    _DVRControlService_ListUnrecordedRestoreChapters_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

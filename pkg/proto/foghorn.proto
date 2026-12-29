@@ -163,6 +163,31 @@ service DVRControlService {
   rpc PlanDVRSegmentRepair(PlanDVRSegmentRepairRequest) returns (PlanDVRSegmentRepairResponse);
   rpc CommitDVRSegmentRepair(CommitDVRSegmentRepairRequest) returns (CommitDVRSegmentRepairResponse);
   rpc SettleDVRSegmentRepairChapter(SettleDVRSegmentRepairChapterRequest) returns (SettleDVRSegmentRepairChapterResponse);
+
+  // ListUnrecordedRestoreChapters lists this cell's DVR chapters whose media
+  // an operator restore replaced while no settle recorded which segments the
+  // restored file holds: reclaim keeps every segment copy of each until
+  // asset restore-segments records them. Read-only. Requires a
+  // platform-operator JWT.
+  rpc ListUnrecordedRestoreChapters(ListUnrecordedRestoreChaptersRequest) returns (ListUnrecordedRestoreChaptersResponse);
+}
+
+message ListUnrecordedRestoreChaptersRequest {
+  int32 limit = 1;  // Most chapters to list; 0 uses the server's default
+}
+
+message UnrecordedRestoreChapter {
+  string tenant_id = 1;
+  string dvr_hash = 2;
+  string chapter_id = 3;
+  string playback_artifact_hash = 4;
+  google.protobuf.Timestamp restored_at = 5;
+  int64 restored_duration_ms = 6;
+}
+
+message ListUnrecordedRestoreChaptersResponse {
+  repeated UnrecordedRestoreChapter chapters = 1;
+  bool truncated = 2;
 }
 
 message DVRSegmentRepairFile {
@@ -327,6 +352,11 @@ message SettleDVRSegmentRepairChapterRequest {
   // as held in the chapter's provenance and changes nothing else about them;
   // only segment_names have their stored copies queued for deletion.
   repeated string covered_segment_names = 7;
+  // With a plain restore (not published by a segment repair): the media span
+  // the CLI's probe measured of its file, on the ledger timeline. It replaces
+  // the chapter's recorded span.
+  int64 media_start_ms = 8;
+  int64 media_end_ms = 9;
 }
 
 message SettleDVRSegmentRepairChapterResponse {

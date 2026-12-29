@@ -32,3 +32,10 @@ func (s *FoghornGRPCServer) SettleDVRSegmentRepairChapter(ctx context.Context, r
 	}
 	return control.SettleDVRSegmentRepairChapter(ctx, req)
 }
+
+func (s *FoghornGRPCServer) ListUnrecordedRestoreChapters(ctx context.Context, req *foghornpb.ListUnrecordedRestoreChaptersRequest) (*foghornpb.ListUnrecordedRestoreChaptersResponse, error) {
+	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
+		return nil, err
+	}
+	return control.ListUnrecordedRestoreChapters(ctx, req)
+}

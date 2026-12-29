@@ -487,6 +487,15 @@ func (c *GRPCClient) SettleDVRSegmentRepairChapter(ctx context.Context, req *fog
 	return c.dvr.SettleDVRSegmentRepairChapter(ctx, req)
 }
 
+// ListUnrecordedRestoreChapters lists the cell's chapters whose media an
+// operator restore replaced with no recorded provenance; it needs a
+// platform-operator JWT.
+func (c *GRPCClient) ListUnrecordedRestoreChapters(ctx context.Context, req *foghornpb.ListUnrecordedRestoreChaptersRequest) (*foghornpb.ListUnrecordedRestoreChaptersResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	defer cancel()
+	return c.dvr.ListUnrecordedRestoreChapters(ctx, req)
+}
+
 // ResetFailedDVRChapters returns a tenant recording's failed chapters to the
 // finalization queue. Like DiagnoseDVR it needs a platform-operator JWT.
 func (c *GRPCClient) ResetFailedDVRChapters(ctx context.Context, req *foghornpb.ResetFailedDVRChaptersRequest) (*foghornpb.ResetFailedDVRChaptersResponse, error) {

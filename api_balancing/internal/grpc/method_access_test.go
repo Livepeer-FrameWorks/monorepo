@@ -44,7 +44,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	methodaccess.Run(t, methodaccess.Check{
-		Server: server, Recorder: recorder, MaxListed: 71,
+		Server: server, Recorder: recorder, MaxListed: 72,
 		Proofs: map[string]func(*testing.T){
 			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:            TestEraseTenantDataRefusesEveryCustomer,
 			foghornpb.NodeControlService_SetNodeOperationalMode_FullMethodName:       TestSetNodeOperationalMode_ForeignTenantDenied,
@@ -126,6 +126,7 @@ func TestInternalMethodsKeepCustomersApart(t *testing.T) {
 				foghornpb.DVRControlService_DiagnoseMediaIndexes_FullMethodName,
 				foghornpb.DVRControlService_InspectAsset_FullMethodName,
 				foghornpb.DVRControlService_ListTenantMediaExport_FullMethodName,
+				foghornpb.DVRControlService_ListUnrecordedRestoreChapters_FullMethodName,
 				foghornpb.DVRControlService_RefinalizeDVR_FullMethodName,
 				foghornpb.DVRControlService_ReindexAsset_FullMethodName,
 				foghornpb.DVRControlService_ResetFailedDVRChapters_FullMethodName,

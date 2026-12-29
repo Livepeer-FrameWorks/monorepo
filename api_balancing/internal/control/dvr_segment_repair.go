@@ -609,6 +609,9 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 	if err != nil {
 		return nil, err
 	}
+	if !chapter.RestoreSegmentRepair && req.GetMediaEndMs() <= req.GetMediaStartMs() {
+		return nil, status.Error(codes.InvalidArgument, "a settle of a plain restore needs the media span its probe measured")
+	}
 	if len(names) > 0 {
 		splice, spliceErr := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
 		if spliceErr != nil {
@@ -664,9 +667,16 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 			settle = append(settle, s.SegmentName)
 		}
 		// The provenance is judged first, against the columns before the settle.
+		// A plain restore's file replaces the recorded span with its own.
+		var spanStart, spanEnd sql.NullInt64
+		if !locked.RestoreSegmentRepair {
+			spanStart = sql.NullInt64{Int64: req.GetMediaStartMs(), Valid: true}
+			spanEnd = sql.NullInt64{Int64: req.GetMediaEndMs(), Valid: true}
+		}
 		if markErr := qtx.RecordRepairedChapterProvenance(ctx, foghorndb.RecordRepairedChapterProvenanceParams{
 			TenantID: rec.tenantID, RestoreAttemptID: req.GetRestoreAttemptId(), ArtifactHash: rec.hash,
 			ChapterID: req.GetChapterId(), SegmentNames: settle, CoveredNames: covered,
+			MediaStartMs: spanStart, MediaEndMs: spanEnd,
 		}); markErr != nil {
 			return markErr
 		}
@@ -925,4 +935,42 @@ func processDVRRepairUploadResult(msg *ipcpb.DVRRepairUploadResult, nodeID strin
 	}); err != nil {
 		log.WithError(err).Warn("Failed to record DVR repair upload result")
 	}
+}
+
+// unrecordedRestoreListDefault and unrecordedRestoreListMax bound one listing
+// of ListUnrecordedRestoreChapters.
+const (
+	unrecordedRestoreListDefault = 100
+	unrecordedRestoreListMax     = 1000
+)
+
+// ListUnrecordedRestoreChapters answers
+// foghornpb.DVRControlService.ListUnrecordedRestoreChapters: the cell's
+// chapters whose media an operator restore replaced while no settle recorded
+// which segments the restored file holds, newest restore first.
+func ListUnrecordedRestoreChapters(ctx context.Context, req *foghornpb.ListUnrecordedRestoreChaptersRequest) (*foghornpb.ListUnrecordedRestoreChaptersResponse, error) {
+	if db == nil {
+		return nil, status.Error(codes.Unavailable, "database unavailable")
+	}
+	limit := req.GetLimit()
+	if limit <= 0 {
+		limit = unrecordedRestoreListDefault
+	}
+	limit = min(limit, unrecordedRestoreListMax)
+	rows, err := foghorndb.New(db).ListUnrecordedRestoreChapters(ctx, limit+1)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "list chapters with an unrecorded restore: %v", err)
+	}
+	resp := &foghornpb.ListUnrecordedRestoreChaptersResponse{}
+	for i, r := range rows {
+		if i == int(limit) {
+			resp.Truncated = true
+			break
+		}
+		resp.Chapters = append(resp.Chapters, &foghornpb.UnrecordedRestoreChapter{
+			TenantId: r.TenantID, DvrHash: r.DvrHash, ChapterId: r.ChapterID, PlaybackArtifactHash: r.PlaybackArtifactHash,
+			RestoredAt: timestamppb.New(r.RestoredAt), RestoredDurationMs: r.RestoredDurationMs,
+		})
+	}
+	return resp, nil
 }

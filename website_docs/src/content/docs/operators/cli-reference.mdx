@@ -1070,6 +1070,19 @@ A timeout here concerns database recovery work. Use the individual phase results
 and database waits to distinguish query cost or contention from the separate
 object-storage projection path.
 
+### frameworks cluster diagnose unrecorded-restores
+
+List the DVR chapters of every cell whose media an operator restore replaced
+while nothing records which recorded segments the restored file holds. Reclaim
+keeps every segment copy of such a chapter. Record them with
+`frameworks asset restore-segments <dvr-hash> --apply` for each recording listed.
+The command only reads.
+
+```bash
+frameworks cluster diagnose unrecorded-restores
+frameworks cluster diagnose unrecorded-restores --service foghorn-us --limit 500 --output json
+```
+
 ### frameworks cluster diagnose media-indexes
 
 Find the stored clips and VODs of every cell whose index (`.dtsh`) is older than
@@ -2776,9 +2789,14 @@ which recorded segments the restored file holds. Until that is recorded, no
 segment counts as held by the chapter's media: reclaim deletes none of its
 segment copies, and a clip is cut from the restored file for the duration the
 restore published. `asset restore` of a chapter records it right after the
-publish: the CLI probes the file it published and names every ledger segment
-whose whole range the file has media for on each main track. If it cannot (for
-example ffprobe fails), it prints the command that does it later. That command
+publish: the CLI probes the file it published, places it on the ledger's
+timeline by its own timestamps, and names every ledger segment whose range has
+media on each main track. It records the file's span as the chapter's. When the
+file's runs fit the ledger at more than one place, or none, it records nothing
+and says so, and reclaim keeps every copy of the chapter. If it cannot run (for
+example ffprobe fails), it prints the command that does it later.
+`frameworks cluster diagnose unrecorded-restores` lists every such chapter of
+every cell. That command
 is `asset restore-segments` without a source; with or without one, it records
 the segments the published file holds for every such chapter, also the ones
 whose copies are gone, and deletes nothing doing so. A segment the file does

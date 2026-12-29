@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,9 +21,8 @@ type chapterCoverageClient interface {
 }
 
 // probeCoverageTracks reads the packets of every main track of a media file
-// (the first main video and the first main audio track) as runs, in ms of the
-// file's timeline. Packets closer than spliceToleranceMs join one run, so a
-// run ends wherever a track has no media.
+// (the first main video and the first main audio track, video first), in ms
+// of the file's timeline.
 var probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpan, error) {
 	target, err := mediaTarget(source)
 	if err != nil {
@@ -38,7 +38,7 @@ var probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpa
 }
 
 // coverageTracksFromProbe parses ffprobe's compact stream and packet output
-// into the runs of each main track.
+// into the packets of each main track, video first.
 func coverageTracksFromProbe(out string) ([][]mediaSpan, error) {
 	main := mainTrackIndexes(parseAssetRestoreTracks(out))
 	if len(main) == 0 {
@@ -72,19 +72,16 @@ func coverageTracksFromProbe(out string) ([][]mediaSpan, error) {
 		start := int64(pts*1000 + 0.5)
 		packets[i] = append(packets[i], mediaSpan{start, start + int64(max(duration, 0)*1000+0.5)})
 	}
-	tracks := make([][]mediaSpan, len(main))
-	for i, p := range packets {
-		tracks[i] = coverageRuns(p)
+	for i := range packets {
+		sort.Slice(packets[i], func(a, b int) bool { return packets[i][a].StartMs < packets[i][b].StartMs })
 	}
-	return tracks, nil
+	return packets, nil
 }
 
 // coverageRuns joins packets whose gap is at most spliceToleranceMs.
 func coverageRuns(packets []mediaSpan) []mediaSpan {
-	sorted := append([]mediaSpan(nil), packets...)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].StartMs < sorted[j].StartMs })
 	var runs []mediaSpan
-	for _, p := range sorted {
+	for _, p := range packets {
 		if n := len(runs); n > 0 && p.StartMs <= runs[n-1].EndMs+spliceToleranceMs {
 			runs[n-1].EndMs = max(runs[n-1].EndMs, p.EndMs)
 			continue
@@ -94,12 +91,63 @@ func coverageRuns(packets []mediaSpan) []mediaSpan {
 	return runs
 }
 
-// coveredLedgerRows names the rows whose whole media range the file holds on
-// every main track, the file's timeline mapped to the ledger's by offsetMs. A
-// row with a hole of more than spliceToleranceMs on any track is not covered.
+// rowTolerance is how much of a row's range a track may lack and still hold
+// the row: spliceToleranceMs, and never more than a tenth of the row.
+func rowTolerance(lengthMs int64) int64 {
+	return min(spliceToleranceMs, lengthMs/10)
+}
+
+// fileLedgerOffset proves where a file sits on the chapter's ledger timeline:
+// the one offset (ledger ms minus file ms) under which every run of the file's
+// main video starts at a ledger row's start and ends at a ledger row's end,
+// within spliceToleranceMs. A file whose runs fit the ledger at more than one
+// offset, as a file of whole segments fits a run of equal segments wherever
+// it is shifted by whole segments, or at none, proves nothing.
+func fileLedgerOffset(video []mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (int64, bool) {
+	runs := coverageRuns(video)
+	if len(runs) == 0 || len(rows) == 0 {
+		return 0, false
+	}
+	near := func(at int64, edge func(*foghornpb.DVRSegmentRepairRow) int64) bool {
+		for _, r := range rows {
+			if d := edge(r) - at; d <= spliceToleranceMs && d >= -spliceToleranceMs {
+				return true
+			}
+		}
+		return false
+	}
+	start := func(r *foghornpb.DVRSegmentRepairRow) int64 { return r.GetMediaStartMs() }
+	end := func(r *foghornpb.DVRSegmentRepairRow) int64 { return r.GetMediaEndMs() }
+	var fits []int64
+	for _, r := range rows {
+		offset := r.GetMediaStartMs() - runs[0].StartMs
+		ok := true
+		for _, run := range runs {
+			if !near(run.StartMs+offset, start) || !near(run.EndMs+offset, end) {
+				ok = false
+				break
+			}
+		}
+		if ok && !slices.ContainsFunc(fits, func(f int64) bool { return f-offset <= spliceToleranceMs && offset-f <= spliceToleranceMs }) {
+			fits = append(fits, offset)
+		}
+	}
+	if len(fits) != 1 {
+		return 0, false
+	}
+	return fits[0], true
+}
+
+// coveredLedgerRows names the rows the file holds, its timeline mapped to the
+// ledger's by offsetMs: on every main track a packet starts inside the row's
+// range and the track's media covers that range but for rowTolerance.
 func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offsetMs int64) []string {
 	if len(tracks) == 0 {
 		return nil
+	}
+	runs := make([][]mediaSpan, len(tracks))
+	for i, packets := range tracks {
+		runs[i] = coverageRuns(packets)
 	}
 	var names []string
 	for _, r := range rows {
@@ -108,12 +156,16 @@ func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairR
 			continue
 		}
 		held := true
-		for _, runs := range tracks {
+		for i, packets := range tracks {
+			if !slices.ContainsFunc(packets, func(p mediaSpan) bool { return p.StartMs >= start && p.StartMs < end }) {
+				held = false
+				break
+			}
 			var covered int64
-			for _, run := range runs {
+			for _, run := range runs[i] {
 				covered += max(0, min(end, run.EndMs)-max(start, run.StartMs))
 			}
-			if covered < end-start-spliceToleranceMs {
+			if covered < end-start-rowTolerance(end-start) {
 				held = false
 				break
 			}
@@ -125,22 +177,48 @@ func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairR
 	return names
 }
 
+// mediaSpanOf is the first packet start and the last packet end over every
+// track.
+func mediaSpanOf(tracks [][]mediaSpan) (mediaSpan, bool) {
+	var span mediaSpan
+	found := false
+	for _, packets := range tracks {
+		for _, p := range packets {
+			if !found {
+				span, found = p, true
+				continue
+			}
+			span.StartMs, span.EndMs = min(span.StartMs, p.StartMs), max(span.EndMs, p.EndMs)
+		}
+	}
+	return span, found
+}
+
 // recordChapterCoverage records in the chapter's provenance which of its
-// ledger rows the media an operator restore published holds, by probing that
-// media (source): until then no row counts as held by it and reclaim keeps
-// every copy. It deletes nothing.
+// ledger rows the media a plain operator restore published holds, and the
+// span of that media, by probing it (source): until then no row counts as
+// held by it and reclaim keeps every copy. It deletes nothing. When the
+// file's place on the ledger timeline cannot be proven (fileLedgerOffset), it
+// records nothing and says so, and the chapter keeps every copy.
 func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCoverageClient, tenantID, dvrHash string, chapter *foghornpb.DVRSegmentRepairChapter, source, attemptID string) error {
 	tracks, err := probeCoverageTracks(ctx, source)
 	if err != nil {
 		return err
 	}
-	covered := coveredLedgerRows(tracks, chapter.GetLedger(), chapter.GetActualMediaStartMs())
-	if len(covered) == 0 {
-		_, _ = fmt.Fprintf(w, "Chapter %s: its restored media holds none of its %d ledger segments; none is recorded as held\n",
-			chapter.GetChapterId(), len(chapter.GetLedger()))
+	span, ok := mediaSpanOf(tracks)
+	if !ok {
+		return fmt.Errorf("the restored media has no packets")
 	}
+	offset, proven := fileLedgerOffset(tracks[0], chapter.GetLedger())
+	if !proven {
+		_, _ = fmt.Fprintf(w, "Chapter %s: where the restored media sits among its %d ledger segments cannot be proven from its timestamps; nothing is recorded, and reclaim keeps every segment copy of the chapter\n",
+			chapter.GetChapterId(), len(chapter.GetLedger()))
+		return nil
+	}
+	covered := coveredLedgerRows(tracks, chapter.GetLedger(), offset)
 	if _, err = client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 		TenantId: tenantID, DvrHash: dvrHash, ChapterId: chapter.GetChapterId(), RestoreAttemptId: attemptID, CoveredSegmentNames: covered,
+		MediaStartMs: span.StartMs + offset, MediaEndMs: span.EndMs + offset,
 	}); err != nil {
 		return err
 	}

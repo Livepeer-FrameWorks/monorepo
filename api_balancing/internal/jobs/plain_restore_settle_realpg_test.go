@@ -3,11 +3,13 @@
 package jobs
 
 import (
+	"database/sql"
 	"slices"
 	"testing"
 	"time"
 
 	"frameworks/api_balancing/internal/control"
+	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"google.golang.org/grpc/codes"
@@ -34,7 +36,7 @@ func TestPlainRestoreSettleRecordsWhatItsMediaHolds_RealPG(t *testing.T) {
 	settle := func(names, covered []string) error {
 		_, err := control.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 			TenantId: ledgerTenant, DvrHash: dvr, ChapterId: dvr + "-ch", RestoreAttemptId: attempt,
-			SegmentNames: names, CoveredSegmentNames: covered,
+			SegmentNames: names, CoveredSegmentNames: covered, MediaStartMs: 0, MediaEndMs: 12000,
 		})
 		return err
 	}
@@ -79,5 +81,60 @@ func TestPlainRestoreSettleRecordsWhatItsMediaHolds_RealPG(t *testing.T) {
 	}
 	if st := segmentStatus(t, conn, dvr, "3.ts"); st != "deleted_local" {
 		t.Errorf("3.ts is %s after the reclaim sweep, want its stored copy kept", st)
+	}
+}
+
+// A settle of a plain restore records the span the probe measured of its
+// file, replacing the version before's: a shorter file ends where its media
+// ends even with no ledger row past it, so a clip past that end is not cut
+// from it, and a longer file ends where its media ends beyond the last row.
+func TestPlainRestoreSettleRecordsTheFilesSpan_RealPG(t *testing.T) {
+	conn := startRealPGForCleanup(t)
+	prevDB := control.GetDB()
+	control.SetDB(conn)
+	control.SetS3Client(settleS3Stub{})
+	t.Cleanup(func() { control.SetDB(prevDB); control.SetS3Client(nil) })
+	ctx := t.Context()
+	for _, c := range []struct {
+		dvr          string
+		rows         map[string]string
+		covered      []string
+		spanEnd      int64
+		clipOverlaps int64
+	}{
+		{"plain-000000000003", map[string]string{"0.ts": "reclaimed", "1.ts": "reclaimed", "2.ts": "reclaimed"},
+			[]string{"0.ts", "1.ts"}, 15000, 15000},
+		{"plain-000000000004", map[string]string{"0.ts": "reclaimed", "1.ts": "reclaimed", "2.ts": "reclaimed"},
+			[]string{"0.ts", "1.ts", "2.ts"}, 48000, 48000},
+	} {
+		attempt := plainRestoreFixture(t, conn, c.dvr, c.spanEnd, c.rows)
+		if _, err := control.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+			TenantId: ledgerTenant, DvrHash: c.dvr, ChapterId: c.dvr + "-ch", RestoreAttemptId: attempt,
+			CoveredSegmentNames: c.covered, MediaStartMs: 0, MediaEndMs: c.spanEnd,
+		}); err != nil {
+			t.Fatalf("%s: settle: %v", c.dvr, err)
+		}
+		var start, end int64
+		if err := conn.QueryRowContext(ctx, `SELECT actual_media_start_ms, actual_media_end_ms FROM foghorn.dvr_chapters WHERE chapter_id = $1`,
+			c.dvr+"-ch").Scan(&start, &end); err != nil {
+			t.Fatal(err)
+		}
+		if start != 0 || end != c.spanEnd {
+			t.Errorf("%s: span [%d,%d), want the file's [0,%d)", c.dvr, start, end, c.spanEnd)
+		}
+		// The fixture's stream is shared by both recordings; this one's
+		// chapter is the row whose playback artifact is its own.
+		rows, err := foghorndb.New(conn).ListDVRChapterOverlaps(ctx, foghorndb.ListDVRChapterOverlapsParams{
+			ClipStartMs: 0, ClipEndMs: 60000, TenantID: ledgerTenant,
+			StreamInternalName: sql.NullString{String: "live", Valid: true},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range rows {
+			if r.PlaybackArtifactHash == c.dvr+"-pb" && r.OverlapEnd != c.clipOverlaps {
+				t.Errorf("%s: a clip of [0,60000) is cut from [%d,%d), want it to end at the file's end %d", c.dvr, r.OverlapStart, r.OverlapEnd, c.clipOverlaps)
+			}
+		}
 	}
 }

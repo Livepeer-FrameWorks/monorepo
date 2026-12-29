@@ -646,16 +646,23 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	return nil
 }
 
-// publishedCovered names the chapter's ledger rows, other than exclude, whose
-// whole range the published file the splice was built from holds on every
-// main track: the rebuilt media holds them too, so the settle records them.
+// publishedCovered names the chapter's ledger rows, other than exclude, that
+// the published file the splice was built from holds (coveredLedgerRows at
+// the offset fileLedgerOffset proves): the rebuilt media holds them too, so
+// the settle records them. Without a proven offset it names none.
 func publishedCovered(ctx context.Context, rebuild chapterRebuild, chapter *foghornpb.DVRSegmentRepairChapter, exclude []string) ([]string, error) {
 	tracks, err := probeCoverageTracks(ctx, rebuild.Published)
 	if err != nil {
 		return nil, err
 	}
+	// Only a proven offset names rows; the splice's own offset may be its
+	// default when no hole matched.
+	offset, proven := fileLedgerOffset(tracks[0], chapter.GetLedger())
+	if !proven {
+		return nil, nil
+	}
 	var out []string
-	for _, name := range coveredLedgerRows(tracks, chapter.GetLedger(), rebuild.Splice.OffsetMs) {
+	for _, name := range coveredLedgerRows(tracks, chapter.GetLedger(), offset) {
 		if !slices.Contains(exclude, name) {
 			out = append(out, name)
 		}

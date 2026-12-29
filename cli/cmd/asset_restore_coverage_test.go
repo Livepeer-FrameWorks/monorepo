@@ -29,6 +29,17 @@ func probeOutput(video, audio []mediaSpan) string {
 	return b.String()
 }
 
+// runPackets is the 40 ms packets of media covering runs.
+func runPackets(runs []mediaSpan) []mediaSpan {
+	var packets []mediaSpan
+	for _, r := range runs {
+		for at := r.StartMs; at < r.EndMs; at += 40 {
+			packets = append(packets, mediaSpan{at, min(at+40, r.EndMs)})
+		}
+	}
+	return packets
+}
+
 func chapterLedgerRows(n int) []*foghornpb.DVRSegmentRepairRow {
 	rows := make([]*foghornpb.DVRSegmentRepairRow, 0, n)
 	for i := range n {
@@ -75,8 +86,10 @@ func (f *fakeCoverageClient) SettleDVRSegmentRepairChapter(_ context.Context, re
 // rows the file it published holds, naming them only: nothing is deleted.
 func TestAssetRestoreRecordsWhatARestoredChapterHolds(t *testing.T) {
 	prev := probeCoverageTracks
+	// The file holds 0.ts and 1.ts, lacks 2.ts and holds 3.ts: its hole
+	// places it on the ledger.
 	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
-		return [][]mediaSpan{{{0, 12000}}}, nil
+		return [][]mediaSpan{runPackets([]mediaSpan{{0, 12000}, {18000, 24000}})}, nil
 	}
 	t.Cleanup(func() { probeCoverageTracks = prev })
 	fake := &fakeCoverageClient{plan: &foghornpb.PlanDVRSegmentRepairResponse{Chapters: []*foghornpb.DVRSegmentRepairChapter{{
@@ -92,12 +105,53 @@ func TestAssetRestoreRecordsWhatARestoredChapterHolds(t *testing.T) {
 		t.Fatalf("settles %v, want one", fake.settles)
 	}
 	s := fake.settles[0]
-	if s.GetRestoreAttemptId() != "attempt-1" || len(s.GetSegmentNames()) != 0 || !slices.Equal(s.GetCoveredSegmentNames(), []string{"0.ts", "1.ts"}) {
-		t.Fatalf("settle %v, want 0.ts and 1.ts covered by attempt-1 and no copy deleted", s)
+	if s.GetRestoreAttemptId() != "attempt-1" || len(s.GetSegmentNames()) != 0 || !slices.Equal(s.GetCoveredSegmentNames(), []string{"0.ts", "1.ts", "3.ts"}) {
+		t.Fatalf("settle %v, want 0.ts, 1.ts and 3.ts covered by attempt-1 and no copy deleted", s)
+	}
+	if s.GetMediaStartMs() != 50000 || s.GetMediaEndMs() != 74000 {
+		t.Fatalf("settle span [%d,%d), want the file's [50000,74000) on the ledger timeline", s.GetMediaStartMs(), s.GetMediaEndMs())
 	}
 	// Another restore of the chapter, or another artifact, records nothing.
 	fake.settles = nil
 	if err := recordRestoredChapterCoverage(context.Background(), &out, fake, identity, "/backup.mkv", "attempt-2"); err != nil || len(fake.settles) != 0 {
 		t.Fatalf("a restore Foghorn does not list recorded %v (err %v)", fake.settles, err)
+	}
+}
+
+// A restored file is placed on the ledger only by its own timestamps: a file
+// that lacks the chapter's first 12 s of equal segments fits the ledger at
+// three offsets, so nothing is recorded, and no row is named covered that the
+// file may not hold.
+func TestCoverageRecordsNothingWhereTheFileCannotBePlaced(t *testing.T) {
+	prev := probeCoverageTracks
+	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
+		return [][]mediaSpan{runPackets([]mediaSpan{{0, 24000}})}, nil
+	}
+	t.Cleanup(func() { probeCoverageTracks = prev })
+	fake := &fakeCoverageClient{}
+	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", ActualMediaStartMs: 50000, Ledger: chapterLedgerRows(6)}
+	var out bytes.Buffer
+	if err := recordChapterCoverage(context.Background(), &out, fake, "t", "dvr1", chapter, "/backup.mkv", "attempt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.settles) != 0 {
+		t.Fatalf("recorded %v for a file whose place on the ledger is not proven", fake.settles[0].GetCoveredSegmentNames())
+	}
+	if !strings.Contains(out.String(), "cannot be proven") {
+		t.Fatalf("output does not say why nothing was recorded:\n%s", out.String())
+	}
+}
+
+// A row as short as the tolerance is held only by media inside it: a 90 ms
+// last segment past the file's end is not covered.
+func TestCoverageNeedsMediaInsideAShortRow(t *testing.T) {
+	rows := append(chapterLedgerRows(4), &foghornpb.DVRSegmentRepairRow{SegmentName: "4.ts", MediaStartMs: 74000, MediaEndMs: 74090})
+	tracks := [][]mediaSpan{runPackets([]mediaSpan{{0, 24000}})}
+	offset, ok := fileLedgerOffset(tracks[0], rows)
+	if !ok || offset != 50000 {
+		t.Fatalf("offset %d (proven %v), want 50000", offset, ok)
+	}
+	if got := coveredLedgerRows(tracks, rows, offset); !slices.Equal(got, []string{"0.ts", "1.ts", "2.ts", "3.ts"}) {
+		t.Fatalf("covered %v, want 0.ts-3.ts without the 90 ms 4.ts past the file's end", got)
 	}
 }

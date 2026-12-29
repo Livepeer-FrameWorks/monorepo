@@ -5349,6 +5349,7 @@ func jwtCapableMethods() []string {
 		foghornpb.DVRControlService_PlanDVRSegmentRepair_FullMethodName,
 		foghornpb.DVRControlService_CommitDVRSegmentRepair_FullMethodName,
 		foghornpb.DVRControlService_SettleDVRSegmentRepairChapter_FullMethodName,
+		foghornpb.DVRControlService_ListUnrecordedRestoreChapters_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnoseStream_FullMethodName,
 		foghornpb.MediaPlacementControlService_DiagnosePlayback_FullMethodName,
 		erasurepb.TenantErasureService_CountTenantData_FullMethodName,

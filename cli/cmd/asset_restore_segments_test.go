@@ -157,7 +157,7 @@ func stubSegmentMedia(t *testing.T, dir string, names ...int64) {
 	// The published media's one main track is its probed video runs.
 	probeCoverageTracks = func(ctx context.Context, source string) ([][]mediaSpan, error) {
 		_, runs, err := probePublishedMedia(ctx, source)
-		return [][]mediaSpan{runs}, err
+		return [][]mediaSpan{runPackets(runs)}, err
 	}
 	t.Cleanup(func() { probeCoverageTracks = prevCoverage })
 	prev := probeSegmentMedia

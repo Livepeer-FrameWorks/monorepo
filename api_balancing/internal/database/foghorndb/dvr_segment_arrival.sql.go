@@ -455,7 +455,12 @@ WHERE c.state IN ('finalized', 'frozen')
          AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
          AND NOT (s.sequence = ANY(c.source_omitted_sequences)
            OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
-  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL
+  -- Any operator restore after the last finalize, recorded or not, as in
+  -- RequeueDVRChaptersForStoredSegments.
+  AND NOT EXISTS (
+        SELECT 1 FROM foghorn.operator_asset_restores o
+        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz))
 ORDER BY c.artifact_hash, c.start_ms
 LIMIT $2
 `

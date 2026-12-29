@@ -582,6 +582,63 @@ func (q *Queries) ListStoredDVRSegmentsInRange(ctx context.Context, arg ListStor
 	return items, nil
 }
 
+const listUnrecordedRestoreChapters = `-- name: ListUnrecordedRestoreChapters :many
+SELECT p.tenant_id::text AS tenant_id, c.artifact_hash AS dvr_hash, c.chapter_id,
+       COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
+       o.committed_at::timestamptz AS restored_at, COALESCE(o.restored_duration_ms, 0)::bigint AS restored_duration_ms
+FROM foghorn.operator_asset_restores o
+JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = o.artifact_hash
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = o.tenant_id
+WHERE o.committed_at IS NOT NULL AND NOT o.provenance_recorded
+  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NOT NULL
+  AND o.committed_at = (SELECT MAX(l.committed_at) FROM foghorn.operator_asset_restores l
+                        WHERE l.tenant_id = o.tenant_id AND l.artifact_hash = o.artifact_hash AND l.committed_at IS NOT NULL)
+ORDER BY o.committed_at DESC, c.chapter_id
+LIMIT $1
+`
+
+type ListUnrecordedRestoreChaptersRow struct {
+	TenantID             string    `db:"tenant_id" json:"tenant_id"`
+	DvrHash              string    `db:"dvr_hash" json:"dvr_hash"`
+	ChapterID            string    `db:"chapter_id" json:"chapter_id"`
+	PlaybackArtifactHash string    `db:"playback_artifact_hash" json:"playback_artifact_hash"`
+	RestoredAt           time.Time `db:"restored_at" json:"restored_at"`
+	RestoredDurationMs   int64     `db:"restored_duration_ms" json:"restored_duration_ms"`
+}
+
+// The cell's DVR chapters whose media an operator restore replaced with no
+// recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms), newest
+// restore first. Operator listing across tenants.
+func (q *Queries) ListUnrecordedRestoreChapters(ctx context.Context, rowLimit int32) ([]ListUnrecordedRestoreChaptersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnrecordedRestoreChapters, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListUnrecordedRestoreChaptersRow{}
+	for rows.Next() {
+		var i ListUnrecordedRestoreChaptersRow
+		if err := rows.Scan(
+			&i.TenantID,
+			&i.DvrHash,
+			&i.ChapterID,
+			&i.PlaybackArtifactHash,
+			&i.RestoredAt,
+			&i.RestoredDurationMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockDVRChapterPlaybackArtifact = `-- name: LockDVRChapterPlaybackArtifact :one
 SELECT artifact_hash::text FROM foghorn.artifacts
 WHERE artifact_hash = $1 AND tenant_id = $2::uuid AND NOT federated_pointer
@@ -717,17 +774,17 @@ WITH ch AS (
            c.actual_media_start_ms, c.actual_media_end_ms,
            EXISTS (
                SELECT 1 FROM foghorn.operator_asset_restores o
-               WHERE o.tenant_id = $3::uuid AND o.artifact_hash = c.playback_artifact_hash
+               WHERE o.tenant_id = $5::uuid AND o.artifact_hash = c.playback_artifact_hash
                  AND o.committed_at IS NOT NULL
-                 AND (o.attempt_id <> $4::uuid OR NOT o.segment_repair)
+                 AND (o.attempt_id <> $6::uuid OR NOT o.segment_repair)
                  AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
                  AND NOT o.provenance_recorded) AS restored
     FROM foghorn.dvr_chapters c
-    WHERE c.artifact_hash = $1::text AND c.chapter_id = $2::text
+    WHERE c.artifact_hash = $3::text AND c.chapter_id = $4::text
 ), judged AS (
     SELECT s.sequence, s.media_start_ms, s.media_end_ms,
-           COALESCE(s.segment_name = ANY($5::text[])
-                    OR s.segment_name = ANY($6::text[]), false) AS settled,
+           COALESCE(s.segment_name = ANY($7::text[])
+                    OR s.segment_name = ANY($8::text[]), false) AS settled,
            (ch.restored
             OR s.sequence = ANY(ch.source_omitted_sequences)
             OR s.sequence > COALESCE(ch.source_max_sequence, s.sequence)
@@ -745,19 +802,21 @@ UPDATE foghorn.dvr_chapters d
 SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
                                ELSE GREATEST(d.source_max_sequence, b.max_seq) END,
     source_omitted_sequences = ARRAY(SELECT j.sequence FROM judged j WHERE j.lacking AND NOT j.settled ORDER BY 1),
-    actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
-    actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
+    actual_media_start_ms = COALESCE($1::bigint, LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo)),
+    actual_media_end_ms = COALESCE($2::bigint, GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi))
 FROM bounds b
-WHERE d.artifact_hash = $1::text AND d.chapter_id = $2::text
+WHERE d.artifact_hash = $3::text AND d.chapter_id = $4::text
 `
 
 type RecordRepairedChapterProvenanceParams struct {
-	ArtifactHash     string   `db:"artifact_hash" json:"artifact_hash"`
-	ChapterID        string   `db:"chapter_id" json:"chapter_id"`
-	TenantID         string   `db:"tenant_id" json:"tenant_id"`
-	RestoreAttemptID string   `db:"restore_attempt_id" json:"restore_attempt_id"`
-	SegmentNames     []string `db:"segment_names" json:"segment_names"`
-	CoveredNames     []string `db:"covered_names" json:"covered_names"`
+	MediaStartMs     sql.NullInt64 `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs       sql.NullInt64 `db:"media_end_ms" json:"media_end_ms"`
+	ArtifactHash     string        `db:"artifact_hash" json:"artifact_hash"`
+	ChapterID        string        `db:"chapter_id" json:"chapter_id"`
+	TenantID         string        `db:"tenant_id" json:"tenant_id"`
+	RestoreAttemptID string        `db:"restore_attempt_id" json:"restore_attempt_id"`
+	SegmentNames     []string      `db:"segment_names" json:"segment_names"`
+	CoveredNames     []string      `db:"covered_names" json:"covered_names"`
 }
 
 // The chapter's published media now holds the settled segments: its
@@ -775,11 +834,15 @@ type RecordRepairedChapterProvenanceParams struct {
 // rises to the highest settled sequence (it stays NULL when unset), the media
 // span widens to the settled media, and source_omitted_sequences becomes
 // exactly the lacking rows the settle did not name, whatever their status.
+// A settle of a plain restore passes the span its probe measured of the file
+// (media_start_ms, media_end_ms), which replaces the recorded one.
 // Readers that decide which segments the chapter's artifact holds (the
 // reclaim sweep and its repair pass, clip dispatch, the requeue and the
 // splice listing) then count the settled segments as held and no others.
 func (q *Queries) RecordRepairedChapterProvenance(ctx context.Context, arg RecordRepairedChapterProvenanceParams) error {
 	_, err := q.db.ExecContext(ctx, recordRepairedChapterProvenance,
+		arg.MediaStartMs,
+		arg.MediaEndMs,
 		arg.ArtifactHash,
 		arg.ChapterID,
 		arg.TenantID,
@@ -815,10 +878,13 @@ func (q *Queries) RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRe
 }
 
 const recordRestoreProvenance = `-- name: RecordRestoreProvenance :exec
-UPDATE foghorn.operator_asset_restores
+UPDATE foghorn.operator_asset_restores o
 SET provenance_recorded = TRUE
-WHERE tenant_id = $1::uuid AND artifact_hash = $2
-  AND attempt_id = $3::uuid AND committed_at IS NOT NULL
+FROM foghorn.operator_asset_restores n
+WHERE n.tenant_id = $1::uuid AND n.artifact_hash = $2
+  AND n.attempt_id = $3::uuid AND n.committed_at IS NOT NULL
+  AND o.tenant_id = n.tenant_id AND o.artifact_hash = n.artifact_hash
+  AND o.committed_at IS NOT NULL AND o.committed_at <= n.committed_at AND NOT o.provenance_recorded
 `
 
 type RecordRestoreProvenanceParams struct {
@@ -828,7 +894,9 @@ type RecordRestoreProvenanceParams struct {
 }
 
 // The settle recorded in the chapter's provenance which segments the
-// restore's media holds: no reader treats it as an unrecorded restore again.
+// restore's media holds. The restores of the artifact committed before it are
+// recorded with it: their media was replaced, and what the settled media
+// holds is all the chapter's provenance describes.
 func (q *Queries) RecordRestoreProvenance(ctx context.Context, arg RecordRestoreProvenanceParams) error {
 	_, err := q.db.ExecContext(ctx, recordRestoreProvenance, arg.TenantID, arg.PlaybackArtifactHash, arg.AttemptID)
 	return err

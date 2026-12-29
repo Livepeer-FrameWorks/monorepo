@@ -1217,6 +1217,10 @@ type Querier interface {
 	ListUnattributedStoragePairs(ctx context.Context, arg ListUnattributedStoragePairsParams) ([]ListUnattributedStoragePairsRow, error)
 	// A chapter comes with its recording while its chapter row still names it.
 	ListUnconfirmedRetentionPurges(ctx context.Context, arg ListUnconfirmedRetentionPurgesParams) ([]ListUnconfirmedRetentionPurgesRow, error)
+	// The cell's DVR chapters whose media an operator restore replaced with no
+	// recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms), newest
+	// restore first. Operator listing across tenants.
+	ListUnrecordedRestoreChapters(ctx context.Context, rowLimit int32) ([]ListUnrecordedRestoreChaptersRow, error)
 	ListUnsweptTenantErasureAssets(ctx context.Context, arg ListUnsweptTenantErasureAssetsParams) ([]string, error)
 	LoadPlacementMembershipSnapshot(ctx context.Context, cellID string) (LoadPlacementMembershipSnapshotRow, error)
 	LocalArtifactTenant(ctx context.Context, artifactHash string) (string, error)
@@ -1549,6 +1553,8 @@ type Querier interface {
 	// rises to the highest settled sequence (it stays NULL when unset), the media
 	// span widens to the settled media, and source_omitted_sequences becomes
 	// exactly the lacking rows the settle did not name, whatever their status.
+	// A settle of a plain restore passes the span its probe measured of the file
+	// (media_start_ms, media_end_ms), which replaces the recorded one.
 	// Readers that decide which segments the chapter's artifact holds (the
 	// reclaim sweep and its repair pass, clip dispatch, the requeue and the
 	// splice listing) then count the settled segments as held and no others.
@@ -1582,7 +1588,9 @@ type Querier interface {
 	// it; nothing is then sent.
 	RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) (int64, error)
 	// The settle recorded in the chapter's provenance which segments the
-	// restore's media holds: no reader treats it as an unrecorded restore again.
+	// restore's media holds. The restores of the artifact committed before it are
+	// recorded with it: their media was replaced, and what the settled media
+	// holds is all the chapter's provenance describes.
 	RecordRestoreProvenance(ctx context.Context, arg RecordRestoreProvenanceParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
