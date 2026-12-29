@@ -162,6 +162,7 @@ claims_past_foreign_files() {
 expect "another user's slot lock and stale claim do not block a claim" claims_past_foreign_files
 refused_by_foreign_user_claim() {
   local live rc=0
+  mkdir -p "$work/other/monorepo"
   sleep 300 &
   live=$!
   printf 'checkout=%s\npid=%s\n' "$work/other/monorepo" "$live" >"$slot_dir/slot-$slot.user-4242"
@@ -173,6 +174,43 @@ refused_by_foreign_user_claim() {
   return "$rc"
 }
 expect "another user's live claim refuses the slot" refused_by_foreign_user_claim
+
+# claimed_by <checkout> <pid> <start>: another user's claim, as stack_claim_slot writes it.
+claimed_by() {
+  printf 'checkout=%s\npid=%s\nstart=%s\n' "$1" "$2" "$3" >"$slot_dir/slot-$slot.user-4242"
+}
+# The bring-up that claimed the slot exited, and its PID now belongs to an
+# unrelated process: only the PID's start time tells them apart.
+frees_claim_of_reused_pid() {
+  local live rc=0
+  mkdir -p "$work/other/monorepo"
+  sleep 300 &
+  live=$!
+  claimed_by "$work/other/monorepo" "$live" 'an earlier process'
+  claims "$b" || rc=1
+  # The same claim with the live process's own start time still holds.
+  claimed_by "$work/other/monorepo" "$live" "$(bash -c '. "$1/scripts/stack/common.sh" && stack_process_start "$2"' _ "$a" "$live")"
+  ! claims "$b" || rc=1
+  kill "$live" 2>/dev/null
+  wait "$live" 2>/dev/null
+  rm -f "$slot_dir/slot-$slot.user-4242"
+  return "$rc"
+}
+expect "a claim whose PID now belongs to another process frees the slot" frees_claim_of_reused_pid
+# The claimed checkout was deleted (a removed job tree or workspace) while its
+# PID lives on in an unrelated process.
+frees_claim_of_missing_checkout() {
+  local live rc=0
+  sleep 300 &
+  live=$!
+  claimed_by "$work/deleted/monorepo" "$live" ''
+  claims "$b" || rc=1
+  kill "$live" 2>/dev/null
+  wait "$live" 2>/dev/null
+  rm -f "$slot_dir/slot-$slot.user-4242"
+  return "$rc"
+}
+expect "a claim whose checkout no longer exists frees the slot" frees_claim_of_missing_checkout
 
 # A slot starts some profiled services by name; they must not keep the fixed
 # container name and host port of the dev stack either.

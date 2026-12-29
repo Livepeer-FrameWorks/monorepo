@@ -105,9 +105,9 @@ stack_generate_shared_secrets() {
 # slot: the second would recreate or tear down the first one's containers. A
 # slot belongs to the checkout whose stack is in it, which Docker records as
 # compose's working_dir label on every container of the project. Before the
-# first container exists, up.sh's claim file (checkout and PID, kept per engine
-# under /tmp so every user of a shared host sees it) names the owner for as long
-# as that up.sh runs.
+# first container exists, up.sh's claim file (checkout, PID and the PID's start
+# time, kept per engine under /tmp so every user of a shared host sees it) names
+# the owner for as long as that up.sh runs.
 stack_canonical_dir() { (cd -P "$1" 2>/dev/null && pwd) || printf '%s\n' "$1"; }
 
 stack_slot_claim_file() {
@@ -116,10 +116,25 @@ stack_slot_claim_file() {
   printf '/tmp/frameworks-stack-slots/%s/slot-%s\n' "${engine:-default}" "$STACK_SLOT"
 }
 
+# Prints when process $1 started (the kernel's start time in /proc, else ps's),
+# so a claim's PID taken over by an unrelated process no longer matches.
+stack_process_start() {
+  local stat fields
+  if stat="$(cat "/proc/$1/stat" 2>/dev/null)"; then
+    read -ra fields <<<"${stat##*) }"
+    printf '%s\n' "${fields[19]}"
+  else
+    ps -o lstart= -p "$1" 2>/dev/null | tr -s ' '
+  fi
+}
+
 # Prints the other checkout that holds this slot; prints nothing when the slot
-# is free or already this checkout's.
+# is free or already this checkout's. A claim holds only while its checkout
+# exists and its process is the one that wrote it: a job tree removed at the end
+# of its job, or a deleted workspace, frees the claim, and so does an exited
+# bring-up whose PID now belongs to another process.
 stack_slot_foreign_owner() {
-  local self dir claim owner pid
+  local self dir claim owner pid start
   self="$(stack_canonical_dir "$stack_repo_root")"
   while IFS= read -r dir; do
     [ -n "$dir" ] || continue
@@ -133,12 +148,13 @@ stack_slot_foreign_owner() {
     [ -s "$claim" ] || continue
     owner="$(sed -n 's/^checkout=//p' "$claim")"
     pid="$(sed -n 's/^pid=//p' "$claim")"
-    [ -n "$owner" ] && [ "$(stack_canonical_dir "$owner")" != "$self" ] || continue
+    start="$(sed -n 's/^start=//p' "$claim")"
+    [ -n "$owner" ] && [ -d "$owner" ] && [ "$(stack_canonical_dir "$owner")" != "$self" ] || continue
     case "$pid" in '' | *[!0-9]*) continue ;; esac
-    if kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1; then
-      printf '%s (bring-up PID %s)\n' "$owner" "$pid"
-      return 0
-    fi
+    kill -0 "$pid" 2>/dev/null || ps -p "$pid" >/dev/null 2>&1 || continue
+    [ -z "$start" ] || [ "$(stack_process_start "$pid")" = "$start" ] || continue
+    printf '%s (bring-up PID %s)\n' "$owner" "$pid"
+    return 0
   done
 }
 
@@ -178,7 +194,7 @@ stack_claim_slot() {
   if [ "$rc" -ne 0 ]; then
     echo "ERROR: could not take the slot lock $lock" >&2
   elif stack_require_slot; then
-    printf 'checkout=%s\npid=%s\n' "$stack_repo_root" "$$" >"$claim.user-$(id -u)" || rc=1
+    printf 'checkout=%s\npid=%s\nstart=%s\n' "$stack_repo_root" "$$" "$(stack_process_start "$$")" >"$claim.user-$(id -u)" || rc=1
   else
     rc=1
   fi
