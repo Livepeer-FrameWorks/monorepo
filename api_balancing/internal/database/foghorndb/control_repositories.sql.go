@@ -995,7 +995,7 @@ func (q *Queries) RaiseArtifactReportStats(ctx context.Context, arg RaiseArtifac
 const recordDVRCompletion = `-- name: RecordDVRCompletion :exec
 UPDATE foghorn.artifacts
 SET status = $1::text,
-    ended_at = NOW(),
+    ended_at = COALESCE(ended_at, NOW()),
     duration_seconds = $2::bigint,
     size_bytes = $3::bigint,
     manifest_path = $4::text,

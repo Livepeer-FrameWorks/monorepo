@@ -73,7 +73,7 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)
 -- name: RecordDVRCompletion :exec
 UPDATE foghorn.artifacts
 SET status = sqlc.arg(status)::text,
-    ended_at = NOW(),
+    ended_at = COALESCE(ended_at, NOW()),
     duration_seconds = sqlc.arg(duration_seconds)::bigint,
     size_bytes = sqlc.arg(size_bytes)::bigint,
     manifest_path = sqlc.arg(manifest_path)::text,

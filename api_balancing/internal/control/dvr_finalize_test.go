@@ -276,8 +276,8 @@ func expectFinalizeClaimNoRows(mock sqlmock.Sqlmock, hash, priorStatus string) {
 	mock.ExpectQuery(`SELECT COALESCE\(status, ''\)::text AS status, revision`).
 		WithArgs(hash).
 		WillReturnRows(sqlmock.NewRows(finalizePriorColumns).AddRow(priorStatus, int64(3), "", "", "", ""))
-	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'finalizing'.*RETURNING status, tenant_id::text`).
-		WithArgs(hash, sqlmock.AnyArg()).
+	mock.ExpectQuery(`UPDATE foghorn.artifacts AS rec\s+SET status = 'finalizing'.*RETURNING rec.status, rec.tenant_id::text`).
+		WithArgs(sqlmock.AnyArg(), hash, sqlmock.AnyArg()).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
 }

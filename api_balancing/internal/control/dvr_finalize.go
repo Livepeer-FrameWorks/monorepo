@@ -64,7 +64,11 @@ type FinalizeOptions struct {
 	// (dvr_start_dispatch.node_id) of an active recording — so a node that merely knows the DVR hash
 	// cannot finalize another node's live recording. Empty for control-plane-internal callers
 	// (RECORDING_END, StopDVR, the recovery worker), which are authoritative and skip the node bind.
-	ReportingNodeID        string
+	ReportingNodeID string
+	// ReportedEndedAtUnix is when the reporting node says the recording's writer ended (0 = not
+	// reported; the claim time stands in). ClaimDVRFinalization turns it into the stop boundary;
+	// a recording that already has one keeps it.
+	ReportedEndedAtUnix    int64
 	reportingTenantID      string
 	WriterEndedSourceState ipcpb.DVRSourceState
 	DetachedSession        *string
@@ -130,8 +134,12 @@ func claimDVRFinalization(ctx context.Context, dvrHash string, options ...Finali
 				}
 			}
 		}
+		var reportedEndedAt int64
+		if len(options) > 0 && options[0].ReportingNodeID != "" {
+			reportedEndedAt = options[0].ReportedEndedAtUnix
+		}
 		claimed, err = q.ClaimDVRFinalization(ctx, foghorndb.ClaimDVRFinalizationParams{
-			ArtifactHash: dvrHash, StaleSeconds: staleDVRFinalizingAfter.Seconds(),
+			ArtifactHash: dvrHash, StaleSeconds: staleDVRFinalizingAfter.Seconds(), ReportedEndedAtUnix: reportedEndedAt,
 		})
 		if err != nil {
 			return err

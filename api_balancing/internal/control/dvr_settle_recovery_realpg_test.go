@@ -84,9 +84,11 @@ func TestRecordingLeftFinalizingIsFinalizedOnceStale_RealPG(t *testing.T) {
 	}
 }
 
-// Finalization settles a recording from its ledger. A ledger statement that
-// fails leaves the recording 'finalizing' instead of failing it for good with
-// stored media, and the settled-recording pass finalizes it once the ledger is
+// Finalization settles a recording from its ledger. The claim reads the ledger
+// for the recording's end, so a ledger that cannot be read leaves the recording
+// unclaimed for the stop's retry. A ledger statement that fails after the claim
+// leaves the recording 'finalizing' instead of failing it for good with stored
+// media, and the settled-recording pass finalizes it once the ledger is
 // readable and the claim is stale.
 func TestLedgerErrorLeavesRecordingFinalizingForRetry_RealPG(t *testing.T) {
 	conn := setupSettleRecoveryTest(t)
@@ -95,13 +97,33 @@ func TestLedgerErrorLeavesRecordingFinalizingForRetry_RealPG(t *testing.T) {
 	insertReplayRecording(t, conn, replayRecording{hash: hash, status: "recording", segment: "uploaded",
 		mode: sql.NullString{String: ChapterModeWindowSized, Valid: true}, start: start, end: start.Add(50 * time.Second)})
 
-	if _, err := conn.ExecContext(t.Context(), `ALTER TABLE foghorn.dvr_segments RENAME TO dvr_segments_offline`); err != nil {
+	ledgerOffline := func(offline bool) {
+		t.Helper()
+		from, to := "dvr_segments", "dvr_segments_offline"
+		if !offline {
+			from, to = to, from
+		}
+		if _, err := conn.ExecContext(t.Context(), `ALTER TABLE foghorn.`+from+` RENAME TO `+to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ledgerOffline(true)
+	_, claimErr := FinalizeDVR(t.Context(), hash, FinalizeOptions{})
+	ledgerOffline(false)
+	if claimErr == nil {
+		t.Fatal("claim with an unreadable ledger reported success")
+	}
+	if status, errMsg := readRecordingStatus(t, conn, hash); status != "recording" || errMsg.Valid {
+		t.Fatalf("recording after a claim on an unreadable ledger = %s (error %q), want it unclaimed", status, errMsg.String)
+	}
+
+	claimed, err := claimDVRFinalization(t.Context(), hash)
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, finalizeErr := FinalizeDVR(t.Context(), hash, FinalizeOptions{})
-	if _, err := conn.ExecContext(t.Context(), `ALTER TABLE foghorn.dvr_segments_offline RENAME TO dvr_segments`); err != nil {
-		t.Fatal(err)
-	}
+	ledgerOffline(true)
+	_, finalizeErr := finalizeClaimedDVR(t.Context(), hash, claimed, FinalizeOptions{}, false, logging.NewLogger())
+	ledgerOffline(false)
 	if finalizeErr == nil {
 		t.Fatal("finalization with an unreadable ledger reported success")
 	}

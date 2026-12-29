@@ -5758,6 +5758,7 @@ func processDVRStopped(stopped *ipcpb.DVRStopped, session NodeSession, sentAt *t
 	final, err := FinalizeDVR(ctx, dvrHash, FinalizeOptions{
 		ReportedStatus:         status,
 		StartedAtUnix:          stopped.GetStartedAt(),
+		ReportedEndedAtUnix:    stopped.GetEndedAt(),
 		ReportedError:          errorMsg,
 		DurationSeconds:        int64(durationSeconds),
 		SizeBytes:              uint64(sizeBytes),

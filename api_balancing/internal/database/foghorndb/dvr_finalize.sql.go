@@ -33,18 +33,35 @@ func (q *Queries) BindDVRDispatchOwner(ctx context.Context, arg BindDVRDispatchO
 }
 
 const claimDVRFinalization = `-- name: ClaimDVRFinalization :one
-UPDATE foghorn.artifacts
-SET status = 'finalizing', updated_at = NOW(), ended_at = COALESCE(ended_at, NOW())
-WHERE artifact_hash = $1 AND artifact_type = 'dvr'
-  AND (status IN ('requested', 'starting', 'recording', 'stopping')
-       OR (status = 'finalizing' AND updated_at < NOW() - ($2::double precision * INTERVAL '1 second')))
-RETURNING status, tenant_id::text AS tenant_id,
-          COALESCE(FLOOR(EXTRACT(EPOCH FROM ended_at) * 1000), 0)::bigint AS ended_at_ms
+UPDATE foghorn.artifacts AS rec
+SET status = 'finalizing', updated_at = NOW(), ended_at = COALESCE(rec.ended_at, (
+        SELECT LEAST(NOW(), GREATEST(rec.started_at::timestamptz, l.last_end,
+                   CASE WHEN l.last_end IS NOT NULL
+                             AND c.candidate > l.last_end + (l.last_duration_ms + 30000) * INTERVAL '1 millisecond'
+                        THEN l.last_end ELSE c.candidate END))
+          FROM (SELECT CASE WHEN $1::bigint > 0
+                            THEN LEAST(NOW(), to_timestamp($1::bigint))
+                            ELSE NOW() END AS candidate) AS c
+          LEFT JOIN LATERAL (
+              SELECT CASE WHEN s.media_start_ms >= 1000000000000
+                          THEN to_timestamp(s.media_end_ms / 1000.0)
+                          ELSE s.created_at END AS last_end,
+                     s.duration_ms AS last_duration_ms
+                FROM foghorn.dvr_segments s
+               WHERE s.artifact_hash = rec.artifact_hash
+               ORDER BY s.media_start_ms DESC, s.sequence DESC
+               LIMIT 1) AS l ON true))
+WHERE rec.artifact_hash = $2 AND rec.artifact_type = 'dvr'
+  AND (rec.status IN ('requested', 'starting', 'recording', 'stopping')
+       OR (rec.status = 'finalizing' AND rec.updated_at < NOW() - ($3::double precision * INTERVAL '1 second')))
+RETURNING rec.status, rec.tenant_id::text AS tenant_id,
+          COALESCE(FLOOR(EXTRACT(EPOCH FROM rec.ended_at) * 1000), 0)::bigint AS ended_at_ms
 `
 
 type ClaimDVRFinalizationParams struct {
-	ArtifactHash string  `db:"artifact_hash" json:"artifact_hash"`
-	StaleSeconds float64 `db:"stale_seconds" json:"stale_seconds"`
+	ReportedEndedAtUnix int64   `db:"reported_ended_at_unix" json:"reported_ended_at_unix"`
+	ArtifactHash        string  `db:"artifact_hash" json:"artifact_hash"`
+	StaleSeconds        float64 `db:"stale_seconds" json:"stale_seconds"`
 }
 
 type ClaimDVRFinalizationRow struct {
@@ -53,8 +70,18 @@ type ClaimDVRFinalizationRow struct {
 	EndedAtMs int64          `db:"ended_at_ms" json:"ended_at_ms"`
 }
 
+// The stop boundary is set once, from the node's report of when its writer
+// ended or else the claim time. A running writer's newest segment reaches the
+// ledger within its own duration plus 30 s (Mist closing the segment,
+// Helmsman's 10 s sync, delivery), and the claim refuses later segments, so a
+// boundary further past the last segment than that is time without media: a
+// held recording whose publisher paused, a node that restarted during the
+// hold or a control-plane stop. The recording then ends with its last
+// segment. The node's clock may be off: a report ahead of Foghorn's clock
+// counts as the claim time, and the result is kept between the recording's
+// start, its last segment's end and Foghorn's clock.
 func (q *Queries) ClaimDVRFinalization(ctx context.Context, arg ClaimDVRFinalizationParams) (ClaimDVRFinalizationRow, error) {
-	row := q.db.QueryRowContext(ctx, claimDVRFinalization, arg.ArtifactHash, arg.StaleSeconds)
+	row := q.db.QueryRowContext(ctx, claimDVRFinalization, arg.ReportedEndedAtUnix, arg.ArtifactHash, arg.StaleSeconds)
 	var i ClaimDVRFinalizationRow
 	err := row.Scan(&i.Status, &i.TenantID, &i.EndedAtMs)
 	return i, err

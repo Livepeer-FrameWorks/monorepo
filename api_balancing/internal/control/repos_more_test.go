@@ -269,7 +269,7 @@ func TestUpdateDVRProgressByHash_NonOwningNodeRejected(t *testing.T) {
 func TestUpdateDVRCompletionByHash(t *testing.T) {
 	_, mock := setupRepoTest(t)
 	repo := &dvrRepositoryDB{}
-	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET status = \$1::text,\s+ended_at = NOW\(\).*WHERE artifact_hash = \$6\s+AND artifact_type = 'dvr'\s+AND status IN \('requested', 'starting', 'recording', 'finalizing'\)`).
+	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET status = \$1::text,\s+ended_at = COALESCE\(ended_at, NOW\(\)\).*WHERE artifact_hash = \$6\s+AND artifact_type = 'dvr'\s+AND status IN \('requested', 'starting', 'recording', 'finalizing'\)`).
 		WithArgs("completed", int64(120), int64(9000), "/m.m3u8", "", "dvr-1").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	if err := repo.UpdateDVRCompletionByHash(context.Background(), "dvr-1", "completed", 120, 9000, "/m.m3u8", ""); err != nil {

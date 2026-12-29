@@ -57,7 +57,7 @@ func TestStopPendingReportFromUnacknowledgedHandoffWriterClaims(t *testing.T) {
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT COALESCE\(status, ''\)::text AS status, revision`).WithArgs("stuck").
 		WillReturnRows(sqlmock.NewRows(finalizePriorColumns).AddRow("stopping", 0, "stream-id", handoffCurrentWriter, handoffPreviousWriter, "stop_pending"))
-	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'finalizing'`).WithArgs("stuck", sqlmock.AnyArg()).
+	mock.ExpectQuery(`UPDATE foghorn.artifacts AS rec\s+SET status = 'finalizing'`).WithArgs(sqlmock.AnyArg(), "stuck", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"status", "tenant_id", "ended_at_ms"}).AddRow("finalizing", progressTenant, int64(1)))
 	mock.ExpectCommit()
 
@@ -107,7 +107,7 @@ func TestTerminalRecordingStopReportReleasesRetainedObligationFromAnyWriter(t *t
 	mock.ExpectBegin()
 	mock.ExpectQuery(`SELECT COALESCE\(status, ''\)::text AS status, revision`).WithArgs("dvr-terminal").
 		WillReturnRows(sqlmock.NewRows(finalizePriorColumns).AddRow("failed", 3, "", handoffCurrentWriter, "", "stop_pending"))
-	mock.ExpectQuery(`UPDATE foghorn.artifacts\s+SET status = 'finalizing'`).WithArgs("dvr-terminal", sqlmock.AnyArg()).
+	mock.ExpectQuery(`UPDATE foghorn.artifacts AS rec\s+SET status = 'finalizing'`).WithArgs(sqlmock.AnyArg(), "dvr-terminal", sqlmock.AnyArg()).
 		WillReturnError(sql.ErrNoRows)
 	mock.ExpectRollback()
 	mock.ExpectQuery(`SELECT status FROM foghorn.artifacts WHERE artifact_hash = \$1 AND artifact_type = 'dvr'`).WithArgs("dvr-terminal").

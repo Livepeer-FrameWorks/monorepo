@@ -113,6 +113,16 @@ type Querier interface {
 	ClaimAdmissionEffects(ctx context.Context, arg ClaimAdmissionEffectsParams) ([]ClaimAdmissionEffectsRow, error)
 	ClaimArtifactEvents(ctx context.Context, arg ClaimArtifactEventsParams) ([]ClaimArtifactEventsRow, error)
 	ClaimDVRChapterFinalization(ctx context.Context, arg ClaimDVRChapterFinalizationParams) (ClaimDVRChapterFinalizationRow, error)
+	// The stop boundary is set once, from the node's report of when its writer
+	// ended or else the claim time. A running writer's newest segment reaches the
+	// ledger within its own duration plus 30 s (Mist closing the segment,
+	// Helmsman's 10 s sync, delivery), and the claim refuses later segments, so a
+	// boundary further past the last segment than that is time without media: a
+	// held recording whose publisher paused, a node that restarted during the
+	// hold or a control-plane stop. The recording then ends with its last
+	// segment. The node's clock may be off: a report ahead of Foghorn's clock
+	// counts as the claim time, and the result is kept between the recording's
+	// start, its last segment's end and Foghorn's clock.
 	ClaimDVRFinalization(ctx context.Context, arg ClaimDVRFinalizationParams) (ClaimDVRFinalizationRow, error)
 	ClaimDVRStopByArtifact(ctx context.Context, arg ClaimDVRStopByArtifactParams) ([]ClaimDVRStopByArtifactRow, error)
 	ClaimDVRStopsForEndedSource(ctx context.Context, arg ClaimDVRStopsForEndedSourceParams) ([]ClaimDVRStopsForEndedSourceRow, error)
