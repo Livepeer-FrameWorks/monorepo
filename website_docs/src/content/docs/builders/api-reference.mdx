@@ -111,8 +111,13 @@ Subscriptions send the token in the `connection_init` payload of the WebSocket c
 { "type": "connection_init", "payload": { "Authorization": "Bearer YOUR_JWT_OR_API_TOKEN" } }
 ```
 
-A connection without an `Authorization` value is anonymous and can only run public operations. A
-connection whose `Authorization` value does not authenticate (expired, revoked, or malformed) is
+Send it as soon as the connection opens: the gateway closes a connection that sends no
+`connection_init` within 30 seconds. A message over 2 MiB, the limit of a request over HTTP, closes
+the connection with code `1009`.
+
+A connection without an `Authorization` value is anonymous and can only run public operations. An IP
+address can hold up to 32 connections that are not signed in at a gateway instance; the next one is
+answered with `429`. Connections that authenticate do not count towards it. A connection whose `Authorization` value does not authenticate (expired, revoked, or malformed) is
 closed with code `4403` before the server acknowledges it; reconnecting with the same token fails
 the same way, so get a new token first. This holds even when the browser also sends a valid session
 cookie: a present `Authorization` value is never replaced by another credential. When the gateway

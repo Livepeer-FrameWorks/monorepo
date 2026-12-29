@@ -74,6 +74,11 @@ var (
 // re-check every revalidateEvery finds the credential no longer
 // authenticates. Closing the connection ends every subscription on it, and
 // no subscription delivers an event once its credential was found revoked.
+//
+// Anyone can open a connection, so one without an identity counts against its
+// client address (maxAnonymousWebsocketsPerIP), a connection that never sends
+// connection_init is closed (websocketInitTimeout), and a message over
+// MaxGraphQLRequestBytes closes the connection with 1009.
 func GraphQLWebsocketTransport(serviceClients *clients.ServiceClients, jwtSecret []byte, logger logging.Logger, upgrader websocket.Upgrader, keepAlive time.Duration, sessions *WebsocketSessions, revalidateEvery time.Duration) graphql.Transport {
 	identity := websocketIdentityWatch{
 		serviceClients: serviceClients,
@@ -89,8 +94,10 @@ func GraphQLWebsocketTransport(serviceClients *clients.ServiceClients, jwtSecret
 			PingPongInterval:      keepAlive,
 			Upgrader:              upgrader,
 			InitFunc:              GraphQLWebsocketInit(serviceClients, jwtSecret, logger),
+			InitTimeout:           websocketInitTimeout,
 		},
-		identity: identity,
+		identity:  identity,
+		anonymous: newAnonymousWebsockets(maxAnonymousWebsocketsPerIP),
 	}
 }
 
@@ -102,10 +109,18 @@ func GraphQLWebsocketTransport(serviceClients *clients.ServiceClients, jwtSecret
 // that ended the connection. Everything else passes through.
 type closeCodeWebsocket struct {
 	transport.Websocket
-	identity websocketIdentityWatch
+	identity  websocketIdentityWatch
+	anonymous *anonymousWebsockets
 }
 
 func (t closeCodeWebsocket) Do(w http.ResponseWriter, r *http.Request, exec graphql.GraphExecutor) {
+	release, ok := t.anonymous.acquire(websocketClientKey(r))
+	if !ok {
+		http.Error(w, "too many open connections without a sign-in", http.StatusTooManyRequests)
+		return
+	}
+	defer release()
+
 	// gqlgen returns from Do once the connection is closed; ending connCtx
 	// then stops the identity watch.
 	connCtx, endConn := context.WithCancel(r.Context())
@@ -119,6 +134,9 @@ func (t closeCodeWebsocket) Do(w http.ResponseWriter, r *http.Request, exec grap
 			ctx, ack, err := init(ctx, payload)
 			if err == nil {
 				ctx, err = t.bindIdentity(ctx, rejection)
+			}
+			if _, identified := websocketIdentityFrom(ctx); identified && err == nil {
+				release()
 			}
 			var initErr *WebsocketInitError
 			if errors.As(err, &initErr) {
@@ -224,12 +242,22 @@ func (w *rejectionResponseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) 
 	if err != nil {
 		return nil, nil, err
 	}
-	return &rejectionConn{Conn: conn, rejection: w.rejection}, rw, nil
+	return &rejectionConn{Conn: conn, rejection: w.rejection, incoming: messageSizeGuard{limit: MaxGraphQLRequestBytes}}, rw, nil
 }
 
 type rejectionConn struct {
 	net.Conn
 	rejection *initRejection
+	incoming  messageSizeGuard
+}
+
+func (c *rejectionConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if tooLarge := c.incoming.follow(p[:n]); tooLarge != nil {
+		c.rejection.set(ErrWebsocketMessageTooLarge)
+		return 0, tooLarge
+	}
+	return n, err
 }
 
 func (c *rejectionConn) Write(p []byte) (int, error) {

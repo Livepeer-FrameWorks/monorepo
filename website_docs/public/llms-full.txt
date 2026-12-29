@@ -3040,8 +3040,13 @@ Subscriptions send the token in the `connection_init` payload of the WebSocket c
 { "type": "connection_init", "payload": { "Authorization": "Bearer YOUR_JWT_OR_API_TOKEN" } }
 ```
 
-A connection without an `Authorization` value is anonymous and can only run public operations. A
-connection whose `Authorization` value does not authenticate (expired, revoked, or malformed) is
+Send it as soon as the connection opens: the gateway closes a connection that sends no
+`connection_init` within 30 seconds. A message over 2 MiB, the limit of a request over HTTP, closes
+the connection with code `1009`.
+
+A connection without an `Authorization` value is anonymous and can only run public operations. An IP
+address can hold up to 32 connections that are not signed in at a gateway instance; the next one is
+answered with `429`. Connections that authenticate do not count towards it. A connection whose `Authorization` value does not authenticate (expired, revoked, or malformed) is
 closed with code `4403` before the server acknowledges it; reconnecting with the same token fails
 the same way, so get a new token first. This holds even when the browser also sends a valid session
 cookie: a present `Authorization` value is never replaced by another credential. When the gateway
@@ -3375,6 +3380,9 @@ A document spends one request from your rate limit, plus one for each further mu
 | `UNAVAILABLE`                                       | A service behind the gateway is unavailable or timed out; retry. |
 | `INTERNAL_ERROR`                                    | An unexpected failure.                                           |
 | `GRAPHQL_VALIDATION_FAILED`, `GRAPHQL_PARSE_FAILED` | The document does not match this server's schema (HTTP 422).     |
+
+When a request is refused, `message` gives the reason, such as which argument is invalid or what already exists.
+It is text for people and can change; handle errors by their code.
 
 A failure on our side also carries `extensions.request_id`. Quote it to support, who can find the
 failure with it. An error inside a typed result, such as a `ValidationError`, ends its message with
@@ -21428,6 +21436,8 @@ Use `reasonCode` for automation and `lastError` for sanitized operator-facing de
 stable reason values are `unspecified`, `connected`, `completed`, `destination_rejected`,
 `network_error`, `process_error`, `capacity_exhausted`, `configuration_error`,
 `edge_upgrade_required`, `media_selection_failed`, `blocked_destination`, and `stopped`.
+`destination_rejected` means the target's host is, or resolves to, a private, reserved or blocked
+address, or is not a valid name; `lastError` says that a public address is required.
 `blocked_destination` means the platform does not allow pushes to the target's host; the target
 fails each time the stream goes live until it points to another host.
 
@@ -24268,13 +24278,14 @@ camelCase, and each output URL points directly at the edge node's MistServer, no
 Each format is one URL shape on the edge's MistServer. Request a format through Foghorn as
 `/play/{id}/{name}` or `/play/{id}.{name}`, using any of its request names; Foghorn answers with a
 307 redirect to the format's edge URL. The JSON response lists the edge URL of every format the
-selected edge serves for that content.
+selected edge serves.
 
-A format is offered for content only when its MistServer output can play the content's tracks:
-audio-only formats need a matching audio track, subtitle formats need a subtitle track, and WebM
-needs codecs that WebM carries. Formats that MistServer serves for stored content only are not
-offered for live streams or the live DVR window. A request for a format that is not offered answers
-`404`.
+Whether a format can carry the content's tracks is MistServer's answer at the edge: audio-only
+formats need a matching audio track, subtitle formats need a subtitle track, and WebM needs codecs
+that WebM carries. `https://{edge}/json_{stream}.js` lists the sources that can play the content now,
+and the FrameWorks player chooses from that list. Formats that MistServer serves for stored content
+only are not listed for live streams or the live DVR window. A request for a format that no edge
+serves answers `404`.
 
 In the table, `{edge}` is the edge's HTTP base URL, including any path prefix, and `{stream}` is
 the stream name in the URLs that Foghorn returns. Direct formats (`rtmp`, `rtsp`, `srt_pull`,
@@ -31968,8 +31979,11 @@ fatal-signal reports (`segfault at`, general protection and trap faults) and `sy
 dumps in the journal over the last fifteen minutes. It catches crashes of child processes, such
 as Mist's `MistProc*` workers, that never fail a systemd unit. `HostProcessCrashed` names the
 process; `journalctl -k` and `coredumpctl list` on the host hold the details.
-`SystemdServiceRestarting` fires on any restart systemd makes under `Restart=`; operator and deploy
-restarts do not count.
+`SystemdServiceRestarting` fires on a restart systemd makes under `Restart=` after a crash or a failed
+exit; operator and deploy restarts do not count. The scan also reports, for every unit systemd
+restarted, how many of its restarts had no clean exit before them, so an edge service that exits to
+start its updated program does not alert. `SystemdServiceRestartLoop` counts every restart: three in
+thirty minutes alert whatever the exits were.
 
 A yb-tserver or yb-master aborts once a peer's clock runs more than 500 ms ahead of its own.
 `HostClockErrorHigh` fires when the kernel's bound on a platform host's clock error passes 250 ms, which
@@ -33592,6 +33606,10 @@ frameworks cluster detect --gitops-dir ~/work/gitops --cluster production
 
 Run read-only health checks across the cluster.
 
+A check marked `[FAIL]` counts as unhealthy and makes the command exit with an
+error. A check marked `[WARN]` needs attention but does not. A check that could
+not read what it judges is marked `[FAIL]`, except the edge checks, which warn.
+
 **Usage:**
 
 ```bash
@@ -33842,6 +33860,17 @@ second run resumes from where the first stopped.
 ---
 
 ## Provisioning Commands
+
+### Disk space on your machine
+
+`cluster provision`, `cluster upgrade`, `cluster release apply`, `edge provision` and `edge deploy`
+first check the machine you run them on, before they contact a host: 256 MiB free in the temporary
+directory, 128 MiB in the user cache directory and 128 MiB in Ansible's local temporary directory
+(`~/.ansible/tmp`), added up when they share a filesystem. If space is short the command stops and
+names the filesystem and what is missing. `--dry-run` runs the same check.
+
+The CLI unpacks its Ansible content into `frameworks/ansible-bundle` in the user cache directory. When
+a CLI version unpacks its own, it removes those of other versions that no running CLI uses.
 
 ### frameworks cluster provision
 
@@ -34483,7 +34512,17 @@ reports `unknown` until its edges run a release that reports them.
 frameworks cluster diagnose media-indexes
 frameworks cluster diagnose media-indexes --service foghorn-us --limit 500 --output json
 frameworks cluster diagnose media-indexes --rebuild
+frameworks cluster diagnose media-indexes --verify-durations --limit 1000
 ```
+
+`--verify-durations` reads up to `--limit` stored indexes of each cell and
+lists every index that does not describe its media: its longest track ends
+more than two seconds, or one percent of a longer video, away from the
+catalog duration, or the object is not a valid index. Each cell also reads
+its stored indexes in the background, 20 every two minutes, and logs each such
+index as a warning. Rebuild one with `frameworks asset reindex <id> --force`.
+Foghorn reads every index a node uploads before it publishes it and refuses
+one whose tracks do not end at the catalog duration.
 
 The command only reads unless you pass `--rebuild`, which starts rebuilds right
 away within the background limits. Run it again to start more. A rebuild that
@@ -34858,8 +34897,8 @@ expand has been applied (including a `--dry-run` on such a cluster) it prints
 Before it changes anything, `release apply` asks every host it writes to for the free space where
 it stages files: 1 GiB for the archives in `/tmp` and 2 GiB for the files unpacked under `/opt`, or
 3 GiB when both are on one filesystem. If a host is short or does not answer, the release stops and
-lists each such host with the filesystem, the free and the needed space. `--dry-run` runs the same
-check.
+lists each such host with the filesystem, the free and the needed space. Release archives never pass through the machine you
+run it on, which is [checked](#disk-space-on-your-machine) first. `--dry-run` runs the same checks.
 
 Before it changes anything, `release apply` checks that every earlier release is complete. A
 required data migration of an earlier release that is pending or failed, and that the installed
@@ -35171,6 +35210,10 @@ frameworks cluster diagnose playback --qoe --asset <asset-or-playback-id> --sinc
 frameworks cluster diagnose runtime-totals --tenant-id <uuid> [--since 24h] [--limit 500]
 ```
 
+`billing` also prints why the tenant's last low-balance, payment-grace or media-recovery email was
+not delivered. A tenant without a billing email or a verified admin email has no address; the notice
+stays in the account and goes out once one exists. Set a billing email to send it within minutes.
+
 Each supports `--output json`. Stream and node diagnosis select the manifest's
 Foghorn entry from the recorded cluster/cell; `--service foghorn-us` selects one
 explicitly. Unreachable cells retain the available results and return a nonzero
@@ -35245,6 +35288,25 @@ or when another session key resolved to the same ingest session
 sessions. Earlier finals, ledger rows and start events are read from 25 hours
 before the earliest listed start; start events are kept 90 days. The command
 only reads and accepts a platform-operator session or a service token.
+
+### frameworks cluster diagnose media-retention
+
+List the recordings, chapters, clips and uploads whose retention date is not the
+one the customer chose: on the asset, on its stream, or as the account default,
+within the plan. Every media cell sends the dates it holds to Commodore, which
+answers with the choice. `chosen=forever` or a later date than `retention_until`
+means the media would go too early. `status=deleted` means retention already
+removed it while its files are not freed yet: `frameworks asset undelete` brings
+it back. `chosen=unknown` means Commodore could not tell the choice; that media
+is kept. A date later than the choice is not listed, because an operator or the
+customer may have granted it. `--tenant` takes one tenant UUID, `--service` one
+Foghorn entry of the manifest. The command changes nothing and requires a
+platform-operator login.
+
+```bash
+frameworks cluster diagnose media-retention
+frameworks cluster diagnose media-retention --tenant <tenant-uuid> --output json
+```
 
 ### frameworks cluster diagnose cluster-pricing
 
@@ -35618,9 +35680,9 @@ a refresh or a current delivery has been stuck for more than five minutes, a cel
 refuses the current version, an authority that is still in use is past its
 validity, or a cell that attests placement enforcement still holds a tenant
 below placement schema 2 (named per cell). A fan-out backlog older than an hour and a cell that is not forgetting
-expired authorities are warnings. It probes Commodore and every cell's Foghorn
+expired authorities make it degraded. It probes Commodore and every cell's Foghorn
 database; a database or a count it could not read is reported as degraded, never
-as healthy.
+as healthy. Unhealthy and degraded both fail the check.
 
 ---
 
@@ -35797,14 +35859,25 @@ key). With `internal_ca_bundle` committed, no secrets are decrypted. See
 Inspect a saved asset using its playback ID, chapter ID, artifact hash, or DVR hash.
 The command requires a platform-operator login and records diagnostic access in Commodore.
 
+A deleted asset is found by its artifact hash or chapter ID until its bytes are
+freed. The report then says when and why it was deleted, whether its bytes will
+be freed, which chapters were deleted with a recording, and whether each
+recorded object is still in storage.
+
 ```bash
 frameworks asset inspect <chapter-playback-id>
 frameworks asset inspect <dvr-hash> --service foghorn-eu --output json
 ```
 
 The report includes the tenant, catalog identity, recording and chapter links,
-active media and index keys, size, index version, retention, and complete local
-copies reported by edges. The JSON report groups catalog fields under `identity`
+active media and index keys, size, catalog duration, index version, retention,
+complete local copies reported by edges, and every node copy Foghorn lists with
+its size, marked when it is another version than the stored media. Foghorn
+reads the stored index and reports where its longest track ends; when that does
+not match the catalog duration the report shows an index problem. When the
+stored media is the file of an operator restore, the report shows when and by
+which operator it was published, with its size, its duration and the duration
+of the media it replaced (`operator_restore`). The JSON report groups catalog fields under `identity`
 and the Foghorn report under `asset`. DVR reports include up to 1,000 chapters.
 
 Foghorn lists all pages under the asset's storage prefix and labels active,
@@ -35842,6 +35915,28 @@ the last 16 MiB and reports the last media timestamp. A DVR chapter fails the
 step when that timestamp falls more than 10 seconds short of the part of its
 window that the recording's segments cover. Other media fail it against the
 catalog duration. Files in other containers are reported as not checked.
+While the stored media is the file of an `asset restore --repair`, the step
+holds it to the duration that repair published instead, within 2 seconds, and
+reports the restore under `operator_restore`: when it was published, the
+operator's user ID, the restored duration and what the media covered before
+(the recording's span for a chapter, otherwise the replaced media's duration).
+A repair that deliberately publishes less than the recording covered then
+passes, and a restored file that ends early still fails.
+
+For a DVR chapter the probe reads the recording's segment gaps. An MP4 seek
+into a gap lands at the first media after it; the step reports that the seek
+falls in a recorded gap instead of failing. A seek that lands anywhere else
+still fails.
+
+When the content's playback policy refuses the probe and no
+`--viewer-token-file` was passed, the probe asks the asset's Foghorn for an
+operator viewer grant and plays the asset with it. The grant is a token of at
+most 10 minutes for that one stored asset, never a live stream, issued only to
+a platform operator and signed with its own key derived from the platform
+secret, so no other credential is accepted as one and it is accepted as no
+other credential. Foghorn logs who received it and every playback it admits.
+The report says when the probe used one. Edges that cannot reach Foghorn do
+not accept it.
 
 `--edge` selects from the routes Foghorn offered to the viewer. `--service`
 selects the Foghorn entry for the edge version lookup. Protected assets use an
@@ -35864,6 +35959,39 @@ A date without a time means midnight UTC. Holding a chapter also protects its
 parent recording from automatic expiry. Holding a DVR extends protection to
 its existing chapters. The protection also applies to billing recovery
 expiry. Explicit asset deletion still applies.
+
+### frameworks asset undelete
+
+Bring back media that retention deleted although the customer chose to keep it
+longer: a recording with its chapters, a clip or an upload. Name it by artifact
+hash, DVR hash or chapter ID. A platform-operator session is required.
+
+```bash
+frameworks asset undelete <dvr-hash>
+frameworks asset undelete <dvr-hash> --apply
+```
+
+Without `--apply` the command changes nothing and lists what it would restore.
+With it, the media is available again under its previous playback IDs, with the
+retention the customer chose and a catalog entry. Hold deadlines set with
+`asset retain` stay as they are. Playback and viewer access follow the state
+before the deletion. An upload whose access setting is no longer recorded needs
+a signed viewer token until the customer sets a policy.
+
+An upload or clip whose processing had failed comes back as failed, with its
+original in storage. The command does not process it again.
+
+The command refuses media that somebody deleted, media whose retention ended as
+the customer chose, and a chapter that cannot be linked to its recording.
+
+An item is restored only while its object is in storage with the recorded size.
+For any other item the report says `object missing, needs re-upload` with the
+artifact hash, the expected place and the size in bytes. Put the original file
+back at that place and repeat the command: it restores the items whose objects
+have returned. Repeating the command is safe, also after an interruption.
+
+The bytes of deleted media are freed 30 days after the deletion, unless the
+purge finds that the retention was not the customer's choice.
 
 ### frameworks asset share
 
@@ -35929,6 +36057,15 @@ or streams an HTTP(S) source through byte-range requests straight to storage
 without keeping a copy on the machine that runs it; a server that does not
 answer byte ranges is refused.
 
+Before anything is uploaded the CLI reads every packet of the source and
+prints each track's type, codec and span. It refuses a source whose audio or
+video track starts more than two seconds (or one percent of a longer file)
+after the media's start, ends that long before its end, or has no packets, and
+one whose audio and video tracks differ from the stored media's in type, codec
+or order, unless `--allow-track-change` acknowledges the change. Reading the
+stored media's tracks issues a 15-minute download grant, recorded like
+`asset share`.
+
 ```bash
 frameworks asset restore <chapter-playback-id> --from ./backup/objects/<file> --output json
 ```
@@ -35948,16 +36085,30 @@ duration on the asset, its VOD metadata and its lifecycle state, so
 `asset inspect`, the storage audit and playback agree with the new object.
 Index jobs queued before the publish, and nodes that hold a copy of the
 previous size, cannot store an index for the repaired media; Foghorn queues
-the new index right away.
+the new index right away. That index job names the repaired size: a node
+that still holds a copy of another size drops it before it indexes the
+media, and an index built from media of another size is refused.
 
 ```bash
 frameworks asset restore <chapter-playback-id> --from https://backup.example/<file> --repair
 ```
 
+With `--repair` the command returns once no node lists a copy of another size
+and the stored index describes the repaired media, and prints what it waits
+for; `--wait` bounds that (30 minutes by default, `0` returns at publish). A
+node that could not be told to drop the previous version is named; it is told
+again on its next report. Foghorn tells every node whose inventory lists the
+asset, whatever the tenant's access history says, and every other node that
+may hold a relay cache of it.
+
 A chapter can be repaired while edges still hold its previous version, once
 no finalize of it is running. Foghorn keeps those copies out of routing and
 tells the nodes to drop them, as after a chapter is finalized again; a node
-that misses the request is told again on its next report. Edges tell the
+that misses the request is told again on its next report. Unless a node holds
+a copy of the repaired size, it stops every stream that reads its copy of the
+previous version or reads the asset through its relay, so their viewers
+reconnect to the repaired media, and then removes the copy. A forced index job
+also stops the stream whose index it replaces. Edges tell the
 previous version only by its size, so a repaired file of the stored size,
 or of the size an edge copy has, waits until no edge holds a complete copy.
 A VOD that is not a chapter also waits until no edge holds a complete copy.
@@ -36281,7 +36432,7 @@ frameworks admin bootstrap-tokens revoke <token-id>
 - `--ttl` - Time-to-live (e.g., `24h`, `7d`) (default: `24h`)
 - `--tenant-id` - Tenant ID (defaults to the active context's system tenant; required for `edge_node`)
 - `--cluster-id` - Cluster ID (defaults to the active context's cluster; required for `edge_node`). An `infrastructure_node` token without one works only if the enrollment request names the cluster.
-- `--expected-ip` - Expected client IP for validation (optional)
+- `--expected-ip` - Address the machine must connect from when it enrolls; behind NAT its public address (optional)
 - `--usage-limit` - Maximum uses; omit or set `0` for single use
 
 ---
@@ -36934,8 +37085,9 @@ returns, or playback ID. Requires a
 platform-operator session; every action takes `--reason` and is recorded in the
 tenant's private operator history.
 
-- `stop` disconnects the current push publisher. The stream stays usable, so
-  the publisher may connect again.
+- `stop` disconnects the current push publisher, also when its session has just
+  ended but the publisher is still connected. The stream stays usable, so the
+  publisher may connect again.
 - `block` refuses every future publish and playback of the stream on every
   media cell, withholds its thumbnails from the public, and disconnects the
   current push publisher after its cells received the refusal.
@@ -38715,7 +38867,7 @@ usable egress (85% of budget), and the applied revision, or marks application un
 does not report it. `--output json` returns the same budget state as JSON.
 
 Manifest `bandwidth_mbps` applies to both directions on every provision; zero restores both
-defaults. Logged-in `edge deploy --bandwidth-mbps` waits up to two minutes for registration before
+defaults, and a manifest without the field leaves the current budget alone. Logged-in `edge deploy --bandwidth-mbps` waits up to two minutes for registration before
 writing the budget. If it cannot save it, the output supplies an explicit follow-up command.
 Changing a budget applies live without re-provisioning or restarting MistServer.
 
@@ -40624,7 +40776,7 @@ on the `frameworks edge provision` command when an explicit key is needed.
 - `fetch_cert` (deprecated) - Ignored for edge manifests; enrolled edge TLS is delivered by Foghorn `ConfigSeed`
 - `mode` (optional) - Default node mode: `container` (default; single edge image) or `native`. `docker` is a deprecated alias for `container`.
 - `capabilities` (optional) - Default enabled Helmsman capabilities: `ingest`, `edge`, `storage`, `processing`. Empty means all capabilities enabled.
-- `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction.
+- `bandwidth_mbps` (optional) - Operator-owned budget for both egress and ingress in decimal Mbit/s. Every provision writes it through the capacity API after the node connects, including unchanged hosts. `0` restores the default 1 Gbit/s per direction. Without the field, provisioning leaves the budget set through `edge capacity set`, the dashboard or the API alone.
 - `max_transcodes` (optional) - Default number of processing jobs (transcodes, DVR chapter finalizes, thumbnails) each node runs at once and reports as its slots. Unset or `0` sizes it from the node: half its CPUs, at most one job per GiB of its processing memory budget.
 - `storage_capacity_bytes` (optional) - Default local storage capacity reported by Helmsman.
 - `nodes` (required)
@@ -40646,7 +40798,7 @@ Edge telemetry ingress is control-plane managed. Enrolled edge nodes receive rem
 - `register_qm` (optional)
 - `mode` (optional) - Per-node override, `container` or `native` (`docker` is a deprecated alias for `container`)
 - `capabilities` (optional) - Per-node override for enabled capabilities
-- `bandwidth_mbps` (optional) - Per-node override of `bandwidth_mbps`, written through the API on each provision
+- `bandwidth_mbps` (optional) - Per-node override of `bandwidth_mbps`, written through the API on each provision; `0` resets this node even when the manifest sets a default
 - `max_transcodes` (optional) - Per-node transcode limit override
 - `storage_capacity_bytes` (optional) - Per-node storage capacity override
 - `labels` (optional)
@@ -42143,6 +42295,12 @@ retries. The scanner records the failure with reason `quorum` in
 `purser_crypto_scanner_errors_total` and in the cursor's last error, which
 readiness reports.
 
+Purser scans each network and credits its deposits on its own, so a network whose
+endpoints fail does not delay deposits on the others. An endpoint that sends nothing
+for 15 seconds fails the call. The scanner goes on as soon as a majority agrees, so
+one silent endpoint of three does not stop a network. A block range that fails is
+scanned again on the next tick.
+
 With both settings empty, the scanner uses three public endpoints from
 different providers per network. Configuring only one endpoint keeps the
 scanner working against that endpoint alone, and Purser logs a warning at
@@ -42150,7 +42308,12 @@ startup for every network where that is the case. Use endpoints from
 providers that do not share infrastructure; two URLs served by the same
 provider do not protect against that provider reporting a false transfer.
 
-x402 settlement, price feeds and sweeps read through the single endpoint
+x402 settlement reads the state of an authorization, the transaction receipt and
+the finalized block from the same endpoints and needs the same majority. An
+answer that is missing or malformed is unknown: Purser asks again and neither
+fails nor credits the payment.
+
+Price feeds, sweeps and the x402 gas wallet read through the single endpoint
 setting only; when it is empty they use its built-in public default.
 
 ## Emergency controls
@@ -43140,7 +43303,7 @@ Certificates are issued via ACME DNS-01 challenges through the provider authorit
 
 Once issued, certificates are distributed to edge nodes via **ConfigSeed** — Foghorn pushes TLS bundles to Helmsman over the existing gRPC control stream. Edges do not need direct access to the ACME provider.
 
-Navigator's daily renewal pass renews a platform TLS bundle only while it is
+Navigator's hourly renewal pass renews a platform TLS bundle only while it is
 still declared: listed by Quartermaster, the cluster wildcard of an active
 cluster, or one of the platform multi-SAN bundles. Removing a cluster from
 Quartermaster removes its Quartermaster bundles, so Navigator's copy of a bundle
@@ -43150,6 +43313,11 @@ renews no platform bundle; the DNS reconciler re-ensures declared bundles on
 its next tick. Certificates fetched one at a time with
 `frameworks edge provision --fetch-cert` are not renewed in the background;
 Navigator reissues one when it is requested again within 30 days of expiry.
+
+An order that gets no certificate ends after 5 minutes. Navigator orders the same
+domains again after 1 minute and doubles the wait after each failure, up to 6 hours
+or the time the certificate authority asks for. Orders for platform names do not wait
+for orders of customer domains.
 
 ### Tenant URL Surface
 
@@ -43275,7 +43443,7 @@ check the actual listener before declaring playback ready.
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `cert_issuing` | Quartermaster signaled entitled intent; Navigator is running ACME (LE primary, GTS fallback).                                                                      |
 | `cert_issued`  | Cert exists; tenant URLs become visible once Navigator has at least one ACK-gated DNS member.                                                                      |
-| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried on the next pass.                                                                        |
+| `cert_failed`  | Certificate order failed; the ACME error is in the Navigator log. Retried after a growing wait.                                                                    |
 | `tearing_down` | Tenant downgraded / cancelled; Navigator clears DNS, per-edge distribution, the tenant TLS bundle, and tenant certificates without active custom-domain authority. |
 
 Additions are ACK-gated: Helmsman applies the ConfigSeed, Foghorn reports
@@ -43328,7 +43496,7 @@ edge-distributed bundle includes it. Only `cert_issuing` and `cert_issued` domai
 join bundle orders, so one broken custom domain cannot block issuance or renewal
 for the tenant alias and healthy SANs. A failed order marks only that domain
 `cert_failed` (Navigator logs the ACME error with the tenant and domain) and
-retries after `next_attempt_at`, 15 minutes later. A domain whose CNAMEs have not verified within 7 days becomes
+retries after `next_attempt_at`, 15 minutes later or more after repeated failures. A domain whose CNAMEs have not verified within 7 days becomes
 `verification_failed` and is no longer retried; a new `EnsureCustomDomain` for it,
 such as the tenant removing and adding the domain again, restarts verification. No bundle is rebuilt, because the serving bundle never contained the
 failed SAN. A failed renewal leaves every domain's status and SAN in place while
@@ -43616,7 +43784,7 @@ Don't manually manipulate any of these prefixes; let the chapter finalization + 
 
 Retention only acts on terminal artifacts. An active DVR (status `recording` / `finalizing`) is never deleted by the retention job, regardless of age.
 
-`retention_until` is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`, where `dvr_retention_days` is snapshotted on `foghorn.artifacts` at DVR start. Commodore resolves that value through the per-class cascade (per-stream override → tenant per-class default → 30-day system default → tier cap) before passing it to Foghorn; once stamped, the tenant's plan is **never** re-resolved at end. A `dvr_retention_days` of `0` or NULL means "keep forever" and the retention job skips the artifact entirely.
+`retention_until` is computed at FinalizeDVR as `ended_at + dvr_retention_days*24h`, where `dvr_retention_days` is snapshotted on `foghorn.artifacts` at DVR start. Commodore resolves that value through the per-class cascade (per-stream override → tenant per-class default → 30-day system default → tier cap) when Foghorn registers the recording, for manual and automatic starts alike; once stamped, the tenant's plan is **never** re-resolved at end. A `dvr_retention_days` of `0` or NULL means "keep forever" and the retention job skips the artifact entirely.
 
 To extend or shorten retention on a specific finalized recording, apply a per-asset override with the `updateMediaRetention` mutation (`targetType: DVR`, `targetId: "<dvr_hash>"`, and `retentionDays` or `retentionUntil`); `resetMediaRetentionOverride` clears it. See [Storage and retention](/builders/storage-and-retention#per-asset-override). Active recordings are rejected.
 
