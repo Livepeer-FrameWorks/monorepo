@@ -30,6 +30,13 @@ func TestDVRSourceMediaFromMistHealth(t *testing.T) {
 			"opus 2ch":{"codec":"opus","rate":48000,"channels":2,"source":"Invalid track 1"},
 			"JSON meta":{"codec":"JSON"},
 			"JPEG 320x180":{"codec":"JPEG","width":320,"height":180}}}}}`, dvrSourceMediaPaused},
+		// A transcode backlog keeps writing renditions after the publisher stopped: the buffer
+		// stays online on derived tracks alone, without a metadata track.
+		{"only derived renditions still written", `{"active_streams":{"live+abc":{"status":"Online","health":{
+			"tracks":["H264 1280x720","H264 640x360","opus 2ch"],
+			"H264 1280x720":{"codec":"H264","width":1280,"height":720,"source":"Invalid track 2"},
+			"H264 640x360":{"codec":"H264","width":640,"height":360,"source":"Invalid track 2"},
+			"opus 2ch":{"codec":"opus","rate":48000,"channels":2,"source":"Invalid track 1"}}}}}`, dvrSourceMediaPaused},
 		{"online buffer without tracks", `{"active_streams":{"live+abc":{"status":"Online","health":{"tracks":null,"jitter":0}}}}`, dvrSourceMediaPaused},
 		{"online buffer without health", `{"active_streams":{"live+abc":{"status":"Online"}}}`, dvrSourceMediaUnknown},
 		{"buffer shutting down", `{"active_streams":{"live+abc":{"status":"Shutting down","health":{"tracks":null}}}}`, dvrSourceMediaUnknown},
@@ -99,6 +106,33 @@ func TestMaintainPushStatus_PublisherPauseKeepsRecordingOpen(t *testing.T) {
 	}
 	if mc.startCalls != 0 {
 		t.Fatalf("a writer was started on a source without media: %d PushStart calls", mc.startCalls)
+	}
+}
+
+// prod 2026-12-26: the Livepeer renditions of a stopped publisher were still being written
+// from the transcode backlog, which kept the buffer online until Mist erased the publisher's
+// H264 and AAC. The decision reads Mist's own report here: a buffer online on derived tracks
+// alone holds the recording like one online on its metadata track.
+func TestMaintainPushStatus_TranscodeBacklogKeepsRecordingOpen(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	reader := &fakeActiveStreams{body: `{"active_streams":{"live+x":{"status":"Online","health":{
+		"tracks":["H264 1280x720","H264 640x360","opus 2ch"],
+		"H264 1280x720":{"codec":"H264","width":1280,"height":720,"source":"Invalid track 2"},
+		"H264 640x360":{"codec":"H264","width":640,"height":360,"source":"Invalid track 2"},
+		"opus 2ch":{"codec":"opus","rate":48000,"channels":2,"source":"Invalid track 1"}}}}}`}
+	dm.sourceMedia = mistDVRSourceMedia(reader)
+	dm.sourceState = mistDVRSourceState(reader)
+
+	for range 3 {
+		dm.maintainPushStatus(job)
+	}
+
+	if len(*stops) != 0 {
+		t.Fatalf("a buffer online on derived renditions ended the recording: %d stop reports, first %v", len(*stops), (*stops)[0])
+	}
+	if dm.jobs[job.DVRHash] != job || mc.startCalls != 0 {
+		t.Fatalf("job kept=%v, PushStart calls %d; want the job held and no writer", dm.jobs[job.DVRHash] == job, mc.startCalls)
 	}
 }
 
