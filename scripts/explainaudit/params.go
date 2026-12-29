@@ -381,6 +381,13 @@ func (b *binder) valueFor(qname, col, op, typ string) (boundValue, bool) {
 		}
 		return boundValue{value: arrayLiteral(vals)}, true
 	}
+	// An upsert writes what one existing row holds, an empty column included: another row's value can break a
+	// unique index.
+	if qname == b.insertTarget && b.upsert {
+		if samples[start][col] == nil {
+			return boundValue{null: true}, true
+		}
+	}
 	for k := 0; k < len(samples); k++ {
 		if v := samples[(start+k)%len(samples)][col]; v != nil {
 			return boundValue{value: *v}, true

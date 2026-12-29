@@ -938,6 +938,18 @@ func (s *seeder) scalar(rng *rand.Rand, t *table, c *column, i int, element bool
 	return nil
 }
 
+// sampledRow holds the columns of a row that have a value; an empty column has no entry.
+func sampledRow(names []string, vals []sql.NullString) map[string]*string {
+	row := map[string]*string{}
+	for i, n := range names {
+		if vals[i].Valid {
+			v := vals[i].String
+			row[n] = &v
+		}
+	}
+	return row
+}
+
 // sample keeps 20 live rows per table, as text by column, for binding parameters.
 func (s *seeder) sample(ctx context.Context, conn *sql.Conn) error {
 	s.samples = map[string][]map[string]*string{}
@@ -965,14 +977,7 @@ func (s *seeder) sample(ctx context.Context, conn *sql.Conn) error {
 				_ = rows.Close() //nolint:sqlclosecheck // Close this iteration before returning its scan error.
 				return fmt.Errorf("scan sample of %s: %w", t.qname, err)
 			}
-			row := map[string]*string{}
-			for i, n := range names {
-				if vals[i].Valid {
-					v := vals[i].String
-					row[n] = &v
-				}
-			}
-			s.samples[t.qname] = append(s.samples[t.qname], row)
+			s.samples[t.qname] = append(s.samples[t.qname], sampledRow(names, vals))
 		}
 		if err := rows.Close(); err != nil {
 			return err

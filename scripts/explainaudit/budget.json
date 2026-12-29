@@ -189,6 +189,18 @@
     "read_requests": 104,
     "rows_scanned": 2206
   },
+  "commodore:CountOpenAccountErasures@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 10,
+    "reason": "Reads the steps of every account erasure once a minute for a platform-wide metric, about twenty for each closed account. The fixture has 8701.",
+    "rows_scanned": 8901
+  },
+  "commodore:CountOpenAccountErasures@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 10,
+    "reason": "Reads the steps of every account erasure once a minute for a platform-wide metric, about twenty for each closed account. The fixture has 8701.",
+    "rows_scanned": 8901
+  },
   "commodore:DeleteBootstrapStream@declared": {
     "flags": ["READ_AMPLIFICATION"],
     "read_requests": 11,
@@ -323,15 +335,47 @@
     "read_requests": 5,
     "rows_scanned": 10
   },
+  "commodore:HasPendingTenantMediaCreation@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads one tenant's creation intents through the primary key, in one request.",
+    "rows_scanned": 1204
+  },
+  "commodore:HasPendingTenantMediaCreation@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads one tenant's creation intents through the primary key, in one request.",
+    "rows_scanned": 1204
+  },
   "commodore:ListAPITokensForward@declared": {
-    "flags": ["SORT_FEEDS_LIMIT"],
-    "read_requests": 2,
-    "rows_scanned": 1600
+    "flags": ["SORT_FEEDS_LIMIT", "SORT_LARGE"],
+    "read_requests": 6,
+    "reason": "Sorts one tenant's API tokens. The fixture's sampled tenant has 4920.",
+    "rows_scanned": 4920
   },
   "commodore:ListAPITokensForward@distributed": {
-    "flags": ["SORT_FEEDS_LIMIT"],
+    "flags": ["SORT_FEEDS_LIMIT", "SORT_LARGE"],
+    "read_requests": 6,
+    "reason": "Sorts one tenant's API tokens. The fixture's sampled tenant has 4920.",
+    "rows_scanned": 4920
+  },
+  "commodore:ListAccountErasureServices@declared": {
+    "flags": ["SORT_LARGE"],
     "read_requests": 2,
-    "rows_scanned": 1600
+    "reason": "Sorts the steps of one account's erasure, about twenty. The fixture's sampled account has 1787.",
+    "rows_scanned": 1787
+  },
+  "commodore:ListAddressesOfOtherTenants@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 3,
+    "reason": "Runs when an operator erases a closed account and compares its addresses with every other account's.",
+    "rows_scanned": 5092
+  },
+  "commodore:ListAddressesOfOtherTenants@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 4,
+    "reason": "Runs when an operator erases a closed account and compares its addresses with every other account's.",
+    "rows_scanned": 6000
   },
   "commodore:ListArtifactMediaAuthoritySources@declared": {
     "flags": ["SORT_LARGE"],
@@ -400,6 +444,18 @@
     "read_requests": 1,
     "reason": "Operator-run full walk of every push target in key order, because the target URI is encrypted and its host can only be compared after decryption. The distributed layout hashes the primary key, so a page scans the table once; the declared colocated layout reads the page from the key in order.",
     "rows_scanned": 3000
+  },
+  "commodore:ListTenantAbuseHolds@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 7,
+    "reason": "Runs when an operator erases a closed account and compares its wallets, mailboxes and cards with the whole blocklist.",
+    "rows_scanned": 3705
+  },
+  "commodore:ListTenantAbuseHolds@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 7,
+    "reason": "Runs when an operator erases a closed account and compares its wallets, mailboxes and cards with the whole blocklist.",
+    "rows_scanned": 3705
   },
   "commodore:PurgeCompletedServiceEventOutbox@declared": {
     "flags": ["MANY_READ_RPCS"],
@@ -795,6 +851,18 @@
     "read_requests": 105,
     "rows_scanned": 8818
   },
+  "foghorn:DeleteErasedAssetCleanupRows@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads the key range of one asset's thumbnails. The fixture's keys all start with the bound prefix, so its range is the whole table.",
+    "rows_scanned": 9932
+  },
+  "foghorn:DeleteErasedAssetCleanupRows@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads the key range of one asset's thumbnails. The fixture's keys all start with the bound prefix, so its range is the whole table.",
+    "rows_scanned": 9932
+  },
   "foghorn:DeleteExpiredNodeAdmissionProofNonces@declared": {
     "flags": ["SEQ_SCAN_LARGE", "SLOW"],
     "read_requests": 10,
@@ -896,6 +964,18 @@
     "read_requests": 8,
     "rows_scanned": 7698,
     "reason": "Synthetic duplicate miss: 917 projections share this playback ID but lack matching authority versions. The hash plan scans 7698 rows in 8 RPCs. TestMediaAuthorityLookupIndexes_RealYugabyte separately gates a successful object+tenant pair among 20000 objects at <=20 rows / <=15 RPCs and compares identical duplicate misses against the original lookup in both layouts."
+  },
+  "foghorn:GetNodeConnectionRecordStart@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE", "SORT_LARGE"],
+    "read_requests": 20,
+    "reason": "The table holds one row per restore of the cell's database; the fixture gives it 20000.",
+    "rows_scanned": 20000
+  },
+  "foghorn:GetNodeConnectionRecordStart@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE", "SORT_LARGE"],
+    "read_requests": 20,
+    "reason": "The table holds one row per restore of the cell's database; the fixture gives it 20000.",
+    "rows_scanned": 20000
   },
   "foghorn:GetOperatorChapterHealth@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
@@ -1351,6 +1431,18 @@
     "reason": "Batched retention delete over the terminal-range index with indexed parent and unconsumed-creation anti-joins; one storage read per deleted row.",
     "rows_scanned": 2448
   },
+  "foghorn:RecordTenantErasureAssets@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 10,
+    "reason": "Runs when an operator erases a closed account. The stream cleanup queue has no index on the tenant and is read whole.",
+    "rows_scanned": 10115
+  },
+  "foghorn:RecordTenantErasureAssets@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 10,
+    "reason": "Runs when an operator erases a closed account. The stream cleanup queue has no index on the tenant and is read whole.",
+    "rows_scanned": 10041
+  },
   "foghorn:StorageNoRecordReclaimHolds@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 28,
@@ -1374,6 +1466,18 @@
     "read_requests": 1,
     "reason": "Reads the key range of one asset's prefix. The fixture's keys all start with the bound prefix, so its range is the whole table.",
     "rows_scanned": 9932
+  },
+  "foghorn:SumTenantActiveArtifactBytes@declared": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 3,
+    "reason": "Sums one tenant's artifacts through the tenant index and reads no other tenant's.",
+    "rows_scanned": 2163
+  },
+  "foghorn:SumTenantActiveArtifactBytes@distributed": {
+    "flags": ["READ_AMPLIFICATION"],
+    "read_requests": 3,
+    "reason": "Sums one tenant's artifacts through the tenant index and reads no other tenant's.",
+    "rows_scanned": 2163
   },
   "foghorn:ThumbnailResourceProducedByNode@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
@@ -2152,6 +2256,18 @@
     "reason": "Bulk sweep returns all 3000 tenants: three linear input scans replace per-tenant entitlement subplans (1708 to 8 RPCs).",
     "rows_scanned": 9004
   },
+  "purser:ListTenantBillingAddresses@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 34,
+    "reason": "Runs when an operator erases a closed account and compares its addresses with every other account's.",
+    "rows_scanned": 32218
+  },
+  "purser:ListTenantBillingAddresses@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 34,
+    "reason": "Runs when an operator erases a closed account and compares its addresses with every other account's.",
+    "rows_scanned": 32218
+  },
   "purser:ListTenantBillingSnapshots@declared": {
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 10,
@@ -2161,6 +2277,18 @@
     "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
     "read_requests": 10,
     "rows_scanned": 3154
+  },
+  "purser:ListTenantProviderCustomers@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 27,
+    "reason": "Runs when an operator erases a closed account and compares its payment customers with every other account's.",
+    "rows_scanned": 34618
+  },
+  "purser:ListTenantProviderCustomers@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 27,
+    "reason": "Runs when an operator erases a closed account and compares its payment customers with every other account's.",
+    "rows_scanned": 34618
   },
   "purser:ListTenantVerificationsWithoutEvidence@declared": {
     "flags": ["CORRELATED_SUBPLAN", "MANY_READ_RPCS", "NESTED_LOOP_UNBATCHED", "SEQ_SCAN_LARGE"],
