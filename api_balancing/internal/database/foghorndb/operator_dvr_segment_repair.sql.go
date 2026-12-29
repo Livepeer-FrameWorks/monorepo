@@ -25,6 +25,32 @@ func (q *Queries) CountDVRLedgerRows(ctx context.Context, artifactHash string) (
 	return column_1, err
 }
 
+const countLostDVRSegments = `-- name: CountLostDVRSegments :one
+SELECT COUNT(*)::bigint AS rows, COALESCE(SUM(s.duration_ms), 0)::bigint AS duration_ms
+FROM foghorn.dvr_segments s
+JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash AND a.tenant_id = $1::uuid
+WHERE s.artifact_hash = $2 AND s.status = 'lost_local'
+`
+
+type CountLostDVRSegmentsParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+type CountLostDVRSegmentsRow struct {
+	Rows       int64 `db:"rows" json:"rows"`
+	DurationMs int64 `db:"duration_ms" json:"duration_ms"`
+}
+
+// The recording's rows that hold timing but no media (lost_local) and their
+// total duration.
+func (q *Queries) CountLostDVRSegments(ctx context.Context, arg CountLostDVRSegmentsParams) (CountLostDVRSegmentsRow, error) {
+	row := q.db.QueryRowContext(ctx, countLostDVRSegments, arg.TenantID, arg.ArtifactHash)
+	var i CountLostDVRSegmentsRow
+	err := row.Scan(&i.Rows, &i.DurationMs)
+	return i, err
+}
+
 const createDVRSegmentRepairEdgeRequest = `-- name: CreateDVRSegmentRepairEdgeRequest :exec
 INSERT INTO foghorn.dvr_segment_repair_edge_requests (request_id, tenant_id, artifact_hash, node_id)
 VALUES ($1::uuid, $2::uuid, $3, $4)
@@ -164,50 +190,6 @@ func (q *Queries) GetDVRSegmentRepairRecording(ctx context.Context, arg GetDVRSe
 		&i.RecordingNode,
 	)
 	return i, err
-}
-
-const insertRepairedDVRSegments = `-- name: InsertRepairedDVRSegments :exec
-INSERT INTO foghorn.dvr_segments (
-    artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    size_bytes, s3_key, status, created_at, uploaded_at, node_id
-)
-SELECT $1::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
-       u.size_bytes, u.s3_key, 'uploaded', NOW(), NOW(), NULLIF($2::text, '')
-FROM (SELECT unnest($3::text[]) AS segment_name,
-             unnest($4::bigint[]) AS sequence,
-             unnest($5::bigint[]) AS media_start_ms,
-             unnest($6::bigint[]) AS media_end_ms,
-             unnest($7::bigint[]) AS duration_ms,
-             unnest($8::bigint[]) AS size_bytes,
-             unnest($9::text[]) AS s3_key) AS u
-`
-
-type InsertRepairedDVRSegmentsParams struct {
-	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
-	NodeID       string   `db:"node_id" json:"node_id"`
-	SegmentNames []string `db:"segment_names" json:"segment_names"`
-	Sequences    []int64  `db:"sequences" json:"sequences"`
-	MediaStartMs []int64  `db:"media_start_ms" json:"media_start_ms"`
-	MediaEndMs   []int64  `db:"media_end_ms" json:"media_end_ms"`
-	DurationMs   []int64  `db:"duration_ms" json:"duration_ms"`
-	SizeBytes    []int64  `db:"size_bytes" json:"size_bytes"`
-	S3Keys       []string `db:"s3_keys" json:"s3_keys"`
-}
-
-// One stored row per array position; the arrays have equal length.
-func (q *Queries) InsertRepairedDVRSegments(ctx context.Context, arg InsertRepairedDVRSegmentsParams) error {
-	_, err := q.db.ExecContext(ctx, insertRepairedDVRSegments,
-		arg.ArtifactHash,
-		arg.NodeID,
-		pq.Array(arg.SegmentNames),
-		pq.Array(arg.Sequences),
-		pq.Array(arg.MediaStartMs),
-		pq.Array(arg.MediaEndMs),
-		pq.Array(arg.DurationMs),
-		pq.Array(arg.SizeBytes),
-		pq.Array(arg.S3Keys),
-	)
-	return err
 }
 
 const listDVRLedgerGaps = `-- name: ListDVRLedgerGaps :many
@@ -414,17 +396,27 @@ func (q *Queries) ListDVRSegmentRepairChapters(ctx context.Context, arg ListDVRS
 	return items, nil
 }
 
-const listDVRSegmentsLackedByReclaimedChapters = `-- name: ListDVRSegmentsLackedByReclaimedChapters :many
+const listDVRSegmentsLackedByPublishedChapters = `-- name: ListDVRSegmentsLackedByPublishedChapters :many
 SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key
 FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = $1::uuid
 JOIN foghorn.dvr_segments s
   ON s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
-WHERE c.artifact_hash = $1 AND c.state = 'reclaimed'
+WHERE c.artifact_hash = $2 AND c.state IN ('finalized', 'frozen', 'reclaimed')
   AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
+  AND (s.sequence = ANY(c.source_omitted_sequences)
+    OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+    OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+    OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
 ORDER BY s.media_start_ms
 `
 
-type ListDVRSegmentsLackedByReclaimedChaptersRow struct {
+type ListDVRSegmentsLackedByPublishedChaptersParams struct {
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+type ListDVRSegmentsLackedByPublishedChaptersRow struct {
 	ChapterID    string `db:"chapter_id" json:"chapter_id"`
 	SegmentName  string `db:"segment_name" json:"segment_name"`
 	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
@@ -432,18 +424,18 @@ type ListDVRSegmentsLackedByReclaimedChaptersRow struct {
 	S3Key        string `db:"s3_key" json:"s3_key"`
 }
 
-// Stored rows whose media starts in a reclaimed chapter's range. Reclaim took
-// every segment the chapter's media holds, so a stored one in its range was
-// added after: an operator repair whose rebuild of the chapter is pending.
-func (q *Queries) ListDVRSegmentsLackedByReclaimedChapters(ctx context.Context, artifactHash string) ([]ListDVRSegmentsLackedByReclaimedChaptersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listDVRSegmentsLackedByReclaimedChapters, artifactHash)
+// Stored rows whose media starts in the range of a chapter with published
+// media that its media does not hold: recorded after its finalize attempt
+// read the ledger, left out by it, or outside its media span.
+func (q *Queries) ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRSegmentsLackedByPublishedChapters, arg.TenantID, arg.ArtifactHash)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListDVRSegmentsLackedByReclaimedChaptersRow{}
+	items := []ListDVRSegmentsLackedByPublishedChaptersRow{}
 	for rows.Next() {
-		var i ListDVRSegmentsLackedByReclaimedChaptersRow
+		var i ListDVRSegmentsLackedByPublishedChaptersRow
 		if err := rows.Scan(
 			&i.ChapterID,
 			&i.SegmentName,

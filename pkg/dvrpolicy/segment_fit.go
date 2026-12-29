@@ -44,11 +44,12 @@ type LedgerGap struct {
 }
 
 // SegmentPlacement is a restored segment's derived ledger timing and the gap
-// it fills.
+// it fills, or, with OnLostRow, the timing of the lost_local row it restores.
 type SegmentPlacement struct {
 	Name                       string
 	StartMs, EndMs, DurationMs int64
 	Gap                        LedgerGap
+	OnLostRow                  bool
 }
 
 // SegmentRefusal is a segment that is not added, with the reason.

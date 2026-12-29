@@ -6,23 +6,28 @@
 # services: bridge cli commodore edge foghorn purser quartermaster
 # An operator restores DVR segments the recording's ledger lacks with
 # `asset restore-segments`, into a chapter that was reclaimed without them.
-# A recording on edge A runs while five of its segments lose their ledger rows
-# and stored copies, as segments Helmsman never recorded: three keep their
-# files on edge A, two survive only as copies in a folder and lose their edge
-# files too. The chapter finalizes from the rows left, with four holes, freezes
-# and is reclaimed, so no stored segment of it is left.
-# Before the repair the ledger has four gaps and the published chapter four
-# timestamp jumps. A dry run from the edge changes no ledger row, chapter,
-# publication or audit. Applied from the edge, the three edge files fill two
-# gaps, timed from their media, and the chapter is rebuilt from its published
-# media and the restored segments and published as an operator repair; the
-# rows' stored copies are reclaimed like the rest of the chapter. Applied from
-# the folder, the copies fill the other two gaps and a 3 s cut of one copy is
-# refused with the reason. Then: the ledger has no gap, the published chapter
-# no jump, every replica of the cell's Foghorn routes a viewer that reads the
-# chapter's whole span, and repeated runs from either source add nothing.
+# A recording on edge A runs while five of its segments lose their stored
+# copies. Three, as segments Helmsman never recorded, lose their ledger rows
+# and their entries in edge A's playlist and segment clock journal, so no
+# startup reconcile can record them again; their files stay on edge A. Two
+# lose their edge files too and survive only as copies in a folder; their rows
+# keep their timing as lost_local, as Helmsman's startup reconcile leaves a
+# row whose file is gone. The chapter finalizes from the stored rows, with four
+# holes, freezes and is reclaimed, so no stored segment of it is left.
+# Before the repair the ledger has two gaps and two lost rows, and the
+# published chapter four timestamp jumps. A dry run from the edge changes no
+# ledger row, chapter, publication or audit. Applied from the edge, the three
+# edge files fill the two gaps, timed from their media, and the chapter is
+# rebuilt from its published media and the restored segments and published as
+# an operator repair; the rows' stored copies are reclaimed like the rest of
+# the chapter. Applied from the folder, each copy restores its lost row at the
+# row's own timing and a 3 s cut of one copy is refused with the reason. Then:
+# the ledger has no gap and no lost row, the published chapter no jump, every
+# replica of the cell's Foghorn routes a viewer that reads the chapter's whole
+# span, and repeated runs from either source add nothing.
 # Catches: prod, recordings whose untracked segment files were never added to
-# the ledger, leaving chapters with holes that no operator command could fill.
+# the ledger, or whose rows a startup reconcile left lost_local, leaving
+# chapters with holes that no operator command could fill.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -38,8 +43,8 @@ STORAGE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
 PUSH=${STACK_SEGMENT_REPAIR_PUSH_SECONDS:-600}
 CHAPTER_SECONDS=86400
 # Ledger ranks (1-based, in sequence order) of the segments that lose their
-# rows: two runs restored from the edge and two from the folder, so each
-# source has two runs to time its media by.
+# media: two runs restored from the edge, whose rows go, and two from the
+# folder, whose rows become lost_local.
 EDGE_RANKS='4 7 8'
 FOLDER_RANKS='11 14'
 LAST_RANK=16
@@ -153,10 +158,53 @@ for rank in $EDGE_RANKS $FOLDER_RANKS; do
   s3_delete "s3://$BUCKET/$object" || { fail "delete the stored copy of segment $rank"; finish; }
 done
 names_sql=$(printf "'%s'," "${LOST[@]}")
-fpg "DELETE FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${names_sql%,})" >/dev/null
-echo "    lost: ${LOST[*]}"
+EDGE_LOST=() FOLDER_LOST=()
+for rank in $EDGE_RANKS; do EDGE_LOST+=("$(name_at "$rank")"); done
+for rank in $FOLDER_RANKS; do FOLDER_LOST+=("$(name_at "$rank")"); done
+edge_sql=$(printf "'%s'," "${EDGE_LOST[@]}")
+folder_sql=$(printf "'%s'," "${FOLDER_LOST[@]}")
+fpg "DELETE FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${edge_sql%,})" >/dev/null
+fpg "UPDATE foghorn.dvr_segments SET status='lost_local', drop_reason='missing_at_startup', dropped_at=NOW(), size_bytes=NULL
+  WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,})" >/dev/null
+echo "    rows gone: ${EDGE_LOST[*]}; rows lost_local: ${FOLDER_LOST[*]}"
 stop_publisher "$PUB" || { fail 'the publisher did not end'; finish; }
 PUB=''
+recording_ended() {
+  local ended
+  ended=$(fpg "SELECT status || '|' || COALESCE(ended_at::text,'') FROM foghorn.artifacts WHERE artifact_hash='$DVR'")
+  echo "    recording: $ended"
+  [[ "$ended" != *'|' ]]
+}
+eventually 600 'the recording ends' recording_ended || finish
+# The writer has ended: drop the edge files' entries from the playlist and the
+# segment clock journal, the timing sources of Helmsman's startup reconcile.
+# Every entry carries its own program date time; an entry after a dropped one
+# without it would take the dropped entry's clock, so the setup stops there.
+recording_dir=${segments_dir%/segments}
+drop=$(printf '%s|' "${EDGE_LOST[@]}")
+stack_exec "$REC_EDGE" sh -c '
+  set -e
+  m="$1/$2.m3u8"; j="$1/.segment-clocks"
+  if [ -f "$m" ]; then
+    awk -v drop="$3" '"'"'BEGIN { n = split(drop, d, "|"); for (i = 1; i <= n; i++) if (d[i] != "") gone[d[i]] = 1 }
+      /^#EXTINF|^#EXT-X-PROGRAM-DATE-TIME/ { held = held $0 "\n"; next }
+      /^#/ { if (held == "") print; else held = held $0 "\n"; next }
+      { f = $0; sub(/.*\//, "", f); if (f in gone) { held = ""; cut = 1; next }
+        if (cut && held !~ /PROGRAM-DATE-TIME/) exit 3
+        printf "%s%s\n", held, $0; held = ""; cut = 0 }'"'"' "$m" >"$m.tmp"
+    mv "$m.tmp" "$m"
+  fi
+  if [ -f "$j" ]; then
+    awk -F"\t" -v drop="$3" '"'"'BEGIN { n = split(drop, d, "|"); for (i = 1; i <= n; i++) if (d[i] != "") gone[d[i]] = 1 } !($1 in gone)'"'"' "$j" >"$j.tmp"
+    mv "$j.tmp" "$j"
+  fi' sh "$recording_dir" "$DVR" "$drop" ||
+  { fail 'drop the edge files from the playlist and clock journal (exit 3: an entry after one has no clock of its own)'; finish; }
+for name in "${EDGE_LOST[@]}"; do
+  if stack_exec "$REC_EDGE" grep -qs "$name" "$recording_dir/$DVR.m3u8" "$recording_dir/.segment-clocks"; then
+    fail "setup: $name is still in the playlist or clock journal"
+    finish
+  fi
+done
 
 DVR_ID=$(pg commodore "SELECT id FROM commodore.dvr_recordings WHERE tenant_id='$STACK_TENANT_ID' AND dvr_hash='$DVR'")
 chapter_reclaimed() {
@@ -192,8 +240,10 @@ audit_counts() {
     (SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR')"
 }
 
-log "before the repair the ledger has four gaps and the published chapter four jumps"
-check 'the ledger has four gaps' test "$(ledger_gaps)" = 4
+lost_rows() { fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND status='lost_local'"; }
+log "before the repair the ledger has two gaps and two lost rows, and the published chapter four jumps"
+check 'the ledger has two gaps' test "$(ledger_gaps)" = 2
+check 'the ledger has two lost rows' test "$(lost_rows)" = 2
 read -r JUMPS SPAN <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${SPAN} ms span"
 check 'the published chapter has four timestamp jumps' test "$JUMPS" = 4
@@ -208,6 +258,7 @@ if ! operator asset restore-segments "$DVR" --from-edge >"$work/dry.out" 2>"$wor
 fi
 sed 's/^/    /' "$work/dry.out"
 check 'the dry run places the three edge files' grep -q 'Segments to add (3)' "$work/dry.out"
+check 'the dry run reports the two lost rows' grep -q '2 rows without media (lost)' "$work/dry.out"
 check 'the dry run shows the chapter going from 4 holes to 2' grep -q 'holes 4 -> 2' "$work/dry.out"
 check 'the dry run says nothing changed' grep -q '^Dry run' "$work/dry.out"
 check 'the dry run left the ledger, the publications and the audit alone' test "$(audit_counts)" = "$BEFORE"
@@ -223,13 +274,13 @@ check 'the edge repair is audited with its three segments' test \
   "$(fpg "SELECT source || ' ' || cardinality(segment_names) || ' ' || cardinality(chapter_ids) FROM foghorn.operator_dvr_segment_repairs WHERE artifact_hash='$DVR'")" = 'edge 3 1'
 check 'the rebuilt chapter is published as an operator repair' test \
   "$(fpg "SELECT count(*) FROM foghorn.operator_asset_restores WHERE artifact_hash='$CHASH'")" -gt "$(cut -d'|' -f2 <<<"$BEFORE")"
-check 'the ledger has two gaps left' test "$(ledger_gaps)" = 2
+check 'the ledger has no gap left, only the two lost rows' test "$(ledger_gaps)/$(lost_rows)" = 0/2
 read -r JUMPS _ <<<"$(published_jumps)"
 check 'the published chapter has two jumps left' test "$JUMPS" = 2
 check "the restored rows' stored copies are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${names_sql%,}) AND status <> 'reclaimed'")" = 0
 
-log "applied from the folder, the copies fill the other gaps and a misfit is refused"
+log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
 ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/copies/$first_copy" -t 3 -map 0 -c copy -f mpegts "$work/copies/misfit-$first_copy" ||
   { fail 'cut a misfit copy'; finish; }
@@ -238,9 +289,13 @@ if ! operator asset restore-segments "$DVR" --from "$work/copies" --apply >"$wor
   finish
 fi
 sed 's/^/    /' "$work/folder.out"
-check 'the folder repair adds the two copies' grep -q 'Segments to add (2)' "$work/folder.out"
+check 'the folder repair places the two copies' grep -q 'Segments to add (2)' "$work/folder.out"
+check 'each copy is placed on its lost row' test "$(grep -c 'on its lost row' "$work/folder.out")" = 2
+check 'the folder repair restores two lost rows' grep -q 'restored the media of 2 lost rows' "$work/folder.out"
 check 'the 3 s cut is refused with the reason' grep -Eq "misfit-$first_copy: .*(fills|overlaps)" "$work/folder.out"
-check 'the ledger has no gap' test "$(ledger_gaps)" = 0
+check 'the ledger has no gap and no lost row' test "$(ledger_gaps)/$(lost_rows)" = 0/0
+check "the restored lost rows keep their sequence and are reclaimed with the chapter" test \
+  "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 2
 read -r JUMPS FULL <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${FULL} ms span"
 check 'the published chapter has no jump' test "$JUMPS" = 0

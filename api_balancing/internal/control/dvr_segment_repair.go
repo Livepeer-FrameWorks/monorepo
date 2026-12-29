@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,10 +52,19 @@ const (
 // segmentRepairEdgeFile is one file of a node's listing, kept with the edge
 // request: in_ledger, stored, uploading or failed.
 type segmentRepairEdgeFile struct {
-	Name  string `json:"name"`
-	Size  int64  `json:"size"`
-	State string `json:"state"`
-	Error string `json:"error,omitempty"`
+	Name  string                `json:"name"`
+	Size  int64                 `json:"size"`
+	State string                `json:"state"`
+	Error string                `json:"error,omitempty"`
+	Lost  *segmentRepairLostRow `json:"lost,omitempty"`
+}
+
+// segmentRepairLostRow is the timing of the lost_local row a file's media
+// would restore.
+type segmentRepairLostRow struct {
+	MediaStartMs int64 `json:"media_start_ms"`
+	MediaEndMs   int64 `json:"media_end_ms"`
+	DurationMs   int64 `json:"duration_ms"`
 }
 
 type segmentRepairRecording struct {
@@ -93,23 +103,6 @@ func loadSegmentRepairRecording(ctx context.Context, tenantID, hash string) (seg
 }
 
 func (r segmentRepairRecording) key(name string) string { return r.prefix + "/segments/" + name }
-
-// existingSegmentNames returns which of names have a ledger row.
-func existingSegmentNames(ctx context.Context, q *foghorndb.Queries, hash string, names []string) (map[string]foghorndb.ListExistingDVRSegmentsRow, error) {
-	out := make(map[string]foghorndb.ListExistingDVRSegmentsRow, len(names))
-	for start := 0; start < len(names); start += dvrSegmentLookupChunk {
-		rows, err := q.ListExistingDVRSegments(context.WithoutCancel(ctx), foghorndb.ListExistingDVRSegmentsParams{
-			ArtifactHash: hash, SegmentNames: names[start:min(start+dvrSegmentLookupChunk, len(names))],
-		})
-		if err != nil {
-			return nil, err
-		}
-		for _, row := range rows {
-			out[row.SegmentName] = row
-		}
-	}
-	return out, nil
-}
 
 // storedSize reports whether storage holds key and its size.
 func storedSize(ctx context.Context, key string) (bool, int64, error) {
@@ -159,7 +152,11 @@ func PlanDVRSegmentRepair(ctx context.Context, req *foghornpb.PlanDVRSegmentRepa
 				if urlErr != nil {
 					return nil, status.Errorf(codes.Unavailable, "presign %s: %v", f.Name, urlErr)
 				}
-				resp.Candidates = append(resp.Candidates, &foghornpb.DVRSegmentRepairCandidate{SegmentName: f.Name, SizeBytes: f.Size, Stored: true, DownloadUrl: url})
+				c := &foghornpb.DVRSegmentRepairCandidate{SegmentName: f.Name, SizeBytes: f.Size, Stored: true, DownloadUrl: url}
+				if f.Lost != nil {
+					c.LostRow = &foghornpb.DVRSegmentRepairLostRow{MediaStartMs: f.Lost.MediaStartMs, MediaEndMs: f.Lost.MediaEndMs, DurationMs: f.Lost.DurationMs}
+				}
+				resp.Candidates = append(resp.Candidates, c)
 			default:
 				failures = append(failures, fmt.Sprintf("%s: %s", f.Name, f.Error))
 			}
@@ -174,17 +171,21 @@ func PlanDVRSegmentRepair(ctx context.Context, req *foghornpb.PlanDVRSegmentRepa
 			seen[f.GetSegmentName()] = true
 			names = append(names, f.GetSegmentName())
 		}
-		existing, lookupErr := existingSegmentNames(ctx, q, rec.hash, names)
+		existing, lookupErr := segmentRepairRows(ctx, q, rec, names)
 		if lookupErr != nil {
 			return nil, status.Errorf(codes.Unavailable, "read ledger: %v", lookupErr)
 		}
 		for _, f := range files {
 			name := f.GetSegmentName()
-			if _, ok := existing[name]; ok {
+			row, ok := existing[name]
+			if ok && row.Status != "lost_local" {
 				resp.InLedger = append(resp.InLedger, name)
 				continue
 			}
 			c := &foghornpb.DVRSegmentRepairCandidate{SegmentName: name, SizeBytes: f.GetSizeBytes()}
+			if ok {
+				c.LostRow = &foghornpb.DVRSegmentRepairLostRow{MediaStartMs: row.MediaStartMs, MediaEndMs: row.MediaEndMs, DurationMs: row.DurationMs}
+			}
 			exists, size, headErr := storedSize(ctx, rec.key(name))
 			if headErr != nil {
 				return nil, status.Errorf(codes.Unavailable, "read storage for %s: %v", name, headErr)
@@ -234,7 +235,29 @@ func PlanDVRSegmentRepair(ctx context.Context, req *foghornpb.PlanDVRSegmentRepa
 	if resp.LedgerRows, err = q.CountDVRLedgerRows(ctx, rec.hash); err != nil {
 		return nil, status.Errorf(codes.Unavailable, "count ledger rows: %v", err)
 	}
+	lost, err := q.CountLostDVRSegments(ctx, foghorndb.CountLostDVRSegmentsParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "count lost rows: %v", err)
+	}
+	resp.LostRows, resp.LostMs = lost.Rows, lost.DurationMs
 	return resp, nil
+}
+
+// segmentRepairRows returns the ledger rows of names in the recording.
+func segmentRepairRows(ctx context.Context, q *foghorndb.Queries, rec segmentRepairRecording, names []string) (map[string]foghorndb.ListArrivedDVRSegmentRowsRow, error) {
+	out := make(map[string]foghorndb.ListArrivedDVRSegmentRowsRow, len(names))
+	for start := 0; start < len(names); start += dvrSegmentLookupChunk {
+		rows, err := q.ListArrivedDVRSegmentRows(context.WithoutCancel(ctx), foghorndb.ListArrivedDVRSegmentRowsParams{
+			TenantID: rec.tenantID, ArtifactHash: rec.hash, SegmentNames: names[start:min(start+dvrSegmentLookupChunk, len(names))],
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out[row.SegmentName] = row
+		}
+	}
+	return out, nil
 }
 
 // planEdgeFiles starts or reads the edge request of a from_edge plan. It
@@ -286,19 +309,33 @@ func planEdgeFiles(ctx context.Context, rec segmentRepairRecording, requestID st
 	return false, files, nil
 }
 
-// segmentRepairChapters lists the recording's chapters, each reclaimed one
-// with the stored rows its media lacks.
+// segmentRepairChapters lists the recording's chapters. A chapter whose
+// published media the ledger cannot supply carries the stored rows its media
+// lacks; only a splice of its published file adds them.
 func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmentRepairRecording) ([]*foghornpb.DVRSegmentRepairChapter, error) {
 	rows, err := q.ListDVRSegmentRepairChapters(ctx, foghorndb.ListDVRSegmentRepairChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read chapters: %v", err)
 	}
-	lacking, err := q.ListDVRSegmentsLackedByReclaimedChapters(ctx, rec.hash)
+	splice, err := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "read repaired segments: %v", err)
+		return nil, status.Errorf(codes.Unavailable, "read chapter ledger supply: %v", err)
+	}
+	spliced := map[string]bool{}
+	shortfall := map[string]string{}
+	for _, c := range splice {
+		spliced[c.ChapterID] = true
+		shortfall[c.ChapterID] = c.Reason
+	}
+	lacking, err := q.ListDVRSegmentsLackedByPublishedChapters(ctx, foghorndb.ListDVRSegmentsLackedByPublishedChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read segments the chapters lack: %v", err)
 	}
 	byChapter := map[string][]*foghornpb.DVRSegmentRepairRow{}
 	for _, l := range lacking {
+		if !spliced[l.ChapterID] {
+			continue
+		}
 		url, urlErr := s3Client.GeneratePresignedGET(l.S3Key, segmentRepairURLTTL)
 		if urlErr != nil {
 			return nil, status.Errorf(codes.Unavailable, "presign %s: %v", l.SegmentName, urlErr)
@@ -312,7 +349,8 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 		out = append(out, &foghornpb.DVRSegmentRepairChapter{
 			ChapterId: c.ChapterID, PlaybackId: c.PlaybackID, PlaybackArtifactHash: c.PlaybackArtifactHash, State: c.State,
 			StartMs: c.StartMs, EndMs: c.EndMs, ActualMediaStartMs: c.ActualMediaStartMs, ActualMediaEndMs: c.ActualMediaEndMs,
-			DurationMs: c.DurationMs, Lacking: byChapter[c.ChapterID],
+			DurationMs: c.DurationMs, Lacking: byChapter[c.ChapterID], RebuiltFromPublished: spliced[c.ChapterID],
+			LedgerShortfall: shortfall[c.ChapterID],
 		})
 	}
 	return out, nil
@@ -320,10 +358,13 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 
 // CommitDVRSegmentRepair answers foghornpb.DVRControlService.CommitDVRSegmentRepair.
 // Every segment is checked before any row is written: storage holds its
-// object with the planned size, and together with the ledger's rows the
-// segments fill whole gaps without overlap (dvrpolicy.CheckPlacements). A
-// segment the ledger already holds with the same timing is skipped, so a
-// repeated commit inserts nothing.
+// object with the planned size; a segment without a row fills, together with
+// the ledger's rows, whole gaps without overlap (dvrpolicy.CheckPlacements);
+// a segment of a lost_local row matches that row's timing within
+// dvrpolicy.SegmentFitToleranceMs. The rows are written by
+// StoreArrivedDVRSegmentsTx and the chapters rebuilt by
+// RebuildChaptersForArrivedDVRSegments. A segment whose row already holds
+// media with the same timing is skipped, so a repeated commit changes nothing.
 func CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegmentRepairRequest, actor string) (*foghornpb.CommitDVRSegmentRepairResponse, error) {
 	rec, err := loadSegmentRepairRecording(ctx, req.GetTenantId(), req.GetDvrHash())
 	if err != nil {
@@ -366,7 +407,7 @@ func CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegment
 		seen[name] = true
 		names = append(names, name)
 	}
-	existing, err := existingSegmentNames(ctx, q, rec.hash, names)
+	existing, err := segmentRepairRows(ctx, q, rec, names)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read ledger: %v", err)
 	}
@@ -374,10 +415,14 @@ func CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegment
 	var placed []dvrpolicy.LedgerSpan
 	lo, hi := int64(1<<62), int64(0)
 	for _, s := range segments {
-		if row, ok := existing[s.GetSegmentName()]; ok {
-			if row.MediaStartMs != s.GetMediaStartMs() || row.MediaEndMs != s.GetMediaEndMs() {
-				return nil, status.Errorf(codes.FailedPrecondition, "%s has a ledger row with other timing", s.GetSegmentName())
-			}
+		row, ok := existing[s.GetSegmentName()]
+		if ok && (!withinSegmentFit(row.MediaStartMs, s.GetMediaStartMs()) || !withinSegmentFit(row.MediaEndMs, s.GetMediaEndMs()) ||
+			!withinSegmentFit(row.DurationMs, s.GetDurationMs())) {
+			return nil, status.Errorf(codes.FailedPrecondition, "%s: its %s ledger row runs %s - %s (%d ms), the copy %s - %s (%d ms)",
+				s.GetSegmentName(), row.Status, dvrpolicy.WallTime(row.MediaStartMs), dvrpolicy.WallTime(row.MediaEndMs), row.DurationMs,
+				dvrpolicy.WallTime(s.GetMediaStartMs()), dvrpolicy.WallTime(s.GetMediaEndMs()), s.GetDurationMs())
+		}
+		if ok && row.Status != "lost_local" {
 			continue
 		}
 		exists, size, headErr := storedSize(ctx, rec.key(s.GetSegmentName()))
@@ -388,117 +433,108 @@ func CommitDVRSegmentRepair(ctx context.Context, req *foghornpb.CommitDVRSegment
 			return nil, status.Errorf(codes.FailedPrecondition, "storage does not hold %s with %d bytes", s.GetSegmentName(), s.GetSizeBytes())
 		}
 		add = append(add, s)
-		placed = append(placed, dvrpolicy.LedgerSpan{Name: s.GetSegmentName(), StartMs: s.GetMediaStartMs(), EndMs: s.GetMediaEndMs()})
-		lo, hi = min(lo, s.GetMediaStartMs()), max(hi, s.GetMediaEndMs())
+		if !ok {
+			placed = append(placed, dvrpolicy.LedgerSpan{Name: s.GetSegmentName(), StartMs: s.GetMediaStartMs(), EndMs: s.GetMediaEndMs()})
+			lo, hi = min(lo, s.GetMediaStartMs()), max(hi, s.GetMediaEndMs())
+		}
 	}
 	if len(add) == 0 {
 		return &foghornpb.CommitDVRSegmentRepairResponse{}, nil
 	}
-	rows, err := ListDVRSegmentsForRange(ctx, rec.hash, lo-segmentRepairRangeMarginMs, hi+segmentRepairRangeMarginMs)
-	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "read ledger: %v", err)
-	}
-	spans := make([]dvrpolicy.LedgerSpan, len(rows))
-	for i, r := range rows {
-		spans[i] = dvrpolicy.LedgerSpan{Name: r.SegmentName, StartMs: r.MediaStartMs, EndMs: r.MediaEndMs}
-	}
-	if refused := dvrpolicy.CheckPlacements(spans, placed); len(refused) > 0 {
-		reasons := make([]string, len(refused))
-		for i, r := range refused {
-			reasons[i] = r.Name + ": " + r.Reason
+	if len(placed) > 0 {
+		rows, rangeErr := ListDVRSegmentsForRange(ctx, rec.hash, lo-segmentRepairRangeMarginMs, hi+segmentRepairRangeMarginMs)
+		if rangeErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read ledger: %v", rangeErr)
 		}
-		return nil, status.Errorf(codes.FailedPrecondition, "segments do not fill ledger gaps: %s", strings.Join(reasons, "; "))
+		spans := make([]dvrpolicy.LedgerSpan, len(rows))
+		for i, r := range rows {
+			spans[i] = dvrpolicy.LedgerSpan{Name: r.SegmentName, StartMs: r.MediaStartMs, EndMs: r.MediaEndMs}
+		}
+		if refused := dvrpolicy.CheckPlacements(spans, placed); len(refused) > 0 {
+			reasons := make([]string, len(refused))
+			for i, r := range refused {
+				reasons[i] = r.Name + ": " + r.Reason
+			}
+			return nil, status.Errorf(codes.FailedPrecondition, "segments do not fill ledger gaps: %s", strings.Join(reasons, "; "))
+		}
 	}
 
+	arrived := make([]ArrivedDVRSegment, len(add))
+	for i, s := range add {
+		arrived[i] = ArrivedDVRSegment{
+			SegmentName: s.GetSegmentName(), MediaStartMs: s.GetMediaStartMs(), MediaEndMs: s.GetMediaEndMs(), DurationMs: s.GetDurationMs(),
+			SizeBytes: s.GetSizeBytes(), S3Key: rec.key(s.GetSegmentName()), Stored: true, NodeID: sourceNode,
+		}
+	}
 	repairID := uuid.NewString()
-	var inserted []string
+	var result ArrivedDVRSegmentsResult
 	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
 		qtx := foghorndb.New(tx)
 		if _, lockErr := qtx.LockDVRSegmentParent(ctx, foghorndb.LockDVRSegmentParentParams{ArtifactHash: rec.hash, TenantID: rec.tenantID}); lockErr != nil {
 			return fmt.Errorf("lock recording: %w", lockErr)
 		}
-		addNames := make([]string, len(add))
-		for i, s := range add {
-			addNames[i] = s.GetSegmentName()
+		var storeErr error
+		if result, storeErr = StoreArrivedDVRSegmentsTx(ctx, tx, rec.tenantID, rec.hash, arrived); storeErr != nil {
+			return storeErr
 		}
-		raced, lookupErr := existingSegmentNames(ctx, qtx, rec.hash, addNames)
-		if lookupErr != nil {
-			return lookupErr
+		if len(result.Refused) > 0 {
+			reasons := make([]string, 0, len(result.Refused))
+			for name, reason := range result.Refused {
+				reasons = append(reasons, name+": "+reason.Error())
+			}
+			sort.Strings(reasons)
+			return status.Errorf(codes.Aborted, "the ledger changed during the repair; run it again (%s)", strings.Join(reasons, "; "))
 		}
-		if len(raced) > 0 {
-			return status.Error(codes.Aborted, "the ledger changed during the repair; run it again")
+		changed := append(append([]string(nil), result.Inserted...), result.Restored...)
+		if len(changed) == 0 {
+			return nil
 		}
-		next, seqErr := qtx.GetNextDVRSegmentSequence(ctx, rec.hash)
-		if seqErr != nil {
-			return seqErr
-		}
-		params := foghorndb.InsertRepairedDVRSegmentsParams{ArtifactHash: rec.hash, NodeID: sourceNode}
+		sequences := make([]int64, len(changed))
 		var filled int64
-		for i, s := range add {
-			params.SegmentNames = append(params.SegmentNames, s.GetSegmentName())
-			params.Sequences = append(params.Sequences, next+int64(i))
-			params.MediaStartMs = append(params.MediaStartMs, s.GetMediaStartMs())
-			params.MediaEndMs = append(params.MediaEndMs, s.GetMediaEndMs())
-			params.DurationMs = append(params.DurationMs, s.GetDurationMs())
-			params.SizeBytes = append(params.SizeBytes, s.GetSizeBytes())
-			params.S3Keys = append(params.S3Keys, rec.key(s.GetSegmentName()))
-			filled += s.GetDurationMs()
+		durations := map[string]int64{}
+		for _, a := range arrived {
+			durations[a.SegmentName] = a.DurationMs
 		}
-		if insertErr := qtx.InsertRepairedDVRSegments(ctx, params); insertErr != nil {
-			return insertErr
+		for i, name := range changed {
+			sequences[i] = result.Sequences[name]
+			filled += durations[name]
 		}
-		inserted = params.SegmentNames
 		return qtx.RecordOperatorDVRSegmentRepair(ctx, foghorndb.RecordOperatorDVRSegmentRepairParams{
 			RepairID: repairID, TenantID: rec.tenantID, ArtifactHash: rec.hash, ActorUserID: actor, Source: source,
-			SourceNodeID: sourceNode, SegmentNames: params.SegmentNames, SegmentSequences: params.Sequences, FilledMs: filled,
+			SourceNodeID: sourceNode, SegmentNames: changed, SegmentSequences: sequences, FilledMs: filled,
 		})
 	})
 	if err != nil {
 		if _, ok := status.FromError(err); ok && status.Code(err) != codes.Unknown {
 			return nil, err
 		}
-		return nil, status.Errorf(codes.Unavailable, "insert segments: %v", err)
+		return nil, status.Errorf(codes.Unavailable, "store segments: %v", err)
 	}
-	resp := &foghornpb.CommitDVRSegmentRepairResponse{RepairId: repairID, Inserted: inserted}
+	if len(result.Inserted)+len(result.Restored) == 0 {
+		return &foghornpb.CommitDVRSegmentRepairResponse{}, nil
+	}
+	resp := &foghornpb.CommitDVRSegmentRepairResponse{RepairId: repairID, Inserted: result.Inserted, Restored: result.Restored}
 
-	// Chapters that are not reclaimed are finalized again from their stored
-	// segments by the normal path. A reclaimed chapter's other segments are
-	// gone; its media is rebuilt by the operator from its published file, so
-	// its segments are kept out of that path, which would reopen it.
-	chapters, err := foghorndb.New(db).ListDVRSegmentRepairChapters(ctx, foghorndb.ListDVRSegmentRepairChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
+	// Chapters the ledger can rebuild are finalized again by the normal path;
+	// a chapter whose published media it cannot supply is listed by the next
+	// plan with the rows its media lacks, and the CLI splices them in.
+	rebuilt, err := RebuildChaptersForArrivedDVRSegments(ctx, rec.tenantID, rec.hash, result.Stored)
 	if err != nil {
-		return resp, status.Errorf(codes.Unavailable, "segments added; read chapters: %v", err)
+		return resp, status.Errorf(codes.Unavailable, "segments stored; rebuild chapters: %v", err)
 	}
-	var refinalize []string
-	for _, s := range add {
-		owner := ""
-		for _, c := range chapters {
-			if c.StartMs <= s.GetMediaStartMs() && s.GetMediaStartMs() < c.EndMs {
-				owner = c.State
-			}
-		}
-		if owner != ChapterStateReclaimed {
-			refinalize = append(refinalize, s.GetSegmentName())
-		}
-	}
-	if len(refinalize) > 0 {
-		requeued, requeueErr := RefinalizeChaptersForStoredSegments(ctx, rec.tenantID, rec.hash, "", refinalize)
-		if requeueErr != nil {
-			return resp, status.Errorf(codes.Unavailable, "segments added; requeue chapters: %v", requeueErr)
-		}
-		for _, c := range requeued {
-			resp.RequeuedChapterIds = append(resp.RequeuedChapterIds, c.ChapterID)
-		}
+	for _, c := range rebuilt.Requeued {
+		resp.RequeuedChapterIds = append(resp.RequeuedChapterIds, c.ChapterID)
 	}
 	return resp, nil
 }
 
 // SettleDVRSegmentRepairChapter answers
 // foghornpb.DVRControlService.SettleDVRSegmentRepairChapter. The chapter must
-// be reclaimed and its playback artifact's media published by an operator
-// restore after every named segment was stored; the segments are then held
-// by the chapter, so they are reclaimed as reclaim would: object deleted,
-// row reclaimed.
+// lack stored segments while its ledger cannot supply its published media
+// (ListDVRChaptersAwaitingSplice), and its playback artifact's media must be
+// published by an operator restore after every named segment was stored; the
+// segments are then held by the chapter, so they are reclaimed as reclaim
+// would: object deleted, row reclaimed.
 func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
 	rec, err := loadSegmentRepairRecording(ctx, req.GetTenantId(), req.GetDvrHash())
 	if err != nil {
@@ -516,8 +552,13 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read chapter: %v", err)
 	}
-	if chapter.State != ChapterStateReclaimed {
-		return nil, status.Errorf(codes.FailedPrecondition, "chapter is %s; only a reclaimed chapter's media is rebuilt by the operator", chapter.State)
+	splice, err := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "read chapter ledger supply: %v", err)
+	}
+	if !slices.ContainsFunc(splice, func(c DVRChapterAwaitingSplice) bool { return c.ChapterID == req.GetChapterId() }) {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"chapter is %s and lacks no stored segment its ledger cannot rebuild; only such a chapter's media is rebuilt by the operator", chapter.State)
 	}
 	stored, err := q.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
 		ArtifactHash: rec.hash, SegmentNames: names, StartMs: chapter.StartMs, EndMs: chapter.EndMs,
@@ -600,8 +641,8 @@ func SendLocalDVRRepairList(nodeID string, req *ipcpb.DVRRepairListRequest) erro
 const segmentRepairReportTimeout = 2 * time.Minute
 
 // processDVRRepairFiles records a node's listing for an edge request it was
-// sent, and orders the upload of the files that have no ledger row and that
-// storage does not already hold with their size.
+// sent, and orders the upload of the files whose row is absent or lost_local
+// and that storage does not already hold with their size.
 func processDVRRepairFiles(msg *ipcpb.DVRRepairFiles, nodeID string, stream ipcpb.HelmsmanControl_ConnectServer, logger logging.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), segmentRepairReportTimeout)
 	defer cancel()
@@ -633,7 +674,7 @@ func processDVRRepairFiles(msg *ipcpb.DVRRepairFiles, nodeID string, stream ipcp
 		return
 	}
 	names, files := segmentRepairListedFiles(msg.GetFiles())
-	existing, err := existingSegmentNames(ctx, q, rec.hash, names)
+	existing, err := segmentRepairRows(ctx, q, rec, names)
 	if err != nil {
 		record(nil, "read ledger: "+err.Error(), true)
 		return
@@ -641,9 +682,12 @@ func processDVRRepairFiles(msg *ipcpb.DVRRepairFiles, nodeID string, stream ipcp
 	order := &ipcpb.DVRRepairUploadOrder{RequestId: row.RequestID, DvrHash: rec.hash}
 	for i := range files {
 		f := &files[i]
-		if _, ok := existing[f.Name]; ok {
-			f.State = "in_ledger"
-			continue
+		if ledgerRow, ok := existing[f.Name]; ok {
+			if ledgerRow.Status != "lost_local" {
+				f.State = "in_ledger"
+				continue
+			}
+			f.Lost = &segmentRepairLostRow{MediaStartMs: ledgerRow.MediaStartMs, MediaEndMs: ledgerRow.MediaEndMs, DurationMs: ledgerRow.DurationMs}
 		}
 		exists, size, headErr := storedSize(ctx, rec.key(f.Name))
 		if headErr == nil && exists && size == f.Size {

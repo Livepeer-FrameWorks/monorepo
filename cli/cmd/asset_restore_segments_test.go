@@ -20,10 +20,14 @@ type fakeSegmentRepair struct {
 	reclaim  bool
 	settled  []*foghornpb.SettleDVRSegmentRepairChapterRequest
 	settledN map[string]bool
+	// lost names ledger rows that hold timing but no media (lost_local).
+	lost map[string]bool
+	// edge names the files the recording's node holds, for from_edge.
+	edge []int64
 }
 
 func newFakeSegmentRepair() *fakeSegmentRepair {
-	f := &fakeSegmentRepair{t0: 1_796_000_000_000, ledger: map[string][2]int64{}, settledN: map[string]bool{}}
+	f := &fakeSegmentRepair{t0: 1_796_000_000_000, ledger: map[string][2]int64{}, settledN: map[string]bool{}, lost: map[string]bool{}}
 	for _, n := range []int64{1, 2, 3, 4, 7, 8} {
 		f.ledger[segName(n)] = [2]int64{f.t0 + (n-1)*6000, f.t0 + n*6000}
 	}
@@ -34,12 +38,32 @@ func segName(n int64) string { return "a_1_" + string(rune('0'+n)) + ".ts" }
 
 func (f *fakeSegmentRepair) PlanDVRSegmentRepair(_ context.Context, req *foghornpb.PlanDVRSegmentRepairRequest) (*foghornpb.PlanDVRSegmentRepairResponse, error) {
 	resp := &foghornpb.PlanDVRSegmentRepairResponse{LedgerRows: int64(len(f.ledger))}
-	for _, file := range req.GetFiles() {
-		if _, ok := f.ledger[file.GetSegmentName()]; ok {
-			resp.InLedger = append(resp.InLedger, file.GetSegmentName())
-			continue
+	for name := range f.lost {
+		resp.LostRows++
+		resp.LostMs += f.ledger[name][1] - f.ledger[name][0]
+	}
+	files := req.GetFiles()
+	if req.GetFromEdge() {
+		resp.EdgeNodeId = "node-1"
+		files = nil
+		for _, n := range f.edge {
+			files = append(files, &foghornpb.DVRSegmentRepairFile{SegmentName: segName(n), SizeBytes: 2})
 		}
-		resp.Candidates = append(resp.Candidates, &foghornpb.DVRSegmentRepairCandidate{SegmentName: file.GetSegmentName(), SizeBytes: file.GetSizeBytes(), UploadUrl: "http://upload.invalid/" + file.GetSegmentName()})
+	}
+	for _, file := range files {
+		name := file.GetSegmentName()
+		c := &foghornpb.DVRSegmentRepairCandidate{SegmentName: name, SizeBytes: file.GetSizeBytes(), UploadUrl: "http://upload.invalid/" + name}
+		if req.GetFromEdge() {
+			c.UploadUrl, c.Stored, c.DownloadUrl = "", true, "http://stored.invalid/"+name
+		}
+		if span, ok := f.ledger[name]; ok {
+			if !f.lost[name] {
+				resp.InLedger = append(resp.InLedger, name)
+				continue
+			}
+			c.LostRow = &foghornpb.DVRSegmentRepairLostRow{MediaStartMs: span[0], MediaEndMs: span[1], DurationMs: span[1] - span[0]}
+		}
+		resp.Candidates = append(resp.Candidates, c)
 	}
 	_, has5 := f.ledger[segName(5)]
 	if !has5 {
@@ -49,7 +73,8 @@ func (f *fakeSegmentRepair) PlanDVRSegmentRepair(_ context.Context, req *foghorn
 	resp.Anchors = []*foghornpb.DVRSegmentRepairAnchor{{SegmentName: segName(4), MediaStartMs: f.t0 + 18000, DownloadUrl: "http://stored.invalid/" + segName(4)}}
 	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", PlaybackArtifactHash: "p1", StartMs: f.t0, EndMs: f.t0 + 48000, ActualMediaStartMs: f.t0, State: "finalized"}
 	if f.reclaim {
-		chapter.State = "reclaimed"
+		chapter.State, chapter.RebuiltFromPublished = "reclaimed", true
+		chapter.LedgerShortfall = "8 segments its published media holds are no longer in storage"
 		for _, n := range []int64{5, 6} {
 			if span, ok := f.ledger[segName(n)]; ok && !f.settledN[segName(n)] {
 				chapter.Lacking = append(chapter.Lacking, &foghornpb.DVRSegmentRepairRow{SegmentName: segName(n), MediaStartMs: span[0], MediaEndMs: span[1], DownloadUrl: "http://stored.invalid/" + segName(n)})
@@ -64,6 +89,11 @@ func (f *fakeSegmentRepair) CommitDVRSegmentRepair(_ context.Context, req *fogho
 	f.commits = append(f.commits, req)
 	resp := &foghornpb.CommitDVRSegmentRepairResponse{RepairId: "r1"}
 	for _, s := range req.GetSegments() {
+		if f.lost[s.GetSegmentName()] {
+			delete(f.lost, s.GetSegmentName())
+			resp.Restored = append(resp.Restored, s.GetSegmentName())
+			continue
+		}
 		f.ledger[s.GetSegmentName()] = [2]int64{s.GetMediaStartMs(), s.GetMediaEndMs()}
 		resp.Inserted = append(resp.Inserted, s.GetSegmentName())
 	}
@@ -208,5 +238,98 @@ func TestSegmentRepairRebuildsAReclaimedChapter(t *testing.T) {
 	}
 	if len(published) != 1 || !strings.Contains(out.String(), "Nothing to repair") {
 		t.Fatalf("second run:\n%s", out.String())
+	}
+}
+
+// A copy of a lost_local row's segment restores the row at the row's own
+// timing, from a folder and from the recording's node; a copy whose media
+// lasts other than the row is refused with the reason; a lost row without a
+// copy is reported and leaves nothing to repair.
+func TestSegmentRepairRestoresLostRows(t *testing.T) {
+	prevUpload := uploadSegment
+	uploadSegment = func(context.Context, string, string) error { return nil }
+	t.Cleanup(func() { uploadSegment = prevUpload })
+	for _, fromEdge := range []bool{false, true} {
+		dir := t.TempDir()
+		stubSegmentMedia(t, dir, 3)
+		fake := newFakeSegmentRepair()
+		fake.lost[segName(3)], fake.lost[segName(2)] = true, true
+		fake.edge = []int64{3}
+		opts := segmentRepairOptions{Folder: dir, FromEdge: fromEdge}
+		var out bytes.Buffer
+		if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"2 rows without media (lost) totalling 12.000 s", "a_1_3.ts", "on its lost row", "Dry run"} {
+			if !strings.Contains(out.String(), want) {
+				t.Fatalf("from_edge=%v: dry run lacks %q:\n%s", fromEdge, want, out.String())
+			}
+		}
+		opts.Apply = true
+		out.Reset()
+		if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+			t.Fatal(err)
+		}
+		if len(fake.commits) != 1 || len(fake.commits[0].GetSegments()) != 1 {
+			t.Fatalf("from_edge=%v: commits %v", fromEdge, fake.commits)
+		}
+		if p := fake.commits[0].GetSegments()[0]; p.GetSegmentName() != segName(3) || p.GetMediaStartMs() != fake.t0+12000 ||
+			p.GetMediaEndMs() != fake.t0+18000 || p.GetDurationMs() != 6000 {
+			t.Fatalf("from_edge=%v: placement %v, want the lost row's own timing", fromEdge, p)
+		}
+		if !strings.Contains(out.String(), "restored the media of 1 lost rows") {
+			t.Fatalf("from_edge=%v: apply output:\n%s", fromEdge, out.String())
+		}
+		out.Reset()
+		if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+			t.Fatal(err)
+		}
+		if len(fake.commits) != 1 || !strings.Contains(out.String(), "Nothing to repair") || !strings.Contains(out.String(), "1 rows without media (lost)") {
+			t.Fatalf("from_edge=%v: second run:\n%s", fromEdge, out.String())
+		}
+	}
+
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 3)
+	probeSegmentMedia = func(context.Context, string) (int64, int64, error) { return 0, 4000, nil }
+	fake := newFakeSegmentRepair()
+	fake.lost[segName(3)] = true
+	var out bytes.Buffer
+	if err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.commits) != 0 || !strings.Contains(out.String(), "a_1_3.ts: its media lasts 4.000 s, its lost ledger row") {
+		t.Fatalf("a copy shorter than its lost row was not refused:\n%s", out.String())
+	}
+}
+
+// A copy named as a lost row's segment that lasts as long as the row but
+// whose media lands elsewhere on the anchored timeline is another segment: it
+// is refused with the reason and never stored.
+func TestSegmentRepairRefusesALostRowCopyOffTheAnchoredTimeline(t *testing.T) {
+	prevUpload := uploadSegment
+	var uploads []string
+	uploadSegment = func(_ context.Context, path, _ string) error {
+		uploads = append(uploads, path)
+		return nil
+	}
+	t.Cleanup(func() { uploadSegment = prevUpload })
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 3)
+	anchored := probeSegmentMedia
+	probeSegmentMedia = func(ctx context.Context, source string) (int64, int64, error) {
+		if filepath.Base(source) == segName(3) && !strings.HasPrefix(source, "http") {
+			return 29000, 35000, nil // a_1_5's media under a_1_3's name
+		}
+		return anchored(ctx, source)
+	}
+	fake := newFakeSegmentRepair()
+	fake.lost[segName(3)] = true
+	var out bytes.Buffer
+	if err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir, Apply: true}); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.commits) != 0 || len(uploads) != 0 || !strings.Contains(out.String(), "a_1_3.ts: its media lands at") {
+		t.Fatalf("commits %v uploads %v: a copy off the anchored timeline was not refused:\n%s", fake.commits, uploads, out.String())
 	}
 }

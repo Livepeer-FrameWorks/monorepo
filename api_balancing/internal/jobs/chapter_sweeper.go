@@ -15,6 +15,9 @@ import (
 const (
 	perArtifactSweepTimeout = 30 * time.Second
 	terminalBackfillBatch   = 100
+	// chapterRebuildBatch bounds how many recordings one sweep returns
+	// chapters of to the finalization queue for a segment they lack.
+	chapterRebuildBatch = 50
 )
 
 // CHAPTER SWEEPER
@@ -117,6 +120,12 @@ func (s *ChapterSweeper) sweep() {
 		s.logger.WithError(backfillErr).Warn("Chapter sweep: failed to enumerate finalized DVRs for terminal backfill")
 	} else if settled > 0 {
 		s.logger.WithField("settled", settled).Info("Chapter sweep: terminal chapter backfill settled finalized DVRs")
+	}
+
+	if requeued, rebuildErr := control.RebuildChaptersLackingStoredSegments(ctx, chapterRebuildBatch, s.logger); rebuildErr != nil {
+		s.logger.WithError(rebuildErr).Warn("Chapter sweep: failed to enumerate chapters lacking a stored segment")
+	} else if requeued > 0 {
+		s.logger.WithField("requeued", requeued).Info("Chapter sweep: chapters lacking a stored segment finalize again")
 	}
 
 	rows, err := foghorndb.New(s.db).ListActiveDVRChapterPolicies(ctx)

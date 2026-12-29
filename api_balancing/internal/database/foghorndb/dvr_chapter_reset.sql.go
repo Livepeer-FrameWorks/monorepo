@@ -267,6 +267,12 @@ WITH requeued AS (
                 OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
                 OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
                 OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)))
+      AND (SELECT COUNT(*) FROM foghorn.dvr_segments s
+           WHERE s.artifact_hash = c.artifact_hash
+             AND s.media_end_ms > COALESCE(c.actual_media_start_ms, c.start_ms) + 20
+             AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
+             AND NOT (s.sequence = ANY(c.source_omitted_sequences)
+               OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
     RETURNING c.chapter_id, c.finalize_attempts
 )
 SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id
@@ -297,7 +303,9 @@ type RequeueDVRChaptersForStoredSegmentsRow struct {
 // object of a deleted_local or orphan_unreachable segment before it records
 // the segment reclaimed, so such a row may name an object that is gone. The
 // requeue clears the fence; the chapter is frozen and reclaimed again after
-// its new version.
+// its new version. A chapter whose artifact holds more segments than ledger
+// rows describe its media does not qualify either: the rows of some of its
+// media are gone, so a version built from the ledger would lose that media.
 func (q *Queries) RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, requeueDVRChaptersForStoredSegments,
 		arg.ArtifactHash,

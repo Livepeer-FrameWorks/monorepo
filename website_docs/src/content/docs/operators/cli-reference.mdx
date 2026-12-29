@@ -2694,7 +2694,8 @@ until no edge holds a complete copy.
 ### frameworks asset restore-segments
 
 Add DVR segments whose media still exists but whose rows are missing from the
-recording's segment ledger, then rebuild the chapters they belong to. Name the
+recording's segment ledger, or whose rows are lost (they keep their timing but
+no media), then rebuild the chapters they belong to. Name the
 recording by its DVR hash, its playback ID or one of its chapters. The CLI
 needs `ffprobe` and `ffmpeg`, and a platform-operator session.
 
@@ -2723,6 +2724,13 @@ and EXTINF, rounded to the millisecond, and real copies match it to within
 Each refused segment is printed with its reason. Files the ledger already holds
 are skipped.
 
+A file named like a lost row (`lost_local`, for example a row Helmsman's
+startup reconcile left when the file was gone) is placed on that row, at the
+row's own timing, when its media lasts as long as the row within 20 ms;
+otherwise it is refused with both lengths. The row keeps its sequence and
+becomes stored. The plan's first line counts the recording's lost rows and
+their total length, so rows no source can restore stay visible.
+
 Without `--apply` the ledger, storage and chapters are not changed. The
 command prints each segment it would add with its timing, the gaps it fills,
 the refused segments, and for each chapter in range what happens to it. A
@@ -2732,12 +2740,17 @@ size again and adds the rows. The repair is recorded in
 `foghorn.operator_dvr_segment_repairs`: the operator, the source, the segments
 and the rebuilt chapters.
 
-What happens to a chapter depends on whether it still holds its segments:
+What happens to a chapter depends on whether the ledger can supply its
+published media:
 
-- A chapter that still holds them is queued to finalize again from its stored
-  segments, as `asset refinalize` does.
-- A reclaimed chapter's segments are deleted, so the CLI rebuilds its media.
-  It cuts the published file into the runs between timestamp jumps and puts
+- A chapter whose published media the ledger supplies in full is queued to
+  finalize again from its stored segments, as `asset refinalize` does. Its
+  current version keeps serving until the new one is published.
+- A chapter whose published media the ledger cannot supply is never finalized
+  from the ledger, which would publish less media than it has now: reclaim
+  deleted segments its media holds, or the ledger has fewer rows for that
+  media than its playlist holds segments. The dry run prints the reason. The
+  CLI rebuilds its media from the published file instead. It cuts the published file into the runs between timestamp jumps and puts
   each restored segment into its hole in media order. A hole nothing fills
   stays a jump. The CLI checks that the result holds the planned media, then
   publishes it through `asset restore --repair`, with the same track checks,

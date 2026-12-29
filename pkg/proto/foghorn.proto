@@ -206,6 +206,17 @@ message DVRSegmentRepairCandidate {
   string download_url = 4;
   // A presigned PUT of the file's key, for the operator's copies.
   string upload_url = 5;
+  // The ledger row of this name holds no media (lost_local): the file is
+  // restored into the row's own timing when its media fits it.
+  DVRSegmentRepairLostRow lost_row = 6;
+}
+
+// A lost_local ledger row: timing recorded from the recording's playlist,
+// no stored media.
+message DVRSegmentRepairLostRow {
+  int64 media_start_ms = 1;
+  int64 media_end_ms = 2;
+  int64 duration_ms = 3;
 }
 
 // A ledger row an operator repair added that the chapter's media lacks.
@@ -226,9 +237,17 @@ message DVRSegmentRepairChapter {
   int64 actual_media_start_ms = 7;
   int64 actual_media_end_ms = 8;
   int64 duration_ms = 9;  // The published media's catalog duration
-  // Stored repaired rows the media of a reclaimed chapter lacks; its media is
-  // rebuilt from its published file and these.
+  // Stored rows the chapter's published media lacks while the ledger cannot
+  // supply every segment that media holds; its media is rebuilt from its
+  // published file and these.
   repeated DVRSegmentRepairRow lacking = 10;
+  // The ledger cannot supply every segment the chapter's published media
+  // holds (they were reclaimed, or their rows are gone): segments it lacks
+  // are spliced into its published file, never finalized from the ledger.
+  bool rebuilt_from_published = 11;
+  // Why the ledger cannot supply the chapter's published media, with
+  // rebuilt_from_published.
+  string ledger_shortfall = 12;
 }
 
 message PlanDVRSegmentRepairResponse {
@@ -242,6 +261,9 @@ message PlanDVRSegmentRepairResponse {
   repeated DVRSegmentRepairAnchor anchors = 8;
   repeated DVRSegmentRepairChapter chapters = 9;
   int64 ledger_rows = 10;
+  // The recording's lost_local rows: timing without stored media.
+  int64 lost_rows = 11;
+  int64 lost_ms = 12;
 }
 
 message DVRSegmentRepairPlacement {
@@ -261,9 +283,11 @@ message CommitDVRSegmentRepairRequest {
 }
 
 message CommitDVRSegmentRepairResponse {
-  string repair_id = 1;  // Empty when every segment already had a row
+  string repair_id = 1;  // Empty when every segment already had a row with media
   repeated string inserted = 2;
   repeated string requeued_chapter_ids = 3;
+  // lost_local rows whose media the repair stored; they keep their timing.
+  repeated string restored = 4;
 }
 
 message SettleDVRSegmentRepairChapterRequest {

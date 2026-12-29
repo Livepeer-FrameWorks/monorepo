@@ -16,6 +16,14 @@ GROUP BY node_id ORDER BY COUNT(*) DESC;
 -- name: CountDVRLedgerRows :one
 SELECT COUNT(*)::bigint FROM foghorn.dvr_segments WHERE artifact_hash = sqlc.arg(artifact_hash);
 
+-- name: CountLostDVRSegments :one
+-- The recording's rows that hold timing but no media (lost_local) and their
+-- total duration.
+SELECT COUNT(*)::bigint AS rows, COALESCE(SUM(s.duration_ms), 0)::bigint AS duration_ms
+FROM foghorn.dvr_segments s
+JOIN foghorn.artifacts a ON a.artifact_hash = s.artifact_hash AND a.tenant_id = sqlc.arg(tenant_id)::uuid
+WHERE s.artifact_hash = sqlc.arg(artifact_hash) AND s.status = 'lost_local';
+
 -- name: ListDVRLedgerGaps :many
 -- The spans longer than min_gap_ms between one row's end (the furthest end of
 -- the rows before it in media order) and the next row's start, in time order.
@@ -55,33 +63,22 @@ LEFT JOIN foghorn.artifacts v ON v.artifact_hash = c.playback_artifact_hash AND 
 WHERE c.artifact_hash = sqlc.arg(artifact_hash)
 ORDER BY c.start_ms;
 
--- name: ListDVRSegmentsLackedByReclaimedChapters :many
--- Stored rows whose media starts in a reclaimed chapter's range. Reclaim took
--- every segment the chapter's media holds, so a stored one in its range was
--- added after: an operator repair whose rebuild of the chapter is pending.
+-- name: ListDVRSegmentsLackedByPublishedChapters :many
+-- Stored rows whose media starts in the range of a chapter with published
+-- media that its media does not hold: recorded after its finalize attempt
+-- read the ledger, left out by it, or outside its media span.
 SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key
 FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 JOIN foghorn.dvr_segments s
   ON s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
-WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.state = 'reclaimed'
+WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.state IN ('finalized', 'frozen', 'reclaimed')
   AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
+  AND (s.sequence = ANY(c.source_omitted_sequences)
+    OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+    OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+    OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
 ORDER BY s.media_start_ms;
-
--- name: InsertRepairedDVRSegments :exec
--- One stored row per array position; the arrays have equal length.
-INSERT INTO foghorn.dvr_segments (
-    artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms,
-    size_bytes, s3_key, status, created_at, uploaded_at, node_id
-)
-SELECT sqlc.arg(artifact_hash)::text, u.segment_name, u.sequence, u.media_start_ms, u.media_end_ms, u.duration_ms,
-       u.size_bytes, u.s3_key, 'uploaded', NOW(), NOW(), NULLIF(sqlc.arg(node_id)::text, '')
-FROM (SELECT unnest(sqlc.arg(segment_names)::text[]) AS segment_name,
-             unnest(sqlc.arg(sequences)::bigint[]) AS sequence,
-             unnest(sqlc.arg(media_start_ms)::bigint[]) AS media_start_ms,
-             unnest(sqlc.arg(media_end_ms)::bigint[]) AS media_end_ms,
-             unnest(sqlc.arg(duration_ms)::bigint[]) AS duration_ms,
-             unnest(sqlc.arg(size_bytes)::bigint[]) AS size_bytes,
-             unnest(sqlc.arg(s3_keys)::text[]) AS s3_key) AS u;
 
 -- name: RecordOperatorDVRSegmentRepair :exec
 INSERT INTO foghorn.operator_dvr_segment_repairs (

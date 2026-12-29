@@ -30,14 +30,17 @@ func newAssetRestoreSegmentsCmd() *cobra.Command {
 The segments come from the recording's node (--from-edge), which copies the
 files the ledger lacks to their storage keys, or from a folder of copies
 (--from). Each segment's timing is read from its media with ffprobe and must
-fill a whole ledger gap, continuous with the rows before and after it; every
-other segment is refused with the reason.
+fill a whole ledger gap, continuous with the rows before and after it. A copy
+of a segment whose row is lost (timing but no media) restores that row at its
+own timing when its media lasts as long as the row. Every other segment is
+refused with the reason.
 
 Without --apply nothing is added: the command prints the segments, their
-timing, the gaps they fill and what happens to each chapter. With --apply the
-segments are stored and recorded, a chapter that still holds its segments is
-finalized again from them, and a reclaimed chapter's published media is
-rebuilt with the restored segments and published through asset restore
+timing, the gaps and lost rows they fill and what happens to each chapter.
+With --apply the segments are stored and recorded, a chapter the ledger can
+rebuild is finalized again from its segments, and a chapter whose published
+media the ledger cannot supply (reclaimed, or rows gone) has its published
+media rebuilt with the restored segments and published through asset restore
 --repair. A repeated run finds nothing to add.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -179,21 +182,32 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 			sources[c.GetSegmentName()] = local[c.GetSegmentName()]
 		}
 	}
+	var anchors []dvrpolicy.Anchor
+	for _, a := range plan.GetAnchors() {
+		if first, _, probeErr := probeSegmentMedia(ctx, a.GetDownloadUrl()); probeErr == nil {
+			anchors = append(anchors, dvrpolicy.Anchor{Name: a.GetSegmentName(), LedgerStartMs: a.GetMediaStartMs(), MediaFirstMs: first})
+		}
+	}
 	media := make([]dvrpolicy.MediaSegment, 0, len(plan.GetCandidates()))
 	var refused []dvrpolicy.SegmentRefusal
+	var lostPlaced []dvrpolicy.SegmentPlacement
 	for _, c := range plan.GetCandidates() {
 		first, end, probeErr := probeSegmentMedia(ctx, sources[c.GetSegmentName()])
 		if probeErr != nil {
 			refused = append(refused, dvrpolicy.SegmentRefusal{Name: c.GetSegmentName(), Reason: probeErr.Error()})
 			continue
 		}
-		media = append(media, dvrpolicy.MediaSegment{Name: c.GetSegmentName(), FirstMs: first, EndMs: end})
-	}
-	var anchors []dvrpolicy.Anchor
-	for _, a := range plan.GetAnchors() {
-		if first, _, probeErr := probeSegmentMedia(ctx, a.GetDownloadUrl()); probeErr == nil {
-			anchors = append(anchors, dvrpolicy.Anchor{Name: a.GetSegmentName(), LedgerStartMs: a.GetMediaStartMs(), MediaFirstMs: first})
+		m := dvrpolicy.MediaSegment{Name: c.GetSegmentName(), FirstMs: first, EndMs: end}
+		if c.GetLostRow() != nil {
+			placement, reason := placeOnLostRow(m, c.GetLostRow(), anchors)
+			if reason != "" {
+				refused = append(refused, dvrpolicy.SegmentRefusal{Name: m.Name, Reason: reason})
+			} else {
+				lostPlaced = append(lostPlaced, placement)
+			}
+			continue
 		}
+		media = append(media, m)
 	}
 	gaps := make([]dvrpolicy.LedgerGap, 0, len(plan.GetGaps()))
 	for _, g := range plan.GetGaps() {
@@ -202,6 +216,8 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	fit := dvrpolicy.FitSegmentsInGaps(gaps, plan.GetInLedger(), media, anchors)
 	fit.Refused = append(refused, fit.Refused...)
 	fit.InLedger = plan.GetInLedger()
+	fit.Placed = append(lostPlaced, fit.Placed...)
+	sort.Slice(fit.Placed, func(i, j int) bool { return fit.Placed[i].StartMs < fit.Placed[j].StartMs })
 
 	sizes := map[string]int64{}
 	for _, c := range plan.GetCandidates() {
@@ -209,12 +225,13 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	}
 	writeSegmentRepairFit(w, plan, fit, len(files))
 
-	// Each reclaimed chapter is rebuilt from its published media with the
-	// segments it lacks: those an earlier repair stored and those placed now.
+	// Each chapter whose published media the ledger cannot supply is rebuilt
+	// from that media with the segments it lacks: those an earlier repair
+	// stored and those placed now.
 	splices := map[string]chapterRebuild{}
 	for _, chapter := range plan.GetChapters() {
 		lacking := chapterLacking(chapter, fit.Placed, sources)
-		if chapter.GetState() != "reclaimed" || len(lacking) == 0 {
+		if !chapter.GetRebuiltFromPublished() || len(lacking) == 0 {
 			continue
 		}
 		rebuild, rebuildErr := planChapterRebuild(ctx, opts, chapter, lacking)
@@ -230,7 +247,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	writeSegmentRepairChapters(w, plan.GetChapters(), fit.Placed, splices)
 
 	if len(fit.Placed) == 0 && len(splices) == 0 {
-		_, _ = fmt.Fprintln(w, "Nothing to repair: no segment fits a ledger gap and no chapter lacks a restored segment.")
+		_, _ = fmt.Fprintln(w, "Nothing to repair: no segment fits a ledger gap or a lost row, and no chapter lacks a restored segment.")
 		return nil
 	}
 	if !opts.Apply {
@@ -266,7 +283,8 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		if commitErr != nil {
 			return commitErr
 		}
-		_, _ = fmt.Fprintf(w, "Added %d ledger rows (repair %s)\n", len(committed.GetInserted()), committed.GetRepairId())
+		_, _ = fmt.Fprintf(w, "Added %d ledger rows and restored the media of %d lost rows (repair %s)\n",
+			len(committed.GetInserted()), len(committed.GetRestored()), committed.GetRepairId())
 		for _, id := range committed.GetRequeuedChapterIds() {
 			_, _ = fmt.Fprintf(w, "Queued chapter %s for finalization from its stored segments\n", id)
 		}
@@ -275,14 +293,14 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		return nil
 	}
 
-	// The rows are recorded now; the stored rows each reclaimed chapter lacks
-	// come from Foghorn, so an interrupted rebuild resumes on the next run.
+	// The rows are recorded now; the stored rows each such chapter lacks come
+	// from Foghorn, so an interrupted rebuild resumes on the next run.
 	replan, err := client.PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{TenantId: opts.TenantID, DvrHash: opts.DVRHash})
 	if err != nil {
 		return err
 	}
 	for _, chapter := range replan.GetChapters() {
-		if chapter.GetState() != "reclaimed" || len(chapter.GetLacking()) == 0 {
+		if !chapter.GetRebuiltFromPublished() || len(chapter.GetLacking()) == 0 {
 			continue
 		}
 		if err = rebuildChapter(ctx, w, client, opts, chapter); err != nil {
@@ -290,6 +308,37 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		}
 	}
 	return nil
+}
+
+// placeOnLostRow places a copy on the lost_local row of its name, at the
+// row's timing, when the copy's media lasts as long as the row within
+// dvrpolicy.SegmentFitToleranceMs and, when stored rows anchor the
+// recording's media timeline, its media starts at the row's start under one
+// of those anchors within that tolerance: segments of one length are alike in
+// name and duration, so only their place on the timeline tells them apart.
+// Otherwise it returns why not.
+func placeOnLostRow(m dvrpolicy.MediaSegment, row *foghornpb.DVRSegmentRepairLostRow, anchors []dvrpolicy.Anchor) (dvrpolicy.SegmentPlacement, string) {
+	if d := (m.EndMs - m.FirstMs) - row.GetDurationMs(); d > dvrpolicy.SegmentFitToleranceMs || -d > dvrpolicy.SegmentFitToleranceMs {
+		return dvrpolicy.SegmentPlacement{}, fmt.Sprintf("its media lasts %s s, its lost ledger row (%s - %s) %s s",
+			seconds(m.EndMs-m.FirstMs), dvrpolicy.WallTime(row.GetMediaStartMs()), dvrpolicy.WallTime(row.GetMediaEndMs()), seconds(row.GetDurationMs()))
+	}
+	if len(anchors) > 0 {
+		onRow := false
+		for _, a := range anchors {
+			d := m.FirstMs + a.LedgerStartMs - a.MediaFirstMs - row.GetMediaStartMs()
+			onRow = onRow || (d <= dvrpolicy.SegmentFitToleranceMs && -d <= dvrpolicy.SegmentFitToleranceMs)
+		}
+		if !onRow {
+			a := anchors[0]
+			start := m.FirstMs + a.LedgerStartMs - a.MediaFirstMs
+			return dvrpolicy.SegmentPlacement{}, fmt.Sprintf("its media lands at %s under the timeline stored segment %s anchors, its lost ledger row starts at %s",
+				dvrpolicy.WallTime(start), a.Name, dvrpolicy.WallTime(row.GetMediaStartMs()))
+		}
+	}
+	return dvrpolicy.SegmentPlacement{
+		Name: m.Name, StartMs: row.GetMediaStartMs(), EndMs: row.GetMediaEndMs(), DurationMs: row.GetDurationMs(),
+		OnLostRow: true,
+	}, ""
 }
 
 // planSegmentRepair asks Foghorn for the plan, waiting while the recording's
@@ -463,7 +512,8 @@ func writeSegmentRepairFit(w io.Writer, plan *foghornpb.PlanDVRSegmentRepairResp
 	for _, g := range plan.GetGaps() {
 		gapMs += g.GetEndMs() - g.GetStartMs()
 	}
-	_, _ = fmt.Fprintf(w, "Ledger: %d rows, %d gaps totalling %s s\n", plan.GetLedgerRows(), len(plan.GetGaps()), seconds(gapMs))
+	_, _ = fmt.Fprintf(w, "Ledger: %d rows, %d gaps totalling %s s, %d rows without media (lost) totalling %s s\n",
+		plan.GetLedgerRows(), len(plan.GetGaps()), seconds(gapMs), plan.GetLostRows(), seconds(plan.GetLostMs()))
 	if plan.GetEdgeNodeId() != "" {
 		_, _ = fmt.Fprintf(w, "Source: node %s, %d files the ledger lacks, %d it holds\n", plan.GetEdgeNodeId(), len(plan.GetCandidates()), len(fit.InLedger))
 	} else {
@@ -472,7 +522,11 @@ func writeSegmentRepairFit(w io.Writer, plan *foghornpb.PlanDVRSegmentRepairResp
 	if len(fit.Placed) > 0 {
 		_, _ = fmt.Fprintf(w, "Segments to add (%d):\n", len(fit.Placed))
 		for _, p := range fit.Placed {
-			_, _ = fmt.Fprintf(w, "  %s  %s - %s  %s s  in the gap after %s\n", p.Name, dvrpolicy.WallTime(p.StartMs), dvrpolicy.WallTime(p.EndMs), seconds(p.DurationMs), p.Gap.Before)
+			where := "in the gap after " + p.Gap.Before
+			if p.OnLostRow {
+				where = "on its lost row"
+			}
+			_, _ = fmt.Fprintf(w, "  %s  %s - %s  %s s  %s\n", p.Name, dvrpolicy.WallTime(p.StartMs), dvrpolicy.WallTime(p.EndMs), seconds(p.DurationMs), where)
 		}
 	}
 	if len(fit.FilledGaps) > 0 {
@@ -509,6 +563,9 @@ func writeSegmentRepairChapters(w io.Writer, chapters []*foghornpb.DVRSegmentRep
 		}
 		s := rebuild.Splice
 		_, _ = fmt.Fprintf(w, "%s: published media rebuilt with %d segments\n", label, len(s.Filled))
+		if chapter.GetLedgerShortfall() != "" {
+			_, _ = fmt.Fprintf(w, "  not finalized again from the ledger: %s\n", chapter.GetLedgerShortfall())
+		}
 		_, _ = fmt.Fprintf(w, "  duration %s s, media %s s -> %s s, holes %d -> %d\n", seconds(chapter.GetDurationMs()), seconds(s.MediaBeforeMs), seconds(s.MediaAfterMs), s.HolesBefore, s.HolesAfter)
 		for _, f := range s.Filled {
 			_, _ = fmt.Fprintf(w, "  fills %s - %s with %s\n", dvrpolicy.WallTime(f.StartMs), dvrpolicy.WallTime(f.EndMs), f.Name)

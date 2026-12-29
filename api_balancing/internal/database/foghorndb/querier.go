@@ -266,6 +266,9 @@ type Querier interface {
 	// The live replicas below an edge update feature level. New edge updates start
 	// only when there is none.
 	CountLiveReplicasBelowUpdateFeatureLevel(ctx context.Context, arg CountLiveReplicasBelowUpdateFeatureLevelParams) (int64, error)
+	// The recording's rows that hold timing but no media (lost_local) and their
+	// total duration.
+	CountLostDVRSegments(ctx context.Context, arg CountLostDVRSegmentsParams) (CountLostDVRSegmentsRow, error)
 	// How many stored assets of each format are current, outdated, unknown and
 	// being rebuilt. The arrays are those of ListOutdatedMediaIndexes. The active
 	// index jobs are read as one set, not per asset.
@@ -414,10 +417,19 @@ type Querier interface {
 	ExpireMediaRecoveryArtifact(ctx context.Context, arg ExpireMediaRecoveryArtifactParams) (string, error)
 	ExpireOperatorRestoreReservation(ctx context.Context, arg ExpireOperatorRestoreReservationParams) error
 	ExpireStrandedCreationCommands(ctx context.Context, arg ExpireStrandedCreationCommandsParams) (int64, error)
+	// Moves an ended recording's ended_at to end_ms when that is later, and its
+	// retention_until with it only while that is ended_at + dvr_retention_days:
+	// a NULL, held or customer-set retention stays. The terminal chapter backfill
+	// then gives the media past the old end a chapter.
+	ExtendDVREndToStoredMedia(ctx context.Context, arg ExtendDVREndToStoredMediaParams) (int64, error)
 	// Applies only while the artifact still has the horizon the answer was given for.
 	ExtendExpiredArtifactRetention(ctx context.Context, arg ExtendExpiredArtifactRetentionParams) (int64, error)
 	ExtendOperatorRetainedArtifact(ctx context.Context, arg ExtendOperatorRetainedArtifactParams) (int64, error)
 	ExtendOperatorRetainedDVRChapters(ctx context.Context, arg ExtendOperatorRetainedDVRChaptersParams) (int64, error)
+	// Moves the end of the recording's last chapter that is not open to
+	// through_ms, at most to the end of its interval, when it ends earlier:
+	// segments that arrived after the recording ended belong to it.
+	ExtendTerminalDVRChapterEnd(ctx context.Context, arg ExtendTerminalDVRChapterEndParams) (int64, error)
 	FailAdmissionEffect(ctx context.Context, arg FailAdmissionEffectParams) error
 	FailDVRChapter(ctx context.Context, arg FailDVRChapterParams) (FailDVRChapterRow, error)
 	FailDVRChapterArtifact(ctx context.Context, arg FailDVRChapterArtifactParams) (string, error)
@@ -467,6 +479,9 @@ type Querier interface {
 	GetAdmissionPushTargetsForStatus(ctx context.Context, arg GetAdmissionPushTargetsForStatusParams) (GetAdmissionPushTargetsForStatusRow, error)
 	GetAdmissionPushTargetsForTeardown(ctx context.Context, arg GetAdmissionPushTargetsForTeardownParams) (GetAdmissionPushTargetsForTeardownRow, error)
 	GetAdmissionTargetRevision(ctx context.Context, arg GetAdmissionTargetRevisionParams) (int64, error)
+	// The recording segments arrive for, and whether it takes no more media: it
+	// is deleted, expired or aborted, or its tenant is inactive or tombstoned.
+	GetArrivedDVRSegmentParent(ctx context.Context, arg GetArrivedDVRSegmentParentParams) (GetArrivedDVRSegmentParentRow, error)
 	GetArtifactCachedAt(ctx context.Context, artifactHash string) (time.Time, error)
 	// The catalog duration of an artifact's stored media, 0 when unknown.
 	GetArtifactCatalogDurationMs(ctx context.Context, arg GetArtifactCatalogDurationMsParams) (int64, error)
@@ -536,6 +551,9 @@ type Querier interface {
 	GetDVRStartDispatch(ctx context.Context, arg GetDVRStartDispatchParams) (string, error)
 	GetDVRStatus(ctx context.Context, arg GetDVRStatusParams) (sql.NullString, error)
 	GetDVRTenantAndStream(ctx context.Context, artifactHash string) (GetDVRTenantAndStreamRow, error)
+	// Whether a recording's terminal chapters must be materialized again through
+	// its ended_at, as BackfillTerminalChapters selects them.
+	GetDVRTerminalChapterBackfill(ctx context.Context, arg GetDVRTerminalChapterBackfillParams) (GetDVRTerminalChapterBackfillRow, error)
 	GetDVRThumbnailTargetByChapterID(ctx context.Context, chapterID string) (GetDVRThumbnailTargetByChapterIDRow, error)
 	GetDVRThumbnailTargetByInternalName(ctx context.Context, internalName sql.NullString) (GetDVRThumbnailTargetByInternalNameRow, error)
 	GetDVRWindowSeconds(ctx context.Context, artifactHash string) (sql.NullInt32, error)
@@ -678,6 +696,9 @@ type Querier interface {
 	IngestRegistrationCutoff(ctx context.Context) (time.Time, error)
 	IngestSessionHeldOnNode(ctx context.Context, arg IngestSessionHeldOnNodeParams) (bool, error)
 	InsertAcceptedArtifactCreationCommand(ctx context.Context, arg InsertAcceptedArtifactCreationCommandParams) error
+	// One row per array position: 'uploaded' where stored[i], else 'pending'
+	// awaiting its upload to s3_keys[i].
+	InsertArrivedDVRSegments(ctx context.Context, arg InsertArrivedDVRSegmentsParams) error
 	InsertClosedDVRChapter(ctx context.Context, arg InsertClosedDVRChapterParams) error
 	InsertDiscoveredArtifact(ctx context.Context, arg InsertDiscoveredArtifactParams) error
 	// A VOD imported from a URL starts in 'processing' with no stored object, like
@@ -702,8 +723,6 @@ type Querier interface {
 	InsertPlayablePullBuffer(ctx context.Context, arg InsertPlayablePullBufferParams) (string, error)
 	InsertProcessingJob(ctx context.Context, arg InsertProcessingJobParams) error
 	InsertQueuedClipArtifact(ctx context.Context, arg InsertQueuedClipArtifactParams) error
-	// One stored row per array position; the arrays have equal length.
-	InsertRepairedDVRSegments(ctx context.Context, arg InsertRepairedDVRSegmentsParams) error
 	InsertRequestedDVRArtifact(ctx context.Context, arg InsertRequestedDVRArtifactParams) error
 	InsertStreamCleanupObligation(ctx context.Context, arg InsertStreamCleanupObligationParams) (int64, error)
 	InsertTenantAuthorityGrant(ctx context.Context, arg InsertTenantAuthorityGrantParams) error
@@ -757,6 +776,8 @@ type Querier interface {
 	ListAllDVRSegmentsForArtifact(ctx context.Context, artifactHash string) ([]FoghornDvrSegment, error)
 	ListAllNodeArtifacts(ctx context.Context) ([]ListAllNodeArtifactsRow, error)
 	ListAllNodes(ctx context.Context) ([]ListAllNodesRow, error)
+	// The ledger rows of the named segments of a tenant's recording.
+	ListArrivedDVRSegmentRows(ctx context.Context, arg ListArrivedDVRSegmentRowsParams) ([]ListArrivedDVRSegmentRowsRow, error)
 	ListArtifactCachedNodes(ctx context.Context, artifactHash string) ([]ListArtifactCachedNodesRow, error)
 	// The node's copies whose newest node-clock deletion is not older than the
 	// report. Read after the parent locks, which a deletion needs to commit.
@@ -800,6 +821,14 @@ type Querier interface {
 	// each one's finalized artifact holds. The repair pass reads them once for a
 	// page of segments instead of looking the owner up for every segment.
 	ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDVRChapterArtifactsBetweenParams) ([]ListDVRChapterArtifactsBetweenRow, error)
+	// Per chapter of a tenant's recording whose media is published: what the
+	// ledger can supply of the media its artifact holds, as
+	// RequeueDVRChaptersForStoredSegments reads it. held_unstored counts held
+	// segments that are not in storage (reclaimed, lost, or gone off their node
+	// after reclaim started); ledger_rows counts the rows of the media it holds,
+	// against the segment_count its playlist holds. lacking lists the stored
+	// segments the artifact lacks.
+	ListDVRChapterLedgerSupply(ctx context.Context, arg ListDVRChapterLedgerSupplyParams) ([]ListDVRChapterLedgerSupplyRow, error)
 	// The playable chapters of the stream overlapping the clip range, largest
 	// overlap first: finalized, frozen or reclaimed, or closed again while the
 	// previous version of their playback artifact serves. A chapter that is
@@ -828,16 +857,19 @@ type Querier interface {
 	// recorded before segments carried their node. Names without a ledger row are
 	// absent. s3_key is where the segment's upload writes its object.
 	ListDVRSegmentHolders(ctx context.Context, arg ListDVRSegmentHoldersParams) ([]ListDVRSegmentHoldersRow, error)
+	// Ledger rows of other names that overlap an arrived segment by more than
+	// tolerance_ms, one row per arrived segment and row.
+	ListDVRSegmentOverlaps(ctx context.Context, arg ListDVRSegmentOverlapsParams) ([]ListDVRSegmentOverlapsRow, error)
 	// Stored rows that end where a ledger gap starts or start where one ends:
 	// their media ties the recording's media timeline to the wall clock.
 	ListDVRSegmentRepairAnchors(ctx context.Context, arg ListDVRSegmentRepairAnchorsParams) ([]ListDVRSegmentRepairAnchorsRow, error)
 	// The recording's chapters, with their playback artifact's catalog duration.
 	ListDVRSegmentRepairChapters(ctx context.Context, arg ListDVRSegmentRepairChaptersParams) ([]ListDVRSegmentRepairChaptersRow, error)
 	ListDVRSegmentsForRange(ctx context.Context, arg ListDVRSegmentsForRangeParams) ([]FoghornDvrSegment, error)
-	// Stored rows whose media starts in a reclaimed chapter's range. Reclaim took
-	// every segment the chapter's media holds, so a stored one in its range was
-	// added after: an operator repair whose rebuild of the chapter is pending.
-	ListDVRSegmentsLackedByReclaimedChapters(ctx context.Context, artifactHash string) ([]ListDVRSegmentsLackedByReclaimedChaptersRow, error)
+	// Stored rows whose media starts in the range of a chapter with published
+	// media that its media does not hold: recorded after its finalize attempt
+	// read the ledger, left out by it, or outside its media span.
+	ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
 	ListDVRTerminalChapterBackfill(ctx context.Context, batchSize int32) ([]ListDVRTerminalChapterBackfillRow, error)
@@ -1060,6 +1092,15 @@ type Querier interface {
 	// The tenant of each reported artifact this cell knows, and whether the
 	// reporting node already has a recorded copy of it.
 	ListReportedArtifactOwners(ctx context.Context, arg ListReportedArtifactOwnersParams) ([]ListReportedArtifactOwnersRow, error)
+	// Finalized or frozen chapters that lack a stored segment while the ledger
+	// supplies every segment their artifact holds: the chapters
+	// RequeueDVRChaptersForStoredSegments returns to the queue. Chapters that
+	// need their published media spliced instead are left out, so a pass over
+	// them does not pick the same ones again. A segment counts as lacking here
+	// only when the dispatch did not read it (left out, or recorded after it): a
+	// built file whose media span is a few ms narrower than its segments would
+	// otherwise be picked again after every version.
+	ListRequeuableDVRChapters(ctx context.Context, arg ListRequeuableDVRChaptersParams) ([]ListRequeuableDVRChaptersRow, error)
 	// Media with a horizon that is there, or that retention deleted while its objects
 	// are not freed yet. Deleted chapters follow their recording. An empty tenant_id
 	// reads every tenant: the caller is a platform operator.
@@ -1582,7 +1623,9 @@ type Querier interface {
 	// object of a deleted_local or orphan_unreachable segment before it records
 	// the segment reclaimed, so such a row may name an object that is gone. The
 	// requeue clears the fence; the chapter is frozen and reclaimed again after
-	// its new version.
+	// its new version. A chapter whose artifact holds more segments than ledger
+	// rows describe its media does not qualify either: the rows of some of its
+	// media are gone, so a version built from the ledger would lose that media.
 	RequeueDVRChaptersForStoredSegments(ctx context.Context, arg RequeueDVRChaptersForStoredSegmentsParams) ([]RequeueDVRChaptersForStoredSegmentsRow, error)
 	// Returns failed chapters of one recording to 'closed' for the finalization
 	// queue, and their failed playback artifacts to 'finalizing', the state they
@@ -1646,6 +1689,11 @@ type Querier interface {
 	ResolveReplacedVersionKey(ctx context.Context, arg ResolveReplacedVersionKeyParams) (int64, error)
 	ResolveThumbnailProcessingArtifact(ctx context.Context, artifactHash string) (ResolveThumbnailProcessingArtifactRow, error)
 	ResolveThumbnailVODArtifact(ctx context.Context, internalName sql.NullString) (ResolveThumbnailVODArtifactRow, error)
+	// Gives lost_local rows their media again, one per array position: the row
+	// keeps its sequence and timing and becomes 'uploaded' where stored[i], else
+	// 'pending' awaiting its upload to s3_keys[i]. A row that is no longer
+	// lost_local does not change.
+	RestoreArrivedLostDVRSegments(ctx context.Context, arg RestoreArrivedLostDVRSegmentsParams) (int64, error)
 	RestoreClaimedFederatedArtifactPointerAfterActiveAuthority(ctx context.Context, arg RestoreClaimedFederatedArtifactPointerAfterActiveAuthorityParams) (int64, error)
 	// Reclaimed segments that have no storage object and that the chapter
 	// artifact does not hold, or whose local copy was never deleted, return to

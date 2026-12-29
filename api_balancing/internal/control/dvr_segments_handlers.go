@@ -645,8 +645,9 @@ func repairDVRAfterUpload(dvrHash, tenantID, nodeID string, logger logging.Logge
 // chapter that failed for missing source before it was stored. It runs off the
 // report path because a requeue waits for the recording's chapter mutation
 // lock. A chapter missed here, for example one still finalizing when the
-// segment arrived, is requeued by the reclaim sweep before any of its segments
-// is reclaimed, or by RepairSettledDVRs when its attempt failed.
+// segment arrived, is requeued by RebuildChaptersLackingStoredSegments, by the
+// reclaim sweep before any of its segments is reclaimed, or by
+// RepairSettledDVRs when its attempt failed.
 func refinalizeChaptersAfterUpload(dvrHash, tenantID string, segmentNames []string, logger logging.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), dvrUploadedBatchTimout)
 	defer cancel()
