@@ -257,7 +257,7 @@ func TestTenantIsolationAndSystemBroadcast(t *testing.T) {
 	ctxTenant = context.WithValue(ctxTenant, ctxkeys.KeyTenantID, "tenant-a")
 	ctxTenant = context.WithValue(ctxTenant, ctxkeys.KeyUserID, "user-a")
 
-	ctxNoTenant := context.Background()
+	ctxNoTenant := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 
 	tenantStream := newFakeSignalmanStream(ctxTenant)
 	noTenantStream := newFakeSignalmanStream(ctxNoTenant)
@@ -307,9 +307,11 @@ func TestTenantIsolationAndSystemBroadcast(t *testing.T) {
 		t.Fatalf("expected system event, got %v", noTenantMsg.GetMessage())
 	}
 
-	tenantSystemMsg := receiveMessage(t, tenantStream, 2*time.Second)
-	if tenantSystemMsg.GetEvent() == nil || tenantSystemMsg.GetEvent().Channel != signalmanpb.Channel_CHANNEL_SYSTEM {
-		t.Fatalf("expected system event for tenant stream, got %v", tenantSystemMsg.GetMessage())
+	// The event names no tenant, so no tenant may see it.
+	select {
+	case msg := <-tenantStream.sendCh:
+		t.Fatalf("tenant stream received a tenantless system event: %v", msg.GetMessage())
+	case <-time.After(150 * time.Millisecond):
 	}
 
 	close(tenantStream.recvCh)
@@ -430,6 +432,14 @@ func TestHubBroadcastTenantIsolation(t *testing.T) {
 		logger:   logger,
 	}
 
+	serviceClient := &Client{
+		channels:         []signalmanpb.Channel{signalmanpb.Channel_CHANNEL_SYSTEM},
+		platformAudience: true,
+		send:             make(chan *signalmanpb.ServerMessage, 2),
+		logger:           logger,
+	}
+
+	hub.clients[serviceClient] = true
 	hub.clients[clientA] = true
 	hub.clients[clientB] = true
 	hub.clients[systemClient] = true
@@ -462,9 +472,14 @@ func TestHubBroadcastTenantIsolation(t *testing.T) {
 	hub.broadcastEvent(infraEvent)
 
 	select {
-	case <-systemClient.send:
+	case <-serviceClient.send:
 	default:
-		t.Fatal("expected system client to receive infrastructure event")
+		t.Fatal("expected the platform service client to receive the infrastructure event")
+	}
+	select {
+	case <-systemClient.send:
+		t.Fatal("tenant client on the system channel received an infrastructure event")
+	default:
 	}
 
 	streamInfra := &signalmanpb.SignalmanEvent{

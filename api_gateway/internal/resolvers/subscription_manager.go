@@ -1178,16 +1178,13 @@ func channelToTenantChannel(channel signalmanpb.Channel) string {
 	}
 }
 
+// tenantMismatch reports whether a tenant's subscription must not see event.
+// One that names no tenant describes the platform and is withheld as well.
 func tenantMismatch(tenantID string, event *signalmanpb.SignalmanEvent) bool {
 	if tenantID == "" || event == nil {
 		return false
 	}
-	// Some system/infrastructure broadcasts are emitted without a tenant id.
-	// Keep delivering those to tenant-scoped subscribers.
-	if event.TenantId == nil {
-		return false
-	}
-	return *event.TenantId != tenantID
+	return event.GetTenantId() != tenantID
 }
 
 // mapMessageLifecycleToMessage converts proto MessageLifecycleData to GraphQL Message

@@ -215,7 +215,8 @@ func TestTenantMismatch(t *testing.T) {
 		want     bool
 	}{
 		{name: "empty tenant skips mismatch", tenantID: "", event: &signalmanpb.SignalmanEvent{TenantId: &tenant}, want: false},
-		{name: "missing event tenant allowed (infra/system broadcasts)", tenantID: tenant, event: &signalmanpb.SignalmanEvent{}, want: false},
+		{name: "event without a tenant blocks", tenantID: tenant, event: &signalmanpb.SignalmanEvent{}, want: true},
+		{name: "event with an empty tenant blocks", tenantID: tenant, event: &signalmanpb.SignalmanEvent{TenantId: new(string)}, want: true},
 		{name: "tenant match passes", tenantID: tenant, event: &signalmanpb.SignalmanEvent{TenantId: &tenant}, want: false},
 		{name: "tenant mismatch blocks", tenantID: tenant, event: &signalmanpb.SignalmanEvent{TenantId: &otherTenant}, want: true},
 	}

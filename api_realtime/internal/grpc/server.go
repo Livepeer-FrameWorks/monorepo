@@ -333,14 +333,11 @@ func (c *Client) shouldReceive(event *signalmanpb.SignalmanEvent) bool {
 		if c.tenantID == "" || c.tenantID != *event.TenantId {
 			return false
 		}
-	} else {
-		// Infrastructure event - only send to system channel subscribers
-		if event.Channel != signalmanpb.Channel_CHANNEL_SYSTEM {
-			return false
-		}
+		return true
 	}
-
-	return true
+	// An event without a tenant describes the platform, so only the platform's
+	// own service streams see it, and only on the system channel.
+	return c.platformAudience && event.Channel == signalmanpb.Channel_CHANNEL_SYSTEM
 }
 
 // Subscribe implements bidirectional streaming for realtime events

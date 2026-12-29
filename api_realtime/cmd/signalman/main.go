@@ -506,9 +506,10 @@ type eventHub interface {
 
 // routeEvent delivers one consumed event to its audience. Platform channel
 // events go to the operator audience whether or not they name a tenant; a
-// tenantless event is otherwise delivered only on the system channel, and
-// dropped on every other channel. A tenantless incident change on the system
-// channel is dropped too: a system broadcast reaches every tenant subscriber.
+// tenantless event is otherwise delivered only on the system channel, where
+// platform service streams alone receive it, and dropped on every other
+// channel. A tenantless incident change on the system channel is dropped too:
+// the operator audience has its own channel for incidents.
 func routeEvent(hub eventHub, rawType, tenantID string, channel signalmanpb.Channel, eventType signalmanpb.EventType, data *signalmanpb.EventData, logger logging.Logger) {
 	switch {
 	case channel == signalmanpb.Channel_CHANNEL_PLATFORM:
