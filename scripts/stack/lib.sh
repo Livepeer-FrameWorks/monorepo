@@ -850,7 +850,7 @@ open_generation() {
 
 # ---- media ------------------------------------------------------------------
 
-# publish <rtmp base> <stream key> <WxH> <fps> <seconds> [metadata|webrtc]: background
+# publish <rtmp base> <stream key> <WxH> <fps> <seconds> [metadata|webrtc|pausable]: background
 # RTMP publisher. Prints the PID. A lavfi test pattern with a tone, 2 s GOP. By
 # default it sends no FLV metadata; "metadata" sends onMetaData as OBS and most
 # encoders do, which Mist ingests as a JSON track that carries no data.
@@ -862,6 +862,21 @@ publish() {
   local video_opts=()
   [ "${6:-}" = metadata ] && flvflags=+add_keyframe_index
   [ "${6:-}" = webrtc ] && video_opts=(-profile:v baseline -bf 0)
+  if [ "${6:-}" = pausable ]; then
+    # rtmp_pause_publisher.py sends a rendered clip looped in real time after
+    # onMetaData and an onTextData tag every second; SIGUSR1 stops its audio and
+    # video while the data tags go on, SIGUSR2 resumes them.
+    local clip="$STACK_STATE_DIR/pausable-$3-$4.flv"
+    if [ ! -s "$clip" ]; then
+      ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=size=$3:rate=$4" \
+        -f lavfi -i 'sine=frequency=440:sample_rate=48000' -t 60 -c:v libx264 -preset veryfast -g $(($4 * 2)) \
+        -pix_fmt yuv420p -c:a aac -b:a 96k -flvflags no_metadata -f flv "$clip.$$.tmp" || return 1
+      mv "$clip.$$.tmp" "$clip" || return 1
+    fi
+    python3 "$STACK_LIB_DIR/rtmp_pause_publisher.py" "$1/$2" "$clip" "$5" >"$STACK_STATE_DIR/publish-$2.log" 2>&1 &
+    echo $!
+    return 0
+  fi
   if [ -n "${PUBLISH_SOURCE:-}" ]; then
     ffmpeg -hide_banner -loglevel "${7:-error}" -re -stream_loop -1 -i "$PUBLISH_SOURCE" -t "$5" -c copy \
       -flvflags "$flvflags" -f flv "$1/$2" >"$STACK_STATE_DIR/publish-$2.log" 2>&1 &

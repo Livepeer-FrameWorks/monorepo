@@ -840,6 +840,7 @@ verify-stack-fixtures: test-stack-bootstrap-results
 	$(MAKE) --no-print-directory test-stack-media-qualification
 	python3 scripts/stack/test_rotate_live_mkv.py
 	python3 scripts/stack/test_native_source.py
+	python3 scripts/stack/test_rtmp_pause_publisher.py
 	python3 scripts/stack/test_pull_source_server.py
 	python3 scripts/stack/test_update_viewer.py
 	bash scripts/stack/test_node_lifecycle.sh

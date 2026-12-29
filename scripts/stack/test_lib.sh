@@ -39,6 +39,19 @@ mist_trigger_query_reads_the_configured_token() (
 )
 expect "mist_trigger_query reads the token of the configured trigger URL" mist_trigger_query_reads_the_configured_token
 
+# A second pausable publisher reuses the clip the first one rendered. Runs
+# before the checks below replace publish with stubs.
+pausable_publishers_share_one_clip() (
+  mkdir -p "$STACK_STATE_DIR"
+  rm -f "$STACK_STATE_DIR"/pausable-* "$work/renders"
+  ffmpeg() { echo render >>"$work/renders"; printf 'clip' >"${*: -1}"; }
+  python3() { :; }
+  publish rtmp://edge/live key-one 640x360 15 5 pausable >/dev/null || return 1
+  publish rtmp://edge/live key-two 640x360 15 5 pausable >/dev/null || return 1
+  [ "$(wc -l <"$work/renders" | tr -d ' ')" = 1 ] && [ -s "$STACK_STATE_DIR/pausable-640x360-15.flv" ]
+)
+expect "a second pausable publisher reuses the rendered clip" pausable_publishers_share_one_clip
+
 staging_cli_stays_fixed() (
   local repo="$work/checkout"
   mkdir -p "$repo/ansible" "$repo/bin" || return 1
