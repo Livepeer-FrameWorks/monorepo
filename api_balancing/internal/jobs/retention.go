@@ -15,14 +15,15 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 
+	"github.com/google/uuid"
 	"google.golang.org/protobuf/proto"
 )
 
 // RetentionJob identifies expired assets and marks them as deleted
 // This triggers the standard deletion flow:
 // 1. Mark as deleted in DB
-// 2. OrphanCleanupJob detects deleted record with artifacts
-// 3. OrphanCleanupJob sends delete request to storage node (Helmsman)
+// 2. An expired recording's nodes are told to delete it at once
+// 3. OrphanCleanupJob sends every other delete, and the ones a node did not get
 // 4. Helmsman deletes local files (and notifies Foghorn)
 // 5. PurgeDeletedJob eventually hard-deletes the DB record
 type RetentionJob struct {
@@ -37,6 +38,7 @@ type RetentionJob struct {
 	decklogClient  *decklog.BatchedClient
 	stopCh         chan struct{}
 	wg             sync.WaitGroup
+	sendDVRDelete  func(nodeID string, req *ipcpb.DVRDeleteRequest) error
 }
 
 // RetentionConfig holds configuration for the retention job
@@ -71,6 +73,7 @@ func NewRetentionJob(cfg RetentionConfig) *RetentionJob {
 		retentionDays:  retentionDays,
 		decklogClient:  cfg.DecklogClient,
 		stopCh:         make(chan struct{}),
+		sendDVRDelete:  control.SendDVRDelete,
 	}
 }
 
@@ -300,7 +303,27 @@ func (j *RetentionJob) expireArtifactWithGuard(ctx context.Context, hash, artifa
 		}
 		return false
 	}
+	if artifactType == "dvr" {
+		j.deleteRecordingFromNodes(ctx, hash)
+	}
 	return true
+}
+
+// deleteRecordingFromNodes sends an expired recording's delete to the nodes that
+// hold it, as a customer's delete does. One that fails is sent again by
+// OrphanCleanupJob or when the node registers.
+func (j *RetentionJob) deleteRecordingFromNodes(ctx context.Context, hash string) {
+	log := j.logger.WithField("dvr_hash", hash)
+	nodes, err := foghorndb.New(j.db).ListArtifactCachedNodes(ctx, hash)
+	if err != nil {
+		log.WithError(err).Warn("Retention: could not list the nodes of an expired recording; orphan cleanup deletes it")
+		return
+	}
+	for _, node := range nodes {
+		if err := j.sendDVRDelete(node.NodeID, &ipcpb.DVRDeleteRequest{DvrHash: hash, RequestId: uuid.NewString()}); err != nil {
+			log.WithError(err).WithField("node_id", node.NodeID).Warn("Retention: could not send an expired recording's delete; orphan cleanup retries it")
+		}
+	}
 }
 
 // buildDeletionEvent constructs the per-type deletion lifecycle proto (with best-effort Commodore

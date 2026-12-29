@@ -4,6 +4,9 @@ package jobs
 
 import (
 	"database/sql"
+	"errors"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +14,7 @@ import (
 	"frameworks/api_balancing/internal/artifacts"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -87,6 +91,48 @@ func TestExpiryFollowsTheCustomersChoice_RealPG(t *testing.T) {
 		if state != want.status || cause.String != want.cause || got != want.until {
 			t.Errorf("%s = %s, cause %q, horizon %s; want %+v", hash, state, cause.String, got, want)
 		}
+	}
+}
+
+// An expired recording's folder leaves its edges at once, as after a customer's
+// delete. A node that lost its copy is not asked, and a reference to another
+// cell's recording is not this cell's to expire.
+func TestExpiredRecordingIsDeletedFromItsNodes_RealPG(t *testing.T) {
+	db := startRealPGForCleanup(t)
+	insert := func(hash, kind string, pointer bool) {
+		retentionExec(t, db, `INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, stream_internal_name, status, federated_pointer, ended_at, created_at, retention_until)
+			VALUES ($1, $2, $3::uuid, 'stream', 'completed', $4, NOW() - INTERVAL '31 days', NOW() - INTERVAL '31 days', NOW() - INTERVAL '1 day')`, hash, kind, retentionTenant, pointer)
+	}
+	holds := func(hash, node, role string, orphaned bool) {
+		retentionExec(t, db, `INSERT INTO foghorn.artifact_nodes (artifact_hash, node_id, role, is_orphaned, last_seen_at) VALUES ($1, $2, $3, $4, NOW())`, hash, node, role, orphaned)
+	}
+	insert("expired", "dvr", false)
+	holds("expired", "edge-1", "origin", false)
+	holds("expired", "edge-2", "cache", false)
+	holds("expired", "edge-gone", "cache", true)
+	insert("keep", "dvr", false)
+	holds("keep", "edge-1", "origin", false)
+	insert("expired-pointer", "dvr", true)
+	holds("expired-pointer", "edge-1", "origin", false)
+	holds("expired-pointer", "edge-2", "cache", false)
+
+	var sent []string
+	job := NewRetentionJob(RetentionConfig{DB: db, Logger: logging.NewLogger(), Choices: retentionChoiceFake(answerByName)})
+	job.sendDVRDelete = func(nodeID string, req *ipcpb.DVRDeleteRequest) error {
+		var state string
+		if err := db.QueryRowContext(t.Context(), `SELECT status FROM foghorn.artifacts WHERE artifact_hash = $1`, req.GetDvrHash()).Scan(&state); err != nil || state != "deleted" {
+			t.Errorf("%s asked to delete %s while it is %q (%v)", nodeID, req.GetDvrHash(), state, err)
+		}
+		if req.GetRequestId() == "" {
+			t.Error("delete without a request ID")
+		}
+		sent = append(sent, req.GetDvrHash()+"@"+nodeID)
+		return errors.New("node not connected")
+	}
+	job.scan()
+	sort.Strings(sent)
+	if want := []string{"expired@edge-1", "expired@edge-2"}; !slices.Equal(sent, want) {
+		t.Fatalf("deletes sent %v, want %v", sent, want)
 	}
 }
 
