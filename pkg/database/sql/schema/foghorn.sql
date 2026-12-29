@@ -3194,6 +3194,9 @@ CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.artifacts
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.domain_event_outbox;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.domain_event_outbox
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.dvr_segment_repair_edge_requests;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.dvr_segment_repair_edge_requests
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('started');
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.freeze_publication_ledger;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.freeze_publication_ledger
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
@@ -3221,6 +3224,9 @@ CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.node_admissions
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.operator_asset_restores;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.operator_asset_restores
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.operator_dvr_segment_repairs;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.operator_dvr_segment_repairs
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('started');
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.processing_jobs;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.processing_jobs
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('started');

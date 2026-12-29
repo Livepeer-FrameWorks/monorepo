@@ -93,6 +93,10 @@ tables:
       segment_count has_gaps actual_media_start_ms actual_media_end_ms created_at
       finalize_attempts_at_reset last_finalize_node_id last_finalize_ended_at
       source_max_sequence source_omitted_sequences
+  foghorn.dvr_segment_repair_edge_requests:
+    rule: delete
+    tenant: tenant_id
+    columns: request_id tenant_id artifact_hash node_id files error created_at reported_at
   foghorn.dvr_segments:
     rule: delete
     tenant:
@@ -272,7 +276,13 @@ tables:
     tenant: tenant_id
     columns: tenant_id artifact_hash sha256 attempt_id source_size_bytes backend_id
       previous_object_key candidate_key actor_user_id committed_by created_at expires_at
-      committed_at upload_id restored_duration_ms replaced_duration_ms
+      committed_at upload_id restored_duration_ms replaced_duration_ms segment_repair
+      provenance_recorded
+  foghorn.operator_dvr_segment_repairs:
+    rule: delete
+    tenant: tenant_id
+    columns: repair_id tenant_id artifact_hash actor_user_id source source_node_id segment_names
+      segment_sequences filled_ms chapter_ids settled_restore_attempts created_at
   foghorn.operator_retention_audit:
     rule: not_personal
     tenant: tenant_id

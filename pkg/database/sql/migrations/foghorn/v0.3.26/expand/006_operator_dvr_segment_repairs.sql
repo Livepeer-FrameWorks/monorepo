@@ -47,6 +47,15 @@ CREATE TABLE IF NOT EXISTS foghorn.dvr_segment_repair_edge_requests (
 CREATE INDEX IF NOT EXISTS idx_foghorn_dvr_segment_repair_edge_requests_created
     ON foghorn.dvr_segment_repair_edge_requests(created_at ASC);
 
+-- Neither a repair nor a node's report is written for a tenant whose media
+-- is being erased.
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.operator_dvr_segment_repairs;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.operator_dvr_segment_repairs
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('started');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.dvr_segment_repair_edge_requests;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.dvr_segment_repair_edge_requests
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('started');
+
 -- The media duration the latest operator restore of a chapter's published
 -- media after the chapter's last finalize published, while the chapter's
 -- provenance does not describe that media; NULL when it does. A plain restore
