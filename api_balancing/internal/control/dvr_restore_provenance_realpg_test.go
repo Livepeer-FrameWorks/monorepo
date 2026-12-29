@@ -3,6 +3,7 @@
 package control
 
 import (
+	"maps"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -131,5 +132,38 @@ func TestSettleRecordsTheRestoresBeforeIt_RealPG(t *testing.T) {
 	}
 	if !held {
 		t.Errorf("after the second repair's settle the chapter no longer holds 5.ts, which the first repair filled")
+	}
+}
+
+// A plan lists every ledger row of a chapter an unrecorded restore replaced,
+// and offers the stored copy of each row that has one, for the CLI to compare
+// its content with the restored file; rows without a stored copy have none.
+func TestPlanOffersTheStoredCopiesOfARestoredChapter_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev, prevS3 := db, s3Client
+	db, s3Client = conn, &mockS3Client{}
+	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	seed := repairSeed{t: t, conn: conn}
+	const dvr = "restore-copies"
+	restoreChapterSeed(seed, dvr, 3, 24000, 4, map[string]string{
+		"0.ts": "uploaded", "1.ts": "deleted_local", "2.ts": "reclaimed", "3.ts": "lost_local",
+	})
+	seed.restore(dvr, "cccccccc-0000-0000-0000-0000000000c1", 60, false)
+	plan, err := PlanDVRSegmentRepair(t.Context(), &foghornpb.PlanDVRSegmentRepairRequest{TenantId: repairTenant, DvrHash: dvr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plan.GetChapters()) != 1 || plan.GetChapters()[0].GetUnrecordedRestoreAttemptId() == "" {
+		t.Fatalf("chapters %+v, want the restored chapter", plan.GetChapters())
+	}
+	got := map[string]string{}
+	for _, r := range plan.GetChapters()[0].GetLedger() {
+		got[r.GetSegmentName()] = r.GetDownloadUrl()
+	}
+	want := map[string]string{
+		"0.ts": "https://s3.test/get/k/" + dvr + "/0.ts", "1.ts": "https://s3.test/get/k/" + dvr + "/1.ts", "2.ts": "", "3.ts": "",
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("ledger copies %v, want %v", got, want)
 	}
 }

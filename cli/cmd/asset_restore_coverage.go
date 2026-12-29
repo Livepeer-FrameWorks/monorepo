@@ -198,8 +198,8 @@ func mediaSpanOf(tracks [][]mediaSpan) (mediaSpan, bool) {
 // ledger rows the media a plain operator restore published holds, and the
 // span of that media, by probing it (source): until then no row counts as
 // held by it and reclaim keeps every copy. It deletes nothing. When the
-// file's place on the ledger timeline cannot be proven (fileLedgerOffset), it
-// records nothing and says so, and the chapter keeps every copy.
+// file's place on the ledger cannot be proven (placeRestoredFile), it records
+// nothing and says why, and the chapter keeps every copy.
 func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCoverageClient, tenantID, dvrHash string, chapter *foghornpb.DVRSegmentRepairChapter, source, attemptID string) error {
 	tracks, err := probeCoverageTracks(ctx, source)
 	if err != nil {
@@ -209,13 +209,16 @@ func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCover
 	if !ok {
 		return fmt.Errorf("the restored media has no packets")
 	}
-	offset, proven := fileLedgerOffset(tracks[0], chapter.GetLedger())
-	if !proven {
-		_, _ = fmt.Fprintf(w, "Chapter %s: where the restored media sits among its %d ledger segments cannot be proven from its timestamps; nothing is recorded, and reclaim keeps every segment copy of the chapter\n",
-			chapter.GetChapterId(), len(chapter.GetLedger()))
+	placement, err := placeRestoredFile(ctx, source, tracks, chapter.GetLedger())
+	if err != nil {
+		return err
+	}
+	if placement.reason != "" {
+		_, _ = fmt.Fprintf(w, "Chapter %s: where the restored media sits among its %d ledger segments cannot be proven: %s. Nothing is recorded, and reclaim keeps every segment copy of the chapter\n",
+			chapter.GetChapterId(), len(chapter.GetLedger()), placement.reason)
 		return nil
 	}
-	covered := coveredLedgerRows(tracks, chapter.GetLedger(), offset)
+	offset, covered := placement.offsetMs, placement.covered
 	if _, err = client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 		TenantId: tenantID, DvrHash: dvrHash, ChapterId: chapter.GetChapterId(), RestoreAttemptId: attemptID, CoveredSegmentNames: covered,
 		MediaStartMs: span.StartMs + offset, MediaEndMs: span.EndMs + offset,

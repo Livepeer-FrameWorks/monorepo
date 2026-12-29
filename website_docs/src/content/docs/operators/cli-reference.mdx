@@ -2789,11 +2789,16 @@ which recorded segments the restored file holds. Until that is recorded, no
 segment counts as held by the chapter's media: reclaim deletes none of its
 segment copies, and a clip is cut from the restored file for the duration the
 restore published. `asset restore` of a chapter records it right after the
-publish: the CLI probes the file it published, places it on the ledger's
-timeline by its own timestamps, and names every ledger segment whose range has
-media on each main track. It records the file's span as the chapter's. When the
-file's runs fit the ledger at more than one place, or none, it records nothing
-and says so, and reclaim keeps every copy of the chapter. If it cannot run (for
+publish: the CLI places the file it published on the chapter's ledger by
+content. It decodes the key frames of the file and of each segment of the
+chapter that still has a stored copy, and finds where those pictures are in
+the file. It names a segment with a stored copy only when that copy's pictures
+are in the file at the segment's place, and a segment without one when the
+file has media over its range on each main track. It records the file's span
+as the chapter's. When no stored segment is in the file at exactly one place,
+or two place it differently, it records nothing and names the segments, and
+reclaim keeps every copy of the chapter. Only a chapter with no stored copy
+left is placed by the file's timestamps. If it cannot run (for
 example ffprobe fails), it prints the command that does it later.
 `frameworks cluster diagnose unrecorded-restores` lists every such chapter of
 every cell. That command

@@ -200,8 +200,11 @@ WHERE d.artifact_hash = sqlc.arg(artifact_hash)::text AND d.chapter_id = sqlc.ar
 
 -- name: ListDVRChapterLedgerRows :many
 -- Every row of the recording whose media starts in a chapter's range, with
--- that chapter, for the CLI to name the rows a published file holds.
-SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms
+-- that chapter, for the CLI to name the rows a published file holds. stored_key
+-- is the object of a row whose stored copy exists, '' otherwise: the CLI
+-- compares such a copy's content with the file before naming the row.
+SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms,
+       (CASE WHEN s.status IN ('uploaded', 'deleted_local') THEN s.s3_key ELSE '' END)::text AS stored_key
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 JOIN foghorn.dvr_segments s

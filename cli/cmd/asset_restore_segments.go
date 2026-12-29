@@ -256,7 +256,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		}
 		if len(rebuild.Splice.Filled) == 0 {
 			if names := repairedCovered(chapter, rebuild.Splice.Covered); len(names) > 0 {
-				covered, coverErr := publishedCovered(ctx, rebuild, chapter, names)
+				covered, coverErr := publishedCovered(ctx, w, rebuild, chapter, names)
 				if coverErr != nil {
 					return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), coverErr)
 				}
@@ -630,7 +630,7 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	for _, s := range rebuild.Splice.Filled {
 		names = append(names, s.Name)
 	}
-	covered, err := publishedCovered(ctx, rebuild, chapter, names)
+	covered, err := publishedCovered(ctx, w, rebuild, chapter, names)
 	if err != nil {
 		return err
 	}
@@ -647,22 +647,30 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 }
 
 // publishedCovered names the chapter's ledger rows, other than exclude, that
-// the published file the splice was built from holds (coveredLedgerRows at
-// the offset fileLedgerOffset proves): the rebuilt media holds them too, so
-// the settle records them. Without a proven offset it names none.
-func publishedCovered(ctx context.Context, rebuild chapterRebuild, chapter *foghornpb.DVRSegmentRepairChapter, exclude []string) ([]string, error) {
+// the published file the splice was built from holds (placeRestoredFile): the
+// rebuilt media holds them too, so the settle records them. When the file's
+// place cannot be proven it names none and says why.
+func publishedCovered(ctx context.Context, w io.Writer, rebuild chapterRebuild, chapter *foghornpb.DVRSegmentRepairChapter, exclude []string) ([]string, error) {
+	if len(chapter.GetLedger()) == 0 {
+		return nil, nil
+	}
 	tracks, err := probeCoverageTracks(ctx, rebuild.Published)
 	if err != nil {
 		return nil, err
 	}
-	// Only a proven offset names rows; the splice's own offset may be its
-	// default when no hole matched.
-	offset, proven := fileLedgerOffset(tracks[0], chapter.GetLedger())
-	if !proven {
+	// The splice's own offset may be its default when no hole matched, so the
+	// place is proven again here.
+	placement, err := placeRestoredFile(ctx, rebuild.Published, tracks, chapter.GetLedger())
+	if err != nil {
+		return nil, err
+	}
+	if placement.reason != "" {
+		_, _ = fmt.Fprintf(w, "Chapter %s: where its published media sits among its ledger segments cannot be proven: %s. The settle records only the restored segments as held\n",
+			chapter.GetChapterId(), placement.reason)
 		return nil, nil
 	}
 	var out []string
-	for _, name := range coveredLedgerRows(tracks, chapter.GetLedger(), offset) {
+	for _, name := range placement.covered {
 		if !slices.Contains(exclude, name) {
 			out = append(out, name)
 		}

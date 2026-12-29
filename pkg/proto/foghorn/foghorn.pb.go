@@ -782,9 +782,9 @@ type DVRSegmentRepairChapter struct {
 	// holds: until then no segment counts as held by the chapter's media.
 	UnrecordedRestoreAttemptId string `protobuf:"bytes,14,opt,name=unrecorded_restore_attempt_id,json=unrecordedRestoreAttemptId,proto3" json:"unrecorded_restore_attempt_id,omitempty"`
 	// With unrecorded_restore_attempt_id or rebuilt_from_published: every
-	// ledger row whose media starts in the chapter's range, of any status
-	// (name and media range only), for the CLI to name the rows the published
-	// file holds.
+	// ledger row whose media starts in the chapter's range, of any status, for
+	// the CLI to name the rows the published file holds. download_url is set
+	// for a row whose stored copy exists, to compare its content with the file.
 	Ledger        []*DVRSegmentRepairRow `protobuf:"bytes,15,rep,name=ledger,proto3" json:"ledger,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

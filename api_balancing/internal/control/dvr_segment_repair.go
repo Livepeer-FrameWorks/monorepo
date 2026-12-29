@@ -369,9 +369,14 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 			return nil, status.Errorf(codes.Unavailable, "read chapter ledger rows: %v", ledgerErr)
 		}
 		for _, r := range rows {
-			ledger[r.ChapterID] = append(ledger[r.ChapterID], &foghornpb.DVRSegmentRepairRow{
-				SegmentName: r.SegmentName, MediaStartMs: r.MediaStartMs, MediaEndMs: r.MediaEndMs,
-			})
+			row := &foghornpb.DVRSegmentRepairRow{SegmentName: r.SegmentName, MediaStartMs: r.MediaStartMs, MediaEndMs: r.MediaEndMs}
+			// A stored copy is offered for the CLI to compare with the file.
+			if r.StoredKey != "" {
+				if row.DownloadUrl, err = s3Client.GeneratePresignedGET(r.StoredKey, segmentRepairURLTTL); err != nil {
+					return nil, status.Errorf(codes.Unavailable, "presign %s: %v", r.SegmentName, err)
+				}
+			}
+			ledger[r.ChapterID] = append(ledger[r.ChapterID], row)
 		}
 	}
 	lacking, err := q.ListDVRSegmentsLackedByPublishedChapters(ctx, foghorndb.ListDVRSegmentsLackedByPublishedChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})

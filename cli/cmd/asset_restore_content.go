@@ -1,0 +1,250 @@
+package cmd
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+	"golang.org/x/sync/errgroup"
+)
+
+// keyframe is one key frame of a source's main video: its PTS in ms of the
+// source's own timeline and the MD5 of its decoded picture. Decoded pictures
+// compare equal across containers and bitstream framings, so a stored segment
+// and a file remuxed from the same recording hash alike.
+type keyframe struct {
+	PtsMs int64
+	Hash  string
+}
+
+// storedSegmentProbes bounds how many stored segments are read at once.
+const storedSegmentProbes = 4
+
+// probeKeyframes decodes only the key frames of a source's main video and
+// hashes each picture.
+var probeKeyframes = func(ctx context.Context, source string) ([]keyframe, error) {
+	target, err := mediaTarget(source)
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", mediaProtocols(source),
+		"-skip_frame", "nokey", "-copyts", "-i", target, "-map", "0:v:0", "-fps_mode", "passthrough",
+		"-enc_time_base:v", "demux", "-f", "framemd5", "-").Output()
+	if err != nil {
+		return nil, fmt.Errorf("ffmpeg could not read the key frames of %s: %w", redactURL(source), err)
+	}
+	return keyframesFromFrameMD5(string(out))
+}
+
+// keyframesFromFrameMD5 parses ffmpeg's framemd5 output: a "#tb 0: num/den"
+// header, then "stream, dts, pts, duration, size, hash" per frame.
+func keyframesFromFrameMD5(out string) ([]keyframe, error) {
+	num, den := int64(0), int64(0)
+	var frames []keyframe
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if tb, ok := strings.CutPrefix(line, "#tb 0:"); ok {
+			n, d, _ := strings.Cut(strings.TrimSpace(tb), "/")
+			num, _ = strconv.ParseInt(n, 10, 64) //nolint:errcheck // a bad header leaves num 0 and fails below
+			den, _ = strconv.ParseInt(d, 10, 64) //nolint:errcheck // as above
+			continue
+		}
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		fields := strings.Split(line, ",")
+		if len(fields) != 6 || strings.TrimSpace(fields[0]) != "0" {
+			continue
+		}
+		pts, err := strconv.ParseInt(strings.TrimSpace(fields[2]), 10, 64)
+		if err != nil {
+			continue
+		}
+		if num <= 0 || den <= 0 {
+			return nil, fmt.Errorf("framemd5 output has no time base")
+		}
+		frames = append(frames, keyframe{PtsMs: (pts*num*1000 + den/2) / den, Hash: strings.TrimSpace(fields[5])})
+	}
+	sort.Slice(frames, func(a, b int) bool { return frames[a].PtsMs < frames[b].PtsMs })
+	return frames, nil
+}
+
+// storedRowContent is a stored segment's key frames on the ledger timeline:
+// its first key frame starts its row.
+type storedRowContent struct {
+	name   string
+	frames []keyframe
+}
+
+func ledgerKeyframes(row *foghornpb.DVRSegmentRepairRow, frames []keyframe) storedRowContent {
+	out := storedRowContent{name: row.GetSegmentName()}
+	if len(frames) == 0 {
+		return out
+	}
+	base := frames[0].PtsMs
+	for _, f := range frames {
+		out.frames = append(out.frames, keyframe{PtsMs: row.GetMediaStartMs() + f.PtsMs - base, Hash: f.Hash})
+	}
+	return out
+}
+
+// contentAt reports whether every key frame of a stored segment is in the
+// file, with the same picture, at its ledger time less offsetMs (ledger ms
+// minus file ms).
+func contentAt(file []keyframe, row storedRowContent, offsetMs int64) bool {
+	if len(row.frames) == 0 {
+		return false
+	}
+	for _, k := range row.frames {
+		at := k.PtsMs - offsetMs
+		i := sort.Search(len(file), func(i int) bool { return file[i].PtsMs >= at-spliceToleranceMs })
+		found := false
+		for ; i < len(file) && file[i].PtsMs <= at+spliceToleranceMs; i++ {
+			if file[i].Hash == k.Hash {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// contentOffsets lists every offset at which a stored segment's content is in
+// the file.
+func contentOffsets(file []keyframe, row storedRowContent) []int64 {
+	if len(row.frames) == 0 {
+		return nil
+	}
+	var out []int64
+	for _, f := range file {
+		if f.Hash != row.frames[0].Hash {
+			continue
+		}
+		offset := row.frames[0].PtsMs - f.PtsMs
+		if len(out) > 0 && offset-out[len(out)-1] <= spliceToleranceMs && out[len(out)-1]-offset <= spliceToleranceMs {
+			continue
+		}
+		if contentAt(file, row, offset) {
+			out = append(out, offset)
+		}
+	}
+	return out
+}
+
+// contentProof is where a file sits on the ledger by the content of the
+// chapter's stored segments, and which of them it holds there.
+type contentProof struct {
+	offsetMs int64
+	held     map[string]bool
+	// reason says why no place is proven; empty when one is.
+	reason string
+}
+
+// proveByContent places a file on the ledger by the stored segments whose
+// content is in it at exactly one place. Every such segment must name the
+// same place: two that disagree mean the file's timeline jumps, and nothing
+// is proven. A stored segment is held only when its content is in the file
+// at the proven place.
+func proveByContent(file []keyframe, stored []storedRowContent) contentProof {
+	var placedBy string
+	var offset int64
+	for _, row := range stored {
+		offsets := contentOffsets(file, row)
+		if len(offsets) != 1 {
+			continue
+		}
+		if placedBy == "" {
+			placedBy, offset = row.name, offsets[0]
+			continue
+		}
+		if d := offsets[0] - offset; d > spliceToleranceMs || d < -spliceToleranceMs {
+			return contentProof{reason: fmt.Sprintf("stored segments %s and %s are in the restored media at different places", placedBy, row.name)}
+		}
+	}
+	if placedBy == "" {
+		names := make([]string, 0, len(stored))
+		for _, row := range stored {
+			names = append(names, row.name)
+		}
+		return contentProof{reason: fmt.Sprintf("the content of no stored segment (%s) is at one place in the restored media", strings.Join(names, ", "))}
+	}
+	proof := contentProof{offsetMs: offset, held: map[string]bool{}}
+	for _, row := range stored {
+		if contentAt(file, row, offset) {
+			proof.held[row.name] = true
+		}
+	}
+	return proof
+}
+
+// filePlacement is where a restored file sits on a chapter's ledger and the
+// rows it holds; reason says why nothing is proven.
+type filePlacement struct {
+	offsetMs int64
+	covered  []string
+	reason   string
+}
+
+// placeRestoredFile proves where a restored file (source, probed as tracks)
+// sits on the chapter's ledger and names the rows it holds. A row with a
+// stored copy is named only when that copy's content is in the file at its
+// place, so no copy is ever reclaimed on timestamps alone. The place itself
+// comes from that content; only a chapter without any stored copy, where a
+// wrong name deletes nothing, is placed by timestamps (fileLedgerOffset).
+func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (filePlacement, error) {
+	var stored []*foghornpb.DVRSegmentRepairRow
+	for _, r := range rows {
+		if r.GetDownloadUrl() != "" {
+			stored = append(stored, r)
+		}
+	}
+	if len(stored) == 0 {
+		offset, ok := fileLedgerOffset(tracks[0], rows)
+		if !ok {
+			return filePlacement{reason: "the chapter has no stored segment to compare with, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
+		}
+		return filePlacement{offsetMs: offset, covered: coveredLedgerRows(tracks, rows, offset)}, nil
+	}
+	file, err := probeKeyframes(ctx, source)
+	if err != nil {
+		return filePlacement{}, err
+	}
+	contents := make([]storedRowContent, len(stored))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(storedSegmentProbes)
+	for i, r := range stored {
+		g.Go(func() error {
+			frames, probeErr := probeKeyframes(gctx, r.GetDownloadUrl())
+			if probeErr != nil {
+				return fmt.Errorf("stored segment %s: %w", r.GetSegmentName(), probeErr)
+			}
+			contents[i] = ledgerKeyframes(r, frames)
+			return nil
+		})
+	}
+	if err = g.Wait(); err != nil {
+		return filePlacement{}, err
+	}
+	proof := proveByContent(file, contents)
+	if proof.reason != "" {
+		return filePlacement{reason: proof.reason}, nil
+	}
+	placement := filePlacement{offsetMs: proof.offsetMs}
+	storedNames := map[string]bool{}
+	for _, r := range stored {
+		storedNames[r.GetSegmentName()] = true
+	}
+	for _, name := range coveredLedgerRows(tracks, rows, proof.offsetMs) {
+		if !storedNames[name] || proof.held[name] {
+			placement.covered = append(placement.covered, name)
+		}
+	}
+	return placement, nil
+}

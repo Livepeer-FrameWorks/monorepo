@@ -823,7 +823,9 @@ type Querier interface {
 	// page of segments instead of looking the owner up for every segment.
 	ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDVRChapterArtifactsBetweenParams) ([]ListDVRChapterArtifactsBetweenRow, error)
 	// Every row of the recording whose media starts in a chapter's range, with
-	// that chapter, for the CLI to name the rows a published file holds.
+	// that chapter, for the CLI to name the rows a published file holds. stored_key
+	// is the object of a row whose stored copy exists, '' otherwise: the CLI
+	// compares such a copy's content with the file before naming the row.
 	ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapterLedgerRowsParams) ([]ListDVRChapterLedgerRowsRow, error)
 	// Per chapter of a tenant's recording whose media is published: what the
 	// ledger can supply of the media its artifact holds, as

@@ -202,7 +202,8 @@ func (q *Queries) GetDVRSegmentRepairRecording(ctx context.Context, arg GetDVRSe
 }
 
 const listDVRChapterLedgerRows = `-- name: ListDVRChapterLedgerRows :many
-SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms
+SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms,
+       (CASE WHEN s.status IN ('uploaded', 'deleted_local') THEN s.s3_key ELSE '' END)::text AS stored_key
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = $1::uuid
 JOIN foghorn.dvr_segments s
@@ -222,10 +223,13 @@ type ListDVRChapterLedgerRowsRow struct {
 	SegmentName  string `db:"segment_name" json:"segment_name"`
 	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
 	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
+	StoredKey    string `db:"stored_key" json:"stored_key"`
 }
 
 // Every row of the recording whose media starts in a chapter's range, with
-// that chapter, for the CLI to name the rows a published file holds.
+// that chapter, for the CLI to name the rows a published file holds. stored_key
+// is the object of a row whose stored copy exists, ” otherwise: the CLI
+// compares such a copy's content with the file before naming the row.
 func (q *Queries) ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapterLedgerRowsParams) ([]ListDVRChapterLedgerRowsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRChapterLedgerRows, arg.TenantID, arg.ArtifactHash, pq.Array(arg.ChapterIds))
 	if err != nil {
@@ -240,6 +244,7 @@ func (q *Queries) ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapt
 			&i.SegmentName,
 			&i.MediaStartMs,
 			&i.MediaEndMs,
+			&i.StoredKey,
 		); err != nil {
 			return nil, err
 		}
