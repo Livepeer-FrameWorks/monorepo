@@ -615,6 +615,25 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_version_peer_notices (
 CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_peer_notices_pending
     ON foghorn.replaced_version_peer_notices(told_at) WHERE outcome = 'pending';
 
+-- A replaced version of an artifact's media that this cell's nodes and its
+-- peer cells are still to be told of. Written in the transaction that makes
+-- the version current, so a restart before the telling loses nothing; a chapter
+-- finalized again waits here ('awaiting_key') until its new object is stored
+-- and the version is known.
+CREATE TABLE IF NOT EXISTS foghorn.replaced_version_fanouts (
+    artifact_hash VARCHAR(32) PRIMARY KEY REFERENCES foghorn.artifacts(artifact_hash) ON DELETE CASCADE,
+    tenant_id UUID NOT NULL,
+    keep_node_id VARCHAR(100) NOT NULL DEFAULT '',
+    current_size_bytes BIGINT NOT NULL CHECK (current_size_bytes > 0),
+    current_object_version TEXT NOT NULL DEFAULT '',
+    state TEXT NOT NULL CHECK (state IN ('awaiting_key', 'pending', 'done')),
+    nodes_told BOOLEAN NOT NULL DEFAULT false,
+    last_error TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_fanouts_pending
+    ON foghorn.replaced_version_fanouts(updated_at) WHERE state = 'pending';
+
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;
 -- Idempotent chapter finalization: at most one chapter-origin artifact
 -- per chapter_id. Retries reuse the existing row via ON CONFLICT.

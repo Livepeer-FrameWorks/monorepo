@@ -299,7 +299,8 @@ func handleChapterFinalizeResult(
 		// A node the delete below misses keeps the previous version until its next report
 		// names it; until then routing must not pick that copy.
 		// The new version is not stored yet, so it has no object version: the
-		// size tells the versions apart until the chapter is synced.
+		// size tells the versions apart until the chapter is synced, when the
+		// fan-out recorded above tells the nodes and peer cells again with it.
 		state.DefaultManager().MarkArtifactVersionReplaced(resolvedHash, nodeID, uint64(sizeBytes), "")
 		for failedNode, sendErr := range SendReplacedChapterToClusterNodes(ctx, resolvedHash, finalized.tenantID, nodeID, uint64(sizeBytes), "") {
 			logger.WithError(sendErr).WithFields(fields).WithField("target_node_id", failedNode).
@@ -480,6 +481,18 @@ func finalizeChapterArtifactTx(
 		if refinalized {
 			if enqErr := artifactoutbox.EnqueueVodLifecycleTx(ctx, tx, vodData); enqErr != nil {
 				return enqErr
+			}
+			// The new version's stored object, and so its version, is known
+			// once the chapter is synced; the fan-out waits for it here, so a
+			// restart before then loses nothing. The finalizing node's copy is
+			// the new version.
+			if sizeBytes > 0 && tenantID != "" {
+				if fanErr := qtx.RecordReplacedVersionFanout(ctx, foghorndb.RecordReplacedVersionFanoutParams{
+					ArtifactHash: resolvedHash, TenantID: tenantID, KeepNodeID: nodeID,
+					CurrentSizeBytes: sizeBytes, State: "awaiting_key",
+				}); fanErr != nil {
+					return fmt.Errorf("record the replaced chapter version's fan-out: %w", fanErr)
+				}
 			}
 			return nil
 		}

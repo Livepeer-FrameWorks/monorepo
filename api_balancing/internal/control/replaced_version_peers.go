@@ -12,8 +12,10 @@ import (
 // ReplacedVersionPeerNotifier tells every peer cell that this cell replaced an
 // artifact's media under the same hash, so each peer has its own nodes drop
 // the previous version. It records a notice per peer before it sends, so a
-// peer it cannot reach is told again by RetellReplacedVersionPeers.
-type ReplacedVersionPeerNotifier func(ctx context.Context, tenantID, hash string, size uint64, objectVersion string)
+// peer it cannot reach is told again by RetellReplacedVersionPeers. It reports
+// whether the notices were recorded; false while the cell's peer set is not
+// known yet.
+type ReplacedVersionPeerNotifier func(ctx context.Context, tenantID, hash string, size uint64, objectVersion string) bool
 
 // ReplacedVersionPeerRetell sends the pending notices again; it returns how
 // many were sent.
@@ -43,7 +45,9 @@ func SetReplacedVersionPeerNotifier(fn ReplacedVersionPeerNotifier, retell Repla
 }
 
 // TellPeersOfReplacedVersion tells the peer cells, in the background, that
-// this cell replaced the artifact's media with the given version. A peer's
+// this cell replaced the artifact's media with the given version. It is the
+// immediate telling of a replace whose durable fan-out follows
+// (replaced_version_fanouts); its result is not waited for. A peer's
 // edges relay the media from this cell's storage, and a running stream input
 // there keeps the version it loaded: only the peer cell knows those nodes.
 // The replace is committed before this runs, so a peer that cannot be reached
@@ -56,7 +60,7 @@ func TellPeersOfReplacedVersion(tenantID, hash string, size uint64, objectVersio
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), replacedVersionPeerTimeout)
 		defer cancel()
-		(*fn)(ctx, tenantID, hash, size, objectVersion)
+		_ = (*fn)(ctx, tenantID, hash, size, objectVersion)
 	}()
 }
 

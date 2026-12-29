@@ -25,8 +25,9 @@ func TestReplacedMediaTellsThePeerCells(t *testing.T) {
 		size                  uint64
 	}
 	got := make(chan told, 1)
-	control.SetReplacedVersionPeerNotifier(func(_ context.Context, tenantID, hash string, size uint64, objectVersion string) {
+	control.SetReplacedVersionPeerNotifier(func(_ context.Context, tenantID, hash string, size uint64, objectVersion string) bool {
 		got <- told{tenantID, hash, objectVersion, size}
+		return true
 	}, nil)
 	t.Cleanup(func() { control.SetReplacedVersionPeerNotifier(nil, nil) })
 
@@ -228,4 +229,71 @@ func (r *recordingPeers) sent() []sentCommand {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]sentCommand(nil), r.calls...)
+}
+
+// noticePeers is a peer resolver whose live peer map is empty, as on a
+// replica that just started or lost leadership, while Quartermaster's peer
+// set names the peers.
+type noticePeers struct {
+	mockPeerResolver
+	notice map[string]string
+	known  bool
+}
+
+func (n *noticePeers) NoticePeers() (map[string]string, bool) { return n.notice, n.known }
+
+// A replace while the live peer map is empty (a replica that just started or
+// lost leadership) still reaches the peers Quartermaster names.
+func TestReplaceWhileThePeerMapIsEmptyStillReachesThePeers(t *testing.T) {
+	srv := &FoghornGRPCServer{logger: newTestFoghornLogger(), clusterID: "cell-eu"}
+	fed := &recordingPeers{answers: map[string]peerAnswer{"cell-us": {handled: true}}}
+	resolver := &noticePeers{mockPeerResolver: mockPeerResolver{peers: map[string]string{}},
+		notice: map[string]string{"cell-us": "foghorn.us:18019"}, known: true}
+	srv.federationClient, srv.replacedVersionPeerStore, srv.peerManager = fed, &peerNotices{}, resolver
+
+	srv.TellPeersOfReplacedVersion(context.Background(), "tenant-a", "replacedhash0000000000000000001", 10, "v2")
+	if calls := fed.sent(); len(calls) != 1 || calls[0].peer != "cell-us" {
+		t.Fatalf("sent %+v, want cell-us from Quartermaster's peer set although the live map is empty", calls)
+	}
+}
+
+// While no peer set is known at all, nothing is recorded or sent and the
+// caller is told to try again, so the replace is not taken for one in a cell
+// without peers.
+func TestReplaceWithoutAKnownPeerSetIsToldAgainLater(t *testing.T) {
+	srv := &FoghornGRPCServer{logger: newTestFoghornLogger(), clusterID: "cell-eu"}
+	fed := &recordingPeers{answers: map[string]peerAnswer{}}
+	notices := &peerNotices{}
+	srv.federationClient, srv.replacedVersionPeerStore = fed, notices
+	srv.peerManager = &noticePeers{mockPeerResolver: mockPeerResolver{peers: map[string]string{}}}
+
+	if srv.TellPeersOfReplacedVersion(context.Background(), "tenant-a", "replacedhash0000000000000000001", 10, "v2") {
+		t.Fatal("reported the peers told while no peer set is known")
+	}
+	if len(fed.sent()) != 0 || len(notices.rows) != 0 {
+		t.Fatalf("sent %v and recorded %v without a known peer set", fed.sent(), notices.rows)
+	}
+}
+
+// A replica that does not know where a peer is leaves its pending notice
+// alone: recording a telling there would move the backoff of the replica that
+// can reach the peer.
+func TestRetellWithoutThePeerAddressRecordsNothing(t *testing.T) {
+	notices := &peerNotices{}
+	if err := notices.RecordReplacedVersionPeerNotice(context.Background(), foghorndb.RecordReplacedVersionPeerNoticeParams{
+		ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 10, CurrentObjectVersion: "v2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &FoghornGRPCServer{logger: newTestFoghornLogger(), clusterID: "cell-eu", replacedVersionPeerStore: notices}
+	fed := &recordingPeers{answers: map[string]peerAnswer{}}
+	srv.federationClient, srv.peerManager = fed, &mockPeerResolver{peers: map[string]string{}}
+
+	srv.RetellReplacedVersionPeers(context.Background())
+	if row := notices.rows["h/cell-us"]; row.TellCount != 1 {
+		t.Fatalf("tell count = %d after a retell on a replica without the peer's address, want 1", row.TellCount)
+	}
+	if len(fed.sent()) != 0 {
+		t.Fatalf("sent %v without an address", fed.sent())
+	}
 }

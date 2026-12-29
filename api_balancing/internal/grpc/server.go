@@ -528,6 +528,20 @@ type replacedVersionNotice struct {
 	objectVersion              string
 }
 
+// noticePeerSource lists the peer cells to tell and whether the cell's peer
+// set is known; *federation.PeerManager implements it.
+type noticePeerSource interface {
+	NoticePeers() (map[string]string, bool)
+}
+
+// replacedVersionNoticePeers is the peer set a replaced-version notice goes to.
+func (s *FoghornGRPCServer) replacedVersionNoticePeers() (map[string]string, bool) {
+	if src, ok := s.peerManager.(noticePeerSource); ok {
+		return src.NoticePeers()
+	}
+	return s.peerManager.GetPeers(), true
+}
+
 // TellPeersOfReplacedVersion tells every peer cell that this cell replaced an
 // artifact's media under the same hash with the given version. Each peer
 // confirms the version with this cell and has its own nodes drop the previous
@@ -537,18 +551,30 @@ type replacedVersionNotice struct {
 // answered with an error (an older Foghorn answers an unknown command with
 // InvalidArgument or Unimplemented), stays pending and RetellReplacedVersionPeers
 // sends it again. Peers are asked in parallel, each under
-// artifactForwardPeerTimeout.
-func (s *FoghornGRPCServer) TellPeersOfReplacedVersion(ctx context.Context, tenantID, hash string, size uint64, objectVersion string) {
-	if s.federationClient == nil || s.peerManager == nil || tenantID == "" || hash == "" || size == 0 {
-		return
+// artifactForwardPeerTimeout. It reports whether the notices were recorded:
+// false while the cell's peer set is not known yet or a notice could not be
+// stored, so the caller's durable fan-out tries again.
+func (s *FoghornGRPCServer) TellPeersOfReplacedVersion(ctx context.Context, tenantID, hash string, size uint64, objectVersion string) bool {
+	if s.federationClient == nil || s.peerManager == nil {
+		return true
+	}
+	if tenantID == "" || hash == "" || size == 0 {
+		return true
+	}
+	peers, known := s.replacedVersionNoticePeers()
+	if !known {
+		s.logger.WithFields(logging.Fields{"artifact_hash": hash, "tenant_id": tenantID}).
+			Warn("The cell's peer set is not known yet; the peer cells are told of the replaced version later")
+		return false
 	}
 	var notices []replacedVersionNotice
-	for clusterID, addr := range s.peerManager.GetPeers() {
+	for clusterID, addr := range peers {
 		if clusterID == s.clusterID || clusterID == "" {
 			continue
 		}
 		notices = append(notices, replacedVersionNotice{peer: clusterID, addr: addr, tenantID: tenantID, hash: hash, size: size, objectVersion: objectVersion})
 	}
+	recorded := true
 	store := s.replacedVersionPeers()
 	for _, n := range notices {
 		if store == nil {
@@ -558,11 +584,13 @@ func (s *FoghornGRPCServer) TellPeersOfReplacedVersion(ctx context.Context, tena
 			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
 			CurrentSizeBytes: int64(n.size), CurrentObjectVersion: n.objectVersion, //nolint:gosec // artifact sizes fit int64
 		}); err != nil {
+			recorded = false
 			s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
 				Warn("Could not record a replaced-version notice to a peer cell")
 		}
 	}
 	s.sendReplacedVersionNotices(ctx, notices)
+	return recorded
 }
 
 // RetellReplacedVersionPeers sends again the pending replaced-version notices
@@ -584,6 +612,11 @@ func (s *FoghornGRPCServer) RetellReplacedVersionPeers(ctx context.Context) int 
 		n := replacedVersionNotice{
 			peer: row.PeerClusterID, addr: s.peerManager.GetPeerAddr(row.PeerClusterID), tenantID: row.TenantID, hash: row.ArtifactHash,
 			size: uint64(row.CurrentSizeBytes), objectVersion: row.CurrentObjectVersion, //nolint:gosec // stored sizes are positive
+		}
+		if n.addr == "" {
+			// This replica does not know where the peer is: it records
+			// nothing, so the backoff of a replica that does is not moved.
+			continue
 		}
 		if err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
 			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,

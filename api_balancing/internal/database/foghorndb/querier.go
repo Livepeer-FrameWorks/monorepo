@@ -962,6 +962,14 @@ type Querier interface {
 	// size overwrites the row with its own object version, so a row always names
 	// the newest version told.
 	ListReplacedCopyDropsToRetell(ctx context.Context, arg ListReplacedCopyDropsToRetellParams) ([]ListReplacedCopyDropsToRetellRow, error)
+	// The fan-outs still to run: new ones at once, one that could not finish
+	// after the backoff.
+	ListReplacedVersionFanouts(ctx context.Context, arg ListReplacedVersionFanoutsParams) ([]ListReplacedVersionFanoutsRow, error)
+	// The chapters finalized again whose new object is stored since: re-finalizing
+	// set the artifact's sync back to pending in the transaction that recorded the
+	// fan-out, so a synced artifact holds the new object, at the size storage
+	// reported for it.
+	ListReplacedVersionKeysStored(ctx context.Context, rowLimit int32) ([]ListReplacedVersionKeysStoredRow, error)
 	// The pending notices whose version is still the artifact's current one, once
 	// their backoff (one minute per telling, at most ten) has passed.
 	ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg ListReplacedVersionPeerNoticesToRetellParams) ([]ListReplacedVersionPeerNoticesToRetellRow, error)
@@ -1026,7 +1034,9 @@ type Querier interface {
 	ListSupersededChapterCopies(ctx context.Context, arg ListSupersededChapterCopiesParams) ([]ListSupersededChapterCopiesRow, error)
 	// The VOD block caches a node reports whose object is not of the size of the
 	// artifact's current version. A chapter that is being finalized again still
-	// serves its current version and names no cache.
+	// serves its current version and names no cache. open_object_version is the
+	// stored object an unanswered drop to this node names for the current
+	// version, which the drop told for the cache keeps.
 	ListSupersededRelayCaches(ctx context.Context, arg ListSupersededRelayCachesParams) ([]ListSupersededRelayCachesRow, error)
 	// The row CollectSupersededThumbnailAttempts takes first, for naming the attempt whose collection fails.
 	ListSupersededThumbnailAttemptIDs(ctx context.Context, supersededAt sql.NullTime) ([]string, error)
@@ -1357,6 +1367,10 @@ type Querier interface {
 	// for the same current version counts one more telling; a request for another
 	// current version starts over.
 	RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error
+	// A version of the artifact's media became current and replaced the previous
+	// one: this cell's nodes (except keep_node_id, whose copy is the new version)
+	// and the peer cells are still to be told. A newer replace takes the row over.
+	RecordReplacedVersionFanout(ctx context.Context, arg RecordReplacedVersionFanoutParams) error
 	// The peer answered the notice of this version, or failed to (last_error set,
 	// still pending). An answer about another version than the recorded one
 	// changes nothing.
@@ -1510,6 +1524,9 @@ type Querier interface {
 	ResolveClipInternalNameByRequestID(ctx context.Context, requestID sql.NullString) (string, error)
 	ResolveDVRInternalNameByHash(ctx context.Context, artifactHash string) (string, error)
 	ResolveEndedIngestSession(ctx context.Context, arg ResolveEndedIngestSessionParams) (string, error)
+	// The new object of a chapter finalized again is stored: its version is known
+	// now, and the fan-out of it can run with the stored size.
+	ResolveReplacedVersionKey(ctx context.Context, arg ResolveReplacedVersionKeyParams) (int64, error)
 	ResolveThumbnailProcessingArtifact(ctx context.Context, artifactHash string) (ResolveThumbnailProcessingArtifactRow, error)
 	ResolveThumbnailVODArtifact(ctx context.Context, internalName sql.NullString) (ResolveThumbnailVODArtifactRow, error)
 	RestoreClaimedFederatedArtifactPointerAfterActiveAuthority(ctx context.Context, arg RestoreClaimedFederatedArtifactPointerAfterActiveAuthorityParams) (int64, error)
@@ -1581,6 +1598,9 @@ type Querier interface {
 	SettleOfflineEffect(ctx context.Context, arg SettleOfflineEffectParams) (int64, error)
 	SettlePublisherAdmission(ctx context.Context, request json.RawMessage) (bool, error)
 	SettlePublishingThumbnailFailed(ctx context.Context, attemptID string) error
+	// Records how far the fan-out of this version got: done, or still pending with
+	// the reason. A newer replace that took the row over is left alone.
+	SettleReplacedVersionFanout(ctx context.Context, arg SettleReplacedVersionFanoutParams) error
 	SettleThumbnailRecoveryDone(ctx context.Context, arg SettleThumbnailRecoveryDoneParams) error
 	SkipReconnectPushTargetActivationByID(ctx context.Context, arg SkipReconnectPushTargetActivationByIDParams) (int64, error)
 	// The chapters go for the reason their recording did.

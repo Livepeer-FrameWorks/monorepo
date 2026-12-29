@@ -104,14 +104,20 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)::text AND asset_type = 'vod';
 -- name: ListSupersededRelayCaches :many
 -- The VOD block caches a node reports whose object is not of the size of the
 -- artifact's current version. A chapter that is being finalized again still
--- serves its current version and names no cache.
-SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes
+-- serves its current version and names no cache. open_object_version is the
+-- stored object an unanswered drop to this node names for the current
+-- version, which the drop told for the cache keeps.
+SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes,
+       COALESCE(d.current_object_version, '')::text AS open_object_version
 FROM (
     SELECT unnest(sqlc.arg(artifact_hashes)::text[]) AS artifact_hash,
            unnest(sqlc.arg(total_sizes)::bigint[]) AS total_size_bytes
 ) AS r
 JOIN foghorn.artifacts a ON a.artifact_hash = r.artifact_hash
 LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.replaced_copy_drops d
+       ON d.artifact_hash = a.artifact_hash AND d.node_id = sqlc.arg(node_id)::text
+      AND d.outcome IN ('told', 'refused') AND d.current_size_bytes = a.size_bytes
 WHERE a.artifact_type = 'vod'
   AND a.status = 'ready'
   AND a.federated_pointer = false
@@ -190,3 +196,73 @@ WHERE artifact_hash = sqlc.arg(artifact_hash)::text
   AND tenant_id = sqlc.arg(tenant_id)::uuid
   AND federated_pointer = true
   AND status <> 'deleted';
+
+-- name: RecordReplacedVersionFanout :exec
+-- A version of the artifact's media became current and replaced the previous
+-- one: this cell's nodes (except keep_node_id, whose copy is the new version)
+-- and the peer cells are still to be told. A newer replace takes the row over.
+INSERT INTO foghorn.replaced_version_fanouts (
+    artifact_hash, tenant_id, keep_node_id, current_size_bytes, current_object_version, state, nodes_told, last_error, updated_at
+)
+VALUES (sqlc.arg(artifact_hash)::text, sqlc.arg(tenant_id)::uuid, sqlc.arg(keep_node_id)::text,
+        sqlc.arg(current_size_bytes)::bigint, sqlc.arg(current_object_version)::text, sqlc.arg(state)::text, false, '', NOW())
+ON CONFLICT (artifact_hash) DO UPDATE SET
+    tenant_id = EXCLUDED.tenant_id,
+    keep_node_id = EXCLUDED.keep_node_id,
+    current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
+    state = EXCLUDED.state,
+    nodes_told = false,
+    last_error = '',
+    updated_at = NOW();
+
+-- name: ResolveReplacedVersionKey :execrows
+-- The new object of a chapter finalized again is stored: its version is known
+-- now, and the fan-out of it can run with the stored size.
+UPDATE foghorn.replaced_version_fanouts
+SET state = 'pending', current_object_version = sqlc.arg(current_object_version)::text,
+    current_size_bytes = sqlc.arg(current_size_bytes)::bigint, nodes_told = false, last_error = '', updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND state = 'awaiting_key';
+
+-- name: ListReplacedVersionKeysStored :many
+-- The chapters finalized again whose new object is stored since: re-finalizing
+-- set the artifact's sync back to pending in the transaction that recorded the
+-- fan-out, so a synced artifact holds the new object, at the size storage
+-- reported for it.
+SELECT f.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key
+FROM foghorn.replaced_version_fanouts f
+JOIN foghorn.artifacts a ON a.artifact_hash = f.artifact_hash
+WHERE f.state = 'awaiting_key'
+  AND a.status = 'ready'
+  AND a.sync_status = 'synced'
+  AND a.size_bytes > 0
+  AND COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '') <> ''
+ORDER BY f.updated_at
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: ListReplacedVersionFanouts :many
+-- The fan-outs still to run: new ones at once, one that could not finish
+-- after the backoff.
+SELECT artifact_hash::text AS artifact_hash, tenant_id::text AS tenant_id, keep_node_id::text AS keep_node_id,
+       current_size_bytes::bigint AS current_size_bytes, current_object_version::text AS current_object_version,
+       nodes_told
+FROM foghorn.replaced_version_fanouts
+WHERE state = 'pending'
+  AND (last_error = '' OR updated_at < NOW() - make_interval(secs => sqlc.arg(backoff_seconds)::int))
+ORDER BY updated_at
+LIMIT sqlc.arg(row_limit)::int;
+
+-- name: SettleReplacedVersionFanout :exec
+-- Records how far the fan-out of this version got: done, or still pending with
+-- the reason. A newer replace that took the row over is left alone.
+UPDATE foghorn.replaced_version_fanouts
+SET state = CASE WHEN sqlc.arg(last_error)::text = '' THEN 'done' ELSE 'pending' END,
+    nodes_told = sqlc.arg(nodes_told)::boolean,
+    last_error = sqlc.arg(last_error)::text,
+    updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND state = 'pending'
+  AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
+  AND current_object_version = sqlc.arg(current_object_version)::text;

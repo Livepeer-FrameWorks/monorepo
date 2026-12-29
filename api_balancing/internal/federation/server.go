@@ -2474,6 +2474,9 @@ var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID st
 // node the same version again is harmless, so the origin can retell freely.
 // Handled reports that this cell's nodes were told; an empty answer without an
 // error means there is nothing to do here, which settles the origin's notice.
+// It is given only when this cell has no live pointer to the artifact or the
+// origin (or the cell holding its storage) says the artifact is gone; any
+// other answer is an error, so the origin tells again.
 func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) (*foghornfederationpb.ForwardArtifactCommandResponse, error) {
 	artifactHash, tenantID := req.GetArtifactHash(), req.GetTenantId()
 	if s.db == nil || isNilDependency(s.originPreparer) || isNilDependency(s.peerManager) {
@@ -2505,32 +2508,29 @@ func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req 
 		log.WithField("origin_cluster_id", origin).Warn("Refused a replaced-version command from a cell that is not the artifact's origin")
 		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "sender is not the artifact's origin cell"}, nil
 	}
-	addr := s.peerManager.GetPeerAddr(origin)
-	if addr == "" {
-		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "origin cluster address unknown"}, nil
-	}
 	// Edges read both a VOD and a chapter through the relay's vod path, so
 	// the version that counts is the one the origin answers for the vod file.
-	resp, err := s.originPreparer.PrepareArtifact(ctx, origin, addr, &foghornfederationpb.PrepareArtifactRequest{
-		ArtifactId:        artifactHash,
-		RequestingCluster: s.clusterID,
-		ArtifactType:      "vod",
-		TenantId:          tenantID,
-	})
-	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "origin cluster %s unreachable: %v", origin, err)
-	}
-	if resp.GetError() != "" || !resp.GetReady() || resp.GetSizeBytes() == 0 {
-		// The origin holds no current version to keep (deleted since, or not
-		// ready): nothing to drop to.
+	current, gone, why := s.originCurrentVersion(ctx, origin, artifactHash, tenantID)
+	if gone {
+		// The origin deleted the artifact since: its delete retires the
+		// pointer, and there is no version to keep.
 		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
 	}
-	size, version := resp.GetSizeBytes(), resp.GetObjectVersion()
+	if why != "" {
+		// Not an answer the drop can rest on yet; the origin tells again.
+		log.WithField("origin_cluster_id", origin).WithField("reason", why).
+			Info("Replaced-version command waits for the origin's current version")
+		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: why}, nil
+	}
+	size, version := current.GetSizeBytes(), current.GetObjectVersion()
 	if req.GetCurrentSizeBytes() != size || (req.GetCurrentObjectVersion() != "" && version != "" && req.GetCurrentObjectVersion() != version) {
-		// A newer replace overtook this command; its own command follows.
+		// Either a newer replace overtook this command, whose notice the
+		// origin now holds instead (an answer to this one settles nothing
+		// there), or the origin does not answer the replaced version yet.
+		// Neither drops anything; the origin tells again.
 		log.WithFields(logging.Fields{"origin_size_bytes": size, "origin_object_version": version}).
 			Info("Replaced-version command disagrees with the origin's current version; dropping nothing")
-		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
+		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "the origin answers another version"}, nil
 	}
 	if version == "" {
 		version = req.GetCurrentObjectVersion()
@@ -2548,6 +2548,55 @@ func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req 
 	log.WithFields(logging.Fields{"origin_cluster_id": origin, "current_size_bytes": size, "current_object_version": version}).
 		Info("Told this cell's nodes to drop the previous version of an artifact its origin replaced")
 	return &foghornfederationpb.ForwardArtifactCommandResponse{Handled: true}, nil
+}
+
+// originCurrentVersion asks the artifact's origin cell for the current
+// version of its vod file, following one storage redirect to the cell that
+// holds its storage as CrossClusterArtifactDeps.Resolve does for an adopted
+// pointer. gone reports that the origin or the storage cell says the artifact
+// does not exist; otherwise why is non-empty when the answer names no
+// current version to keep (not ready, not stored, a lookup or presign that
+// failed, an unknown address), which is not final.
+func (s *FederationServer) originCurrentVersion(ctx context.Context, origin, artifactHash, tenantID string) (resp *foghornfederationpb.PrepareArtifactResponse, gone bool, why string) {
+	ask := func(cluster string) (*foghornfederationpb.PrepareArtifactResponse, string) {
+		addr := s.peerManager.GetPeerAddr(cluster)
+		if addr == "" {
+			return nil, "cluster " + cluster + " address unknown"
+		}
+		r, err := s.originPreparer.PrepareArtifact(ctx, cluster, addr, &foghornfederationpb.PrepareArtifactRequest{
+			ArtifactId: artifactHash, RequestingCluster: s.clusterID, ArtifactType: "vod", TenantId: tenantID,
+		})
+		if err != nil {
+			return nil, "cluster " + cluster + " unreachable: " + err.Error()
+		}
+		return r, ""
+	}
+	resp, why = ask(origin)
+	if why != "" {
+		return nil, false, why
+	}
+	if redirect := strings.TrimSpace(resp.GetRedirectClusterId()); redirect != "" {
+		if redirect == origin || redirect == s.clusterID {
+			return nil, false, "storage redirect loop: " + origin + " -> " + redirect
+		}
+		if resp, why = ask(redirect); why != "" {
+			return nil, false, why
+		}
+		if chained := strings.TrimSpace(resp.GetRedirectClusterId()); chained != "" {
+			return nil, false, "chained storage redirect: " + origin + " -> " + redirect + " -> " + chained
+		}
+	}
+	switch {
+	case resp.GetError() == control.PrepareArtifactNotFoundRefusal:
+		return nil, true, ""
+	case resp.GetError() != "":
+		return nil, false, "origin: " + resp.GetError()
+	case !resp.GetReady() || resp.GetSizeBytes() == 0:
+		return nil, false, "origin reports no stored current version yet"
+	case resp.GetUrl() == "" && resp.GetPeerRelayUrl() == "":
+		return nil, false, "origin returned neither a presigned URL nor a peer relay"
+	}
+	return resp, false, ""
 }
 
 func (s *FederationServer) revalidateForwardedArtifact(ctx context.Context, req *foghornfederationpb.ForwardArtifactCommandRequest) error {

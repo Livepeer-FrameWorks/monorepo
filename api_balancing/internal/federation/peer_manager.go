@@ -362,6 +362,47 @@ func (pm *PeerManager) GetPeers() map[string]string {
 	return result
 }
 
+// NoticePeers lists the peer cells to tell of a change to an artifact, with
+// the address each is reached at ("" when not known yet), and reports whether
+// the cell's peer set is known at all. The live peer map is empty while a
+// replica starts and while leadership changes hands, so it is joined with
+// Quartermaster's peer set: the leader's last answer, or else the copy the
+// leader stored in Redis, which outlives a handover. known is false only when
+// neither has ever answered, so an empty list then is not taken for a cell
+// without peers.
+func (pm *PeerManager) NoticePeers() (peers map[string]string, known bool) {
+	pm.mu.RLock()
+	peers = make(map[string]string, len(pm.peers)+len(pm.quartermasterHints))
+	for id, ps := range pm.peers {
+		peers[id] = ps.addr
+	}
+	known = !pm.quartermasterHintsRefreshedAt.IsZero()
+	for id, hint := range pm.quartermasterHints {
+		if _, ok := peers[id]; !ok {
+			peers[id] = hint.Addr
+		}
+	}
+	pm.mu.RUnlock()
+	if !known && pm.cache != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		hints, _, found, err := pm.cache.LoadQuartermasterPeerSnapshot(ctx)
+		if err != nil {
+			pm.logger.WithError(err).Warn("Cannot read Quartermaster's last peer set for a replaced-version notice")
+			return peers, false
+		}
+		known = found
+		for id, hint := range hints {
+			if _, ok := peers[id]; !ok {
+				peers[id] = hint.Addr
+			}
+		}
+	}
+	delete(peers, pm.clusterID)
+	delete(peers, "")
+	return peers, known
+}
+
 // GetPeerAddr returns the gRPC address for a peer cluster, or empty if unknown.
 func (pm *PeerManager) GetPeerAddr(clusterID string) string {
 	pm.mu.RLock()

@@ -39,6 +39,7 @@ distributed_tables:
   - foghorn.node_relay_caches
   - foghorn.replaced_copy_drops
   - foghorn.replaced_version_peer_notices
+  - foghorn.replaced_version_fanouts
   - foghorn.artifact_node_deletion_watermark
   - foghorn.dvr_segments
   - foghorn.dvr_chapters

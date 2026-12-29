@@ -357,12 +357,13 @@ func (s *FoghornGRPCServer) queueRepairedMediaIndex(ctx context.Context, tenantI
 // drop such a copy, its index, the relay's block caches of the asset and the
 // streams that read them. A node that misses the request and returns with
 // a chapter's previous version is told again on its next report. The peer
-// cells are told as well, for the nodes that relay the asset there.
+// cells are told as well, for the nodes that relay the asset there, in the
+// background: the publish recorded the fan-out, which runs again until the
+// peer notices are recorded.
 var replaceNodeArtifactVersion = func(ctx context.Context, hash, tenantID string, size uint64, objectVersion string) map[string]error {
-	state.DefaultManager().MarkArtifactVersionReplaced(hash, "", size, objectVersion)
-	failures := control.SendReplacedChapterToClusterNodes(ctx, hash, tenantID, "", size, objectVersion)
-	control.TellPeersOfReplacedVersion(tenantID, hash, size, objectVersion)
-	return failures
+	return control.ReplaceArtifactVersion(ctx, control.ReplacedVersionFanout{
+		Hash: hash, TenantID: tenantID, SizeBytes: size, ObjectVersion: objectVersion,
+	})
 }
 
 // publishOperatorRestore makes the verified candidate the asset's active media
@@ -444,6 +445,16 @@ func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore 
 		// whatever its size: nodes and peer cells drop what they hold of the
 		// previous object.
 		replaced = asset.ArtifactType == "vod"
+		if replaced {
+			// The fan-out to this cell's nodes and the peer cells is recorded
+			// with the publish, so a restart before the telling loses nothing.
+			if fanErr := q.RecordReplacedVersionFanout(ctx, foghorndb.RecordReplacedVersionFanoutParams{
+				ArtifactHash: restore.ArtifactHash, TenantID: restore.TenantID, CurrentSizeBytes: restore.SourceSizeBytes,
+				CurrentObjectVersion: control.ObjectVersion(restore.CandidateKey), State: "pending",
+			}); fanErr != nil {
+				return fanErr
+			}
+		}
 		if resized {
 			// The lifecycle state carries the size the analytics and storage
 			// views report; no public event announces replaced media.

@@ -222,6 +222,7 @@ func StartReplacedCopyDropRetells(ctx context.Context) {
 			case <-ticker.C:
 				passCtx, cancel := context.WithTimeout(ctx, replacedCopyDropRetellInterval)
 				RetellReplacedCopyDrops(passCtx)
+				RunReplacedVersionFanouts(passCtx)
 				retellReplacedVersionPeers(passCtx)
 				cancel()
 			}
@@ -317,7 +318,7 @@ func reconcileSupersededRelayCaches(ctx context.Context, nodeID string, caches [
 	if store == nil {
 		return false
 	}
-	var params foghorndb.ListSupersededRelayCachesParams
+	params := foghorndb.ListSupersededRelayCachesParams{NodeID: nodeID}
 	for _, c := range caches {
 		if c.GetAssetType() != "vod" || c.GetAssetHash() == "" || c.GetTotalSizeBytes() == 0 {
 			continue
@@ -336,7 +337,9 @@ func reconcileSupersededRelayCaches(ctx context.Context, nodeID string, caches [
 	for _, row := range rows {
 		size := uint64(row.CurrentSizeBytes) //nolint:gosec // stored sizes are positive
 		fields := logging.Fields{"node_id": nodeID, "artifact_hash": row.ArtifactHash, "current_size_bytes": size}
-		if err := tellReplacedCopyDrop(ctx, nodeID, row.ArtifactHash, uuid.NewString(), size, ""); err != nil {
+		// A drop still open for this node keeps naming its stored object, so
+		// a same-size whole copy of the previous version stays superseded.
+		if err := tellReplacedCopyDrop(ctx, nodeID, row.ArtifactHash, uuid.NewString(), size, row.OpenObjectVersion); err != nil {
 			controlLogger().WithError(err).WithFields(fields).Warn("Could not tell the node to drop a relay cache of a previous version")
 			continue
 		}

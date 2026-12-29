@@ -94,6 +94,23 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 		t.Fatalf("edge-b after the next replace = %+v, want a fresh telling for 9000 bytes", b)
 	}
 
+	// A drop still open for a node names the new stored object, so a same-size
+	// whole copy there stays superseded. The drop the node's report of a
+	// cache of another size causes names that object too, and does not clear it.
+	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-4", 9000, "v9")
+	reconcileSupersededRelayCaches(t.Context(), "edge-b", []*ipcpb.RelayCachedAsset{
+		{AssetType: "vod", AssetHash: hash, TotalSizeBytes: 8192, CachedBytes: 64},
+	})
+	var openVersion string
+	var openTells int
+	if err := conn.QueryRowContext(t.Context(), `SELECT current_object_version, tell_count FROM foghorn.replaced_copy_drops
+		WHERE artifact_hash = $1 AND node_id = 'edge-b'`, hash).Scan(&openVersion, &openTells); err != nil {
+		t.Fatal(err)
+	}
+	if openVersion != "v9" || openTells != 2 {
+		t.Fatalf("edge-b's open drop after its cache of another size was told = version %q, %d tellings; want v9 kept, told twice", openVersion, openTells)
+	}
+
 	// Relay caches: stored per node, found by artifact, and a cache of
 	// another size than the current version is superseded.
 	arg, _ := relayCacheParams([]*ipcpb.RelayCachedAsset{
@@ -111,7 +128,7 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 		t.Fatalf("holders = %v, %v; want edge-a", holders, err)
 	}
 	superseded, err := q.ListSupersededRelayCaches(t.Context(), foghorndb.ListSupersededRelayCachesParams{
-		ArtifactHashes: []string{hash, "unknownhash"}, TotalSizes: []int64{8192, 5},
+		NodeID: "edge-a", ArtifactHashes: []string{hash, "unknownhash"}, TotalSizes: []int64{8192, 5},
 	})
 	if err != nil || len(superseded) != 1 || superseded[0].ArtifactHash != hash || superseded[0].CurrentSizeBytes != 9000 {
 		t.Fatalf("superseded = %+v, %v; want the 8192-byte cache of the 9000-byte version", superseded, err)
@@ -142,4 +159,82 @@ func mustDrop(t *testing.T, q *foghorndb.Queries, hash, node string) foghorndb.L
 	}
 	t.Fatalf("no drop row for %s", node)
 	return foghorndb.ListInspectedReplacedCopyDropsRow{}
+}
+
+// The fan-out of a replaced version is durable from the transaction that made
+// it current: a chapter finalized again waits for its new object, which
+// tells its version once the chapter is synced, and the fan-out stays pending
+// until it finishes. A newer replace takes the row over, and finishing the
+// older one does not settle it.
+func TestReplacedVersionFanoutIsDurable_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	ctx := t.Context()
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v\n%s", err, query)
+		}
+	}
+	const hash = "replacedversionfanout00000000001"
+	exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, size_bytes, format, sync_status, active_object_key)
+		VALUES ($1, 'vod', $2::uuid, 'ready', 8192, 'mkv', 'pending', 'vod/t/h.mkv.att-1')`, hash, domainTenant)
+	q := foghorndb.New(conn)
+	if err := q.RecordReplacedVersionFanout(ctx, foghorndb.RecordReplacedVersionFanoutParams{
+		ArtifactHash: hash, TenantID: domainTenant, KeepNodeID: "node-1", CurrentSizeBytes: 8192, State: "awaiting_key",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if stored, err := q.ListReplacedVersionKeysStored(ctx, 10); err != nil || len(stored) != 0 {
+		t.Fatalf("stored before the sync = %+v, %v; want none", stored, err)
+	}
+	exec(`UPDATE foghorn.artifacts SET sync_status = 'synced', active_object_key = 'vod/t/h.mkv.att-2', size_bytes = 8200 WHERE artifact_hash = $1`, hash)
+	stored, err := q.ListReplacedVersionKeysStored(ctx, 10)
+	if err != nil || len(stored) != 1 || stored[0].MediaKey != "vod/t/h.mkv.att-2" || stored[0].CurrentSizeBytes != 8200 {
+		t.Fatalf("stored after the sync = %+v, %v; want the new object at 8200 bytes", stored, err)
+	}
+	version := ObjectVersion(stored[0].MediaKey)
+	if n, err := q.ResolveReplacedVersionKey(ctx, foghorndb.ResolveReplacedVersionKeyParams{
+		ArtifactHash: hash, CurrentObjectVersion: version, CurrentSizeBytes: 8200,
+	}); err != nil || n != 1 {
+		t.Fatalf("resolve = %d, %v", n, err)
+	}
+	list := func(backoff int32) []foghorndb.ListReplacedVersionFanoutsRow {
+		t.Helper()
+		rows, err := q.ListReplacedVersionFanouts(ctx, foghorndb.ListReplacedVersionFanoutsParams{BackoffSeconds: backoff, RowLimit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	if rows := list(60); len(rows) != 1 || rows[0].CurrentObjectVersion != version || rows[0].KeepNodeID != "node-1" || rows[0].CurrentSizeBytes != 8200 || rows[0].NodesTold {
+		t.Fatalf("pending = %+v, want the version at 8200 bytes keeping node-1", rows)
+	}
+	settle := func(v, lastError string) {
+		t.Helper()
+		if err := q.SettleReplacedVersionFanout(ctx, foghorndb.SettleReplacedVersionFanoutParams{
+			ArtifactHash: hash, NodesTold: true, LastError: lastError, CurrentSizeBytes: 8200, CurrentObjectVersion: v,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	settle(version, "peer cells not recorded yet")
+	if rows := list(60); len(rows) != 0 {
+		t.Fatalf("pending inside the backoff = %+v, want none", rows)
+	}
+	if rows := list(0); len(rows) != 1 || !rows[0].NodesTold {
+		t.Fatalf("pending after the backoff = %+v, want it with the nodes told", rows)
+	}
+	if err := q.RecordReplacedVersionFanout(ctx, foghorndb.RecordReplacedVersionFanoutParams{
+		ArtifactHash: hash, TenantID: domainTenant, CurrentSizeBytes: 8200, CurrentObjectVersion: "v3", State: "pending",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	settle(version, "")
+	if rows := list(60); len(rows) != 1 || rows[0].CurrentObjectVersion != "v3" || rows[0].NodesTold {
+		t.Fatalf("after finishing the older version = %+v, want the newer v3 still pending", rows)
+	}
+	settle("v3", "")
+	if rows := list(0); len(rows) != 0 {
+		t.Fatalf("after finishing v3 = %+v, want none", rows)
+	}
 }

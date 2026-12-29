@@ -16,7 +16,8 @@ import (
 // expectRefinalizeResultTx expects the finalize transaction of a chapter whose
 // playback artifact is already 'ready': it is built again and the new version
 // replaces the old one. Its completion writes only the lifecycle row, which
-// carries the new size.
+// carries the new size, and the fan-out of the new version, which waits for
+// its stored object (and so its version) and keeps the finalizing node's copy.
 func expectRefinalizeResultTx(t *testing.T, mock sqlmock.Sqlmock, chapterID, tenant string) {
 	t.Helper()
 	mock.ExpectBegin()
@@ -44,6 +45,9 @@ func expectRefinalizeResultTx(t *testing.T, mock sqlmock.Sqlmock, chapterID, ten
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO foghorn\.artifact_event_outbox`).
 		WithArgs("vod_lifecycle", tenant, "", chapterHash32, sqlmock.AnyArg()).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec(`INSERT INTO foghorn.replaced_version_fanouts`).
+		WithArgs(chapterHash32, tenant, "node-1", int64(8192), "", "awaiting_key").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 }

@@ -15,10 +15,13 @@ import (
 )
 
 // replacingOrigin answers PrepareArtifact as an origin cell that replaced the
-// media: ready at its current size and object version, or not found.
+// media: ready at its current size and object version, or not found. An
+// artifact can instead be answered by an override (a storage redirect, not
+// ready, a failed presign), and a storage cell answers for what it holds.
 type replacingOrigin struct {
-	current map[string]originVersion
-	asked   []string
+	current  map[string]originVersion
+	override map[string]*foghornfederationpb.PrepareArtifactResponse // cluster/hash
+	asked    []string
 }
 
 type originVersion struct {
@@ -28,6 +31,9 @@ type originVersion struct {
 
 func (o *replacingOrigin) PrepareArtifact(_ context.Context, clusterID, _ string, req *foghornfederationpb.PrepareArtifactRequest) (*foghornfederationpb.PrepareArtifactResponse, error) {
 	o.asked = append(o.asked, clusterID+"/"+req.GetArtifactType()+"/"+req.GetArtifactId())
+	if r, ok := o.override[clusterID+"/"+req.GetArtifactId()]; ok {
+		return r, nil
+	}
 	v, ok := o.current[req.GetArtifactId()]
 	if !ok {
 		return &foghornfederationpb.PrepareArtifactResponse{Error: control.PrepareArtifactNotFoundRefusal}, nil
@@ -56,10 +62,12 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 		sameSize    = "samesizechapter00000000000000001"
 		unknown     = "unknownpointer000000000000000001"
 		deleted     = "deletedorigin0000000000000000001"
+		delegated   = "delegatedstorage0000000000000001"
+		waiting     = "notstoredyet00000000000000000001"
 	)
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "service")
 	queries := foghorndb.New(conn)
-	for _, hash := range []string{chapter, sameSize, deleted} {
+	for _, hash := range []string{chapter, sameSize, deleted, delegated, waiting} {
 		if _, err := queries.AdoptRemoteArtifact(ctx, foghorndb.AdoptRemoteArtifactParams{
 			ArtifactHash: hash, ArtifactType: "chapter", TenantID: tenant, InternalName: "vod+" + hash,
 			Format: "mkv", SyncStatus: "synced", OriginClusterID: "cell-eu",
@@ -76,10 +84,18 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 	}
 	t.Cleanup(func() { dropReplacedVersionOnCellNodes = previous })
 
-	origin := &replacingOrigin{current: map[string]originVersion{chapter: {1004936, "v2"}, sameSize: {4096, "v7"}}}
+	origin := &replacingOrigin{
+		current: map[string]originVersion{chapter: {1004936, "v2"}, sameSize: {4096, "v7"}, delegated: {8192, "v4"}, waiting: {2048, "v5"}},
+		override: map[string]*foghornfederationpb.PrepareArtifactResponse{
+			// The origin's storage is held by another cell: it names that cell.
+			"cell-eu/" + delegated: {RedirectClusterId: "cell-st"},
+			// Not stored yet and no node to relay from.
+			"cell-eu/" + waiting: {Ready: false},
+		},
+	}
 	srv := NewFederationServer(FederationServerConfig{
 		Logger: logging.NewLogger(), ClusterID: "cell-us", DB: conn,
-		PeerManager: staticPeers{"cell-eu": "foghorn.eu:18019", "cell-xx": "foghorn.xx:18019"}, AllowFederationMutations: true,
+		PeerManager: staticPeers{"cell-eu": "foghorn.eu:18019", "cell-xx": "foghorn.xx:18019", "cell-st": "foghorn.st:18019"}, AllowFederationMutations: true,
 	})
 	srv.originPreparer = origin
 
@@ -140,14 +156,15 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 	if r := command(chapter, otherTenant, "cell-eu", 1004936, "v2"); r.GetHandled() || r.GetError() != "" {
 		t.Fatalf("command for another tenant = %+v, want nothing done", r)
 	}
-	// Two quick replaces: the first command arrives after the second replace;
-	// it disagrees with the origin's answer and drops nothing.
+	// Two quick replaces: the first command arrives after the second replace.
+	// It disagrees with the origin's answer and drops nothing; its answer is
+	// an error, and the origin's notice holds the newer version anyway.
 	origin.current[chapter] = originVersion{1004936, "v3"}
-	if r := command(chapter, tenant, "cell-eu", 1004936, "v2"); r.GetHandled() || r.GetError() != "" {
-		t.Fatalf("stale command = %+v, want nothing done and no error, so the origin settles it", r)
+	if r := command(chapter, tenant, "cell-eu", 1004936, "v2"); r.GetHandled() || r.GetError() == "" {
+		t.Fatalf("stale command = %+v, want nothing done and an error, so it is never taken as done", r)
 	}
-	if r := command(chapter, tenant, "cell-eu", 2000, "v2"); r.GetHandled() {
-		t.Fatalf("command of another size = %+v, want nothing done", r)
+	if r := command(chapter, tenant, "cell-eu", 2000, "v2"); r.GetHandled() || r.GetError() == "" {
+		t.Fatalf("command of another size = %+v, want nothing done and an error", r)
 	}
 	// A replace command after the origin deleted the artifact.
 	if r := command(deleted, tenant, "cell-eu", 1004936, "v2"); r.GetHandled() || r.GetError() != "" {
@@ -160,6 +177,50 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 	if len(drops) != refused {
 		t.Fatalf("drops = %+v, want none from a stale, forged, foreign or pointless command", drops[refused:])
 	}
+
+	// An answer that names no current version yet is not final: the command
+	// is answered with an error, so the origin tells again, and the next
+	// telling acts once the origin answers the version.
+	for name, notYet := range map[string]*foghornfederationpb.PrepareArtifactResponse{
+		"not stored yet":  {Ready: false},
+		"not ready":       {Error: control.PrepareArtifactNotReadyRefusal},
+		"presign failure": {Error: "failed to generate download URL"},
+		"inconsistent":    {Error: "artifact metadata inconsistent: s3 location without synced status"},
+	} {
+		origin.override["cell-eu/"+waiting] = notYet
+		if r := command(waiting, tenant, "cell-eu", 2048, "v5"); r.GetHandled() || r.GetError() == "" {
+			t.Fatalf("%s: command = %+v, want an error so the origin tells again", name, r)
+		}
+	}
+	if len(drops) != refused {
+		t.Fatalf("drops = %+v, want none while the origin names no current version", drops[refused:])
+	}
+	delete(origin.override, "cell-eu/"+waiting)
+	if r := command(waiting, tenant, "cell-eu", 2048, "v5"); !r.GetHandled() {
+		t.Fatalf("command once the origin answers the version = %+v, want handled", r)
+	}
+	if got := drops[len(drops)-1]; got != (toldDrop{waiting, tenant, "v5", 2048}) {
+		t.Fatalf("drop once stored = %+v, want v5 at 2048 bytes", got)
+	}
+
+	// Storage held by another cell: the origin's redirect is followed to the
+	// cell that answers the version, as a relay resolve does.
+	origin.asked = nil
+	if r := command(delegated, tenant, "cell-eu", 8192, "v4"); !r.GetHandled() || r.GetError() != "" {
+		t.Fatalf("command for delegated storage = %+v, want handled", r)
+	}
+	if len(origin.asked) != 2 || origin.asked[1] != "cell-st/vod/"+delegated {
+		t.Fatalf("asked %v, want the origin and then the storage cell cell-st", origin.asked)
+	}
+	if got := drops[len(drops)-1]; got != (toldDrop{delegated, tenant, "v4", 8192}) {
+		t.Fatalf("delegated drop = %+v, want v4 at 8192 bytes", got)
+	}
+	// A storage cell that names yet another cell is refused, not followed.
+	origin.override["cell-st/"+delegated] = &foghornfederationpb.PrepareArtifactResponse{RedirectClusterId: "cell-xx"}
+	if r := command(delegated, tenant, "cell-eu", 8192, "v4"); r.GetHandled() || r.GetError() == "" {
+		t.Fatalf("chained redirect = %+v, want an error", r)
+	}
+	delete(origin.override, "cell-st/"+delegated)
 
 	// The newest replace's command still acts.
 	if r := command(chapter, tenant, "cell-eu", 1004936, "v3"); !r.GetHandled() {

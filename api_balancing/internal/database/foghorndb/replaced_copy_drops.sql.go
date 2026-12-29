@@ -262,6 +262,110 @@ func (q *Queries) ListReplacedCopyDropsToRetell(ctx context.Context, arg ListRep
 	return items, nil
 }
 
+const listReplacedVersionFanouts = `-- name: ListReplacedVersionFanouts :many
+SELECT artifact_hash::text AS artifact_hash, tenant_id::text AS tenant_id, keep_node_id::text AS keep_node_id,
+       current_size_bytes::bigint AS current_size_bytes, current_object_version::text AS current_object_version,
+       nodes_told
+FROM foghorn.replaced_version_fanouts
+WHERE state = 'pending'
+  AND (last_error = '' OR updated_at < NOW() - make_interval(secs => $1::int))
+ORDER BY updated_at
+LIMIT $2::int
+`
+
+type ListReplacedVersionFanoutsParams struct {
+	BackoffSeconds int32 `db:"backoff_seconds" json:"backoff_seconds"`
+	RowLimit       int32 `db:"row_limit" json:"row_limit"`
+}
+
+type ListReplacedVersionFanoutsRow struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	KeepNodeID           string `db:"keep_node_id" json:"keep_node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	NodesTold            bool   `db:"nodes_told" json:"nodes_told"`
+}
+
+// The fan-outs still to run: new ones at once, one that could not finish
+// after the backoff.
+func (q *Queries) ListReplacedVersionFanouts(ctx context.Context, arg ListReplacedVersionFanoutsParams) ([]ListReplacedVersionFanoutsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacedVersionFanouts, arg.BackoffSeconds, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReplacedVersionFanoutsRow{}
+	for rows.Next() {
+		var i ListReplacedVersionFanoutsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.KeepNodeID,
+			&i.CurrentSizeBytes,
+			&i.CurrentObjectVersion,
+			&i.NodesTold,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listReplacedVersionKeysStored = `-- name: ListReplacedVersionKeysStored :many
+SELECT f.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key
+FROM foghorn.replaced_version_fanouts f
+JOIN foghorn.artifacts a ON a.artifact_hash = f.artifact_hash
+WHERE f.state = 'awaiting_key'
+  AND a.status = 'ready'
+  AND a.sync_status = 'synced'
+  AND a.size_bytes > 0
+  AND COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '') <> ''
+ORDER BY f.updated_at
+LIMIT $1::int
+`
+
+type ListReplacedVersionKeysStoredRow struct {
+	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
+	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	MediaKey         string `db:"media_key" json:"media_key"`
+}
+
+// The chapters finalized again whose new object is stored since: re-finalizing
+// set the artifact's sync back to pending in the transaction that recorded the
+// fan-out, so a synced artifact holds the new object, at the size storage
+// reported for it.
+func (q *Queries) ListReplacedVersionKeysStored(ctx context.Context, rowLimit int32) ([]ListReplacedVersionKeysStoredRow, error) {
+	rows, err := q.db.QueryContext(ctx, listReplacedVersionKeysStored, rowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListReplacedVersionKeysStoredRow{}
+	for rows.Next() {
+		var i ListReplacedVersionKeysStoredRow
+		if err := rows.Scan(&i.ArtifactHash, &i.CurrentSizeBytes, &i.MediaKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listReplacedVersionPeerNoticesToRetell = `-- name: ListReplacedVersionPeerNoticesToRetell :many
 SELECT n.artifact_hash::text AS artifact_hash, n.peer_cluster_id::text AS peer_cluster_id,
        n.tenant_id::text AS tenant_id, n.current_size_bytes::bigint AS current_size_bytes,
@@ -323,13 +427,17 @@ func (q *Queries) ListReplacedVersionPeerNoticesToRetell(ctx context.Context, ar
 }
 
 const listSupersededRelayCaches = `-- name: ListSupersededRelayCaches :many
-SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes
+SELECT r.artifact_hash::text AS artifact_hash, a.size_bytes::bigint AS current_size_bytes,
+       COALESCE(d.current_object_version, '')::text AS open_object_version
 FROM (
     SELECT unnest($1::text[]) AS artifact_hash,
            unnest($2::bigint[]) AS total_size_bytes
 ) AS r
 JOIN foghorn.artifacts a ON a.artifact_hash = r.artifact_hash
 LEFT JOIN foghorn.dvr_chapters c ON c.playback_artifact_hash = a.artifact_hash
+LEFT JOIN foghorn.replaced_copy_drops d
+       ON d.artifact_hash = a.artifact_hash AND d.node_id = $3::text
+      AND d.outcome IN ('told', 'refused') AND d.current_size_bytes = a.size_bytes
 WHERE a.artifact_type = 'vod'
   AND a.status = 'ready'
   AND a.federated_pointer = false
@@ -342,18 +450,22 @@ WHERE a.artifact_type = 'vod'
 type ListSupersededRelayCachesParams struct {
 	ArtifactHashes []string `db:"artifact_hashes" json:"artifact_hashes"`
 	TotalSizes     []int64  `db:"total_sizes" json:"total_sizes"`
+	NodeID         string   `db:"node_id" json:"node_id"`
 }
 
 type ListSupersededRelayCachesRow struct {
-	ArtifactHash     string `db:"artifact_hash" json:"artifact_hash"`
-	CurrentSizeBytes int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	ArtifactHash      string `db:"artifact_hash" json:"artifact_hash"`
+	CurrentSizeBytes  int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	OpenObjectVersion string `db:"open_object_version" json:"open_object_version"`
 }
 
 // The VOD block caches a node reports whose object is not of the size of the
 // artifact's current version. A chapter that is being finalized again still
-// serves its current version and names no cache.
+// serves its current version and names no cache. open_object_version is the
+// stored object an unanswered drop to this node names for the current
+// version, which the drop told for the cache keeps.
 func (q *Queries) ListSupersededRelayCaches(ctx context.Context, arg ListSupersededRelayCachesParams) ([]ListSupersededRelayCachesRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSupersededRelayCaches, pq.Array(arg.ArtifactHashes), pq.Array(arg.TotalSizes))
+	rows, err := q.db.QueryContext(ctx, listSupersededRelayCaches, pq.Array(arg.ArtifactHashes), pq.Array(arg.TotalSizes), arg.NodeID)
 	if err != nil {
 		return nil, err
 	}
@@ -361,7 +473,7 @@ func (q *Queries) ListSupersededRelayCaches(ctx context.Context, arg ListSuperse
 	items := []ListSupersededRelayCachesRow{}
 	for rows.Next() {
 		var i ListSupersededRelayCachesRow
-		if err := rows.Scan(&i.ArtifactHash, &i.CurrentSizeBytes); err != nil {
+		if err := rows.Scan(&i.ArtifactHash, &i.CurrentSizeBytes, &i.OpenObjectVersion); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -478,6 +590,47 @@ func (q *Queries) RecordReplacedCopyDropTold(ctx context.Context, arg RecordRepl
 	return err
 }
 
+const recordReplacedVersionFanout = `-- name: RecordReplacedVersionFanout :exec
+INSERT INTO foghorn.replaced_version_fanouts (
+    artifact_hash, tenant_id, keep_node_id, current_size_bytes, current_object_version, state, nodes_told, last_error, updated_at
+)
+VALUES ($1::text, $2::uuid, $3::text,
+        $4::bigint, $5::text, $6::text, false, '', NOW())
+ON CONFLICT (artifact_hash) DO UPDATE SET
+    tenant_id = EXCLUDED.tenant_id,
+    keep_node_id = EXCLUDED.keep_node_id,
+    current_size_bytes = EXCLUDED.current_size_bytes,
+    current_object_version = EXCLUDED.current_object_version,
+    state = EXCLUDED.state,
+    nodes_told = false,
+    last_error = '',
+    updated_at = NOW()
+`
+
+type RecordReplacedVersionFanoutParams struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	KeepNodeID           string `db:"keep_node_id" json:"keep_node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	State                string `db:"state" json:"state"`
+}
+
+// A version of the artifact's media became current and replaced the previous
+// one: this cell's nodes (except keep_node_id, whose copy is the new version)
+// and the peer cells are still to be told. A newer replace takes the row over.
+func (q *Queries) RecordReplacedVersionFanout(ctx context.Context, arg RecordReplacedVersionFanoutParams) error {
+	_, err := q.db.ExecContext(ctx, recordReplacedVersionFanout,
+		arg.ArtifactHash,
+		arg.TenantID,
+		arg.KeepNodeID,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+		arg.State,
+	)
+	return err
+}
+
 const recordReplacedVersionPeerAnswer = `-- name: RecordReplacedVersionPeerAnswer :execrows
 UPDATE foghorn.replaced_version_peer_notices
 SET outcome = CASE WHEN $1::text = '' THEN 'answered' ELSE 'pending' END,
@@ -557,6 +710,30 @@ func (q *Queries) RecordReplacedVersionPeerNotice(ctx context.Context, arg Recor
 	return err
 }
 
+const resolveReplacedVersionKey = `-- name: ResolveReplacedVersionKey :execrows
+UPDATE foghorn.replaced_version_fanouts
+SET state = 'pending', current_object_version = $1::text,
+    current_size_bytes = $2::bigint, nodes_told = false, last_error = '', updated_at = NOW()
+WHERE artifact_hash = $3::text
+  AND state = 'awaiting_key'
+`
+
+type ResolveReplacedVersionKeyParams struct {
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+}
+
+// The new object of a chapter finalized again is stored: its version is known
+// now, and the fan-out of it can run with the stored size.
+func (q *Queries) ResolveReplacedVersionKey(ctx context.Context, arg ResolveReplacedVersionKeyParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, resolveReplacedVersionKey, arg.CurrentObjectVersion, arg.CurrentSizeBytes, arg.ArtifactHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const setFederatedPointerCurrentSize = `-- name: SetFederatedPointerCurrentSize :exec
 UPDATE foghorn.artifacts
 SET size_bytes = $1::bigint
@@ -576,5 +753,38 @@ type SetFederatedPointerCurrentSizeParams struct {
 // replace there, so this cell's drop ledger retells at the current size.
 func (q *Queries) SetFederatedPointerCurrentSize(ctx context.Context, arg SetFederatedPointerCurrentSizeParams) error {
 	_, err := q.db.ExecContext(ctx, setFederatedPointerCurrentSize, arg.SizeBytes, arg.ArtifactHash, arg.TenantID)
+	return err
+}
+
+const settleReplacedVersionFanout = `-- name: SettleReplacedVersionFanout :exec
+UPDATE foghorn.replaced_version_fanouts
+SET state = CASE WHEN $1::text = '' THEN 'done' ELSE 'pending' END,
+    nodes_told = $2::boolean,
+    last_error = $1::text,
+    updated_at = NOW()
+WHERE artifact_hash = $3::text
+  AND state = 'pending'
+  AND current_size_bytes = $4::bigint
+  AND current_object_version = $5::text
+`
+
+type SettleReplacedVersionFanoutParams struct {
+	LastError            string `db:"last_error" json:"last_error"`
+	NodesTold            bool   `db:"nodes_told" json:"nodes_told"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+}
+
+// Records how far the fan-out of this version got: done, or still pending with
+// the reason. A newer replace that took the row over is left alone.
+func (q *Queries) SettleReplacedVersionFanout(ctx context.Context, arg SettleReplacedVersionFanoutParams) error {
+	_, err := q.db.ExecContext(ctx, settleReplacedVersionFanout,
+		arg.LastError,
+		arg.NodesTold,
+		arg.ArtifactHash,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+	)
 	return err
 }
