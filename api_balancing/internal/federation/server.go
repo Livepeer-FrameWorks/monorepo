@@ -2460,6 +2460,33 @@ var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID st
 	return control.TellCellNodesOfReplacedVersion(ctx, hash, tenantID, "", size, objectVersion)
 }
 
+// senderSpeaksForOrigin reports whether a replaced-version command comes from
+// the artifact's origin: the origin cluster itself, or the control cell that
+// serves it. A Foghorn identifies as its own cell while the pointer names the
+// media cluster the artifact was recorded in, so the two match through the
+// peer records Quartermaster supplies, never through the sender's claim.
+func (s *FederationServer) senderSpeaksForOrigin(sender, origin string) bool {
+	if sender == "" {
+		return false
+	}
+	if sender == origin {
+		return true
+	}
+	authority, ok := s.peerCellAuthority()
+	if !ok {
+		return false
+	}
+	originCell, found := authority.PeerControlCell(origin)
+	if !found || originCell == "" {
+		return false
+	}
+	senderCell := sender
+	if known, found := authority.PeerControlCell(sender); found {
+		senderCell = known
+	}
+	return senderCell == originCell
+}
+
 // dropReplacedArtifactVersion has this cell's nodes drop the previous version
 // of an artifact its origin cell replaced. This cell's edges relay the media
 // from the origin's storage: a running stream input keeps the version it
@@ -2469,7 +2496,7 @@ var dropReplacedVersionOnCellNodes = func(ctx context.Context, hash, tenantID st
 //
 // Only the origin can cause a drop. The command acts on this cell's own
 // pointer to the tenant's artifact, and only when the sender is the origin
-// that pointer records. What is dropped is decided by the origin's answer to a
+// that pointer records or the control cell that serves it. What is dropped is decided by the origin's answer to a
 // direct PrepareArtifact, never by the command: a command whose version
 // disagrees with that answer is stale or forged, and drops nothing. Telling a
 // node the same version again is harmless, so the origin can retell freely.
@@ -2505,7 +2532,7 @@ func (s *FederationServer) dropReplacedArtifactVersion(ctx context.Context, req 
 	if origin == "" || origin == s.clusterID || (pointer.ArtifactType != "vod" && pointer.ArtifactType != "chapter") {
 		return &foghornfederationpb.ForwardArtifactCommandResponse{}, nil
 	}
-	if req.GetSenderClusterId() != origin {
+	if !s.senderSpeaksForOrigin(req.GetSenderClusterId(), origin) {
 		log.WithField("origin_cluster_id", origin).Warn("Refused a replaced-version command from a cell that is not the artifact's origin")
 		return &foghornfederationpb.ForwardArtifactCommandResponse{Error: "sender is not the artifact's origin cell"}, nil
 	}

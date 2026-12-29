@@ -66,6 +66,18 @@ const (
 	replacedVersionOtherTenant = "00000000-0000-4000-8000-0000000000e3"
 )
 
+// cellPeers adds the control cell each peer cluster belongs to, as
+// Quartermaster's peer records supply it.
+type cellPeers struct {
+	staticPeers
+	cells map[string]string
+}
+
+func (p cellPeers) PeerControlCell(clusterID string) (string, bool) {
+	cell, ok := p.cells[clusterID]
+	return cell, ok
+}
+
 // newReplacedVersionCase adopts a pointer per hash to the origin cell-eu and
 // answers for each as the origin does: current, or as overridden.
 func newReplacedVersionCase(t *testing.T, conn *sql.DB, current map[string]originVersion, pointers ...string) *replacedVersionCase {
@@ -93,7 +105,10 @@ func newReplacedVersionCase(t *testing.T, conn *sql.DB, current map[string]origi
 	c.origin = &replacingOrigin{current: current, override: map[string]*foghornfederationpb.PrepareArtifactResponse{}}
 	c.srv = NewFederationServer(FederationServerConfig{
 		Logger: logging.NewLogger(), ClusterID: "cell-us", DB: conn,
-		PeerManager: staticPeers{"cell-eu": "foghorn.eu:18019", "cell-xx": "foghorn.xx:18019", "cell-st": "foghorn.st:18019"}, AllowFederationMutations: true,
+		PeerManager: cellPeers{
+			staticPeers: staticPeers{"cell-eu": "foghorn.eu:18019", "cell-xx": "foghorn.xx:18019", "cell-st": "foghorn.st:18019", "control-eu": "foghorn.eu:18019"},
+			cells:       map[string]string{"cell-eu": "control-eu", "control-eu": "control-eu", "cell-xx": "control-xx"},
+		}, AllowFederationMutations: true,
 	})
 	c.srv.originPreparer = c.origin
 	return c
@@ -167,6 +182,27 @@ func TestReplacedArtifactVersionDropsThePreviousVersionOnThisCellsNodes_RealPG(t
 		}
 		if len(c.drops) != 1 || c.drops[0] != (toldDrop{hash, tenant, "v7", 4096}) {
 			t.Fatalf("drops = %+v, want v7 at 4096 bytes", c.drops)
+		}
+	})
+
+	t.Run("the control cell that serves the origin cluster is the origin", func(t *testing.T) {
+		const hash = "servingcell000000000000000000001"
+		c := newReplacedVersionCase(t, conn, map[string]originVersion{hash: {1004936, "v2"}}, hash)
+		if r := c.command(hash, tenant, "control-eu", 1004936, "v2"); !r.GetHandled() || r.GetError() != "" || len(c.drops) != 1 {
+			t.Fatalf("command from the cell serving the origin cluster = %+v, drops %+v; want handled with the nodes told", r, c.drops)
+		}
+	})
+
+	t.Run("a cell of another control cell is refused", func(t *testing.T) {
+		const hash = "othercell00000000000000000000001"
+		c := newReplacedVersionCase(t, conn, map[string]originVersion{hash: {1004936, "v2"}}, hash)
+		for _, sender := range []string{"control-xx", "cell-unknown"} {
+			if r := c.command(hash, tenant, sender, 1004936, "v2"); r.GetHandled() || r.GetError() == "" {
+				t.Errorf("command from %s = %+v, want refused", sender, r)
+			}
+		}
+		if len(c.drops) != 0 || len(c.origin.asked) != 0 {
+			t.Fatalf("drops %+v, origin asked %v; want neither", c.drops, c.origin.asked)
 		}
 	})
 
