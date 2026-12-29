@@ -70,13 +70,13 @@ func (s *FoghornGRPCServer) UndeleteAsset(ctx context.Context, req *foghornpb.Un
 	if s.db == nil || s.s3Client == nil || restorer == nil {
 		return nil, status.Error(codes.Unavailable, "database, storage or Commodore not configured")
 	}
-	closed, err := foghorndb.New(s.db).IsTenantClosedInCell(ctx, tenant.String())
+	inactive, err := foghorndb.New(s.db).IsTenantInactiveInCell(ctx, tenant.String())
 	if err != nil {
 		s.logger.WithError(err).Error("Reading the account's state before an undelete failed")
 		return nil, status.Error(codes.Internal, "could not read the account's state")
 	}
-	if closed {
-		return nil, status.Error(codes.FailedPrecondition, "the account is closed; its media is not brought back")
+	if inactive {
+		return nil, status.Error(codes.FailedPrecondition, "the account is closed or suspended; its media is not brought back")
 	}
 	plan, err := s.planUndelete(ctx, tenant.String(), req.GetArtifactHash())
 	if err != nil {

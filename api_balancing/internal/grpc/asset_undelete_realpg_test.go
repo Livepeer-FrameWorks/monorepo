@@ -308,7 +308,7 @@ func TestUndeleteRefusesAClosedAccount_RealPG(t *testing.T) {
 	for name, statement := range map[string]string{
 		"erasure on record": `INSERT INTO foghorn.tenant_erasures (tenant_id) VALUES ($1)`,
 		"account closed": `INSERT INTO foghorn.tenant_authority_projection (tenant_id, authority_version, lifecycle, billing_decision, billing_model, decision_reason, valid_until)
-			VALUES ($1, 1, 'inactive', 'inactive', 'postpaid', 'account_closed', NOW() - INTERVAL '1 day')`,
+			VALUES ($1, 1, 'inactive', 'inactive', 'postpaid', 'tenant_inactive', NOW() - INTERVAL '1 day')`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newUndeleteFixture(t)

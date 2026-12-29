@@ -51,7 +51,7 @@ func TestEraseTenantMediaKeepsCustomersApart(t *testing.T) {
 	}
 	unconfirmed = nil
 	mock.ExpectQuery("GetTenantAuthorityForErasure").WithArgs(tenantA).
-		WillReturnRows(sqlmock.NewRows([]string{"decision_reason", "expired"}).AddRow("", false))
+		WillReturnRows(sqlmock.NewRows([]string{"lifecycle", "expired"}).AddRow("active", false))
 	if _, err := server.EraseTenantMedia(service, &foghornpb.EraseTenantMediaRequest{RequestId: request, TenantId: tenantA}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("open account: %v, want FailedPrecondition", err)
 	}

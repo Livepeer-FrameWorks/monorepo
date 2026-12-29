@@ -35,7 +35,9 @@ const (
 	namedPerReport = 5
 )
 
-// ErrTenantOpen refuses the erasure of an account this cell knows as open.
+// ErrTenantOpen refuses the erasure of an account this cell knows as open. The
+// signed authority says the same of a closed and a suspended account; Commodore,
+// which knows the difference, asks for the erasure of closed ones only.
 var ErrTenantOpen = errors.New("the account is not closed in this cell")
 
 // Deleter is the deletion path of one artifact, as a tenant's own delete uses
@@ -150,7 +152,7 @@ func (e *Eraser) Run(ctx context.Context, tenantID, requestedBy string, streamsP
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:
 		return Result{}, fmt.Errorf("read the account's state in this cell: %w", err)
-	case !authority.Expired && authority.DecisionReason != "account_closed":
+	case !authority.Expired && authority.Lifecycle == "active":
 		return Result{}, ErrTenantOpen
 	}
 	if err := p.queries.StartTenantErasure(ctx, tenantID); err != nil {

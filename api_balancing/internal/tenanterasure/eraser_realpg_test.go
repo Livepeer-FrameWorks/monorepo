@@ -260,7 +260,8 @@ func TestErasureRefusesAnOpenAccount_RealPG(t *testing.T) {
 	if n := count(t, c.db, `SELECT count(*) FROM foghorn.tenant_erasures`); n != 0 {
 		t.Error("the refused erasure fenced the tenant")
 	}
-	mustExec(t, c.db, `UPDATE foghorn.tenant_authority_projection SET decision_reason = 'account_closed'`)
+	// A closure is published as an inactive tenant; it does not say more.
+	mustExec(t, c.db, `UPDATE foghorn.tenant_authority_projection SET lifecycle = 'inactive', billing_decision = 'inactive', decision_reason = 'tenant_inactive'`)
 	expect(t, c.pass(t), "edge_copy edge-1", "edge_copy edge-2", "catalog")
 }
 

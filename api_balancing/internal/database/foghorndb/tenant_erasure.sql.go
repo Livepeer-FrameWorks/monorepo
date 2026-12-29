@@ -171,35 +171,37 @@ func (q *Queries) ForgetTenantErasureCopies(ctx context.Context, arg ForgetTenan
 }
 
 const getTenantAuthorityForErasure = `-- name: GetTenantAuthorityForErasure :one
-SELECT decision_reason, (valid_until <= NOW())::boolean AS expired
+SELECT lifecycle::text AS lifecycle, (valid_until <= NOW())::boolean AS expired
 FROM foghorn.tenant_authority_projection
 WHERE tenant_id = $1::uuid
 `
 
 type GetTenantAuthorityForErasureRow struct {
-	DecisionReason string `db:"decision_reason" json:"decision_reason"`
-	Expired        bool   `db:"expired" json:"expired"`
+	Lifecycle string `db:"lifecycle" json:"lifecycle"`
+	Expired   bool   `db:"expired" json:"expired"`
 }
 
 func (q *Queries) GetTenantAuthorityForErasure(ctx context.Context, tenantID string) (GetTenantAuthorityForErasureRow, error) {
 	row := q.db.QueryRowContext(ctx, getTenantAuthorityForErasure, tenantID)
 	var i GetTenantAuthorityForErasureRow
-	err := row.Scan(&i.DecisionReason, &i.Expired)
+	err := row.Scan(&i.Lifecycle, &i.Expired)
 	return i, err
 }
 
-const isTenantClosedInCell = `-- name: IsTenantClosedInCell :one
+const isTenantInactiveInCell = `-- name: IsTenantInactiveInCell :one
 SELECT (EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = $1::uuid)
         OR EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection authority
-                   WHERE authority.tenant_id = $1::uuid AND authority.decision_reason = 'account_closed'))::boolean AS closed
+                   WHERE authority.tenant_id = $1::uuid AND authority.lifecycle <> 'active'))::boolean AS inactive
 `
 
-// Media of a closed account is never brought back.
-func (q *Queries) IsTenantClosedInCell(ctx context.Context, tenantID string) (bool, error) {
-	row := q.db.QueryRowContext(ctx, isTenantClosedInCell, tenantID)
-	var closed bool
-	err := row.Scan(&closed)
-	return closed, err
+// Media of a closed account is never brought back. The signed authority says
+// the same of a closed and a suspended tenant, so media of a suspended account
+// waits until the suspension is lifted.
+func (q *Queries) IsTenantInactiveInCell(ctx context.Context, tenantID string) (bool, error) {
+	row := q.db.QueryRowContext(ctx, isTenantInactiveInCell, tenantID)
+	var inactive bool
+	err := row.Scan(&inactive)
+	return inactive, err
 }
 
 const listErasedAssets = `-- name: ListErasedAssets :many

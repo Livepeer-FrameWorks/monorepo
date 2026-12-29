@@ -701,8 +701,10 @@ type Querier interface {
 	InvalidateStoredMediaIndex(ctx context.Context, arg InvalidateStoredMediaIndexParams) (int64, error)
 	IsArtifactSynced(ctx context.Context, artifactHash string) (bool, error)
 	IsDVRRecordingSource(ctx context.Context, arg IsDVRRecordingSourceParams) (bool, error)
-	// Media of a closed account is never brought back.
-	IsTenantClosedInCell(ctx context.Context, tenantID string) (bool, error)
+	// Media of a closed account is never brought back. The signed authority says
+	// the same of a closed and a suspended tenant, so media of a suspended account
+	// waits until the suspension is lifted.
+	IsTenantInactiveInCell(ctx context.Context, tenantID string) (bool, error)
 	IsVodOriginalRetentionActivated(ctx context.Context) (bool, error)
 	LatestActiveProcessingConfig(ctx context.Context, artifactHash sql.NullString) (sql.NullString, error)
 	// A source URL can carry the credentials to read the media, so only the node

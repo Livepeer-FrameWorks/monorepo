@@ -1,13 +1,15 @@
 -- name: GetTenantAuthorityForErasure :one
-SELECT decision_reason, (valid_until <= NOW())::boolean AS expired
+SELECT lifecycle::text AS lifecycle, (valid_until <= NOW())::boolean AS expired
 FROM foghorn.tenant_authority_projection
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid;
 
--- name: IsTenantClosedInCell :one
--- Media of a closed account is never brought back.
+-- name: IsTenantInactiveInCell :one
+-- Media of a closed account is never brought back. The signed authority says
+-- the same of a closed and a suspended tenant, so media of a suspended account
+-- waits until the suspension is lifted.
 SELECT (EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tenant_id = sqlc.arg(tenant_id)::uuid)
         OR EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection authority
-                   WHERE authority.tenant_id = sqlc.arg(tenant_id)::uuid AND authority.decision_reason = 'account_closed'))::boolean AS closed;
+                   WHERE authority.tenant_id = sqlc.arg(tenant_id)::uuid AND authority.lifecycle <> 'active'))::boolean AS inactive;
 
 -- name: StartTenantErasure :exec
 INSERT INTO foghorn.tenant_erasures (tenant_id)
