@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,6 +28,9 @@ var (
 	reStripPathReplica  = regexp.MustCompile(`MergeTree\('[^']*',\s*'[^']*'\s*,?\s*`)
 	reEmptyEngineParens = regexp.MustCompile(`MergeTree\(\s*\)`)
 	reUUIDClause        = regexp.MustCompile(`UUID '[^']*'`)
+	// A list of settings with plain values, up to the end of its line. The client
+	// prints line breaks as the two characters \n.
+	reSettings = regexp.MustCompile(`SETTINGS [^\\\n'()]+`)
 )
 
 // normalizeCHCreate canonicalizes a SHOW CREATE statement so the Replicated
@@ -40,7 +44,29 @@ func normalizeCHCreate(ddl string) string {
 	// parens left behind (de-Replicated ReplicatedMergeTree('p','r') -> MergeTree()).
 	ddl = reStripPathReplica.ReplaceAllString(ddl, "MergeTree(")
 	ddl = reEmptyEngineParens.ReplaceAllString(ddl, "MergeTree")
+	// CREATE TABLE lists the settings it names before the defaults, MODIFY SETTING adds one after
+	// them; their order means nothing.
+	ddl = reSettings.ReplaceAllStringFunc(ddl, func(clause string) string {
+		settings := strings.Split(strings.TrimSpace(strings.TrimPrefix(clause, "SETTINGS ")), ", ")
+		slices.Sort(settings)
+		return "SETTINGS " + strings.Join(settings, ", ")
+	})
 	return collapseWS(ddl)
+}
+
+func TestNormalizeCHCreateIgnoresTheOrderOfSettings(t *testing.T) {
+	const table = `CREATE TABLE periscope.t\n(\n    ` + "`hour`" + ` DateTime\n)\nENGINE = MergeTree\nORDER BY hour\nSETTINGS `
+	created := normalizeCHCreate(table + "replicated_deduplication_window_seconds = 604800, index_granularity = 8192")
+	altered := normalizeCHCreate(table + "index_granularity = 8192, replicated_deduplication_window_seconds = 604800")
+	if created != altered {
+		t.Errorf("the order of settings makes the definitions differ:\n%s\n%s", created, altered)
+	}
+	if other := normalizeCHCreate(table + "index_granularity = 8192, replicated_deduplication_window_seconds = 60"); other == altered {
+		t.Error("another value of a setting goes unnoticed")
+	}
+	if fewer := normalizeCHCreate(table + "index_granularity = 8192"); fewer == altered {
+		t.Error("a missing setting goes unnoticed")
+	}
 }
 
 // chStart launches a throwaway ClickHouse container with the dev keeper-enabled
