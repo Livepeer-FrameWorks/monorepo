@@ -2,10 +2,13 @@ package control
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
+	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
 
 // fakeFanoutStore is an in-memory replaced_version_fanouts.
@@ -54,9 +57,9 @@ func installFanoutSeams(t *testing.T, peerSetKnown *bool) (*fakeFanoutStore, *[]
 	prevStore, prevCell := replacedVersionFanouts, tellCellNodesOfReplacedVersion
 	replacedVersionFanouts = func() replacedVersionFanoutStore { return store }
 	var cell []cellTelling
-	tellCellNodesOfReplacedVersion = func(_ context.Context, hash, _, keep string, size uint64, version string) map[string]error {
+	tellCellNodesOfReplacedVersion = func(_ context.Context, hash, _, keep string, size uint64, version string) (map[string]error, bool) {
 		cell = append(cell, cellTelling{hash, keep, version, size})
-		return nil
+		return nil, true
 	}
 	var peers []string
 	SetReplacedVersionPeerNotifier(func(_ context.Context, _, hash string, _ uint64, version string) bool {
@@ -118,5 +121,70 @@ func TestFanoutWaitsForThePeerSet(t *testing.T) {
 	}
 	if len(*peers) != 2 || len(store.settled) != 2 || store.settled[1].LastError != "" {
 		t.Fatalf("peers %v settled %+v, want the second pass to record the peers and finish", *peers, store.settled)
+	}
+}
+
+// A node the fan-out could not judge (its cluster's access history was
+// unreadable) gets no drop and no ledger row, so nothing would tell it again:
+// the fan-out stays pending with its nodes untold, and the next pass tells it.
+func TestNodeThatCouldNotBeJudgedIsToldOnTheNextPass(t *testing.T) {
+	installMediaHolders(t, holderNodes)
+	served := listTenantClusterAccessFn
+	failNext := true
+	listTenantClusterAccessFn = func(ctx context.Context, tenantID string) (*quartermasterpb.ListTenantClusterAccessResponse, error) {
+		if failNext {
+			failNext = false
+			return nil, errors.New("rpc error: code = Unavailable")
+		}
+		return served(ctx, tenantID)
+	}
+	nodes := []string{"edge-revoked"}
+	rec := installFanOutSeams(t, &nodes)
+	drops := installDropStore(t)
+	store := &fakeFanoutStore{}
+	prevStore := replacedVersionFanouts
+	replacedVersionFanouts = func() replacedVersionFanoutStore { return store }
+	t.Cleanup(func() { replacedVersionFanouts = prevStore })
+	f := ReplacedVersionFanout{Hash: "chapterhash", TenantID: holderTenant, SizeBytes: 8192, ObjectVersion: "v2"}
+
+	RunReplacedVersionFanout(t.Context(), f)
+	if len(store.settled) != 1 || store.settled[0].NodesTold || store.settled[0].LastError == "" {
+		t.Fatalf("settled %+v after a node could not be judged, want pending with its nodes untold", store.settled)
+	}
+	if len(rec.vod["edge-revoked"]) != 0 || len(drops.told) != 0 {
+		t.Fatalf("deletes %v ledger %+v, want none for the node that could not be judged", rec.vod, drops.told)
+	}
+
+	f.NodesTold = store.settled[0].NodesTold
+	RunReplacedVersionFanout(t.Context(), f)
+	if len(rec.vod["edge-revoked"]) != 1 || len(drops.told) != 1 || drops.told[0].CurrentObjectVersion != "v2" {
+		t.Fatalf("deletes %v ledger %+v, want edge-revoked told on the next pass with v2", rec.vod, drops.told)
+	}
+	if last := store.settled[len(store.settled)-1]; !last.NodesTold || last.LastError != "" {
+		t.Fatalf("settled %+v, want done", last)
+	}
+}
+
+// The retell of an open drop sends nothing when a newer replace was recorded
+// for the node after the listing: the row is not set back to the listed
+// version, and the node is not told to keep it.
+func TestRetellOfAnOvertakenDropSendsNothing(t *testing.T) {
+	drops := installDropStore(t)
+	drops.retell = []foghorndb.ListReplacedCopyDropsToRetellRow{{ArtifactHash: "chapterhash", NodeID: "edge-1", CurrentSizeBytes: 8192, CurrentObjectVersion: "v2", Outcome: "told"}}
+	drops.current = map[string]string{"chapterhash/edge-1": "8200/v3"} // recorded after the listing
+	prevNodes, prevSend := localControlNodeIDs, retellSendVod
+	t.Cleanup(func() { localControlNodeIDs, retellSendVod = prevNodes, prevSend })
+	localControlNodeIDs = func() []string { return []string{"edge-1"} }
+	var sent []*ipcpb.VodDeleteRequest
+	retellSendVod = func(_ string, req *ipcpb.VodDeleteRequest) error {
+		sent = append(sent, req)
+		return nil
+	}
+
+	if n := RetellReplacedCopyDrops(t.Context()); n != 0 || len(sent) != 0 {
+		t.Fatalf("retold %d, sent %v; want nothing for a drop a newer replace overtook", n, sent)
+	}
+	if drops.current["chapterhash/edge-1"] != "8200/v3" || len(drops.told) != 0 {
+		t.Fatalf("row = %s, tellings %+v; want the newer v3 left alone", drops.current["chapterhash/edge-1"], drops.told)
 	}
 }

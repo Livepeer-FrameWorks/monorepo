@@ -98,6 +98,13 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 	// whole copy there stays superseded. The drop the node's report of a
 	// cache of another size causes names that object too, and does not clear it.
 	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-4", 9000, "v9")
+	prevSend := fanOutSendVod
+	t.Cleanup(func() { fanOutSendVod = prevSend })
+	var sentDrops []*ipcpb.VodDeleteRequest
+	fanOutSendVod = func(_ string, req *ipcpb.VodDeleteRequest) error {
+		sentDrops = append(sentDrops, req)
+		return nil
+	}
 	reconcileSupersededRelayCaches(t.Context(), "edge-b", []*ipcpb.RelayCachedAsset{
 		{AssetType: "vod", AssetHash: hash, TotalSizeBytes: 8192, CachedBytes: 64},
 	})
@@ -109,6 +116,49 @@ func TestReplacedCopyDropLedgerAndRelayCaches_RealPG(t *testing.T) {
 	}
 	if openVersion != "v9" || openTells != 2 {
 		t.Fatalf("edge-b's open drop after its cache of another size was told = version %q, %d tellings; want v9 kept, told twice", openVersion, openTells)
+	}
+	if len(sentDrops) != 1 || sentDrops[0].GetCurrentObjectVersion() != "v9" {
+		t.Fatalf("drops sent for the cache = %v, want one naming v9", sentDrops)
+	}
+	// A telling that names no stored object keeps an open one of the same size
+	// that names it, and a retell of a version the row no longer names
+	// changes nothing.
+	recordReplacedCopyDropTold(t.Context(), "edge-b", hash, "req-5", 9000, "")
+	if err := conn.QueryRowContext(t.Context(), `SELECT current_object_version FROM foghorn.replaced_copy_drops
+		WHERE artifact_hash = $1 AND node_id = 'edge-b'`, hash).Scan(&openVersion); err != nil || openVersion != "v9" {
+		t.Fatalf("edge-b's drop after an unversioned telling = %q, %v; want v9 kept", openVersion, err)
+	}
+	if n, err := q.RetellReplacedCopyDrop(t.Context(), foghorndb.RetellReplacedCopyDropParams{
+		ArtifactHash: hash, NodeID: "edge-b", RequestID: "req-6", CurrentSizeBytes: 9000, CurrentObjectVersion: "v8",
+	}); err != nil || n != 0 {
+		t.Fatalf("retell of a version the row no longer names changed %d rows, %v; want 0", n, err)
+	}
+	if n, err := q.RetellReplacedCopyDrop(t.Context(), foghorndb.RetellReplacedCopyDropParams{
+		ArtifactHash: hash, NodeID: "edge-b", RequestID: "req-7", CurrentSizeBytes: 9000, CurrentObjectVersion: "v9",
+	}); err != nil || n != 1 {
+		t.Fatalf("retell of the version the row names changed %d rows, %v; want 1", n, err)
+	}
+	// The same for a peer cell's notice.
+	notice := func(size int64, version string) int64 {
+		t.Helper()
+		n, err := q.RecordReplacedVersionPeerNotice(t.Context(), foghorndb.RecordReplacedVersionPeerNoticeParams{
+			ArtifactHash: hash, PeerClusterID: "cell-us", TenantID: domainTenant, CurrentSizeBytes: size, CurrentObjectVersion: version,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if notice(9000, "v9") != 1 || notice(9000, "") != 0 {
+		t.Fatal("an unversioned peer notice replaced a versioned one of the same size")
+	}
+	if n, err := q.RetellReplacedVersionPeerNotice(t.Context(), foghorndb.RetellReplacedVersionPeerNoticeParams{
+		ArtifactHash: hash, PeerClusterID: "cell-us", CurrentSizeBytes: 9000, CurrentObjectVersion: "v8",
+	}); err != nil || n != 0 {
+		t.Fatalf("retell of a peer notice the row no longer names changed %d rows, %v; want 0", n, err)
+	}
+	if notice(9100, "v10") != 1 {
+		t.Fatal("a newer peer notice was not recorded")
 	}
 
 	// Relay caches: stored per node, found by artifact, and a cache of

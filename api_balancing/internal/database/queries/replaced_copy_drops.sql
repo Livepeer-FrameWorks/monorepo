@@ -26,7 +26,26 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     current_size_bytes = EXCLUDED.current_size_bytes,
     current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
-    answered_at = NULL;
+    answered_at = NULL
+-- A telling that names no stored object does not replace an open one of the
+-- same size that names it: that drop also removes same-size copies.
+WHERE NOT (EXCLUDED.current_object_version = ''
+           AND foghorn.replaced_copy_drops.current_object_version <> ''
+           AND foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+           AND foghorn.replaced_copy_drops.outcome IN ('told', 'refused'));
+
+-- name: RetellReplacedCopyDrop :execrows
+-- A retell of an open drop counts one more telling, only while the row still
+-- names the version the retell listed: a newer replace recorded since is left
+-- alone, and the retell sends nothing.
+UPDATE foghorn.replaced_copy_drops
+SET request_id = sqlc.arg(request_id)::text, outcome = 'told', reason = '',
+    tell_count = tell_count + 1, told_at = NOW(), answered_at = NULL
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND node_id = sqlc.arg(node_id)::text
+  AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
+  AND current_object_version = sqlc.arg(current_object_version)::text
+  AND outcome IN ('told', 'refused');
 
 -- name: RecordReplacedCopyDropAnswer :execrows
 -- The node's answer to a drop request, or its report of a previous version it
@@ -136,7 +155,7 @@ WHERE a.tenant_id = sqlc.arg(tenant_id)::uuid
   AND r.asset_type = 'vod'
 ORDER BY r.node_id;
 
--- name: RecordReplacedVersionPeerNotice :exec
+-- name: RecordReplacedVersionPeerNotice :execrows
 -- This origin cell is about to tell a peer cell of a replaced version. A
 -- notice of the same version counts one more telling; a newer version starts
 -- over and an answer to an older one no longer settles the row.
@@ -157,7 +176,25 @@ ON CONFLICT (artifact_hash, peer_cluster_id) DO UPDATE SET
     current_size_bytes = EXCLUDED.current_size_bytes,
     current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
-    answered_at = NULL;
+    answered_at = NULL
+-- A notice that names no stored object (a chapter finalized again, before
+-- its new object is stored) does not replace one of the same size that names
+-- it; nothing is then sent.
+WHERE NOT (EXCLUDED.current_object_version = ''
+           AND foghorn.replaced_version_peer_notices.current_object_version <> ''
+           AND foghorn.replaced_version_peer_notices.current_size_bytes = EXCLUDED.current_size_bytes);
+
+-- name: RetellReplacedVersionPeerNotice :execrows
+-- A retell of a pending notice counts one more telling, only while the row
+-- still names the version the retell listed: a newer notice recorded since is
+-- left alone, and the retell sends nothing.
+UPDATE foghorn.replaced_version_peer_notices
+SET tell_count = tell_count + 1, told_at = NOW(), last_error = '', answered_at = NULL
+WHERE artifact_hash = sqlc.arg(artifact_hash)::text
+  AND peer_cluster_id = sqlc.arg(peer_cluster_id)::text
+  AND current_size_bytes = sqlc.arg(current_size_bytes)::bigint
+  AND current_object_version = sqlc.arg(current_object_version)::text
+  AND outcome = 'pending';
 
 -- name: RecordReplacedVersionPeerAnswer :execrows
 -- The peer answered the notice of this version, or failed to (last_error set,

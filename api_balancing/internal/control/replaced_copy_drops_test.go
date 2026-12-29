@@ -22,6 +22,22 @@ type fakeDropStore struct {
 	cacheNodes  map[string][]string
 	superseded  []foghorndb.ListSupersededRelayCachesRow
 	supersedArg []foghorndb.ListSupersededRelayCachesParams
+	// current is the size/version each hash/node row names now; a retell
+	// changes a row only while it names the listed version. Unset rows match.
+	current map[string]string
+}
+
+func (f *fakeDropStore) RetellReplacedCopyDrop(_ context.Context, arg foghorndb.RetellReplacedCopyDropParams) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if cur, ok := f.current[arg.ArtifactHash+"/"+arg.NodeID]; ok && cur != fmt.Sprintf("%d/%s", arg.CurrentSizeBytes, arg.CurrentObjectVersion) {
+		return 0, nil
+	}
+	f.told = append(f.told, foghorndb.RecordReplacedCopyDropToldParams{
+		ArtifactHash: arg.ArtifactHash, NodeID: arg.NodeID, RequestID: arg.RequestID,
+		CurrentSizeBytes: arg.CurrentSizeBytes, CurrentObjectVersion: arg.CurrentObjectVersion,
+	})
+	return 1, nil
 }
 
 func (f *fakeDropStore) RecordReplacedCopyDropTold(_ context.Context, arg foghorndb.RecordReplacedCopyDropToldParams) error {

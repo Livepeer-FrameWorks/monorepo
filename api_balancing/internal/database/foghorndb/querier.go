@@ -1366,6 +1366,8 @@ type Querier interface {
 	// could not reach it and is sent again once the node is connected. A request
 	// for the same current version counts one more telling; a request for another
 	// current version starts over.
+	// A telling that names no stored object does not replace an open one of the
+	// same size that names it: that drop also removes same-size copies.
 	RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error
 	// A version of the artifact's media became current and replaced the previous
 	// one: this cell's nodes (except keep_node_id, whose copy is the new version)
@@ -1378,7 +1380,10 @@ type Querier interface {
 	// This origin cell is about to tell a peer cell of a replaced version. A
 	// notice of the same version counts one more telling; a newer version starts
 	// over and an answer to an older one no longer settles the row.
-	RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) error
+	// A notice that names no stored object (a chapter finalized again, before
+	// its new object is stored) does not replace one of the same size that names
+	// it; nothing is then sent.
+	RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) (int64, error)
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error
@@ -1539,6 +1544,14 @@ type Querier interface {
 	// Reclaimed segments whose storage object exists are stored: Phase B never
 	// deleted the object, or a late upload wrote it again.
 	RestoreReclaimedDVRSegmentsStored(ctx context.Context, arg RestoreReclaimedDVRSegmentsStoredParams) (int64, error)
+	// A retell of an open drop counts one more telling, only while the row still
+	// names the version the retell listed: a newer replace recorded since is left
+	// alone, and the retell sends nothing.
+	RetellReplacedCopyDrop(ctx context.Context, arg RetellReplacedCopyDropParams) (int64, error)
+	// A retell of a pending notice counts one more telling, only while the row
+	// still names the version the retell listed: a newer notice recorded since is
+	// left alone, and the retell sends nothing.
+	RetellReplacedVersionPeerNotice(ctx context.Context, arg RetellReplacedVersionPeerNoticeParams) (int64, error)
 	RetireIngestSession(ctx context.Context, arg RetireIngestSessionParams) (RetireIngestSessionRow, error)
 	RetireIngestSessionByClaim(ctx context.Context, arg RetireIngestSessionByClaimParams) (RetireIngestSessionByClaimRow, error)
 	RetireNeverProjectedIngestSession(ctx context.Context, arg RetireNeverProjectedIngestSessionParams) (RetireNeverProjectedIngestSessionRow, error)

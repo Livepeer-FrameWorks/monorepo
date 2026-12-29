@@ -502,7 +502,8 @@ func (s *FoghornGRPCServer) retirePeerArtifactPointers(ctx context.Context, tena
 
 // replacedVersionPeerStore is the part of foghorndb the peer notices use.
 type replacedVersionPeerStore interface {
-	RecordReplacedVersionPeerNotice(ctx context.Context, arg foghorndb.RecordReplacedVersionPeerNoticeParams) error
+	RecordReplacedVersionPeerNotice(ctx context.Context, arg foghorndb.RecordReplacedVersionPeerNoticeParams) (int64, error)
+	RetellReplacedVersionPeerNotice(ctx context.Context, arg foghorndb.RetellReplacedVersionPeerNoticeParams) (int64, error)
 	RecordReplacedVersionPeerAnswer(ctx context.Context, arg foghorndb.RecordReplacedVersionPeerAnswerParams) (int64, error)
 	ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg foghorndb.ListReplacedVersionPeerNoticesToRetellParams) ([]foghorndb.ListReplacedVersionPeerNoticesToRetellRow, error)
 }
@@ -576,20 +577,29 @@ func (s *FoghornGRPCServer) TellPeersOfReplacedVersion(ctx context.Context, tena
 	}
 	recorded := true
 	store := s.replacedVersionPeers()
-	for _, n := range notices {
-		if store == nil {
-			break
-		}
-		if err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
-			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
-			CurrentSizeBytes: int64(n.size), CurrentObjectVersion: n.objectVersion, //nolint:gosec // artifact sizes fit int64
-		}); err != nil {
-			recorded = false
-			s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
-				Warn("Could not record a replaced-version notice to a peer cell")
+	toSend := notices
+	if store != nil {
+		toSend = notices[:0:0]
+		for _, n := range notices {
+			changed, err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
+				ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
+				CurrentSizeBytes: int64(n.size), CurrentObjectVersion: n.objectVersion, //nolint:gosec // artifact sizes fit int64
+			})
+			if err != nil {
+				recorded = false
+				s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
+					Warn("Could not record a replaced-version notice to a peer cell")
+				continue
+			}
+			if changed == 0 {
+				// A notice of this size that names the stored object is
+				// recorded already; this one, naming none, would weaken it.
+				continue
+			}
+			toSend = append(toSend, n)
 		}
 	}
-	s.sendReplacedVersionNotices(ctx, notices)
+	s.sendReplacedVersionNotices(ctx, toSend)
 	return recorded
 }
 
@@ -618,12 +628,18 @@ func (s *FoghornGRPCServer) RetellReplacedVersionPeers(ctx context.Context) int 
 			// nothing, so the backoff of a replica that does is not moved.
 			continue
 		}
-		if err := store.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
-			ArtifactHash: n.hash, PeerClusterID: n.peer, TenantID: n.tenantID,
+		claimed, err := store.RetellReplacedVersionPeerNotice(ctx, foghorndb.RetellReplacedVersionPeerNoticeParams{
+			ArtifactHash: n.hash, PeerClusterID: n.peer,
 			CurrentSizeBytes: row.CurrentSizeBytes, CurrentObjectVersion: n.objectVersion,
-		}); err != nil {
+		})
+		if err != nil {
 			s.logger.WithError(err).WithFields(logging.Fields{"peer_cluster": n.peer, "artifact_hash": n.hash}).
 				Warn("Could not record a retold replaced-version notice")
+			continue
+		}
+		if claimed == 0 {
+			// A newer notice, or the peer's answer, was recorded since the
+			// listing: this one is no longer the one to send.
 			continue
 		}
 		notices = append(notices, n)

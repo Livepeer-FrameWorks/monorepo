@@ -35,6 +35,7 @@ type replacedCopyDropStore interface {
 	RecordReplacedCopyDropTold(ctx context.Context, arg foghorndb.RecordReplacedCopyDropToldParams) error
 	RecordReplacedCopyDropAnswer(ctx context.Context, arg foghorndb.RecordReplacedCopyDropAnswerParams) (int64, error)
 	ListReplacedCopyDropsToRetell(ctx context.Context, arg foghorndb.ListReplacedCopyDropsToRetellParams) ([]foghorndb.ListReplacedCopyDropsToRetellRow, error)
+	RetellReplacedCopyDrop(ctx context.Context, arg foghorndb.RetellReplacedCopyDropParams) (int64, error)
 	ListRelayCacheHolderNodes(ctx context.Context, artifactHash string) ([]string, error)
 	ListSupersededRelayCaches(ctx context.Context, arg foghorndb.ListSupersededRelayCachesParams) ([]foghorndb.ListSupersededRelayCachesRow, error)
 }
@@ -196,13 +197,25 @@ func RetellReplacedCopyDrops(ctx context.Context) int {
 		size := uint64(row.CurrentSizeBytes) //nolint:gosec // stored sizes are positive
 		fields := logging.Fields{"node_id": row.NodeID, "artifact_hash": row.ArtifactHash, "current_size_bytes": size,
 			"previous_outcome": row.Outcome, "tell_count": row.TellCount}
+		// The telling is counted only while the row still names the listed
+		// version; a newer replace recorded since is left to its own telling.
+		claimed, err := store.RetellReplacedCopyDrop(ctx, foghorndb.RetellReplacedCopyDropParams{
+			ArtifactHash: row.ArtifactHash, NodeID: row.NodeID, RequestID: requestID,
+			CurrentSizeBytes: row.CurrentSizeBytes, CurrentObjectVersion: row.CurrentObjectVersion,
+		})
+		if err != nil {
+			controlLogger().WithError(err).WithFields(fields).Warn("Could not record a replaced-version drop told again")
+			continue
+		}
+		if claimed == 0 {
+			continue
+		}
 		if err := retellSendVod(row.NodeID, &ipcpb.VodDeleteRequest{
 			VodHash: row.ArtifactHash, RequestId: requestID, CurrentSizeBytes: size, CurrentObjectVersion: row.CurrentObjectVersion,
 		}); err != nil {
 			controlLogger().WithError(err).WithFields(fields).Debug("Could not send a replaced-version drop again")
 			continue
 		}
-		recordReplacedCopyDropTold(ctx, row.NodeID, row.ArtifactHash, requestID, size, row.CurrentObjectVersion)
 		controlLogger().WithFields(fields).Info("Told a node again to drop a previous version of a VOD")
 		sent++
 	}

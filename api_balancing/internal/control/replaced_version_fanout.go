@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
@@ -33,10 +34,11 @@ const replacedVersionFanoutBackoff = time.Minute
 // tellCellNodesOfReplacedVersion keeps this cell's node copies of the previous
 // version out of routing and tells the nodes to drop them, except keepNodeID,
 // whose copy is the new version. The drop ledger tells a node it cannot reach
-// again.
-var tellCellNodesOfReplacedVersion = func(ctx context.Context, hash, tenantID, keepNodeID string, size uint64, objectVersion string) map[string]error {
+// again; complete is false when a node that may need the drop got no ledger
+// row, so the fan-out passes again.
+var tellCellNodesOfReplacedVersion = func(ctx context.Context, hash, tenantID, keepNodeID string, size uint64, objectVersion string) (failures map[string]error, complete bool) {
 	state.DefaultManager().MarkArtifactVersionReplaced(hash, keepNodeID, size, objectVersion)
-	return SendReplacedChapterToClusterNodes(ctx, hash, tenantID, keepNodeID, size, objectVersion)
+	return sendReplacedChapterToClusterNodes(ctx, hash, tenantID, keepNodeID, size, objectVersion)
 }
 
 // ReplacedVersionFanout is one replaced version still to be told, as recorded
@@ -48,25 +50,29 @@ type ReplacedVersionFanout struct {
 	NodesTold                  bool
 }
 
-// RunReplacedVersionFanout tells this cell's nodes (once) and the peer cells
-// of the replaced version and records how far that got: done once the peer
-// notices are recorded, still pending while the cell's peer set is not known,
-// so the next pass tries again. It returns the nodes that could not be told.
+// RunReplacedVersionFanout tells this cell's nodes (until each that may need
+// the drop has a ledger row) and the peer cells of the replaced version, and
+// records how far that got: done once both are, still pending otherwise (a
+// node that could not be judged, a peer set not known yet), so the next pass
+// tries again. It returns the nodes that could not be told.
 func RunReplacedVersionFanout(ctx context.Context, f ReplacedVersionFanout) map[string]error {
 	var failures map[string]error
 	if !f.NodesTold {
-		failures = tellCellNodesOfReplacedVersion(ctx, f.Hash, f.TenantID, f.KeepNodeID, f.SizeBytes, f.ObjectVersion)
+		failures, f.NodesTold = tellCellNodesOfReplacedVersion(ctx, f.Hash, f.TenantID, f.KeepNodeID, f.SizeBytes, f.ObjectVersion)
 	}
 	lastError := ""
+	if !f.NodesTold {
+		lastError = "nodes of this cell not all told yet"
+	}
 	if fn := replacedVersionPeerNotifier.Load(); fn != nil && !(*fn)(ctx, f.TenantID, f.Hash, f.SizeBytes, f.ObjectVersion) {
-		lastError = "peer cells not recorded yet"
+		lastError = strings.TrimPrefix(lastError+"; peer cells not recorded yet", "; ")
 	}
 	store := replacedVersionFanouts()
 	if store == nil {
 		return failures
 	}
 	if err := store.SettleReplacedVersionFanout(ctx, foghorndb.SettleReplacedVersionFanoutParams{
-		ArtifactHash: f.Hash, NodesTold: true, LastError: lastError,
+		ArtifactHash: f.Hash, NodesTold: f.NodesTold, LastError: lastError,
 		CurrentSizeBytes: int64(f.SizeBytes), CurrentObjectVersion: f.ObjectVersion, //nolint:gosec // artifact sizes fit int64
 	}); err != nil {
 		controlLogger().WithError(err).WithFields(logging.Fields{"artifact_hash": f.Hash}).
@@ -123,8 +129,8 @@ func resolveStoredReplacedVersionKeys(ctx context.Context, store replacedVersion
 // told before it returns, with the nodes that could not be told, and the peer
 // cells in the background.
 func ReplaceArtifactVersion(ctx context.Context, f ReplacedVersionFanout) map[string]error {
-	failures := tellCellNodesOfReplacedVersion(ctx, f.Hash, f.TenantID, f.KeepNodeID, f.SizeBytes, f.ObjectVersion)
-	f.NodesTold = true
+	failures, complete := tellCellNodesOfReplacedVersion(ctx, f.Hash, f.TenantID, f.KeepNodeID, f.SizeBytes, f.ObjectVersion)
+	f.NodesTold = complete
 	go func() {
 		peerCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), replacedVersionPeerTimeout)
 		defer cancel()

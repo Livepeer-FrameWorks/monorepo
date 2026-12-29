@@ -52,7 +52,7 @@ type peerNotices struct {
 	errs map[string]string
 }
 
-func (p *peerNotices) RecordReplacedVersionPeerNotice(_ context.Context, arg foghorndb.RecordReplacedVersionPeerNoticeParams) error {
+func (p *peerNotices) RecordReplacedVersionPeerNotice(_ context.Context, arg foghorndb.RecordReplacedVersionPeerNoticeParams) (int64, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.rows == nil {
@@ -60,6 +60,9 @@ func (p *peerNotices) RecordReplacedVersionPeerNotice(_ context.Context, arg fog
 	}
 	key := arg.ArtifactHash + "/" + arg.PeerClusterID
 	row := p.rows[key]
+	if row != nil && arg.CurrentObjectVersion == "" && row.CurrentObjectVersion != "" && row.CurrentSizeBytes == arg.CurrentSizeBytes {
+		return 0, nil
+	}
 	if row == nil || row.CurrentSizeBytes != arg.CurrentSizeBytes || row.CurrentObjectVersion != arg.CurrentObjectVersion {
 		row = &foghorndb.ListReplacedVersionPeerNoticesToRetellRow{ArtifactHash: arg.ArtifactHash, PeerClusterID: arg.PeerClusterID, TenantID: arg.TenantID}
 		p.rows[key] = row
@@ -67,7 +70,19 @@ func (p *peerNotices) RecordReplacedVersionPeerNotice(_ context.Context, arg fog
 	row.CurrentSizeBytes, row.CurrentObjectVersion = arg.CurrentSizeBytes, arg.CurrentObjectVersion
 	row.TellCount++
 	p.errs[key] = "pending"
-	return nil
+	return 1, nil
+}
+
+func (p *peerNotices) RetellReplacedVersionPeerNotice(_ context.Context, arg foghorndb.RetellReplacedVersionPeerNoticeParams) (int64, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := arg.ArtifactHash + "/" + arg.PeerClusterID
+	row := p.rows[key]
+	if row == nil || p.errs[key] == "" || row.CurrentSizeBytes != arg.CurrentSizeBytes || row.CurrentObjectVersion != arg.CurrentObjectVersion {
+		return 0, nil
+	}
+	row.TellCount++
+	return 1, nil
 }
 
 func (p *peerNotices) RecordReplacedVersionPeerAnswer(_ context.Context, arg foghorndb.RecordReplacedVersionPeerAnswerParams) (int64, error) {
@@ -174,7 +189,7 @@ func TestAnswerToAnOlderReplaceLeavesTheNewerNoticePending(t *testing.T) {
 	notices := &peerNotices{}
 	ctx := context.Background()
 	for _, v := range []string{"v2", "v3"} {
-		if err := notices.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
+		if _, err := notices.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
 			ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 10, CurrentObjectVersion: v,
 		}); err != nil {
 			t.Fatal(err)
@@ -280,7 +295,7 @@ func TestReplaceWithoutAKnownPeerSetIsToldAgainLater(t *testing.T) {
 // can reach the peer.
 func TestRetellWithoutThePeerAddressRecordsNothing(t *testing.T) {
 	notices := &peerNotices{}
-	if err := notices.RecordReplacedVersionPeerNotice(context.Background(), foghorndb.RecordReplacedVersionPeerNoticeParams{
+	if _, err := notices.RecordReplacedVersionPeerNotice(context.Background(), foghorndb.RecordReplacedVersionPeerNoticeParams{
 		ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 10, CurrentObjectVersion: "v2",
 	}); err != nil {
 		t.Fatal(err)
@@ -295,5 +310,71 @@ func TestRetellWithoutThePeerAddressRecordsNothing(t *testing.T) {
 	}
 	if len(fed.sent()) != 0 {
 		t.Fatalf("sent %v without an address", fed.sent())
+	}
+}
+
+// overtakingNotices records a newer notice right after the retell listed the
+// pending ones, as another replica's replace would.
+type overtakingNotices struct {
+	*peerNotices
+}
+
+func (o overtakingNotices) ListReplacedVersionPeerNoticesToRetell(ctx context.Context, arg foghorndb.ListReplacedVersionPeerNoticesToRetellParams) ([]foghorndb.ListReplacedVersionPeerNoticesToRetellRow, error) {
+	rows, err := o.peerNotices.ListReplacedVersionPeerNoticesToRetell(ctx, arg)
+	if _, recErr := o.RecordReplacedVersionPeerNotice(ctx, foghorndb.RecordReplacedVersionPeerNoticeParams{
+		ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 20, CurrentObjectVersion: "v3",
+	}); recErr != nil {
+		return nil, recErr
+	}
+	return rows, err
+}
+
+// A retell listed before another replica recorded a newer replace sends
+// nothing and leaves the newer notice in place: writing the listed version
+// back would put an older version on the row, which, at another size, the
+// retell would never list again.
+func TestRetellOfAnOvertakenNoticeSendsNothing(t *testing.T) {
+	notices := &peerNotices{}
+	if _, err := notices.RecordReplacedVersionPeerNotice(context.Background(), foghorndb.RecordReplacedVersionPeerNoticeParams{
+		ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 10, CurrentObjectVersion: "v2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &FoghornGRPCServer{logger: newTestFoghornLogger(), clusterID: "cell-eu", replacedVersionPeerStore: overtakingNotices{notices}}
+	fed := &recordingPeers{answers: map[string]peerAnswer{"cell-us": {handled: true}}}
+	srv.federationClient, srv.peerManager = fed, &mockPeerResolver{peers: map[string]string{"cell-us": "foghorn.us:18019"}}
+
+	srv.RetellReplacedVersionPeers(context.Background())
+	if calls := fed.sent(); len(calls) != 0 {
+		t.Fatalf("sent %+v, want nothing for a notice a newer replace overtook", calls)
+	}
+	if row := notices.rows["h/cell-us"]; row.CurrentObjectVersion != "v3" || row.CurrentSizeBytes != 20 {
+		t.Fatalf("row = %+v, want the newer v3 at 20 bytes left alone", row)
+	}
+	if _, pending := notices.pending("h", "cell-us"); !pending {
+		t.Fatal("the newer notice was settled")
+	}
+}
+
+// The immediate notice of a chapter finalized again names no stored object;
+// it does not replace a notice of the same size that names one, and nothing
+// is sent for it.
+func TestUnversionedNoticeKeepsAVersionedOneOfTheSameSize(t *testing.T) {
+	notices := &peerNotices{}
+	if _, err := notices.RecordReplacedVersionPeerNotice(context.Background(), foghorndb.RecordReplacedVersionPeerNoticeParams{
+		ArtifactHash: "h", PeerClusterID: "cell-us", TenantID: "tenant-a", CurrentSizeBytes: 10, CurrentObjectVersion: "v2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv := &FoghornGRPCServer{logger: newTestFoghornLogger(), clusterID: "cell-eu", replacedVersionPeerStore: notices}
+	fed := &recordingPeers{answers: map[string]peerAnswer{"cell-us": {handled: true}}}
+	srv.federationClient, srv.peerManager = fed, &mockPeerResolver{peers: map[string]string{"cell-us": "foghorn.us:18019"}}
+
+	srv.TellPeersOfReplacedVersion(context.Background(), "tenant-a", "h", 10, "")
+	if calls := fed.sent(); len(calls) != 0 {
+		t.Fatalf("sent %+v, want nothing for the unversioned notice", calls)
+	}
+	if row := notices.rows["h/cell-us"]; row.CurrentObjectVersion != "v2" {
+		t.Fatalf("row = %+v, want v2 kept", row)
 	}
 }

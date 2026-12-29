@@ -118,9 +118,21 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 // per-hash delivery ledger is left alone: it serves the artifact's deletion,
 // which may still follow. Returns the per-node failures.
 func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64, objectVersion string) map[string]error {
+	failures, _ := sendReplacedChapterToClusterNodes(ctx, hash, tenantID, keep, currentSize, objectVersion)
+	return failures
+}
+
+// sendReplacedChapterToClusterNodes is SendReplacedChapterToClusterNodes, and
+// reports whether every node that may need the drop has a ledger row for it.
+// A node whose telling was recorded but not delivered is told again by the
+// ledger; one that could not be judged (its access history unreadable) or
+// that a failed relay-cache lookup left out has no row, and only another pass
+// reaches it.
+func sendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep string, currentSize uint64, objectVersion string) (map[string]error, bool) {
 	if hash == "" {
-		return nil
+		return nil, true
 	}
+	complete := true
 	requestID := uuid.NewString()
 	holders := NewTenantMediaHolders()
 	failures := map[string]error{}
@@ -130,6 +142,7 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 	}
 	cacheHolders, err := fanOutRelayCacheHolders(ctx, hash)
 	if err != nil {
+		complete = false
 		controlLogger().WithError(err).WithField("artifact_hash", hash).
 			Warn("Could not list the nodes that hold relay caches of a replaced chapter")
 	}
@@ -152,6 +165,7 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 			mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
 			if err != nil {
 				failures[nodeID] = err
+				complete = false
 				continue
 			}
 			if !mayHold {
@@ -162,7 +176,7 @@ func SendReplacedChapterToClusterNodes(ctx context.Context, hash, tenantID, keep
 			failures[nodeID] = err
 		}
 	}
-	return failures
+	return failures, complete
 }
 
 func sendArtifactDeletes(artifactType, hash string, targets []string, delivered func(nodeID string)) map[string]error {

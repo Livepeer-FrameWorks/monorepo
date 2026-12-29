@@ -565,6 +565,10 @@ ON CONFLICT (artifact_hash, node_id) DO UPDATE SET
     current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
     answered_at = NULL
+WHERE NOT (EXCLUDED.current_object_version = ''
+           AND foghorn.replaced_copy_drops.current_object_version <> ''
+           AND foghorn.replaced_copy_drops.current_size_bytes = EXCLUDED.current_size_bytes
+           AND foghorn.replaced_copy_drops.outcome IN ('told', 'refused'))
 `
 
 type RecordReplacedCopyDropToldParams struct {
@@ -579,6 +583,8 @@ type RecordReplacedCopyDropToldParams struct {
 // could not reach it and is sent again once the node is connected. A request
 // for the same current version counts one more telling; a request for another
 // current version starts over.
+// A telling that names no stored object does not replace an open one of the
+// same size that names it: that drop also removes same-size copies.
 func (q *Queries) RecordReplacedCopyDropTold(ctx context.Context, arg RecordReplacedCopyDropToldParams) error {
 	_, err := q.db.ExecContext(ctx, recordReplacedCopyDropTold,
 		arg.NodeID,
@@ -667,7 +673,7 @@ func (q *Queries) RecordReplacedVersionPeerAnswer(ctx context.Context, arg Recor
 	return result.RowsAffected()
 }
 
-const recordReplacedVersionPeerNotice = `-- name: RecordReplacedVersionPeerNotice :exec
+const recordReplacedVersionPeerNotice = `-- name: RecordReplacedVersionPeerNotice :execrows
 INSERT INTO foghorn.replaced_version_peer_notices (
     artifact_hash, peer_cluster_id, tenant_id, current_size_bytes, current_object_version, outcome, tell_count, told_at
 )
@@ -686,6 +692,9 @@ ON CONFLICT (artifact_hash, peer_cluster_id) DO UPDATE SET
     current_object_version = EXCLUDED.current_object_version,
     told_at = NOW(),
     answered_at = NULL
+WHERE NOT (EXCLUDED.current_object_version = ''
+           AND foghorn.replaced_version_peer_notices.current_object_version <> ''
+           AND foghorn.replaced_version_peer_notices.current_size_bytes = EXCLUDED.current_size_bytes)
 `
 
 type RecordReplacedVersionPeerNoticeParams struct {
@@ -699,15 +708,21 @@ type RecordReplacedVersionPeerNoticeParams struct {
 // This origin cell is about to tell a peer cell of a replaced version. A
 // notice of the same version counts one more telling; a newer version starts
 // over and an answer to an older one no longer settles the row.
-func (q *Queries) RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) error {
-	_, err := q.db.ExecContext(ctx, recordReplacedVersionPeerNotice,
+// A notice that names no stored object (a chapter finalized again, before
+// its new object is stored) does not replace one of the same size that names
+// it; nothing is then sent.
+func (q *Queries) RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordReplacedVersionPeerNotice,
 		arg.PeerClusterID,
 		arg.CurrentSizeBytes,
 		arg.CurrentObjectVersion,
 		arg.ArtifactHash,
 		arg.TenantID,
 	)
-	return err
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const resolveReplacedVersionKey = `-- name: ResolveReplacedVersionKey :execrows
@@ -728,6 +743,75 @@ type ResolveReplacedVersionKeyParams struct {
 // now, and the fan-out of it can run with the stored size.
 func (q *Queries) ResolveReplacedVersionKey(ctx context.Context, arg ResolveReplacedVersionKeyParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, resolveReplacedVersionKey, arg.CurrentObjectVersion, arg.CurrentSizeBytes, arg.ArtifactHash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retellReplacedCopyDrop = `-- name: RetellReplacedCopyDrop :execrows
+UPDATE foghorn.replaced_copy_drops
+SET request_id = $1::text, outcome = 'told', reason = '',
+    tell_count = tell_count + 1, told_at = NOW(), answered_at = NULL
+WHERE artifact_hash = $2::text
+  AND node_id = $3::text
+  AND current_size_bytes = $4::bigint
+  AND current_object_version = $5::text
+  AND outcome IN ('told', 'refused')
+`
+
+type RetellReplacedCopyDropParams struct {
+	RequestID            string `db:"request_id" json:"request_id"`
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	NodeID               string `db:"node_id" json:"node_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+}
+
+// A retell of an open drop counts one more telling, only while the row still
+// names the version the retell listed: a newer replace recorded since is left
+// alone, and the retell sends nothing.
+func (q *Queries) RetellReplacedCopyDrop(ctx context.Context, arg RetellReplacedCopyDropParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retellReplacedCopyDrop,
+		arg.RequestID,
+		arg.ArtifactHash,
+		arg.NodeID,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const retellReplacedVersionPeerNotice = `-- name: RetellReplacedVersionPeerNotice :execrows
+UPDATE foghorn.replaced_version_peer_notices
+SET tell_count = tell_count + 1, told_at = NOW(), last_error = '', answered_at = NULL
+WHERE artifact_hash = $1::text
+  AND peer_cluster_id = $2::text
+  AND current_size_bytes = $3::bigint
+  AND current_object_version = $4::text
+  AND outcome = 'pending'
+`
+
+type RetellReplacedVersionPeerNoticeParams struct {
+	ArtifactHash         string `db:"artifact_hash" json:"artifact_hash"`
+	PeerClusterID        string `db:"peer_cluster_id" json:"peer_cluster_id"`
+	CurrentSizeBytes     int64  `db:"current_size_bytes" json:"current_size_bytes"`
+	CurrentObjectVersion string `db:"current_object_version" json:"current_object_version"`
+}
+
+// A retell of a pending notice counts one more telling, only while the row
+// still names the version the retell listed: a newer notice recorded since is
+// left alone, and the retell sends nothing.
+func (q *Queries) RetellReplacedVersionPeerNotice(ctx context.Context, arg RetellReplacedVersionPeerNoticeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, retellReplacedVersionPeerNotice,
+		arg.ArtifactHash,
+		arg.PeerClusterID,
+		arg.CurrentSizeBytes,
+		arg.CurrentObjectVersion,
+	)
 	if err != nil {
 		return 0, err
 	}
