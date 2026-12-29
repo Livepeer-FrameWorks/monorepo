@@ -105,6 +105,9 @@ type DVRJob struct {
 	// source while its buffer stayed online. The recording waits for the media to come
 	// back instead of ending; set and cleared by maintainPushStatus under the manager lock.
 	awaitingPublisher bool
+	// mediaEndedAt is when the held recording's writer ended; the stop report carries it as
+	// the recording's end while no writer follows. Zero when a writer is recording.
+	mediaEndedAt time.Time
 
 	// Dual-storage: Incremental sync tracking
 	SyncedSegments map[string]bool // Track which segments already synced to S3
@@ -2732,6 +2735,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			j.RetryCount++
 			j.LastPushAttempt = issuedAt
 			j.awaitingPublisher = false
+			j.mediaEndedAt = time.Time{}
 			if j.Status == "starting" {
 				j.Status = "recording"
 			}
@@ -2787,6 +2791,7 @@ func (dm *DVRManager) awaitPublisher(job *DVRJob, snap pushIdentity) {
 			return
 		}
 		j.awaitingPublisher = true
+		j.mediaEndedAt = dm.now()
 		j.RetryCount = 0
 		j.LastPushAttempt = time.Time{}
 		started = true
@@ -3109,6 +3114,7 @@ func (dm *DVRManager) sendCompletion(job *DVRJob, status string, errorMsg string
 	sizeBytes := job.TotalSizeBytes
 	sourceRuntime := job.SourceRuntimeName
 	streamName := job.StreamName
+	endedAt := job.mediaEndedAt
 	if job.handoff != nil {
 		sourceRuntime = job.handoff.NewRuntime
 		streamName = job.handoff.NewRuntime
@@ -3118,7 +3124,10 @@ func (dm *DVRManager) sendCompletion(job *DVRJob, status string, errorMsg string
 		return
 	}
 
-	durationSeconds := int32(time.Since(job.StartTime).Seconds())
+	if endedAt.IsZero() {
+		endedAt = dm.now()
+	}
+	durationSeconds := int32(endedAt.Sub(job.StartTime).Seconds())
 	sourceState := ipcpb.DVRSourceState_DVR_SOURCE_STATE_UNSPECIFIED
 	if dm.sourceState != nil {
 		sourceState = dm.sourceState(streamName)
@@ -3130,7 +3139,7 @@ func (dm *DVRManager) sendCompletion(job *DVRJob, status string, errorMsg string
 		SourceState:          sourceState,
 		DvrHash:              job.DVRHash,
 		StartedAt:            job.StartTime.Unix(),
-		EndedAt:              time.Now().Unix(),
+		EndedAt:              endedAt.Unix(),
 		Status:               status,
 		Error:                errorMsg,
 		ManifestPath:         job.ManifestPath,

@@ -2,6 +2,7 @@ package control
 
 import (
 	"testing"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -210,5 +211,57 @@ func TestMaintainPushStatus_NoWriterRetriesWithoutSourceMedia(t *testing.T) {
 	dm.maintainPushStatus(job)
 	if mc.startCalls != 1 {
 		t.Fatalf("PushStart calls %d once the source has media, want 1", mc.startCalls)
+	}
+}
+
+// A held recording's media ends where its writer ended, not when its source does:
+// Foghorn bounds the recording at the stop report's end time, and a recording whose
+// range runs minutes past its last media lists a stretch it holds nothing for.
+func TestMaintainPushStatus_SourceEndWhilePausedReportsWriterEnd(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, _, job, stops := pausedPublisherDVR(t, &media)
+	clock := time.Unix(1798000000, 0)
+	dm.nowFn = func() time.Time { return clock }
+	writerEnd := clock
+	dm.maintainPushStatus(job)
+
+	clock = clock.Add(3 * time.Minute)
+	dm.maintainPushStatus(job)
+	media = dvrSourceMediaUnknown
+	dm.maintainPushStatus(job)
+
+	if len(*stops) != 1 || (*stops)[0].GetEndedAt() != writerEnd.Unix() {
+		t.Fatalf("want one report ending at the writer end %d, got %v", writerEnd.Unix(), *stops)
+	}
+}
+
+// A recording that resumed after a pause has media up to its end again, so its
+// report ends when it is sent; so does one whose writer ended while the source
+// still had media.
+func TestMaintainPushStatus_RecordingWithMediaReportsItsStopTime(t *testing.T) {
+	for _, resumed := range []bool{true, false} {
+		media := dvrSourceMediaPaused
+		if !resumed {
+			media = dvrSourceMediaPresent
+		}
+		dm, mc, job, stops := pausedPublisherDVR(t, &media)
+		clock := time.Unix(1798000000, 0)
+		dm.nowFn = func() time.Time { return clock }
+		if resumed {
+			dm.maintainPushStatus(job)
+			clock = clock.Add(time.Minute)
+			media = dvrSourceMediaPresent
+			dm.maintainPushStatus(job)
+			if mc.startCalls != 1 {
+				t.Fatalf("the paused recording did not resume: %d PushStart calls", mc.startCalls)
+			}
+			mc.pushes = nil
+		}
+		clock = clock.Add(2 * time.Minute)
+		dm.maintainPushStatus(job)
+
+		if len(*stops) != 1 || (*stops)[0].GetEndedAt() != clock.Unix() {
+			t.Fatalf("resumed=%v: want one report ending at %d, got %v", resumed, clock.Unix(), *stops)
+		}
 	}
 }
