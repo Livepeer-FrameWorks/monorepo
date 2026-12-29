@@ -508,7 +508,8 @@ type Querier interface {
 	// finalized, including this one once it is marked.
 	GetChapterRecordingContext(ctx context.Context, chapterID string) (GetChapterRecordingContextRow, error)
 	// The chapter, and the operator restore that last published its playback
-	// artifact's media and when, or an empty attempt and a zero time.
+	// artifact's media, when, and whether a segment repair published it, or an
+	// empty attempt and a zero time.
 	GetChapterRepairPublication(ctx context.Context, arg GetChapterRepairPublicationParams) (GetChapterRepairPublicationRow, error)
 	GetClipForDeletion(ctx context.Context, arg GetClipForDeletionParams) (GetClipForDeletionRow, error)
 	GetClipFulfilledSourceParams(ctx context.Context, arg GetClipFulfilledSourceParamsParams) (sql.NullString, error)
@@ -828,8 +829,9 @@ type Querier interface {
 	// after reclaim started); ledger_rows counts the rows of the media it holds,
 	// against the segment_count its playlist holds. restored_at is when an
 	// operator restore last replaced the published media after the chapter's last
-	// finalize, restore_attempt_id its attempt, restored_duration_ms the duration
-	// it published, and restore_settled whether a segment repair settled it. Unless settled, the
+	// finalize, restore_attempt_id its attempt, restore_segment_repair whether a
+	// segment repair published it, restored_duration_ms the duration it
+	// published, and restore_settled whether a segment repair settled it. Unless settled, the
 	// chapter's span, source_max_sequence and omitted list describe the version
 	// before it, so lacking lists every stored segment in its range. Otherwise
 	// lacking lists the stored segments the artifact lacks.
@@ -1223,6 +1225,9 @@ type Querier interface {
 	// recording-delete cascade also locks the parent before its chapter artifacts.
 	LockChapterParentRecording(ctx context.Context, chapterID string) error
 	LockDVRChapterMutation(ctx context.Context, arg LockDVRChapterMutationParams) error
+	// Takes the row lock a restore commit takes on the artifact whose media it
+	// publishes, so no restore of it commits while the caller holds it.
+	LockDVRChapterPlaybackArtifact(ctx context.Context, arg LockDVRChapterPlaybackArtifactParams) (string, error)
 	LockDVRDispatchOwner(ctx context.Context, arg LockDVRDispatchOwnerParams) (string, error)
 	// Locks the recording and reads what the finalization claim replaces. Before
 	// finalization the only lifecycle event that advances a recording's revision

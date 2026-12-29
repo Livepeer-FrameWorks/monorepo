@@ -307,7 +307,7 @@ func (s *FoghornGRPCServer) CompleteAssetRestore(ctx context.Context, req *fogho
 	if err = control.FinishArtifactMultipart(ctx, s.s3Client, attempt.CandidateKey, attempt.UploadID.String, attempt.SourceSizeBytes); err != nil {
 		return nil, s.operatorRestoreError("complete candidate upload", err)
 	}
-	replaced, err := s.publishOperatorRestore(ctx, attempt, max(req.GetDurationMs(), 0))
+	replaced, err := s.publishOperatorRestore(ctx, attempt, max(req.GetDurationMs(), 0), req.GetSegmentRepair())
 	if err != nil {
 		return nil, err
 	}
@@ -369,13 +369,14 @@ var replaceNodeArtifactVersion = func(ctx context.Context, hash, tenantID string
 // publishOperatorRestore makes the verified candidate the asset's active media
 // and reports whether it replaced a VOD's media, whose node copies, caches
 // and running streams the caller then has dropped.
-func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore foghorndb.FoghornOperatorAssetRestore, durationMs int64) (bool, error) {
+func (s *FoghornGRPCServer) publishOperatorRestore(ctx context.Context, restore foghorndb.FoghornOperatorAssetRestore, durationMs int64, segmentRepair bool) (bool, error) {
 	var replaced bool
 	err := database.WithRetryablePostgresTx(ctx, s.db, nil, func(tx *sql.Tx) error {
 		replaced = false
 		q := foghorndb.New(tx)
 		committed, markErr := q.MarkOperatorRestoreCommitted(ctx, foghorndb.MarkOperatorRestoreCommittedParams{
 			TenantID: restore.TenantID, ArtifactHash: restore.ArtifactHash, AttemptID: restore.AttemptID, ActorUserID: ctxkeys.GetUserID(ctx),
+			SegmentRepair: segmentRepair,
 		})
 		if markErr != nil {
 			return markErr

@@ -20,6 +20,11 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_dvr_segment_repairs (
 CREATE INDEX IF NOT EXISTS idx_foghorn_operator_dvr_segment_repairs_artifact
     ON foghorn.operator_dvr_segment_repairs(tenant_id, artifact_hash, created_at);
 
+-- Set on an operator restore that published a chapter's media rebuilt by an
+-- operator segment repair: only such a restore settles the repair's segments.
+ALTER TABLE foghorn.operator_asset_restores
+    ADD COLUMN IF NOT EXISTS segment_repair BOOLEAN NOT NULL DEFAULT FALSE;
+
 -- An operator's request that a recording's node list the segment files it
 -- holds and upload those without a ledger row to their storage keys. Any
 -- Foghorn replica may receive the node's report; the replica serving the

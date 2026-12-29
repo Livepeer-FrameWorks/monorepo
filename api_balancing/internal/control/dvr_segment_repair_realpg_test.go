@@ -205,17 +205,24 @@ func TestSegmentRepairPlan_RealPG(t *testing.T) {
 }
 
 // Settling deletes stored segments only when the rebuilt media was published
-// by the named restore and that restore is still the chapter's latest: after
-// an unrelated restore, the splice's restore or none is refused and the
-// objects stay. A settle by the latest restore reclaims them and the chapter
-// leaves the splice listing.
+// by the named restore, a segment repair published it, and it is still the
+// chapter's latest restore:
+//   - after an unrelated restore, the splice's restore, the unrelated one or
+//     none is refused, the plan names no restore to settle with, and the
+//     objects stay;
+//   - a restore committed between the first check and the deletion makes the
+//     settle refuse under the playback artifact's lock, and the objects stay;
+//   - a settle by the latest segment-repair restore marks the rows reclaimed
+//     and queues the objects for the staging cleanup worker in the same
+//     transaction, so a delete that fails or a stop before it leaves no
+//     object behind; the chapter leaves the splice listing and the plan.
 func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 	conn := startRealPG(t)
-	prev, prevS3 := db, s3Client
+	prev, prevS3, prevHook := db, s3Client, settleChecked
 	db = conn
 	mock := &mockS3Client{}
 	s3Client = mock
-	t.Cleanup(func() { db, s3Client = prev, prevS3 })
+	t.Cleanup(func() { db, s3Client, settleChecked = prev, prevS3, prevHook })
 	ctx := t.Context()
 	seed := repairSeed{t: t, conn: conn}
 
@@ -232,15 +239,25 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 		 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
 		VALUES ('settle-ch', 'settle', 'fixed_interval', 60, 0, 60000, 'frozen', 1, 'settle-pb', 'settle-ch', 1, false, 0, 6000, 0, '{}',
 		        NOW(), NOW() - INTERVAL '3 hours')`)
-	const spliceRestore, laterRestore = "cccccccc-0000-0000-0000-000000000001", "cccccccc-0000-0000-0000-000000000002"
-	seed.exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
-		backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms)
-		VALUES ($1::uuid, 'settle-pb', 'splice', $2::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day', NOW() - INTERVAL '1 hour', 12000),
-		       ($1::uuid, 'settle-pb', 'older-backup', $3::uuid, 100, 'b', 'new', 'old', 'op', NOW() + INTERVAL '1 day', NOW() - INTERVAL '30 minutes', 6000)`,
-		repairTenant, spliceRestore, laterRestore)
 	seed.exec(`INSERT INTO foghorn.operator_dvr_segment_repairs
 		(repair_id, tenant_id, artifact_hash, actor_user_id, source, segment_names, segment_sequences, filled_ms)
 		VALUES ('dddddddd-0000-0000-0000-000000000001', $1::uuid, 'settle', 'op', 'folder', '{1.ts}', '{1}', 6000)`, repairTenant)
+	restore := func(attempt, sha string, ago time.Duration, segmentRepair bool) {
+		t.Helper()
+		seed.exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
+			backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms, segment_repair)
+			VALUES ($1::uuid, 'settle-pb', $2::text, $3::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
+			        NOW() - $4::bigint * INTERVAL '1 second', 12000, $5::boolean)`, repairTenant, sha, attempt, int64(ago.Seconds()), segmentRepair)
+	}
+	const (
+		spliceRestore    = "cccccccc-0000-0000-0000-000000000001"
+		unrelatedRestore = "cccccccc-0000-0000-0000-000000000002"
+		rebuiltRestore   = "cccccccc-0000-0000-0000-000000000003"
+		racingRestore    = "cccccccc-0000-0000-0000-000000000004"
+		finalRestore     = "cccccccc-0000-0000-0000-000000000005"
+	)
+	restore(spliceRestore, "splice", time.Hour, true)
+	restore(unrelatedRestore, "older-backup", 30*time.Minute, false)
 
 	settle := func(attempt string) error {
 		_, err := SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
@@ -258,55 +275,67 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 			t.Fatalf("%s: deleted %v, 1.ts is %s; want the object and row kept", what, mock.deleteCalls, st)
 		}
 	}
-	// The plan names the unsettled restore and which lacking rows a repair
-	// added, so a run whose wait ended before its settle can finish it.
-	plan, err := PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
-		TenantId: repairTenant, DvrHash: "settle", Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "1.ts", SizeBytes: 10}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	repaired := map[string]bool{}
-	var restoreAttempt string
-	for _, c := range plan.GetChapters() {
-		if c.GetChapterId() == "settle-ch" {
-			restoreAttempt = c.GetRestoreAttemptId()
-			for _, l := range c.GetLacking() {
-				repaired[l.GetSegmentName()] = l.GetRepaired()
+	planned := func() (string, map[string]bool) {
+		t.Helper()
+		plan, err := PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
+			TenantId: repairTenant, DvrHash: "settle", Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "1.ts", SizeBytes: 10}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		repaired := map[string]bool{}
+		var attempt string
+		for _, c := range plan.GetChapters() {
+			if c.GetChapterId() == "settle-ch" {
+				attempt = c.GetRestoreAttemptId()
+				for _, l := range c.GetLacking() {
+					repaired[l.GetSegmentName()] = l.GetRepaired()
+				}
 			}
 		}
-	}
-	if restoreAttempt != laterRestore || len(repaired) != 2 || !repaired["1.ts"] || repaired["0.ts"] {
-		t.Errorf("plan: restore %q, lacking repaired %v; want %s and only 1.ts repaired", restoreAttempt, repaired, laterRestore)
+		return attempt, repaired
 	}
 
+	if attempt, _ := planned(); attempt != "" {
+		t.Errorf("plan names restore %q to settle with, want none: the latest restore was not published by a segment repair", attempt)
+	}
 	if err := settle(""); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("settle without a restore: %v, want InvalidArgument", err)
 	}
 	untouched("settle without a restore")
-	if err := settle(spliceRestore); status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("settle by a restore a later one replaced: %v, want FailedPrecondition", err)
+	for _, attempt := range []string{spliceRestore, unrelatedRestore} {
+		if err := settle(attempt); status.Code(err) != codes.FailedPrecondition {
+			t.Fatalf("settle by %s after an unrelated restore: %v, want FailedPrecondition", attempt, err)
+		}
+		untouched("settle by " + attempt)
 	}
-	untouched("settle by a replaced restore")
 
-	if err := settle(laterRestore); err != nil {
-		t.Fatalf("settle by the latest restore: %v", err)
+	restore(rebuiltRestore, "rebuilt", 20*time.Minute, true)
+	settleChecked = func() { restore(racingRestore, "racing", 0, false) }
+	if err := settle(rebuiltRestore); status.Code(err) != codes.FailedPrecondition {
+		t.Fatalf("settle while a restore committed after its first check: %v, want FailedPrecondition", err)
 	}
-	if len(mock.deleteCalls) != 1 || mock.deleteCalls[0] != "k/1.ts" {
-		t.Fatalf("deleted %v, want k/1.ts", mock.deleteCalls)
+	settleChecked = nil
+	untouched("settle raced by a restore")
+
+	restore(finalRestore, "final", -time.Minute, true)
+	if attempt, repaired := planned(); attempt != finalRestore || len(repaired) != 2 || !repaired["1.ts"] || repaired["0.ts"] {
+		t.Errorf("plan: restore %q, lacking repaired %v; want %s and only 1.ts repaired", attempt, repaired, finalRestore)
+	}
+	if err := settle(finalRestore); err != nil {
+		t.Fatalf("settle by the latest segment-repair restore: %v", err)
+	}
+	var queued int
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM foghorn.staging_cleanup_queue WHERE object_key = 'k/1.ts' AND backend_id IS NOT NULL`).Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 1 || len(mock.deleteCalls) != 0 {
+		t.Fatalf("queued %d, deleted inline %v: want k/1.ts queued for the cleanup worker, which retries a failed delete", queued, mock.deleteCalls)
 	}
 	if splice, err := ListDVRChaptersAwaitingSplice(ctx, repairTenant, "settle"); err != nil || len(splice) != 0 {
 		t.Fatalf("after the settle: awaiting splice %+v (err %v), want none", splice, err)
 	}
-	plan, err = PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
-		TenantId: repairTenant, DvrHash: "settle", Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "1.ts", SizeBytes: 10}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, c := range plan.GetChapters() {
-		if c.GetRestoreAttemptId() != "" || len(c.GetLacking()) != 0 {
-			t.Fatalf("after the settle: chapter %+v still names a restore or lacking rows", c)
-		}
+	if attempt, repaired := planned(); attempt != "" || len(repaired) != 0 {
+		t.Fatalf("after the settle: plan names restore %q and lacking %v, want neither", attempt, repaired)
 	}
 }

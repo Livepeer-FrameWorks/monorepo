@@ -560,6 +560,10 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_asset_restores (
     -- while the restore is in effect.
     restored_duration_ms BIGINT,
     replaced_duration_ms BIGINT,
+    -- Set on a restore that published a chapter's media rebuilt by an
+    -- operator segment repair: only such a restore settles the repair's
+    -- segments.
+    segment_repair BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (tenant_id, artifact_hash, sha256)
 );
 

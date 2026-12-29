@@ -100,4 +100,5 @@ type FoghornOperatorAssetRestore struct {
 	UploadID           sql.NullString `db:"upload_id" json:"upload_id"`
 	RestoredDurationMs sql.NullInt64  `db:"restored_duration_ms" json:"restored_duration_ms"`
 	ReplacedDurationMs sql.NullInt64  `db:"replaced_duration_ms" json:"replaced_duration_ms"`
+	SegmentRepair      bool           `db:"segment_repair" json:"segment_repair"`
 }

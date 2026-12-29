@@ -587,17 +587,9 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 	if _, parseErr := uuid.Parse(req.GetRestoreAttemptId()); parseErr != nil {
 		return nil, status.Error(codes.InvalidArgument, "the restore that published the rebuilt media is required")
 	}
-	q := foghorndb.New(db)
-	chapter, err := q.GetChapterRepairPublication(ctx, foghorndb.GetChapterRepairPublicationParams{TenantID: rec.tenantID, ArtifactHash: rec.hash, ChapterID: req.GetChapterId()})
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, status.Error(codes.NotFound, "chapter was not found in this recording")
-	}
+	chapter, err := checkSettlePublication(ctx, foghorndb.New(db), rec, req)
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "read chapter: %v", err)
-	}
-	if chapter.RestoreAttemptID != req.GetRestoreAttemptId() {
-		return nil, status.Error(codes.FailedPrecondition,
-			"the named restore is not the latest committed restore of the chapter's media, so that media may not hold the segments")
+		return nil, err
 	}
 	splice, err := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
 	if err != nil {
@@ -607,33 +599,50 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 		return nil, status.Errorf(codes.FailedPrecondition,
 			"chapter is %s and lacks no stored segment its ledger cannot rebuild; only such a chapter's media is rebuilt by the operator", chapter.State)
 	}
-	stored, err := q.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
-		ArtifactHash: rec.hash, SegmentNames: names, StartMs: chapter.StartMs, EndMs: chapter.EndMs,
-	})
-	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "read segments: %v", err)
+	if settleChecked != nil {
+		settleChecked()
 	}
-	if len(stored) == 0 {
-		return &foghornpb.SettleDVRSegmentRepairChapterResponse{}, nil
-	}
-	keys := make([]string, 0, len(stored))
-	settle := make([]string, 0, len(stored))
-	for _, s := range stored {
-		if !s.UploadedAt.Valid || !chapter.PublishedAt.After(s.UploadedAt.Time) {
-			return nil, status.Errorf(codes.FailedPrecondition, "the chapter's media was not published after %s was stored", s.SegmentName)
-		}
-		keys = append(keys, s.S3Key)
-		settle = append(settle, s.SegmentName)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		if delErr := s3Client.Delete(ctx, key); delErr != nil {
-			return nil, status.Errorf(codes.Unavailable, "delete %s: %v", key, delErr)
-		}
-	}
+
+	// The rows are marked under the row lock a restore commit takes on the
+	// playback artifact, after checking the publication again under it: no
+	// restore of the chapter commits between that check and the marking. The
+	// same transaction queues the objects for the staging cleanup worker,
+	// which retries a failed delete; a restore committed later replaces media
+	// that held the segments when they were settled.
+	var keys []string
 	var reclaimed int64
 	err = database.WithRetryablePostgresTx(ctx, db, nil, func(tx *sql.Tx) error {
+		keys, reclaimed = nil, 0
 		qtx := foghorndb.New(tx)
+		if _, lockErr := qtx.LockDVRChapterPlaybackArtifact(ctx, foghorndb.LockDVRChapterPlaybackArtifactParams{
+			ArtifactHash: chapter.PlaybackArtifactHash, TenantID: rec.tenantID,
+		}); lockErr != nil {
+			return lockErr
+		}
+		locked, checkErr := checkSettlePublication(ctx, qtx, rec, req)
+		if checkErr != nil {
+			return checkErr
+		}
+		stored, readErr := qtx.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
+			ArtifactHash: rec.hash, SegmentNames: names, StartMs: locked.StartMs, EndMs: locked.EndMs,
+		})
+		if readErr != nil {
+			return readErr
+		}
+		if len(stored) == 0 {
+			return nil
+		}
+		settle := make([]string, 0, len(stored))
+		for _, s := range stored {
+			if !s.UploadedAt.Valid || !locked.PublishedAt.After(s.UploadedAt.Time) {
+				return status.Errorf(codes.FailedPrecondition, "the chapter's media was not published after %s was stored", s.SegmentName)
+			}
+			keys = append(keys, s.S3Key)
+			settle = append(settle, s.SegmentName)
+		}
+		if markErr := EnqueueStagingCleanupsTx(ctx, tx, keys); markErr != nil {
+			return markErr
+		}
 		var markErr error
 		if reclaimed, markErr = qtx.MarkRepairedDVRSegmentsReclaimed(ctx, foghorndb.MarkRepairedDVRSegmentsReclaimedParams{ArtifactHash: rec.hash, SegmentNames: settle}); markErr != nil {
 			return markErr
@@ -653,9 +662,34 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 		})
 	})
 	if err != nil {
+		if st, ok := status.FromError(err); ok {
+			return nil, st.Err()
+		}
 		return nil, status.Errorf(codes.Unavailable, "settle segments: %v", err)
 	}
 	return &foghornpb.SettleDVRSegmentRepairChapterResponse{Reclaimed: reclaimed}, nil
+}
+
+// settleChecked, when set, runs after a settle's first check of the
+// publication and before it takes the playback artifact's lock.
+var settleChecked func()
+
+// checkSettlePublication reads the chapter and refuses a settle whose named
+// restore is not the latest committed restore of the chapter's media or was
+// not published by a segment repair.
+func checkSettlePublication(ctx context.Context, q *foghorndb.Queries, rec segmentRepairRecording, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (foghorndb.GetChapterRepairPublicationRow, error) {
+	chapter, err := q.GetChapterRepairPublication(ctx, foghorndb.GetChapterRepairPublicationParams{TenantID: rec.tenantID, ArtifactHash: rec.hash, ChapterID: req.GetChapterId()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return chapter, status.Error(codes.NotFound, "chapter was not found in this recording")
+	}
+	if err != nil {
+		return chapter, status.Errorf(codes.Unavailable, "read chapter: %v", err)
+	}
+	if chapter.RestoreAttemptID != req.GetRestoreAttemptId() || !chapter.RestoreSegmentRepair {
+		return chapter, status.Error(codes.FailedPrecondition,
+			"the named restore is not the latest committed restore of the chapter's media published by a segment repair, so that media may not hold the segments")
+	}
+	return chapter, nil
 }
 
 // SendDVRRepairList asks a node to list a recording's segment files, relaying

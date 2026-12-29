@@ -29,6 +29,9 @@ type fakeSegmentRepair struct {
 	takeNone bool
 	// restoreAttempt is the unsettled restore that published the chapter.
 	restoreAttempt string
+	// splitAt, when set, splits the recording into finalized chapters c1
+	// before it and c2 from it.
+	splitAt int64
 }
 
 func newFakeSegmentRepair() *fakeSegmentRepair {
@@ -88,6 +91,12 @@ func (f *fakeSegmentRepair) PlanDVRSegmentRepair(_ context.Context, req *foghorn
 		}
 	}
 	resp.Chapters = []*foghornpb.DVRSegmentRepairChapter{chapter}
+	if f.splitAt > 0 {
+		chapter.EndMs = f.t0 + f.splitAt
+		resp.Chapters = append(resp.Chapters, &foghornpb.DVRSegmentRepairChapter{
+			ChapterId: "c2", PlaybackArtifactHash: "p2", StartMs: f.t0 + f.splitAt, EndMs: f.t0 + 48000, State: "finalized",
+		})
+	}
 	return resp, nil
 }
 
@@ -104,6 +113,19 @@ func (f *fakeSegmentRepair) CommitDVRSegmentRepair(_ context.Context, req *fogho
 		resp.Inserted = append(resp.Inserted, s.GetSegmentName())
 	}
 	switch {
+	case f.splitAt > 0:
+		// Foghorn queues the chapter each segment starts in.
+		for _, c := range []struct {
+			id         string
+			start, end int64
+		}{{"c1", f.t0, f.t0 + f.splitAt}, {"c2", f.t0 + f.splitAt, f.t0 + 48000}} {
+			for _, seg := range req.GetSegments() {
+				if seg.GetMediaStartMs() >= c.start && seg.GetMediaStartMs() < c.end {
+					resp.RequeuedChapterIds = append(resp.RequeuedChapterIds, c.id)
+					break
+				}
+			}
+		}
 	case f.takeNone:
 	case f.reclaim:
 		resp.SpliceChapterIds = []string{"c1"}
@@ -436,5 +458,29 @@ func TestSegmentRepairRerunSettlesAPublishedSplice(t *testing.T) {
 	}
 	if len(fake.settled) != 1 || !strings.Contains(out.String(), "Nothing to repair") {
 		t.Fatalf("second rerun:\n%s", out.String())
+	}
+}
+
+// A placed segment belongs to the chapter its media starts in, as in
+// Foghorn's ledger: one that starts in c1 and ends in c2 does not make c2 a
+// chapter that took no segment, and the dry run counts it for c1 only.
+func TestSegmentRepairAssignsASegmentToTheChapterItStartsIn(t *testing.T) {
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 5, 6)
+	prev := uploadSegment
+	uploadSegment = func(context.Context, string, string) error { return nil }
+	t.Cleanup(func() { uploadSegment = prev })
+	fake := newFakeSegmentRepair()
+	fake.splitAt = 33000
+	var out bytes.Buffer
+	if err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "finalized again from its stored segments, 2 of them restored") || strings.Contains(out.String(), "Chapter c2") {
+		t.Fatalf("dry run does not count both segments for c1 only:\n%s", out.String())
+	}
+	out.Reset()
+	if err := runSegmentRepair(context.Background(), &out, fake, segmentRepairOptions{Folder: dir, Apply: true}); err != nil {
+		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
 }

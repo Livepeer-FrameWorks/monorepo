@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -65,7 +66,7 @@ media rebuilt with the restored segments and published through asset restore
 					}
 					var attempt string
 					err = runAssetRestore(ctx, cmd.OutOrStdout(), client, chapterIdentity, file, assetRestoreOptions{
-						Repair: true, Wait: wait, Published: func(id string) { attempt = id },
+						Repair: true, Wait: wait, SegmentRepair: true, Published: func(id string) { attempt = id },
 						StoredTracks: func(context.Context) ([]assetRestoreTrack, error) { return published, nil },
 						Inspect: func(ctx context.Context) (*foghornpb.InspectAssetResponse, error) {
 							return client.InspectAsset(ctx, &foghornpb.InspectAssetRequest{TenantId: chapterIdentity.GetTenantId(), ArtifactHash: chapterIdentity.GetArtifactHash()})
@@ -269,6 +270,9 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		return nil
 	}
 
+	// untaken names chapters that hold stored segments but were neither
+	// queued nor listed for a splice; it is returned after the splices run.
+	var untaken error
 	if len(fit.Placed) > 0 {
 		uploads := map[string]string{}
 		for _, c := range plan.GetCandidates() {
@@ -298,9 +302,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		for _, id := range committed.GetRequeuedChapterIds() {
 			_, _ = fmt.Fprintf(w, "Queued chapter %s for finalization from its stored segments\n", id)
 		}
-		if err = checkChaptersTakeSegments(plan.GetChapters(), fit.Placed, committed); err != nil {
-			return err
-		}
+		untaken = checkChaptersTakeSegments(plan.GetChapters(), fit.Placed, committed)
 	}
 	for _, s := range settles {
 		settled, settleErr := client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
@@ -314,7 +316,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		_, _ = fmt.Fprintf(w, "Chapter %s holds its restored segments; %d stored copies were reclaimed\n", s.chapter.GetChapterId(), settled.GetReclaimed())
 	}
 	if len(splices) == 0 {
-		return nil
+		return untaken
 	}
 
 	// The rows are recorded now; the stored rows each such chapter lacks come
@@ -328,10 +330,10 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 			continue
 		}
 		if err = rebuildChapter(ctx, w, client, opts, chapter); err != nil {
-			return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), err)
+			return errors.Join(fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), err), untaken)
 		}
 	}
-	return nil
+	return untaken
 }
 
 // pendingSettle is a chapter whose published media already holds repaired
@@ -364,6 +366,12 @@ func repairedCovered(chapter *foghornpb.DVRSegmentRepairChapter, covered []strin
 	return out
 }
 
+// startsInChapter reports whether a placed segment belongs to chapter: like
+// Foghorn's ledger, a segment belongs to the chapter its media starts in.
+func startsInChapter(p dvrpolicy.SegmentPlacement, chapter *foghornpb.DVRSegmentRepairChapter) bool {
+	return p.StartMs >= chapter.GetStartMs() && p.StartMs < chapter.GetEndMs()
+}
+
 // checkChaptersTakeSegments returns an error naming each published chapter
 // that holds placed segments in its range while the commit neither queued it
 // for finalization nor listed it for a splice: its media would stay without
@@ -387,7 +395,7 @@ func checkChaptersTakeSegments(chapters []*foghornpb.DVRSegmentRepairChapter, pl
 			continue
 		}
 		for _, p := range placed {
-			if p.StartMs < chapter.GetEndMs() && p.EndMs > chapter.GetStartMs() {
+			if startsInChapter(p, chapter) {
 				left = append(left, chapter.GetChapterId())
 				break
 			}
@@ -638,7 +646,7 @@ func writeSegmentRepairChapters(w io.Writer, chapters []*foghornpb.DVRSegmentRep
 	for _, chapter := range chapters {
 		var inRange int
 		for _, p := range placed {
-			if p.StartMs < chapter.GetEndMs() && p.EndMs > chapter.GetStartMs() {
+			if startsInChapter(p, chapter) {
 				inRange++
 			}
 		}

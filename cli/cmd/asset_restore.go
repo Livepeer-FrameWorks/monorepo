@@ -88,6 +88,9 @@ type assetRestoreOptions struct {
 	// Published, when set, receives the attempt Foghorn committed, before the
 	// wait.
 	Published func(attemptID string)
+	// SegmentRepair marks the file as a chapter's media rebuilt by
+	// asset restore-segments.
+	SegmentRepair bool
 }
 
 func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, opts assetRestoreOptions) error {
@@ -160,6 +163,7 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	if repair {
 		complete.DurationMs = durationMs
 	}
+	complete.SegmentRepair = opts.SegmentRepair
 	result, err := client.CompleteAssetRestore(ctx, complete)
 	if err != nil {
 		return err

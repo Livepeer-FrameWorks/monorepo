@@ -88,11 +88,12 @@ func (q *Queries) DeleteExpiredDVRSegmentRepairEdgeRequests(ctx context.Context)
 const getChapterRepairPublication = `-- name: GetChapterRepairPublication :one
 SELECT c.state, c.start_ms, c.end_ms, COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        COALESCE(r.committed_at, 'epoch'::timestamptz)::timestamptz AS published_at,
-       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id
+       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id,
+       COALESCE(r.segment_repair, false)::boolean AS restore_segment_repair
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = $1::uuid
 LEFT JOIN LATERAL (
-    SELECT o.committed_at, o.attempt_id FROM foghorn.operator_asset_restores o
+    SELECT o.committed_at, o.attempt_id, o.segment_repair FROM foghorn.operator_asset_restores o
     WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
     ORDER BY o.committed_at DESC LIMIT 1) r ON true
 WHERE c.artifact_hash = $2 AND c.chapter_id = $3
@@ -111,10 +112,12 @@ type GetChapterRepairPublicationRow struct {
 	PlaybackArtifactHash string    `db:"playback_artifact_hash" json:"playback_artifact_hash"`
 	PublishedAt          time.Time `db:"published_at" json:"published_at"`
 	RestoreAttemptID     string    `db:"restore_attempt_id" json:"restore_attempt_id"`
+	RestoreSegmentRepair bool      `db:"restore_segment_repair" json:"restore_segment_repair"`
 }
 
 // The chapter, and the operator restore that last published its playback
-// artifact's media and when, or an empty attempt and a zero time.
+// artifact's media, when, and whether a segment repair published it, or an
+// empty attempt and a zero time.
 func (q *Queries) GetChapterRepairPublication(ctx context.Context, arg GetChapterRepairPublicationParams) (GetChapterRepairPublicationRow, error) {
 	row := q.db.QueryRowContext(ctx, getChapterRepairPublication, arg.TenantID, arg.ArtifactHash, arg.ChapterID)
 	var i GetChapterRepairPublicationRow
@@ -125,6 +128,7 @@ func (q *Queries) GetChapterRepairPublication(ctx context.Context, arg GetChapte
 		&i.PlaybackArtifactHash,
 		&i.PublishedAt,
 		&i.RestoreAttemptID,
+		&i.RestoreSegmentRepair,
 	)
 	return i, err
 }
@@ -290,7 +294,7 @@ const listDVRSegmentRepairAnchors = `-- name: ListDVRSegmentRepairAnchors :many
 SELECT segment_name, media_start_ms, s3_key
 FROM foghorn.dvr_segments
 WHERE artifact_hash = $1 AND status IN ('uploaded', 'deleted_local') AND s3_key <> ''
-  AND (cardinality($2::bigint[]) = 0
+  AND (COALESCE(cardinality($2::bigint[]), 0) = 0
     OR media_end_ms = ANY($2::bigint[]) OR media_start_ms = ANY($3::bigint[]))
 ORDER BY media_start_ms
 LIMIT $4
@@ -529,6 +533,26 @@ func (q *Queries) ListStoredDVRSegmentsInRange(ctx context.Context, arg ListStor
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockDVRChapterPlaybackArtifact = `-- name: LockDVRChapterPlaybackArtifact :one
+SELECT artifact_hash::text FROM foghorn.artifacts
+WHERE artifact_hash = $1 AND tenant_id = $2::uuid AND NOT federated_pointer
+FOR UPDATE
+`
+
+type LockDVRChapterPlaybackArtifactParams struct {
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+}
+
+// Takes the row lock a restore commit takes on the artifact whose media it
+// publishes, so no restore of it commits while the caller holds it.
+func (q *Queries) LockDVRChapterPlaybackArtifact(ctx context.Context, arg LockDVRChapterPlaybackArtifactParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, lockDVRChapterPlaybackArtifact, arg.ArtifactHash, arg.TenantID)
+	var artifact_hash string
+	err := row.Scan(&artifact_hash)
+	return artifact_hash, err
 }
 
 const markRepairedDVRSegmentsReclaimed = `-- name: MarkRepairedDVRSegmentsReclaimed :execrows

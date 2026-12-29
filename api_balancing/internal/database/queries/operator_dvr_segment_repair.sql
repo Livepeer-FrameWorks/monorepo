@@ -48,7 +48,7 @@ LIMIT sqlc.arg(row_limit);
 SELECT segment_name, media_start_ms, s3_key
 FROM foghorn.dvr_segments
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND status IN ('uploaded', 'deleted_local') AND s3_key <> ''
-  AND (cardinality(sqlc.arg(gap_starts)::bigint[]) = 0
+  AND (COALESCE(cardinality(sqlc.arg(gap_starts)::bigint[]), 0) = 0
     OR media_end_ms = ANY(sqlc.arg(gap_starts)::bigint[]) OR media_start_ms = ANY(sqlc.arg(gap_ends)::bigint[]))
 ORDER BY media_start_ms
 LIMIT sqlc.arg(row_limit);
@@ -110,17 +110,26 @@ INSERT INTO foghorn.operator_dvr_segment_repairs (
 
 -- name: GetChapterRepairPublication :one
 -- The chapter, and the operator restore that last published its playback
--- artifact's media and when, or an empty attempt and a zero time.
+-- artifact's media, when, and whether a segment repair published it, or an
+-- empty attempt and a zero time.
 SELECT c.state, c.start_ms, c.end_ms, COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        COALESCE(r.committed_at, 'epoch'::timestamptz)::timestamptz AS published_at,
-       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id
+       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id,
+       COALESCE(r.segment_repair, false)::boolean AS restore_segment_repair
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 LEFT JOIN LATERAL (
-    SELECT o.committed_at, o.attempt_id FROM foghorn.operator_asset_restores o
+    SELECT o.committed_at, o.attempt_id, o.segment_repair FROM foghorn.operator_asset_restores o
     WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
     ORDER BY o.committed_at DESC LIMIT 1) r ON true
 WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.chapter_id = sqlc.arg(chapter_id);
+
+-- name: LockDVRChapterPlaybackArtifact :one
+-- Takes the row lock a restore commit takes on the artifact whose media it
+-- publishes, so no restore of it commits while the caller holds it.
+SELECT artifact_hash::text FROM foghorn.artifacts
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id = sqlc.arg(tenant_id)::uuid AND NOT federated_pointer
+FOR UPDATE;
 
 -- name: ListStoredDVRSegmentsInRange :many
 -- The named stored rows whose media starts in [start_ms, end_ms).

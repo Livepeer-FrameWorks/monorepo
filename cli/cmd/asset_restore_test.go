@@ -157,6 +157,34 @@ func TestAssetRestoreRepairSendsRepairAndDuration(t *testing.T) {
 	}
 }
 
+// A restore that publishes a chapter rebuilt by asset restore-segments is
+// marked as a segment repair and hands its attempt back before the wait; a
+// plain repair is not marked.
+func TestAssetRestoreMarksSegmentRepairs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spliced.mkv")
+	if err := os.WriteFile(path, []byte("spliced media"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := probeAssetRestoreMedia
+	probeAssetRestoreMedia = func(context.Context, string) (string, int64, error) { return "mkv", 48_000, nil }
+	t.Cleanup(func() { probeAssetRestoreMedia = previous })
+	stubCompleteRestoreTracks(t)
+	identity := &commodorepb.AdminResolveAssetResponse{TenantId: "tenant", ArtifactHash: "chapter"}
+	for _, segmentRepair := range []bool{true, false} {
+		client := &recordingAssetRestoreClient{}
+		var published string
+		err := runAssetRestore(t.Context(), io.Discard, client, identity, path, assetRestoreOptions{
+			Repair: true, SegmentRepair: segmentRepair, Published: func(id string) { published = id },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if client.complete.GetSegmentRepair() != segmentRepair || published != "attempt" {
+			t.Fatalf("segment_repair=%t: complete %v, published %q", segmentRepair, client.complete, published)
+		}
+	}
+}
+
 func TestAssetRestoreProbeReadsContainerAndDuration(t *testing.T) {
 	format, durationMs := parseAssetRestoreProbe("format_name=matroska,webm\nduration=12360.0425\n")
 	if format != "matroska,webm" || durationMs != 12_360_043 {

@@ -30,7 +30,7 @@ func (q *Queries) ExpireOperatorRestoreReservation(ctx context.Context, arg Expi
 }
 
 const getOperatorAssetRestoreAttempt = `-- name: GetOperatorAssetRestoreAttempt :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND attempt_id = $3::uuid
 `
 
@@ -60,12 +60,13 @@ func (q *Queries) GetOperatorAssetRestoreAttempt(ctx context.Context, arg GetOpe
 		&i.UploadID,
 		&i.RestoredDurationMs,
 		&i.ReplacedDurationMs,
+		&i.SegmentRepair,
 	)
 	return i, err
 }
 
 const getOperatorAssetRestoreForSource = `-- name: GetOperatorAssetRestoreForSource :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND sha256 = $3
 `
 
@@ -95,6 +96,7 @@ func (q *Queries) GetOperatorAssetRestoreForSource(ctx context.Context, arg GetO
 		&i.UploadID,
 		&i.RestoredDurationMs,
 		&i.ReplacedDurationMs,
+		&i.SegmentRepair,
 	)
 	return i, err
 }
@@ -131,21 +133,24 @@ func (q *Queries) GetOperatorRepairTarget(ctx context.Context, arg GetOperatorRe
 }
 
 const markOperatorRestoreCommitted = `-- name: MarkOperatorRestoreCommitted :execrows
-UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = $1::text
-WHERE tenant_id = $2::uuid AND artifact_hash = $3
-  AND attempt_id = $4::uuid AND committed_at IS NULL AND expires_at > NOW()
+UPDATE foghorn.operator_asset_restores SET committed_at = NOW(), committed_by = $1::text,
+    segment_repair = $2::boolean
+WHERE tenant_id = $3::uuid AND artifact_hash = $4
+  AND attempt_id = $5::uuid AND committed_at IS NULL AND expires_at > NOW()
 `
 
 type MarkOperatorRestoreCommittedParams struct {
-	ActorUserID  string `db:"actor_user_id" json:"actor_user_id"`
-	TenantID     string `db:"tenant_id" json:"tenant_id"`
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	AttemptID    string `db:"attempt_id" json:"attempt_id"`
+	ActorUserID   string `db:"actor_user_id" json:"actor_user_id"`
+	SegmentRepair bool   `db:"segment_repair" json:"segment_repair"`
+	TenantID      string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash  string `db:"artifact_hash" json:"artifact_hash"`
+	AttemptID     string `db:"attempt_id" json:"attempt_id"`
 }
 
 func (q *Queries) MarkOperatorRestoreCommitted(ctx context.Context, arg MarkOperatorRestoreCommittedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markOperatorRestoreCommitted,
 		arg.ActorUserID,
+		arg.SegmentRepair,
 		arg.TenantID,
 		arg.ArtifactHash,
 		arg.AttemptID,
