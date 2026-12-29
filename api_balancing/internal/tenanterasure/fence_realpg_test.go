@@ -4,9 +4,12 @@ package tenanterasure
 
 import (
 	"database/sql"
+	"slices"
 	"testing"
 
 	_ "github.com/lib/pq"
+
+	"frameworks/api_balancing/internal/database/foghorndb"
 
 	dbsql "github.com/Livepeer-FrameWorks/monorepo/pkg/database/sql"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
@@ -82,7 +85,16 @@ func TestErasedTenantCannotBeRecreated_RealPG(t *testing.T) {
 		mustExec(t, db, `INSERT INTO foghorn.tenant_trust_levels (tenant_id, account_unverified)
 			VALUES ($1::uuid, false) ON CONFLICT DO NOTHING`, tenant)
 	}
+	// The peer set leaves the tenant out while it is erased and afterwards.
+	leftOut := func(when string) {
+		t.Helper()
+		erased, err := foghorndb.New(db).ListErasedTenants(t.Context(), []string{otherTenant, erasedTenant})
+		if err != nil || !slices.Equal(erased, []string{erasedTenant}) {
+			t.Errorf("%s: erased tenants = %v, %v; want only %s", when, erased, err, erasedTenant)
+		}
+	}
 	mustExec(t, db, `INSERT INTO foghorn.tenant_erasures (tenant_id) VALUES ($1::uuid)`, erasedTenant)
+	leftOut("open erasure")
 	insertArtifact("late-discovery", erasedTenant)
 	insertArtifact("other-video", otherTenant)
 	if n := count(t, db, `SELECT count(*) FROM foghorn.artifacts WHERE tenant_id = $1::uuid`, erasedTenant); n != 0 {
@@ -98,6 +110,7 @@ func TestErasedTenantCannotBeRecreated_RealPG(t *testing.T) {
 	}
 	mustExec(t, db, `DELETE FROM foghorn.tenant_trust_levels`)
 	mustExec(t, db, `UPDATE foghorn.tenant_erasures SET closed_at = NOW()`)
+	leftOut("closed erasure")
 	insertTrust(erasedTenant)
 	insertTrust(otherTenant)
 	if n := count(t, db, `SELECT count(*) FROM foghorn.tenant_trust_levels WHERE tenant_id = $1::uuid`, erasedTenant); n != 0 {

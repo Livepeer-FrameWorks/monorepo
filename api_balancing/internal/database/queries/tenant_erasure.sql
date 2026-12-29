@@ -11,6 +11,11 @@ SELECT (EXISTS (SELECT 1 FROM foghorn.tenant_erasures erasure WHERE erasure.tena
         OR EXISTS (SELECT 1 FROM foghorn.tenant_authority_projection authority
                    WHERE authority.tenant_id = sqlc.arg(tenant_id)::uuid AND authority.lifecycle <> 'active'))::boolean AS inactive;
 
+-- name: ListErasedTenants :many
+SELECT tenant_id::text AS tenant_id
+FROM foghorn.tenant_erasures
+WHERE tenant_id = ANY(sqlc.arg(tenant_ids)::text[]::uuid[]);
+
 -- name: StartTenantErasure :exec
 INSERT INTO foghorn.tenant_erasures (tenant_id)
 VALUES (sqlc.arg(tenant_id)::uuid)

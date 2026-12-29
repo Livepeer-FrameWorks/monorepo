@@ -41,8 +41,16 @@ redis:
   "{cell}:nodes:{node}": { rule: delete, holds: "State, tenant and address of a node" }
   "{cell}:origin_pull_lock:{stream}": { rule: expires, after: 15s, holds: "A lock per stream" }
   "{cell}:peer_connectivity:v1": { rule: not_personal, holds: "Reachability of other cells" }
-  "{cell}:peer_hints:v2:{replica}": { rule: not_personal, holds: "Addresses of other cells" }
-  "{cell}:peer_quartermaster_snapshot:v1": { rule: not_personal, holds: "Addresses of other cells" }
+  "{cell}:peer_hints:v2:{replica}":
+    {
+      rule: not_personal,
+      holds: "Addresses of other cells and the accounts shared with each, without erased ones",
+    }
+  "{cell}:peer_quartermaster_snapshot:v1":
+    {
+      rule: not_personal,
+      holds: "Addresses of other cells and the accounts shared with each, without erased ones",
+    }
   "{cell}:placement_attempt:{length}:{tenant}:{attempt}":
     { rule: delete, holds: "Placement decisions with their request" }
   "{cell}:placement_attempt_epoch": { rule: not_personal, holds: "An epoch number" }

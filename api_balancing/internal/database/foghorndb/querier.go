@@ -845,6 +845,7 @@ type Querier interface {
 	// only rows whose deletion the catalog acknowledged and no node has a copy of.
 	// A pointer has no catalog entry of its own.
 	ListErasedTenantPurgeableArtifacts(ctx context.Context, arg ListErasedTenantPurgeableArtifactsParams) ([]ListErasedTenantPurgeableArtifactsRow, error)
+	ListErasedTenants(ctx context.Context, tenantIds []string) ([]string, error)
 	ListEvictableDVRSegments(ctx context.Context, arg ListEvictableDVRSegmentsParams) ([]string, error)
 	ListExhaustedProcessingJobIDs(ctx context.Context, arg ListExhaustedProcessingJobIDsParams) ([]string, error)
 	// The ledger rows of the named segments, read by a segment record batch under

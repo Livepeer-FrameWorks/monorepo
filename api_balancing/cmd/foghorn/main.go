@@ -1332,6 +1332,7 @@ func main() {
 			Logger:              logger,
 			SelfGeo:             handlers.GetSelfGeo,
 			CanPurgeMemberships: control.PurgeableAdmissionEffectFences,
+			ErasedTenants:       federation.NewDBErasedTenants(db),
 			// Late-bound through the identity facade (wired further down)
 			// so ad attribution shares the same front door and metrics as
 			// every other consumer.

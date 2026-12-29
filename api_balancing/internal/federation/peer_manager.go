@@ -49,6 +49,8 @@ type PeerManager struct {
 	ownerTenantID          string
 	selfGeoFunc            func() (float64, float64, string)
 	artifactTenantResolver func(ctx context.Context, hashes []string) (map[string]string, error)
+	erasedTenants          func(ctx context.Context, tenantIDs []string) ([]string, error)
+	knownErasedTenants     map[string]struct{} // leader-owned: what erasedTenants last answered
 	canPurgeMemberships    func(context.Context, []control.AdmissionEffectFence) (map[string]bool, error)
 
 	mu                            sync.RWMutex
@@ -181,6 +183,9 @@ type PeerManagerConfig struct {
 	// the artifact registry. Artifacts outlive their streams, so in-memory
 	// stream state alone cannot attribute warm files from ended streams.
 	ArtifactTenantResolver func(ctx context.Context, hashes []string) (map[string]string, error)
+	// ErasedTenants returns which of the tenants this cell erases or has erased.
+	// They are left out of the peer set, which is kept in Redis.
+	ErasedTenants func(ctx context.Context, tenantIDs []string) ([]string, error)
 	// CanPurgeMemberships proves through the admission ledger that no pending callback at or below
 	// an ended membership revision can still issue TrackStream.
 	CanPurgeMemberships func(context.Context, []control.AdmissionEffectFence) (map[string]bool, error)
@@ -205,6 +210,7 @@ func NewPeerManager(cfg PeerManagerConfig) *PeerManager {
 		ownerTenantID:          cfg.OwnerTenantID,
 		selfGeoFunc:            cfg.SelfGeoFunc,
 		artifactTenantResolver: cfg.ArtifactTenantResolver,
+		erasedTenants:          cfg.ErasedTenants,
 		canPurgeMemberships:    cfg.CanPurgeMemberships,
 		peers:                  make(map[string]*peerState),
 		streamPeers:            make(map[string]map[string]bool),
@@ -1295,11 +1301,22 @@ func (pm *PeerManager) refreshPeers() {
 func (pm *PeerManager) applyQuartermasterPeers(resp *quartermasterpb.ListPeersResponse) {
 	hints := make(map[string]PeerHint, len(resp.GetPeers()))
 	confirmedAt := time.Now()
+	erased := pm.erasedTenantsOf(resp.GetPeers())
 	// The previous answer is read and replaced under one lock so a concurrent
 	// refresh and watch delivery cannot carry an address from a superseded set.
 	pm.mu.Lock()
 	for _, peer := range resp.GetPeers() {
 		if strings.TrimSpace(peer.ClusterId) == "" || peer.ClusterId == pm.clusterID {
+			continue
+		}
+		tenants := make([]string, 0, len(peer.SharedTenantIds))
+		for _, tenantID := range peer.SharedTenantIds {
+			if _, found := erased[tenantID]; !found {
+				tenants = append(tenants, tenantID)
+			}
+		}
+		// A hint without tenants is open to all of them.
+		if len(tenants) == 0 && len(peer.SharedTenantIds) > 0 {
 			continue
 		}
 		addr := strings.TrimSpace(peer.FoghornAddr)
@@ -1311,7 +1328,7 @@ func (pm *PeerManager) applyQuartermasterPeers(resp *quartermasterpb.ListPeersRe
 			// redialing them; the peer leaves the set only when Quartermaster
 			// stops naming the cluster.
 			previous, known := pm.quartermasterHints[peer.ClusterId]
-			if !known || previous.Addr == "" || len(peer.SharedTenantIds) == 0 {
+			if !known || previous.Addr == "" || len(tenants) == 0 {
 				continue
 			}
 			addr = previous.Addr
@@ -1322,7 +1339,7 @@ func (pm *PeerManager) applyQuartermasterPeers(resp *quartermasterpb.ListPeersRe
 			Addrs:         addrs,
 			ControlCellID: peer.ControlCellId,
 			AlwaysOn:      true,
-			Tenants:       append([]string(nil), peer.SharedTenantIds...),
+			Tenants:       tenants,
 		}
 	}
 	pm.quartermasterHints = hints
@@ -1339,6 +1356,39 @@ func (pm *PeerManager) applyQuartermasterPeers(resp *quartermasterpb.ListPeersRe
 	if err := pm.loadPeerAddressesFromRedis(); err != nil {
 		pm.logger.WithError(err).Warn("Failed to reconcile refreshed federation peers")
 	}
+}
+
+// erasedTenantsOf returns the shared tenants that this cell erases or has
+// erased. Quartermaster names them until it erases its own records. While the
+// erasures cannot be read, the last answer counts.
+func (pm *PeerManager) erasedTenantsOf(peers []*quartermasterpb.PeerCluster) map[string]struct{} {
+	pm.mu.RLock()
+	known := pm.knownErasedTenants
+	pm.mu.RUnlock()
+	var tenantIDs []string
+	for _, peer := range peers {
+		tenantIDs = append(tenantIDs, peer.GetSharedTenantIds()...)
+	}
+	slices.Sort(tenantIDs)
+	tenantIDs = slices.Compact(tenantIDs)
+	if pm.erasedTenants == nil || len(tenantIDs) == 0 {
+		return known
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	answer, err := pm.erasedTenants(ctx, tenantIDs)
+	if err != nil {
+		pm.logger.WithError(err).Warn("Failed to read which accounts are erased; leaving out those known so far")
+		return known
+	}
+	erased := make(map[string]struct{}, len(answer))
+	for _, tenantID := range answer {
+		erased[tenantID] = struct{}{}
+	}
+	pm.mu.Lock()
+	pm.knownErasedTenants = erased
+	pm.mu.Unlock()
+	return erased
 }
 
 func (pm *PeerManager) localPeerHints() map[string]PeerHint {
@@ -2002,6 +2052,13 @@ func NewDBArtifactTenantResolver(db *sql.DB) func(ctx context.Context, hashes []
 			tenants[row.ArtifactHash] = row.TenantID
 		}
 		return tenants, nil
+	}
+}
+
+// NewDBErasedTenants returns an ErasedTenants backed by the cell's erasures.
+func NewDBErasedTenants(db *sql.DB) func(ctx context.Context, tenantIDs []string) ([]string, error) {
+	return func(ctx context.Context, tenantIDs []string) ([]string, error) {
+		return foghorndb.New(db).ListErasedTenants(ctx, tenantIDs)
 	}
 }
 

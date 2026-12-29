@@ -34,6 +34,7 @@ type federationPeersConfig struct {
 	SelfGeo                func() (float64, float64, string)
 	CanPurgeMemberships    func(context.Context, []control.AdmissionEffectFence) (map[string]bool, error)
 	ArtifactTenantResolver func(ctx context.Context, hashes []string) (map[string]string, error)
+	ErasedTenants          func(ctx context.Context, tenantIDs []string) ([]string, error)
 }
 
 // federationPeers is this cell's outbound federation: the shared peer cache,
@@ -63,6 +64,7 @@ func newFederationPeers(cfg federationPeersConfig) *federationPeers {
 		SelfGeoFunc:            cfg.SelfGeo,
 		CanPurgeMemberships:    cfg.CanPurgeMemberships,
 		ArtifactTenantResolver: cfg.ArtifactTenantResolver,
+		ErasedTenants:          cfg.ErasedTenants,
 	})
 	return &federationPeers{
 		cache:       remoteEdgeCache,

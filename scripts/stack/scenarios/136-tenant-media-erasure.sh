@@ -142,7 +142,9 @@ eventually 600 "all media is deleted and only $EDGE_B_NODE has copies left" medi
   '.erasure=="waiting" and ([$left | scan("(\\S+): [0-9]+ edge_copy,")[0]] == [$edge]) and ($left | test("[0-9] (artifact|catalog|stream|cell),") | not)' || finish
 check "end cell A's wait for late uploads" end_late_uploads "$FOGHORN_A_DB"
 erased_in_a() { media 'true' && closed "$FOGHORN_A_DB" && [ "$(rows "$FOGHORN_A_DB")" = 0 ]; }
-eventually 300 'cell A holds nothing of the account' erased_in_a
+# A cell removes the account from its change logs once an entry is five minutes
+# old, and reads its list of shared accounts again every five minutes.
+eventually 480 'cell A holds nothing of the account' erased_in_a
 # shellcheck disable=SC2016
 eventually 120 "the request still waits for $EDGE_B_NODE without counting it as a failure" media \
   '.erasure=="waiting" and .failures==0 and ($left | contains(" " + $edge + ": "))'
@@ -157,7 +159,7 @@ EDGE_B_DOWN=0
 eventually 420 'cell B deleted all media and waits only for late uploads' media \
   '($left | test("[0-9] (upload|thumbnail),")) and ($left | test("[0-9] (edge_copy|artifact|artifact_purge|catalog),") | not)' || finish
 check "end cell B's wait for late uploads" end_late_uploads "$FOGHORN_B_DB"
-eventually 300 'the media of the account are erased and nothing was written off' media '.erasure=="erased" and (.unconfirmed // "")==""'
+eventually 480 'the media of the account are erased and nothing was written off' media '.erasure=="erased" and (.unconfirmed // "")==""'
 check 'the request stays open for the systems nothing erases yet' jq -e '.complete==false' "$WORK/status"
 check 'cell B closed its erasure' closed "$FOGHORN_B_DB"
 

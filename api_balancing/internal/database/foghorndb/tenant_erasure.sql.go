@@ -388,6 +388,35 @@ func (q *Queries) ListErasedTenantPurgeableArtifacts(ctx context.Context, arg Li
 	return items, nil
 }
 
+const listErasedTenants = `-- name: ListErasedTenants :many
+SELECT tenant_id::text AS tenant_id
+FROM foghorn.tenant_erasures
+WHERE tenant_id = ANY($1::text[]::uuid[])
+`
+
+func (q *Queries) ListErasedTenants(ctx context.Context, tenantIds []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listErasedTenants, pq.Array(tenantIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var tenant_id string
+		if err := rows.Scan(&tenant_id); err != nil {
+			return nil, err
+		}
+		items = append(items, tenant_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTenantArtifactsToErase = `-- name: ListTenantArtifactsToErase :many
 SELECT artifact_hash, artifact_type, COALESCE(status, '')::text AS status,
        COALESCE(origin_type, '')::text AS origin_type, federated_pointer
