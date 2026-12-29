@@ -697,6 +697,35 @@ set_available 200000000
 wait_state "$short_5" 'running in lane'
 touch "$mem_case/release-short-5"
 remote_dev attach "$short_5" >/dev/null 2>&1
+# A short job the short-job cap holds at the head of the queue waits for a
+# short job, not for a lane: a lane job submitted after it passes it while the
+# lanes are free, leaving the waiting short job's budget free (12 + 6 + 6 + 6 GB
+# less the few MB the running short jobs hold). Short jobs keep their order.
+short_7=$(mem_job short-7 short)
+short_8=$(mem_job short-8 short)
+wait_state "$short_7" 'running in lane'
+wait_state "$short_8" 'running in lane'
+short_9=$(mem_job short-9 short)
+wait_state "$short_9" 'short jobs run, the most that run beside the lanes'
+short_10=$(mem_job short-10 short)
+wait_state "$short_10" 'queued: position 2'
+set_available 29900000
+lane_5=$(mem_job lane-5 job)
+wait_state "$lane_5" 'host memory is below 29.9 GB available: this job job'"'"'s budget plus what the running jobs may still grow into, and the budget of the head of the queue'
+set_available 30100000
+wait_state "$lane_5" 'running in lane'
+if started_mem short-9 || started_mem short-10; then
+  echo 'FAIL: a short job started beyond the short-job cap' >&2
+  exit 1
+fi
+touch "$mem_case/release-short-7"
+wait_state "$short_9" 'running in lane'
+started_mem short-10 && { echo 'FAIL: a short job passed the short job ahead of it' >&2; exit 1; }
+touch "$mem_case/release-short-8"
+wait_state "$short_10" 'running in lane'
+touch "$mem_case/release-short-9" "$mem_case/release-short-10" "$mem_case/release-lane-5"
+for job in "$short_7" "$short_8" "$short_9" "$short_10" "$lane_5"; do remote_dev attach "$job" >/dev/null 2>&1; done
+set_available 200000000
 # The head of the queue is not starved by short jobs: a gate (24 GB) waits for a
 # lane that two light lane jobs hold. With 40 GB available a short job would fit
 # (6 + 12 + 12), and once a lane came free the gate would need 24 + 12 + 6 GB

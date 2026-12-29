@@ -158,7 +158,8 @@ is charged for, such as a `docker build` inside dockerd. A job is admitted when
 less what it holds now); what running jobs hold is already missing from `MemAvailable` and is not
 counted again. A job that passes the head of the queue also leaves the head's budget free, so
 short jobs cannot hold the head back once its lane comes free. At most two short jobs run at a
-time. `status <job>` shows a running job's memory now and at its peak.
+time; a short job the cap holds at the head of the queue waits for a short job, not a lane, so lane
+jobs behind it start on free lanes (leaving its budget free) and short jobs keep their order. `status <job>` shows a running job's memory now and at its peak.
 
 Admission budgets 48 GB of free workspace disk per running job, counting slots held outside the
 queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The first job needs 48 GB free, a

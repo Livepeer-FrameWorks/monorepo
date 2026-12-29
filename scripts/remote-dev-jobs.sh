@@ -544,7 +544,7 @@ sample_memory() {
 }
 
 # Tries to admit this job now. Returns 0 holding its slot lock, 1 with
-# $wait_reason and $wait_kind (exclusion | lane | disk | memory) set.
+# $wait_reason and $wait_kind (exclusion | short-cap | lane | disk | memory) set.
 # Succeeds, with $wait_reason set, when a running job's class rules out
 # starting a job of class $1 now.
 excluded() {
@@ -571,7 +571,7 @@ try_admit() {
   excluded "$class" && return 1
   running_short=$(grep -ls "^[^ ]* short " "$queue_dir"/running/* | wc -l)
   if [[ $class == short ]] && ((running_short >= short_job_cap)); then
-    wait_kind=lane
+    wait_kind=short-cap
     wait_reason="$running_short short jobs run, the most that run beside the lanes"
     return 1
   fi
@@ -699,11 +699,15 @@ admit() {
       status=1
       wait_reason="waiting behind $(basename "$(record_field "$head" 1)") (head of the queue)"
       # A job may pass the head only where it cannot delay it: a short job takes
-      # no lane, and a head held back by a gate or stack rule gets that job's
-      # lane when it ends, whatever runs in the other lane.
+      # no lane, a head held back by a gate or stack rule gets that job's lane
+      # when it ends, whatever runs in the other lane, and a short job held back
+      # by the short-job cap waits for a short job, never for a lane. Short jobs
+      # behind a capped short job keep their order.
       local passable=''
       if [[ $head != "$ticket_file" ]]; then
-        if [[ $class == short && $head_kind != memory && $head_kind != disk ]]; then
+        if [[ $class == short && $head_kind != memory && $head_kind != disk && $head_kind != short-cap ]]; then
+          passable=1
+        elif [[ $class != short && $head_kind == short-cap ]]; then
           passable=1
         elif [[ $head_kind == exclusion ]] && (excluded "$(record_field "$head" 2)"); then
           passable=1
