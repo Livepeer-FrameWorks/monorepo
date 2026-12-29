@@ -492,11 +492,13 @@ func (x *DVRSegmentRepairLostRow) GetDurationMs() int64 {
 
 // A ledger row an operator repair added that the chapter's media lacks.
 type DVRSegmentRepairRow struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	SegmentName   string                 `protobuf:"bytes,1,opt,name=segment_name,json=segmentName,proto3" json:"segment_name,omitempty"`
-	MediaStartMs  int64                  `protobuf:"varint,2,opt,name=media_start_ms,json=mediaStartMs,proto3" json:"media_start_ms,omitempty"`
-	MediaEndMs    int64                  `protobuf:"varint,3,opt,name=media_end_ms,json=mediaEndMs,proto3" json:"media_end_ms,omitempty"`
-	DownloadUrl   string                 `protobuf:"bytes,4,opt,name=download_url,json=downloadUrl,proto3" json:"download_url,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	SegmentName  string                 `protobuf:"bytes,1,opt,name=segment_name,json=segmentName,proto3" json:"segment_name,omitempty"`
+	MediaStartMs int64                  `protobuf:"varint,2,opt,name=media_start_ms,json=mediaStartMs,proto3" json:"media_start_ms,omitempty"`
+	MediaEndMs   int64                  `protobuf:"varint,3,opt,name=media_end_ms,json=mediaEndMs,proto3" json:"media_end_ms,omitempty"`
+	DownloadUrl  string                 `protobuf:"bytes,4,opt,name=download_url,json=downloadUrl,proto3" json:"download_url,omitempty"`
+	// An operator segment repair added the row or restored its media.
+	Repaired      bool `protobuf:"varint,5,opt,name=repaired,proto3" json:"repaired,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -559,6 +561,13 @@ func (x *DVRSegmentRepairRow) GetDownloadUrl() string {
 	return ""
 }
 
+func (x *DVRSegmentRepairRow) GetRepaired() bool {
+	if x != nil {
+		return x.Repaired
+	}
+	return false
+}
+
 type DVRSegmentRepairChapter struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	ChapterId            string                 `protobuf:"bytes,1,opt,name=chapter_id,json=chapterId,proto3" json:"chapter_id,omitempty"`
@@ -583,8 +592,13 @@ type DVRSegmentRepairChapter struct {
 	// Why the ledger cannot supply the chapter's published media, with
 	// rebuilt_from_published.
 	LedgerShortfall string `protobuf:"bytes,12,opt,name=ledger_shortfall,json=ledgerShortfall,proto3" json:"ledger_shortfall,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The operator restore that replaced the published media after the
+	// chapter's last finalize and that no repair settled yet. When the
+	// published media already holds repaired lacking rows, the CLI settles
+	// them with it.
+	RestoreAttemptId string `protobuf:"bytes,13,opt,name=restore_attempt_id,json=restoreAttemptId,proto3" json:"restore_attempt_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *DVRSegmentRepairChapter) Reset() {
@@ -697,6 +711,13 @@ func (x *DVRSegmentRepairChapter) GetRebuiltFromPublished() bool {
 func (x *DVRSegmentRepairChapter) GetLedgerShortfall() string {
 	if x != nil {
 		return x.LedgerShortfall
+	}
+	return ""
+}
+
+func (x *DVRSegmentRepairChapter) GetRestoreAttemptId() string {
+	if x != nil {
+		return x.RestoreAttemptId
 	}
 	return ""
 }
@@ -8742,13 +8763,14 @@ const file_foghorn_proto_rawDesc = "" +
 	"\fmedia_end_ms\x18\x02 \x01(\x03R\n" +
 	"mediaEndMs\x12\x1f\n" +
 	"\vduration_ms\x18\x03 \x01(\x03R\n" +
-	"durationMs\"\xa3\x01\n" +
+	"durationMs\"\xbf\x01\n" +
 	"\x13DVRSegmentRepairRow\x12!\n" +
 	"\fsegment_name\x18\x01 \x01(\tR\vsegmentName\x12$\n" +
 	"\x0emedia_start_ms\x18\x02 \x01(\x03R\fmediaStartMs\x12 \n" +
 	"\fmedia_end_ms\x18\x03 \x01(\x03R\n" +
 	"mediaEndMs\x12!\n" +
-	"\fdownload_url\x18\x04 \x01(\tR\vdownloadUrl\"\xf3\x03\n" +
+	"\fdownload_url\x18\x04 \x01(\tR\vdownloadUrl\x12\x1a\n" +
+	"\brepaired\x18\x05 \x01(\bR\brepaired\"\xa1\x04\n" +
 	"\x17DVRSegmentRepairChapter\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x1f\n" +
@@ -8765,7 +8787,8 @@ const file_foghorn_proto_rawDesc = "" +
 	"\alacking\x18\n" +
 	" \x03(\v2\x1c.foghorn.DVRSegmentRepairRowR\alacking\x124\n" +
 	"\x16rebuilt_from_published\x18\v \x01(\bR\x14rebuiltFromPublished\x12)\n" +
-	"\x10ledger_shortfall\x18\f \x01(\tR\x0fledgerShortfall\"\x86\x04\n" +
+	"\x10ledger_shortfall\x18\f \x01(\tR\x0fledgerShortfall\x12,\n" +
+	"\x12restore_attempt_id\x18\r \x01(\tR\x10restoreAttemptId\"\x86\x04\n" +
 	"\x1cPlanDVRSegmentRepairResponse\x12!\n" +
 	"\fedge_pending\x18\x01 \x01(\bR\vedgePending\x12&\n" +
 	"\x0fedge_request_id\x18\x02 \x01(\tR\redgeRequestId\x12 \n" +

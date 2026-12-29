@@ -2764,7 +2764,9 @@ published media:
   replacement of edge copies, wait and audit. After the publish, the storage
   copies of the restored segments are reclaimed like the rest of the chapter,
   only while that restore is still the chapter's latest: if another restore
-  replaced the media since, the copies stay.
+  replaced the media since, the copies stay. If the command stops after the publish
+  and before the reclaim (for example when the wait ends), the next run finds
+  the restored segments in the published media and reclaims their copies.
 
 If the repair stores segments in a published chapter's range and Foghorn
 neither queues that chapter nor lists it for a splice, the command fails and

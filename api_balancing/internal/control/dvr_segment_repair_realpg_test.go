@@ -258,6 +258,28 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 			t.Fatalf("%s: deleted %v, 1.ts is %s; want the object and row kept", what, mock.deleteCalls, st)
 		}
 	}
+	// The plan names the unsettled restore and which lacking rows a repair
+	// added, so a run whose wait ended before its settle can finish it.
+	plan, err := PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
+		TenantId: repairTenant, DvrHash: "settle", Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "1.ts", SizeBytes: 10}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	repaired := map[string]bool{}
+	var restoreAttempt string
+	for _, c := range plan.GetChapters() {
+		if c.GetChapterId() == "settle-ch" {
+			restoreAttempt = c.GetRestoreAttemptId()
+			for _, l := range c.GetLacking() {
+				repaired[l.GetSegmentName()] = l.GetRepaired()
+			}
+		}
+	}
+	if restoreAttempt != laterRestore || len(repaired) != 2 || !repaired["1.ts"] || repaired["0.ts"] {
+		t.Errorf("plan: restore %q, lacking repaired %v; want %s and only 1.ts repaired", restoreAttempt, repaired, laterRestore)
+	}
+
 	if err := settle(""); status.Code(err) != codes.InvalidArgument {
 		t.Fatalf("settle without a restore: %v, want InvalidArgument", err)
 	}
@@ -275,5 +297,16 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 	}
 	if splice, err := ListDVRChaptersAwaitingSplice(ctx, repairTenant, "settle"); err != nil || len(splice) != 0 {
 		t.Fatalf("after the settle: awaiting splice %+v (err %v), want none", splice, err)
+	}
+	plan, err = PlanDVRSegmentRepair(ctx, &foghornpb.PlanDVRSegmentRepairRequest{
+		TenantId: repairTenant, DvrHash: "settle", Files: []*foghornpb.DVRSegmentRepairFile{{SegmentName: "1.ts", SizeBytes: 10}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range plan.GetChapters() {
+		if c.GetRestoreAttemptId() != "" || len(c.GetLacking()) != 0 {
+			t.Fatalf("after the settle: chapter %+v still names a restore or lacking rows", c)
+		}
 	}
 }

@@ -225,6 +225,8 @@ message DVRSegmentRepairRow {
   int64 media_start_ms = 2;
   int64 media_end_ms = 3;
   string download_url = 4;
+  // An operator segment repair added the row or restored its media.
+  bool repaired = 5;
 }
 
 message DVRSegmentRepairChapter {
@@ -250,6 +252,11 @@ message DVRSegmentRepairChapter {
   // Why the ledger cannot supply the chapter's published media, with
   // rebuilt_from_published.
   string ledger_shortfall = 12;
+  // The operator restore that replaced the published media after the
+  // chapter's last finalize and that no repair settled yet. When the
+  // published media already holds repaired lacking rows, the CLI settles
+  // them with it.
+  string restore_attempt_id = 13;
 }
 
 message PlanDVRSegmentRepairResponse {

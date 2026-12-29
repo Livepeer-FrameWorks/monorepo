@@ -75,7 +75,10 @@ ORDER BY c.start_ms;
 -- read the ledger, left out by it, or outside its media span, or every stored
 -- row once an operator restore that no repair settled replaced the media
 -- after its last finalize.
-SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key
+SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key,
+       EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
+               WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
+                 AND s.segment_name = ANY(d.segment_names))::boolean AS repaired
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 JOIN foghorn.dvr_segments s

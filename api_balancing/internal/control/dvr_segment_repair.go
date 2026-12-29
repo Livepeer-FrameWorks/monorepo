@@ -352,9 +352,11 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 	}
 	spliced := map[string]bool{}
 	shortfall := map[string]string{}
+	restore := map[string]string{}
 	for _, c := range shortfalls {
 		spliced[c.ChapterID] = true
 		shortfall[c.ChapterID] = c.Reason
+		restore[c.ChapterID] = c.RestoreAttemptID
 	}
 	lacking, err := q.ListDVRSegmentsLackedByPublishedChapters(ctx, foghorndb.ListDVRSegmentsLackedByPublishedChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
 	if err != nil {
@@ -370,7 +372,7 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 			return nil, status.Errorf(codes.Unavailable, "presign %s: %v", l.SegmentName, urlErr)
 		}
 		byChapter[l.ChapterID] = append(byChapter[l.ChapterID], &foghornpb.DVRSegmentRepairRow{
-			SegmentName: l.SegmentName, MediaStartMs: l.MediaStartMs, MediaEndMs: l.MediaEndMs, DownloadUrl: url,
+			SegmentName: l.SegmentName, MediaStartMs: l.MediaStartMs, MediaEndMs: l.MediaEndMs, DownloadUrl: url, Repaired: l.Repaired,
 		})
 	}
 	out := make([]*foghornpb.DVRSegmentRepairChapter, 0, len(rows))
@@ -379,7 +381,7 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 			ChapterId: c.ChapterID, PlaybackId: c.PlaybackID, PlaybackArtifactHash: c.PlaybackArtifactHash, State: c.State,
 			StartMs: c.StartMs, EndMs: c.EndMs, ActualMediaStartMs: c.ActualMediaStartMs, ActualMediaEndMs: c.ActualMediaEndMs,
 			DurationMs: c.DurationMs, Lacking: byChapter[c.ChapterID], RebuiltFromPublished: spliced[c.ChapterID],
-			LedgerShortfall: shortfall[c.ChapterID],
+			LedgerShortfall: shortfall[c.ChapterID], RestoreAttemptId: restore[c.ChapterID],
 		})
 	}
 	return out, nil

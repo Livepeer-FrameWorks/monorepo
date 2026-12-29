@@ -828,8 +828,8 @@ type Querier interface {
 	// after reclaim started); ledger_rows counts the rows of the media it holds,
 	// against the segment_count its playlist holds. restored_at is when an
 	// operator restore last replaced the published media after the chapter's last
-	// finalize, restored_duration_ms the duration it published, and
-	// restore_settled whether a segment repair settled it. Unless settled, the
+	// finalize, restore_attempt_id its attempt, restored_duration_ms the duration
+	// it published, and restore_settled whether a segment repair settled it. Unless settled, the
 	// chapter's span, source_max_sequence and omitted list describe the version
 	// before it, so lacking lists every stored segment in its range. Otherwise
 	// lacking lists the stored segments the artifact lacks.

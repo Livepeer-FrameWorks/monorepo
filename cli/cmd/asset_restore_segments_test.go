@@ -3,6 +3,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,8 @@ type fakeSegmentRepair struct {
 	edge []int64
 	// takeNone makes a commit queue no chapter and list none for a splice.
 	takeNone bool
+	// restoreAttempt is the unsettled restore that published the chapter.
+	restoreAttempt string
 }
 
 func newFakeSegmentRepair() *fakeSegmentRepair {
@@ -77,9 +80,10 @@ func (f *fakeSegmentRepair) PlanDVRSegmentRepair(_ context.Context, req *foghorn
 	if f.reclaim {
 		chapter.State, chapter.RebuiltFromPublished = "reclaimed", true
 		chapter.LedgerShortfall = "8 segments its published media holds are no longer in storage"
+		chapter.RestoreAttemptId = f.restoreAttempt
 		for _, n := range []int64{5, 6} {
 			if span, ok := f.ledger[segName(n)]; ok && !f.settledN[segName(n)] {
-				chapter.Lacking = append(chapter.Lacking, &foghornpb.DVRSegmentRepairRow{SegmentName: segName(n), MediaStartMs: span[0], MediaEndMs: span[1], DownloadUrl: "http://stored.invalid/" + segName(n)})
+				chapter.Lacking = append(chapter.Lacking, &foghornpb.DVRSegmentRepairRow{SegmentName: segName(n), MediaStartMs: span[0], MediaEndMs: span[1], DownloadUrl: "http://stored.invalid/" + segName(n), Repaired: true})
 			}
 		}
 	}
@@ -111,6 +115,7 @@ func (f *fakeSegmentRepair) CommitDVRSegmentRepair(_ context.Context, req *fogho
 
 func (f *fakeSegmentRepair) SettleDVRSegmentRepairChapter(_ context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
 	f.settled = append(f.settled, req)
+	f.restoreAttempt = ""
 	for _, n := range req.GetSegmentNames() {
 		f.settledN[n] = true
 	}
@@ -383,5 +388,53 @@ func TestSegmentRepairDryRunNeverCallsASpliceAFinalize(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "finalized again") {
 		t.Fatalf("a chapter rebuilt from its published media was reported finalized again:\n%s", out.String())
+	}
+}
+
+// A repair whose restore was published but whose wait ended before the
+// settle is finished by the next run: the published media holds the repaired
+// segments, so it settles them with that restore; the run after that finds
+// nothing to repair.
+func TestSegmentRepairRerunSettlesAPublishedSplice(t *testing.T) {
+	dir := t.TempDir()
+	stubSegmentMedia(t, dir, 5, 6)
+	fake := newFakeSegmentRepair()
+	fake.reclaim = true
+	prevUpload, prevPublished, prevSplice := uploadSegment, probePublishedMedia, spliceChapter
+	uploadSegment = func(context.Context, string, string) error { return nil }
+	probePublishedMedia = func(context.Context, string) ([]assetRestoreTrack, []mediaSpan, error) {
+		if fake.restoreAttempt != "" || len(fake.settled) > 0 {
+			return nil, []mediaSpan{{0, 48000}}, nil
+		}
+		return nil, []mediaSpan{{0, 24000}, {36000, 48000}}, nil
+	}
+	spliceChapter = func(_ context.Context, dir, _ string, _ []mediaSpan, _ chapterSplice) (string, error) {
+		return filepath.Join(dir, "spliced.mkv"), nil
+	}
+	t.Cleanup(func() { uploadSegment, probePublishedMedia, spliceChapter = prevUpload, prevPublished, prevSplice })
+	opts := segmentRepairOptions{Folder: dir, Apply: true, PublishedURL: func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error) {
+		return "http://share.invalid/c1", nil
+	},
+		Publish: func(context.Context, *foghornpb.DVRSegmentRepairChapter, string, []assetRestoreTrack) (string, error) {
+			fake.restoreAttempt = "attempt-1"
+			return "attempt-1", fmt.Errorf("the nodes did not describe the repaired media within the wait")
+		}}
+	var out bytes.Buffer
+	if err := runSegmentRepair(context.Background(), &out, fake, opts); err == nil || len(fake.settled) != 0 {
+		t.Fatalf("first run: err %v settled %v, want the wait error and no settle", err, fake.settled)
+	}
+	out.Reset()
+	if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+		t.Fatalf("rerun: %v\n%s", err, out.String())
+	}
+	if len(fake.settled) != 1 || fake.settled[0].GetRestoreAttemptId() != "attempt-1" || len(fake.settled[0].GetSegmentNames()) != 2 {
+		t.Fatalf("rerun settled %v, want a_1_5 and a_1_6 with attempt-1\n%s", fake.settled, out.String())
+	}
+	out.Reset()
+	if err := runSegmentRepair(context.Background(), &out, fake, opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.settled) != 1 || !strings.Contains(out.String(), "Nothing to repair") {
+		t.Fatalf("second rerun:\n%s", out.String())
 	}
 }

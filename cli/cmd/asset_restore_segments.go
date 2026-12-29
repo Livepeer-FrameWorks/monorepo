@@ -232,6 +232,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	// from that media with the segments it lacks: those an earlier repair
 	// stored and those placed now.
 	splices := map[string]chapterRebuild{}
+	var settles []pendingSettle
 	for _, chapter := range plan.GetChapters() {
 		lacking := chapterLacking(chapter, fit.Placed, sources)
 		if !chapter.GetRebuiltFromPublished() || len(lacking) == 0 {
@@ -242,6 +243,12 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 			return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), rebuildErr)
 		}
 		if len(rebuild.Splice.Filled) == 0 {
+			if names := repairedCovered(chapter, rebuild.Splice.Covered); len(names) > 0 {
+				_, _ = fmt.Fprintf(w, "Chapter %s: its published media, from restore %s, holds the repaired segments %s; their stored copies are reclaimed\n",
+					chapter.GetChapterId(), chapter.GetRestoreAttemptId(), strings.Join(names, ", "))
+				settles = append(settles, pendingSettle{chapter: chapter, names: names, holes: rebuild.Splice.HolesAfter})
+				continue
+			}
 			_, _ = fmt.Fprintf(w, "Chapter %s: its published media already holds %s\n", chapter.GetChapterId(), strings.Join(rebuild.Splice.Covered, ", "))
 			continue
 		}
@@ -249,7 +256,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	}
 	writeSegmentRepairChapters(w, plan.GetChapters(), fit.Placed, splices)
 
-	if len(fit.Placed) == 0 && len(splices) == 0 {
+	if len(fit.Placed) == 0 && len(splices) == 0 && len(settles) == 0 {
 		_, _ = fmt.Fprintln(w, "Nothing to repair: no segment fits a ledger gap or a lost row, and no chapter lacks a restored segment.")
 		return nil
 	}
@@ -295,6 +302,17 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 			return err
 		}
 	}
+	for _, s := range settles {
+		settled, settleErr := client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+			TenantId: opts.TenantID, DvrHash: opts.DVRHash, ChapterId: s.chapter.GetChapterId(), SegmentNames: s.names,
+			RemainingGaps:    int32(s.holes), //nolint:gosec // bounded by the chapter's segment count
+			RestoreAttemptId: s.chapter.GetRestoreAttemptId(),
+		})
+		if settleErr != nil {
+			return fmt.Errorf("chapter %s: %w", s.chapter.GetChapterId(), settleErr)
+		}
+		_, _ = fmt.Fprintf(w, "Chapter %s holds its restored segments; %d stored copies were reclaimed\n", s.chapter.GetChapterId(), settled.GetReclaimed())
+	}
 	if len(splices) == 0 {
 		return nil
 	}
@@ -314,6 +332,36 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		}
 	}
 	return nil
+}
+
+// pendingSettle is a chapter whose published media already holds repaired
+// rows, published by a restore no repair settled: a repair whose wait ended
+// before it settled them.
+type pendingSettle struct {
+	chapter *foghornpb.DVRSegmentRepairChapter
+	names   []string
+	holes   int
+}
+
+// repairedCovered returns the repaired lacking rows of chapter that its
+// published media holds, when an unsettled restore published that media.
+func repairedCovered(chapter *foghornpb.DVRSegmentRepairChapter, covered []string) []string {
+	if chapter.GetRestoreAttemptId() == "" {
+		return nil
+	}
+	repaired := map[string]bool{}
+	for _, l := range chapter.GetLacking() {
+		if l.GetRepaired() {
+			repaired[l.GetSegmentName()] = true
+		}
+	}
+	var out []string
+	for _, name := range covered {
+		if repaired[name] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // checkChaptersTakeSegments returns an error naming each published chapter

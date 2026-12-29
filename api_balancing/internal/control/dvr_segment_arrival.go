@@ -275,6 +275,9 @@ type DVRChapterAwaitingSplice struct {
 	Lacking   []string
 	// Reason says why the ledger cannot supply the chapter's published media.
 	Reason string
+	// RestoreAttemptID is the operator restore that replaced the published
+	// media after the chapter's last finalize and that no repair settled.
+	RestoreAttemptID string
 }
 
 // RebuildChaptersForArrivedDVRSegments gives the chapters that lack arrived
@@ -362,12 +365,14 @@ func listDVRChapterShortfalls(ctx context.Context, conn foghorndb.DBTX, tenantID
 	var out []DVRChapterAwaitingSplice
 	for _, r := range rows {
 		reason := chapterLedgerShortfall(r.HeldUnstored, r.LedgerRows, int64(r.SegmentCount))
+		var attempt string
 		if r.RestoredAt.Valid && !r.RestoreSettled {
+			attempt = r.RestoreAttemptID
 			reason = fmt.Sprintf("an operator restore replaced its published media at %s (%d ms); its database span describes the version before it",
 				r.RestoredAt.Time.UTC().Format(time.RFC3339), r.RestoredDurationMs)
 		}
 		if reason != "" {
-			out = append(out, DVRChapterAwaitingSplice{ChapterID: r.ChapterID, State: r.State, Lacking: r.Lacking, Reason: reason})
+			out = append(out, DVRChapterAwaitingSplice{ChapterID: r.ChapterID, State: r.State, Lacking: r.Lacking, Reason: reason, RestoreAttemptID: attempt})
 		}
 	}
 	return out, nil

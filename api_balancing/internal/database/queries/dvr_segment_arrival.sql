@@ -123,13 +123,14 @@ WHERE c.chapter_id = (
 -- after reclaim started); ledger_rows counts the rows of the media it holds,
 -- against the segment_count its playlist holds. restored_at is when an
 -- operator restore last replaced the published media after the chapter's last
--- finalize, restored_duration_ms the duration it published, and
--- restore_settled whether a segment repair settled it. Unless settled, the
+-- finalize, restore_attempt_id its attempt, restored_duration_ms the duration
+-- it published, and restore_settled whether a segment repair settled it. Unless settled, the
 -- chapter's span, source_max_sequence and omitted list describe the version
 -- before it, so lacking lists every stored segment in its range. Otherwise
 -- lacking lists the stored segments the artifact lacks.
 SELECT c.chapter_id, c.state, c.segment_count,
        r.committed_at AS restored_at, COALESCE(r.settled, false)::boolean AS restore_settled,
+       COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id,
        COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
        (SELECT COUNT(*) FROM foghorn.dvr_segments s
         WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
@@ -157,7 +158,7 @@ SELECT c.chapter_id, c.state, c.segment_count,
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 LEFT JOIN LATERAL (
-    SELECT o.committed_at, o.restored_duration_ms,
+    SELECT o.committed_at, o.restored_duration_ms, o.attempt_id,
            EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
                    WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
                      AND o.attempt_id = ANY(d.settled_restore_attempts)) AS settled
