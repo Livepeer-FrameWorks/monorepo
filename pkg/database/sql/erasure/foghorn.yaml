@@ -49,7 +49,8 @@ tables:
       storage_location s3_url sync_status sync_error last_sync_attempt sync_request_id
       sync_node_id sync_object_key active_object_key active_dtsh_key failure_count frozen_at
       dtsh_synced dtsh_version dtsh_status dtsh_sync_request_id dtsh_sync_node_id
-      dtsh_last_attempt dtsh_failure_count started_at ended_at duration_seconds duration_ms
+      dtsh_last_attempt dtsh_failure_count dtsh_media_key dtsh_sync_media_key dtsh_verified_for
+      dtsh_problem_kind dtsh_problem dtsh_repair_attempts dtsh_repair_after started_at ended_at duration_seconds duration_ms
       tracks catalog_revision catalog_synced_rev catalog_capture_times_synced_rev
       catalog_quarantined_rev catalog_quarantine_error has_thumbnails
       thumbnail_serving_cluster_id access_count last_accessed_at retention_until
@@ -240,6 +241,12 @@ tables:
       - table: foghorn.node_admissions
         match: { node_id: canonical_node_id }
     columns: node_id outputs base_url last_updated playback_formats
+  foghorn.node_relay_caches:
+    rule: delete
+    tenant:
+      - table: foghorn.artifacts
+        match: { artifact_hash: artifact_hash }
+    columns: node_id artifact_hash asset_type total_size_bytes cached_bytes reported_at
   foghorn.node_relay_delete_cursor:
     rule: delete
     tenant:
@@ -301,6 +308,21 @@ tables:
     tenant: tenant_id
     columns: id target_id tenant_id status reason_code last_error event_unix_millis revision
       attempts next_attempt_at last_attempt_at lease_owner lease_until created_at updated_at
+  foghorn.replaced_copy_drops:
+    rule: delete
+    tenant: tenant_id
+    columns: artifact_hash node_id tenant_id current_size_bytes current_object_version request_id
+      outcome reason held_size_bytes relay_cache_bytes tell_count told_at answered_at
+  foghorn.replaced_version_fanouts:
+    rule: delete
+    tenant: tenant_id
+    columns: artifact_hash tenant_id keep_node_id current_size_bytes current_object_version state
+      nodes_told last_error updated_at
+  foghorn.replaced_version_peer_notices:
+    rule: delete
+    tenant: tenant_id
+    columns: artifact_hash peer_cluster_id tenant_id current_size_bytes current_object_version
+      outcome last_error tell_count told_at answered_at
   foghorn.signing_key_use_outbox:
     rule: delete
     tenant: tenant_id

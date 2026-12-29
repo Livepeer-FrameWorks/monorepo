@@ -3168,6 +3168,15 @@ CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.pull_ingest_sessions
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.push_target_status_outbox;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.push_target_status_outbox
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.replaced_copy_drops;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.replaced_copy_drops
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.replaced_version_fanouts;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.replaced_version_fanouts
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
+DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.replaced_version_peer_notices;
+CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.replaced_version_peer_notices
+    FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
 DROP TRIGGER IF EXISTS skip_erased_tenant ON foghorn.signing_key_use_outbox;
 CREATE TRIGGER skip_erased_tenant BEFORE INSERT ON foghorn.signing_key_use_outbox
     FOR EACH ROW EXECUTE FUNCTION foghorn.skip_erased_tenant_row('closed');
