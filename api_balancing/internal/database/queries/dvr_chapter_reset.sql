@@ -84,6 +84,8 @@ SELECT EXISTS (
 -- its new version. A chapter whose artifact holds more segments than ledger
 -- rows describe its media does not qualify either: the rows of some of its
 -- media are gone, so a version built from the ledger would lose that media.
+-- Nor does a chapter whose published media an operator restore replaced after
+-- its last finalize: the ledger does not describe that media.
 WITH requeued AS (
     UPDATE foghorn.dvr_chapters c
     SET state = 'closed', last_failure_reason = NULL, finalize_node_id = NULL,
@@ -123,6 +125,10 @@ WITH requeued AS (
              AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
              AND NOT (s.sequence = ANY(c.source_omitted_sequences)
                OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
+      AND NOT EXISTS (
+            SELECT 1 FROM foghorn.operator_asset_restores o
+            WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+              AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz))
     RETURNING c.chapter_id, c.finalize_attempts
 )
 SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;

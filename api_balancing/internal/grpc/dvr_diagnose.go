@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"frameworks/api_balancing/internal/control"
 	"frameworks/api_balancing/internal/database/foghorndb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -108,6 +109,14 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 	for _, g := range gaps {
 		resp.Segments.Gaps = append(resp.Segments.Gaps, &foghornpb.DVRSegmentGap{StartMs: g.StartMs, EndMs: g.EndMs, NextSequence: g.NextSequence})
 	}
+	splice, err := control.ListDVRChaptersAwaitingSpliceOn(ctx, s.db, rec.TenantID, dvrHash)
+	if err != nil {
+		return nil, s.dvrDiagnosisError(err, dvrHash, "chapters awaiting a splice")
+	}
+	spliceByChapter := make(map[string]control.DVRChapterAwaitingSplice, len(splice))
+	for _, c := range splice {
+		spliceByChapter[c.ChapterID] = c
+	}
 	for _, c := range chapters {
 		ch := &foghornpb.DVRChapterDiagnosis{
 			ChapterId:            c.ChapterID,
@@ -130,6 +139,9 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 			PlaybackSyncStatus:   c.PlaybackSyncStatus,
 			PlaybackDtshStatus:   c.PlaybackDtshStatus,
 			PlaybackSyncError:    c.PlaybackSyncError,
+		}
+		if sp, ok := spliceByChapter[c.ChapterID]; ok {
+			ch.SpliceReason, ch.SpliceSegments = sp.Reason, sp.Lacking
 		}
 		if c.PlaybackDtshSynced.Valid {
 			ch.PlaybackDtshSynced = &c.PlaybackDtshSynced.Bool

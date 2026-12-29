@@ -248,6 +248,7 @@ func (q *Queries) ListArrivedDVRSegmentRows(ctx context.Context, arg ListArrived
 
 const listDVRChapterLedgerSupply = `-- name: ListDVRChapterLedgerSupply :many
 SELECT c.chapter_id, c.state, c.segment_count,
+       r.committed_at AS restored_at, COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
        (SELECT COUNT(*) FROM foghorn.dvr_segments s
         WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
           AND (s.s3_key = '' OR s.status NOT IN ('uploaded', 'deleted_local')
@@ -266,12 +267,18 @@ SELECT c.chapter_id, c.state, c.segment_count,
                  FROM foghorn.dvr_segments s
                  WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
                    AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
-                   AND (s.sequence = ANY(c.source_omitted_sequences)
+                   AND (r.committed_at IS NOT NULL
+                     OR s.sequence = ANY(c.source_omitted_sequences)
                      OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
                      OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
                      OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))), '{}')::text[] AS lacking
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = $1::uuid
+LEFT JOIN LATERAL (
+    SELECT o.committed_at, o.restored_duration_ms FROM foghorn.operator_asset_restores o
+    WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+      AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
+    ORDER BY o.committed_at DESC LIMIT 1) r ON true
 WHERE c.artifact_hash = $2 AND c.state IN ('finalized', 'frozen', 'reclaimed')
 ORDER BY c.start_ms
 `
@@ -282,12 +289,14 @@ type ListDVRChapterLedgerSupplyParams struct {
 }
 
 type ListDVRChapterLedgerSupplyRow struct {
-	ChapterID    string   `db:"chapter_id" json:"chapter_id"`
-	State        string   `db:"state" json:"state"`
-	SegmentCount int32    `db:"segment_count" json:"segment_count"`
-	HeldUnstored int64    `db:"held_unstored" json:"held_unstored"`
-	LedgerRows   int64    `db:"ledger_rows" json:"ledger_rows"`
-	Lacking      []string `db:"lacking" json:"lacking"`
+	ChapterID          string       `db:"chapter_id" json:"chapter_id"`
+	State              string       `db:"state" json:"state"`
+	SegmentCount       int32        `db:"segment_count" json:"segment_count"`
+	RestoredAt         sql.NullTime `db:"restored_at" json:"restored_at"`
+	RestoredDurationMs int64        `db:"restored_duration_ms" json:"restored_duration_ms"`
+	HeldUnstored       int64        `db:"held_unstored" json:"held_unstored"`
+	LedgerRows         int64        `db:"ledger_rows" json:"ledger_rows"`
+	Lacking            []string     `db:"lacking" json:"lacking"`
 }
 
 // Per chapter of a tenant's recording whose media is published: what the
@@ -295,8 +304,12 @@ type ListDVRChapterLedgerSupplyRow struct {
 // RequeueDVRChaptersForStoredSegments reads it. held_unstored counts held
 // segments that are not in storage (reclaimed, lost, or gone off their node
 // after reclaim started); ledger_rows counts the rows of the media it holds,
-// against the segment_count its playlist holds. lacking lists the stored
-// segments the artifact lacks.
+// against the segment_count its playlist holds. restored_at is when an
+// operator restore last replaced the published media after the chapter's last
+// finalize, and restored_duration_ms the duration it published: the chapter's
+// span, source_max_sequence and omitted list then describe the version before
+// it, so lacking lists every stored segment in its range. Otherwise lacking
+// lists the stored segments the artifact lacks.
 func (q *Queries) ListDVRChapterLedgerSupply(ctx context.Context, arg ListDVRChapterLedgerSupplyParams) ([]ListDVRChapterLedgerSupplyRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRChapterLedgerSupply, arg.TenantID, arg.ArtifactHash)
 	if err != nil {
@@ -310,6 +323,8 @@ func (q *Queries) ListDVRChapterLedgerSupply(ctx context.Context, arg ListDVRCha
 			&i.ChapterID,
 			&i.State,
 			&i.SegmentCount,
+			&i.RestoredAt,
+			&i.RestoredDurationMs,
 			&i.HeldUnstored,
 			&i.LedgerRows,
 			pq.Array(&i.Lacking),
@@ -421,6 +436,10 @@ WHERE c.state IN ('finalized', 'frozen')
          AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
          AND NOT (s.sequence = ANY(c.source_omitted_sequences)
            OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
+  AND NOT EXISTS (
+        SELECT 1 FROM foghorn.operator_asset_restores o
+        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz))
 ORDER BY c.artifact_hash, c.start_ms
 LIMIT $2
 `
@@ -440,7 +459,8 @@ type ListRequeuableDVRChaptersRow struct {
 // supplies every segment their artifact holds: the chapters
 // RequeueDVRChaptersForStoredSegments returns to the queue. Chapters that
 // need their published media spliced instead are left out, so a pass over
-// them does not pick the same ones again. A segment counts as lacking here
+// them does not pick the same ones again, as are chapters whose published
+// media an operator restore replaced. A segment counts as lacking here
 // only when the dispatch did not read it (left out, or recorded after it): a
 // built file whose media span is a few ms narrower than its segments would
 // otherwise be picked again after every version.

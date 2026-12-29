@@ -5696,8 +5696,13 @@ type DVRChapterDiagnosis struct {
 	// Why the playback artifact's media is not stored yet; see
 	// InspectAssetResponse.sync_error.
 	PlaybackSyncError string `protobuf:"bytes,24,opt,name=playback_sync_error,json=playbackSyncError,proto3" json:"playback_sync_error,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Set when the chapter's published media lacks stored segments that the
+	// ledger cannot rebuild it with: why not, and those segments. Only asset
+	// restore-segments, which splices them into the published media, adds them.
+	SpliceReason   string   `protobuf:"bytes,25,opt,name=splice_reason,json=spliceReason,proto3" json:"splice_reason,omitempty"`
+	SpliceSegments []string `protobuf:"bytes,26,rep,name=splice_segments,json=spliceSegments,proto3" json:"splice_segments,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DVRChapterDiagnosis) Reset() {
@@ -5896,6 +5901,20 @@ func (x *DVRChapterDiagnosis) GetPlaybackSyncError() string {
 		return x.PlaybackSyncError
 	}
 	return ""
+}
+
+func (x *DVRChapterDiagnosis) GetSpliceReason() string {
+	if x != nil {
+		return x.SpliceReason
+	}
+	return ""
+}
+
+func (x *DVRChapterDiagnosis) GetSpliceSegments() []string {
+	if x != nil {
+		return x.SpliceSegments
+	}
+	return nil
 }
 
 type DVRPendingFinalize struct {
@@ -9211,7 +9230,8 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x10total_size_bytes\x18\x05 \x01(\x03R\x0etotalSizeBytes\x12;\n" +
 	"\tby_status\x18\x06 \x03(\v2\x1e.foghorn.DVRSegmentStatusCountR\bbyStatus\x12*\n" +
 	"\x04gaps\x18\a \x03(\v2\x16.foghorn.DVRSegmentGapR\x04gaps\x12\x1b\n" +
-	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xff\t\n" +
+	"\tgap_count\x18\b \x01(\x03R\bgapCount\"\xcd\n" +
+	"\n" +
 	"\x13DVRChapterDiagnosis\x12\x1d\n" +
 	"\n" +
 	"chapter_id\x18\x01 \x01(\tR\tchapterId\x12\x12\n" +
@@ -9240,7 +9260,9 @@ const file_foghorn_proto_rawDesc = "" +
 	"\x14playback_dtsh_synced\x18\x15 \x01(\bH\x05R\x12playbackDtshSynced\x88\x01\x01\x127\n" +
 	"\x15playback_dtsh_version\x18\x16 \x01(\x03H\x06R\x13playbackDtshVersion\x88\x01\x01\x120\n" +
 	"\x14playback_dtsh_status\x18\x17 \x01(\tR\x12playbackDtshStatus\x12.\n" +
-	"\x13playback_sync_error\x18\x18 \x01(\tR\x11playbackSyncErrorB\x16\n" +
+	"\x13playback_sync_error\x18\x18 \x01(\tR\x11playbackSyncError\x12#\n" +
+	"\rsplice_reason\x18\x19 \x01(\tR\fspliceReason\x12'\n" +
+	"\x0fsplice_segments\x18\x1a \x03(\tR\x0espliceSegmentsB\x16\n" +
 	"\x14_finalize_started_atB\f\n" +
 	"\n" +
 	"_frozen_atB\x15\n" +

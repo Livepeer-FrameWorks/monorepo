@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -261,5 +262,88 @@ func TestArrivedDVRSegmentsGetAChapter_RealPG(t *testing.T) {
 	}
 	if n, err := RebuildChaptersLackingStoredSegments(ctx, 10, logging.NewLogger()); err != nil || n != 0 {
 		t.Fatalf("second periodic pass requeued %d err %v, want 0", n, err)
+	}
+}
+
+// The chapters an operator must splice are listed with the reason, and the
+// requeue leaves them alone: a chapter whose held head segment reclaim took
+// while later segments came back to storage (prod 7c193dc5), and a chapter
+// whose published media an operator restore replaced after its last finalize,
+// whose database span then describes the version before it. A chapter the
+// ledger supplies is requeued and not listed.
+func TestDVRChaptersAwaitingSplice_RealPG(t *testing.T) {
+	conn := startRealPG(t)
+	prev := db
+	db = conn
+	t.Cleanup(func() { db = prev })
+	ctx := t.Context()
+
+	const tenant = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%v\n%s", err, query)
+		}
+	}
+	// The published version holds 0.ts [0,6) s (segment_count 1, source_max 0);
+	// 1.ts..3.ts [6,24) s came back to storage after it was built.
+	seed := func(dvr, headStatus string) {
+		t.Helper()
+		exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status)
+			VALUES ($1, 'dvr', $2::uuid, 'completed')`, dvr, tenant)
+		exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
+			VALUES ($1, 'vod', $2::uuid, 'ready', 'dvr_chapter', $3::text)`, dvr+"-pb", tenant, dvr+"-ch")
+		exec(`INSERT INTO foghorn.dvr_segments
+			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, size_bytes)
+			VALUES ($1, '0.ts', 0, 0, 6000, 6000, 'k/0.ts', $2::text, 10),
+			       ($1, '1.ts', 1, 6000, 12000, 6000, 'k/1.ts', 'uploaded', 10),
+			       ($1, '2.ts', 2, 12000, 18000, 6000, 'k/2.ts', 'uploaded', 10),
+			       ($1, '3.ts', 3, 18000, 24000, 6000, 'k/3.ts', 'uploaded', 10)`, dvr, headStatus)
+		fence := "NULL"
+		if headStatus == "reclaimed" {
+			fence = "NOW() - INTERVAL '1 hour'"
+		}
+		exec(`INSERT INTO foghorn.dvr_chapters
+			(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
+			 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
+			 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at, reclaim_started_at)
+			VALUES ($1::text, $2::text, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3::text, $1::text, 1, false, 0, 6000, 0, '{}', NOW(),
+			        NOW() - INTERVAL '2 days', `+fence+`)`, dvr+"-ch", dvr, dvr+"-pb")
+	}
+	seed("head-reclaimed", "reclaimed")
+	seed("restored", "uploaded")
+	exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
+		backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms)
+		VALUES ($1::uuid, 'restored-pb', 'sha', 'bbbbbbbb-0000-0000-0000-000000000001', 100, 'b', 'old', 'new', 'op',
+		        NOW() + INTERVAL '1 day', NOW() - INTERVAL '1 day', 18000)`, tenant)
+	seed("supplied", "uploaded")
+
+	for _, c := range []struct {
+		dvr, reason string
+		lacking     []string
+	}{
+		{"head-reclaimed", "1 segments its published media holds are no longer in storage", []string{"1.ts", "2.ts", "3.ts"}},
+		{"restored", "an operator restore replaced its published media at", []string{"0.ts", "1.ts", "2.ts", "3.ts"}},
+	} {
+		splice, err := ListDVRChaptersAwaitingSplice(ctx, tenant, c.dvr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(splice) != 1 || !strings.HasPrefix(splice[0].Reason, c.reason) || !slices.Equal(splice[0].Lacking, c.lacking) {
+			t.Fatalf("%s: awaiting splice %+v, want the chapter with %q and %v", c.dvr, splice, c.reason, c.lacking)
+		}
+		if c.dvr == "restored" && !strings.Contains(splice[0].Reason, "(18000 ms)") {
+			t.Fatalf("restored: reason %q does not name the duration the restore published", splice[0].Reason)
+		}
+		requeued, err := RefinalizeChaptersForStoredSegments(ctx, tenant, c.dvr, "", []string{"1.ts"})
+		if err != nil || len(requeued) != 0 {
+			t.Fatalf("%s: requeued %v err %v, want the chapter left for the splice", c.dvr, requeued, err)
+		}
+	}
+	if splice, err := ListDVRChaptersAwaitingSplice(ctx, tenant, "supplied"); err != nil || len(splice) != 0 {
+		t.Fatalf("supplied: awaiting splice %+v err %v, want none", splice, err)
+	}
+	if requeued, err := RefinalizeChaptersForStoredSegments(ctx, tenant, "supplied", "", []string{"1.ts"}); err != nil || len(requeued) != 1 {
+		t.Fatalf("supplied: requeued %v err %v, want the chapter", requeued, err)
 	}
 }

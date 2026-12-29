@@ -338,7 +338,10 @@ SELECT c.chapter_id, COALESCE(c.playback_id, '')::text AS playback_id,
        COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash, c.state,
        c.start_ms, c.end_ms, COALESCE(c.actual_media_start_ms, 0)::bigint AS actual_media_start_ms,
        COALESCE(c.actual_media_end_ms, 0)::bigint AS actual_media_end_ms,
-       COALESCE(v.duration_ms, 0)::bigint AS duration_ms
+       COALESCE((SELECT o.restored_duration_ms FROM foghorn.operator_asset_restores o
+                 WHERE o.tenant_id = $1::uuid AND o.artifact_hash = c.playback_artifact_hash
+                   AND o.committed_at IS NOT NULL AND o.restored_duration_ms IS NOT NULL
+                 ORDER BY o.committed_at DESC LIMIT 1), v.duration_ms, 0)::bigint AS duration_ms
 FROM foghorn.dvr_chapters c
 LEFT JOIN foghorn.artifacts v ON v.artifact_hash = c.playback_artifact_hash AND v.tenant_id = $1::uuid
 WHERE c.artifact_hash = $2
@@ -362,7 +365,8 @@ type ListDVRSegmentRepairChaptersRow struct {
 	DurationMs           int64  `db:"duration_ms" json:"duration_ms"`
 }
 
-// The recording's chapters, with their playback artifact's catalog duration.
+// The recording's chapters, with the duration their published media holds:
+// the duration the last operator restore published, or the catalog's.
 func (q *Queries) ListDVRSegmentRepairChapters(ctx context.Context, arg ListDVRSegmentRepairChaptersParams) ([]ListDVRSegmentRepairChaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRSegmentRepairChapters, arg.TenantID, arg.ArtifactHash)
 	if err != nil {
@@ -407,7 +411,10 @@ WHERE c.artifact_hash = $2 AND c.state IN ('finalized', 'frozen', 'reclaimed')
   AND (s.sequence = ANY(c.source_omitted_sequences)
     OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
     OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
-    OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
+    OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)
+    OR EXISTS (SELECT 1 FROM foghorn.operator_asset_restores o
+               WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+                 AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)))
 ORDER BY s.media_start_ms
 `
 
@@ -425,8 +432,9 @@ type ListDVRSegmentsLackedByPublishedChaptersRow struct {
 }
 
 // Stored rows whose media starts in the range of a chapter with published
-// media that its media does not hold: recorded after its finalize attempt
-// read the ledger, left out by it, or outside its media span.
+// media that its media may not hold: recorded after its finalize attempt
+// read the ledger, left out by it, or outside its media span, or every stored
+// row once an operator restore replaced the media after its last finalize.
 func (q *Queries) ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRSegmentsLackedByPublishedChapters, arg.TenantID, arg.ArtifactHash)
 	if err != nil {

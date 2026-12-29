@@ -112,6 +112,11 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 			"ch-2", "fixed_interval", "closed", int64(3600000), int64(7200000), false, int32(0),
 			"", "", nil, nil, nil, now, int32(0), false, "", nil, nil,
 			"", nil, nil, "", ""))
+	// ch-1's published media holds 4 segments; reclaim took one of them and a
+	// stored segment it lacks can only be spliced in.
+	mock.ExpectQuery("held_unstored").WithArgs("tenant-b", "dvr-1").WillReturnRows(
+		sqlmock.NewRows([]string{"chapter_id", "state", "segment_count", "restored_at", "restored_duration_ms", "held_unstored", "ledger_rows", "lacking"}).
+			AddRow("ch-1", "reclaimed", int32(4), nil, int64(0), int64(1), int64(4), "{seg_9.ts}"))
 
 	server := NewFoghornGRPCServer(db, logging.NewLogger(), nil, nil, nil, nil, nil, nil)
 	resp, err := server.DiagnoseDVR(diagnoseCtx("jwt", "user-op", true), &foghornpb.DiagnoseDVRRequest{DvrHash: "dvr-1"})
@@ -134,6 +139,10 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 		ch[0].ActualMediaStartMs != nil || ch[0].GetActualMediaEndMs() != 3600000 ||
 		ch[0].GetPlaybackSyncStatus() != "failed" || ch[0].GetPlaybackSyncError() != "freeze not assigned: cluster_not_authorized" || ch[0].PlaybackDtshSynced == nil || !ch[0].GetPlaybackDtshSynced() || ch[0].GetPlaybackDtshVersion() != 3 || ch[0].GetPlaybackDtshStatus() != "synced" {
 		t.Fatalf("chapters = %+v", ch)
+	}
+	if ch[0].GetSpliceReason() != "1 segments its published media holds are no longer in storage" ||
+		len(ch[0].GetSpliceSegments()) != 1 || ch[0].GetSpliceSegments()[0] != "seg_9.ts" {
+		t.Fatalf("splice of ch-1 = %q %v, want the reclaimed-segment reason and seg_9.ts", ch[0].GetSpliceReason(), ch[0].GetSpliceSegments())
 	}
 	pending := resp.GetPendingFinalize()
 	if len(pending) != 1 || pending[0].GetChapterId() != "ch-2" || pending[0].GetFinalizeJobId() != "" || pending[0].GetQueuedAt() == nil {

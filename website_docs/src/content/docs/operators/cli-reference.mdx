@@ -2282,7 +2282,10 @@ with a single unassigned Foghorn uses it. The report covers:
   counts per segment status, and the gaps in the ledger (the first 100, plus the
   total).
 - **Chapters** - each chapter's state, bounds, finalize attempts, latest
-  finalize job ID, assigned node, and last failure reason.
+  finalize job ID, assigned node, and last failure reason. A chapter whose
+  published media lacks stored segments that its ledger cannot rebuild it with
+  gets a line with the count and the reason; `asset restore-segments` splices
+  those segments in.
 - **Finalize queue** - the chapters in `closed` or `finalizing` state, waiting
   for or running a finalize attempt.
 
@@ -2748,8 +2751,12 @@ published media:
   current version keeps serving until the new one is published.
 - A chapter whose published media the ledger cannot supply is never finalized
   from the ledger, which would publish less media than it has now: reclaim
-  deleted segments its media holds, or the ledger has fewer rows for that
-  media than its playlist holds segments. The dry run prints the reason. The
+  deleted segments its media holds, the ledger has fewer rows for that
+  media than its playlist holds segments, or an operator restore replaced its
+  published media after its last finalize (its database span then describes
+  the version before the restore, and the plan reads the published duration
+  from the restore record). The dry run prints the reason, and
+  `cluster diagnose dvr` lists the same chapters with it. The
   CLI rebuilds its media from the published file instead. It cuts the published file into the runs between timestamp jumps and puts
   each restored segment into its hole in media order. A hole nothing fills
   stays a jump. The CLI checks that the result holds the planned media, then

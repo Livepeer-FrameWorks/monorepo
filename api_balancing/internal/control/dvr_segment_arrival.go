@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"time"
 
 	"frameworks/api_balancing/internal/database/foghorndb"
 
@@ -329,13 +330,25 @@ func RebuildChaptersForArrivedDVRSegments(ctx context.Context, tenantID, artifac
 // media lacks stored segments while the ledger cannot supply every segment
 // that media holds.
 func ListDVRChaptersAwaitingSplice(ctx context.Context, tenantID, artifactHash string) ([]DVRChapterAwaitingSplice, error) {
-	rows, err := foghorndb.New(db).ListDVRChapterLedgerSupply(ctx, foghorndb.ListDVRChapterLedgerSupplyParams{TenantID: tenantID, ArtifactHash: artifactHash})
+	if db == nil {
+		return nil, sql.ErrConnDone
+	}
+	return ListDVRChaptersAwaitingSpliceOn(ctx, db, tenantID, artifactHash)
+}
+
+// ListDVRChaptersAwaitingSpliceOn is ListDVRChaptersAwaitingSplice on conn.
+func ListDVRChaptersAwaitingSpliceOn(ctx context.Context, conn foghorndb.DBTX, tenantID, artifactHash string) ([]DVRChapterAwaitingSplice, error) {
+	rows, err := foghorndb.New(conn).ListDVRChapterLedgerSupply(ctx, foghorndb.ListDVRChapterLedgerSupplyParams{TenantID: tenantID, ArtifactHash: artifactHash})
 	if err != nil {
 		return nil, fmt.Errorf("read chapter ledger supply: %w", err)
 	}
 	var out []DVRChapterAwaitingSplice
 	for _, r := range rows {
 		reason := chapterLedgerShortfall(r.HeldUnstored, r.LedgerRows, int64(r.SegmentCount))
+		if r.RestoredAt.Valid {
+			reason = fmt.Sprintf("an operator restore replaced its published media at %s (%d ms); its database span describes the version before it",
+				r.RestoredAt.Time.UTC().Format(time.RFC3339), r.RestoredDurationMs)
+		}
 		if reason != "" && len(r.Lacking) > 0 {
 			out = append(out, DVRChapterAwaitingSplice{ChapterID: r.ChapterID, State: r.State, Lacking: r.Lacking, Reason: reason})
 		}

@@ -335,3 +335,23 @@ func TestRunDVRDiagnoseRefinalizesOnTheOriginCellFirst(t *testing.T) {
 		t.Fatalf("diagnosed %v after a refused refinalization", refused.entries)
 	}
 }
+
+// A chapter whose published media lacks stored segments the ledger cannot
+// rebuild it with is shown with the reason and the command that adds them.
+func TestDVRDiagnosisShowsChaptersAwaitingASplice(t *testing.T) {
+	d := &foghornpb.DiagnoseDVRResponse{
+		Recording: &foghornpb.DVRRecordingDiagnosis{DvrHash: "dvr"},
+		Segments:  &foghornpb.DVRSegmentSummary{},
+		Chapters: []*foghornpb.DVRChapterDiagnosis{{
+			ChapterId: "chapter-1", State: "frozen", SegmentCount: 1,
+			SpliceReason:   "1 segments its published media holds are no longer in storage",
+			SpliceSegments: []string{"a_2.ts", "a_3.ts"},
+		}, {ChapterId: "chapter-2", State: "finalized"}},
+	}
+	var out bytes.Buffer
+	renderDVRDiagnosis(&out, &commodorepb.ResolveDVRHashResponse{Found: true}, "foghorn-eu", d)
+	want := "    lacks 2 stored segments only a splice adds (asset restore-segments): 1 segments its published media holds are no longer in storage\n"
+	if !strings.Contains(out.String(), want) || strings.Count(out.String(), "only a splice adds") != 1 {
+		t.Fatalf("diagnosis does not show exactly chapter-1 awaiting a splice:\n%s", out.String())
+	}
+}

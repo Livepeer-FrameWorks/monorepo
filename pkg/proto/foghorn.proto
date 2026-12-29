@@ -893,6 +893,11 @@ message DVRChapterDiagnosis {
   // Why the playback artifact's media is not stored yet; see
   // InspectAssetResponse.sync_error.
   string playback_sync_error = 24;
+  // Set when the chapter's published media lacks stored segments that the
+  // ledger cannot rebuild it with: why not, and those segments. Only asset
+  // restore-segments, which splices them into the published media, adds them.
+  string splice_reason = 25;
+  repeated string splice_segments = 26;
 }
 
 message DVRPendingFinalize {
