@@ -63,7 +63,8 @@ func TestLocalRenditionKilledBySignalIsRetryable(t *testing.T) {
 	if err := os.WriteFile(hx.outputPath, []byte("mkv bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	RouteProcessExit(ProcessExitEvent{StreamName: hx.streamName, ProcessType: "AV", Config: `{"process":"AV","codec":"H264"}`, ExitCode: -9, Status: "stopped", Reason: "Killed by signal 9"})
+	// Mist reports a job process (restarts disabled) that a signal killed as "disabled".
+	RouteProcessExit(ProcessExitEvent{StreamName: hx.streamName, ProcessType: "AV", Config: `{"process":"AV","codec":"H264"}`, ExitCode: -9, BootCount: 1, Status: "disabled", Reason: "Killed by signal 9"})
 	end := hx.cleanRecordingEnd()
 	end.Tracks = nil
 	SignalProcessingRecordingEnd(end)

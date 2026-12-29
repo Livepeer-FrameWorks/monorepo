@@ -10,7 +10,9 @@ import (
 func retryableProcessingExit(evt ProcessExitEvent) bool {
 	// Livepeer exits have their own local fallback. Keeping them as resource
 	// failures would bypass that fallback before the queued exit is consumed.
-	if evt.ProcessType == "Livepeer" {
+	// A process the Mist supervisor stopped did not fail, whatever exit code it
+	// ended with (supervisorStoppedProcess).
+	if evt.ProcessType == "Livepeer" || supervisorStoppedProcess(evt) {
 		return false
 	}
 	var oom *processingOOMError
@@ -18,6 +20,14 @@ func retryableProcessingExit(evt ProcessExitEvent) bool {
 		return true
 	}
 	return isCriticalProcess(evt) && (evt.ExitCode == -9 || evt.ExitCode == 137 || evt.ExitCode == 1)
+}
+
+// supervisorStoppedProcess reports a PROCESS_EXIT for a process the Mist
+// supervisor stopped on purpose. Mist reports it as "stopped" with the exit code
+// the process ended with: 0, 1 when it failed while stopping, or a SIGKILL when
+// it outlived its stop timeout.
+func supervisorStoppedProcess(evt ProcessExitEvent) bool {
+	return evt.Status == "stopped"
 }
 
 type processingResourceError struct{ event ProcessExitEvent }

@@ -197,7 +197,7 @@ func (e *processingOOMError) Unwrap() error { return e.resource }
 
 func processingExitError(evt ProcessExitEvent) error {
 	resource := &processingResourceError{event: evt}
-	if (evt.ProcessType != "AV" && evt.ProcessType != "Thumbs") || (evt.ExitCode != -9 && evt.ExitCode != 137) {
+	if supervisorStoppedProcess(evt) || (evt.ProcessType != "AV" && evt.ProcessType != "Thumbs") || (evt.ExitCode != -9 && evt.ExitCode != 137) {
 		return resource
 	}
 	processingMemoryObservations.Lock()
