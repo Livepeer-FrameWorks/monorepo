@@ -16,6 +16,9 @@ type fanOutRecorder struct {
 // fanOutTenant owns the artifacts of the fan-out tests.
 const fanOutTenant = holderTenant
 
+// fanOutDeletedAt is when the artifacts of the fan-out tests were deleted.
+var fanOutDeletedAt = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
 func installFanOutSeams(t *testing.T, nodes *[]string) *fanOutRecorder {
 	t.Helper()
 	rec := &fanOutRecorder{vod: map[string][]string{}, clip: map[string][]string{}, fail: map[string]bool{}}
@@ -50,7 +53,7 @@ func TestSendArtifactDeleteToClusterNodesReachesNodesWithoutCatalogCopies(t *tes
 	nodes := []string{"edge-holder", "edge-relay", "edge-other"}
 	rec := installFanOutSeams(t, &nodes)
 
-	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, []string{"edge-holder"}); len(failures) != 0 {
+	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, fanOutDeletedAt, []string{"edge-holder"}); len(failures) != 0 {
 		t.Fatalf("failures = %v", failures)
 	}
 	for _, node := range []string{"edge-relay", "edge-other"} {
@@ -62,15 +65,15 @@ func TestSendArtifactDeleteToClusterNodesReachesNodesWithoutCatalogCopies(t *tes
 		t.Errorf("holder got the fan-out delete %v; its own delete already went", got)
 	}
 
-	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "clip", "cliphash", fanOutTenant, nil)
-	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "chapter", "chapterhash", fanOutTenant, nil)
+	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "clip", "cliphash", fanOutTenant, fanOutDeletedAt, nil)
+	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "chapter", "chapterhash", fanOutTenant, fanOutDeletedAt, nil)
 	if got := rec.clip["edge-relay"]; len(got) != 1 || got[0] != "cliphash" {
 		t.Errorf("clip fan-out sent %v, want a clip delete of cliphash", got)
 	}
 	if got := rec.vod["edge-relay"]; len(got) != 2 || got[1] != "chapterhash" {
 		t.Errorf("chapter fan-out sent %v, want a VOD delete of chapterhash", got)
 	}
-	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "dvr", "dvrhash", fanOutTenant, nil); failures != nil {
+	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "dvr", "dvrhash", fanOutTenant, fanOutDeletedAt, nil); failures != nil {
 		t.Errorf("dvr fan-out = %v, want nothing sent", failures)
 	}
 }
@@ -83,17 +86,17 @@ func TestSendArtifactDeleteToClusterNodesDeliversOncePerNode(t *testing.T) {
 	rec := installFanOutSeams(t, &nodes)
 	rec.fail["edge-b"] = true
 
-	failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, nil)
+	failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, fanOutDeletedAt, nil)
 	if _, ok := failures["edge-b"]; !ok || len(failures) != 1 {
 		t.Fatalf("failures = %v, want edge-b only", failures)
 	}
 
 	rec.fail["edge-b"] = false
 	nodes = append(nodes, "edge-late")
-	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, nil); len(failures) != 0 {
+	if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, fanOutDeletedAt, nil); len(failures) != 0 {
 		t.Fatalf("second pass failures = %v", failures)
 	}
-	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, nil)
+	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, fanOutDeletedAt, nil)
 
 	for _, node := range nodes {
 		if got := rec.vod[node]; len(got) != 1 {
@@ -110,14 +113,49 @@ func TestFanOutLedgerDropsEntriesPastTheWindow(t *testing.T) {
 	installFanOutSeams(t, &nodes)
 	now := time.Now()
 	fanOutNow = func() time.Time { return now }
-	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "old", fanOutTenant, nil)
+	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "old", fanOutTenant, fanOutDeletedAt, nil)
 
 	now = now.Add(RelayCacheDeleteWindow + time.Minute)
-	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "new", fanOutTenant, nil)
+	SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "new", fanOutTenant, fanOutDeletedAt, nil)
 	if _, ok := fanOutDelivery.sent["old"]; ok {
 		t.Fatal("expired delivery record kept")
 	}
-	if !fanOutDelivery.delivered("new", "edge-a") {
+	if !fanOutDelivery.delivered("new", "edge-a", fanOutDeletedAt) {
 		t.Fatal("new delivery not recorded")
+	}
+}
+
+// A recording that was deleted, restored and deleted again has its second
+// delete sent to the nodes that got the first one: they fetched the media again
+// in between.
+func TestSecondDeletionOfARestoredArtifactReachesTheSameNodes(t *testing.T) {
+	installMediaHolders(t, map[string]string{"edge-a": "platform-eu"})
+	nodes := []string{"edge-a"}
+	first := time.Now().Add(-time.Hour)
+	second := first.Add(50 * time.Minute)
+	send := func(deletedAt time.Time) {
+		t.Helper()
+		if failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", fanOutTenant, deletedAt, nil); len(failures) != 0 {
+			t.Fatalf("failures = %v", failures)
+		}
+	}
+	for name, tc := range map[string]struct {
+		passes []time.Time
+		want   int
+	}{
+		"the pass sends the second deletion once":       {[]time.Time{first, first, second, second}, 2},
+		"a delete just committed is sent after a pass":  {[]time.Time{first, {}}, 2},
+		"a second delete just committed is sent":        {[]time.Time{{}, {}}, 2},
+		"the pass sends what a commit could not record": {[]time.Time{{}, first, first}, 2},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec := installFanOutSeams(t, &nodes)
+			for _, at := range tc.passes {
+				send(at)
+			}
+			if got := len(rec.vod["edge-a"]); got != tc.want {
+				t.Errorf("edge-a got %d deletes, want %d", got, tc.want)
+			}
+		})
 	}
 }

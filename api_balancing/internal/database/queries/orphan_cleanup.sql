@@ -44,7 +44,7 @@ WHERE is_orphaned = true
 -- them without having reported them, so their deletes go to every such node, not
 -- only to artifact_nodes holders.
 -- name: ListRecentlyDeletedRelayCacheableArtifacts :many
-SELECT artifact_hash, artifact_type, tenant_id::text AS tenant_id
+SELECT artifact_hash, artifact_type, updated_at, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'

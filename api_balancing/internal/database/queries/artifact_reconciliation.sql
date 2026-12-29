@@ -135,11 +135,13 @@ SET catalog_synced_rev = GREATEST(catalog_synced_rev,$1),
 WHERE artifact_hash = $2 AND (catalog_synced_rev < $1 OR (artifact_type='dvr' AND catalog_capture_times_synced_rev < $1));
 
 -- name: BackoffCatalogProjection :exec
+-- Only the revision whose projection failed waits: a change that committed
+-- meanwhile is due at once.
 UPDATE foghorn.artifacts
 SET catalog_projection_attempts = catalog_projection_attempts + 1,
     catalog_next_attempt_at = NOW() + make_interval(secs =>
         LEAST(sqlc.arg(base_seconds)::float8 * power(2, LEAST(catalog_projection_attempts + 1, 10)), 3600))
-WHERE artifact_hash = sqlc.arg(artifact_hash);
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND catalog_revision = sqlc.arg(catalog_revision);
 
 -- name: QuarantineCatalogProjection :exec
 UPDATE foghorn.artifacts

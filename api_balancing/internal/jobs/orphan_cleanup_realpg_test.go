@@ -258,7 +258,7 @@ func TestFanOutPassAdvancesCaughtUpNodeCursors_RealPG(t *testing.T) {
 	}
 	job := NewOrphanCleanupJob(OrphanCleanupConfig{DB: conn, Logger: logging.NewLogger()})
 	job.fanOutNodes = func() []string { return []string{"edge-current", "edge-behind", "edge-failed"} }
-	job.fanOutDelete = func(context.Context, *control.TenantMediaHolders, string, string, string, []string) map[string]error {
+	job.fanOutDelete = func(context.Context, *control.TenantMediaHolders, string, string, string, time.Time, []string) map[string]error {
 		return map[string]error{"edge-failed": errors.New("not connected")}
 	}
 	job.fanOutRecentDeletes(t.Context())

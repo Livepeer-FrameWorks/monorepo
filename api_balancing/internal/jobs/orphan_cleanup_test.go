@@ -178,15 +178,19 @@ func TestFanOutRecentDeletes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer mockDB.Close()
+	deleted := time.Now().Add(-time.Hour)
 	mock.ExpectQuery(`status = 'deleted'`).WithArgs(cutoffAgo(24 * time.Hour)).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "tenant_id"}).
-			AddRow("vod-1", "vod", "tenant-1").
-			AddRow("clip-1", "clip", "tenant-2").
-			AddRow("chapter-1", "chapter", "tenant-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "updated_at", "tenant_id"}).
+			AddRow("vod-1", "vod", deleted, "tenant-1").
+			AddRow("clip-1", "clip", deleted, "tenant-2").
+			AddRow("chapter-1", "chapter", deleted, "tenant-1"))
 
 	j := NewOrphanCleanupJob(OrphanCleanupConfig{DB: mockDB, Logger: logging.NewLogger()})
 	var got []string
-	j.fanOutDelete = func(_ context.Context, _ *control.TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error {
+	j.fanOutDelete = func(_ context.Context, _ *control.TenantMediaHolders, artifactType, hash, tenantID string, deletedAt time.Time, skip []string) map[string]error {
+		if !deletedAt.Equal(deleted) {
+			t.Errorf("fan-out of %s names the deletion of %v, want %v", hash, deletedAt, deleted)
+		}
 		if skip != nil {
 			t.Errorf("fan-out of %s skips %v, want no node skipped", hash, skip)
 		}

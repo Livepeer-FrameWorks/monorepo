@@ -744,7 +744,7 @@ func (r *ArtifactReconciler) projectCommodoreArtifactStateForCluster(ctx context
 			resp, delErr := r.commodore.UpdateArtifactCatalogSnapshot(ctx, delReq)
 			if delErr != nil {
 				r.logger.WithError(delErr).WithField("artifact_hash", hash).Warn("Failed to project catalog deletion")
-				r.backoffCatalogRow(ctx, hash)
+				r.backoffCatalogRow(ctx, hash, revision)
 				continue
 			}
 			if resp.GetFound() && resp.GetCurrentRevision() >= revision {
@@ -752,7 +752,7 @@ func (r *ArtifactReconciler) projectCommodoreArtifactStateForCluster(ctx context
 				count++
 			} else {
 				r.logCatalogNotCovered(hash, artifactType, revision, resp, "deletion_tombstone_not_covered")
-				r.backoffCatalogRow(ctx, hash)
+				r.backoffCatalogRow(ctx, hash, revision)
 			}
 			continue
 		}
@@ -810,14 +810,14 @@ func (r *ArtifactReconciler) projectCommodoreArtifactStateForCluster(ctx context
 			r.logger.WithError(err).WithField("artifact_hash", hash).Warn("Failed to project Commodore catalog snapshot")
 			// Back this row off so a repeatedly-failing projection can't head-of-line block newer
 			// rows every pass; retried once the backoff elapses.
-			r.backoffCatalogRow(ctx, hash)
+			r.backoffCatalogRow(ctx, hash, revision)
 			continue
 		}
 		if !resp.GetFound() {
 			// The catalog row isn't there yet (created out of band / registration lag). Do NOT
 			// advance the watermark — back off so it can't monopolize the batch, and retry later.
 			r.logCatalogNotCovered(hash, artifactType, revision, resp, "catalog_row_not_registered")
-			r.backoffCatalogRow(ctx, hash)
+			r.backoffCatalogRow(ctx, hash, revision)
 			continue
 		}
 		if resp.GetCurrentRevision() < revision {
@@ -825,12 +825,12 @@ func (r *ArtifactReconciler) projectCommodoreArtifactStateForCluster(ctx context
 			// insert landed between the guarded UPDATE and the readback, or the guard rejected a
 			// stale attempt. Coverage is NOT proven for this revision — back off and retry.
 			r.logCatalogNotCovered(hash, artifactType, revision, resp, "catalog_revision_behind")
-			r.backoffCatalogRow(ctx, hash)
+			r.backoffCatalogRow(ctx, hash, revision)
 			continue
 		}
 		if snapshot.GetRecordingTimesPresent() && !resp.GetRecordingTimesPresent() {
 			r.logCatalogNotCovered(hash, artifactType, revision, resp, "recording_capture_times_not_acked")
-			r.backoffCatalogRow(ctx, hash)
+			r.backoffCatalogRow(ctx, hash, revision)
 			continue
 		}
 		// MIXED-VERSION ACK: when we projected a NON-EMPTY thumbnail serving cluster, the row is COVERED only once
@@ -839,7 +839,7 @@ func (r *ArtifactReconciler) projectCommodoreArtifactStateForCluster(ctx context
 		// thumbnailed rows during the window). Rows with no serving cluster (NULL) need no ack.
 		if sent := snapshot.GetThumbnailServingClusterId(); sent != "" && resp.GetThumbnailServingClusterId() != sent {
 			r.logCatalogNotCovered(hash, artifactType, revision, resp, "thumbnail_serving_cluster_not_acked")
-			r.backoffCatalogRow(ctx, hash)
+			r.backoffCatalogRow(ctx, hash, revision)
 			continue
 		}
 		// Confirmed covered: Commodore's stored revision is at least this source revision.
@@ -876,14 +876,15 @@ func (r *ArtifactReconciler) advanceCatalogWatermark(ctx context.Context, hash s
 
 // backoffCatalogRow stamps catalog_next_attempt_at with an EXPONENTIAL backoff so the scan skips
 // this row until it elapses: catalogProjectionRetryBase doubled per consecutive miss, capped at
-// 1h. The backoff does not reset when the row mutates, so its first step has to be short — a
+// 1h. A change of status (a deletion, a finished recording) ends the backoff; other changes do
+// not, so its first step has to be short — a
 // row that missed once during registration lag would otherwise hold its later sync/thumbnail
 // facts out of the catalog for the whole step. Growth keeps a permanently-failing row from
 // re-filling the oldest-first batch. It does NOT advance catalog_synced_rev (coverage is
 // unproven). catalog_next_attempt_at / attempts are not snapshot-projected fields, so this
 // write does not bump catalog_revision.
-func (r *ArtifactReconciler) backoffCatalogRow(ctx context.Context, hash string) {
-	if err := foghorndb.New(r.db).BackoffCatalogProjection(ctx, foghorndb.BackoffCatalogProjectionParams{ArtifactHash: hash, BaseSeconds: catalogProjectionRetryBase.Seconds()}); err != nil {
+func (r *ArtifactReconciler) backoffCatalogRow(ctx context.Context, hash string, revision int64) {
+	if err := foghorndb.New(r.db).BackoffCatalogProjection(ctx, foghorndb.BackoffCatalogProjectionParams{ArtifactHash: hash, CatalogRevision: revision, BaseSeconds: catalogProjectionRetryBase.Seconds()}); err != nil {
 		r.logger.WithError(err).WithField("artifact_hash", hash).Warn("Failed to set catalog projection backoff")
 	}
 }

@@ -28,7 +28,7 @@ type OrphanCleanupJob struct {
 	sendClipDelete func(nodeID string, req *ipcpb.ClipDeleteRequest) error
 	sendDVRDelete  func(nodeID string, req *ipcpb.DVRDeleteRequest) error
 	sendVodDelete  func(nodeID string, req *ipcpb.VodDeleteRequest) error
-	fanOutDelete   func(ctx context.Context, holders *control.TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error
+	fanOutDelete   func(ctx context.Context, holders *control.TenantMediaHolders, artifactType, hash, tenantID string, deletedAt time.Time, skip []string) map[string]error
 	fanOutNodes    func() []string
 	nodeMayHold    func(ctx context.Context, holders *control.TenantMediaHolders, nodeID, tenantID string) (bool, error)
 }
@@ -325,7 +325,7 @@ func (j *OrphanCleanupJob) fanOutRecentDeletes(ctx context.Context) {
 	failed := map[string]struct{}{}
 	holders := control.NewTenantMediaHolders()
 	for _, row := range rows {
-		for nodeID, sendErr := range j.fanOutDelete(ctx, holders, row.ArtifactType, row.ArtifactHash, row.TenantID, nil) {
+		for nodeID, sendErr := range j.fanOutDelete(ctx, holders, row.ArtifactType, row.ArtifactHash, row.TenantID, row.UpdatedAt.Time, nil) {
 			failed[nodeID] = struct{}{}
 			j.logger.WithFields(logging.Fields{
 				"artifact_hash": row.ArtifactHash,

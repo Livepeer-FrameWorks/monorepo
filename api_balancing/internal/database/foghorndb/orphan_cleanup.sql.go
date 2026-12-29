@@ -304,7 +304,7 @@ func (q *Queries) ListDeletedVODNodes(ctx context.Context, maxAge string) ([]Lis
 }
 
 const listRecentlyDeletedRelayCacheableArtifacts = `-- name: ListRecentlyDeletedRelayCacheableArtifacts :many
-SELECT artifact_hash, artifact_type, tenant_id::text AS tenant_id
+SELECT artifact_hash, artifact_type, updated_at, tenant_id::text AS tenant_id
 FROM foghorn.artifacts
 WHERE artifact_type IN ('clip', 'vod', 'chapter')
   AND status = 'deleted'
@@ -314,9 +314,10 @@ LIMIT 1000
 `
 
 type ListRecentlyDeletedRelayCacheableArtifactsRow struct {
-	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
-	ArtifactType string `db:"artifact_type" json:"artifact_type"`
-	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string       `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactType string       `db:"artifact_type" json:"artifact_type"`
+	UpdatedAt    sql.NullTime `db:"updated_at" json:"updated_at"`
+	TenantID     string       `db:"tenant_id" json:"tenant_id"`
 }
 
 // Clips and VODs (DVR chapters are VODs) deleted within the window, newest
@@ -332,7 +333,12 @@ func (q *Queries) ListRecentlyDeletedRelayCacheableArtifacts(ctx context.Context
 	items := []ListRecentlyDeletedRelayCacheableArtifactsRow{}
 	for rows.Next() {
 		var i ListRecentlyDeletedRelayCacheableArtifactsRow
-		if err := rows.Scan(&i.ArtifactHash, &i.ArtifactType, &i.TenantID); err != nil {
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.ArtifactType,
+			&i.UpdatedAt,
+			&i.TenantID,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

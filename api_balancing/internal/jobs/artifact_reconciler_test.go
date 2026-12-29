@@ -900,7 +900,7 @@ func TestProjectCommodoreArtifactState_DeletionAbsentDoesNotAdvance(t *testing.T
 			int64(1000), nil, "synced", true, "local", int64(8), "deleted", nil, nil, nil, nil, nil, nil, ""))
 	// No catalog_synced_rev advance — the absent (uncovered) deletion is backed off.
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET catalog_projection_attempts = catalog_projection_attempts \+ 1`).
-		WithArgs(sqlmock.AnyArg(), "gone-hash").
+		WithArgs(sqlmock.AnyArg(), "gone-hash", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	count, _ := r.projectCommodoreArtifactState(context.Background())
@@ -1048,7 +1048,7 @@ func TestProjectCommodoreArtifactState_FailingRowDoesNotBlockValidRow(t *testing
 	mock.ExpectQuery("FROM foghorn.artifacts").WithArgs(10, "c1").WillReturnRows(rows)
 	// stuck-hash backs off (not-found), good-hash advances — the failing row doesn't block it.
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET catalog_projection_attempts = catalog_projection_attempts \+ 1`).
-		WithArgs(sqlmock.AnyArg(), "stuck-hash").
+		WithArgs(sqlmock.AnyArg(), "stuck-hash", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET catalog_synced_rev`).
 		WithArgs(int64(6), "good-hash").
@@ -1088,7 +1088,7 @@ func TestProjectCommodoreArtifactState_NotCoveredDoesNotAdvance(t *testing.T) {
 	// No watermark advance — but the uncovered row is backed off (exponential) so it can't
 	// head-of-line block.
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET catalog_projection_attempts = catalog_projection_attempts \+ 1`).
-		WithArgs(sqlmock.AnyArg(), "vod-hash").
+		WithArgs(sqlmock.AnyArg(), "vod-hash", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	count, _ := r.projectCommodoreArtifactState(context.Background())
@@ -1445,7 +1445,7 @@ func TestProjectCommodoreArtifactState_ThumbnailServingClusterAck(t *testing.T) 
 	mock.ExpectQuery("FROM foghorn.artifacts").WithArgs(10, "c1").WillReturnRows(rows)
 	// with-serving: NOT acked → backed off (no watermark advance).
 	mock.ExpectExec(`UPDATE foghorn.artifacts\s+SET catalog_projection_attempts = catalog_projection_attempts \+ 1`).
-		WithArgs(sqlmock.AnyArg(), "with-serving").
+		WithArgs(sqlmock.AnyArg(), "with-serving", sqlmock.AnyArg()).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	// no-serving: needs no ack → watermark advances.
 	mock.ExpectExec("UPDATE foghorn.artifacts SET catalog_synced_rev").

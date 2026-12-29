@@ -131,7 +131,7 @@ func TestSendArtifactDeleteToClusterNodesSkipsClustersThatNeverServedTheTenant(t
 	nodes := []string{"edge-platform", "edge-own", "edge-granted", "edge-revoked", "edge-foreign", "edge-unresolved"}
 	rec := installFanOutSeams(t, &nodes)
 
-	failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", holderTenant, nil)
+	failures := SendArtifactDeleteToClusterNodes(t.Context(), NewTenantMediaHolders(), "vod", "vodhash", holderTenant, fanOutDeletedAt, nil)
 	if len(failures) != 1 || failures["edge-unresolved"] == nil {
 		t.Errorf("failures = %v, want only the node without a known cluster", failures)
 	}

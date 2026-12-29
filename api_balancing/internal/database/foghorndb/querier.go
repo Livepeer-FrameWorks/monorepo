@@ -88,6 +88,8 @@ type Querier interface {
 	// Settles terminal artifacts that a writer left sync_status='in_progress' before
 	// the terminal trigger existed; the trigger settles every later transition.
 	BackfillTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (BackfillTerminalSyncStatusBatchRow, error)
+	// Only the revision whose projection failed waits: a change that committed
+	// meanwhile is due at once.
 	BackoffCatalogProjection(ctx context.Context, arg BackoffCatalogProjectionParams) error
 	BackoffThumbnailRecovery(ctx context.Context, arg BackoffThumbnailRecoveryParams) error
 	// The guarded recovery phases take no lease; a row that failed there waits

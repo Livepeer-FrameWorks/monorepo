@@ -34,16 +34,20 @@ var (
 	fanOutDelivery = &fanOutLedger{sent: map[string]*fanOutEntry{}}
 )
 
-// fanOutLedger records, per deleted artifact, the nodes this replica already
-// delivered its delete to, so the repeated fan-out passes reach each node once.
+// fanOutLedger records, per deletion of an artifact, the nodes this replica
+// already delivered it to, so the repeated fan-out passes reach each node once.
+// A restored artifact can be deleted again, and nodes that got the earlier
+// delete may have fetched it in between, so the time of the deletion is part of
+// the record.
 type fanOutLedger struct {
 	mu   sync.Mutex
 	sent map[string]*fanOutEntry
 }
 
 type fanOutEntry struct {
-	first time.Time
-	nodes map[string]struct{}
+	deletedAt time.Time
+	first     time.Time
+	nodes     map[string]struct{}
 }
 
 // ArtifactDeleteFanOutNodeIDs returns the nodes a fan-out addresses.
@@ -53,7 +57,10 @@ func ArtifactDeleteFanOutNodeIDs() []string {
 
 // SendArtifactDeleteToClusterNodes sends the delete command for a clip or VOD
 // to every heartbeating node that may hold tenantID's media (see
-// TenantMediaHolders) except skip and the nodes it already reached. The
+// TenantMediaHolders) except skip and the nodes that already got this deletion.
+// deletedAt is the time the artifact was deleted, which tells the deletions of a
+// restored artifact apart; a caller that just committed the deletion passes the
+// zero time, and every node is sent it. The
 // read-through relay caches an artifact on any edge that served or processed it
 // (.blocks, .partial, .dtsh, upload/ inputs) without that edge reporting the
 // artifact in its inventory, so the catalog's holder list does not name every
@@ -62,7 +69,7 @@ func ArtifactDeleteFanOutNodeIDs() []string {
 // VOD. Returns the per-node failures, including a node for which holders could
 // not answer; a failed node is tried again by the next call for the same
 // artifact.
-func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaHolders, artifactType, hash, tenantID string, skip []string) map[string]error {
+func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaHolders, artifactType, hash, tenantID string, deletedAt time.Time, skip []string) map[string]error {
 	if hash == "" || (artifactType != "clip" && artifactType != "vod" && artifactType != "chapter") {
 		return nil
 	}
@@ -73,7 +80,7 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 	failures := map[string]error{}
 	var targets []string
 	for _, nodeID := range fanOutNodeIDs() {
-		if _, ok := skipped[nodeID]; ok || nodeID == "" || fanOutDelivery.delivered(hash, nodeID) {
+		if _, ok := skipped[nodeID]; ok || nodeID == "" || fanOutDelivery.delivered(hash, nodeID, deletedAt) {
 			continue
 		}
 		mayHold, err := holders.NodeMayHold(ctx, nodeID, tenantID)
@@ -85,7 +92,7 @@ func SendArtifactDeleteToClusterNodes(ctx context.Context, holders *TenantMediaH
 			targets = append(targets, nodeID)
 		}
 	}
-	for nodeID, err := range sendArtifactDeletes(artifactType, hash, targets, func(nodeID string) { fanOutDelivery.record(hash, nodeID) }) {
+	for nodeID, err := range sendArtifactDeletes(artifactType, hash, targets, func(nodeID string) { fanOutDelivery.record(hash, nodeID, deletedAt) }) {
 		failures[nodeID] = err
 	}
 	return failures
@@ -168,11 +175,11 @@ func sendArtifactDeletes(artifactType, hash string, targets []string, delivered 
 	return failures
 }
 
-func (l *fanOutLedger) delivered(hash, nodeID string) bool {
+func (l *fanOutLedger) delivered(hash, nodeID string, deletedAt time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	e := l.sent[hash]
-	if e == nil {
+	if e == nil || deletedAt.IsZero() || !e.deletedAt.Equal(deletedAt) {
 		return false
 	}
 	_, ok := e.nodes[nodeID]
@@ -181,7 +188,10 @@ func (l *fanOutLedger) delivered(hash, nodeID string) bool {
 
 // record notes a delivery and drops entries older than RelayCacheDeleteWindow,
 // which the fan-out pass no longer lists.
-func (l *fanOutLedger) record(hash, nodeID string) {
+func (l *fanOutLedger) record(hash, nodeID string, deletedAt time.Time) {
+	if deletedAt.IsZero() {
+		return
+	}
 	now := fanOutNow()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -191,8 +201,8 @@ func (l *fanOutLedger) record(hash, nodeID string) {
 		}
 	}
 	e := l.sent[hash]
-	if e == nil {
-		e = &fanOutEntry{first: now, nodes: map[string]struct{}{}}
+	if e == nil || !e.deletedAt.Equal(deletedAt) {
+		e = &fanOutEntry{deletedAt: deletedAt, first: now, nodes: map[string]struct{}{}}
 		l.sent[hash] = e
 	}
 	e.nodes[nodeID] = struct{}{}

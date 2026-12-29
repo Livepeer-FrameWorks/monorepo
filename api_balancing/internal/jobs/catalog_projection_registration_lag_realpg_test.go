@@ -95,8 +95,11 @@ func TestCatalogProjectionRetriesRegistrationLagPromptly_RealPG(t *testing.T) {
 		VALUES ($1, 'clip', $2::uuid, 'processing', $3)`, orphan, tenant, origin); err != nil {
 		t.Fatalf("seed orphan: %v", err)
 	}
+	if err := conn.QueryRowContext(ctx, `SELECT catalog_revision FROM foghorn.artifacts WHERE artifact_hash = $1`, orphan).Scan(&revision); err != nil {
+		t.Fatalf("read orphan revision: %v", err)
+	}
 	for range 12 {
-		r.backoffCatalogRow(ctx, orphan)
+		r.backoffCatalogRow(ctx, orphan, revision)
 	}
 	var delaySecs float64
 	if err := conn.QueryRowContext(ctx, `SELECT EXTRACT(EPOCH FROM catalog_next_attempt_at - NOW()) FROM foghorn.artifacts WHERE artifact_hash = $1`,

@@ -444,7 +444,7 @@ func (s *FoghornGRPCServer) forwardArtifactDeletionToFederation(ctx context.Cont
 func (s *FoghornGRPCServer) sendDeleteToRelayCacheNodes(ctx context.Context, tenantID, artifactType string, holders []string, hashes ...string) {
 	mediaHolders := control.NewTenantMediaHolders()
 	for _, hash := range hashes {
-		for nodeID, err := range control.SendArtifactDeleteToClusterNodes(ctx, mediaHolders, artifactType, hash, tenantID, holders) {
+		for nodeID, err := range control.SendArtifactDeleteToClusterNodes(ctx, mediaHolders, artifactType, hash, tenantID, time.Time{}, holders) {
 			s.logger.WithFields(logging.Fields{
 				"artifact_hash": hash,
 				"node_id":       nodeID,

@@ -91,16 +91,19 @@ UPDATE foghorn.artifacts
 SET catalog_projection_attempts = catalog_projection_attempts + 1,
     catalog_next_attempt_at = NOW() + make_interval(secs =>
         LEAST($1::float8 * power(2, LEAST(catalog_projection_attempts + 1, 10)), 3600))
-WHERE artifact_hash = $2
+WHERE artifact_hash = $2 AND catalog_revision = $3
 `
 
 type BackoffCatalogProjectionParams struct {
-	BaseSeconds  float64 `db:"base_seconds" json:"base_seconds"`
-	ArtifactHash string  `db:"artifact_hash" json:"artifact_hash"`
+	BaseSeconds     float64 `db:"base_seconds" json:"base_seconds"`
+	ArtifactHash    string  `db:"artifact_hash" json:"artifact_hash"`
+	CatalogRevision int64   `db:"catalog_revision" json:"catalog_revision"`
 }
 
+// Only the revision whose projection failed waits: a change that committed
+// meanwhile is due at once.
 func (q *Queries) BackoffCatalogProjection(ctx context.Context, arg BackoffCatalogProjectionParams) error {
-	_, err := q.db.ExecContext(ctx, backoffCatalogProjection, arg.BaseSeconds, arg.ArtifactHash)
+	_, err := q.db.ExecContext(ctx, backoffCatalogProjection, arg.BaseSeconds, arg.ArtifactHash, arg.CatalogRevision)
 	return err
 }
 

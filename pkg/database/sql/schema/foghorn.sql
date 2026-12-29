@@ -281,8 +281,9 @@ CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_catalog_projection
 -- watermark and — since the scan is oldest-watermark-first + LIMIT batch — a cluster of stuck
 -- rows would head-of-line block newer artifacts every pass. The reconciler stamps it on a
 -- non-advancing outcome and the scan skips rows still in backoff, so newer rows always get a
--- turn while stuck rows are retried periodically. It is NOT a snapshot-projected column, so the
--- catalog-revision trigger ignores it.
+-- turn while stuck rows are retried periodically. A change of status clears it, so a deletion
+-- does not wait for the delay of an earlier failure. It is NOT a snapshot-projected column, so
+-- writing it does not advance the catalog revision.
 ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS catalog_next_attempt_at TIMESTAMPTZ;
 -- Consecutive failed projection attempts, driving EXPONENTIAL backoff. A fixed backoff shorter
 -- than the reconcile interval would leave a permanently-failing row eligible again before every
@@ -312,6 +313,10 @@ BEGIN
         NEW.catalog_revision := GREATEST(COALESCE(NEW.catalog_revision, 0), 4503599627370496);
     ELSE
         NEW.catalog_revision := GREATEST(OLD.catalog_revision + 1, 4503599627370496);
+        IF OLD.status IS DISTINCT FROM NEW.status THEN
+            NEW.catalog_next_attempt_at := NULL;
+            NEW.catalog_projection_attempts := 0;
+        END IF;
     END IF;
     RETURN NEW;
 END;

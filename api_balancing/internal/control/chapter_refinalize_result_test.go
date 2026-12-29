@@ -113,7 +113,7 @@ func TestHandleChapterFinalizeResult_RefinalizeDropsThePreviousVersionOnOtherNod
 	if len(*sent) != 1 || (*sent)[0] != "node-2/"+chapterHash32+"@8192" {
 		t.Fatalf("VOD deletes = %v, want only node-2 told to drop copies of %s other than the 8192-byte current version", *sent, chapterHash32)
 	}
-	if fanOutDelivery.delivered(chapterHash32, "node-2") {
+	if _, recorded := fanOutDelivery.sent[chapterHash32]; recorded {
 		t.Fatal("the replacement fan-out recorded a deletion delivery, which would suppress the chapter's real delete")
 	}
 }
