@@ -21,24 +21,26 @@ func nukeMistStream(name string) error {
 	return mist.NewClient(logger, appconfig.MistClient()).NukeStream(name)
 }
 
-// DropReplacedVOD removes what this node holds of a previous version of a VOD
-// that was replaced under the same hash (a chapter finalized again, or media
-// an operator repaired): every canonical copy whose size is not currentSize,
-// with its .dtsh and .gop, and the relay's block caches and resolutions of the
-// hash, which carry no version. A canonical copy of the current size, a
-// .partial fill and staging files stay. Unlike DeleteVOD it records no
-// deletion of the artifact, so a later finalize of the chapter on this node is
-// not refused, and it queues nothing. The result says what went and what the
-// node still holds. The relay learns the current size first, so it serves no
-// copy of another size even when the drop is refused.
+// DropReplacedVOD removes what this node holds of a previous version of a
+// VOD that was replaced under the same hash (a chapter finalized again, or
+// media an operator repaired): every canonical copy whose size is not
+// currentSize, with its .dtsh and .gop, a .dtsh or .gop whose media file is
+// not here, and the relay's block caches and resolutions of the hash, which
+// carry no version. A canonical copy of the current size, a .partial fill
+// and staging files stay. Unlike DeleteVOD it records no deletion of the
+// artifact, so a later finalize of the chapter on this node is not refused,
+// and it queues nothing. The result says what went and what the node still
+// holds. The relay learns the current size first, so it serves no copy of
+// another size even when the drop is refused.
 //
-// Leases do not keep a previous version: a stream holding it serves media the
-// asset no longer has. Unless this node holds a canonical copy of the current
-// size, every stream that holds one of the files or reads the VOD through the
-// relay is stopped, so its viewers reconnect to the current media, and the
-// files are removed although those streams' leases still name them. Only a boot whose first Mist
-// reconciliation has not run yet, which cannot tell which streams hold the
-// files, leaves them for Foghorn to ask again.
+// Leases do not keep a previous version: a stream holding it serves media
+// the asset no longer has. Unless this node holds a canonical copy of the
+// current size, every stream that holds one of the files or reads the VOD
+// through the relay is stopped, so its viewers reconnect to the current
+// media, and the files are removed although those streams' leases still name
+// them. Only a boot whose first Mist reconciliation has not run yet, which
+// cannot tell which streams hold the files, leaves them for Foghorn to ask
+// again.
 func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (control.ReplacedVodDrop, error) {
 	return h.DropReplacedVODVersion(vodHash, currentSize, "")
 }
@@ -83,6 +85,12 @@ func (h *Handlers) DropReplacedVODVersion(vodHash string, currentSize uint64, ob
 					paths = append(paths, sidecar)
 				}
 			}
+		case info.Mode().IsRegular():
+			// An index without its media file was cached or built while the
+			// relay read a previous version, and nothing on it names that version.
+			if mediaPath, sidecar := sidecarMediaPath(p); sidecar && !isRegularFile(mediaPath) {
+				paths = append(paths, p)
+			}
 		}
 	}
 	var streams []string
@@ -122,6 +130,11 @@ func (h *Handlers) DropReplacedVODVersion(vodHash string, currentSize uint64, ob
 		}).Info("Dropped a previous version of a replaced VOD")
 	}
 	return result, nil
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
 }
 
 // heldCopies is what of paths, the local files of vodHash, still exists: the

@@ -54,6 +54,42 @@ func TestDropReplacedVODDropsThePreviousVersionOnly(t *testing.T) {
 	}
 }
 
+// A node that read a chapter only through the relay holds its index without a
+// media file. The index describes the previous bytes as well, so it goes with
+// the block cache; one next to a kept current copy stays.
+func TestDropReplacedVODDropsAnIndexWithoutItsMedia(t *testing.T) {
+	for name, withBlocks := range map[string]bool{"next to a block cache": true, "alone": false} {
+		t.Run(name, func(t *testing.T) {
+			h := setupDeleteHandlers(t)
+			const hash = "aabbccddeeff00112233445566778811"
+			vod := filepath.Join(h.storagePath, "vod")
+			index := filepath.Join(vod, hash+".mkv.dtsh")
+			hints := filepath.Join(vod, hash+".mkv.gop")
+			writeSized(t, index, 10)
+			writeSized(t, hints, 10)
+			current := filepath.Join(vod, hash+".mp4")
+			writeSized(t, current, 2000)
+			writeSized(t, current+".dtsh", 10)
+			if withBlocks {
+				writeSized(t, filepath.Join(vod, hash+".mkv.blocks", "meta.json"), 5)
+			}
+
+			drop, err := h.DropReplacedVOD(hash, 2000)
+			if err != nil || !drop.Removed || drop.Dropped {
+				t.Fatalf("DropReplacedVOD = %+v, %v; want the index removed and no whole copy reported dropped", drop, err)
+			}
+			for _, gone := range []string{index, hints} {
+				if exists(gone) {
+					t.Errorf("%s kept: the relay serves it with the current media", filepath.Base(gone))
+				}
+			}
+			if !exists(current) || !exists(current+".dtsh") {
+				t.Error("the current copy or its index was removed")
+			}
+		})
+	}
+}
+
 // A node that already holds the current version keeps it and its index.
 func TestDropReplacedVODKeepsTheCurrentVersion(t *testing.T) {
 	h := setupDeleteHandlers(t)

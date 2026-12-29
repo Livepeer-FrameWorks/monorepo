@@ -35,7 +35,9 @@
 # operator restore instead of a stored-media-end failure, and a truncation of
 # that restored file in storage still fails the stored-media-end step.
 # Before repair 2 a range read through edge A's relay caches blocks of the
-# stored version, and `asset inspect` lists that relay cache. After repair 2
+# stored version, and `asset inspect` lists that relay cache, and edge A holds
+# an index of the stored version with no media next to it, which repair 2 also
+# drops. After repair 2
 # a whole copy of the previous version placed on edge A, which no drop
 # reaches, is not served by edge A's relay and is dropped. Then the chapter's
 # stored index is replaced by the index
@@ -344,11 +346,13 @@ relay_cache_listed() {
   jq -e --arg node "$1" --arg size "$2" '[.asset.relay_caches[]? | select(.node_id == $node and .total_size_bytes == $size)] | length == 1' \
     "$work/inspect.json" >/dev/null
 }
-# place_on_edge_a <file>: a whole copy of the file at edge A's copy path, with
-# the owner and mode of the files Helmsman writes there.
+# place_on_edge_a <file> [path]: a whole copy of the file on edge A, at its copy
+# path unless another is given, with the owner and mode of the files Helmsman
+# writes there.
 place_on_edge_a() {
-  docker cp "$1" "$(container_of "$EDGE"):$COPY_PATH" >/dev/null &&
-    docker exec -u 0 "$(container_of "$EDGE")" sh -c 'chown "$(stat -c %u:%g "$(dirname "$1")")" "$1" && chmod 0644 "$1"' _ "$COPY_PATH"
+  local path=${2:-$COPY_PATH}
+  docker cp "$1" "$(container_of "$EDGE"):$path" >/dev/null &&
+    docker exec -u 0 "$(container_of "$EDGE")" sh -c 'chown "$(stat -c %u:%g "$(dirname "$1")")" "$1" && chmod 0644 "$1"' _ "$path"
 }
 inspect_clean() {
   operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>"$work/inspect.err" || { tail -3 "$work/inspect.err"; return 1; }
@@ -421,7 +425,13 @@ edge_lists_copy() {
     AND NOT is_orphaned AND size_bytes = $SHORT")" = 1 ]
 }
 eventually 180 "edge A reports its copy of the stored version" edge_lists_copy || finish
+# An index alone: a second name of the chapter, so the viewers of the repair
+# put neither media nor blocks next to it.
+LONE_INDEX="${COPY_PATH%.*}.lone.dtsh"
+place_on_edge_a "$work/short.dtsh" "$LONE_INDEX" || { fail 'place an index without its media on edge A'; finish; }
+check 'edge A holds an index of the previous version without its media' stack_exec "$EDGE" test -s "$LONE_INDEX"
 repair_with full.mkv
+check 'edge A dropped the index of the previous version that has no media next to it' stack_exec "$EDGE" test ! -e "$LONE_INDEX"
 
 log "a whole copy of the previous version that no drop reaches is not served by edge A's relay"
 FULL=$(wc -c <"$work/full.mkv")
