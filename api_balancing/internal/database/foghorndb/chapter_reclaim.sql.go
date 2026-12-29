@@ -15,7 +15,8 @@ import (
 
 const listDVRChapterArtifactsBetween = `-- name: ListDVRChapterArtifactsBetween :many
 SELECT start_ms, end_ms, state, actual_media_start_ms, actual_media_end_ms,
-       source_max_sequence, source_omitted_sequences
+       source_max_sequence, source_omitted_sequences,
+       (foghorn.dvr_chapter_unrecorded_restore_ms(chapter_id) IS NOT NULL)::boolean AS media_unrecorded
 FROM foghorn.dvr_chapters
 WHERE artifact_hash = $1
   AND start_ms <= $2
@@ -37,6 +38,7 @@ type ListDVRChapterArtifactsBetweenRow struct {
 	ActualMediaEndMs       sql.NullInt64 `db:"actual_media_end_ms" json:"actual_media_end_ms"`
 	SourceMaxSequence      sql.NullInt64 `db:"source_max_sequence" json:"source_max_sequence"`
 	SourceOmittedSequences []int64       `db:"source_omitted_sequences" json:"source_omitted_sequences"`
+	MediaUnrecorded        bool          `db:"media_unrecorded" json:"media_unrecorded"`
 }
 
 // The chapters whose range holds a moment between two media starts, with what
@@ -59,6 +61,7 @@ func (q *Queries) ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDV
 			&i.ActualMediaEndMs,
 			&i.SourceMaxSequence,
 			pq.Array(&i.SourceOmittedSequences),
+			&i.MediaUnrecorded,
 		); err != nil {
 			return nil, err
 		}
@@ -193,6 +196,7 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        o.source_max_sequence AS owner_source_max_sequence,
        COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
        o.finalize_started_at AS owner_finalize_started_at,
+       (foghorn.dvr_chapter_unrecorded_restore_ms(o.chapter_id) IS NOT NULL)::boolean AS owner_media_unrecorded,
        COALESCE(s.node_id, '')::text AS node_id
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
@@ -236,6 +240,7 @@ type ListReclaimableDVRSegmentsRow struct {
 	OwnerSourceMaxSequence      sql.NullInt64 `db:"owner_source_max_sequence" json:"owner_source_max_sequence"`
 	OwnerSourceOmittedSequences []int64       `db:"owner_source_omitted_sequences" json:"owner_source_omitted_sequences"`
 	OwnerFinalizeStartedAt      sql.NullTime  `db:"owner_finalize_started_at" json:"owner_finalize_started_at"`
+	OwnerMediaUnrecorded        bool          `db:"owner_media_unrecorded" json:"owner_media_unrecorded"`
 	NodeID                      string        `db:"node_id" json:"node_id"`
 }
 
@@ -243,7 +248,9 @@ type ListReclaimableDVRSegmentsRow struct {
 // node that holds it (empty for a row recorded before segments carried their
 // node), whether every chapter it overlaps is frozen or reclaimed, and the
 // chapter that owns it: the one whose range holds its media start. The caller
-// deletes a segment only when that chapter's finalized artifact holds it.
+// deletes a segment only when that chapter's finalized artifact holds it,
+// which no segment is while an operator restore replaced the chapter's media
+// without a recorded provenance (owner_media_unrecorded).
 func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listReclaimableDVRSegments,
 		arg.ArtifactHash,
@@ -275,6 +282,7 @@ func (q *Queries) ListReclaimableDVRSegments(ctx context.Context, arg ListReclai
 			&i.OwnerSourceMaxSequence,
 			pq.Array(&i.OwnerSourceOmittedSequences),
 			&i.OwnerFinalizeStartedAt,
+			&i.OwnerMediaUnrecorded,
 			&i.NodeID,
 		); err != nil {
 			return nil, err

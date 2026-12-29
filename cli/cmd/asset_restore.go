@@ -39,6 +39,16 @@ func newAssetRestoreCmd() *cobra.Command {
 			}
 			return withOperatorAssetCell(cmd.Context(), args[0], service, func(ctx context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse) error {
 				opts := assetRestoreOptions{Repair: repair, AllowTrackChange: allowTrackChange, JSON: output == "json", Wait: wait}
+				if dvrHash := identity.GetDvrHash(); dvrHash != "" && dvrHash != identity.GetArtifactHash() {
+					opts.CoverageCommand = "frameworks asset restore-segments " + dvrHash + " --apply"
+					opts.RecordCoverage = func(ctx context.Context, attemptID string) error {
+						out := cmd.OutOrStdout()
+						if output == "json" {
+							out = os.Stderr
+						}
+						return recordRestoredChapterCoverage(ctx, out, client, identity, from, attemptID)
+					}
+				}
 				opts.Inspect = func(ctx context.Context) (*foghornpb.InspectAssetResponse, error) {
 					return client.InspectAsset(ctx, &foghornpb.InspectAssetRequest{TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash()})
 				}
@@ -91,6 +101,13 @@ type assetRestoreOptions struct {
 	// SegmentRepair marks the file as a chapter's media rebuilt by
 	// asset restore-segments.
 	SegmentRepair bool
+	// RecordCoverage, when set, records which ledger rows the published file
+	// of a chapter holds, after the restore committed attemptID. Until then no
+	// row counts as held by the chapter's media and reclaim keeps every copy.
+	RecordCoverage func(ctx context.Context, attemptID string) error
+	// CoverageCommand is the command that records it later, printed when
+	// RecordCoverage fails.
+	CoverageCommand string
 }
 
 func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient, identity *commodorepb.AdminResolveAssetResponse, from string, opts assetRestoreOptions) error {
@@ -180,6 +197,12 @@ func runAssetRestore(ctx context.Context, w io.Writer, client assetRestoreClient
 	}
 	for _, failure := range result.GetDropFailures() {
 		_, _ = fmt.Fprintf(progress, "Node %s was not told to drop the previous version (%s); it is told again on its next report\n", failure.GetNodeId(), failure.GetError())
+	}
+	if opts.RecordCoverage != nil && !opts.SegmentRepair {
+		if coverErr := opts.RecordCoverage(ctx, begin.GetAttemptId()); coverErr != nil {
+			_, _ = fmt.Fprintf(progress, "Could not record which recorded segments the restored chapter media holds (%v); until it is, reclaim keeps all of the chapter's segment copies. Record it with: %s\n",
+				coverErr, opts.CoverageCommand)
+		}
 	}
 	if !repair || opts.Wait <= 0 || opts.Inspect == nil {
 		return nil

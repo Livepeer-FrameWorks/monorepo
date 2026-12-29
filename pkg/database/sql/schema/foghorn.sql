@@ -564,6 +564,9 @@ CREATE TABLE IF NOT EXISTS foghorn.operator_asset_restores (
     -- operator segment repair: only such a restore settles the repair's
     -- segments.
     segment_repair BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Set once a settle recorded in the chapter's provenance which segments
+    -- the published media holds (foghorn.dvr_chapter_unrecorded_restore_ms).
+    provenance_recorded BOOLEAN NOT NULL DEFAULT FALSE,
     PRIMARY KEY (tenant_id, artifact_hash, sha256)
 );
 
@@ -3071,6 +3074,25 @@ CREATE OR REPLACE FUNCTION foghorn.artifact_has_media(p_artifact_hash text) RETU
                        WHERE c.playback_artifact_hash = a.artifact_hash AND s.status NOT IN ('reclaimed', 'deleted_local', 'lost_local'))
         )
     );
+$$ LANGUAGE sql STABLE;
+
+-- The media duration the latest operator restore of a chapter's published
+-- media after the chapter's last finalize published, while the chapter's
+-- provenance does not describe that media; NULL when it does. A plain restore
+-- cannot say which segments its file holds, so until a settle records them
+-- (provenance_recorded) the chapter's span, source_max_sequence and omitted
+-- list describe the version before it: no reader counts a segment as held by
+-- the chapter's artifact.
+CREATE OR REPLACE FUNCTION foghorn.dvr_chapter_unrecorded_restore_ms(p_chapter_id text) RETURNS bigint AS $$
+    SELECT CASE WHEN o.provenance_recorded THEN NULL ELSE COALESCE(o.restored_duration_ms, 0) END
+    FROM foghorn.dvr_chapters c
+    JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash
+    JOIN foghorn.operator_asset_restores o
+      ON o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
+     AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
+    WHERE c.chapter_id = p_chapter_id
+    ORDER BY o.committed_at DESC
+    LIMIT 1;
 $$ LANGUAGE sql STABLE;
 
 -- updated_at of a deleted artifact is the time it was deleted: the purge and the

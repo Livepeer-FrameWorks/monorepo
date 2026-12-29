@@ -73,8 +73,8 @@ ORDER BY c.start_ms;
 -- Stored rows whose media starts in the range of a chapter with published
 -- media that its media may not hold: recorded after its finalize attempt
 -- read the ledger, left out by it, or outside its media span, or every stored
--- row once an operator restore that no repair settled replaced the media
--- after its last finalize.
+-- row while an operator restore replaced the media after its last finalize
+-- and no settle recorded what it holds (foghorn.dvr_chapter_unrecorded_restore_ms).
 SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms, s.s3_key,
        EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
                WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
@@ -89,13 +89,7 @@ WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.state IN ('finalized', 'fr
     OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
     OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
     OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)
-    OR (SELECT NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
-                           WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
-                             AND o.attempt_id = ANY(d.settled_restore_attempts))
-        FROM foghorn.operator_asset_restores o
-        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
-          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
-        ORDER BY o.committed_at DESC LIMIT 1))
+    OR foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NOT NULL)
 ORDER BY s.media_start_ms;
 
 -- name: RecordOperatorDVRSegmentRepair :exec
@@ -152,8 +146,12 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND segment_name = ANY(sqlc.arg(se
 -- still lacking. Before any column changes, every row whose media starts in
 -- the chapter's range is judged as the splice listing judges it: lacking when
 -- omitted, above source_max_sequence, outside the media span, or when an
--- operator restore other than the settled one replaced the media after the
--- chapter's last finalize and no repair settled it. Then source_max_sequence
+-- operator restore replaced the media after the chapter's last finalize with
+-- no recorded provenance, other than the segment repair's restore being
+-- settled (a plain restore, the settled one included, says nothing of what its
+-- file holds). The settled rows are the stored ones the restore's media filled
+-- (segment_names) and those the CLI's probe found the media holding
+-- (covered_names). Then source_max_sequence
 -- rises to the highest settled sequence (it stays NULL when unset), the media
 -- span widens to the settled media, and source_omitted_sequences becomes
 -- exactly the lacking rows the settle did not name, whatever their status.
@@ -166,16 +164,16 @@ WITH ch AS (
            EXISTS (
                SELECT 1 FROM foghorn.operator_asset_restores o
                WHERE o.tenant_id = sqlc.arg(tenant_id)::uuid AND o.artifact_hash = c.playback_artifact_hash
-                 AND o.committed_at IS NOT NULL AND o.attempt_id <> sqlc.arg(restore_attempt_id)::uuid
+                 AND o.committed_at IS NOT NULL
+                 AND (o.attempt_id <> sqlc.arg(restore_attempt_id)::uuid OR NOT o.segment_repair)
                  AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
-                 AND NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
-                                 WHERE d.tenant_id = o.tenant_id AND d.artifact_hash = c.artifact_hash
-                                   AND o.attempt_id = ANY(d.settled_restore_attempts))) AS restored
+                 AND NOT o.provenance_recorded) AS restored
     FROM foghorn.dvr_chapters c
     WHERE c.artifact_hash = sqlc.arg(artifact_hash)::text AND c.chapter_id = sqlc.arg(chapter_id)::text
 ), judged AS (
     SELECT s.sequence, s.media_start_ms, s.media_end_ms,
-           s.segment_name = ANY(sqlc.arg(segment_names)::text[]) AS settled,
+           COALESCE(s.segment_name = ANY(sqlc.arg(segment_names)::text[])
+                    OR s.segment_name = ANY(sqlc.arg(covered_names)::text[]), false) AS settled,
            (ch.restored
             OR s.sequence = ANY(ch.source_omitted_sequences)
             OR s.sequence > COALESCE(ch.source_max_sequence, s.sequence)
@@ -196,7 +194,18 @@ SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
     actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
     actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
 FROM bounds b
-WHERE d.artifact_hash = sqlc.arg(artifact_hash)::text AND d.chapter_id = sqlc.arg(chapter_id)::text AND b.max_seq IS NOT NULL;
+WHERE d.artifact_hash = sqlc.arg(artifact_hash)::text AND d.chapter_id = sqlc.arg(chapter_id)::text;
+
+-- name: ListDVRChapterLedgerRows :many
+-- Every row of the recording whose media starts in a chapter's range, with
+-- that chapter, for the CLI to name the rows a published file holds.
+SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
+JOIN foghorn.dvr_segments s
+  ON s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+WHERE c.artifact_hash = sqlc.arg(artifact_hash) AND c.chapter_id = ANY(sqlc.arg(chapter_ids)::text[])
+ORDER BY s.media_start_ms;
 
 -- name: RecordRepairedChapterRebuilt :exec
 -- The chapter's media now holds the repaired segments.
@@ -204,10 +213,16 @@ UPDATE foghorn.dvr_chapters
 SET segment_count = segment_count + sqlc.arg(added)::int, has_gaps = sqlc.arg(has_gaps)::boolean
 WHERE artifact_hash = sqlc.arg(artifact_hash) AND chapter_id = sqlc.arg(chapter_id);
 
+-- name: RecordRestoreProvenance :exec
+-- The settle recorded in the chapter's provenance which segments the
+-- restore's media holds: no reader treats it as an unrecorded restore again.
+UPDATE foghorn.operator_asset_restores
+SET provenance_recorded = TRUE
+WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(playback_artifact_hash)
+  AND attempt_id = sqlc.arg(attempt_id)::uuid AND committed_at IS NOT NULL;
+
 -- name: RecordRepairSettledRestore :exec
--- The restore whose media now holds the settled segments describes the
--- chapter: the splice listing stops treating it as a restore after the
--- chapter's last finalize.
+-- Audit: the repairs whose segments the restore's media settled.
 UPDATE foghorn.operator_dvr_segment_repairs
 SET settled_restore_attempts = array_append(settled_restore_attempts, sqlc.arg(attempt_id)::uuid)
 WHERE tenant_id = sqlc.arg(tenant_id)::uuid AND artifact_hash = sqlc.arg(artifact_hash)

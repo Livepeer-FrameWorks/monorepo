@@ -29,7 +29,7 @@ func omittedChapterRows(segments ...reclaimSegment) *sqlmock.Rows {
 	for _, seg := range segments {
 		start := seg.sequence * 3000
 		rows.AddRow(seg.name, "dvr/"+seg.name, seg.sequence, start, start+3000, time.Unix(0, 0),
-			seg.status, seg.dropReason, true, "ch-1", "frozen", int64(0), int64(9000), int64(2), "{1}", nil, "")
+			seg.status, seg.dropReason, true, "ch-1", "frozen", int64(0), int64(9000), int64(2), "{1}", nil, false, "")
 	}
 	return rows
 }

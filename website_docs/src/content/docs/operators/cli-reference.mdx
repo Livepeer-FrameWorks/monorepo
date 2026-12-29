@@ -2285,7 +2285,9 @@ with a single unassigned Foghorn uses it. The report covers:
   finalize job ID, assigned node, and last failure reason. A chapter whose
   published media lacks stored segments that its ledger cannot rebuild it with
   gets a line with the count and the reason; `asset restore-segments` splices
-  those segments in.
+  those segments in. A chapter whose media an operator restore replaced, with
+  no record yet of which segments that media holds, gets a line too: reclaim
+  keeps all of its segment copies until `asset restore-segments` records them.
 - **Finalize queue** - the chapters in `closed` or `finalizing` state, waiting
   for or running a finalize attempt.
 
@@ -2706,6 +2708,7 @@ needs `ffprobe` and `ffmpeg`, and a platform-operator session.
 frameworks asset restore-segments <dvr-hash> --from-edge
 frameworks asset restore-segments <dvr-hash> --from ./backups/dvr/<stream>/<dvr-hash>/segments
 frameworks asset restore-segments <dvr-hash> --from ./backups/dvr/<stream>/<dvr-hash>/segments --apply
+frameworks asset restore-segments <dvr-hash> --apply
 ```
 
 The segments come from one of two places. With `--from-edge`, the recording's
@@ -2767,6 +2770,20 @@ published media:
   replaced the media since, the copies stay. If the command stops after the publish
   and before the reclaim (for example when the wait ends), the next run finds
   the restored segments in the published media and reclaims their copies.
+
+After an operator restore replaces a chapter's media, Foghorn cannot tell
+which recorded segments the restored file holds. Until that is recorded, no
+segment counts as held by the chapter's media: reclaim deletes none of its
+segment copies, and a clip is cut from the restored file for the duration the
+restore published. `asset restore` of a chapter records it right after the
+publish: the CLI probes the file it published and names every ledger segment
+whose whole range the file has media for on each main track. If it cannot (for
+example ffprobe fails), it prints the command that does it later. That command
+is `asset restore-segments` without a source; with or without one, it records
+the segments the published file holds for every such chapter, also the ones
+whose copies are gone, and deletes nothing doing so. A segment the file does
+not hold stays lacking: its stored copy stays, and a reclaimed row of it returns
+to lost.
 
 If the repair stores segments in a published chapter's range and Foghorn
 neither queues that chapter nor lists it for a splice, the command fails and

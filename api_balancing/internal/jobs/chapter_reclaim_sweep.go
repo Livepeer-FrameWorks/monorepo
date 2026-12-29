@@ -703,9 +703,14 @@ func reclaimEligible(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 // outside its media span, or one recorded after the finalize attempt read the
 // ledger (sequence above source_max_sequence). A chapter dispatched before
 // source_max_sequence existed records no list of left-out segments either,
-// so nothing proves that its artifact holds any segment: none is held.
+// so nothing proves that its artifact holds any segment: none is held. Nor
+// is any while an operator restore replaced the chapter's media without a
+// recorded provenance: the columns describe the version before it.
 func segmentInChapterArtifact(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 	if row.OwnerState != control.ChapterStateFrozen && row.OwnerState != control.ChapterStateReclaimed {
+		return false
+	}
+	if row.OwnerMediaUnrecorded {
 		return false
 	}
 	if !row.OwnerMediaStartMs.Valid || !row.OwnerMediaEndMs.Valid {
@@ -751,6 +756,11 @@ func (s *ChapterReclaimSweep) markReclaimedIfRangeComplete(ctx context.Context, 
 		return err
 	}
 	for _, row := range rows {
+		if row.OwnerChapterID == c.ChapterID && row.OwnerMediaUnrecorded {
+			// The chapter's columns describe the media before an operator
+			// restore: they prove nothing about what is left to reclaim.
+			return nil
+		}
 		if segmentInChapterArtifact(row) && (localCopyMayRemain(row.Status, row.DropReason) || localCopyGone(row.Status, row.DropReason)) {
 			// Helmsman ack-by-action: the next tick reads the updated rows.
 			return nil
@@ -950,6 +960,7 @@ func (s *ChapterReclaimSweep) listReclaimedPage(ctx context.Context, dvrHash str
 				row.OwnerState = c.State
 				row.OwnerMediaStartMs, row.OwnerMediaEndMs = c.ActualMediaStartMs, c.ActualMediaEndMs
 				row.OwnerSourceMaxSequence, row.OwnerSourceOmittedSequences = c.SourceMaxSequence, c.SourceOmittedSequences
+				row.OwnerMediaUnrecorded = c.MediaUnrecorded
 				break
 			}
 		}
@@ -963,10 +974,15 @@ func (s *ChapterReclaimSweep) listReclaimedPage(ctx context.Context, dvrHash str
 // local delete (it was only presumed lost because its upload had not
 // finished), or the finalized artifact of its owning chapter provably lacks
 // it. A row of a chapter that records no provenance is not provably lacking:
-// it stays as it is.
+// it stays as it is. Nor is a row of a chapter whose media an operator restore
+// replaced before a settle recorded what that media holds: the settle names the
+// rows the restored file holds, and judges the rest then.
 func reclaimedRowSuspect(row foghorndb.ListReclaimableDVRSegmentsRow) bool {
 	if row.DropReason == control.DVRSegmentDropUploadUnfinished {
 		return true
+	}
+	if row.OwnerMediaUnrecorded {
+		return false
 	}
 	switch row.OwnerState {
 	case "":

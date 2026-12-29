@@ -201,6 +201,59 @@ func (q *Queries) GetDVRSegmentRepairRecording(ctx context.Context, arg GetDVRSe
 	return i, err
 }
 
+const listDVRChapterLedgerRows = `-- name: ListDVRChapterLedgerRows :many
+SELECT c.chapter_id, s.segment_name, s.media_start_ms, s.media_end_ms
+FROM foghorn.dvr_chapters c
+JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = $1::uuid
+JOIN foghorn.dvr_segments s
+  ON s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
+WHERE c.artifact_hash = $2 AND c.chapter_id = ANY($3::text[])
+ORDER BY s.media_start_ms
+`
+
+type ListDVRChapterLedgerRowsParams struct {
+	TenantID     string   `db:"tenant_id" json:"tenant_id"`
+	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
+	ChapterIds   []string `db:"chapter_ids" json:"chapter_ids"`
+}
+
+type ListDVRChapterLedgerRowsRow struct {
+	ChapterID    string `db:"chapter_id" json:"chapter_id"`
+	SegmentName  string `db:"segment_name" json:"segment_name"`
+	MediaStartMs int64  `db:"media_start_ms" json:"media_start_ms"`
+	MediaEndMs   int64  `db:"media_end_ms" json:"media_end_ms"`
+}
+
+// Every row of the recording whose media starts in a chapter's range, with
+// that chapter, for the CLI to name the rows a published file holds.
+func (q *Queries) ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapterLedgerRowsParams) ([]ListDVRChapterLedgerRowsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDVRChapterLedgerRows, arg.TenantID, arg.ArtifactHash, pq.Array(arg.ChapterIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDVRChapterLedgerRowsRow{}
+	for rows.Next() {
+		var i ListDVRChapterLedgerRowsRow
+		if err := rows.Scan(
+			&i.ChapterID,
+			&i.SegmentName,
+			&i.MediaStartMs,
+			&i.MediaEndMs,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDVRLedgerGaps = `-- name: ListDVRLedgerGaps :many
 SELECT g.before_name::text AS before_name, g.covered_end::bigint AS start_ms,
        g.after_name::text AS after_name, g.media_start_ms::bigint AS end_ms
@@ -426,13 +479,7 @@ WHERE c.artifact_hash = $2 AND c.state IN ('finalized', 'frozen', 'reclaimed')
     OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
     OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
     OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms)
-    OR (SELECT NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
-                           WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
-                             AND o.attempt_id = ANY(d.settled_restore_attempts))
-        FROM foghorn.operator_asset_restores o
-        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
-          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
-        ORDER BY o.committed_at DESC LIMIT 1))
+    OR foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NOT NULL)
 ORDER BY s.media_start_ms
 `
 
@@ -453,8 +500,8 @@ type ListDVRSegmentsLackedByPublishedChaptersRow struct {
 // Stored rows whose media starts in the range of a chapter with published
 // media that its media may not hold: recorded after its finalize attempt
 // read the ledger, left out by it, or outside its media span, or every stored
-// row once an operator restore that no repair settled replaced the media
-// after its last finalize.
+// row while an operator restore replaced the media after its last finalize
+// and no settle recorded what it holds (foghorn.dvr_chapter_unrecorded_restore_ms).
 func (q *Queries) ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRSegmentsLackedByPublishedChapters, arg.TenantID, arg.ArtifactHash)
 	if err != nil {
@@ -653,9 +700,7 @@ type RecordRepairSettledRestoreParams struct {
 	SegmentNames []string `db:"segment_names" json:"segment_names"`
 }
 
-// The restore whose media now holds the settled segments describes the
-// chapter: the splice listing stops treating it as a restore after the
-// chapter's last finalize.
+// Audit: the repairs whose segments the restore's media settled.
 func (q *Queries) RecordRepairSettledRestore(ctx context.Context, arg RecordRepairSettledRestoreParams) error {
 	_, err := q.db.ExecContext(ctx, recordRepairSettledRestore,
 		arg.AttemptID,
@@ -673,16 +718,16 @@ WITH ch AS (
            EXISTS (
                SELECT 1 FROM foghorn.operator_asset_restores o
                WHERE o.tenant_id = $3::uuid AND o.artifact_hash = c.playback_artifact_hash
-                 AND o.committed_at IS NOT NULL AND o.attempt_id <> $4::uuid
+                 AND o.committed_at IS NOT NULL
+                 AND (o.attempt_id <> $4::uuid OR NOT o.segment_repair)
                  AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
-                 AND NOT EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
-                                 WHERE d.tenant_id = o.tenant_id AND d.artifact_hash = c.artifact_hash
-                                   AND o.attempt_id = ANY(d.settled_restore_attempts))) AS restored
+                 AND NOT o.provenance_recorded) AS restored
     FROM foghorn.dvr_chapters c
     WHERE c.artifact_hash = $1::text AND c.chapter_id = $2::text
 ), judged AS (
     SELECT s.sequence, s.media_start_ms, s.media_end_ms,
-           s.segment_name = ANY($5::text[]) AS settled,
+           COALESCE(s.segment_name = ANY($5::text[])
+                    OR s.segment_name = ANY($6::text[]), false) AS settled,
            (ch.restored
             OR s.sequence = ANY(ch.source_omitted_sequences)
             OR s.sequence > COALESCE(ch.source_max_sequence, s.sequence)
@@ -703,7 +748,7 @@ SET source_max_sequence = CASE WHEN d.source_max_sequence IS NULL THEN NULL
     actual_media_start_ms = LEAST(COALESCE(d.actual_media_start_ms, b.lo), b.lo),
     actual_media_end_ms = GREATEST(COALESCE(d.actual_media_end_ms, b.hi), b.hi)
 FROM bounds b
-WHERE d.artifact_hash = $1::text AND d.chapter_id = $2::text AND b.max_seq IS NOT NULL
+WHERE d.artifact_hash = $1::text AND d.chapter_id = $2::text
 `
 
 type RecordRepairedChapterProvenanceParams struct {
@@ -712,6 +757,7 @@ type RecordRepairedChapterProvenanceParams struct {
 	TenantID         string   `db:"tenant_id" json:"tenant_id"`
 	RestoreAttemptID string   `db:"restore_attempt_id" json:"restore_attempt_id"`
 	SegmentNames     []string `db:"segment_names" json:"segment_names"`
+	CoveredNames     []string `db:"covered_names" json:"covered_names"`
 }
 
 // The chapter's published media now holds the settled segments: its
@@ -720,8 +766,12 @@ type RecordRepairedChapterProvenanceParams struct {
 // still lacking. Before any column changes, every row whose media starts in
 // the chapter's range is judged as the splice listing judges it: lacking when
 // omitted, above source_max_sequence, outside the media span, or when an
-// operator restore other than the settled one replaced the media after the
-// chapter's last finalize and no repair settled it. Then source_max_sequence
+// operator restore replaced the media after the chapter's last finalize with
+// no recorded provenance, other than the segment repair's restore being
+// settled (a plain restore, the settled one included, says nothing of what its
+// file holds). The settled rows are the stored ones the restore's media filled
+// (segment_names) and those the CLI's probe found the media holding
+// (covered_names). Then source_max_sequence
 // rises to the highest settled sequence (it stays NULL when unset), the media
 // span widens to the settled media, and source_omitted_sequences becomes
 // exactly the lacking rows the settle did not name, whatever their status.
@@ -735,6 +785,7 @@ func (q *Queries) RecordRepairedChapterProvenance(ctx context.Context, arg Recor
 		arg.TenantID,
 		arg.RestoreAttemptID,
 		pq.Array(arg.SegmentNames),
+		pq.Array(arg.CoveredNames),
 	)
 	return err
 }
@@ -760,6 +811,26 @@ func (q *Queries) RecordRepairedChapterRebuilt(ctx context.Context, arg RecordRe
 		arg.ArtifactHash,
 		arg.ChapterID,
 	)
+	return err
+}
+
+const recordRestoreProvenance = `-- name: RecordRestoreProvenance :exec
+UPDATE foghorn.operator_asset_restores
+SET provenance_recorded = TRUE
+WHERE tenant_id = $1::uuid AND artifact_hash = $2
+  AND attempt_id = $3::uuid AND committed_at IS NOT NULL
+`
+
+type RecordRestoreProvenanceParams struct {
+	TenantID             string `db:"tenant_id" json:"tenant_id"`
+	PlaybackArtifactHash string `db:"playback_artifact_hash" json:"playback_artifact_hash"`
+	AttemptID            string `db:"attempt_id" json:"attempt_id"`
+}
+
+// The settle recorded in the chapter's provenance which segments the
+// restore's media holds: no reader treats it as an unrecorded restore again.
+func (q *Queries) RecordRestoreProvenance(ctx context.Context, arg RecordRestoreProvenanceParams) error {
+	_, err := q.db.ExecContext(ctx, recordRestoreProvenance, arg.TenantID, arg.PlaybackArtifactHash, arg.AttemptID)
 	return err
 }
 

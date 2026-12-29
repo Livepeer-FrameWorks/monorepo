@@ -148,9 +148,13 @@ WHERE ((c.state = 'closed'
 ORDER BY c.created_at, c.chapter_id LIMIT sqlc.arg(batch_limit);
 
 -- name: ListDVRChaptersNeedingReclaim :many
+-- A chapter whose published media an operator restore replaced without a
+-- recorded provenance is left out: no segment is known to be held by it, so
+-- nothing is reclaimed and it is not marked reclaimed on the version before.
 SELECT sqlc.embed(c)
 FROM foghorn.dvr_chapters c
 WHERE c.state = 'frozen'
+  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL
   AND (c.reclaim_started_at IS NULL OR c.reclaim_started_at < NOW() - make_interval(secs => $1))
   AND EXISTS (SELECT 1 FROM foghorn.artifacts p
     WHERE p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'

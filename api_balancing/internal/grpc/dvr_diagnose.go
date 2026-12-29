@@ -109,7 +109,7 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 	for _, g := range gaps {
 		resp.Segments.Gaps = append(resp.Segments.Gaps, &foghornpb.DVRSegmentGap{StartMs: g.StartMs, EndMs: g.EndMs, NextSequence: g.NextSequence})
 	}
-	splice, err := control.ListDVRChaptersAwaitingSpliceOn(ctx, s.db, rec.TenantID, dvrHash)
+	splice, err := control.ListDVRChapterShortfallsOn(ctx, s.db, rec.TenantID, dvrHash)
 	if err != nil {
 		return nil, s.dvrDiagnosisError(err, dvrHash, "chapters awaiting a splice")
 	}
@@ -140,8 +140,11 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 			PlaybackDtshStatus:   c.PlaybackDtshStatus,
 			PlaybackSyncError:    c.PlaybackSyncError,
 		}
-		if sp, ok := spliceByChapter[c.ChapterID]; ok {
+		if sp, ok := spliceByChapter[c.ChapterID]; ok && len(sp.Lacking) > 0 {
 			ch.SpliceReason, ch.SpliceSegments = sp.Reason, sp.Lacking
+		}
+		if sp, ok := spliceByChapter[c.ChapterID]; ok && sp.UnrecordedRestoreAttemptID != "" {
+			ch.UnrecordedRestore = sp.Reason
 		}
 		if c.PlaybackDtshSynced.Valid {
 			ch.PlaybackDtshSynced = &c.PlaybackDtshSynced.Bool

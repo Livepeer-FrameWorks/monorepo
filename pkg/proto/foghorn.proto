@@ -257,6 +257,15 @@ message DVRSegmentRepairChapter {
   // settled it yet. When the published media already holds repaired lacking
   // rows, the CLI settles them with it.
   string restore_attempt_id = 13;
+  // The operator restore of any kind that replaced the published media after
+  // the chapter's last finalize while no settle recorded which segments it
+  // holds: until then no segment counts as held by the chapter's media.
+  string unrecorded_restore_attempt_id = 14;
+  // With unrecorded_restore_attempt_id or rebuilt_from_published: every
+  // ledger row whose media starts in the chapter's range, of any status
+  // (name and media range only), for the CLI to name the rows the published
+  // file holds.
+  repeated DVRSegmentRepairRow ledger = 15;
 }
 
 message PlanDVRSegmentRepairResponse {
@@ -309,10 +318,15 @@ message SettleDVRSegmentRepairChapterRequest {
   repeated string segment_names = 4;
   // Ledger gaps the rebuilt media still has in the chapter's range.
   int32 remaining_gaps = 5;
-  // The operator restore that published the rebuilt media. It must be the
-  // playback artifact's latest committed restore, published by a segment
-  // repair.
+  // The operator restore that published the chapter's media. It must be the
+  // playback artifact's latest committed restore; when segment_names is not
+  // empty, one published by a segment repair.
   string restore_attempt_id = 6;
+  // Rows of any status whose whole range that media holds on every main
+  // track, by the CLI's probe of the published file. The settle records them
+  // as held in the chapter's provenance and changes nothing else about them;
+  // only segment_names have their stored copies queued for deletion.
+  repeated string covered_segment_names = 7;
 }
 
 message SettleDVRSegmentRepairChapterResponse {
@@ -917,6 +931,10 @@ message DVRChapterDiagnosis {
   // restore-segments, which splices them into the published media, adds them.
   string splice_reason = 25;
   repeated string splice_segments = 26;
+  // An operator restore replaced the chapter's published media and no settle
+  // recorded which segments it holds: no segment counts as held, so reclaim
+  // keeps every copy. asset restore-segments records them.
+  string unrecorded_restore = 27;
 }
 
 message DVRPendingFinalize {

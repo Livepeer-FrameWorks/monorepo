@@ -24,7 +24,7 @@ func heldSegmentRows(status string, segments ...[2]string) *sqlmock.Rows {
 	for i, seg := range segments {
 		start := int64(i) * 3000
 		rows.AddRow(seg[0], "dvr/"+seg[0], int64(i), start, start+3000, time.Unix(0, 0),
-			status, "", true, "ch-1", "frozen", int64(0), int64(12000), int64(3), "{}", nil, seg[1])
+			status, "", true, "ch-1", "frozen", int64(0), int64(12000), int64(3), "{}", nil, false, seg[1])
 	}
 	return rows
 }

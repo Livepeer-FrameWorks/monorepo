@@ -66,7 +66,8 @@ func expectReclaimedPage(mock sqlmock.Sqlmock, dvr string, from int64, rows ...[
 	mock.ExpectQuery(`name: ListReclaimedDVRSegmentsFrom`).WithArgs(dvr, from, int32(misreclaimRepairSegments)).WillReturnRows(segments)
 	mock.ExpectQuery(`name: ListDVRChapterArtifactsBetween`).WillReturnRows(sqlmock.NewRows([]string{
 		"start_ms", "end_ms", "state", "actual_media_start_ms", "actual_media_end_ms", "source_max_sequence", "source_omitted_sequences",
-	}).AddRow(int64(0), int64(60000), "reclaimed", int64(0), int64(6000), int64(1), "{}"))
+		"media_unrecorded",
+	}).AddRow(int64(0), int64(60000), "reclaimed", int64(0), int64(6000), int64(1), "{}", false))
 }
 
 // A reclaimed row claims both copies of its segment are gone and the chapter

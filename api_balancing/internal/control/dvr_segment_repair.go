@@ -346,17 +346,33 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read chapters: %v", err)
 	}
-	shortfalls, err := listDVRChapterShortfalls(ctx, db, rec.tenantID, rec.hash)
+	shortfalls, err := ListDVRChapterShortfallsOn(ctx, db, rec.tenantID, rec.hash)
 	if err != nil {
 		return nil, status.Errorf(codes.Unavailable, "read chapter ledger supply: %v", err)
 	}
 	spliced := map[string]bool{}
 	shortfall := map[string]string{}
 	restore := map[string]string{}
+	unrecorded := map[string]string{}
+	ids := make([]string, 0, len(shortfalls))
 	for _, c := range shortfalls {
 		spliced[c.ChapterID] = true
 		shortfall[c.ChapterID] = c.Reason
 		restore[c.ChapterID] = c.RestoreAttemptID
+		unrecorded[c.ChapterID] = c.UnrecordedRestoreAttemptID
+		ids = append(ids, c.ChapterID)
+	}
+	ledger := map[string][]*foghornpb.DVRSegmentRepairRow{}
+	if len(ids) > 0 {
+		rows, ledgerErr := q.ListDVRChapterLedgerRows(ctx, foghorndb.ListDVRChapterLedgerRowsParams{TenantID: rec.tenantID, ArtifactHash: rec.hash, ChapterIds: ids})
+		if ledgerErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read chapter ledger rows: %v", ledgerErr)
+		}
+		for _, r := range rows {
+			ledger[r.ChapterID] = append(ledger[r.ChapterID], &foghornpb.DVRSegmentRepairRow{
+				SegmentName: r.SegmentName, MediaStartMs: r.MediaStartMs, MediaEndMs: r.MediaEndMs,
+			})
+		}
 	}
 	lacking, err := q.ListDVRSegmentsLackedByPublishedChapters(ctx, foghorndb.ListDVRSegmentsLackedByPublishedChaptersParams{TenantID: rec.tenantID, ArtifactHash: rec.hash})
 	if err != nil {
@@ -382,6 +398,7 @@ func segmentRepairChapters(ctx context.Context, q *foghorndb.Queries, rec segmen
 			StartMs: c.StartMs, EndMs: c.EndMs, ActualMediaStartMs: c.ActualMediaStartMs, ActualMediaEndMs: c.ActualMediaEndMs,
 			DurationMs: c.DurationMs, Lacking: byChapter[c.ChapterID], RebuiltFromPublished: spliced[c.ChapterID],
 			LedgerShortfall: shortfall[c.ChapterID], RestoreAttemptId: restore[c.ChapterID],
+			UnrecordedRestoreAttemptId: unrecorded[c.ChapterID], Ledger: ledger[c.ChapterID],
 		})
 	}
 	return out, nil
@@ -580,9 +597,10 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 	if err != nil {
 		return nil, err
 	}
-	names := req.GetSegmentNames()
-	if req.GetChapterId() == "" || len(names) == 0 || len(names) > segmentRepairMaxFiles {
-		return nil, status.Error(codes.InvalidArgument, "a chapter and its repaired segments are required")
+	names, covered := req.GetSegmentNames(), req.GetCoveredSegmentNames()
+	// A settle naming no row records that the restored media holds none.
+	if req.GetChapterId() == "" || len(names) > segmentRepairMaxFiles || len(covered) > segmentRepairMaxFiles {
+		return nil, status.Error(codes.InvalidArgument, "a chapter is required, and at most the repair limit of segments")
 	}
 	if _, parseErr := uuid.Parse(req.GetRestoreAttemptId()); parseErr != nil {
 		return nil, status.Error(codes.InvalidArgument, "the restore that published the rebuilt media is required")
@@ -591,13 +609,15 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 	if err != nil {
 		return nil, err
 	}
-	splice, err := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
-	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "read chapter ledger supply: %v", err)
-	}
-	if !slices.ContainsFunc(splice, func(c DVRChapterAwaitingSplice) bool { return c.ChapterID == req.GetChapterId() }) {
-		return nil, status.Errorf(codes.FailedPrecondition,
-			"chapter is %s and lacks no stored segment its ledger cannot rebuild; only such a chapter's media is rebuilt by the operator", chapter.State)
+	if len(names) > 0 {
+		splice, spliceErr := ListDVRChaptersAwaitingSplice(ctx, rec.tenantID, rec.hash)
+		if spliceErr != nil {
+			return nil, status.Errorf(codes.Unavailable, "read chapter ledger supply: %v", spliceErr)
+		}
+		if !slices.ContainsFunc(splice, func(c DVRChapterAwaitingSplice) bool { return c.ChapterID == req.GetChapterId() }) {
+			return nil, status.Errorf(codes.FailedPrecondition,
+				"chapter is %s and lacks no stored segment its ledger cannot rebuild; only such a chapter's media is rebuilt by the operator", chapter.State)
+		}
 	}
 	if settleChecked != nil {
 		settleChecked()
@@ -623,14 +643,17 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 		if checkErr != nil {
 			return checkErr
 		}
-		stored, readErr := qtx.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
-			ArtifactHash: rec.hash, SegmentNames: names, StartMs: locked.StartMs, EndMs: locked.EndMs,
-		})
-		if readErr != nil {
-			return readErr
-		}
-		if len(stored) == 0 {
-			return nil
+		var stored []foghorndb.ListStoredDVRSegmentsInRangeRow
+		if len(names) > 0 {
+			var readErr error
+			if stored, readErr = qtx.ListStoredDVRSegmentsInRange(ctx, foghorndb.ListStoredDVRSegmentsInRangeParams{
+				ArtifactHash: rec.hash, SegmentNames: names, StartMs: locked.StartMs, EndMs: locked.EndMs,
+			}); readErr != nil {
+				return readErr
+			}
+			if len(stored) == 0 {
+				return nil
+			}
 		}
 		settle := make([]string, 0, len(stored))
 		for _, s := range stored {
@@ -640,14 +663,22 @@ func SettleDVRSegmentRepairChapter(ctx context.Context, req *foghornpb.SettleDVR
 			keys = append(keys, s.S3Key)
 			settle = append(settle, s.SegmentName)
 		}
-		if markErr := EnqueueStagingCleanupsTx(ctx, tx, keys); markErr != nil {
-			return markErr
-		}
 		// The provenance is judged first, against the columns before the settle.
 		if markErr := qtx.RecordRepairedChapterProvenance(ctx, foghorndb.RecordRepairedChapterProvenanceParams{
 			TenantID: rec.tenantID, RestoreAttemptID: req.GetRestoreAttemptId(), ArtifactHash: rec.hash,
-			ChapterID: req.GetChapterId(), SegmentNames: settle,
+			ChapterID: req.GetChapterId(), SegmentNames: settle, CoveredNames: covered,
 		}); markErr != nil {
+			return markErr
+		}
+		if markErr := qtx.RecordRestoreProvenance(ctx, foghorndb.RecordRestoreProvenanceParams{
+			TenantID: rec.tenantID, PlaybackArtifactHash: chapter.PlaybackArtifactHash, AttemptID: req.GetRestoreAttemptId(),
+		}); markErr != nil {
+			return markErr
+		}
+		if len(settle) == 0 {
+			return nil
+		}
+		if markErr := EnqueueStagingCleanupsTx(ctx, tx, keys); markErr != nil {
 			return markErr
 		}
 		var markErr error
@@ -692,7 +723,10 @@ func checkSettlePublication(ctx context.Context, q *foghorndb.Queries, rec segme
 	if err != nil {
 		return chapter, status.Errorf(codes.Unavailable, "read chapter: %v", err)
 	}
-	if chapter.RestoreAttemptID != req.GetRestoreAttemptId() || !chapter.RestoreSegmentRepair {
+	// A settle that names no stored copy to delete only records what the
+	// media holds, so it may name a plain restore; one that deletes copies
+	// needs media a segment repair built with them.
+	if chapter.RestoreAttemptID != req.GetRestoreAttemptId() || (len(req.GetSegmentNames()) > 0 && !chapter.RestoreSegmentRepair) {
 		return chapter, status.Error(codes.FailedPrecondition,
 			"the named restore is not the latest committed restore of the chapter's media published by a segment repair, so that media may not hold the segments")
 	}

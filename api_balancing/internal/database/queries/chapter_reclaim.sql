@@ -27,7 +27,9 @@ LIMIT 50;
 -- node that holds it (empty for a row recorded before segments carried their
 -- node), whether every chapter it overlaps is frozen or reclaimed, and the
 -- chapter that owns it: the one whose range holds its media start. The caller
--- deletes a segment only when that chapter's finalized artifact holds it.
+-- deletes a segment only when that chapter's finalized artifact holds it,
+-- which no segment is while an operator restore replaced the chapter's media
+-- without a recorded provenance (owner_media_unrecorded).
 SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        s.media_start_ms, s.media_end_ms, s.created_at,
        s.status, COALESCE(s.drop_reason, '')::text AS drop_reason,
@@ -45,6 +47,7 @@ SELECT s.segment_name, COALESCE(s.s3_key, '')::text AS s3_key, s.sequence,
        o.source_max_sequence AS owner_source_max_sequence,
        COALESCE(o.source_omitted_sequences, '{}')::bigint[] AS owner_source_omitted_sequences,
        o.finalize_started_at AS owner_finalize_started_at,
+       (foghorn.dvr_chapter_unrecorded_restore_ms(o.chapter_id) IS NOT NULL)::boolean AS owner_media_unrecorded,
        COALESCE(s.node_id, '')::text AS node_id
 FROM foghorn.dvr_segments AS s
 LEFT JOIN LATERAL (
@@ -121,7 +124,8 @@ LIMIT sqlc.arg(page_size);
 -- each one's finalized artifact holds. The repair pass reads them once for a
 -- page of segments instead of looking the owner up for every segment.
 SELECT start_ms, end_ms, state, actual_media_start_ms, actual_media_end_ms,
-       source_max_sequence, source_omitted_sequences
+       source_max_sequence, source_omitted_sequences,
+       (foghorn.dvr_chapter_unrecorded_restore_ms(chapter_id) IS NOT NULL)::boolean AS media_unrecorded
 FROM foghorn.dvr_chapters
 WHERE artifact_hash = sqlc.arg(artifact_hash)
   AND start_ms <= sqlc.arg(last_media_start_ms)

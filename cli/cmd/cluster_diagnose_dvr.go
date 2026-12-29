@@ -420,6 +420,9 @@ func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashRespons
 		if c.GetSpliceReason() != "" {
 			_, _ = fmt.Fprintf(w, "    lacks %d stored segments only a splice adds (asset restore-segments): %s\n", len(c.GetSpliceSegments()), c.GetSpliceReason())
 		}
+		if c.GetUnrecordedRestore() != "" {
+			_, _ = fmt.Fprintf(w, "    holds no segment on record until asset restore-segments records what its restored media holds; reclaim keeps every copy: %s\n", c.GetUnrecordedRestore())
+		}
 	}
 
 	_, _ = fmt.Fprintf(w, "\nFinalize queue (%d)\n", len(d.GetPendingFinalize()))

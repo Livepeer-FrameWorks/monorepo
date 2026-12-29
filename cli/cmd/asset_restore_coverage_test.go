@@ -1,0 +1,103 @@
+package cmd
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
+)
+
+// probeOutput writes ffprobe compact output for a video track (stream 0) and
+// an audio track (stream 1) whose packets cover the given runs, video in
+// 40 ms packets and audio in 20 ms ones.
+func probeOutput(video, audio []mediaSpan) string {
+	var b strings.Builder
+	b.WriteString("stream|index=0|codec_name=h264|codec_type=video\nstream|index=1|codec_name=aac|codec_type=audio\n")
+	for stream, runs := range [][]mediaSpan{video, audio} {
+		step := int64(40 - 20*stream)
+		for _, r := range runs {
+			for at := r.StartMs; at < r.EndMs; at += step {
+				fmt.Fprintf(&b, "packet|stream_index=%d|pts_time=%.3f|duration_time=%.3f\n", stream, float64(at)/1000, float64(step)/1000)
+			}
+		}
+	}
+	return b.String()
+}
+
+func chapterLedgerRows(n int) []*foghornpb.DVRSegmentRepairRow {
+	rows := make([]*foghornpb.DVRSegmentRepairRow, 0, n)
+	for i := range n {
+		rows = append(rows, &foghornpb.DVRSegmentRepairRow{
+			SegmentName: fmt.Sprintf("%d.ts", i), MediaStartMs: 50000 + int64(i)*6000, MediaEndMs: 50000 + int64(i+1)*6000,
+		})
+	}
+	return rows
+}
+
+// A row counts as held by a restored file only when every main track has
+// media over the row's whole range, not when the file is long enough: a hole
+// exactly at one segment, on either track, leaves that segment uncovered.
+func TestCoverageNamesOnlyRowsEveryTrackHolds(t *testing.T) {
+	// File timeline: the ledger's minus the chapter's media start, 50000.
+	tracks, err := coverageTracksFromProbe(probeOutput(
+		[]mediaSpan{{0, 12000}, {18000, 36000}}, // video lacks 2.ts
+		[]mediaSpan{{0, 30000}},                 // audio lacks 5.ts
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := coveredLedgerRows(tracks, chapterLedgerRows(6), 50000)
+	if want := []string{"0.ts", "1.ts", "3.ts", "4.ts"}; !slices.Equal(got, want) {
+		t.Fatalf("covered %v, want %v: 2.ts has no video, 5.ts no audio", got, want)
+	}
+}
+
+type fakeCoverageClient struct {
+	plan    *foghornpb.PlanDVRSegmentRepairResponse
+	settles []*foghornpb.SettleDVRSegmentRepairChapterRequest
+}
+
+func (f *fakeCoverageClient) PlanDVRSegmentRepair(context.Context, *foghornpb.PlanDVRSegmentRepairRequest) (*foghornpb.PlanDVRSegmentRepairResponse, error) {
+	return f.plan, nil
+}
+
+func (f *fakeCoverageClient) SettleDVRSegmentRepairChapter(_ context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
+	f.settles = append(f.settles, req)
+	return &foghornpb.SettleDVRSegmentRepairChapterResponse{}, nil
+}
+
+// asset restore of a chapter records, right after the publish, which ledger
+// rows the file it published holds, naming them only: nothing is deleted.
+func TestAssetRestoreRecordsWhatARestoredChapterHolds(t *testing.T) {
+	prev := probeCoverageTracks
+	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
+		return [][]mediaSpan{{{0, 12000}}}, nil
+	}
+	t.Cleanup(func() { probeCoverageTracks = prev })
+	fake := &fakeCoverageClient{plan: &foghornpb.PlanDVRSegmentRepairResponse{Chapters: []*foghornpb.DVRSegmentRepairChapter{{
+		ChapterId: "c1", PlaybackArtifactHash: "pb1", ActualMediaStartMs: 50000,
+		UnrecordedRestoreAttemptId: "attempt-1", Ledger: chapterLedgerRows(4),
+	}}}}
+	identity := &commodorepb.AdminResolveAssetResponse{TenantId: "t", ArtifactHash: "pb1", DvrHash: "dvr1"}
+	var out bytes.Buffer
+	if err := recordRestoredChapterCoverage(context.Background(), &out, fake, identity, "/backup.mkv", "attempt-1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fake.settles) != 1 {
+		t.Fatalf("settles %v, want one", fake.settles)
+	}
+	s := fake.settles[0]
+	if s.GetRestoreAttemptId() != "attempt-1" || len(s.GetSegmentNames()) != 0 || !slices.Equal(s.GetCoveredSegmentNames(), []string{"0.ts", "1.ts"}) {
+		t.Fatalf("settle %v, want 0.ts and 1.ts covered by attempt-1 and no copy deleted", s)
+	}
+	// Another restore of the chapter, or another artifact, records nothing.
+	fake.settles = nil
+	if err := recordRestoredChapterCoverage(context.Background(), &out, fake, identity, "/backup.mkv", "attempt-2"); err != nil || len(fake.settles) != 0 {
+		t.Fatalf("a restore Foghorn does not list recorded %v (err %v)", fake.settles, err)
+	}
+}

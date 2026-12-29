@@ -129,10 +129,7 @@ WITH requeued AS (
              AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
              AND NOT (s.sequence = ANY(c.source_omitted_sequences)
                OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
-      AND NOT EXISTS (
-            SELECT 1 FROM foghorn.operator_asset_restores o
-            WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
-              AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz))
+      AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL
     RETURNING c.chapter_id, c.finalize_attempts
 )
 SELECT chapter_id, finalize_attempts FROM requeued ORDER BY chapter_id;

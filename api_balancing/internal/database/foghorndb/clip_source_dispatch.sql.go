@@ -95,18 +95,23 @@ func (q *Queries) ListActiveDVRRecordingNodes(ctx context.Context, artifactHash 
 const listDVRChapterOverlaps = `-- name: ListDVRChapterOverlaps :many
 SELECT COALESCE(c.playback_artifact_hash, '')::text AS playback_artifact_hash,
        GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)::bigint AS overlap_start,
-       LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)::bigint AS overlap_end,
+       LEAST(m.end_ms, $2::bigint)::bigint AS overlap_end,
        COALESCE(c.actual_media_start_ms, 0)::bigint AS media_start_ms,
        COALESCE(l.starts, '{}')::bigint[] AS lacking_starts,
        COALESCE(l.ends, '{}')::bigint[] AS lacking_ends,
        a.artifact_hash AS dvr_artifact_hash
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts a ON a.artifact_hash = c.artifact_hash
+CROSS JOIN LATERAL (SELECT foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) AS restored_ms) u
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN u.restored_ms > 0 THEN COALESCE(c.actual_media_start_ms, c.start_ms) + u.restored_ms
+                ELSE COALESCE(c.actual_media_end_ms, c.end_ms) END AS end_ms
+) m
 LEFT JOIN LATERAL (
     SELECT array_agg(s.media_start_ms ORDER BY s.media_start_ms) AS starts,
            array_agg(s.media_end_ms ORDER BY s.media_start_ms) AS ends
     FROM foghorn.dvr_segments s
-    WHERE s.artifact_hash = c.artifact_hash
+    WHERE s.artifact_hash = c.artifact_hash AND u.restored_ms IS NULL
       AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
       AND s.media_end_ms > $1::bigint AND s.media_start_ms < $2::bigint
       AND (s.sequence = ANY(c.source_omitted_sequences)
@@ -120,9 +125,9 @@ WHERE a.artifact_type = 'dvr'
     OR (c.state = 'closed' AND EXISTS (
           SELECT 1 FROM foghorn.artifacts v
           WHERE v.artifact_hash = c.playback_artifact_hash AND v.status = 'ready')))
-  AND COALESCE(c.actual_media_end_ms, c.end_ms) > $1::bigint
+  AND m.end_ms > $1::bigint
   AND COALESCE(c.actual_media_start_ms, c.start_ms) < $2::bigint
-ORDER BY (LEAST(COALESCE(c.actual_media_end_ms, c.end_ms), $2::bigint)
+ORDER BY (LEAST(m.end_ms, $2::bigint)
         - GREATEST(COALESCE(c.actual_media_start_ms, c.start_ms), $1::bigint)) DESC
 LIMIT 16
 `
@@ -151,7 +156,11 @@ type ListDVRChapterOverlapsRow struct {
 // served version, and that version is replaced when the attempt completes.
 // Each row carries the media ranges inside the overlap that the served version
 // lacks: segments the dispatch left out or recorded after it, and the parent
-// DVR the chapter belongs to.
+// DVR the chapter belongs to. While an operator restore replaced the served
+// media without a recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms),
+// the chapter's columns describe the version before it: the served media is
+// taken to run from the chapter's media start for the duration the restore
+// published, and no hole is known in it.
 func (q *Queries) ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRChapterOverlaps,
 		arg.ClipStartMs,

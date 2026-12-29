@@ -822,6 +822,9 @@ type Querier interface {
 	// each one's finalized artifact holds. The repair pass reads them once for a
 	// page of segments instead of looking the owner up for every segment.
 	ListDVRChapterArtifactsBetween(ctx context.Context, arg ListDVRChapterArtifactsBetweenParams) ([]ListDVRChapterArtifactsBetweenRow, error)
+	// Every row of the recording whose media starts in a chapter's range, with
+	// that chapter, for the CLI to name the rows a published file holds.
+	ListDVRChapterLedgerRows(ctx context.Context, arg ListDVRChapterLedgerRowsParams) ([]ListDVRChapterLedgerRowsRow, error)
 	// Per chapter of a tenant's recording whose media is published: what the
 	// ledger can supply of the media its artifact holds, as
 	// RequeueDVRChaptersForStoredSegments reads it. held_unstored counts held
@@ -831,7 +834,8 @@ type Querier interface {
 	// operator restore last replaced the published media after the chapter's last
 	// finalize, restore_attempt_id its attempt, restore_segment_repair whether a
 	// segment repair published it, restored_duration_ms the duration it
-	// published, and restore_settled whether a segment repair settled it. Unless settled, the
+	// published, and restore_settled whether a settle recorded which segments it
+	// holds (foghorn.dvr_chapter_unrecorded_restore_ms). Unless settled, the
 	// chapter's span, source_max_sequence and omitted list describe the version
 	// before it, so lacking lists every stored segment in its range. Otherwise
 	// lacking lists the stored segments the artifact lacks.
@@ -843,13 +847,20 @@ type Querier interface {
 	// served version, and that version is replaced when the attempt completes.
 	// Each row carries the media ranges inside the overlap that the served version
 	// lacks: segments the dispatch left out or recorded after it, and the parent
-	// DVR the chapter belongs to.
+	// DVR the chapter belongs to. While an operator restore replaced the served
+	// media without a recorded provenance (foghorn.dvr_chapter_unrecorded_restore_ms),
+	// the chapter's columns describe the version before it: the served media is
+	// taken to run from the chapter's media start for the duration the restore
+	// published, and no hole is known in it.
 	ListDVRChapterOverlaps(ctx context.Context, arg ListDVRChapterOverlapsParams) ([]ListDVRChapterOverlapsRow, error)
 	ListDVRChaptersForArtifact(ctx context.Context, arg ListDVRChaptersForArtifactParams) ([]ListDVRChaptersForArtifactRow, error)
 	// A closed chapter whose last attempt since its reset failed waits before it
 	// is dispatched again: retry_base_secs after the first failure, doubling per
 	// failure up to retry_max_secs. A reset starts the count over.
 	ListDVRChaptersNeedingFinalization(ctx context.Context, arg ListDVRChaptersNeedingFinalizationParams) ([]ListDVRChaptersNeedingFinalizationRow, error)
+	// A chapter whose published media an operator restore replaced without a
+	// recorded provenance is left out: no segment is known to be held by it, so
+	// nothing is reclaimed and it is not marked reclaimed on the version before.
 	ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error)
 	ListDVRCoverageSegments(ctx context.Context, arg ListDVRCoverageSegmentsParams) ([]ListDVRCoverageSegmentsRow, error)
 	ListDVRDispatchNodes(ctx context.Context, artifactHash string) ([]ListDVRDispatchNodesRow, error)
@@ -878,8 +889,8 @@ type Querier interface {
 	// Stored rows whose media starts in the range of a chapter with published
 	// media that its media may not hold: recorded after its finalize attempt
 	// read the ledger, left out by it, or outside its media span, or every stored
-	// row once an operator restore that no repair settled replaced the media
-	// after its last finalize.
+	// row while an operator restore replaced the media after its last finalize
+	// and no settle recorded what it holds (foghorn.dvr_chapter_unrecorded_restore_ms).
 	ListDVRSegmentsLackedByPublishedChapters(ctx context.Context, arg ListDVRSegmentsLackedByPublishedChaptersParams) ([]ListDVRSegmentsLackedByPublishedChaptersRow, error)
 	ListDVRSegmentsOwnedByChapter(ctx context.Context, arg ListDVRSegmentsOwnedByChapterParams) ([]FoghornDvrSegment, error)
 	ListDVRStopClaimsByGeneration(ctx context.Context, arg ListDVRStopClaimsByGenerationParams) ([]ListDVRStopClaimsByGenerationRow, error)
@@ -1056,7 +1067,9 @@ type Querier interface {
 	// node that holds it (empty for a row recorded before segments carried their
 	// node), whether every chapter it overlaps is frozen or reclaimed, and the
 	// chapter that owns it: the one whose range holds its media start. The caller
-	// deletes a segment only when that chapter's finalized artifact holds it.
+	// deletes a segment only when that chapter's finalized artifact holds it,
+	// which no segment is while an operator restore replaced the chapter's media
+	// without a recorded provenance (owner_media_unrecorded).
 	ListReclaimableDVRSegments(ctx context.Context, arg ListReclaimableDVRSegmentsParams) ([]ListReclaimableDVRSegmentsRow, error)
 	// One page of a recording's reclaimed segments in sequence order. A recording
 	// can hold hundreds of thousands, so the repair pass never lists it whole.
@@ -1519,9 +1532,7 @@ type Querier interface {
 	RecordOperatorRestoreDurations(ctx context.Context, arg RecordOperatorRestoreDurationsParams) error
 	RecordOperatorRetentionAudit(ctx context.Context, arg RecordOperatorRetentionAuditParams) error
 	RecordPublicationPair(ctx context.Context, arg RecordPublicationPairParams) error
-	// The restore whose media now holds the settled segments describes the
-	// chapter: the splice listing stops treating it as a restore after the
-	// chapter's last finalize.
+	// Audit: the repairs whose segments the restore's media settled.
 	RecordRepairSettledRestore(ctx context.Context, arg RecordRepairSettledRestoreParams) error
 	// The chapter's published media now holds the settled segments: its
 	// provenance says so, as for segments its dispatch read, and it says every
@@ -1529,8 +1540,12 @@ type Querier interface {
 	// still lacking. Before any column changes, every row whose media starts in
 	// the chapter's range is judged as the splice listing judges it: lacking when
 	// omitted, above source_max_sequence, outside the media span, or when an
-	// operator restore other than the settled one replaced the media after the
-	// chapter's last finalize and no repair settled it. Then source_max_sequence
+	// operator restore replaced the media after the chapter's last finalize with
+	// no recorded provenance, other than the segment repair's restore being
+	// settled (a plain restore, the settled one included, says nothing of what its
+	// file holds). The settled rows are the stored ones the restore's media filled
+	// (segment_names) and those the CLI's probe found the media holding
+	// (covered_names). Then source_max_sequence
 	// rises to the highest settled sequence (it stays NULL when unset), the media
 	// span widens to the settled media, and source_omitted_sequences becomes
 	// exactly the lacking rows the settle did not name, whatever their status.
@@ -1566,6 +1581,9 @@ type Querier interface {
 	// its new object is stored) does not replace one of the same size that names
 	// it; nothing is then sent.
 	RecordReplacedVersionPeerNotice(ctx context.Context, arg RecordReplacedVersionPeerNoticeParams) (int64, error)
+	// The settle recorded in the chapter's provenance which segments the
+	// restore's media holds: no reader treats it as an unrecorded restore again.
+	RecordRestoreProvenance(ctx context.Context, arg RecordRestoreProvenanceParams) error
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error

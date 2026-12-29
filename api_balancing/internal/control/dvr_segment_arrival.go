@@ -279,6 +279,9 @@ type DVRChapterAwaitingSplice struct {
 	// media after the chapter's last finalize, when a segment repair published
 	// it and no repair settled it.
 	RestoreAttemptID string
+	// UnrecordedRestoreAttemptID is that restore, of any kind, while no
+	// settle recorded which segments its media holds.
+	UnrecordedRestoreAttemptID string
 }
 
 // RebuildChaptersForArrivedDVRSegments gives the chapters that lack arrived
@@ -342,7 +345,7 @@ func ListDVRChaptersAwaitingSplice(ctx context.Context, tenantID, artifactHash s
 
 // ListDVRChaptersAwaitingSpliceOn is ListDVRChaptersAwaitingSplice on conn.
 func ListDVRChaptersAwaitingSpliceOn(ctx context.Context, conn foghorndb.DBTX, tenantID, artifactHash string) ([]DVRChapterAwaitingSplice, error) {
-	all, err := listDVRChapterShortfalls(ctx, conn, tenantID, artifactHash)
+	all, err := ListDVRChapterShortfallsOn(ctx, conn, tenantID, artifactHash)
 	if err != nil {
 		return nil, err
 	}
@@ -355,10 +358,10 @@ func ListDVRChaptersAwaitingSpliceOn(ctx context.Context, conn foghorndb.DBTX, t
 	return out, nil
 }
 
-// listDVRChapterShortfalls returns every chapter of the recording whose
+// ListDVRChapterShortfallsOn returns every chapter of the recording whose
 // published media the ledger cannot supply, with the reason and the stored
 // segments it lacks, which may be none yet.
-func listDVRChapterShortfalls(ctx context.Context, conn foghorndb.DBTX, tenantID, artifactHash string) ([]DVRChapterAwaitingSplice, error) {
+func ListDVRChapterShortfallsOn(ctx context.Context, conn foghorndb.DBTX, tenantID, artifactHash string) ([]DVRChapterAwaitingSplice, error) {
 	rows, err := foghorndb.New(conn).ListDVRChapterLedgerSupply(ctx, foghorndb.ListDVRChapterLedgerSupplyParams{TenantID: tenantID, ArtifactHash: artifactHash})
 	if err != nil {
 		return nil, fmt.Errorf("read chapter ledger supply: %w", err)
@@ -366,8 +369,9 @@ func listDVRChapterShortfalls(ctx context.Context, conn foghorndb.DBTX, tenantID
 	var out []DVRChapterAwaitingSplice
 	for _, r := range rows {
 		reason := chapterLedgerShortfall(r.HeldUnstored, r.LedgerRows, int64(r.SegmentCount))
-		var attempt string
+		var attempt, unrecorded string
 		if r.RestoredAt.Valid && !r.RestoreSettled {
+			unrecorded = r.RestoreAttemptID
 			if r.RestoreSegmentRepair {
 				attempt = r.RestoreAttemptID
 			}
@@ -375,7 +379,8 @@ func listDVRChapterShortfalls(ctx context.Context, conn foghorndb.DBTX, tenantID
 				r.RestoredAt.Time.UTC().Format(time.RFC3339), r.RestoredDurationMs)
 		}
 		if reason != "" {
-			out = append(out, DVRChapterAwaitingSplice{ChapterID: r.ChapterID, State: r.State, Lacking: r.Lacking, Reason: reason, RestoreAttemptID: attempt})
+			out = append(out, DVRChapterAwaitingSplice{ChapterID: r.ChapterID, State: r.State, Lacking: r.Lacking, Reason: reason,
+				RestoreAttemptID: attempt, UnrecordedRestoreAttemptID: unrecorded})
 		}
 	}
 	return out, nil

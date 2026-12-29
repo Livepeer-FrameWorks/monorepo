@@ -795,6 +795,7 @@ const listDVRChaptersNeedingReclaim = `-- name: ListDVRChaptersNeedingReclaim :m
 SELECT c.chapter_id, c.artifact_hash, c.mode, c.interval_seconds, c.start_ms, c.end_ms, c.is_current, c.state, c.playback_artifact_hash, c.playback_id, c.finalize_attempts, c.frozen_at, c.finalize_started_at, c.finalize_node_id, c.finalize_processes_json, c.last_failure_reason, c.reclaim_started_at, c.segment_count, c.has_gaps, c.actual_media_start_ms, c.actual_media_end_ms, c.created_at, c.finalize_attempts_at_reset, c.last_finalize_node_id, c.last_finalize_ended_at, c.source_max_sequence, c.source_omitted_sequences
 FROM foghorn.dvr_chapters c
 WHERE c.state = 'frozen'
+  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL
   AND (c.reclaim_started_at IS NULL OR c.reclaim_started_at < NOW() - make_interval(secs => $1))
   AND EXISTS (SELECT 1 FROM foghorn.artifacts p
     WHERE p.artifact_hash = c.artifact_hash AND p.artifact_type = 'dvr'
@@ -811,6 +812,9 @@ type ListDVRChaptersNeedingReclaimRow struct {
 	FoghornDvrChapter FoghornDvrChapter `db:"foghorn_dvr_chapter" json:"foghorn_dvr_chapter"`
 }
 
+// A chapter whose published media an operator restore replaced without a
+// recorded provenance is left out: no segment is known to be held by it, so
+// nothing is reclaimed and it is not marked reclaimed on the version before.
 func (q *Queries) ListDVRChaptersNeedingReclaim(ctx context.Context, arg ListDVRChaptersNeedingReclaimParams) ([]ListDVRChaptersNeedingReclaimRow, error) {
 	rows, err := q.db.QueryContext(ctx, listDVRChaptersNeedingReclaim, arg.Secs, arg.Limit)
 	if err != nil {

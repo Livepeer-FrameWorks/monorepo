@@ -125,12 +125,13 @@ WHERE c.chapter_id = (
 -- operator restore last replaced the published media after the chapter's last
 -- finalize, restore_attempt_id its attempt, restore_segment_repair whether a
 -- segment repair published it, restored_duration_ms the duration it
--- published, and restore_settled whether a segment repair settled it. Unless settled, the
+-- published, and restore_settled whether a settle recorded which segments it
+-- holds (foghorn.dvr_chapter_unrecorded_restore_ms). Unless settled, the
 -- chapter's span, source_max_sequence and omitted list describe the version
 -- before it, so lacking lists every stored segment in its range. Otherwise
 -- lacking lists the stored segments the artifact lacks.
 SELECT c.chapter_id, c.state, c.segment_count,
-       r.committed_at AS restored_at, COALESCE(r.settled, false)::boolean AS restore_settled,
+       r.committed_at AS restored_at, (foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL)::boolean AS restore_settled,
        COALESCE(r.attempt_id::text, '')::text AS restore_attempt_id,
        COALESCE(r.segment_repair, false)::boolean AS restore_segment_repair,
        COALESCE(r.restored_duration_ms, 0)::bigint AS restored_duration_ms,
@@ -152,7 +153,7 @@ SELECT c.chapter_id, c.state, c.segment_count,
                  FROM foghorn.dvr_segments s
                  WHERE s.artifact_hash = c.artifact_hash AND s.media_start_ms >= c.start_ms AND s.media_start_ms < c.end_ms
                    AND s.status IN ('uploaded', 'deleted_local') AND s.s3_key <> ''
-                   AND ((r.committed_at IS NOT NULL AND NOT r.settled)
+                   AND (foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NOT NULL
                      OR s.sequence = ANY(c.source_omitted_sequences)
                      OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
                      OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
@@ -160,10 +161,7 @@ SELECT c.chapter_id, c.state, c.segment_count,
 FROM foghorn.dvr_chapters c
 JOIN foghorn.artifacts p ON p.artifact_hash = c.artifact_hash AND p.tenant_id = sqlc.arg(tenant_id)::uuid
 LEFT JOIN LATERAL (
-    SELECT o.committed_at, o.restored_duration_ms, o.attempt_id, o.segment_repair,
-           EXISTS (SELECT 1 FROM foghorn.operator_dvr_segment_repairs d
-                   WHERE d.tenant_id = p.tenant_id AND d.artifact_hash = c.artifact_hash
-                     AND o.attempt_id = ANY(d.settled_restore_attempts)) AS settled
+    SELECT o.committed_at, o.restored_duration_ms, o.attempt_id, o.segment_repair
     FROM foghorn.operator_asset_restores o
     WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
       AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz)
@@ -216,9 +214,6 @@ WHERE c.state IN ('finalized', 'frozen')
          AND s.media_start_ms < COALESCE(c.actual_media_end_ms, c.end_ms) - 20
          AND NOT (s.sequence = ANY(c.source_omitted_sequences)
            OR s.sequence > COALESCE(c.source_max_sequence, s.sequence))) >= c.segment_count
-  AND NOT EXISTS (
-        SELECT 1 FROM foghorn.operator_asset_restores o
-        WHERE o.tenant_id = p.tenant_id AND o.artifact_hash = c.playback_artifact_hash AND o.committed_at IS NOT NULL
-          AND o.committed_at > COALESCE(c.finalize_started_at, 'epoch'::timestamptz))
+  AND foghorn.dvr_chapter_unrecorded_restore_ms(c.chapter_id) IS NULL
 ORDER BY c.artifact_hash, c.start_ms
 LIMIT sqlc.arg(row_limit);

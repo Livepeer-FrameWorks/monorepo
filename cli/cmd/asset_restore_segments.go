@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -45,8 +46,8 @@ media rebuilt with the restored segments and published through asset restore
 --repair. A repeated run finds nothing to add.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if fromEdge == (from != "") {
-				return fmt.Errorf("pass exactly one of --from-edge and --from <dir>")
+			if fromEdge && from != "" {
+				return fmt.Errorf("pass at most one of --from-edge and --from <dir>")
 			}
 			return withOperatorAssetCellResolver(cmd.Context(), args[0], service, func(ctx context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse, resolve assetResolver) error {
 				dvrHash := identity.GetDvrHash()
@@ -164,7 +165,7 @@ var uploadSegment = uploadSegmentCopy
 func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClient, opts segmentRepairOptions) error {
 	var files []*foghornpb.DVRSegmentRepairFile
 	local := map[string]string{}
-	if !opts.FromEdge {
+	if !opts.FromEdge && opts.Folder != "" {
 		var err error
 		if files, local, err = listSegmentRepairFolder(opts.Folder); err != nil {
 			return err
@@ -234,9 +235,19 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 	// stored and those placed now.
 	splices := map[string]chapterRebuild{}
 	var settles []pendingSettle
+	// records are chapters whose media an operator restore replaced with no
+	// recorded provenance and nothing to splice: the rows their published
+	// file holds are recorded, so reclaim may take their copies again.
+	var records []*foghornpb.DVRSegmentRepairChapter
 	for _, chapter := range plan.GetChapters() {
+		if !chapter.GetRebuiltFromPublished() {
+			continue
+		}
 		lacking := chapterLacking(chapter, fit.Placed, sources)
-		if !chapter.GetRebuiltFromPublished() || len(lacking) == 0 {
+		if len(lacking) == 0 {
+			if chapter.GetUnrecordedRestoreAttemptId() != "" {
+				records = append(records, chapter)
+			}
 			continue
 		}
 		rebuild, rebuildErr := planChapterRebuild(ctx, opts, chapter, lacking)
@@ -245,9 +256,17 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		}
 		if len(rebuild.Splice.Filled) == 0 {
 			if names := repairedCovered(chapter, rebuild.Splice.Covered); len(names) > 0 {
+				covered, coverErr := publishedCovered(ctx, rebuild, chapter, names)
+				if coverErr != nil {
+					return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), coverErr)
+				}
 				_, _ = fmt.Fprintf(w, "Chapter %s: its published media, from restore %s, holds the repaired segments %s; their stored copies are reclaimed\n",
 					chapter.GetChapterId(), chapter.GetRestoreAttemptId(), strings.Join(names, ", "))
-				settles = append(settles, pendingSettle{chapter: chapter, names: names, holes: rebuild.Splice.HolesAfter})
+				settles = append(settles, pendingSettle{chapter: chapter, names: names, covered: covered, holes: rebuild.Splice.HolesAfter})
+				continue
+			}
+			if chapter.GetUnrecordedRestoreAttemptId() != "" {
+				records = append(records, chapter)
 				continue
 			}
 			_, _ = fmt.Fprintf(w, "Chapter %s: its published media already holds %s\n", chapter.GetChapterId(), strings.Join(rebuild.Splice.Covered, ", "))
@@ -256,8 +275,12 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		splices[chapter.GetChapterId()] = rebuild
 	}
 	writeSegmentRepairChapters(w, plan.GetChapters(), fit.Placed, splices)
+	for _, chapter := range records {
+		_, _ = fmt.Fprintf(w, "Chapter %s: an operator restore (%s) replaced its media; the ledger segments the restored file holds are recorded as held\n",
+			chapter.GetChapterId(), chapter.GetUnrecordedRestoreAttemptId())
+	}
 
-	if len(fit.Placed) == 0 && len(splices) == 0 && len(settles) == 0 {
+	if len(fit.Placed) == 0 && len(splices) == 0 && len(settles) == 0 && len(records) == 0 {
 		_, _ = fmt.Fprintln(w, "Nothing to repair: no segment fits a ledger gap or a lost row, and no chapter lacks a restored segment.")
 		return nil
 	}
@@ -308,12 +331,24 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 		settled, settleErr := client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 			TenantId: opts.TenantID, DvrHash: opts.DVRHash, ChapterId: s.chapter.GetChapterId(), SegmentNames: s.names,
 			RemainingGaps:    int32(s.holes), //nolint:gosec // bounded by the chapter's segment count
-			RestoreAttemptId: s.chapter.GetRestoreAttemptId(),
+			RestoreAttemptId: s.chapter.GetRestoreAttemptId(), CoveredSegmentNames: s.covered,
 		})
 		if settleErr != nil {
 			return fmt.Errorf("chapter %s: %w", s.chapter.GetChapterId(), settleErr)
 		}
 		_, _ = fmt.Fprintf(w, "Chapter %s holds its restored segments; %d stored copies were reclaimed\n", s.chapter.GetChapterId(), settled.GetReclaimed())
+	}
+	for _, chapter := range records {
+		if opts.PublishedURL == nil {
+			return fmt.Errorf("chapter %s: the published media cannot be read", chapter.GetChapterId())
+		}
+		published, urlErr := opts.PublishedURL(ctx, chapter)
+		if urlErr != nil {
+			return fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), urlErr)
+		}
+		if err = recordChapterCoverage(ctx, w, client, opts.TenantID, opts.DVRHash, chapter, published, chapter.GetUnrecordedRestoreAttemptId()); err != nil {
+			return errors.Join(fmt.Errorf("chapter %s: %w", chapter.GetChapterId(), err), untaken)
+		}
 	}
 	if len(splices) == 0 {
 		return untaken
@@ -342,6 +377,7 @@ func runSegmentRepair(ctx context.Context, w io.Writer, client segmentRepairClie
 type pendingSettle struct {
 	chapter *foghornpb.DVRSegmentRepairChapter
 	names   []string
+	covered []string
 	holes   int
 }
 
@@ -594,16 +630,37 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	for _, s := range rebuild.Splice.Filled {
 		names = append(names, s.Name)
 	}
+	covered, err := publishedCovered(ctx, rebuild, chapter, names)
+	if err != nil {
+		return err
+	}
 	settled, err := client.SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
 		TenantId: opts.TenantID, DvrHash: opts.DVRHash, ChapterId: chapter.GetChapterId(), SegmentNames: names,
 		RemainingGaps:    int32(rebuild.Splice.HolesAfter), //nolint:gosec // bounded by the chapter's segment count
-		RestoreAttemptId: attempt,
+		RestoreAttemptId: attempt, CoveredSegmentNames: covered,
 	})
 	if err != nil {
 		return err
 	}
 	_, _ = fmt.Fprintf(w, "Chapter %s holds its restored segments; %d stored copies were reclaimed\n", chapter.GetChapterId(), settled.GetReclaimed())
 	return nil
+}
+
+// publishedCovered names the chapter's ledger rows, other than exclude, whose
+// whole range the published file the splice was built from holds on every
+// main track: the rebuilt media holds them too, so the settle records them.
+func publishedCovered(ctx context.Context, rebuild chapterRebuild, chapter *foghornpb.DVRSegmentRepairChapter, exclude []string) ([]string, error) {
+	tracks, err := probeCoverageTracks(ctx, rebuild.Published)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, name := range coveredLedgerRows(tracks, chapter.GetLedger(), rebuild.Splice.OffsetMs) {
+		if !slices.Contains(exclude, name) {
+			out = append(out, name)
+		}
+	}
+	return out, nil
 }
 
 func writeSegmentRepairFit(w io.Writer, plan *foghornpb.PlanDVRSegmentRepairResponse, fit dvrpolicy.FitResult, folderFiles int) {

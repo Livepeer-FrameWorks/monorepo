@@ -30,7 +30,7 @@ func (q *Queries) ExpireOperatorRestoreReservation(ctx context.Context, arg Expi
 }
 
 const getOperatorAssetRestoreAttempt = `-- name: GetOperatorAssetRestoreAttempt :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair, provenance_recorded FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND attempt_id = $3::uuid
 `
 
@@ -61,12 +61,13 @@ func (q *Queries) GetOperatorAssetRestoreAttempt(ctx context.Context, arg GetOpe
 		&i.RestoredDurationMs,
 		&i.ReplacedDurationMs,
 		&i.SegmentRepair,
+		&i.ProvenanceRecorded,
 	)
 	return i, err
 }
 
 const getOperatorAssetRestoreForSource = `-- name: GetOperatorAssetRestoreForSource :one
-SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair FROM foghorn.operator_asset_restores
+SELECT tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes, backend_id, previous_object_key, candidate_key, actor_user_id, committed_by, created_at, expires_at, committed_at, upload_id, restored_duration_ms, replaced_duration_ms, segment_repair, provenance_recorded FROM foghorn.operator_asset_restores
 WHERE tenant_id = $1::uuid AND artifact_hash = $2 AND sha256 = $3
 `
 
@@ -97,6 +98,7 @@ func (q *Queries) GetOperatorAssetRestoreForSource(ctx context.Context, arg GetO
 		&i.RestoredDurationMs,
 		&i.ReplacedDurationMs,
 		&i.SegmentRepair,
+		&i.ProvenanceRecorded,
 	)
 	return i, err
 }
