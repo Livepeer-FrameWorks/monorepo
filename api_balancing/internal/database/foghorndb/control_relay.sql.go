@@ -46,7 +46,9 @@ func (q *Queries) GetRecordingSource(ctx context.Context, artifactHash string) (
 }
 
 const getRelayArtifact = `-- name: GetRelayArtifact :one
-SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format, dtsh_synced,
+SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format,
+       (COALESCE(dtsh_synced, false) AND (dtsh_media_key IS NULL
+            OR dtsh_media_key = COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')))::boolean AS dtsh_synced,
        stream_internal_name, sync_status, origin_cluster_id, storage_cluster_id,
        tenant_id, artifact_type, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
        COALESCE(durable_backend_local, false)::boolean AS durable_backend_local
@@ -60,7 +62,7 @@ type GetRelayArtifactRow struct {
 	S3Url               string         `db:"s3_url" json:"s3_url"`
 	SizeBytes           sql.NullInt64  `db:"size_bytes" json:"size_bytes"`
 	Format              sql.NullString `db:"format" json:"format"`
-	DtshSynced          sql.NullBool   `db:"dtsh_synced" json:"dtsh_synced"`
+	DtshSynced          bool           `db:"dtsh_synced" json:"dtsh_synced"`
 	StreamInternalName  sql.NullString `db:"stream_internal_name" json:"stream_internal_name"`
 	SyncStatus          sql.NullString `db:"sync_status" json:"sync_status"`
 	OriginClusterID     sql.NullString `db:"origin_cluster_id" json:"origin_cluster_id"`
@@ -71,6 +73,8 @@ type GetRelayArtifactRow struct {
 	DurableBackendLocal bool           `db:"durable_backend_local" json:"durable_backend_local"`
 }
 
+// dtsh_synced: a stored index is served only while it describes the current
+// media, or was stored before indexes recorded their media.
 func (q *Queries) GetRelayArtifact(ctx context.Context, artifactHash string) (GetRelayArtifactRow, error) {
 	row := q.db.QueryRowContext(ctx, getRelayArtifact, artifactHash)
 	var i GetRelayArtifactRow

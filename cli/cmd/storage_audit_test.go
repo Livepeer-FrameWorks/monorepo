@@ -87,3 +87,38 @@ func TestStorageAuditRecordsPagesEveryRecordNamespaceWithoutReclaim(t *testing.T
 		t.Fatalf("requests %v", got)
 	}
 }
+
+// The records audit names each stored index that does not describe its
+// asset's media, with what it describes instead and the state of its rebuild,
+// and counts the served indexes not verified yet or stored without a media
+// identity.
+func TestStorageAuditListsIndexesOfOtherMedia(t *testing.T) {
+	report := storageAuditReport{objectIndex: map[string]int{}}
+	next := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
+	appendStorageAuditPage(&report, "foghorn-eu", &foghornpb.AuditStorageAttemptsResponse{
+		UnverifiedIndexes: 4, UnboundIndexes: 47,
+		IndexProblems: []*foghornpb.AuditedMediaIndexProblem{
+			{TenantId: "tenant", ArtifactHash: "chapter", ArtifactType: "vod", Kind: "duration", RepairState: "unrepaired", IndexServed: true,
+				Problem: "stored index tracks end at 12778 ms, the media lasts 46800 ms"},
+			{TenantId: "tenant", ArtifactHash: "clip", ArtifactType: "clip", Kind: "identity", RepairState: "repairing", RepairAttempts: 1,
+				Problem: "stored index was built from media k.att-1, the asset's media is k.att-2", NextRepairAt: timestamppb.New(next)},
+		},
+	})
+	var text strings.Builder
+	if err := writeStorageAudit(&text, report, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"index duration   unrepaired   foghorn-eu  vod/chapter  tenant=tenant  served, 0 rebuilds: stored index tracks end at 12778 ms, the media lasts 46800 ms",
+		"index identity   repairing    foghorn-eu  clip/clip  tenant=tenant  retired, 1 rebuilds  next rebuild 2026-12-27T12:00:00Z",
+		"Stored indexes: 2 do not describe their media, 4 not verified yet, 47 stored without a media identity",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Fatalf("audit text lacks %q:\n%s", want, text.String())
+		}
+	}
+	var body strings.Builder
+	if err := writeStorageAudit(&body, report, true); err != nil || !strings.Contains(body.String(), `"kind":"identity"`) || !strings.Contains(body.String(), `"unbound_indexes":47`) {
+		t.Fatalf("JSON audit lacks the index findings: %s (%v)", body.String(), err)
+	}
+}

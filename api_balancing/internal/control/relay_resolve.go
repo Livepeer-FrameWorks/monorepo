@@ -283,7 +283,7 @@ func fillFileArtifactResolve(ctx context.Context, req *ipcpb.RelayResolveRequest
 	// TriggerDtshSync; either way HEAD-verify → conditional promotion → active_dtsh_key flip. The relay only
 	// ever mints a READ URL: when the index is
 	// synced, a GET for the version-addressed key (legacy rows fall back to the co-located <media>.dtsh).
-	if dtshSynced.Valid && dtshSynced.Bool {
+	if dtshSynced {
 		if k := strings.TrimSpace(activeDtshKey); k != "" {
 			if u, mintErr := generateDtshPresignedGETForKey(k, relayURLTTL); mintErr == nil {
 				resp.DtshPresignedGet = u

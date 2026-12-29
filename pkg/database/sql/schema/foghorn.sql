@@ -297,6 +297,28 @@ ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS catalog_projection_attemp
 -- order equal commit order across Foghorn replicas. It is independent of
 -- catalog_revision, which advances only on catalog-projected field changes.
 ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS revision BIGINT NOT NULL DEFAULT 0;
+-- Media identity of the stored index: the media object key
+-- (COALESCE(NULLIF(active_object_key, ''), sync_object_key)) the index at
+-- active_dtsh_key was built from. Every index publish sets it, and an index
+-- whose key is not the current media's is not served. NULL: stored before the
+-- identity was recorded.
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_media_key TEXT;
+-- The media object key the outstanding .dtsh attempt was built from, set at
+-- its claim. Its completion publishes only while that key is still the
+-- current media's.
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_sync_media_key TEXT;
+-- Stored-index verification: dtsh_verified_for is the (index key, media key,
+-- catalog duration) the stored index was last read against, so a changed
+-- index, media or duration is read again. dtsh_problem_kind/dtsh_problem say
+-- why the index does not describe its media (unreadable | duration |
+-- identity), NULL when it does. dtsh_repair_attempts counts the rebuilds the
+-- verifier queued for an index found bad; dtsh_repair_after holds the next one
+-- back. Past the attempt limit the index is reported, never rebuilt again.
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_verified_for TEXT;
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_problem_kind VARCHAR(16);
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_problem TEXT;
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_repair_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE foghorn.artifacts ADD COLUMN IF NOT EXISTS dtsh_repair_after TIMESTAMPTZ;
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_capture_projection
     ON foghorn.artifacts(origin_cluster_id,catalog_synced_rev,catalog_revision)

@@ -119,6 +119,7 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 			return
 		}
 	}
+	mediaKey := params[mist.IndexJobMediaKeyParam]
 	if assetType == "vod" && mediaSize > 0 {
 		// A copy of another size is a previous version, which MistServer would
 		// index in place of the stored media.
@@ -156,10 +157,19 @@ func (h *ProcessingJobHandler) handleIndex(req *ipcpb.ProcessingJobRequest, send
 	lastPercent, progressAt := int64(-1), time.Now()
 	for {
 		if mediaPath, version := newestLocalIndex(h.storagePath, assetType, req.GetArtifactHash(), format); version >= required {
+			// The index describes what MistServer read: refuse one of other media
+			// than the stored media the job names.
+			if reason := indexedMediaMismatch(mediaPath, mediaKey, uint64(max(mediaSize, 0))); reason != "" {
+				fail("the index was built from other media than the stored media: %s", reason)
+				return
+			}
 			log.WithFields(logging.Fields{"media_path": mediaPath, "index_version": version}).Info("Index job completed")
 			outputs := map[string]string{
 				mist.IndexJobVersionParam: strconv.FormatInt(version, 10),
 				mist.IndexJobPathResult:   mediaPath,
+			}
+			if mediaKey != "" {
+				outputs[mist.IndexJobMediaKeyParam] = mediaKey
 			}
 			if size := indexedMediaSize(mediaPath, mediaSize); size > 0 {
 				outputs[mist.IndexJobMediaSizeParam] = strconv.FormatInt(size, 10)

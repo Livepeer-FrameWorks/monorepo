@@ -31,13 +31,13 @@ func TestDtshSyncBoundsReplacementsPerReport(t *testing.T) {
 	version := int64(9)
 	for i := range 3 * maxDtshReplacementsPerReport {
 		hash := fmt.Sprintf("replace-%02d", i)
-		repo.needs = append(repo.needs, DtshSyncNeed{ArtifactHash: hash, ArtifactType: "vod", Replaces: true})
-		artifacts = append(artifacts, &ipcpb.StoredArtifact{ClipHash: hash, FilePath: "/vod/" + hash, HasDtsh: true, IndexVersion: &version})
+		repo.needs = append(repo.needs, DtshSyncNeed{ArtifactHash: hash, ArtifactType: "vod", Replaces: true, MediaSizeBytes: 100, MediaKey: hash + ".att-1"})
+		artifacts = append(artifacts, &ipcpb.StoredArtifact{ClipHash: hash, FilePath: "/vod/" + hash, HasDtsh: true, IndexVersion: &version, SizeBytes: 100})
 	}
 	for i := range 3 * maxDtshReplacementsPerReport {
 		hash := fmt.Sprintf("missing-%02d", i)
-		repo.needs = append(repo.needs, DtshSyncNeed{ArtifactHash: hash, ArtifactType: "vod"})
-		artifacts = append(artifacts, &ipcpb.StoredArtifact{ClipHash: hash, FilePath: "/vod/" + hash, HasDtsh: true})
+		repo.needs = append(repo.needs, DtshSyncNeed{ArtifactHash: hash, ArtifactType: "vod", MediaSizeBytes: 100, MediaKey: hash + ".att-1"})
+		artifacts = append(artifacts, &ipcpb.StoredArtifact{ClipHash: hash, FilePath: "/vod/" + hash, HasDtsh: true, SizeBytes: 100})
 	}
 	artifacts = append(artifacts, &ipcpb.StoredArtifact{ClipHash: "no-index", FilePath: "/vod/no-index"})
 	sm.mu.Lock()
@@ -46,7 +46,7 @@ func TestDtshSyncBoundsReplacementsPerReport(t *testing.T) {
 
 	var mu sync.Mutex
 	started := map[bool]int{}
-	SetDtshSyncHandler(func(_, hash, _, path string, reported *int64) {
+	SetDtshSyncHandler(func(_, hash, _, path string, reported *int64, _ string) {
 		mu.Lock()
 		defer mu.Unlock()
 		replaces := hash[:7] == "replace"
@@ -71,14 +71,16 @@ func TestDtshSyncBoundsReplacementsPerReport(t *testing.T) {
 
 // A node copy of another size than the stored media is another version of it
 // (the previous version of a chapter finalized again), so its index describes
-// other bytes and is never uploaded as the stored media's index.
+// other bytes and is never uploaded as the stored media's index. Without the
+// stored media's size nothing names the version the node holds, so its index
+// is not uploaded either. An upload names the media object it describes.
 func TestDtshSyncSkipsCopiesOfAnotherVersion(t *testing.T) {
 	sm := ResetDefaultManagerForTests()
 	t.Cleanup(sm.Shutdown)
 	repo := &dtshNeedsRepo{needs: []DtshSyncNeed{
-		{ArtifactHash: "current", ArtifactType: "vod", MediaSizeBytes: 2000},
-		{ArtifactHash: "previous", ArtifactType: "vod", MediaSizeBytes: 2000},
-		{ArtifactHash: "unknown-size", ArtifactType: "vod"},
+		{ArtifactHash: "current", ArtifactType: "vod", MediaSizeBytes: 2000, MediaKey: "vod/t/current/current.mkv.att-2"},
+		{ArtifactHash: "previous", ArtifactType: "vod", MediaSizeBytes: 2000, MediaKey: "vod/t/previous/previous.mkv.att-2"},
+		{ArtifactHash: "unknown-size", ArtifactType: "vod", MediaKey: "vod/t/unknown-size/unknown-size.mkv.att-1"},
 	}}
 	sm.mu.Lock()
 	sm.repos.Artifacts = repo
@@ -86,10 +88,10 @@ func TestDtshSyncSkipsCopiesOfAnotherVersion(t *testing.T) {
 
 	var mu sync.Mutex
 	var started []string
-	SetDtshSyncHandler(func(_, hash, _, _ string, _ *int64) {
+	SetDtshSyncHandler(func(_, hash, _, _ string, _ *int64, mediaKey string) {
 		mu.Lock()
 		defer mu.Unlock()
-		started = append(started, hash)
+		started = append(started, hash+"@"+mediaKey)
 	})
 	t.Cleanup(func() { SetDtshSyncHandler(nil) })
 
@@ -101,7 +103,7 @@ func TestDtshSyncSkipsCopiesOfAnotherVersion(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	mu.Lock()
 	defer mu.Unlock()
-	if len(started) != 2 || slices.Contains(started, "previous") {
-		t.Fatalf("index uploads started for %v, want current and unknown-size only", started)
+	if !slices.Equal(started, []string{"current@vod/t/current/current.mkv.att-2"}) {
+		t.Fatalf("index uploads started for %v, want current's only, bound to its media", started)
 	}
 }

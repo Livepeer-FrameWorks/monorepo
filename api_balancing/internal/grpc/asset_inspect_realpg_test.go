@@ -50,7 +50,7 @@ func TestInspectAsset_RealPG(t *testing.T) {
 		durable_backend_local,active_object_key,active_dtsh_key,dtsh_version,size_bytes,sync_object_key,dtsh_synced,duration_ms)
 		VALUES('asset','vod',$1,$2,true,$3,$4,3,$5,$6,true,46800)`, tenant, backend, objects[0].Key, objects[1].Key, objects[0].SizeBytes, prefix)
 	previousIndex := inspectStoredIndex
-	inspectStoredIndex = func(_ context.Context, key string, catalogMs int64) (int64, string, error) {
+	inspectStoredIndex = func(_ context.Context, key, _, _ string, catalogMs int64) (int64, string, error) {
 		if key != objects[1].Key || catalogMs != 46800 {
 			t.Errorf("read index %q against %d ms", key, catalogMs)
 		}

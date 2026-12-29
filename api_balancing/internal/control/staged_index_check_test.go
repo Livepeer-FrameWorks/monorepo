@@ -83,27 +83,111 @@ func TestSyncCompletionDoesNotPublishAnIndexOfOtherMedia(t *testing.T) {
 }
 
 // The verification pass lists the stored indexes that do not describe their
-// media and continues after the last one it read.
+// media: one whose tracks end away from the catalog duration, one built from
+// another media object than the asset's, and bytes that are no index. It
+// continues after the last one it read, and records nothing when asked not to.
 func TestVerifyStoredIndexesListsIndexesOfOtherMedia(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	mock.ExpectQuery("name: ListStoredIndexesToVerify").WillReturnRows(
-		sqlmock.NewRows([]string{"artifact_hash", "tenant_id", "artifact_type", "active_dtsh_key", "duration_ms"}).
-			AddRow("hash-a", "tenant-1", "vod", "key-a", int64(46800)).
-			AddRow("hash-b", "tenant-1", "vod", "key-b", int64(46800)))
+	mock.ExpectQuery("name: ListStoredIndexesToVerify").WillReturnRows(sqlmock.NewRows(storedIndexColumns).
+		AddRow("hash-a", "tenant-1", "vod", "key-a", int64(46800), int64(2000), "mkv", int64(3), "media-a", "media-a", int32(0), nil, "key-a|media-a|46800").
+		AddRow("hash-b", "tenant-1", "vod", "key-b", int64(46800), int64(2000), "mkv", int64(3), "media-b", "", int32(0), nil, "key-b|media-b|46800").
+		AddRow("hash-c", "tenant-1", "vod", "key-c", int64(46800), int64(2000), "mkv", int64(3), "media-c2", "media-c1", int32(1), nil, "key-c|media-c2|46800").
+		AddRow("hash-d", "tenant-1", "vod", "key-d", int64(0), int64(2000), "mkv", int64(3), "media-d", "media-d", int32(0), nil, "key-d|media-d|0"))
 	previous := readStagedIndex
 	readStagedIndex = func(_ context.Context, key string) ([]byte, error) {
-		if key == "key-a" {
-			return stagedTestIndex(46766), nil
+		switch key {
+		case "key-b":
+			return stagedTestIndex(12778), nil
+		case "key-d":
+			return []byte("not an index"), nil
 		}
-		return stagedTestIndex(12778), nil
+		return stagedTestIndex(46766), nil
 	}
 	t.Cleanup(func() { readStagedIndex = previous })
-	found, next, verified, err := VerifyStoredIndexes(t.Context(), db, "", 2)
+	pass, err := VerifyStoredIndexes(t.Context(), db, "", 4, true, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if verified != 2 || next != "hash-b" || len(found) != 1 || found[0].ArtifactHash != "hash-b" || found[0].IndexEndMs != 12778 {
-		t.Fatalf("found=%+v next=%q verified=%d, want hash-b ending at 12778 listed", found, next, verified)
+	kinds := map[string]string{}
+	for _, m := range pass.Mismatches {
+		kinds[m.ArtifactHash] = m.Kind
+	}
+	want := map[string]string{"hash-b": StoredIndexDuration, "hash-c": StoredIndexIdentity, "hash-d": StoredIndexUnreadable}
+	if pass.Verified != 4 || pass.Next != "hash-d" || len(kinds) != len(want) {
+		t.Fatalf("pass=%+v, want 4 read, next hash-d, findings %v", pass, want)
+	}
+	for hash, kind := range want {
+		if kinds[hash] != kind {
+			t.Errorf("%s: kind %q, want %q", hash, kinds[hash], kind)
+		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Each index a recording pass reads stores its finding for the index, media
+// and duration it was read against, so the next pass skips it; an index
+// storage did not return is left for a later pass.
+func TestVerifyStoredIndexesRecordsWhatItRead(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	mock.ExpectQuery("name: ListStoredIndexesToVerify").WillReturnRows(sqlmock.NewRows(storedIndexColumns).
+		AddRow("hash-a", "tenant-1", "vod", "key-a", int64(46800), int64(2000), "mkv", int64(3), "media-a", "media-a", int32(0), nil, "key-a|media-a|46800").
+		AddRow("hash-b", "tenant-1", "vod", "key-b", int64(46800), int64(2000), "mkv", int64(3), "media-b", "media-b", int32(0), nil, "key-b|media-b|46800").
+		AddRow("hash-c", "tenant-1", "vod", "key-c", int64(46800), int64(2000), "mkv", int64(3), "media-c", "media-c", int32(0), nil, "key-c|media-c|46800"))
+	previous := readStagedIndex
+	readStagedIndex = func(_ context.Context, key string) ([]byte, error) {
+		switch key {
+		case "key-b":
+			return stagedTestIndex(12778), nil
+		case "key-c":
+			return nil, errors.New("storage unavailable")
+		}
+		return stagedTestIndex(46766), nil
+	}
+	t.Cleanup(func() { readStagedIndex = previous })
+	mock.ExpectExec("name: RecordStoredIndexVerification").
+		WithArgs("key-a|media-a|46800", "", "", "hash-a", "tenant-1", "key-a").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("name: RecordStoredIndexVerification").
+		WithArgs("key-b|media-b|46800", StoredIndexDuration, sqlmock.AnyArg(), "hash-b", "tenant-1", "key-b").WillReturnResult(sqlmock.NewResult(0, 1))
+	pass, err := VerifyStoredIndexes(t.Context(), db, "", 10, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pass.Verified != 2 || pass.Unread != 1 || pass.Next != "" {
+		t.Fatalf("pass=%+v, want 2 read, 1 unread, the end reached", pass)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var storedIndexColumns = []string{"artifact_hash", "tenant_id", "artifact_type", "active_dtsh_key", "duration_ms", "size_bytes", "format",
+	"dtsh_version", "media_key", "index_media_key", "dtsh_repair_attempts", "dtsh_repair_after", "verified_for"}
+
+// An incremental index whose attempt was claimed for media that has since been
+// replaced describes the previous version: the completion publishes nothing and
+// fails the attempt, so the replaced media's index is claimed afresh.
+func TestSyncCompletionRefusesAnIndexOfReplacedMedia(t *testing.T) {
+	mock, s3Mock, _ := setupArtifactTestDeps(t)
+	s3Mock.headObjectInfoFn = stagingHead(1024, true, 512)
+	checks := 0
+	checkStagedIndex = func(context.Context, string, string, string) (string, error) { checks++; return "", nil }
+	expectMetadata(mock, "hash-d", "req-d", "node-1", "vod", "vod-int", "mkv", "tenant-1", "", "tenant-1/vods/hash-d/hash-d.mkv.att-2", "synced",
+		"tenant-1/vods/hash-d/hash-d.mkv", "", "", "req-d", "tenant-1/vods/hash-d/hash-d.mkv.att-1")
+	mock.ExpectBegin()
+	mock.ExpectQuery("UPDATE foghorn.artifacts.*dtsh_status = 'failed'.*RETURNING").
+		WithArgs("index built from replaced media", "hash-d", "req-d", "node-1", "tenant-1").
+		WillReturnRows(sqlmock.NewRows([]string{"sync_object_key"}).AddRow(""))
+	mock.ExpectCommit()
+	processSyncComplete(&ipcpb.SyncComplete{
+		AssetHash: "hash-d", Status: "success", RequestId: "req-d", DtshIncluded: true, IndexVersion: new(int64(9)),
+	}, "node-1", logging.NewLogger())
+	if len(s3Mock.promoteCalls) != 0 || checks != 0 {
+		t.Fatalf("promoted %v after %d index checks: an index of replaced media was published", s3Mock.promoteCalls, checks)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -237,7 +237,8 @@ WHERE a.artifact_hash = locked.artifact_hash
 -- The caller compares each one with the version of its own index.
 SELECT artifact_hash, artifact_type::text AS artifact_type,
        COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version,
-       COALESCE(size_bytes, 0)::bigint AS size_bytes
+       COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key
 FROM foghorn.artifacts
 WHERE artifact_hash = ANY(sqlc.arg(artifact_hashes)::text[])
   AND artifact_type IN ('clip', 'vod')

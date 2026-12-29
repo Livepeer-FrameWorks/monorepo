@@ -36,12 +36,12 @@ func (s *FoghornGRPCServer) DiagnoseMediaIndexes(ctx context.Context, req *fogho
 
 	resp := &foghornpb.DiagnoseMediaIndexesResponse{}
 	if req.GetVerifyDurations() {
-		mismatches, _, verified, err := control.VerifyStoredIndexes(ctx, s.db, "", limit)
+		pass, err := control.VerifyStoredIndexes(ctx, s.db, "", limit, false, false)
 		if err != nil {
 			return nil, s.mediaIndexDiagnosisError(err, "verify stored indexes")
 		}
-		resp.Verified = int32(verified) //nolint:gosec // bounded by limit
-		for _, m := range mismatches {
+		resp.Verified = int32(pass.Verified) //nolint:gosec // bounded by limit
+		for _, m := range pass.Mismatches {
 			resp.Mismatched = append(resp.Mismatched, &foghornpb.MismatchedMediaIndex{
 				ArtifactHash: m.ArtifactHash, TenantId: m.TenantID, ArtifactType: m.ArtifactType,
 				IndexEndMs: m.IndexEndMs, CatalogDurationMs: m.CatalogDurationMs, Reason: m.Reason,

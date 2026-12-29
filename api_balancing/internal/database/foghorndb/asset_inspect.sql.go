@@ -32,7 +32,8 @@ SELECT a.artifact_hash, a.artifact_type, COALESCE(a.stream_id::text, '')::text A
        COALESCE(v.original_s3_key, '')::text AS original_key,
        COALESCE(a.duration_ms, 0)::bigint AS duration_ms,
        COALESCE(a.origin_type, '')::text AS origin_type, COALESCE(a.origin_id, '')::text AS origin_id,
-       COALESCE(a.deletion_cause, '')::text AS deletion_cause, COALESCE(a.purge_verdict, '')::text AS purge_verdict, a.updated_at
+       COALESCE(a.deletion_cause, '')::text AS deletion_cause, COALESCE(a.purge_verdict, '')::text AS purge_verdict, a.updated_at,
+       COALESCE(a.dtsh_media_key, '')::text AS dtsh_media_key
 FROM foghorn.artifacts a
 LEFT JOIN foghorn.vod_metadata v ON v.artifact_hash = a.artifact_hash
 WHERE a.tenant_id = $1::uuid AND a.artifact_hash = $2
@@ -78,6 +79,7 @@ type GetInspectedAssetRow struct {
 	DeletionCause       string        `db:"deletion_cause" json:"deletion_cause"`
 	PurgeVerdict        string        `db:"purge_verdict" json:"purge_verdict"`
 	UpdatedAt           sql.NullTime  `db:"updated_at" json:"updated_at"`
+	DtshMediaKey        string        `db:"dtsh_media_key" json:"dtsh_media_key"`
 }
 
 func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error) {
@@ -118,6 +120,7 @@ func (q *Queries) GetInspectedAsset(ctx context.Context, arg GetInspectedAssetPa
 		&i.DeletionCause,
 		&i.PurgeVerdict,
 		&i.UpdatedAt,
+		&i.DtshMediaKey,
 	)
 	return i, err
 }

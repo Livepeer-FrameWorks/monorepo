@@ -13175,8 +13175,13 @@ type DtshSyncRequest struct {
 	LocalPath        string                 `protobuf:"bytes,4,opt,name=local_path,json=localPath,proto3" json:"local_path,omitempty"`                         // Path to the main clip/vod asset (the sidecar appends .dtsh)
 	PresignedPutUrl  string                 `protobuf:"bytes,5,opt,name=presigned_put_url,json=presignedPutUrl,proto3" json:"presigned_put_url,omitempty"`     // Presigned PUT URL for uploading the .dtsh file
 	UrlExpirySeconds int64                  `protobuf:"varint,6,opt,name=url_expiry_seconds,json=urlExpirySeconds,proto3" json:"url_expiry_seconds,omitempty"` // When the presigned URL expires
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The media the index must describe: its stored object key and size. The
+	// node uploads only an index of a copy of that size, and of a relay cache of
+	// that object; an index of any other copy describes other bytes.
+	MediaObjectKey string `protobuf:"bytes,8,opt,name=media_object_key,json=mediaObjectKey,proto3" json:"media_object_key,omitempty"`
+	MediaSizeBytes uint64 `protobuf:"varint,9,opt,name=media_size_bytes,json=mediaSizeBytes,proto3" json:"media_size_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *DtshSyncRequest) Reset() {
@@ -13247,6 +13252,20 @@ func (x *DtshSyncRequest) GetPresignedPutUrl() string {
 func (x *DtshSyncRequest) GetUrlExpirySeconds() int64 {
 	if x != nil {
 		return x.UrlExpirySeconds
+	}
+	return 0
+}
+
+func (x *DtshSyncRequest) GetMediaObjectKey() string {
+	if x != nil {
+		return x.MediaObjectKey
+	}
+	return ""
+}
+
+func (x *DtshSyncRequest) GetMediaSizeBytes() uint64 {
+	if x != nil {
+		return x.MediaSizeBytes
 	}
 	return 0
 }
@@ -27468,7 +27487,7 @@ const file_ipc_proto_rawDesc = "" +
 	"\rlocal_missing\x18\t \x01(\bR\flocalMissing\x12(\n" +
 	"\rindex_version\x18\n" +
 	" \x01(\x03H\x00R\findexVersion\x88\x01\x01B\x10\n" +
-	"\x0e_index_versionJ\x04\b\x04\x10\x05J\x04\b\a\x10\bR\x06s3_urlR\anode_id\"\xf8\x01\n" +
+	"\x0e_index_versionJ\x04\b\x04\x10\x05J\x04\b\a\x10\bR\x06s3_urlR\anode_id\"\xcc\x02\n" +
 	"\x0fDtshSyncRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12\x1d\n" +
@@ -27479,7 +27498,9 @@ const file_ipc_proto_rawDesc = "" +
 	"\n" +
 	"local_path\x18\x04 \x01(\tR\tlocalPath\x12*\n" +
 	"\x11presigned_put_url\x18\x05 \x01(\tR\x0fpresignedPutUrl\x12,\n" +
-	"\x12url_expiry_seconds\x18\x06 \x01(\x03R\x10urlExpirySecondsJ\x04\b\a\x10\bR\tdtsh_urls\"\x93\v\n" +
+	"\x12url_expiry_seconds\x18\x06 \x01(\x03R\x10urlExpirySeconds\x12(\n" +
+	"\x10media_object_key\x18\b \x01(\tR\x0emediaObjectKey\x12(\n" +
+	"\x10media_size_bytes\x18\t \x01(\x04R\x0emediaSizeBytesJ\x04\b\a\x10\bR\tdtsh_urls\"\x93\v\n" +
 	"\x14StorageLifecycleData\x12D\n" +
 	"\x06action\x18\x01 \x01(\x0e2,.helmsmancontrol.StorageLifecycleData.ActionR\x06action\x12\x1d\n" +
 	"\n" +

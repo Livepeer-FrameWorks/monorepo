@@ -122,13 +122,14 @@ func (q *Queries) ListDVRsWithReclaimedSegmentsAfter(ctx context.Context, arg Li
 }
 
 const listFinalizedChaptersMissingDTSH = `-- name: ListFinalizedChaptersMissingDTSH :many
-SELECT c.playback_artifact_hash, COALESCE(an.node_id, '')::text AS node_id
+SELECT c.playback_artifact_hash, COALESCE(an.node_id, '')::text AS node_id,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key
 FROM foghorn.dvr_chapters AS c
 JOIN foghorn.artifacts AS a ON a.artifact_hash = c.playback_artifact_hash
 LEFT JOIN foghorn.artifact_nodes AS an
   ON an.artifact_hash = c.playback_artifact_hash
  AND an.is_orphaned = false
- AND (a.size_bytes IS NULL OR an.size_bytes = a.size_bytes)
+ AND an.size_bytes = a.size_bytes
 WHERE c.state = 'finalized'
   AND c.finalize_started_at IS NOT NULL
   AND c.finalize_started_at < NOW() - INTERVAL '5 minutes'
@@ -142,13 +143,15 @@ LIMIT 50
 type ListFinalizedChaptersMissingDTSHRow struct {
 	PlaybackArtifactHash sql.NullString `db:"playback_artifact_hash" json:"playback_artifact_hash"`
 	NodeID               string         `db:"node_id" json:"node_id"`
+	MediaKey             string         `db:"media_key" json:"media_key"`
 }
 
 // A node copy of another size is a previous version of the chapter, whose
 // index describes other bytes; it is never asked for the index. Only a chapter
 // whose media is stored is listed: the index is stored beside the media's
 // object, and a chapter whose media is not stored yet gets its index with the
-// media's freeze.
+// media's freeze. A copy of unknown size, or media of unknown size, names no
+// version and is not asked either.
 func (q *Queries) ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error) {
 	rows, err := q.db.QueryContext(ctx, listFinalizedChaptersMissingDTSH)
 	if err != nil {
@@ -158,7 +161,7 @@ func (q *Queries) ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListF
 	items := []ListFinalizedChaptersMissingDTSHRow{}
 	for rows.Next() {
 		var i ListFinalizedChaptersMissingDTSHRow
-		if err := rows.Scan(&i.PlaybackArtifactHash, &i.NodeID); err != nil {
+		if err := rows.Scan(&i.PlaybackArtifactHash, &i.NodeID, &i.MediaKey); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"frameworks/api_sidecar/internal/relay"
+
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
@@ -325,5 +327,36 @@ func TestIndexJobReportsWhereTheIndexTracksEnd(t *testing.T) {
 	}
 	if got := result.GetOutputs()[mist.IndexJobIndexDurationResult]; got != "12778" {
 		t.Fatalf("index duration = %q, want 12778", got)
+	}
+}
+
+// An index job names the stored media object it indexes. An index this node
+// built from a relay cache of another object describes other bytes, so the job
+// fails; an index of the named object completes and echoes that object.
+func TestIndexJobRefusesAnIndexOfAnotherStoredObject(t *testing.T) {
+	const key = "vod/tenant-1/" + indexTestHash + "/" + indexTestHash + ".mkv.att-2"
+	for _, tc := range []struct {
+		name, object string
+		completes    bool
+	}{
+		{"cache of the named object", "https://s3.example/bucket/" + key, true},
+		{"cache of the previous object", "https://s3.example/bucket/vod/tenant-1/" + indexTestHash + "/" + indexTestHash + ".mkv.att-1", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			storage := t.TempDir()
+			media := testIndexPath(t, storage, "vod", indexTestHash+".mkv")
+			if err := relay.NewBlockStore(media, 0).SaveMeta(&relay.BlockMeta{TotalSize: 100, Object: tc.object}); err != nil {
+				t.Fatal(err)
+			}
+			writeTestIndex(t, media+".dtsh", `{"version":9}`)
+			result, _ := runIndexJobWithParams(t, storage, "vod", 9, map[string]string{mist.IndexJobMediaKeyParam: key},
+				func(context.Context, string) (string, error) { return "", nil }, func(int) string { return "{}" })
+			if completed := result.GetStatus() == "completed"; completed != tc.completes {
+				t.Fatalf("result %v, want completed: %t", result, tc.completes)
+			}
+			if tc.completes && result.GetOutputs()[mist.IndexJobMediaKeyParam] != key {
+				t.Fatalf("the job did not name the media it indexed: %v", result.GetOutputs())
+			}
+		})
 	}
 }

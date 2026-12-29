@@ -119,6 +119,9 @@ func TestStorageAuditClassifiesObjectsByTheirFoghornRecord(t *testing.T) {
 		AddRow("vod-live", tenant, "ready", "synced", nil, old, true))
 	mock.ExpectQuery("FROM foghorn.media_object_authority_projection").WithArgs(sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{"artifact_hash"}))
+	mock.ExpectQuery("name: ListStoredIndexProblems").WithArgs(tenant, storedIndexAuditLimit).WillReturnRows(sqlmock.NewRows(storedIndexProblemCols))
+	mock.ExpectQuery("name: CountUnverifiedStoredIndexes").WithArgs(tenant).
+		WillReturnRows(sqlmock.NewRows([]string{"unverified", "unbound"}).AddRow(int64(0), int64(0)))
 	s := &FoghornGRPCServer{db: db, s3Client: store, logger: logging.NewLogger()}
 
 	dvrAssets := auditAssets(t, s, "dvr", tenant)
@@ -185,6 +188,52 @@ func TestStorageAuditRecordsRefusesReclaimAndUnknownNamespaces(t *testing.T) {
 		if _, err := s.AuditStorageAttempts(diagnoseCtx("jwt", "operator", true), req); status.Code(err) != codes.InvalidArgument {
 			t.Fatalf("request %+v: err = %v, want InvalidArgument", req, err)
 		}
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+var storedIndexProblemCols = []string{"artifact_hash", "tenant_id", "artifact_type", "problem_kind", "problem", "index_key", "index_media_key",
+	"media_key", "index_served", "dtsh_repair_attempts", "dtsh_repair_after"}
+
+// The first vod/ page of a records audit lists every stored index that does
+// not describe its asset's media with the state of its rebuild, and how many
+// served indexes are not verified yet or name no media they were built from.
+func TestStorageAuditRecordsListsIndexesThatDoNotDescribeTheirMedia(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	tenant := "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+	next := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	mock.ExpectQuery("name: ListStoredIndexProblems").WithArgs("", storedIndexAuditLimit).WillReturnRows(sqlmock.NewRows(storedIndexProblemCols).
+		AddRow("found", tenant, "vod", "duration", "stored index tracks end at 12778 ms, the media lasts 46800 ms", "k.dtsh.att-1", "k.att-1", "k.att-1", true, int32(0), nil).
+		AddRow("rebuilding", tenant, "vod", "identity", "stored index was built from media k.att-1, the asset's media is k.att-2", "r.dtsh.att-1", "k.att-1", "k.att-2", false, int32(1), next).
+		AddRow("given-up", tenant, "clip", "unreadable", "stored index is not valid: truncated", "g.dtsh.att-3", "g.att-1", "g.att-1", true, int32(3), nil))
+	mock.ExpectQuery("name: CountUnverifiedStoredIndexes").WithArgs("").
+		WillReturnRows(sqlmock.NewRows([]string{"unverified", "unbound"}).AddRow(int64(40), int64(47)))
+	s := &FoghornGRPCServer{db: db, s3Client: &recordAuditStore{}, logger: logging.NewLogger()}
+	page, err := s.AuditStorageAttempts(diagnoseCtx("jwt", "operator", true), &foghornpb.AuditStorageAttemptsRequest{Namespace: "vod", Records: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]string{}
+	for _, p := range page.GetIndexProblems() {
+		states[p.GetArtifactHash()] = p.GetKind() + "/" + p.GetRepairState()
+	}
+	want := map[string]string{"found": "duration/unrepaired", "rebuilding": "identity/repairing", "given-up": "unreadable/unrepairable"}
+	if len(states) != len(want) || page.GetUnverifiedIndexes() != 40 || page.GetUnboundIndexes() != 47 {
+		t.Fatalf("index findings %v, unverified %d, unbound %d; want %v, 40 and 47", states, page.GetUnverifiedIndexes(), page.GetUnboundIndexes(), want)
+	}
+	for hash, state := range want {
+		if states[hash] != state {
+			t.Errorf("%s: %q, want %q", hash, states[hash], state)
+		}
+	}
+	if got := page.GetIndexProblems()[1].GetNextRepairAt().AsTime(); !got.Equal(next) {
+		t.Errorf("next rebuild at %s, want %s", got, next)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)

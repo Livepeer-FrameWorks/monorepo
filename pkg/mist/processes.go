@@ -58,6 +58,13 @@ const (
 	// indexes the asset. The result carries, under the same key, the size of
 	// the media the index was built from, when the node knows it.
 	IndexJobMediaSizeParam = "index_media_size"
+	// IndexJobMediaKeyParam is the stored media object key the index must
+	// describe: the asset's media when the job was queued. Foghorn stores the
+	// index only while that key is still the asset's media. A node drops a
+	// relay cache of another object before it indexes the asset, and the
+	// result carries the key once the node found the indexed media to be that
+	// object, or of its size when the node holds a whole file.
+	IndexJobMediaKeyParam = "index_media_key"
 	// IndexJobIndexDurationResult is the end, in milliseconds, of the longest
 	// track in the index a completed job built.
 	IndexJobIndexDurationResult = "index_duration_ms"

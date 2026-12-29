@@ -79,7 +79,11 @@ func (s *FoghornGRPCServer) InspectAsset(ctx context.Context, req *foghornpb.Ins
 		report.DurationMs = &a.DurationMs
 	}
 	if req.GetObjectCursor() == "" && report.GetInventoryStatus() == "listed" && a.DtshSynced && a.ActiveDtshKey != "" {
-		end, problem, readErr := inspectStoredIndex(ctx, a.ActiveDtshKey, a.DurationMs)
+		mediaKey := a.ActiveObjectKey
+		if mediaKey == "" {
+			mediaKey = a.SyncObjectKey
+		}
+		end, problem, readErr := inspectStoredIndex(ctx, a.ActiveDtshKey, a.DtshMediaKey, mediaKey, a.DurationMs)
 		switch {
 		case readErr != nil:
 			report.IndexProblem = "stored index could not be read: " + readErr.Error()

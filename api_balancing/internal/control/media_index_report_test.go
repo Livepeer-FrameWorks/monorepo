@@ -42,8 +42,8 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
 			version := sql.NullInt64{Int64: tc.stored, Valid: tc.stored >= 0}
 			mock.ExpectQuery("name: GetReportedMediaIndex").WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg()).WillReturnRows(
-				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media", "node_has_previous_version"}).
-					AddRow("tenant-1", "vod", "mkv", "eu", true, version, tc.media, tc.previous))
+				sqlmock.NewRows([]string{"tenant_id", "artifact_type", "media_key", "size_bytes", "format", "origin_cluster_id", "dtsh_synced", "dtsh_version", "node_has_media", "node_has_previous_version"}).
+					AddRow("tenant-1", "vod", "vod/tenant-1/hash-1/hash-1.mkv.att-1", int64(2000), "mkv", "eu", true, version, tc.media, tc.previous))
 			if tc.invalidate || tc.previous {
 				mock.ExpectExec("name: InvalidateStoredMediaIndex").WithArgs("hash-1", "tenant-1").WillReturnResult(sqlmock.NewResult(0, 1))
 			}
@@ -67,14 +67,15 @@ func TestMediaIndexReportNeverGrantsWriteToReader(t *testing.T) {
 
 			uploads, jobs := 0, 0
 			previous := triggerIndexSync
-			triggerIndexSync = func(node, hash, kind, path string, v *int64) {
+			triggerIndexSync = func(node, hash, kind, path string, v *int64, _ string) {
 				if node != "node-1" || hash != "hash-1" || kind != "vod" || path != "/vod/hash-1.mkv" || v == nil || *v != tc.reported {
 					t.Errorf("upload asked for %s %s %s %s %v", node, hash, kind, path, v)
 				}
 				uploads++
 			}
 			SetReportedMediaIndexHandler(func(_ context.Context, r ReportedMediaIndex) error {
-				if want := (ReportedMediaIndex{NodeID: "node-1", TenantID: "tenant-1", ArtifactHash: "hash-1", ArtifactType: "vod", Format: "mkv", OriginClusterID: "eu", Version: tc.reported, ReplacesIndex: tc.replaces}); r != want {
+				if want := (ReportedMediaIndex{NodeID: "node-1", TenantID: "tenant-1", ArtifactHash: "hash-1", ArtifactType: "vod", Format: "mkv", OriginClusterID: "eu", Version: tc.reported, ReplacesIndex: tc.replaces,
+					MediaKey: "vod/tenant-1/hash-1/hash-1.mkv.att-1", MediaSizeBytes: 2000}); r != want {
 					t.Errorf("job for %+v, want %+v", r, want)
 				}
 				jobs++
@@ -109,10 +110,10 @@ func TestRebuiltIndexOfAnotherMediaSizeIsNotUploaded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
 			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
-				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes", "duration_ms"}).AddRow("hash-1", "vod", int64(2000), int64(0)))
+				sqlmock.NewRows(indexJobArtifactColumns).AddRow("hash-1", "vod", int64(2000), int64(0), "media-k", "media-k"))
 			uploads := 0
 			previous := triggerIndexSync
-			triggerIndexSync = func(string, string, string, string, *int64) { uploads++ }
+			triggerIndexSync = func(string, string, string, string, *int64, string) { uploads++ }
 			t.Cleanup(func() { triggerIndexSync = previous })
 			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv"}
 			if tc.reported != "" {
@@ -144,10 +145,10 @@ func TestRebuiltIndexOfAnotherDurationIsNotUploaded(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mock, _, _ := setupArtifactTestDeps(t)
 			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
-				sqlmock.NewRows([]string{"artifact_hash", "artifact_type", "size_bytes", "duration_ms"}).AddRow("hash-1", "vod", int64(2000), tc.catalog))
+				sqlmock.NewRows(indexJobArtifactColumns).AddRow("hash-1", "vod", int64(2000), tc.catalog, "media-k", "media-k"))
 			uploads := 0
 			previous := triggerIndexSync
-			triggerIndexSync = func(string, string, string, string, *int64) { uploads++ }
+			triggerIndexSync = func(string, string, string, string, *int64, string) { uploads++ }
 			t.Cleanup(func() { triggerIndexSync = previous })
 			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv", mist.IndexJobMediaSizeParam: "2000"}
 			if tc.reported != "" {
@@ -156,6 +157,48 @@ func TestRebuiltIndexOfAnotherDurationIsNotUploaded(t *testing.T) {
 			syncRebuiltIndex("job-1", "tenant-1", "node-1", outputs, logging.NewLogger())
 			if got := uploads == 1; got != tc.upload {
 				t.Fatalf("uploaded=%v, want %v", got, tc.upload)
+			}
+		})
+	}
+}
+
+var indexJobArtifactColumns = []string{"artifact_hash", "artifact_type", "size_bytes", "duration_ms", "job_media_key", "media_key"}
+
+// A completed index job's index is uploaded only for the media object the job
+// was queued for, and only while that object is still the asset's media. A
+// job that ran while the media was replaced read the previous version, and a
+// job queued without a media object names nothing its index can be checked
+// against.
+func TestRebuiltIndexOfReplacedMediaIsNotUploaded(t *testing.T) {
+	for _, tc := range []struct {
+		name, jobKey, mediaKey, echoed string
+		upload                         bool
+	}{
+		{name: "the media the job was queued for", jobKey: "vod/t/h/h.mkv.att-2", mediaKey: "vod/t/h/h.mkv.att-2", upload: true},
+		{name: "the node indexed the job's media", jobKey: "vod/t/h/h.mkv.att-2", mediaKey: "vod/t/h/h.mkv.att-2", echoed: "vod/t/h/h.mkv.att-2", upload: true},
+		{name: "media replaced while the job ran", jobKey: "vod/t/h/h.mkv.att-1", mediaKey: "vod/t/h/h.mkv.att-2"},
+		{name: "a job queued without its media", mediaKey: "vod/t/h/h.mkv.att-2"},
+		{name: "the node indexed another object", jobKey: "vod/t/h/h.mkv.att-2", mediaKey: "vod/t/h/h.mkv.att-2", echoed: "vod/t/h/h.mkv.att-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			mock, _, _ := setupArtifactTestDeps(t)
+			mock.ExpectQuery("name: GetIndexJobArtifact").WillReturnRows(
+				sqlmock.NewRows(indexJobArtifactColumns).AddRow("hash-1", "vod", int64(2000), int64(46800), tc.jobKey, tc.mediaKey))
+			var boundTo []string
+			previous := triggerIndexSync
+			triggerIndexSync = func(_, _, _, _ string, _ *int64, mediaKey string) { boundTo = append(boundTo, mediaKey) }
+			t.Cleanup(func() { triggerIndexSync = previous })
+			outputs := map[string]string{mist.IndexJobVersionParam: "9", mist.IndexJobPathResult: "/vod/hash-1.mkv",
+				mist.IndexJobMediaSizeParam: "2000", mist.IndexJobIndexDurationResult: "46766"}
+			if tc.echoed != "" {
+				outputs[mist.IndexJobMediaKeyParam] = tc.echoed
+			}
+			syncRebuiltIndex("job-1", "tenant-1", "node-1", outputs, logging.NewLogger())
+			if got := len(boundTo) == 1; got != tc.upload {
+				t.Fatalf("uploaded=%v, want %v", got, tc.upload)
+			}
+			if tc.upload && boundTo[0] != tc.jobKey {
+				t.Fatalf("upload bound to media %q, want the job's %q", boundTo[0], tc.jobKey)
 			}
 		})
 	}

@@ -3,6 +3,7 @@ package jobs
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -88,7 +89,7 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 	}
 	queued := 0
 	for _, row := range rows {
-		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, row.SizeBytes, false, ""); err != nil {
+		if err := QueueIndexJob(ctx, db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, row.RequiredVersion, IndexJobMedia{Key: row.MediaKey, SizeBytes: row.SizeBytes}, false, ""); err != nil {
 			return queued, err
 		}
 		queued++
@@ -101,18 +102,32 @@ func QueueMediaIndexRebuilds(ctx context.Context, db *sql.DB, required MediaInde
 	return queued, nil
 }
 
+// IndexJobMedia is the stored media an index job must index: its object key and, when known, its size.
+type IndexJobMedia struct {
+	Key       string
+	SizeBytes int64
+}
+
+// errIndexJobWithoutMedia refuses an index job that names no media: its index could not be stored.
+var errIndexJobWithoutMedia = errors.New("an index job needs the media object it indexes")
+
 // QueueIndexJob queues the rebuild of one asset's index to at least the given version; force rebuilds one
-// that is current in version (see mist.IndexJobForceParam). mediaSize, when known, is the size of the
-// stored media the index must describe (see mist.IndexJobMediaSizeParam). preferredNode, when set, is the
-// only node that may run it.
-func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version, mediaSize int64, force bool, preferredNode string) error {
+// that is current in version (see mist.IndexJobForceParam). media is the stored media the index must
+// describe, as the caller found it (see mist.IndexJobMediaKeyParam and mist.IndexJobMediaSizeParam); the
+// index is stored only while that media is the asset's. preferredNode, when set, is the only node that may
+// run it.
+func QueueIndexJob(ctx context.Context, db *sql.DB, tenantID, artifactHash, artifactType, format string, version int64, media IndexJobMedia, force bool, preferredNode string) error {
+	if media.Key == "" {
+		return fmt.Errorf("queue index job for %s: %w", artifactHash, errIndexJobWithoutMedia)
+	}
 	params := map[string]string{
 		mist.IndexJobAssetTypeParam: artifactType,
 		mist.IndexJobFormatParam:    format,
 		mist.IndexJobVersionParam:   strconv.FormatInt(version, 10),
+		mist.IndexJobMediaKeyParam:  media.Key,
 	}
-	if mediaSize > 0 {
-		params[mist.IndexJobMediaSizeParam] = strconv.FormatInt(mediaSize, 10)
+	if media.SizeBytes > 0 {
+		params[mist.IndexJobMediaSizeParam] = strconv.FormatInt(media.SizeBytes, 10)
 	}
 	if force {
 		params[mist.IndexJobForceParam] = "true"
@@ -132,7 +147,8 @@ func queueReportedIndexJob(ctx context.Context, db *sql.DB, report control.Repor
 	if n := state.DefaultManager().GetNodeState(report.NodeID); n != nil && n.IsHealthy && n.CapProcessing && n.ClusterID == report.OriginClusterID {
 		preferred = report.NodeID
 	}
-	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version, 0, reportedIndexJobForced(report, preferred), preferred)
+	return QueueIndexJob(ctx, db, report.TenantID, report.ArtifactHash, report.ArtifactType, report.Format, report.Version,
+		IndexJobMedia{Key: report.MediaKey, SizeBytes: report.MediaSizeBytes}, reportedIndexJobForced(report, preferred), preferred)
 }
 
 // reportedIndexJobForced reports whether the index job of a node's report must rebuild a current index.
@@ -150,26 +166,133 @@ type MediaIndexRebuildJob struct {
 	verifyAfter string
 }
 
-// storedIndexVerifyBatch is how many stored indexes each pass reads.
-const storedIndexVerifyBatch = 20
+// The verifier reads each stored index once per index, media and catalog
+// duration it has, so after the first pass only new or changed ones are read;
+// at storedIndexVerifyBatch per pass a cell's backlog is read within
+// backlog/storedIndexVerifyBatch passes. A bad index is retired and rebuilt
+// from the stored media like `asset reindex --force`, at most
+// storedIndexRepairsPerPass at a time and within the cell's active index job
+// limit, and at most StoredIndexMaxRepairs times per asset with a doubling
+// backoff. An index still bad after that is left as it is and reported
+// (foghorn_media_index_problems{state="unrepairable"}).
+const (
+	storedIndexVerifyBatch    = 100
+	storedIndexRepairsPerPass = 2
+	StoredIndexMaxRepairs     = 3
+	storedIndexRepairBackoff  = time.Hour
+	storedIndexRepairMaxDelay = 24 * time.Hour
+)
 
-// verifyStoredIndexes reads the next batch of stored indexes and warns about
-// each one that does not describe its media, so a bad index is found without
-// anyone playing the asset. `frameworks cluster diagnose media-indexes
-// --verify-durations` lists them.
+// storedIndexRepairDelay is how long after its attempt-th rebuild a bad index
+// may be rebuilt again.
+func storedIndexRepairDelay(attempt int32) time.Duration {
+	delay := storedIndexRepairBackoff
+	for i := int32(1); i < attempt && delay < storedIndexRepairMaxDelay; i++ {
+		delay *= 2
+	}
+	return min(delay, storedIndexRepairMaxDelay)
+}
+
+// verifyStoredIndexes reads the next batch of unverified stored indexes and
+// records what it finds, so a bad index is found without anyone playing the
+// asset. `frameworks storage audit --records` and `frameworks cluster
+// diagnose media-indexes --verify-durations` list them.
 func (j *MediaIndexRebuildJob) verifyStoredIndexes(ctx context.Context) {
-	mismatches, next, _, err := control.VerifyStoredIndexes(ctx, j.db, j.verifyAfter, storedIndexVerifyBatch)
+	pass, err := control.VerifyStoredIndexes(ctx, j.db, j.verifyAfter, storedIndexVerifyBatch, true, true)
 	if err != nil {
 		j.logger.WithError(err).Warn("Stored media index verification failed")
 		return
 	}
-	j.verifyAfter = next
-	for _, m := range mismatches {
-		j.logger.WithFields(logging.Fields{
-			"artifact_hash": m.ArtifactHash, "tenant_id": m.TenantID, "artifact_type": m.ArtifactType,
-			"index_end_ms": m.IndexEndMs, "catalog_duration_ms": m.CatalogDurationMs, "reason": m.Reason,
-		}).Warn("Stored media index does not describe its media")
+	j.verifyAfter = pass.Next
+	for range pass.Verified - len(pass.Mismatches) {
+		control.ObserveMediaIndexVerification("ok")
 	}
+	for _, m := range pass.Mismatches {
+		control.ObserveMediaIndexVerification(m.Kind)
+		fields := logging.Fields{
+			"artifact_hash": m.ArtifactHash, "tenant_id": m.TenantID, "artifact_type": m.ArtifactType, "kind": m.Kind,
+			"index_end_ms": m.IndexEndMs, "catalog_duration_ms": m.CatalogDurationMs, "reason": m.Reason, "repair_attempts": m.RepairAttempts,
+		}
+		if m.RepairAttempts >= StoredIndexMaxRepairs {
+			control.ObserveMediaIndexRepair("exhausted")
+			j.logger.WithFields(fields).Error("Stored media index does not describe its media after every allowed rebuild; leaving it for an operator")
+			continue
+		}
+		j.logger.WithFields(fields).Warn("Stored media index does not describe its media")
+	}
+}
+
+// repairStoredIndexes retires bad stored indexes whose rebuild is due and
+// queues a forced rebuild of each from the stored media it must describe.
+func (j *MediaIndexRebuildJob) repairStoredIndexes(ctx context.Context, required MediaIndexRequirements) {
+	q := foghorndb.New(j.db)
+	active, err := q.CountActiveIndexJobs(ctx)
+	if err != nil {
+		j.logger.WithError(err).Warn("Stored media index repair could not count active index jobs")
+		return
+	}
+	room := min(storedIndexRepairsPerPass, mediaIndexMaxActive-int(active))
+	if room <= 0 {
+		return
+	}
+	due, err := q.ListStoredIndexRepairsDue(ctx, foghorndb.ListStoredIndexRepairsDueParams{MaxAttempts: StoredIndexMaxRepairs, BatchLimit: int32(room)})
+	if err != nil {
+		j.logger.WithError(err).Warn("Stored media index repair could not list bad indexes")
+		return
+	}
+	for _, row := range due {
+		version := requiredIndexVersion(required, row.OriginClusterID, row.Format)
+		fields := logging.Fields{"artifact_hash": row.ArtifactHash, "tenant_id": row.TenantID, "kind": row.ProblemKind, "reason": row.Problem,
+			"repair_attempt": row.DtshRepairAttempts + 1}
+		if version <= 0 {
+			// Like an operator's forced reindex, a rebuild needs a processing node of
+			// the asset's cluster that writes indexes of its format.
+			j.logger.WithFields(fields).Debug("Stored media index repair waits for a processing node that writes its format")
+			continue
+		}
+		claimed, err := q.ClaimStoredIndexRepair(ctx, foghorndb.ClaimStoredIndexRepairParams{
+			ArtifactHash: row.ArtifactHash, TenantID: row.TenantID, IndexKey: row.IndexKey, MediaKey: row.MediaKey,
+			MaxAttempts: StoredIndexMaxRepairs, BackoffSeconds: int64(storedIndexRepairDelay(row.DtshRepairAttempts + 1).Seconds()),
+		})
+		if err != nil {
+			j.logger.WithError(err).WithFields(fields).Warn("Stored media index repair could not retire the index")
+			continue
+		}
+		if claimed != 1 {
+			continue // Replaced, repaired or retired meanwhile.
+		}
+		if err := QueueIndexJob(ctx, j.db, row.TenantID, row.ArtifactHash, row.ArtifactType, row.Format, version,
+			IndexJobMedia{Key: row.MediaKey, SizeBytes: row.SizeBytes}, true, ""); err != nil {
+			// The retired index counts as missing, so the outdated-index rebuild
+			// queues it once its retry window passes.
+			control.ObserveMediaIndexRepair("queue_failed")
+			j.logger.WithError(err).WithFields(fields).Warn("Retired a bad stored media index but could not queue its rebuild")
+			continue
+		}
+		control.ObserveMediaIndexRepair("queued")
+		j.logger.WithFields(fields).Warn("Retired a stored media index that does not describe its media and queued its rebuild")
+	}
+}
+
+// requiredIndexVersion is the index version the processing nodes of a cluster
+// write for a format, or 0 when none reported one.
+func requiredIndexVersion(required MediaIndexRequirements, clusterID, format string) int64 {
+	for i := range required.Formats {
+		if required.ClusterIDs[i] == clusterID && required.Formats[i] == format {
+			return required.Versions[i]
+		}
+	}
+	return 0
+}
+
+// reportStoredIndexProblems exports the cell's counts of bad stored indexes.
+func (j *MediaIndexRebuildJob) reportStoredIndexProblems(ctx context.Context) {
+	counts, err := foghorndb.New(j.db).CountStoredIndexProblems(ctx, StoredIndexMaxRepairs)
+	if err != nil {
+		j.logger.WithError(err).Warn("Could not count bad stored media indexes")
+		return
+	}
+	control.SetMediaIndexProblems(counts.Repairable, counts.Unrepairable)
 }
 
 // NewMediaIndexRebuildJob creates the job and makes node reports queue index jobs through it.
@@ -191,10 +314,13 @@ func (j *MediaIndexRebuildJob) Start() {
 			select {
 			case <-ticker.C:
 				ctx, cancel := stoppable(j.stopCh, time.Minute)
-				if _, err := QueueMediaIndexRebuilds(ctx, j.db, CurrentMediaIndexRequirements(), j.logger); err != nil {
+				required := CurrentMediaIndexRequirements()
+				if _, err := QueueMediaIndexRebuilds(ctx, j.db, required, j.logger); err != nil {
 					j.logger.WithError(err).Warn("Media index rebuild pass failed")
 				}
 				j.verifyStoredIndexes(ctx)
+				j.repairStoredIndexes(ctx, required)
+				j.reportStoredIndexProblems(ctx)
 				cancel()
 			case <-j.stopCh:
 				return

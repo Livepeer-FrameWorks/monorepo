@@ -117,9 +117,12 @@ type Querier interface {
 	ClaimDVRStopByArtifact(ctx context.Context, arg ClaimDVRStopByArtifactParams) ([]ClaimDVRStopByArtifactRow, error)
 	ClaimDVRStopsForEndedSource(ctx context.Context, arg ClaimDVRStopsForEndedSourceParams) ([]ClaimDVRStopsForEndedSourceRow, error)
 	ClaimDVRStopsForGeneration(ctx context.Context, arg ClaimDVRStopsForGenerationParams) ([]ClaimDVRStopsForGenerationRow, error)
-	// A node copy of another size than the stored media holds a previous version, and an index job queued
-	// before an operator restore published the media read the previous version: neither index describes it.
-	// An index job on a node that holds such a copy read that copy, whenever it was queued.
+	// An index is claimed only for the media it was built from: media_key must be
+	// the current media object key, and the attempt records it so its completion
+	// publishes only while the media is unchanged. The node holds a complete copy
+	// of the stored media's size (both known), or completed an index job bound to
+	// the same media key and holds no copy of another size, which MistServer would
+	// have read in its place.
 	ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error)
 	ClaimDueConfigSeedApplyAcks(ctx context.Context, arg ClaimDueConfigSeedApplyAcksParams) ([]ClaimDueConfigSeedApplyAcksRow, error)
 	ClaimDueManagedStreamPlacements(ctx context.Context, arg ClaimDueManagedStreamPlacementsParams) ([]ClaimDueManagedStreamPlacementsRow, error)
@@ -140,6 +143,12 @@ type Querier interface {
 	// unordered LIMIT lets the scan stop once it has the batch instead of reading and sorting every due row.
 	ClaimStagingCleanupItems(ctx context.Context, arg ClaimStagingCleanupItemsParams) ([]ClaimStagingCleanupItemsRow, error)
 	ClaimStaleUploadingVOD(ctx context.Context, arg ClaimStaleUploadingVODParams) (int64, error)
+	// Retires a stored index found not to describe its media and counts the
+	// rebuild queued for it: the index stops being served and counts as missing,
+	// so the rebuild's upload is stored whatever its version. Only the index that
+	// was read is retired, only below the attempt limit, and only once the
+	// previous rebuild's backoff has passed.
+	ClaimStoredIndexRepair(ctx context.Context, arg ClaimStoredIndexRepairParams) (int64, error)
 	ClaimStreamCleanupObligations(ctx context.Context, arg ClaimStreamCleanupObligationsParams) ([]ClaimStreamCleanupObligationsRow, error)
 	ClaimStuckIncompleteThumbnailAttempts(ctx context.Context, arg ClaimStuckIncompleteThumbnailAttemptsParams) ([]ClaimStuckIncompleteThumbnailAttemptsRow, error)
 	ClaimUnprojectedPublishedThumbnailAttempts(ctx context.Context, arg ClaimUnprojectedPublishedThumbnailAttemptsParams) ([]ClaimUnprojectedPublishedThumbnailAttemptsRow, error)
@@ -196,6 +205,8 @@ type Querier interface {
 	// completed recording stays once its segments are reclaimed; none leaves it
 	// 'lost_local'.
 	CompleteDVRFinalization(ctx context.Context, arg CompleteDVRFinalizationParams) (int64, error)
+	// The index describes the media its attempt was claimed for; it is published
+	// only while that media is still the current one.
 	CompleteIncrementalDtshSync(ctx context.Context, arg CompleteIncrementalDtshSyncParams) (int64, error)
 	CompleteMainArtifactSync(ctx context.Context, arg CompleteMainArtifactSyncParams) (int64, error)
 	// A requeue records why the previous attempt failed; the attempt that completes supersedes it.
@@ -248,10 +259,16 @@ type Querier interface {
 	CountOtherCompleteArtifactCopies(ctx context.Context, arg CountOtherCompleteArtifactCopiesParams) (int64, error)
 	CountSavedDVRChapters(ctx context.Context, arg CountSavedDVRChaptersParams) (int32, error)
 	CountStaleUnconsumedCreationCommands(ctx context.Context, retentionSeconds int64) (int64, error)
+	// Stored indexes found not to describe their media: those whose rebuild is
+	// still allowed, and those past the attempt limit, which stay reported.
+	CountStoredIndexProblems(ctx context.Context, maxAttempts int32) (CountStoredIndexProblemsRow, error)
 	CountTerminalArtifactsWithSyncInProgress(ctx context.Context) (int64, error)
 	// Counts the rows the next BackfillTerminalSyncStatusBatch would select,
 	// without locking them, for a dry run's read-only transaction.
 	CountTerminalSyncStatusBatch(ctx context.Context, batchSize int32) (int64, error)
+	// Served stored indexes not yet read against their current index key, media
+	// key and catalog duration, and those stored without a media identity.
+	CountUnverifiedStoredIndexes(ctx context.Context, tenantID string) (CountUnverifiedStoredIndexesRow, error)
 	CountWaitingProcessingJobs(ctx context.Context) ([]CountWaitingProcessingJobsRow, error)
 	DVRHasStoredSegments(ctx context.Context, artifactHash string) (bool, error)
 	// dvr_start_dispatch.node_id is the storage node Foghorn dispatched the
@@ -423,13 +440,13 @@ type Querier interface {
 	GetArtifactCatalogDurationMs(ctx context.Context, arg GetArtifactCatalogDurationMsParams) (int64, error)
 	GetArtifactCreationCommandAckState(ctx context.Context, arg GetArtifactCreationCommandAckStateParams) (GetArtifactCreationCommandAckStateRow, error)
 	GetArtifactCreationCommandStatus(ctx context.Context, arg GetArtifactCreationCommandStatusParams) (GetArtifactCreationCommandStatusRow, error)
+	GetArtifactDtshSyncTarget(ctx context.Context, arg GetArtifactDtshSyncTargetParams) (GetArtifactDtshSyncTargetRow, error)
 	GetArtifactNodeDeletionWatermark(ctx context.Context, arg GetArtifactNodeDeletionWatermarkParams) (int64, error)
 	GetArtifactOrigin(ctx context.Context, artifactHash string) (GetArtifactOriginRow, error)
 	GetArtifactPublicationPointers(ctx context.Context, arg GetArtifactPublicationPointersParams) (GetArtifactPublicationPointersRow, error)
 	GetArtifactRelayDescriptor(ctx context.Context, artifactHash string) (GetArtifactRelayDescriptorRow, error)
 	GetArtifactStatusForTenant(ctx context.Context, arg GetArtifactStatusForTenantParams) (sql.NullString, error)
 	GetArtifactSyncInfo(ctx context.Context, artifactHash string) (GetArtifactSyncInfoRow, error)
-	GetArtifactSyncObjectKey(ctx context.Context, arg GetArtifactSyncObjectKeyParams) (sql.NullString, error)
 	GetArtifactTenantText(ctx context.Context, artifactHash string) (string, error)
 	GetArtifactThumbnailMarkContext(ctx context.Context, artifactHash string) (GetArtifactThumbnailMarkContextRow, error)
 	GetAssetTombstone(ctx context.Context, assetKey string) (int32, error)
@@ -495,7 +512,8 @@ type Querier interface {
 	// An existing import of this hash, for an idempotent retry of ImportVodAsset.
 	GetImportedVodForTenant(ctx context.Context, arg GetImportedVodForTenantParams) (GetImportedVodForTenantRow, error)
 	// The published asset of a node's own completed index job, with the size and
-	// catalog duration (0 when unknown) of its stored media.
+	// catalog duration (0 when unknown) of its stored media, the media key the job
+	// was queued for ("" for a job queued without one) and the current media key.
 	GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error)
 	GetIngestSessionAuthoritySnapshot(ctx context.Context, sessionID string) (GetIngestSessionAuthoritySnapshotRow, error)
 	GetInspectedAsset(ctx context.Context, arg GetInspectedAssetParams) (GetInspectedAssetRow, error)
@@ -562,11 +580,14 @@ type Querier interface {
 	GetRegistryArtifactByHash(ctx context.Context, artifactHash string) (GetRegistryArtifactByHashRow, error)
 	GetRegistryArtifactByInternalName(ctx context.Context, internalName sql.NullString) (GetRegistryArtifactByInternalNameRow, error)
 	GetRegistryProcessingJob(ctx context.Context, artifactHash sql.NullString) (GetRegistryProcessingJobRow, error)
+	// dtsh_synced: a stored index is served only while it describes the current
+	// media, or was stored before indexes recorded their media.
 	GetRelayArtifact(ctx context.Context, artifactHash string) (GetRelayArtifactRow, error)
 	GetRelayVodMetadata(ctx context.Context, artifactHash string) (GetRelayVodMetadataRow, error)
 	// What a node's report of a rebuilt index is compared with. Only an asset
 	// this cell stores can take a new index. A node copy of another size than
-	// the stored media is a previous version of it.
+	// the stored media is a previous version of it; a copy of unknown size is
+	// neither, and its index is stored only through an index job.
 	GetReportedMediaIndex(ctx context.Context, arg GetReportedMediaIndexParams) (GetReportedMediaIndexRow, error)
 	GetStopSessionsGeneration(ctx context.Context, arg GetStopSessionsGenerationParams) (string, error)
 	GetStreamIngestStates(ctx context.Context, arg GetStreamIngestStatesParams) ([]GetStreamIngestStatesRow, error)
@@ -795,7 +816,8 @@ type Querier interface {
 	// index describes other bytes; it is never asked for the index. Only a chapter
 	// whose media is stored is listed: the index is stored beside the media's
 	// object, and a chapter whose media is not stored yet gets its index with the
-	// media's freeze.
+	// media's freeze. A copy of unknown size, or media of unknown size, names no
+	// version and is not asked either.
 	ListFinalizedChaptersMissingDTSH(ctx context.Context) ([]ListFinalizedChaptersMissingDTSHRow, error)
 	// Every node that can be asked for the artifact now, most recently seen first.
 	// The caller picks the first one whose cluster may hold the tenant's media.
@@ -958,8 +980,19 @@ type Querier interface {
 	ListStaleUploadingVODs(ctx context.Context) ([]ListStaleUploadingVODsRow, error)
 	// The object keys of the recording's segments the ledger records as stored.
 	ListStoredDVRSegmentKeys(ctx context.Context, artifactHash string) ([]string, error)
-	// Stored media with an index in this cell's storage and a catalog duration, in
-	// hash order after a cursor, across tenants.
+	// The stored indexes of one tenant, or of every tenant, that do not describe
+	// their media: found by the verifier, or bound to another media key than the
+	// current one. A retired index whose rebuild has not been stored yet is
+	// listed with its last finding.
+	ListStoredIndexProblems(ctx context.Context, arg ListStoredIndexProblemsParams) ([]ListStoredIndexProblemsRow, error)
+	// Served stored indexes the verifier found not to describe their media, for
+	// the index, media and duration they still have, whose rebuild may be queued
+	// now: below the attempt limit and past the previous rebuild's backoff.
+	ListStoredIndexRepairsDue(ctx context.Context, arg ListStoredIndexRepairsDueParams) ([]ListStoredIndexRepairsDueRow, error)
+	// Stored media with an index in this cell's storage, in hash order after a
+	// cursor, across tenants. With only_unverified it lists only indexes not yet
+	// read against their current index key, media key and catalog duration
+	// (verified_for, the stamp RecordStoredIndexVerification stores).
 	ListStoredIndexesToVerify(ctx context.Context, arg ListStoredIndexesToVerifyParams) ([]ListStoredIndexesToVerifyRow, error)
 	// Open sessions of (tenant, node, stream) left by the STREAM_END reaper, so the refusal is logged.
 	ListStreamEndSparedIngestSessions(ctx context.Context, arg ListStreamEndSparedIngestSessionsParams) ([]ListStreamEndSparedIngestSessionsRow, error)
@@ -1297,6 +1330,10 @@ type Querier interface {
 	// A thumbnail job that cannot run (the asset's process policy has no Thumbs process) is recorded terminal, so it
 	// counts as an attempt and the asset is not reconsidered every pass.
 	RecordSkippedThumbnailJob(ctx context.Context, arg RecordSkippedThumbnailJobParams) error
+	// Stores what reading the stored index found, for the index, media and
+	// duration it was read against (verified_for). An index that describes its
+	// media clears the problem and the repair attempts.
+	RecordStoredIndexVerification(ctx context.Context, arg RecordStoredIndexVerificationParams) (int64, error)
 	RefreshDVRArtifactNodeProgress(ctx context.Context, arg RefreshDVRArtifactNodeProgressParams) error
 	// Refreshes presence for the copies unchanged inventory snapshots of several
 	// nodes still assert, one (node, artifact, report time) triple per copy, and

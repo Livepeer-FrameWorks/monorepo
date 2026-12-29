@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/database/foghorndb"
+	"frameworks/api_balancing/internal/jobs"
 	"frameworks/api_balancing/internal/storage"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 	"github.com/google/uuid"
@@ -82,7 +83,61 @@ func (s *FoghornGRPCServer) auditStorageRecords(ctx context.Context, req *foghor
 		return nil, status.Error(codes.Internal, "could not read the records of stored objects")
 	}
 	response.Assets = assets.classify(lookups, tenant, time.Now(), artifacts.DeletedArtifactRetention)
+	if namespace == "vod" && req.GetCursor() == "" {
+		if err := s.auditStoredIndexes(ctx, response, tenant); err != nil {
+			s.logger.WithError(err).Error("Storage records audit could not read stored index findings")
+			return nil, status.Error(codes.Internal, "could not read stored index findings")
+		}
+	}
 	return response, nil
+}
+
+// storedIndexAuditLimit bounds the stored index findings one audit lists.
+const storedIndexAuditLimit = 1000
+
+// auditStoredIndexes adds the stored indexes that do not describe their
+// media, and how many served ones are unverified or stored without a media
+// identity, to the first vod/ page of a records audit. It reads the
+// verifier's findings and compares media identities; it reads no index.
+func (s *FoghornGRPCServer) auditStoredIndexes(ctx context.Context, response *foghornpb.AuditStorageAttemptsResponse, tenant string) error {
+	q := foghorndb.New(s.db)
+	rows, err := q.ListStoredIndexProblems(ctx, foghorndb.ListStoredIndexProblemsParams{TenantID: tenant, BatchLimit: storedIndexAuditLimit})
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		response.IndexProblems = append(response.IndexProblems, auditedIndexProblem(row, time.Now()))
+	}
+	counts, err := q.CountUnverifiedStoredIndexes(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	response.UnverifiedIndexes, response.UnboundIndexes = counts.Unverified, counts.Unbound
+	return nil
+}
+
+// auditedIndexProblem reports one bad stored index with the state of its
+// repair: repairing once the verifier retired or rebuilt it and may rebuild
+// it again, unrepairable past its attempt limit, unrepaired while it is still
+// served and no rebuild was queued yet.
+func auditedIndexProblem(row foghorndb.ListStoredIndexProblemsRow, now time.Time) *foghornpb.AuditedMediaIndexProblem {
+	item := &foghornpb.AuditedMediaIndexProblem{
+		TenantId: row.TenantID, ArtifactHash: row.ArtifactHash, ArtifactType: row.ArtifactType, Kind: row.ProblemKind,
+		Problem: row.Problem, IndexKey: row.IndexKey, IndexMediaKey: row.IndexMediaKey, MediaKey: row.MediaKey,
+		IndexServed: row.IndexServed, RepairAttempts: row.DtshRepairAttempts,
+	}
+	switch {
+	case row.DtshRepairAttempts >= jobs.StoredIndexMaxRepairs:
+		item.RepairState = "unrepairable"
+	case row.DtshRepairAttempts > 0 || !row.IndexServed:
+		item.RepairState = "repairing"
+	default:
+		item.RepairState = "unrepaired"
+	}
+	if row.DtshRepairAfter.Valid && row.DtshRepairAfter.Time.After(now) {
+		item.NextRepairAt = timestamppb.New(row.DtshRepairAfter.Time)
+	}
+	return item
 }
 
 // storageRecordObject names the asset an object key belongs to. vod/ attempts are skipped; a key whose path names no

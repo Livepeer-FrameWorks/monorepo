@@ -1,8 +1,11 @@
 -- name: GetIndexJobArtifact :one
 -- The published asset of a node's own completed index job, with the size and
--- catalog duration (0 when unknown) of its stored media.
+-- catalog duration (0 when unknown) of its stored media, the media key the job
+-- was queued for ("" for a job queued without one) and the current media key.
 SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
-       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms,
+       COALESCE(j.source_params->>'index_media_key', '')::text AS job_media_key,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = sqlc.arg(job_id)
@@ -14,8 +17,11 @@ WHERE j.job_id = sqlc.arg(job_id)
 -- name: GetReportedMediaIndex :one
 -- What a node's report of a rebuilt index is compared with. Only an asset
 -- this cell stores can take a new index. A node copy of another size than
--- the stored media is a previous version of it.
+-- the stored media is a previous version of it; a copy of unknown size is
+-- neither, and its index is stored only through an index job.
 SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key,
+       COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
        LOWER(COALESCE(a.format, ''))::text AS format,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced, a.dtsh_version,
@@ -23,7 +29,7 @@ SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
            SELECT 1 FROM foghorn.artifact_nodes n
            WHERE n.artifact_hash = a.artifact_hash AND n.node_id = sqlc.arg(node_id)
              AND n.is_complete = true AND n.is_orphaned = false
-             AND (n.size_bytes IS NULL OR a.size_bytes IS NULL OR n.size_bytes = a.size_bytes)
+             AND n.size_bytes = a.size_bytes
        )::boolean AS node_has_media,
        EXISTS (
            SELECT 1 FROM foghorn.artifact_nodes n
@@ -71,6 +77,7 @@ WITH required AS (
     GROUP BY 1, 2, 3
 ), listed AS MATERIALIZED (
     SELECT a.artifact_hash, a.tenant_id, a.artifact_type, a.dtsh_version, a.size_bytes, a.created_at,
+           COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '') AS media_key,
            r.format, r.version AS required_version
     FROM foghorn.artifacts a
     JOIN required r ON r.cluster_id = a.origin_cluster_id AND r.format = LOWER(a.format)
@@ -95,6 +102,7 @@ WITH required AS (
 SELECT c.artifact_hash, c.tenant_id::text AS tenant_id, c.artifact_type::text AS artifact_type,
        c.format::text AS format, c.required_version::bigint AS required_version, c.dtsh_version,
        COALESCE(c.size_bytes, 0)::bigint AS size_bytes,
+       c.media_key::text AS media_key,
        COALESCE(latest.status, '')::text AS job_status,
        COALESCE(latest.error_message, '')::text AS job_error
 FROM listed c
@@ -150,12 +158,114 @@ WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(ten
   AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced';
 
 -- name: ListStoredIndexesToVerify :many
--- Stored media with an index in this cell's storage and a catalog duration, in
--- hash order after a cursor, across tenants.
-SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key, duration_ms
+-- Stored media with an index in this cell's storage, in hash order after a
+-- cursor, across tenants. With only_unverified it lists only indexes not yet
+-- read against their current index key, media key and catalog duration
+-- (verified_for, the stamp RecordStoredIndexVerification stores).
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key,
+       COALESCE(duration_ms, 0)::bigint AS duration_ms, COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       LOWER(COALESCE(format, ''))::text AS format, COALESCE(dtsh_version, 0)::bigint AS dtsh_version,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(dtsh_media_key, '')::text AS index_media_key,
+       dtsh_repair_attempts, dtsh_repair_after,
+       CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text)::text AS verified_for
 FROM foghorn.artifacts
 WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
-  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND COALESCE(duration_ms, 0) > 0
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> ''
   AND durable_backend_local = true AND artifact_hash > sqlc.arg(after_hash)::text
+  AND (NOT sqlc.arg(only_unverified)::boolean
+       OR dtsh_verified_for IS DISTINCT FROM CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text))
 ORDER BY artifact_hash
+LIMIT sqlc.arg(batch_limit)::int;
+
+-- name: RecordStoredIndexVerification :execrows
+-- Stores what reading the stored index found, for the index, media and
+-- duration it was read against (verified_for). An index that describes its
+-- media clears the problem and the repair attempts.
+UPDATE foghorn.artifacts
+SET dtsh_verified_for = sqlc.arg(verified_for)::text,
+    dtsh_problem_kind = NULLIF(sqlc.arg(problem_kind)::text, ''),
+    dtsh_problem = NULLIF(sqlc.arg(problem)::text, ''),
+    dtsh_repair_attempts = CASE WHEN sqlc.arg(problem_kind)::text = '' THEN 0 ELSE dtsh_repair_attempts END,
+    dtsh_repair_after = CASE WHEN sqlc.arg(problem_kind)::text = '' THEN NULL ELSE dtsh_repair_after END
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id)
+  AND active_dtsh_key = sqlc.arg(index_key)::text;
+
+-- name: ClaimStoredIndexRepair :execrows
+-- Retires a stored index found not to describe its media and counts the
+-- rebuild queued for it: the index stops being served and counts as missing,
+-- so the rebuild's upload is stored whatever its version. Only the index that
+-- was read is retired, only below the attempt limit, and only once the
+-- previous rebuild's backoff has passed.
+UPDATE foghorn.artifacts
+SET dtsh_synced = false, dtsh_version = NULL,
+    dtsh_repair_attempts = dtsh_repair_attempts + 1,
+    dtsh_repair_after = NOW() + sqlc.arg(backoff_seconds)::bigint * INTERVAL '1 second',
+    updated_at = NOW()
+WHERE artifact_hash = sqlc.arg(artifact_hash) AND tenant_id::text = sqlc.arg(tenant_id)
+  AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND active_dtsh_key = sqlc.arg(index_key)::text
+  AND COALESCE(NULLIF(active_object_key, ''), sync_object_key, '') = sqlc.arg(media_key)::text
+  AND dtsh_repair_attempts < sqlc.arg(max_attempts)::int
+  AND (dtsh_repair_after IS NULL OR dtsh_repair_after <= NOW());
+
+-- name: CountStoredIndexProblems :one
+-- Stored indexes found not to describe their media: those whose rebuild is
+-- still allowed, and those past the attempt limit, which stay reported.
+SELECT COUNT(*) FILTER (WHERE dtsh_repair_attempts < sqlc.arg(max_attempts)::int)::bigint AS repairable,
+       COUNT(*) FILTER (WHERE dtsh_repair_attempts >= sqlc.arg(max_attempts)::int)::bigint AS unrepairable
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND dtsh_problem_kind IS NOT NULL;
+
+-- name: ListStoredIndexProblems :many
+-- The stored indexes of one tenant, or of every tenant, that do not describe
+-- their media: found by the verifier, or bound to another media key than the
+-- current one. A retired index whose rebuild has not been stored yet is
+-- listed with its last finding.
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type,
+       COALESCE(dtsh_problem_kind, 'identity')::text AS problem_kind,
+       COALESCE(dtsh_problem, 'stored index describes media ' || dtsh_media_key || ', the current media is ' ||
+                COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''))::text AS problem,
+       COALESCE(active_dtsh_key, '')::text AS index_key,
+       COALESCE(dtsh_media_key, '')::text AS index_media_key,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(dtsh_synced, false)::boolean AS index_served,
+       dtsh_repair_attempts, dtsh_repair_after
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND durable_backend_local = true
+  AND (sqlc.arg(tenant_id)::text = '' OR tenant_id::text = sqlc.arg(tenant_id)::text)
+  AND (dtsh_problem_kind IS NOT NULL
+       OR (COALESCE(dtsh_synced, false) AND COALESCE(dtsh_media_key, '') <> ''
+           AND dtsh_media_key <> COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')))
+ORDER BY artifact_hash
+LIMIT sqlc.arg(batch_limit)::int;
+
+-- name: CountUnverifiedStoredIndexes :one
+-- Served stored indexes not yet read against their current index key, media
+-- key and catalog duration, and those stored without a media identity.
+SELECT COUNT(*) FILTER (WHERE dtsh_verified_for IS DISTINCT FROM CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text))::bigint AS unverified,
+       COUNT(*) FILTER (WHERE dtsh_media_key IS NULL)::bigint AS unbound
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND durable_backend_local = true
+  AND (sqlc.arg(tenant_id)::text = '' OR tenant_id::text = sqlc.arg(tenant_id)::text);
+
+-- name: ListStoredIndexRepairsDue :many
+-- Served stored indexes the verifier found not to describe their media, for
+-- the index, media and duration they still have, whose rebuild may be queued
+-- now: below the attempt limit and past the previous rebuild's backoff.
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type,
+       LOWER(COALESCE(format, ''))::text AS format, COALESCE(origin_cluster_id, '')::text AS origin_cluster_id,
+       COALESCE(active_dtsh_key, '')::text AS index_key,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(dtsh_problem_kind, '')::text AS problem_kind, COALESCE(dtsh_problem, '')::text AS problem,
+       dtsh_repair_attempts
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND durable_backend_local = true AND dtsh_problem_kind IS NOT NULL
+  AND dtsh_verified_for = CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text)
+  AND dtsh_repair_attempts < sqlc.arg(max_attempts)::int
+  AND (dtsh_repair_after IS NULL OR dtsh_repair_after <= NOW())
+ORDER BY dtsh_repair_after NULLS FIRST, artifact_hash
 LIMIT sqlc.arg(batch_limit)::int;

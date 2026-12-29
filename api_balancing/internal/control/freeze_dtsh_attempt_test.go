@@ -118,14 +118,27 @@ func TestClaimDtshAttempt_ClaimsOnSyncedRow(t *testing.T) {
 	// One transaction: the CTE snapshots the previous attempt before the guarded UPDATE. A fresh claim (no
 	// prior attempt) returns empty prev fields, so nothing is enqueued.
 	mock.ExpectBegin()
-	mock.ExpectQuery("UPDATE foghorn.artifacts.*dtsh_status = 'in_progress'.*tenant_id::text = \\$4.*artifact_type IN \\('clip', 'vod'\\).*status = 'ready'.*sync_status = 'synced'.*COALESCE\\(a.dtsh_synced, false\\) = false OR \\$5::bigint > COALESCE\\(a.dtsh_version, -1\\).*RETURNING").
-		WithArgs("hash-d", "dtsh-req", "node-1", "tenant-1", nil).
+	mock.ExpectQuery("UPDATE foghorn.artifacts.*dtsh_status = 'in_progress'.*tenant_id::text = \\$4.*artifact_type IN \\('clip', 'vod'\\).*status = 'ready'.*sync_status = 'synced'.*COALESCE\\(a.dtsh_synced, false\\) = false OR \\$6::bigint > COALESCE\\(a.dtsh_version, -1\\).*a.sync_object_key, ''\\) = \\$5::text.*RETURNING").
+		WithArgs("hash-d", "dtsh-req", "node-1", "tenant-1", "vod/t/hash-d/h.mkv.att-1", nil).
 		WillReturnRows(sqlmock.NewRows([]string{"ok", "old_req"}).AddRow("", ""))
 	mock.ExpectCommit()
 
-	claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "tenant-1", sql.NullInt64{})
+	claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "tenant-1", "vod/t/hash-d/h.mkv.att-1", sql.NullInt64{})
 	if err != nil || !claimed {
 		t.Fatalf("expected dtsh claim to succeed, got claimed=%v err=%v", claimed, err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A claim that names no media the index was built from fails closed without
+// touching the DB.
+func TestClaimDtshAttempt_NoMediaKeyFailsClosed(t *testing.T) {
+	mock, _, _ := setupArtifactTestDeps(t)
+	claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "tenant-1", "", sql.NullInt64{})
+	if err != nil || claimed {
+		t.Fatalf("claimed=%v err=%v; want an index claim without its media refused", claimed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -135,7 +148,7 @@ func TestClaimDtshAttempt_ClaimsOnSyncedRow(t *testing.T) {
 // A claim with no tenant fails closed without touching the DB.
 func TestClaimDtshAttempt_DeniesEmptyTenant(t *testing.T) {
 	mock, _, _ := setupArtifactTestDeps(t)
-	claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "", sql.NullInt64{})
+	claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "", "vod/t/hash-d/h.mkv.att-1", sql.NullInt64{})
 	if err != nil || claimed {
 		t.Fatalf("expected deny on empty tenant, got claimed=%v err=%v", claimed, err)
 	}
@@ -201,7 +214,7 @@ func TestDtshMutations_DenyEmptyTenant(t *testing.T) {
 		t.Fatal("empty-tenant dtsh failure must not be handled")
 	}
 	clearDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "") // must be a no-op
-	if claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "", sql.NullInt64{}); err != nil || claimed {
+	if claimed, err := claimDtshAttempt(context.Background(), "hash-d", "dtsh-req", "node-1", "", "vod/t/hash-d/h.mkv.att-1", sql.NullInt64{}); err != nil || claimed {
 		t.Fatalf("empty-tenant claim must deny, got claimed=%v err=%v", claimed, err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

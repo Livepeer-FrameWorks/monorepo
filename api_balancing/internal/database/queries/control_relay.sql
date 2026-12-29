@@ -1,5 +1,9 @@
 -- name: GetRelayArtifact :one
-SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format, dtsh_synced,
+-- dtsh_synced: a stored index is served only while it describes the current
+-- media, or was stored before indexes recorded their media.
+SELECT COALESCE(s3_url, '')::text AS s3_url, size_bytes, format,
+       (COALESCE(dtsh_synced, false) AND (dtsh_media_key IS NULL
+            OR dtsh_media_key = COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')))::boolean AS dtsh_synced,
        stream_internal_name, sync_status, origin_cluster_id, storage_cluster_id,
        tenant_id, artifact_type, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
        COALESCE(durable_backend_local, false)::boolean AS durable_backend_local

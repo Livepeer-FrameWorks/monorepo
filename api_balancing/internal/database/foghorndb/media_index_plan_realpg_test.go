@@ -135,6 +135,28 @@ func TestMediaIndexPlansBounded_RealYugabyte(t *testing.T) {
 			_, err := q.CountMediaIndexes(t.Context(), CountMediaIndexesParams{ClusterIds: clusters, Formats: formats, Versions: versions})
 			return err
 		})
+		// The stored-index verifier and its repair read one scan each per pass,
+		// and the records audit one scan per report.
+		explain(state+" verify", size, maxScanRequests, func(q *Queries) error {
+			_, err := q.ListStoredIndexesToVerify(t.Context(), ListStoredIndexesToVerifyParams{OnlyUnverified: true, BatchLimit: 100})
+			return err
+		})
+		explain(state+" repairs due", size, maxScanRequests, func(q *Queries) error {
+			_, err := q.ListStoredIndexRepairsDue(t.Context(), ListStoredIndexRepairsDueParams{MaxAttempts: 3, BatchLimit: maxActive})
+			return err
+		})
+		explain(state+" index problems", size, maxScanRequests, func(q *Queries) error {
+			_, err := q.CountStoredIndexProblems(t.Context(), 3)
+			return err
+		})
+		explain(state+" audit", size, maxScanRequests, func(q *Queries) error {
+			_, err := q.ListStoredIndexProblems(t.Context(), ListStoredIndexProblemsParams{BatchLimit: 1000})
+			return err
+		})
+		explain(state+" audit counts", size, maxScanRequests, func(q *Queries) error {
+			_, err := q.CountUnverifiedStoredIndexes(t.Context(), "")
+			return err
+		})
 	}
 
 	seeded := 0

@@ -202,6 +202,17 @@ groups:
           summary: "A DVR chapter failed and cannot be played"
           description: '{{ $labels.instance }} moved {{ $value | humanize }} DVR chapters to {{ $labels.state }} in the last 15 minutes. That span of the recording is unplayable until the chapter is reset. The Foghorn log line "DVR chapter failed" names the chapter, its dvr_hash, the reason and the last error; after fixing the cause, run frameworks cluster diagnose dvr <dvr_hash> --reset-failed-chapters.'
 
+      # Every Foghorn replica of a cell reports the cell's count, so the rule
+      # takes the largest reading per job rather than a sum.
+      - alert: FoghornMediaIndexUnrepairable
+        expr: max by (job) (foghorn_media_index_problems{state="unrepairable"}) > 0
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "A stored media index stays wrong after every automatic rebuild"
+          description: "{{ $value | humanize }} stored media index(es) in {{ $labels.job }} still do not describe their media after every automatic rebuild. Seeking and the duration of those assets can be wrong where the index is served. frameworks storage audit --records lists each one as unrepairable with what its index describes; inspect the stored media with frameworks asset inspect, and after fixing it run frameworks asset reindex --force."
+
       - alert: MediaAuthorityRefreshParked
         expr: commodore_media_authority_refresh_parked > 0
         for: 15m

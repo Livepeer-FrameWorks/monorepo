@@ -1,0 +1,27 @@
+rule_files:
+  - ../frameworks.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: foghorn_media_index_problems{job="foghorn",instance="foghorn-1",state="unrepairable"}
+        values: "0x10 1x60"
+      - series: foghorn_media_index_problems{job="foghorn",instance="foghorn-2",state="unrepairable"}
+        values: "0x10 1x60"
+      - series: foghorn_media_index_problems{job="foghorn",instance="foghorn-1",state="repairable"}
+        values: "3x70"
+    alert_rule_test:
+      - eval_time: 30m
+        groupname: frameworks.rules
+        alertname: FoghornMediaIndexUnrepairable
+        exp_alerts: []
+      - eval_time: 45m
+        groupname: frameworks.rules
+        alertname: FoghornMediaIndexUnrepairable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: foghorn
+            exp_annotations:
+              summary: "A stored media index stays wrong after every automatic rebuild"
+              description: "1 stored media index(es) in foghorn still do not describe their media after every automatic rebuild. Seeking and the duration of those assets can be wrong where the index is served. frameworks storage audit --records lists each one as unrepairable with what its index describes; inspect the stored media with frameworks asset inspect, and after fixing it run frameworks asset reindex --force."

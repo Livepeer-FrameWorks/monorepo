@@ -27,13 +27,13 @@ func (q *Queries) BackfillArtifactOriginCluster(ctx context.Context, arg Backfil
 
 const claimDtshAttempt = `-- name: ClaimDtshAttempt :one
 WITH prev AS (SELECT COALESCE(sync_object_key, '') AS object_key, COALESCE(dtsh_sync_request_id, '') AS old_request FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $4 FOR UPDATE)
-UPDATE foghorn.artifacts a SET dtsh_status = 'in_progress', dtsh_sync_request_id = $2, dtsh_sync_node_id = $3, dtsh_last_attempt = NOW(), updated_at = NOW() FROM prev
-WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND (COALESCE(a.dtsh_synced, false) = false OR $5::bigint > COALESCE(a.dtsh_version, -1))
-AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false
-        AND (an.size_bytes IS NULL OR a.size_bytes IS NULL OR an.size_bytes = a.size_bytes))
+UPDATE foghorn.artifacts a SET dtsh_status = 'in_progress', dtsh_sync_request_id = $2, dtsh_sync_node_id = $3, dtsh_sync_media_key = $5::text, dtsh_last_attempt = NOW(), updated_at = NOW() FROM prev
+WHERE a.artifact_hash = $1 AND a.tenant_id::text = $4 AND a.artifact_type IN ('clip', 'vod') AND a.status = 'ready' AND a.sync_status = 'synced' AND (COALESCE(a.dtsh_synced, false) = false OR $6::bigint > COALESCE(a.dtsh_version, -1))
+AND $5::text <> '' AND COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '') = $5::text
+AND (EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_complete = true AND an.is_orphaned = false AND an.size_bytes = a.size_bytes)
     OR EXISTS (SELECT 1 FROM foghorn.processing_jobs pj WHERE pj.artifact_hash = $1 AND pj.tenant_id::text = $4 AND pj.processing_node_id = $3 AND pj.job_type = 'index' AND pj.status = 'completed' AND pj.completed_at > NOW() - INTERVAL '1 hour'
-        AND NOT EXISTS (SELECT 1 FROM foghorn.operator_asset_restores r WHERE r.tenant_id = a.tenant_id AND r.artifact_hash = a.artifact_hash AND r.committed_at >= pj.created_at)
-        AND NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_orphaned = false AND an.size_bytes <> a.size_bytes)))
+        AND pj.source_params->>'index_media_key' = $5::text
+        AND NOT EXISTS (SELECT 1 FROM foghorn.artifact_nodes an WHERE an.artifact_hash = $1 AND an.node_id = $3 AND an.is_orphaned = false AND an.size_bytes IS DISTINCT FROM a.size_bytes)))
 AND (a.dtsh_status IS NULL OR (a.dtsh_sync_request_id = $2 AND a.dtsh_sync_node_id = $3) OR (a.dtsh_status = 'failed' AND a.dtsh_last_attempt<NOW()-(LEAST(a.dtsh_failure_count, 20)*INTERVAL '30 seconds')) OR (a.dtsh_status = 'in_progress' AND a.dtsh_last_attempt<NOW()-INTERVAL '10 minutes'))
 RETURNING prev.object_key, prev.old_request
 `
@@ -43,6 +43,7 @@ type ClaimDtshAttemptParams struct {
 	DtshSyncRequestID sql.NullString `db:"dtsh_sync_request_id" json:"dtsh_sync_request_id"`
 	DtshSyncNodeID    sql.NullString `db:"dtsh_sync_node_id" json:"dtsh_sync_node_id"`
 	TenantID          string         `db:"tenant_id" json:"tenant_id"`
+	MediaKey          string         `db:"media_key" json:"media_key"`
 	IndexVersion      sql.NullInt64  `db:"index_version" json:"index_version"`
 }
 
@@ -51,15 +52,19 @@ type ClaimDtshAttemptRow struct {
 	OldRequest string `db:"old_request" json:"old_request"`
 }
 
-// A node copy of another size than the stored media holds a previous version, and an index job queued
-// before an operator restore published the media read the previous version: neither index describes it.
-// An index job on a node that holds such a copy read that copy, whenever it was queued.
+// An index is claimed only for the media it was built from: media_key must be
+// the current media object key, and the attempt records it so its completion
+// publishes only while the media is unchanged. The node holds a complete copy
+// of the stored media's size (both known), or completed an index job bound to
+// the same media key and holds no copy of another size, which MistServer would
+// have read in its place.
 func (q *Queries) ClaimDtshAttempt(ctx context.Context, arg ClaimDtshAttemptParams) (ClaimDtshAttemptRow, error) {
 	row := q.db.QueryRowContext(ctx, claimDtshAttempt,
 		arg.ArtifactHash,
 		arg.DtshSyncRequestID,
 		arg.DtshSyncNodeID,
 		arg.TenantID,
+		arg.MediaKey,
 		arg.IndexVersion,
 	)
 	var i ClaimDtshAttemptRow
@@ -125,8 +130,9 @@ func (q *Queries) ClearDtshAttempt(ctx context.Context, arg ClearDtshAttemptPara
 }
 
 const completeIncrementalDtshSync = `-- name: CompleteIncrementalDtshSync :execrows
-UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_version = $1::bigint, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF($2::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, updated_at = NOW()
+UPDATE foghorn.artifacts SET dtsh_synced = true, dtsh_version = $1::bigint, dtsh_status = NULL, dtsh_failure_count = 0, active_dtsh_key = COALESCE(NULLIF($2::text, ''), active_dtsh_key), dtsh_sync_request_id = NULL, dtsh_sync_node_id = NULL, dtsh_media_key = dtsh_sync_media_key, dtsh_sync_media_key = NULL, updated_at = NOW()
 WHERE artifact_hash = $3 AND sync_status = 'synced' AND (COALESCE(dtsh_synced, false) = false OR $1::bigint > COALESCE(dtsh_version, -1)) AND status NOT IN ('deleted', 'expired', 'aborted') AND dtsh_sync_request_id = $4 AND dtsh_sync_node_id = $5 AND tenant_id::text = $6
+AND COALESCE(dtsh_sync_media_key, '') <> '' AND COALESCE(NULLIF(active_object_key, ''), sync_object_key, '') = dtsh_sync_media_key
 `
 
 type CompleteIncrementalDtshSyncParams struct {
@@ -138,6 +144,8 @@ type CompleteIncrementalDtshSyncParams struct {
 	TenantID          string         `db:"tenant_id" json:"tenant_id"`
 }
 
+// The index describes the media its attempt was claimed for; it is published
+// only while that media is still the current one.
 func (q *Queries) CompleteIncrementalDtshSync(ctx context.Context, arg CompleteIncrementalDtshSyncParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, completeIncrementalDtshSync,
 		arg.IndexVersion,
@@ -155,7 +163,8 @@ func (q *Queries) CompleteIncrementalDtshSync(ctx context.Context, arg CompleteI
 
 const completeMainArtifactSync = `-- name: CompleteMainArtifactSync :execrows
 UPDATE foghorn.artifacts SET storage_location = 'local', sync_status = 'synced', s3_url = COALESCE(NULLIF($1::text, ''), s3_url), active_object_key = COALESCE(NULLIF($2::text, ''), active_object_key), dtsh_synced = $3, dtsh_version = CASE WHEN $3 THEN $4::bigint ELSE NULL END,
-active_dtsh_key = CASE WHEN $3 THEN NULLIF($5::text, '') ELSE NULL END, dtsh_status = CASE WHEN $3 THEN NULL ELSE dtsh_status END,
+active_dtsh_key = CASE WHEN $3 THEN NULLIF($5::text, '') ELSE NULL END,
+dtsh_media_key = CASE WHEN $3 THEN COALESCE(NULLIF($2::text, ''), NULLIF(active_object_key, ''), sync_object_key) ELSE NULL END, dtsh_status = CASE WHEN $3 THEN NULL ELSE dtsh_status END,
 dtsh_sync_request_id = CASE WHEN $3 THEN NULL ELSE dtsh_sync_request_id END, dtsh_sync_node_id = CASE WHEN $3 THEN NULL ELSE dtsh_sync_node_id END,
 dtsh_failure_count = CASE WHEN $3 THEN 0 ELSE dtsh_failure_count END, size_bytes = COALESCE(NULLIF($6::bigint, 0), size_bytes), last_sync_attempt = NOW(), sync_error = NULL,
 sync_request_id = NULL, sync_node_id = NULL, updated_at = NOW() WHERE artifact_hash = $7 AND tenant_id::text = $8 AND status NOT IN ('deleted', 'expired', 'aborted')
@@ -304,20 +313,25 @@ func (q *Queries) GetArtifactCatalogDurationMs(ctx context.Context, arg GetArtif
 	return column_1, err
 }
 
-const getArtifactSyncObjectKey = `-- name: GetArtifactSyncObjectKey :one
-SELECT sync_object_key FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2
+const getArtifactDtshSyncTarget = `-- name: GetArtifactDtshSyncTarget :one
+SELECT sync_object_key, COALESCE(size_bytes, 0)::bigint AS size_bytes FROM foghorn.artifacts WHERE artifact_hash = $1 AND tenant_id::text = $2
 `
 
-type GetArtifactSyncObjectKeyParams struct {
+type GetArtifactDtshSyncTargetParams struct {
 	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
 	TenantID     string `db:"tenant_id" json:"tenant_id"`
 }
 
-func (q *Queries) GetArtifactSyncObjectKey(ctx context.Context, arg GetArtifactSyncObjectKeyParams) (sql.NullString, error) {
-	row := q.db.QueryRowContext(ctx, getArtifactSyncObjectKey, arg.ArtifactHash, arg.TenantID)
-	var sync_object_key sql.NullString
-	err := row.Scan(&sync_object_key)
-	return sync_object_key, err
+type GetArtifactDtshSyncTargetRow struct {
+	SyncObjectKey sql.NullString `db:"sync_object_key" json:"sync_object_key"`
+	SizeBytes     int64          `db:"size_bytes" json:"size_bytes"`
+}
+
+func (q *Queries) GetArtifactDtshSyncTarget(ctx context.Context, arg GetArtifactDtshSyncTargetParams) (GetArtifactDtshSyncTargetRow, error) {
+	row := q.db.QueryRowContext(ctx, getArtifactDtshSyncTarget, arg.ArtifactHash, arg.TenantID)
+	var i GetArtifactDtshSyncTargetRow
+	err := row.Scan(&i.SyncObjectKey, &i.SizeBytes)
+	return i, err
 }
 
 const getArtifactThumbnailMarkContext = `-- name: GetArtifactThumbnailMarkContext :one
@@ -434,6 +448,7 @@ SELECT COALESCE(artifact_type, '')::text AS artifact_type, COALESCE(stream_inter
 COALESCE(tenant_id::text, '')::text AS tenant_id, COALESCE(stream_id::text, '')::text AS stream_id, COALESCE(sync_object_key, '')::text AS sync_object_key,
 COALESCE(sync_status, '')::text AS sync_status, COALESCE(active_object_key, '')::text AS active_object_key, COALESCE(active_dtsh_key, '')::text AS active_dtsh_key,
 COALESCE(s3_url, '')::text AS s3_url, COALESCE(dtsh_sync_request_id, '')::text AS dtsh_sync_request_id,
+COALESCE(dtsh_sync_media_key, '')::text AS dtsh_sync_media_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
 COALESCE((SELECT v.s3_key FROM foghorn.vod_metadata v WHERE v.artifact_hash = artifacts.artifact_hash AND artifacts.artifact_type = 'vod'), '')::text AS vod_key
 FROM foghorn.artifacts WHERE artifacts.artifact_hash = $1 AND artifacts.tenant_id::text = $2 AND ((sync_request_id = $3 AND sync_node_id = $4) OR (dtsh_sync_request_id = $3 AND dtsh_sync_node_id = $4))
 `
@@ -457,6 +472,8 @@ type GetSyncCompletionAttemptRow struct {
 	ActiveDtshKey      string `db:"active_dtsh_key" json:"active_dtsh_key"`
 	S3Url              string `db:"s3_url" json:"s3_url"`
 	DtshSyncRequestID  string `db:"dtsh_sync_request_id" json:"dtsh_sync_request_id"`
+	DtshSyncMediaKey   string `db:"dtsh_sync_media_key" json:"dtsh_sync_media_key"`
+	MediaKey           string `db:"media_key" json:"media_key"`
 	VodKey             string `db:"vod_key" json:"vod_key"`
 }
 
@@ -480,6 +497,8 @@ func (q *Queries) GetSyncCompletionAttempt(ctx context.Context, arg GetSyncCompl
 		&i.ActiveDtshKey,
 		&i.S3Url,
 		&i.DtshSyncRequestID,
+		&i.DtshSyncMediaKey,
+		&i.MediaKey,
 		&i.VodKey,
 	)
 	return i, err

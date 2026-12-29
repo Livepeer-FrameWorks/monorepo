@@ -12,6 +12,49 @@ import (
 	"github.com/lib/pq"
 )
 
+const claimStoredIndexRepair = `-- name: ClaimStoredIndexRepair :execrows
+UPDATE foghorn.artifacts
+SET dtsh_synced = false, dtsh_version = NULL,
+    dtsh_repair_attempts = dtsh_repair_attempts + 1,
+    dtsh_repair_after = NOW() + $1::bigint * INTERVAL '1 second',
+    updated_at = NOW()
+WHERE artifact_hash = $2 AND tenant_id::text = $3
+  AND artifact_type IN ('clip', 'vod') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND active_dtsh_key = $4::text
+  AND COALESCE(NULLIF(active_object_key, ''), sync_object_key, '') = $5::text
+  AND dtsh_repair_attempts < $6::int
+  AND (dtsh_repair_after IS NULL OR dtsh_repair_after <= NOW())
+`
+
+type ClaimStoredIndexRepairParams struct {
+	BackoffSeconds int64  `db:"backoff_seconds" json:"backoff_seconds"`
+	ArtifactHash   string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID       string `db:"tenant_id" json:"tenant_id"`
+	IndexKey       string `db:"index_key" json:"index_key"`
+	MediaKey       string `db:"media_key" json:"media_key"`
+	MaxAttempts    int32  `db:"max_attempts" json:"max_attempts"`
+}
+
+// Retires a stored index found not to describe its media and counts the
+// rebuild queued for it: the index stops being served and counts as missing,
+// so the rebuild's upload is stored whatever its version. Only the index that
+// was read is retired, only below the attempt limit, and only once the
+// previous rebuild's backoff has passed.
+func (q *Queries) ClaimStoredIndexRepair(ctx context.Context, arg ClaimStoredIndexRepairParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimStoredIndexRepair,
+		arg.BackoffSeconds,
+		arg.ArtifactHash,
+		arg.TenantID,
+		arg.IndexKey,
+		arg.MediaKey,
+		arg.MaxAttempts,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const countActiveIndexJobs = `-- name: CountActiveIndexJobs :one
 SELECT COUNT(*)::bigint
 FROM foghorn.processing_jobs
@@ -101,9 +144,55 @@ func (q *Queries) CountMediaIndexes(ctx context.Context, arg CountMediaIndexesPa
 	return items, nil
 }
 
+const countStoredIndexProblems = `-- name: CountStoredIndexProblems :one
+SELECT COUNT(*) FILTER (WHERE dtsh_repair_attempts < $1::int)::bigint AS repairable,
+       COUNT(*) FILTER (WHERE dtsh_repair_attempts >= $1::int)::bigint AS unrepairable
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND dtsh_problem_kind IS NOT NULL
+`
+
+type CountStoredIndexProblemsRow struct {
+	Repairable   int64 `db:"repairable" json:"repairable"`
+	Unrepairable int64 `db:"unrepairable" json:"unrepairable"`
+}
+
+// Stored indexes found not to describe their media: those whose rebuild is
+// still allowed, and those past the attempt limit, which stay reported.
+func (q *Queries) CountStoredIndexProblems(ctx context.Context, maxAttempts int32) (CountStoredIndexProblemsRow, error) {
+	row := q.db.QueryRowContext(ctx, countStoredIndexProblems, maxAttempts)
+	var i CountStoredIndexProblemsRow
+	err := row.Scan(&i.Repairable, &i.Unrepairable)
+	return i, err
+}
+
+const countUnverifiedStoredIndexes = `-- name: CountUnverifiedStoredIndexes :one
+SELECT COUNT(*) FILTER (WHERE dtsh_verified_for IS DISTINCT FROM CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text))::bigint AS unverified,
+       COUNT(*) FILTER (WHERE dtsh_media_key IS NULL)::bigint AS unbound
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND durable_backend_local = true
+  AND ($1::text = '' OR tenant_id::text = $1::text)
+`
+
+type CountUnverifiedStoredIndexesRow struct {
+	Unverified int64 `db:"unverified" json:"unverified"`
+	Unbound    int64 `db:"unbound" json:"unbound"`
+}
+
+// Served stored indexes not yet read against their current index key, media
+// key and catalog duration, and those stored without a media identity.
+func (q *Queries) CountUnverifiedStoredIndexes(ctx context.Context, tenantID string) (CountUnverifiedStoredIndexesRow, error) {
+	row := q.db.QueryRowContext(ctx, countUnverifiedStoredIndexes, tenantID)
+	var i CountUnverifiedStoredIndexesRow
+	err := row.Scan(&i.Unverified, &i.Unbound)
+	return i, err
+}
+
 const getIndexJobArtifact = `-- name: GetIndexJobArtifact :one
 SELECT a.artifact_hash, a.artifact_type::text AS artifact_type, COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
-       COALESCE(a.duration_ms, 0)::bigint AS duration_ms
+       COALESCE(a.duration_ms, 0)::bigint AS duration_ms,
+       COALESCE(j.source_params->>'index_media_key', '')::text AS job_media_key,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key
 FROM foghorn.processing_jobs j
 JOIN foghorn.artifacts a ON a.artifact_hash = j.artifact_hash AND a.tenant_id = j.tenant_id
 WHERE j.job_id = $1
@@ -124,10 +213,13 @@ type GetIndexJobArtifactRow struct {
 	ArtifactType string `db:"artifact_type" json:"artifact_type"`
 	SizeBytes    int64  `db:"size_bytes" json:"size_bytes"`
 	DurationMs   int64  `db:"duration_ms" json:"duration_ms"`
+	JobMediaKey  string `db:"job_media_key" json:"job_media_key"`
+	MediaKey     string `db:"media_key" json:"media_key"`
 }
 
 // The published asset of a node's own completed index job, with the size and
-// catalog duration (0 when unknown) of its stored media.
+// catalog duration (0 when unknown) of its stored media, the media key the job
+// was queued for ("" for a job queued without one) and the current media key.
 func (q *Queries) GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifactParams) (GetIndexJobArtifactRow, error) {
 	row := q.db.QueryRowContext(ctx, getIndexJobArtifact, arg.JobID, arg.TenantID, arg.NodeID)
 	var i GetIndexJobArtifactRow
@@ -136,12 +228,16 @@ func (q *Queries) GetIndexJobArtifact(ctx context.Context, arg GetIndexJobArtifa
 		&i.ArtifactType,
 		&i.SizeBytes,
 		&i.DurationMs,
+		&i.JobMediaKey,
+		&i.MediaKey,
 	)
 	return i, err
 }
 
 const getReportedMediaIndex = `-- name: GetReportedMediaIndex :one
 SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
+       COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')::text AS media_key,
+       COALESCE(a.size_bytes, 0)::bigint AS size_bytes,
        LOWER(COALESCE(a.format, ''))::text AS format,
        COALESCE(a.origin_cluster_id, '')::text AS origin_cluster_id,
        COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced, a.dtsh_version,
@@ -149,7 +245,7 @@ SELECT a.tenant_id::text AS tenant_id, a.artifact_type::text AS artifact_type,
            SELECT 1 FROM foghorn.artifact_nodes n
            WHERE n.artifact_hash = a.artifact_hash AND n.node_id = $1
              AND n.is_complete = true AND n.is_orphaned = false
-             AND (n.size_bytes IS NULL OR a.size_bytes IS NULL OR n.size_bytes = a.size_bytes)
+             AND n.size_bytes = a.size_bytes
        )::boolean AS node_has_media,
        EXISTS (
            SELECT 1 FROM foghorn.artifact_nodes n
@@ -174,6 +270,8 @@ type GetReportedMediaIndexParams struct {
 type GetReportedMediaIndexRow struct {
 	TenantID               string        `db:"tenant_id" json:"tenant_id"`
 	ArtifactType           string        `db:"artifact_type" json:"artifact_type"`
+	MediaKey               string        `db:"media_key" json:"media_key"`
+	SizeBytes              int64         `db:"size_bytes" json:"size_bytes"`
 	Format                 string        `db:"format" json:"format"`
 	OriginClusterID        string        `db:"origin_cluster_id" json:"origin_cluster_id"`
 	DtshSynced             bool          `db:"dtsh_synced" json:"dtsh_synced"`
@@ -184,13 +282,16 @@ type GetReportedMediaIndexRow struct {
 
 // What a node's report of a rebuilt index is compared with. Only an asset
 // this cell stores can take a new index. A node copy of another size than
-// the stored media is a previous version of it.
+// the stored media is a previous version of it; a copy of unknown size is
+// neither, and its index is stored only through an index job.
 func (q *Queries) GetReportedMediaIndex(ctx context.Context, arg GetReportedMediaIndexParams) (GetReportedMediaIndexRow, error) {
 	row := q.db.QueryRowContext(ctx, getReportedMediaIndex, arg.NodeID, arg.ArtifactHash)
 	var i GetReportedMediaIndexRow
 	err := row.Scan(
 		&i.TenantID,
 		&i.ArtifactType,
+		&i.MediaKey,
+		&i.SizeBytes,
 		&i.Format,
 		&i.OriginClusterID,
 		&i.DtshSynced,
@@ -244,6 +345,7 @@ WITH required AS (
     GROUP BY 1, 2, 3
 ), listed AS MATERIALIZED (
     SELECT a.artifact_hash, a.tenant_id, a.artifact_type, a.dtsh_version, a.size_bytes, a.created_at,
+           COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '') AS media_key,
            r.format, r.version AS required_version
     FROM foghorn.artifacts a
     JOIN required r ON r.cluster_id = a.origin_cluster_id AND r.format = LOWER(a.format)
@@ -268,6 +370,7 @@ WITH required AS (
 SELECT c.artifact_hash, c.tenant_id::text AS tenant_id, c.artifact_type::text AS artifact_type,
        c.format::text AS format, c.required_version::bigint AS required_version, c.dtsh_version,
        COALESCE(c.size_bytes, 0)::bigint AS size_bytes,
+       c.media_key::text AS media_key,
        COALESCE(latest.status, '')::text AS job_status,
        COALESCE(latest.error_message, '')::text AS job_error
 FROM listed c
@@ -300,6 +403,7 @@ type ListOutdatedMediaIndexesRow struct {
 	RequiredVersion int64         `db:"required_version" json:"required_version"`
 	DtshVersion     sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
 	SizeBytes       int64         `db:"size_bytes" json:"size_bytes"`
+	MediaKey        string        `db:"media_key" json:"media_key"`
 	JobStatus       string        `db:"job_status" json:"job_status"`
 	JobError        string        `db:"job_error" json:"job_error"`
 }
@@ -338,6 +442,7 @@ func (q *Queries) ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdated
 			&i.RequiredVersion,
 			&i.DtshVersion,
 			&i.SizeBytes,
+			&i.MediaKey,
 			&i.JobStatus,
 			&i.JobError,
 		); err != nil {
@@ -354,33 +459,205 @@ func (q *Queries) ListOutdatedMediaIndexes(ctx context.Context, arg ListOutdated
 	return items, nil
 }
 
-const listStoredIndexesToVerify = `-- name: ListStoredIndexesToVerify :many
-SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key, duration_ms
+const listStoredIndexProblems = `-- name: ListStoredIndexProblems :many
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type,
+       COALESCE(dtsh_problem_kind, 'identity')::text AS problem_kind,
+       COALESCE(dtsh_problem, 'stored index describes media ' || dtsh_media_key || ', the current media is ' ||
+                COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''))::text AS problem,
+       COALESCE(active_dtsh_key, '')::text AS index_key,
+       COALESCE(dtsh_media_key, '')::text AS index_media_key,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(dtsh_synced, false)::boolean AS index_served,
+       dtsh_repair_attempts, dtsh_repair_after
 FROM foghorn.artifacts
-WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
-  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> '' AND COALESCE(duration_ms, 0) > 0
-  AND durable_backend_local = true AND artifact_hash > $1::text
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND durable_backend_local = true
+  AND ($1::text = '' OR tenant_id::text = $1::text)
+  AND (dtsh_problem_kind IS NOT NULL
+       OR (COALESCE(dtsh_synced, false) AND COALESCE(dtsh_media_key, '') <> ''
+           AND dtsh_media_key <> COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')))
 ORDER BY artifact_hash
 LIMIT $2::int
 `
 
-type ListStoredIndexesToVerifyParams struct {
-	AfterHash  string `db:"after_hash" json:"after_hash"`
+type ListStoredIndexProblemsParams struct {
+	TenantID   string `db:"tenant_id" json:"tenant_id"`
 	BatchLimit int32  `db:"batch_limit" json:"batch_limit"`
 }
 
-type ListStoredIndexesToVerifyRow struct {
-	ArtifactHash  string         `db:"artifact_hash" json:"artifact_hash"`
-	TenantID      string         `db:"tenant_id" json:"tenant_id"`
-	ArtifactType  string         `db:"artifact_type" json:"artifact_type"`
-	ActiveDtshKey sql.NullString `db:"active_dtsh_key" json:"active_dtsh_key"`
-	DurationMs    sql.NullInt64  `db:"duration_ms" json:"duration_ms"`
+type ListStoredIndexProblemsRow struct {
+	ArtifactHash       string       `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string       `db:"tenant_id" json:"tenant_id"`
+	ArtifactType       string       `db:"artifact_type" json:"artifact_type"`
+	ProblemKind        string       `db:"problem_kind" json:"problem_kind"`
+	Problem            string       `db:"problem" json:"problem"`
+	IndexKey           string       `db:"index_key" json:"index_key"`
+	IndexMediaKey      string       `db:"index_media_key" json:"index_media_key"`
+	MediaKey           string       `db:"media_key" json:"media_key"`
+	IndexServed        bool         `db:"index_served" json:"index_served"`
+	DtshRepairAttempts int32        `db:"dtsh_repair_attempts" json:"dtsh_repair_attempts"`
+	DtshRepairAfter    sql.NullTime `db:"dtsh_repair_after" json:"dtsh_repair_after"`
 }
 
-// Stored media with an index in this cell's storage and a catalog duration, in
-// hash order after a cursor, across tenants.
+// The stored indexes of one tenant, or of every tenant, that do not describe
+// their media: found by the verifier, or bound to another media key than the
+// current one. A retired index whose rebuild has not been stored yet is
+// listed with its last finding.
+func (q *Queries) ListStoredIndexProblems(ctx context.Context, arg ListStoredIndexProblemsParams) ([]ListStoredIndexProblemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStoredIndexProblems, arg.TenantID, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoredIndexProblemsRow{}
+	for rows.Next() {
+		var i ListStoredIndexProblemsRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.ArtifactType,
+			&i.ProblemKind,
+			&i.Problem,
+			&i.IndexKey,
+			&i.IndexMediaKey,
+			&i.MediaKey,
+			&i.IndexServed,
+			&i.DtshRepairAttempts,
+			&i.DtshRepairAfter,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoredIndexRepairsDue = `-- name: ListStoredIndexRepairsDue :many
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type,
+       LOWER(COALESCE(format, ''))::text AS format, COALESCE(origin_cluster_id, '')::text AS origin_cluster_id,
+       COALESCE(active_dtsh_key, '')::text AS index_key,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(dtsh_problem_kind, '')::text AS problem_kind, COALESCE(dtsh_problem, '')::text AS problem,
+       dtsh_repair_attempts
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND durable_backend_local = true AND dtsh_problem_kind IS NOT NULL
+  AND dtsh_verified_for = CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text)
+  AND dtsh_repair_attempts < $1::int
+  AND (dtsh_repair_after IS NULL OR dtsh_repair_after <= NOW())
+ORDER BY dtsh_repair_after NULLS FIRST, artifact_hash
+LIMIT $2::int
+`
+
+type ListStoredIndexRepairsDueParams struct {
+	MaxAttempts int32 `db:"max_attempts" json:"max_attempts"`
+	BatchLimit  int32 `db:"batch_limit" json:"batch_limit"`
+}
+
+type ListStoredIndexRepairsDueRow struct {
+	ArtifactHash       string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string `db:"tenant_id" json:"tenant_id"`
+	ArtifactType       string `db:"artifact_type" json:"artifact_type"`
+	Format             string `db:"format" json:"format"`
+	OriginClusterID    string `db:"origin_cluster_id" json:"origin_cluster_id"`
+	IndexKey           string `db:"index_key" json:"index_key"`
+	MediaKey           string `db:"media_key" json:"media_key"`
+	SizeBytes          int64  `db:"size_bytes" json:"size_bytes"`
+	ProblemKind        string `db:"problem_kind" json:"problem_kind"`
+	Problem            string `db:"problem" json:"problem"`
+	DtshRepairAttempts int32  `db:"dtsh_repair_attempts" json:"dtsh_repair_attempts"`
+}
+
+// Served stored indexes the verifier found not to describe their media, for
+// the index, media and duration they still have, whose rebuild may be queued
+// now: below the attempt limit and past the previous rebuild's backoff.
+func (q *Queries) ListStoredIndexRepairsDue(ctx context.Context, arg ListStoredIndexRepairsDueParams) ([]ListStoredIndexRepairsDueRow, error) {
+	rows, err := q.db.QueryContext(ctx, listStoredIndexRepairsDue, arg.MaxAttempts, arg.BatchLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStoredIndexRepairsDueRow{}
+	for rows.Next() {
+		var i ListStoredIndexRepairsDueRow
+		if err := rows.Scan(
+			&i.ArtifactHash,
+			&i.TenantID,
+			&i.ArtifactType,
+			&i.Format,
+			&i.OriginClusterID,
+			&i.IndexKey,
+			&i.MediaKey,
+			&i.SizeBytes,
+			&i.ProblemKind,
+			&i.Problem,
+			&i.DtshRepairAttempts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listStoredIndexesToVerify = `-- name: ListStoredIndexesToVerify :many
+SELECT artifact_hash, tenant_id::text AS tenant_id, artifact_type::text AS artifact_type, active_dtsh_key,
+       COALESCE(duration_ms, 0)::bigint AS duration_ms, COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       LOWER(COALESCE(format, ''))::text AS format, COALESCE(dtsh_version, 0)::bigint AS dtsh_version,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key,
+       COALESCE(dtsh_media_key, '')::text AS index_media_key,
+       dtsh_repair_attempts, dtsh_repair_after,
+       CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text)::text AS verified_for
+FROM foghorn.artifacts
+WHERE artifact_type IN ('vod', 'clip') AND status = 'ready' AND sync_status = 'synced'
+  AND COALESCE(dtsh_synced, false) AND COALESCE(active_dtsh_key, '') <> ''
+  AND durable_backend_local = true AND artifact_hash > $1::text
+  AND (NOT $2::boolean
+       OR dtsh_verified_for IS DISTINCT FROM CONCAT_WS('|', active_dtsh_key, COALESCE(NULLIF(active_object_key, ''), sync_object_key, ''), COALESCE(duration_ms, 0)::text))
+ORDER BY artifact_hash
+LIMIT $3::int
+`
+
+type ListStoredIndexesToVerifyParams struct {
+	AfterHash      string `db:"after_hash" json:"after_hash"`
+	OnlyUnverified bool   `db:"only_unverified" json:"only_unverified"`
+	BatchLimit     int32  `db:"batch_limit" json:"batch_limit"`
+}
+
+type ListStoredIndexesToVerifyRow struct {
+	ArtifactHash       string         `db:"artifact_hash" json:"artifact_hash"`
+	TenantID           string         `db:"tenant_id" json:"tenant_id"`
+	ArtifactType       string         `db:"artifact_type" json:"artifact_type"`
+	ActiveDtshKey      sql.NullString `db:"active_dtsh_key" json:"active_dtsh_key"`
+	DurationMs         int64          `db:"duration_ms" json:"duration_ms"`
+	SizeBytes          int64          `db:"size_bytes" json:"size_bytes"`
+	Format             string         `db:"format" json:"format"`
+	DtshVersion        int64          `db:"dtsh_version" json:"dtsh_version"`
+	MediaKey           string         `db:"media_key" json:"media_key"`
+	IndexMediaKey      string         `db:"index_media_key" json:"index_media_key"`
+	DtshRepairAttempts int32          `db:"dtsh_repair_attempts" json:"dtsh_repair_attempts"`
+	DtshRepairAfter    sql.NullTime   `db:"dtsh_repair_after" json:"dtsh_repair_after"`
+	VerifiedFor        string         `db:"verified_for" json:"verified_for"`
+}
+
+// Stored media with an index in this cell's storage, in hash order after a
+// cursor, across tenants. With only_unverified it lists only indexes not yet
+// read against their current index key, media key and catalog duration
+// (verified_for, the stamp RecordStoredIndexVerification stores).
 func (q *Queries) ListStoredIndexesToVerify(ctx context.Context, arg ListStoredIndexesToVerifyParams) ([]ListStoredIndexesToVerifyRow, error) {
-	rows, err := q.db.QueryContext(ctx, listStoredIndexesToVerify, arg.AfterHash, arg.BatchLimit)
+	rows, err := q.db.QueryContext(ctx, listStoredIndexesToVerify, arg.AfterHash, arg.OnlyUnverified, arg.BatchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -394,6 +671,14 @@ func (q *Queries) ListStoredIndexesToVerify(ctx context.Context, arg ListStoredI
 			&i.ArtifactType,
 			&i.ActiveDtshKey,
 			&i.DurationMs,
+			&i.SizeBytes,
+			&i.Format,
+			&i.DtshVersion,
+			&i.MediaKey,
+			&i.IndexMediaKey,
+			&i.DtshRepairAttempts,
+			&i.DtshRepairAfter,
+			&i.VerifiedFor,
 		); err != nil {
 			return nil, err
 		}
@@ -406,4 +691,42 @@ func (q *Queries) ListStoredIndexesToVerify(ctx context.Context, arg ListStoredI
 		return nil, err
 	}
 	return items, nil
+}
+
+const recordStoredIndexVerification = `-- name: RecordStoredIndexVerification :execrows
+UPDATE foghorn.artifacts
+SET dtsh_verified_for = $1::text,
+    dtsh_problem_kind = NULLIF($2::text, ''),
+    dtsh_problem = NULLIF($3::text, ''),
+    dtsh_repair_attempts = CASE WHEN $2::text = '' THEN 0 ELSE dtsh_repair_attempts END,
+    dtsh_repair_after = CASE WHEN $2::text = '' THEN NULL ELSE dtsh_repair_after END
+WHERE artifact_hash = $4 AND tenant_id::text = $5
+  AND active_dtsh_key = $6::text
+`
+
+type RecordStoredIndexVerificationParams struct {
+	VerifiedFor  string `db:"verified_for" json:"verified_for"`
+	ProblemKind  string `db:"problem_kind" json:"problem_kind"`
+	Problem      string `db:"problem" json:"problem"`
+	ArtifactHash string `db:"artifact_hash" json:"artifact_hash"`
+	TenantID     string `db:"tenant_id" json:"tenant_id"`
+	IndexKey     string `db:"index_key" json:"index_key"`
+}
+
+// Stores what reading the stored index found, for the index, media and
+// duration it was read against (verified_for). An index that describes its
+// media clears the problem and the repair attempts.
+func (q *Queries) RecordStoredIndexVerification(ctx context.Context, arg RecordStoredIndexVerificationParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, recordStoredIndexVerification,
+		arg.VerifiedFor,
+		arg.ProblemKind,
+		arg.Problem,
+		arg.ArtifactHash,
+		arg.TenantID,
+		arg.IndexKey,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

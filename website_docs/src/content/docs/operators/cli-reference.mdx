@@ -2724,6 +2724,25 @@ Thumbnail assets also count their `.staging/` objects. Thumbnail keys carry no
 tenant, so `--tenant` lists the thumbnails whose record names that tenant.
 `--records` only reports; `--reclaim` never acts on these objects.
 
+`--records` also lists each stored VOD or clip index that does not describe
+its asset's current media, with one of these kinds:
+
+| Kind         | Meaning                                                                                         |
+| ------------ | ----------------------------------------------------------------------------------------------- |
+| `identity`   | The index was built from another media object than the asset's current one.                     |
+| `duration`   | The index's tracks end more than 2 s, or 1% of the media's catalog duration if longer, from it. |
+| `unreadable` | The index object is missing or cannot be parsed.                                                |
+
+Foghorn reads every stored index once for each index, media and duration it
+has, and again when one of them changes. It retires a bad index and rebuilds
+it from the stored media as `asset reindex --force` would, two at a time with
+a backoff of 1 hour that doubles up to 24 hours. After three rebuilds it
+leaves the index in place, the audit shows it as `unrepairable`, and the
+`FoghornMediaIndexUnrepairable` alert fires. Other states are `unrepaired`
+(found, rebuild not queued yet) and `repairing`. The summary line counts
+served indexes not verified yet and indexes stored before Foghorn recorded the
+media an index was built from.
+
 ```bash
 frameworks storage audit --service foghorn-us --records --output json
 ```

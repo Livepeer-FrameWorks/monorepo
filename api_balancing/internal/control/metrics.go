@@ -79,6 +79,43 @@ type ControlMetrics struct {
 	// (starting|offline), logged ("true" for the one refusal per stream per
 	// minute that is also logged).
 	LiveViewerNoPublisher *prometheus.CounterVec
+	// MediaIndexVerifications counts stored media indexes read by the
+	// verifier. Labels: result (ok|unreadable|duration|identity).
+	MediaIndexVerifications *prometheus.CounterVec
+	// MediaIndexRepairs counts what the verifier did with a bad stored index.
+	// Labels: outcome (queued: retired and its rebuild queued; queue_failed:
+	// retired, rebuild not queued; exhausted: past the attempt limit, left
+	// in place and reported).
+	MediaIndexRepairs *prometheus.CounterVec
+	// MediaIndexProblems is the number of stored indexes found not to describe
+	// their media. Labels: state (repairable|unrepairable). A cell-wide count:
+	// every replica reads the same rows.
+	MediaIndexProblems *prometheus.GaugeVec
+}
+
+// ObserveMediaIndexVerification counts one stored index read by the verifier.
+func ObserveMediaIndexVerification(result string) {
+	if controlMetrics == nil || controlMetrics.MediaIndexVerifications == nil {
+		return
+	}
+	controlMetrics.MediaIndexVerifications.WithLabelValues(result).Inc()
+}
+
+// ObserveMediaIndexRepair counts one decision about a bad stored index.
+func ObserveMediaIndexRepair(outcome string) {
+	if controlMetrics == nil || controlMetrics.MediaIndexRepairs == nil {
+		return
+	}
+	controlMetrics.MediaIndexRepairs.WithLabelValues(outcome).Inc()
+}
+
+// SetMediaIndexProblems sets the cell's counts of bad stored indexes.
+func SetMediaIndexProblems(repairable, unrepairable int64) {
+	if controlMetrics == nil || controlMetrics.MediaIndexProblems == nil {
+		return
+	}
+	controlMetrics.MediaIndexProblems.WithLabelValues("repairable").Set(float64(repairable))
+	controlMetrics.MediaIndexProblems.WithLabelValues("unrepairable").Set(float64(unrepairable))
 }
 
 func ProcessingWaitingMetricsEnabled() bool {

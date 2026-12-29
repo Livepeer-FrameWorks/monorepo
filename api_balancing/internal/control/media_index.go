@@ -26,6 +26,9 @@ func nullIndexVersion(version *int64) sql.NullInt64 {
 type ReportedMediaIndex struct {
 	NodeID, TenantID, ArtifactHash, ArtifactType, Format, OriginClusterID string
 	Version                                                               int64
+	// MediaKey and MediaSizeBytes are the stored media the index must describe.
+	MediaKey       string
+	MediaSizeBytes int64
 	// ReplacesIndex: the node rebuilt an index MistServer rejected, so a copy of the rejected index on
 	// another node does not count as rebuilt.
 	ReplacesIndex bool
@@ -88,7 +91,7 @@ func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger
 		log.Warn("MistServer rejected the stored media index of its own version; storing the rebuilt index")
 	}
 	if stored.NodeHasMedia {
-		triggerIndexSync(nodeID, report.GetAssetHash(), stored.ArtifactType, report.GetLocalPath(), &report.IndexVersion)
+		triggerIndexSync(nodeID, report.GetAssetHash(), stored.ArtifactType, report.GetLocalPath(), &report.IndexVersion, stored.MediaKey)
 		return
 	}
 	reportedMediaIndexMu.RLock()
@@ -100,7 +103,7 @@ func processMediaIndexBuilt(report *ipcpb.MediaIndexBuilt, nodeID string, logger
 	if err := handler(ctx, ReportedMediaIndex{
 		NodeID: nodeID, TenantID: stored.TenantID, ArtifactHash: report.GetAssetHash(), ArtifactType: stored.ArtifactType,
 		Format: stored.Format, OriginClusterID: stored.OriginClusterID, Version: report.GetIndexVersion(),
-		ReplacesIndex: report.GetReplacesIndex(),
+		ReplacesIndex: report.GetReplacesIndex(), MediaKey: stored.MediaKey, MediaSizeBytes: stored.SizeBytes,
 	}); err != nil {
 		log.WithError(err).Warn("Could not queue an index job for a reported media index")
 		return
@@ -127,6 +130,23 @@ func syncRebuiltIndex(jobID, tenantID, nodeID string, outputs map[string]string,
 		log.WithError(err).Warn("Could not read the asset of a completed index job")
 		return
 	}
+	// The index is stored only for the media the job was queued for, and only
+	// while that is still the asset's media: an index job queued before the
+	// media was replaced read the previous version, wherever it ran.
+	fields := logging.Fields{"artifact_hash": asset.ArtifactHash, "job_media_key": asset.JobMediaKey, "media_key": asset.MediaKey}
+	switch {
+	case asset.JobMediaKey == "":
+		log.WithFields(fields).Warn("Refusing the index of a completed index job: the job names no media it indexes")
+		return
+	case asset.JobMediaKey != asset.MediaKey:
+		log.WithFields(fields).Warn("Refusing the index of a completed index job: the media was replaced after the job was queued")
+		return
+	}
+	if echoed, ok := outputs[mist.IndexJobMediaKeyParam]; ok && echoed != asset.JobMediaKey {
+		fields["indexed_media_key"] = echoed
+		log.WithFields(fields).Warn("Refusing the index of a completed index job: the node indexed another media object")
+		return
+	}
 	// A node that read a copy of another size than the stored media indexed a
 	// previous version of it.
 	if reported, ok := outputs[mist.IndexJobMediaSizeParam]; ok {
@@ -143,7 +163,7 @@ func syncRebuiltIndex(jobID, tenantID, nodeID string, outputs map[string]string,
 			return
 		}
 	}
-	triggerIndexSync(nodeID, asset.ArtifactHash, asset.ArtifactType, outputs[mist.IndexJobPathResult], &version)
+	triggerIndexSync(nodeID, asset.ArtifactHash, asset.ArtifactType, outputs[mist.IndexJobPathResult], &version, asset.JobMediaKey)
 }
 
 // IndexDurationMatches reports whether an index whose longest track ends at

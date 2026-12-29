@@ -145,7 +145,8 @@ SELECT COALESCE(a.internal_name, '')::text AS internal_name,
        COALESCE(a.storage_cluster_id, a.origin_cluster_id) AS authoritative_cluster,
        COALESCE(NULLIF(a.active_object_key, ''), NULLIF(v.s3_key, ''),
                 NULLIF(a.sync_object_key, ''), '')::text AS object_key,
-       COALESCE(a.dtsh_synced, false)::boolean AS dtsh_synced,
+       (COALESCE(a.dtsh_synced, false) AND (a.dtsh_media_key IS NULL
+            OR a.dtsh_media_key = COALESCE(NULLIF(a.active_object_key, ''), a.sync_object_key, '')))::boolean AS dtsh_synced,
        COALESCE(a.active_dtsh_key, '')::text AS dtsh_key,
        COALESCE(a.tracks::text, '')::text AS tracks_json
 FROM foghorn.artifacts a

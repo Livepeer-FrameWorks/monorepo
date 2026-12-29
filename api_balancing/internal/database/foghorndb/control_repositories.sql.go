@@ -510,7 +510,8 @@ func (q *Queries) ListArtifactCachedNodes(ctx context.Context, artifactHash stri
 const listArtifactsNeedingDtshSync = `-- name: ListArtifactsNeedingDtshSync :many
 SELECT artifact_hash, artifact_type::text AS artifact_type,
        COALESCE(dtsh_synced, false)::boolean AS dtsh_synced, dtsh_version,
-       COALESCE(size_bytes, 0)::bigint AS size_bytes
+       COALESCE(size_bytes, 0)::bigint AS size_bytes,
+       COALESCE(NULLIF(active_object_key, ''), sync_object_key, '')::text AS media_key
 FROM foghorn.artifacts
 WHERE artifact_hash = ANY($1::text[])
   AND artifact_type IN ('clip', 'vod')
@@ -532,6 +533,7 @@ type ListArtifactsNeedingDtshSyncRow struct {
 	DtshSynced   bool          `db:"dtsh_synced" json:"dtsh_synced"`
 	DtshVersion  sql.NullInt64 `db:"dtsh_version" json:"dtsh_version"`
 	SizeBytes    int64         `db:"size_bytes" json:"size_bytes"`
+	MediaKey     string        `db:"media_key" json:"media_key"`
 }
 
 // The batched form of ClipNeedsDtshSync and VODNeedsDtshSync for one node's
@@ -553,6 +555,7 @@ func (q *Queries) ListArtifactsNeedingDtshSync(ctx context.Context, arg ListArti
 			&i.DtshSynced,
 			&i.DtshVersion,
 			&i.SizeBytes,
+			&i.MediaKey,
 		); err != nil {
 			return nil, err
 		}

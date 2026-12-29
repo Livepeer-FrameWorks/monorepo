@@ -1091,3 +1091,38 @@ func TestSyncDtshOnlyClipRefusesAnIndexOlderThanItsMedia(t *testing.T) {
 		t.Fatalf("clip index older than its media: err %v, uploads %d; want refused", err, atomic.LoadInt64(&fake.uploadFileCalls))
 	}
 }
+
+// An incremental index upload names the stored media it describes. A node
+// whose copy is of another size holds another version, so its index is not
+// uploaded; a copy of the stored size uploads.
+func TestSyncDtshOnlyRefusesTheIndexOfAnotherVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		size    uint64
+		uploads int64
+	}{
+		{"copy of the stored size", 11, 1},
+		{"copy of another size", 2000, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sm := newTestStorageManager(t)
+			fake := &fakePresignedClient{}
+			sm.presignedClient = fake
+			vodPath := filepath.Join(sm.basePath, "artifact123.mkv")
+			if err := os.WriteFile(vodPath, []byte("new version"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(vodPath+".dtsh", validDTSHBytes(), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := sm.SyncDtshOnly(context.Background(), &ipcpb.DtshSyncRequest{
+				RequestId: "req-dtsh", AssetType: "vod", AssetHash: "artifact123", LocalPath: vodPath,
+				PresignedPutUrl: "https://s3.example.com/artifact123.mkv.dtsh?presigned",
+				MediaObjectKey:  "vod/t/artifact123/artifact123.mkv.att-2", MediaSizeBytes: tc.size,
+			})
+			if got := atomic.LoadInt64(&fake.uploadFileCalls); got != tc.uploads || (err == nil) != (tc.uploads == 1) {
+				t.Fatalf("err %v, uploads %d; want %d", err, got, tc.uploads)
+			}
+		})
+	}
+}

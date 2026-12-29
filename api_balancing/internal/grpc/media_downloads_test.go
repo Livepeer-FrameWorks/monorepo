@@ -52,9 +52,9 @@ func (a inspectedAsset) rows() *sqlmock.Rows {
 		"storage_cluster_id", "status", "sync_status", "sync_error", "failure_count", "last_sync_attempt", "size_bytes", "retention_until", "operator_retain_until", "dtsh_version", "dtsh_synced",
 		"durable_backend_local", "federated_pointer", "backend_id", "active_object_key", "active_dtsh_key", "sync_object_key", "sync_request_id",
 		"dtsh_sync_request_id", "s3_url", "vod_key", "original_key", "duration_ms",
-		"origin_type", "origin_id", "deletion_cause", "purge_verdict", "updated_at"}).
+		"origin_type", "origin_id", "deletion_cause", "purge_verdict", "updated_at", "dtsh_media_key"}).
 		AddRow(a.hash, a.kind, "", "mkv", a.stream, "", "", a.status, a.sync, "", int32(0), nil, int64(5<<30), a.retention, a.operatorRetain, nil, true,
-			true, a.federated, a.backend, a.key, "", "", "", "", "", "", "", int64(0), "", "", "", "", nil)
+			true, a.federated, a.backend, a.key, "", "", "", "", "", "", "", int64(0), "", "", "", "", nil, "")
 }
 
 func readyChapter(backend string) inspectedAsset {

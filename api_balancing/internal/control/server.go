@@ -8866,11 +8866,11 @@ func ClaimFreezeAttempt(ctx context.Context, dbh *sql.DB, assetHash, requestID, 
 // attempt is re-claimable ONLY after a backoff that GROWS with dtsh_failure_count (30s per prior
 // failure, capped at 10min). A truly stuck 'in_progress' attempt (node died mid-upload) self-heals
 // after 10min. Returns claimed=false (deny) on a DB error or an unclaimable row.
-func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantID string, indexVersion sql.NullInt64) (claimed bool, err error) {
+func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantID, mediaKey string, indexVersion sql.NullInt64) (claimed bool, err error) {
 	if db == nil {
 		return false, nil
 	}
-	if requestID == "" || nodeID == "" || tenantID == "" {
+	if requestID == "" || nodeID == "" || tenantID == "" || mediaKey == "" {
 		return false, nil // incomplete identity → fail closed
 	}
 	// Same live-copy contract as the main freeze claim, PLUS a kind-specific published-lifecycle gate that
@@ -8889,7 +8889,7 @@ func claimDtshAttempt(ctx context.Context, assetHash, requestID, nodeID, tenantI
 		claimed = false
 		row, qErr := foghorndb.New(tx).ClaimDtshAttempt(ctx, foghorndb.ClaimDtshAttemptParams{
 			ArtifactHash: assetHash, DtshSyncRequestID: sql.NullString{String: requestID, Valid: true},
-			DtshSyncNodeID: sql.NullString{String: nodeID, Valid: true}, TenantID: tenantID, IndexVersion: indexVersion,
+			DtshSyncNodeID: sql.NullString{String: nodeID, Valid: true}, TenantID: tenantID, IndexVersion: indexVersion, MediaKey: mediaKey,
 		})
 		if errors.Is(qErr, sql.ErrNoRows) {
 			return errTxRollbackNoop // not claimable
@@ -10492,8 +10492,10 @@ func GeneratePresignedGETForArtifact(_ context.Context, s3URL string) (string, e
 }
 
 // TriggerDtshSync asks a node to upload an index that storage lacks, or that is newer than the stored one.
-// indexVersion is the version the node reported, when it reported one.
-func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion *int64) {
+// indexVersion is the version the node reported, when it reported one. mediaKey is the media object key the
+// index was built from, as the caller found it; the attempt is claimed only while it is the asset's media, and
+// the node uploads only an index of that media's size and object. Without it nothing is claimed.
+func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion *int64, mediaKey string) {
 	if s3Client == nil || db == nil {
 		return
 	}
@@ -10520,11 +10522,16 @@ func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion
 		return
 	}
 
-	syncObjectKey, err := foghorndb.New(db).GetArtifactSyncObjectKey(ctx, foghorndb.GetArtifactSyncObjectKeyParams{ArtifactHash: assetHash, TenantID: tenantID})
+	if mediaKey == "" {
+		logger.Warn("Skipping .dtsh sync: the index names no media it was built from")
+		return
+	}
+	target, err := foghorndb.New(db).GetArtifactDtshSyncTarget(ctx, foghorndb.GetArtifactDtshSyncTargetParams{ArtifactHash: assetHash, TenantID: tenantID})
 	if err != nil {
 		logger.WithError(err).Error("Failed to lookup asset for dtsh sync")
 		return
 	}
+	syncObjectKey := target.SyncObjectKey
 
 	expiry := 30 * time.Minute
 	expirySeconds := int64(expiry.Seconds())
@@ -10536,6 +10543,8 @@ func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion
 		AssetHash:        assetHash,
 		LocalPath:        filePath,
 		UrlExpirySeconds: expirySeconds,
+		MediaObjectKey:   mediaKey,
+		MediaSizeBytes:   uint64(max(target.SizeBytes, 0)),
 	}
 
 	switch assetType {
@@ -10580,7 +10589,7 @@ func TriggerDtshSync(nodeID, assetHash, assetType, filePath string, indexVersion
 	// against this exact request/node. An unclaimable row (index already synced, a live attempt on
 	// another node that isn't yet stale, or a recent failure still within backoff) means we must NOT
 	// dispatch a competing upload.
-	if claimed, cErr := claimDtshAttempt(ctx, assetHash, requestID, nodeID, tenantID, nullIndexVersion(indexVersion)); cErr != nil || !claimed {
+	if claimed, cErr := claimDtshAttempt(ctx, assetHash, requestID, nodeID, tenantID, mediaKey, nullIndexVersion(indexVersion)); cErr != nil || !claimed {
 		logger.WithError(cErr).WithField("request_id", requestID).
 			Debug("Skipping .dtsh sync: attempt not claimable (already synced or owned by a live attempt)")
 		return
@@ -11129,6 +11138,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 	case "success":
 		incArtifactSyncOutcome("success")
 		var artifactType, internalName, format, tenantID, streamID, syncObjectKey, syncStatusRow, previousActiveKey, previousActiveDtshKey, previousS3URL, previousDtshReq, previousVodKey string
+		var dtshAttemptMediaKey, currentMediaKey string
 		// The identity read is TENANT-SCOPED (ownerTenant, resolved via the identity facade) AND scoped to the
 		// SERVER-ASSIGNED attempt for THIS node: the row matches only when the owner tenant ($2) matches AND
 		// the echoed request id ($3, = FreezePermissionResponse.attempt_id) + authenticated connection ($4)
@@ -11143,6 +11153,7 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 				artifactType, internalName, format, tenantID, streamID = attempt.ArtifactType, attempt.StreamInternalName, attempt.Format, attempt.TenantID, attempt.StreamID
 				syncObjectKey, syncStatusRow, previousActiveKey, previousActiveDtshKey, previousS3URL, previousDtshReq = attempt.SyncObjectKey, attempt.SyncStatus, attempt.ActiveObjectKey, attempt.ActiveDtshKey, attempt.S3Url, attempt.DtshSyncRequestID
 				previousVodKey = attempt.VodKey
+				dtshAttemptMediaKey, currentMediaKey = attempt.DtshSyncMediaKey, attempt.MediaKey
 			} else if !errors.Is(idErr, sql.ErrNoRows) {
 				logger.WithError(idErr).WithField("asset_hash", assetHash).Error("sync completion: attempt-scoped identity pre-read failed; refusing to apply")
 				return fmt.Errorf("read sync completion attempt: %w", idErr)
@@ -11185,6 +11196,15 @@ func processSyncCompleteAt(complete *ipcpb.SyncComplete, nodeID string, nodeCloc
 		if (artifactType == "clip" || artifactType == "vod") && syncObjectKey == "" {
 			logger.WithField("asset_hash", assetHash).Warn("Refusing descriptor-less clip/vod sync completion; row left for stale recovery to requeue with a bound descriptor")
 			return
+		}
+		// An incremental index describes the media its attempt was claimed for. Media replaced since
+		// then (a restore, or a chapter finalized and frozen again) makes it the previous version's:
+		// the attempt fails, nothing is published, and the new media's index is claimed afresh.
+		if dtshIncluded && syncStatusRow == "synced" && previousDtshReq == requestID && (dtshAttemptMediaKey == "" || dtshAttemptMediaKey != currentMediaKey) {
+			logger.WithFields(logging.Fields{"asset_hash": assetHash, "node_id": reportingNodeID, "attempt_media_key": dtshAttemptMediaKey, "media_key": currentMediaKey}).
+				Warn("Refusing an uploaded index: it was built from media that is no longer the asset's")
+			applyDtshCompletionFailure(ctx, assetHash, reportingNodeID, requestID, "index built from replaced media", tenantID, logger)
+			return nil
 		}
 		// SERVER-SIDE VERIFICATION + PUBLICATION, performed OUTSIDE the database transaction. A node's
 		// "success" and reported size_bytes are SELF-ATTESTED. The node holds part URLs for an upload to the

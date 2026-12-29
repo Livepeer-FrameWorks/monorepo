@@ -70,6 +70,16 @@ func (f *repairFixture) insertStoredVOD(t *testing.T, hash, artifactType string,
 	return canonical
 }
 
+// mediaKey is the asset's current media object key, which an index claim names.
+func (f *repairFixture) mediaKey(t *testing.T, hash string) string {
+	t.Helper()
+	var key string
+	if err := f.db.QueryRowContext(t.Context(), `SELECT COALESCE(NULLIF(active_object_key, ''), sync_object_key, '') FROM foghorn.artifacts WHERE artifact_hash = $1`, hash).Scan(&key); err != nil {
+		t.Fatal(err)
+	}
+	return key
+}
+
 func (f *repairFixture) addEdgeCopy(t *testing.T, hash, node string, size int64) {
 	t.Helper()
 	f.exec(t, `INSERT INTO foghorn.artifact_nodes(artifact_hash,node_id,file_path,size_bytes,is_complete,is_orphaned,role)
@@ -92,6 +102,7 @@ func TestOperatorRepairPublishesResizedChapterOverEdgeCopy_RealPG(t *testing.T) 
 	f := newRepairFixture(t, repaired)
 	f.insertStoredVOD(t, "chapter", "vod", stored, "frozen", "edge-a")
 	f.addEdgeCopy(t, "chapter", "edge-a", stored)
+	previousKey := f.mediaKey(t, "chapter")
 
 	if _, err := f.begin("chapter", repaired, false); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("a restore of another size without repair: %v", err)
@@ -140,7 +151,7 @@ func TestOperatorRepairPublishesResizedChapterOverEdgeCopy_RealPG(t *testing.T) 
 	claim := func(node, request string) bool {
 		t.Helper()
 		_, claimErr := q.ClaimDtshAttempt(t.Context(), foghorndb.ClaimDtshAttemptParams{
-			ArtifactHash: "chapter", TenantID: f.tenant,
+			ArtifactHash: "chapter", TenantID: f.tenant, MediaKey: f.mediaKey(t, "chapter"),
 			DtshSyncRequestID: sql.NullString{String: request, Valid: true}, DtshSyncNodeID: sql.NullString{String: node, Valid: true},
 		})
 		if claimErr != nil && !errors.Is(claimErr, sql.ErrNoRows) {
@@ -154,13 +165,13 @@ func TestOperatorRepairPublishesResizedChapterOverEdgeCopy_RealPG(t *testing.T) 
 	if claim("edge-a", "dtsh-old-copy") {
 		t.Fatal("the node holding the truncated copy may upload its index for the repaired media")
 	}
-	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
-		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-before',NOW() - INTERVAL '10 minutes',NOW())`, f.tenant)
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at,source_params)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-before',NOW() - INTERVAL '10 minutes',NOW(),jsonb_build_object('index_media_key',$2::text))`, f.tenant, previousKey)
 	if claim("proc-before", "dtsh-before") {
 		t.Fatal("an index job queued before the repair may upload the previous media's index")
 	}
-	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
-		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-after',NOW() + INTERVAL '1 second',NOW())`, f.tenant)
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at,source_params)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-after',NOW() + INTERVAL '1 second',NOW(),jsonb_build_object('index_media_key',$2::text))`, f.tenant, f.mediaKey(t, "chapter"))
 	if !claim("proc-after", "dtsh-after") {
 		t.Fatal("an index job queued after the repair cannot store the repaired media's index")
 	}
@@ -256,14 +267,15 @@ func TestRepairedMediaFencesPreviousIndexAndCopies_RealPG(t *testing.T) {
 	f.insertStoredVOD(t, "chapter", "vod", repaired, "frozen", "edge-a")
 	f.addEdgeCopy(t, "chapter", "edge-a", stored)
 	f.exec(t, `UPDATE foghorn.artifacts SET dtsh_synced = false, dtsh_version = NULL, active_dtsh_key = NULL WHERE artifact_hash = 'chapter'`)
-	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
-		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-before',NOW() - INTERVAL '10 minutes',NOW())`, f.tenant)
+	previousKey := "vod/" + f.tenant + "/chapter/chapter.mkv.att-before-restore"
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at,source_params)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-before',NOW() - INTERVAL '10 minutes',NOW(),jsonb_build_object('index_media_key',$2::text))`, f.tenant, previousKey)
 	f.exec(t, `INSERT INTO foghorn.operator_asset_restores(tenant_id,artifact_hash,sha256,attempt_id,source_size_bytes,backend_id,
 			previous_object_key,candidate_key,actor_user_id,committed_by,expires_at,committed_at)
 		VALUES ($1,'chapter',$2,gen_random_uuid(),$3,$4,'old','new','operator','operator',NOW() + INTERVAL '1 hour',NOW() - INTERVAL '5 minutes')`,
 		f.tenant, strings.Repeat("d", 64), repaired, f.server.localBackendID())
-	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
-		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-after',NOW() - INTERVAL '1 minute',NOW())`, f.tenant)
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at,source_params)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','proc-after',NOW() - INTERVAL '1 minute',NOW(),jsonb_build_object('index_media_key',$2::text))`, f.tenant, f.mediaKey(t, "chapter"))
 
 	q := foghorndb.New(f.db)
 	superseded, err := q.ListSupersededChapterCopies(t.Context(), foghorndb.ListSupersededChapterCopiesParams{
@@ -279,7 +291,7 @@ func TestRepairedMediaFencesPreviousIndexAndCopies_RealPG(t *testing.T) {
 	claim := func(node, request string) bool {
 		t.Helper()
 		_, claimErr := q.ClaimDtshAttempt(t.Context(), foghorndb.ClaimDtshAttemptParams{
-			ArtifactHash: "chapter", TenantID: f.tenant,
+			ArtifactHash: "chapter", TenantID: f.tenant, MediaKey: f.mediaKey(t, "chapter"),
 			DtshSyncRequestID: sql.NullString{String: request, Valid: true}, DtshSyncNodeID: sql.NullString{String: node, Valid: true},
 		})
 		if claimErr != nil && !errors.Is(claimErr, sql.ErrNoRows) {
@@ -303,8 +315,8 @@ func TestRepairedMediaFencesPreviousIndexAndCopies_RealPG(t *testing.T) {
 	// its own MistServer, so an index job it ran after the restore indexed the
 	// previous media.
 	f.addEdgeCopy(t, "chapter", "edge-b", stored)
-	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at)
-		VALUES (gen_random_uuid(),$1,'chapter','index','completed','edge-b',NOW() - INTERVAL '1 minute',NOW())`, f.tenant)
+	f.exec(t, `INSERT INTO foghorn.processing_jobs(job_id,tenant_id,artifact_hash,job_type,status,processing_node_id,created_at,completed_at,source_params)
+		VALUES (gen_random_uuid(),$1,'chapter','index','completed','edge-b',NOW() - INTERVAL '1 minute',NOW(),jsonb_build_object('index_media_key',$2::text))`, f.tenant, f.mediaKey(t, "chapter"))
 	if claim("edge-b", "dtsh-job-on-old-copy") {
 		t.Error("an index job run on a node holding the previous version may upload that version's index")
 	}

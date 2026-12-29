@@ -232,6 +232,33 @@ message AuditStorageAttemptsResponse {
   int32 scanned_objects = 3;
   repeated AuditedStorageAttempt attempts = 4;
   repeated AuditedStorageAsset assets = 5;
+  // Filled on the first page of a records audit of vod/: the stored indexes
+  // that do not describe their media, and how many served indexes are not
+  // verified yet or were stored without a media identity.
+  repeated AuditedMediaIndexProblem index_problems = 6;
+  int64 unverified_indexes = 7;
+  int64 unbound_indexes = 8;
+}
+
+// A stored media index that does not describe its asset's current media.
+message AuditedMediaIndexProblem {
+  string tenant_id = 1;
+  string artifact_hash = 2;
+  string artifact_type = 3;
+  // unreadable | duration | identity
+  string kind = 4;
+  string problem = 5;
+  string index_key = 6;
+  // The media key the index was built from; empty when it was stored before
+  // indexes recorded their media.
+  string index_media_key = 7;
+  string media_key = 8;
+  // False once the verifier retired the index for its rebuild.
+  bool index_served = 9;
+  int32 repair_attempts = 10;
+  // repairing | unrepairable | unrepaired
+  string repair_state = 11;
+  google.protobuf.Timestamp next_repair_at = 12;
 }
 
 message ShareAssetRequest {

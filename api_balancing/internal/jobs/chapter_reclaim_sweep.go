@@ -104,7 +104,7 @@ type ChapterReclaimSweep struct {
 	wg              sync.WaitGroup
 
 	restoreMisreclaimed  func(ctx context.Context, tenantID, dvrHash string, stored, lost []string) (int64, error)
-	triggerDtshSync      func(nodeID, artifactHash, artifactType, filePath string)
+	triggerDtshSync      func(nodeID, artifactHash, artifactType, filePath, mediaKey string)
 	sendReclaim          func(nodeID string, req *ipcpb.ReclaimDVRSegment) error
 	requeueUnprovenanced func(ctx context.Context, tenantID, dvrHash, chapterID string) ([]control.ResetChapter, error)
 }
@@ -123,8 +123,8 @@ func NewChapterReclaimSweep(cfg ChapterReclaimSweepConfig) *ChapterReclaimSweep 
 		isLeader: cfg.IsLeader,
 		stopCh:   make(chan struct{}),
 		// The sweep only handles chapters without a stored index, so it names no version to replace one with.
-		triggerDtshSync: func(nodeID, artifactHash, artifactType, filePath string) {
-			control.TriggerDtshSync(nodeID, artifactHash, artifactType, filePath, nil)
+		triggerDtshSync: func(nodeID, artifactHash, artifactType, filePath, mediaKey string) {
+			control.TriggerDtshSync(nodeID, artifactHash, artifactType, filePath, nil, mediaKey)
 		},
 		sendReclaim:          control.SendReclaimDVRSegment,
 		requeueUnprovenanced: control.RequeueUnprovenancedChapter,
@@ -225,7 +225,7 @@ func (s *ChapterReclaimSweep) retryFinalizedChapterDTSH(ctx context.Context) {
 			continue
 		}
 		filePath := fmt.Sprintf("vod/%s.mkv", artifactHash)
-		s.triggerDtshSync(nodeID, artifactHash, "vod", filePath)
+		s.triggerDtshSync(nodeID, artifactHash, "vod", filePath, row.MediaKey)
 	}
 }
 

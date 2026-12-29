@@ -654,7 +654,26 @@ func main() {
 	for _, state := range []string{control.ChapterStateFailedSourceMissing, control.ChapterStateFailedPermanent} {
 		chaptersFailed.WithLabelValues(state).Add(0)
 	}
+	mediaIndexVerifications := metricsCollector.NewCounter(
+		"media_index_verifications_total",
+		"Stored media indexes read by the verifier, by whether they describe their media",
+		[]string{"result"},
+	)
+	for _, result := range []string{"ok", control.StoredIndexUnreadable, control.StoredIndexDuration, control.StoredIndexIdentity} {
+		mediaIndexVerifications.WithLabelValues(result).Add(0)
+	}
+	mediaIndexRepairs := metricsCollector.NewCounter(
+		"media_index_repairs_total",
+		"Bad stored media indexes the verifier retired and queued a rebuild for, failed to queue, or left after the attempt limit",
+		[]string{"outcome"},
+	)
+	for _, outcome := range []string{"queued", "queue_failed", "exhausted"} {
+		mediaIndexRepairs.WithLabelValues(outcome).Add(0)
+	}
 	control.SetMetrics(&control.ControlMetrics{
+		MediaIndexVerifications:        mediaIndexVerifications,
+		MediaIndexRepairs:              mediaIndexRepairs,
+		MediaIndexProblems:             metricsCollector.NewGauge("media_index_problems", "Stored media indexes found not to describe their media, by whether a rebuild is still allowed", []string{"state"}),
 		ChaptersFailed:                 chaptersFailed,
 		ProcessingWaitingJobs:          metricsCollector.NewGauge("processing_waiting_jobs", "Processing jobs queued by capacity wait reason", []string{"reason"}),
 		PublisherAdmissionDuration:     metricsCollector.NewHistogram("publisher_admission_duration_seconds", "Publisher admission phase duration including pool and lock waits", []string{"phase", "outcome"}, []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 3, 4, 8}),

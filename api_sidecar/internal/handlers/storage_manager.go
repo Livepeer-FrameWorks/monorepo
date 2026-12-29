@@ -1581,6 +1581,17 @@ func (sm *StorageManager) SyncDtshOnly(ctx context.Context, req *ipcpb.DtshSyncR
 	if presignedURL == "" {
 		return fmt.Errorf("no presigned URL provided for %s .dtsh", assetType)
 	}
+	mediaPath := localPath
+	if assetType == "vod" && !filepath.IsAbs(mediaPath) {
+		mediaPath = filepath.Join(config.GetStoragePath(), mediaPath)
+	}
+	if reason := indexedMediaMismatch(mediaPath, req.GetMediaObjectKey(), req.GetMediaSizeBytes()); reason != "" {
+		// Its index would describe other bytes than the stored media Foghorn
+		// asked for; Foghorn records the failed attempt and asks again later.
+		mismatch := fmt.Errorf("not uploading the %s index: %s", assetType, reason)
+		_ = sm.sendSyncComplete(requestID, assetHash, "failed", 0, mismatch.Error(), false, false, nil) //nolint:errcheck // best-effort report
+		return mismatch
+	}
 	dtshPath, err := sm.ensureLocalDtsh(assetType, assetHash, localPath)
 	if err != nil {
 		return err

@@ -2103,6 +2103,11 @@ message DtshSyncRequest {
   // VOD artifacts, so there is no whole-DVR .dtsh to sync; TriggerDtshSync rejects asset_type="dvr".
   reserved 7;
   reserved "dtsh_urls";
+  // The media the index must describe: its stored object key and size. The
+  // node uploads only an index of a copy of that size, and of a relay cache of
+  // that object; an index of any other copy describes other bytes.
+  string media_object_key = 8;
+  uint64 media_size_bytes = 9;
 }
 
 // StorageLifecycleData is emitted for analytics/observability of storage sync operations

@@ -41,6 +41,9 @@ const metadataSelectRe = "SELECT COALESCE\\(artifact_type, ''\\)::text AS artifa
 // The three trailing (optional) values are the row's CURRENT active_dtsh_key, s3_url, and dtsh_sync_request_id
 // — empty by default (first sync). Tests exercising the incremental-.dtsh supersede, the legacy s3_url
 // recovery, or the overlapping-incremental-.dtsh clear pass them.
+var syncCompletionAttemptColumns = []string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status",
+	"active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id", "dtsh_sync_media_key", "media_key", "vod_key"}
+
 func expectMetadata(mock sqlmock.Sqlmock, hash, requestID, node, artifactType, internalName, format, tenant, streamID, activeKey, syncStatus, objectKey string, extra ...string) {
 	activeDtshKey, s3URL, dtshReq := "", "", ""
 	if len(extra) > 0 {
@@ -52,11 +55,21 @@ func expectMetadata(mock sqlmock.Sqlmock, hash, requestID, node, artifactType, i
 	if len(extra) > 2 {
 		dtshReq = extra[2]
 	}
+	// The media key an outstanding .dtsh attempt was claimed for is the current
+	// media's unless a test names another (extra[3]).
+	mediaKey := activeKey
+	if mediaKey == "" {
+		mediaKey = objectKey
+	}
+	attemptMediaKey := mediaKey
+	if len(extra) > 3 {
+		attemptMediaKey = extra[3]
+	}
 	// The pre-read is tenant-scoped ($2 = the identity-resolved owner tenant, "tenant-1" in these tests),
 	// then attempt+node scoped ($3/$4).
 	mock.ExpectQuery(metadataSelectRe).WithArgs(hash, "tenant-1", requestID, node).
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status", "active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id", "vod_key"}).
-			AddRow(artifactType, internalName, format, tenant, streamID, objectKey, syncStatus, activeKey, activeDtshKey, s3URL, dtshReq, ""))
+		WillReturnRows(sqlmock.NewRows(syncCompletionAttemptColumns).
+			AddRow(artifactType, internalName, format, tenant, streamID, objectKey, syncStatus, activeKey, activeDtshKey, s3URL, dtshReq, attemptMediaKey, mediaKey, ""))
 }
 
 // expectLedgerRecord queues the standalone (out-of-tx) publication-ledger INSERT that precedes each promote —
@@ -759,8 +772,8 @@ func TestProcessSyncComplete_LegacyRepublishRecoversSupersededObjectFromMetadata
 	previousKey := "vod/tenant-1/legacy-metadata/legacy.mkv.att-original"
 	newCanonical := "vod/tenant-1/legacy-metadata/legacy.mp4"
 	mock.ExpectQuery(metadataSelectRe).WithArgs("legacy-metadata", "tenant-1", "", "node-1").
-		WillReturnRows(sqlmock.NewRows([]string{"artifact_type", "stream_internal_name", "format", "tenant_id", "stream_id", "sync_object_key", "sync_status", "active_object_key", "active_dtsh_key", "s3_url", "dtsh_sync_request_id", "vod_key"}).
-			AddRow("vod", "vod-int", "mp4", "tenant-1", "", newCanonical, "in_progress", "", "", "", "", previousKey))
+		WillReturnRows(sqlmock.NewRows(syncCompletionAttemptColumns).
+			AddRow("vod", "vod-int", "mp4", "tenant-1", "", newCanonical, "in_progress", "", "", "", "", "", newCanonical, previousKey))
 	expectMultipartUpload(mock, 1024)
 	mock.ExpectBegin()
 	mock.ExpectExec("UPDATE foghorn.artifacts.*sync_status = 'in_progress'").

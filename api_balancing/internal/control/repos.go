@@ -554,7 +554,7 @@ func (r *artifactRepositoryDB) ArtifactsNeedingDtshSync(ctx context.Context, rep
 	}
 	out := make([]state.DtshSyncNeed, 0, len(rows))
 	for _, row := range rows {
-		need := state.DtshSyncNeed{ArtifactHash: row.ArtifactHash, ArtifactType: row.ArtifactType, Replaces: row.DtshSynced, MediaSizeBytes: row.SizeBytes}
+		need := state.DtshSyncNeed{ArtifactHash: row.ArtifactHash, ArtifactType: row.ArtifactType, Replaces: row.DtshSynced, MediaSizeBytes: row.SizeBytes, MediaKey: row.MediaKey}
 		if need.Replaces {
 			local := nullIndexVersion(reported[row.ArtifactHash])
 			if !local.Valid || (row.DtshVersion.Valid && local.Int64 <= row.DtshVersion.Int64) {

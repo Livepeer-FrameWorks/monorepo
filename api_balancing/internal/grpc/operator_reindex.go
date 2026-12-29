@@ -60,12 +60,21 @@ func (s *FoghornGRPCServer) ReindexAsset(ctx context.Context, req *foghornpb.Rei
 			return nil, status.Error(codes.FailedPrecondition, "the asset changed while its index rebuild was requested; retry")
 		}
 	}
-	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, asset.SizeBytes.Int64, req.GetForce(), ""); err != nil {
+	if err = jobs.QueueIndexJob(ctx, s.db, tenant.String(), hash, asset.ArtifactType, asset.Format, version, inspectedIndexJobMedia(asset), req.GetForce(), ""); err != nil {
 		return nil, s.mediaIndexDiagnosisError(err, "queue index job")
 	}
 	s.logger.WithFields(logging.Fields{"actor_user_id": ctxkeys.GetUserID(ctx), "tenant_id": tenant.String(),
 		"artifact_hash": hash, "index_version": version, "force": req.GetForce(), "stored_index_invalidated": invalidate}).Info("Operator requested an asset index rebuild")
 	return result, nil
+}
+
+// inspectedIndexJobMedia is the stored media an index job of the inspected asset indexes.
+func inspectedIndexJobMedia(asset foghorndb.GetInspectedAssetRow) jobs.IndexJobMedia {
+	key := asset.ActiveObjectKey
+	if key == "" {
+		key = asset.SyncObjectKey
+	}
+	return jobs.IndexJobMedia{Key: key, SizeBytes: asset.SizeBytes.Int64}
 }
 
 // reindexPlan decides an operator's index rebuild request: "current" leaves the stored index alone,

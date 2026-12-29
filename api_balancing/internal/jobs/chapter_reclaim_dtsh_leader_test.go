@@ -30,12 +30,12 @@ func TestChapterDTSHRetryRunsOnLeaderOnly(t *testing.T) {
 
 			var triggered []string
 			s := NewChapterReclaimSweep(ChapterReclaimSweepConfig{DB: mockDB, Logger: logging.NewLogger(), IsLeader: tc.isLeader})
-			s.triggerDtshSync = func(nodeID, artifactHash, artifactType, filePath string) {
-				triggered = append(triggered, nodeID+"/"+artifactHash+"/"+artifactType+"/"+filePath)
+			s.triggerDtshSync = func(nodeID, artifactHash, artifactType, filePath, mediaKey string) {
+				triggered = append(triggered, nodeID+"/"+artifactHash+"/"+artifactType+"/"+filePath+"@"+mediaKey)
 			}
 			if tc.want > 0 {
 				mock.ExpectQuery(`c.state = 'finalized'`).
-					WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "node_id"}).AddRow("chapter-pb", "edge-1"))
+					WillReturnRows(sqlmock.NewRows([]string{"playback_artifact_hash", "node_id", "media_key"}).AddRow("chapter-pb", "edge-1", "vod/t/chapter-pb/chapter-pb.mkv.att-1"))
 			}
 
 			s.retryFinalizedChapterDTSH(context.Background())
@@ -43,7 +43,7 @@ func TestChapterDTSHRetryRunsOnLeaderOnly(t *testing.T) {
 			if len(triggered) != tc.want {
 				t.Fatalf("triggered %d sidecar requests, want %d: %v", len(triggered), tc.want, triggered)
 			}
-			if tc.want > 0 && triggered[0] != "edge-1/chapter-pb/vod/vod/chapter-pb.mkv" {
+			if tc.want > 0 && triggered[0] != "edge-1/chapter-pb/vod/vod/chapter-pb.mkv@vod/t/chapter-pb/chapter-pb.mkv.att-1" {
 				t.Fatalf("unexpected sidecar request %q", triggered[0])
 			}
 			if err := mock.ExpectationsWereMet(); err != nil {

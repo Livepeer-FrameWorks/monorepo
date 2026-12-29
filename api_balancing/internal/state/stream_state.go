@@ -148,10 +148,10 @@ var (
 var stateLogger logging.Logger
 
 // DtshSyncHandler is called when a .dtsh file needs to be synced to S3 (set by control package)
-var dtshSyncHandler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64)
+var dtshSyncHandler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64, mediaKey string)
 
 // SetDtshSyncHandler registers the callback for triggering incremental .dtsh syncs
-func SetDtshSyncHandler(handler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64)) {
+func SetDtshSyncHandler(handler func(nodeID, assetHash, assetType, filePath string, indexVersion *int64, mediaKey string)) {
 	dtshSyncHandler = handler
 }
 
@@ -3394,6 +3394,8 @@ type DtshSyncNeed struct {
 	Replaces     bool // an older index is stored and stays in use until this one is published
 	// MediaSizeBytes is the size of the stored media the index must describe; 0 when unknown.
 	MediaSizeBytes int64
+	// MediaKey is the stored media object key the index must describe.
+	MediaKey string
 }
 
 // maxDtshReplacementsPerReport bounds the index replacements one report starts. The reports that
@@ -3436,8 +3438,9 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 	}
 	replacements := 0
 	for _, need := range needing {
-		if need.MediaSizeBytes > 0 && sizes[need.ArtifactHash] != uint64(need.MediaSizeBytes) {
-			// The node holds another version of the media; its index describes those bytes.
+		if need.MediaSizeBytes <= 0 || sizes[need.ArtifactHash] != uint64(need.MediaSizeBytes) {
+			// The node holds another version of the media, or nothing names the
+			// version it holds; its index describes those bytes.
 			continue
 		}
 		if need.Replaces {
@@ -3446,15 +3449,15 @@ func (sm *StreamStateManager) checkAndTriggerDtshSync(ctx context.Context, nodeI
 			}
 			replacements++
 		}
-		go triggerIncrementalDtshSync(nodeID, need.ArtifactHash, need.ArtifactType, paths[need.ArtifactHash], reported[need.ArtifactHash])
+		go triggerIncrementalDtshSync(nodeID, need.ArtifactHash, need.ArtifactType, paths[need.ArtifactHash], reported[need.ArtifactHash], need.MediaKey)
 	}
 }
 
 // triggerIncrementalDtshSync requests Helmsman to upload just the .dtsh file
 // This is called when .dtsh appeared after the main file was already synced
-func triggerIncrementalDtshSync(nodeID, artifactHash, artifactType, filePath string, indexVersion *int64) {
+func triggerIncrementalDtshSync(nodeID, artifactHash, artifactType, filePath string, indexVersion *int64, mediaKey string) {
 	if dtshSyncHandler != nil {
-		dtshSyncHandler(nodeID, artifactHash, artifactType, filePath, indexVersion)
+		dtshSyncHandler(nodeID, artifactHash, artifactType, filePath, indexVersion, mediaKey)
 	}
 }
 

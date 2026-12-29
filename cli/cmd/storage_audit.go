@@ -40,6 +40,23 @@ type storageAuditAsset struct {
 	NewestModified *time.Time `json:"newest_modified_at,omitempty"`
 }
 
+// storageAuditIndexProblem is a stored media index that does not describe its asset's current media.
+type storageAuditIndexProblem struct {
+	Service        string     `json:"service"`
+	Tenant         string     `json:"tenant_id"`
+	Artifact       string     `json:"artifact_hash"`
+	ArtifactType   string     `json:"artifact_type"`
+	Kind           string     `json:"kind"`
+	Problem        string     `json:"problem"`
+	IndexKey       string     `json:"index_key,omitempty"`
+	IndexMediaKey  string     `json:"index_media_key,omitempty"`
+	MediaKey       string     `json:"media_key,omitempty"`
+	Served         bool       `json:"index_served"`
+	RepairAttempts int32      `json:"repair_attempts"`
+	RepairState    string     `json:"repair_state"`
+	NextRepairAt   *time.Time `json:"next_repair_at,omitempty"`
+}
+
 type storageRecordTotal struct {
 	Assets  int   `json:"assets"`
 	Objects int64 `json:"objects"`
@@ -67,11 +84,14 @@ type storageAuditReport struct {
 	OrphanBytes int64                `json:"orphan_bytes"`
 	Enqueued    int                  `json:"enqueued"`
 	Objects     []storageAuditObject `json:"objects"`
-	// Assets and RecordTotals are filled by --records.
-	Assets       []storageAuditAsset           `json:"assets,omitempty"`
-	RecordTotals map[string]storageRecordTotal `json:"record_totals,omitempty"`
-	objectIndex  map[string]int
-	assetIndex   map[string]int
+	// Assets, RecordTotals and the index findings are filled by --records.
+	Assets            []storageAuditAsset           `json:"assets,omitempty"`
+	RecordTotals      map[string]storageRecordTotal `json:"record_totals,omitempty"`
+	IndexProblems     []storageAuditIndexProblem    `json:"index_problems,omitempty"`
+	UnverifiedIndexes int64                         `json:"unverified_indexes,omitempty"`
+	UnboundIndexes    int64                         `json:"unbound_indexes,omitempty"`
+	objectIndex       map[string]int
+	assetIndex        map[string]int
 }
 
 func newStorageCmd() *cobra.Command {
@@ -89,7 +109,7 @@ func newStorageCmd() *cobra.Command {
 	audit.Flags().StringVar(&opts.cluster, "cluster", "", "only scan storage through this cluster's Foghorn")
 	audit.Flags().StringVar(&opts.service, "service", "", "only scan through the named Foghorn service")
 	audit.Flags().BoolVar(&opts.reclaim, "reclaim", false, "enqueue verified, unreferenced attempts older than 24 hours")
-	audit.Flags().BoolVar(&opts.records, "records", false, "also report dvr/, thumbnails/ and non-attempt vod/ objects by the Foghorn record of their asset (report only)")
+	audit.Flags().BoolVar(&opts.records, "records", false, "also report dvr/, thumbnails/ and non-attempt vod/ objects by the Foghorn record of their asset, and stored indexes that do not describe their media (report only)")
 	cmd.AddCommand(audit)
 	return cmd
 }
@@ -246,6 +266,7 @@ func collectStorageRecords(ctx context.Context, audit func(context.Context, *fog
 func appendStorageAuditPage(report *storageAuditReport, service string, page *foghornpb.AuditStorageAttemptsResponse) {
 	report.Scanned += int64(page.GetScannedObjects())
 	appendStorageAuditAssets(report, service, page)
+	appendStorageAuditIndexes(report, service, page)
 	for _, attempt := range page.GetAttempts() {
 		object := attempt.GetObject()
 		item := storageAuditObject{Service: service, Backend: page.GetBackendId(), Tenant: attempt.GetTenantId(), Artifact: attempt.GetArtifactHash(),
@@ -315,11 +336,30 @@ func appendStorageAuditAssets(report *storageAuditReport, service string, page *
 	}
 }
 
+// appendStorageAuditIndexes adds a page's stored index findings and counts to the report.
+func appendStorageAuditIndexes(report *storageAuditReport, service string, page *foghornpb.AuditStorageAttemptsResponse) {
+	report.UnverifiedIndexes += page.GetUnverifiedIndexes()
+	report.UnboundIndexes += page.GetUnboundIndexes()
+	for _, p := range page.GetIndexProblems() {
+		item := storageAuditIndexProblem{Service: service, Tenant: p.GetTenantId(), Artifact: p.GetArtifactHash(), ArtifactType: p.GetArtifactType(),
+			Kind: p.GetKind(), Problem: p.GetProblem(), IndexKey: p.GetIndexKey(), IndexMediaKey: p.GetIndexMediaKey(), MediaKey: p.GetMediaKey(),
+			Served: p.GetIndexServed(), RepairAttempts: p.GetRepairAttempts(), RepairState: p.GetRepairState()}
+		if next := p.GetNextRepairAt(); next != nil {
+			stamp := next.AsTime().UTC()
+			item.NextRepairAt = &stamp
+		}
+		report.IndexProblems = append(report.IndexProblems, item)
+	}
+}
+
 func writeStorageAudit(w io.Writer, report storageAuditReport, jsonOutput bool) error {
 	if jsonOutput {
 		return json.NewEncoder(w).Encode(report)
 	}
 	if err := writeStorageAuditAssets(w, report); err != nil {
+		return err
+	}
+	if err := writeStorageAuditIndexes(w, report); err != nil {
 		return err
 	}
 	for _, object := range report.Objects {
@@ -332,6 +372,31 @@ func writeStorageAudit(w io.Writer, report storageAuditReport, jsonOutput bool) 
 		}
 	}
 	_, err := fmt.Fprintf(w, "Scanned %d objects, found %d unreferenced attempts (%d bytes), enqueued %d\n", report.Scanned, report.OrphanCount, report.OrphanBytes, report.Enqueued)
+	return err
+}
+
+// writeStorageAuditIndexes lists the stored indexes that do not describe their media, then how many served
+// indexes are not verified yet or name no media they were built from.
+func writeStorageAuditIndexes(w io.Writer, report storageAuditReport) error {
+	for _, p := range report.IndexProblems {
+		served := "served"
+		if !p.Served {
+			served = "retired"
+		}
+		detail := ""
+		if p.NextRepairAt != nil {
+			detail = "  next rebuild " + p.NextRepairAt.Format(time.RFC3339)
+		}
+		if _, err := fmt.Fprintf(w, "index %-10s %-12s %s  %s/%s  tenant=%s  %s, %d rebuilds%s: %s\n",
+			p.Kind, p.RepairState, p.Service, p.ArtifactType, p.Artifact, p.Tenant, served, p.RepairAttempts, detail, p.Problem); err != nil {
+			return err
+		}
+	}
+	if len(report.IndexProblems) == 0 && report.UnverifiedIndexes == 0 && report.UnboundIndexes == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(w, "Stored indexes: %d do not describe their media, %d not verified yet, %d stored without a media identity\n",
+		len(report.IndexProblems), report.UnverifiedIndexes, report.UnboundIndexes)
 	return err
 }
 
