@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/artifactid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/customeraddress"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
@@ -65,7 +66,7 @@ func (s *CommodoreServer) ImportVodAsset(ctx context.Context, req *sharedpb.Impo
 		return nil, err
 	}
 
-	vodHash, err := generateVodHash()
+	vodHash, err := artifactid.New()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate VOD hash: %v", err)
 	}

@@ -67,43 +67,6 @@ func TestGenerateRandomString_NegativeLength(t *testing.T) {
 	}
 }
 
-func TestGenerateDVRHash_Format(t *testing.T) {
-	hash, err := generateDVRHash()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 14 char timestamp + 16 hex chars = 30
-	if len(hash) != 30 {
-		t.Fatalf("expected length 30, got %d (%q)", len(hash), hash)
-	}
-	// First 14 chars should be digits (timestamp)
-	for i := range 14 {
-		if hash[i] < '0' || hash[i] > '9' {
-			t.Fatalf("expected digit at position %d, got %c", i, hash[i])
-		}
-	}
-}
-
-func TestGenerateClipHash_Format(t *testing.T) {
-	hash, err := generateClipHash()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hash) != 30 {
-		t.Fatalf("expected length 30, got %d", len(hash))
-	}
-}
-
-func TestGenerateVodHash_Format(t *testing.T) {
-	hash, err := generateVodHash()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(hash) != 30 {
-		t.Fatalf("expected length 30, got %d", len(hash))
-	}
-}
-
 func TestGenerateArtifactInternalName_Length(t *testing.T) {
 	name, err := generateArtifactInternalName()
 	if err != nil {

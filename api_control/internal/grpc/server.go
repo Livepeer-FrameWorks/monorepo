@@ -29,6 +29,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 	"frameworks/api_control/internal/placementpolicy"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/artifactid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
@@ -3911,7 +3912,7 @@ func (s *CommodoreServer) RegisterDVR(ctx context.Context, req *commodorepb.Regi
 	}
 
 	// Generate DVR hash
-	dvrHash, err := generateDVRHash()
+	dvrHash, err := artifactid.New()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate DVR hash: %v", err)
 	}
@@ -9461,30 +9462,6 @@ func (s *CommodoreServer) isTenantSuspended(ctx context.Context, tenantID string
 	return false, false, status.Error(codes.Unavailable, "billing status is temporarily unavailable; retry shortly")
 }
 
-func generateDVRHash() (string, error) {
-	token, err := generateSecureToken(8)
-	if err != nil {
-		return "", err
-	}
-	return time.Now().Format("20060102150405") + token, nil
-}
-
-func generateClipHash() (string, error) {
-	token, err := generateSecureToken(8)
-	if err != nil {
-		return "", err
-	}
-	return time.Now().Format("20060102150405") + token, nil
-}
-
-func generateVodHash() (string, error) {
-	token, err := generateSecureToken(8)
-	if err != nil {
-		return "", err
-	}
-	return time.Now().Format("20060102150405") + token, nil
-}
-
 func generateStreamKey() (string, error) {
 	token, err := generateSecureToken(16)
 	if err != nil {
@@ -9645,7 +9622,7 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 	}
 
 	// Generate clip hash (Commodore is authoritative)
-	clipHash, err := generateClipHash()
+	clipHash, err := artifactid.New()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate clip hash: %v", err)
 	}
@@ -10679,7 +10656,7 @@ func (s *CommodoreServer) CreateVodUpload(ctx context.Context, req *sharedpb.Cre
 	}
 
 	// Generate VOD hash (Commodore is authoritative)
-	vodHash, err := generateVodHash()
+	vodHash, err := artifactid.New()
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to generate VOD hash: %v", err)
 	}
