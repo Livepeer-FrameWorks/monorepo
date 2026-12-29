@@ -1,12 +1,14 @@
 package handlers
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
 	"frameworks/api_sidecar/internal/appconfig"
+	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/leases"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -26,8 +28,9 @@ func nukeMistStream(name string) error {
 // hash, which carry no version. A canonical copy of the current size, a
 // .partial fill and staging files stay. Unlike DeleteVOD it records no
 // deletion of the artifact, so a later finalize of the chapter on this node is
-// not refused, and it queues nothing. dropped reports whether a canonical copy
-// went.
+// not refused, and it queues nothing. The result says what went and what the
+// node still holds. The relay learns the current size first, so it serves no
+// copy of another size even when the drop is refused.
 //
 // Leases do not keep a previous version: a stream holding it serves media the
 // asset no longer has. Unless this node holds a canonical copy of the current
@@ -36,16 +39,20 @@ func nukeMistStream(name string) error {
 // files are removed although those streams' leases still name them. Only a boot whose first Mist
 // reconciliation has not run yet, which cannot tell which streams hold the
 // files, leaves them for Foghorn to ask again.
-func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed uint64, dropped bool, err error) {
-	if !leases.IsDestructiveCleanupAllowed() {
-		return 0, false, leases.ErrLeaseHeld
-	}
+func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (control.ReplacedVodDrop, error) {
+	var result control.ReplacedVodDrop
+	noteRelayCurrentVersion("vod", vodHash, currentSize)
 	matches, err := h.assetLocalPaths(vodHash)
 	if err != nil {
-		return 0, false, err
+		return result, err
+	}
+	if !leases.IsDestructiveCleanupAllowed() {
+		result.HeldSizeBytes, result.RelayCacheBytes = heldCopies(vodHash, matches)
+		return result, leases.ErrLeaseHeld
 	}
 	var paths []string
 	holdsCurrent := false
+	dropped := false
 	for _, p := range matches {
 		info, statErr := os.Stat(p)
 		if statErr != nil {
@@ -58,6 +65,7 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), ".") &&
 			uint64(info.Size()) == currentSize:
 			holdsCurrent = true
+			result.HeldSizeBytes = currentSize
 		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), "."):
 			dropped = true
 			paths = append(paths, p)
@@ -73,33 +81,58 @@ func (h *Handlers) DropReplacedVOD(vodHash string, currentSize uint64) (freed ui
 		streams = holdingStreams(vodHash, paths)
 	}
 	if len(paths) == 0 && len(streams) == 0 {
-		return 0, false, nil
+		return result, nil
 	}
 	for _, stream := range streams {
 		if stopErr := stopMistStream(stream); stopErr != nil {
 			logger.WithError(stopErr).WithFields(logging.Fields{"vod_hash": vodHash, "stream": stream}).
 				Warn("Could not stop a stream that holds a previous version of a replaced VOD")
-			return 0, false, stopErr
+			held, relayBytes := heldCopies(vodHash, matches)
+			result.HeldSizeBytes, result.RelayCacheBytes = held, relayBytes
+			return result, fmt.Errorf("stop stream %s that holds the previous version: %w", stream, stopErr)
 		}
 	}
 	for _, p := range paths {
 		size := pathSize(p)
 		if rmErr := os.RemoveAll(p); rmErr != nil {
 			logger.WithError(rmErr).WithField("file", p).Warn("Failed to remove a previous version of a replaced VOD")
-			return freed, false, rmErr
+			result.HeldSizeBytes, result.RelayCacheBytes = heldCopies(vodHash, matches)
+			return result, rmErr
 		}
-		freed += size
+		result.FreedBytes += size
+		result.Removed = true
 	}
+	result.Dropped = dropped
 	forgetRelayResolutions("vod", vodHash)
 	if dropped {
 		forgetArtifact(vodHash)
 		logger.WithFields(logging.Fields{
 			"vod_hash":           vodHash,
 			"current_size_bytes": currentSize,
-			"freed_bytes":        freed,
+			"freed_bytes":        result.FreedBytes,
 		}).Info("Dropped a previous version of a replaced VOD")
 	}
-	return freed, dropped, nil
+	return result, nil
+}
+
+// heldCopies is what of paths, the local files of vodHash, still exists: the
+// size of a whole copy (the largest when there are several) and the bytes of
+// its relay block caches.
+func heldCopies(vodHash string, paths []string) (wholeSize, relayCacheBytes uint64) {
+	for _, p := range paths {
+		info, err := os.Stat(p)
+		if err != nil {
+			continue
+		}
+		name := filepath.Base(p)
+		switch {
+		case info.IsDir() && strings.HasSuffix(name, ".blocks"):
+			relayCacheBytes += pathSize(p)
+		case info.Mode().IsRegular() && !strings.Contains(strings.TrimPrefix(name, vodHash+"."), "."):
+			wholeSize = max(wholeSize, uint64(info.Size())) //nolint:gosec // file sizes are non-negative
+		}
+	}
+	return wholeSize, relayCacheBytes
 }
 
 // holdingStreams lists the streams that hold one of the paths or whose source

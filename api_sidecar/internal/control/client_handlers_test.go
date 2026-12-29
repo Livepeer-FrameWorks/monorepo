@@ -296,18 +296,62 @@ func TestHandleVodDeleteOfAReplacedVersionDropsOnlyThatVersion(t *testing.T) {
 		reports int
 	}{{"previous version held", true, 1}, {"current version held", false, 0}} {
 		var gotSize uint64
-		dropReplacedFn = func(hash string, current uint64) (uint64, bool, error) {
+		dropReplacedFn = func(hash string, current uint64) (ReplacedVodDrop, error) {
 			gotSize = current
-			return 1000, tc.dropped, nil
+			return ReplacedVodDrop{FreedBytes: 1000, Dropped: tc.dropped, Removed: tc.dropped}, nil
 		}
-		var sent []*ipcpb.ControlMessage
+		var deleted []*ipcpb.ArtifactDeleted
 		handleVodDelete(logging.NewLogger(), &ipcpb.VodDeleteRequest{VodHash: "vod-hash-r", RequestId: "req-r", CurrentSizeBytes: 2000},
-			func(m *ipcpb.ControlMessage) { sent = append(sent, m) })
-		if gotSize != 2000 || len(sent) != tc.reports {
-			t.Fatalf("%s: current size %d, %d reports; want 2000 and %d", tc.name, gotSize, len(sent), tc.reports)
+			func(m *ipcpb.ControlMessage) {
+				if ad := m.GetArtifactDeleted(); ad != nil {
+					deleted = append(deleted, ad)
+				}
+			})
+		if gotSize != 2000 || len(deleted) != tc.reports {
+			t.Fatalf("%s: current size %d, %d reports; want 2000 and %d", tc.name, gotSize, len(deleted), tc.reports)
 		}
-		if tc.reports == 1 && (sent[0].GetArtifactDeleted().GetReason() != "replaced" || sent[0].GetArtifactDeleted().GetNodeId() != "vod-node") {
-			t.Fatalf("%s: report %+v, want a replaced copy of vod-node", tc.name, sent[0].GetArtifactDeleted())
+		if tc.reports == 1 && (deleted[0].GetReason() != "replaced" || deleted[0].GetNodeId() != "vod-node") {
+			t.Fatalf("%s: report %+v, want a replaced copy of vod-node", tc.name, deleted[0])
+		}
+	}
+}
+
+// Every replaced-version drop request is answered: dropped, nothing held, or
+// refused with the reason, so Foghorn can confirm each node or tell it again.
+func TestHandleVodDeleteOfAReplacedVersionAnswersEveryRequest(t *testing.T) {
+	prevDrop := dropReplacedFn
+	t.Cleanup(func() { dropReplacedFn = prevDrop })
+	storeConn(&fakeControlStream{}, "vod-node")
+	t.Cleanup(func() { clearConn() })
+
+	for _, tc := range []struct {
+		name    string
+		drop    ReplacedVodDrop
+		err     error
+		outcome ipcpb.VodVersionDropResult_Outcome
+		reason  string
+	}{
+		{"previous version dropped", ReplacedVodDrop{FreedBytes: 1000, Dropped: true, Removed: true, HeldSizeBytes: 0}, nil, ipcpb.VodVersionDropResult_OUTCOME_DROPPED, ""},
+		{"only a block cache dropped", ReplacedVodDrop{FreedBytes: 64, Removed: true, HeldSizeBytes: 2000}, nil, ipcpb.VodVersionDropResult_OUTCOME_DROPPED, ""},
+		{"nothing held", ReplacedVodDrop{HeldSizeBytes: 2000}, nil, ipcpb.VodVersionDropResult_OUTCOME_NOT_HELD, ""},
+		{"refused", ReplacedVodDrop{RelayCacheBytes: 64}, errors.New("lease held until the first Mist reconciliation"), ipcpb.VodVersionDropResult_OUTCOME_REFUSED, "lease held until the first Mist reconciliation"},
+	} {
+		dropReplacedFn = func(string, uint64) (ReplacedVodDrop, error) { return tc.drop, tc.err }
+		var results []*ipcpb.VodVersionDropResult
+		handleVodDelete(logging.NewLogger(), &ipcpb.VodDeleteRequest{VodHash: "vod-hash-a", RequestId: "req-a", CurrentSizeBytes: 2000},
+			func(m *ipcpb.ControlMessage) {
+				if r := m.GetVodVersionDropResult(); r != nil {
+					results = append(results, r)
+				}
+			})
+		if len(results) != 1 {
+			t.Fatalf("%s: %d drop results, want exactly one answer", tc.name, len(results))
+		}
+		r := results[0]
+		if r.GetOutcome() != tc.outcome || r.GetReason() != tc.reason || r.GetRequestId() != "req-a" || r.GetVodHash() != "vod-hash-a" ||
+			r.GetCurrentSizeBytes() != 2000 || r.GetNodeId() != "vod-node" || r.GetHeldSizeBytes() != tc.drop.HeldSizeBytes ||
+			r.GetRelayCacheBytes() != tc.drop.RelayCacheBytes || r.GetFreedBytes() != tc.drop.FreedBytes {
+			t.Fatalf("%s: result %+v, want outcome %s reason %q for req-a on vod-node", tc.name, r, tc.outcome, tc.reason)
 		}
 	}
 }

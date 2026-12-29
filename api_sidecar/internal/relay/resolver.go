@@ -62,7 +62,10 @@ type ResolveResult struct {
 	// AssetHash is the asset this resolution is for. Foghorn answers for the
 	// redirects and addresses of an import source by it.
 	AssetHash string
-	cachedAt  time.Time
+	// CurrentSizeBytes is the size of the artifact's current version, 0 when
+	// Foghorn did not say.
+	CurrentSizeBytes uint64
+	cachedAt         time.Time
 }
 
 // UpstreamURL returns the URL the block-cache fetcher should GET: the
@@ -178,8 +181,9 @@ func resolveResult(rc ResolveContext, resp *ipcpb.RelayResolveResponse) *Resolve
 
 		PeerRelayPrivateAllowed: resp.GetPeerRelayPrivateAllowed(),
 
-		AssetHash: rc.AssetHash,
-		cachedAt:  time.Now(),
+		AssetHash:        rc.AssetHash,
+		CurrentSizeBytes: resp.GetCurrentSizeBytes(),
+		cachedAt:         time.Now(),
 	}
 }
 

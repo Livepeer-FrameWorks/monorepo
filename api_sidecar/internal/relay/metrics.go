@@ -31,6 +31,18 @@ var (
 		[]string{"format", "source", "status"},
 	)
 
+	// relayStaleCopies counts local copies of a previous version of an
+	// artifact the relay found and did not serve. copy: "whole_file" or
+	// "block_cache".
+	relayStaleCopies = promauto.NewCounterVec(
+		prometheus.CounterOpts{
+			Namespace: "helmsman",
+			Name:      "relay_stale_copies_total",
+			Help:      "Local copies of a previous artifact version the relay refused to serve",
+		},
+		[]string{"copy"},
+	)
+
 	// relayServeSeconds is end-to-end serve latency for a relay request.
 	relayServeSeconds = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{

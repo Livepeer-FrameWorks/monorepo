@@ -247,6 +247,8 @@ func main() {
 		})
 		relayServer.MountRoutes(r)
 		handlers.SetRelayResolutionForgetter(relayServer.ForgetResolutions)
+		handlers.SetRelayVersions(handlers.RelayVersions{Produced: relayServer.NoteProducedVersion, Current: relayServer.NoteCurrentVersion})
+		relayServer.SetStaleCopyHandler(handlers.DropStaleCopy)
 	} else {
 		logger.Warn("Storage manager not initialized; relay /internal/artifact/* routes skipped")
 	}

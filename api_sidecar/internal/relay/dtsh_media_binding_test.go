@@ -184,13 +184,20 @@ func TestColdSidecarOfAnotherSizeIsNotServedForTheNodesOwnMediaFile(t *testing.T
 	defer up.Close()
 	previous := storedObject(up.URL, "vod/h.mkv.att-1", len(previousMedia))
 	previous.DtshPresignedGet = up.URL + "/vod/h.mkv.dtsh.att-1?sig=s"
-	ts, base := bindingRelay(t, &extResolver{byExt: map[string][]*ResolveResult{".mkv": {previous}}})
+	base := t.TempDir()
+	s := New(Options{BasePath: base, Admitter: &fakeAdmitter{decision: admission.CacheToDisk},
+		Resolver: &extResolver{byExt: map[string][]*ResolveResult{".mkv": {previous}}}, BlockSize: 8})
+	ts := mount(t, s)
+	t.Cleanup(ts.Close)
 
 	mediaPath := filepath.Join(base, "vod", "h.mkv")
 	if err := os.MkdirAll(filepath.Dir(mediaPath), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(mediaPath, []byte("NEW-VERSION-MEDIA-OF-ANOTHER-LENGTH"), 0o644); err != nil {
+	newMedia := []byte("NEW-VERSION-MEDIA-OF-ANOTHER-LENGTH")
+	// The finalize publishes the file as this node's new version.
+	s.NoteProducedVersion(mediaPath, uint64(len(newMedia)))
+	if err := os.WriteFile(mediaPath, newMedia, 0o644); err != nil {
 		t.Fatal(err)
 	}
 

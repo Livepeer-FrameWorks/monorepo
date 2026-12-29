@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"testing"
 
 	"frameworks/api_sidecar/internal/leases"
@@ -34,9 +37,9 @@ func TestDropReplacedVODDropsThePreviousVersionOnly(t *testing.T) {
 	staged := filepath.Join(vod, hash+".mkv.partial")
 	writeSized(t, staged, 7)
 
-	freed, dropped, err := h.DropReplacedVOD(hash, 2000)
-	if err != nil || !dropped {
-		t.Fatalf("DropReplacedVOD = %d, %v, %v; want the previous version dropped", freed, dropped, err)
+	drop, err := h.DropReplacedVOD(hash, 2000)
+	if err != nil || !drop.Dropped || !drop.Removed || drop.FreedBytes == 0 || drop.HeldSizeBytes != 0 || drop.RelayCacheBytes != 0 {
+		t.Fatalf("DropReplacedVOD = %+v, %v; want the previous version dropped and nothing held", drop, err)
 	}
 	for _, gone := range []string{media, media + ".dtsh", media + ".gop", filepath.Join(vod, hash+".mkv.blocks")} {
 		if exists(gone) {
@@ -59,9 +62,9 @@ func TestDropReplacedVODKeepsTheCurrentVersion(t *testing.T) {
 	writeSized(t, media, 2000)
 	writeSized(t, media+".dtsh", 10)
 
-	_, dropped, err := h.DropReplacedVOD(hash, 2000)
-	if err != nil || dropped {
-		t.Fatalf("dropped=%v err=%v; want the current version kept", dropped, err)
+	drop, err := h.DropReplacedVOD(hash, 2000)
+	if err != nil || drop.Dropped || drop.Removed || drop.HeldSizeBytes != 2000 {
+		t.Fatalf("drop=%+v err=%v; want the current version kept and reported held", drop, err)
 	}
 	if !exists(media) || !exists(media+".dtsh") {
 		t.Fatal("the current version or its index was removed")
@@ -88,9 +91,9 @@ func TestDropReplacedVODStopsTheStreamsHoldingThePreviousVersion(t *testing.T) {
 		leases.SourceEntry{StreamName: "vod+playback1", LocalPath: media, AssetType: "vod", InternalName: "playback1"})
 	tracker.AcquireViewer("session-1", "vod+playback2", media)
 
-	_, dropped, err := h.DropReplacedVOD(hash, 2000)
-	if err != nil || !dropped {
-		t.Fatalf("dropped=%v err=%v; want the previous version dropped although streams held it", dropped, err)
+	drop, err := h.DropReplacedVOD(hash, 2000)
+	if err != nil || !drop.Dropped {
+		t.Fatalf("drop=%+v err=%v; want the previous version dropped although streams held it", drop, err)
 	}
 	if exists(media) || exists(media+".dtsh") {
 		t.Fatal("the previous version or its index stayed on disk")
@@ -118,7 +121,7 @@ func TestDropReplacedVODStopsTheStreamsReadingThePreviousVersionThroughTheRelay(
 	tracker.AcquireResolvedSource("vod+relayed", []string{media, media + ".partial", media + ".dtsh"}, leases.AssetKey{Type: "vod", Hash: hash}, nil,
 		leases.SourceEntry{StreamName: "vod+relayed", LocalPath: media, AssetType: "vod", InternalName: hash})
 
-	if _, _, err := h.DropReplacedVOD(hash, 2000); err != nil {
+	if _, err := h.DropReplacedVOD(hash, 2000); err != nil {
 		t.Fatalf("err = %v", err)
 	}
 	if !slices.Equal(stopped, []string{"vod+relayed"}) {
@@ -128,10 +131,91 @@ func TestDropReplacedVODStopsTheStreamsReadingThePreviousVersionThroughTheRelay(
 	// A node that holds the current version keeps its streams.
 	stopped = nil
 	writeSized(t, media, 2000)
-	if _, _, err := h.DropReplacedVOD(hash, 2000); err != nil {
+	if _, err := h.DropReplacedVOD(hash, 2000); err != nil {
 		t.Fatalf("err = %v", err)
 	}
 	if len(stopped) != 0 {
 		t.Fatalf("stopped streams = %v on a node that holds the current version", stopped)
+	}
+}
+
+// A drop that cannot stop a stream holding the previous version is refused,
+// and says what the node still holds, so Foghorn records the refusal and asks
+// again.
+func TestDropReplacedVODRefusedReportsWhatItHolds(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	tracker := installTestTracker(t)
+	leases.MarkMistReconcileDone()
+	prevStop := stopMistStream
+	stopMistStream = func(string) error { return errors.New("mist unreachable") }
+	t.Cleanup(func() { stopMistStream = prevStop })
+	const hash = "aabbccddeeff00112233445566778855"
+	vod := filepath.Join(h.storagePath, "vod")
+	media := filepath.Join(vod, hash+".mkv")
+	writeSized(t, media, 1000)
+	writeSized(t, filepath.Join(vod, hash+".mkv.blocks", "0000000000.blk"), 64)
+	tracker.AcquireViewer("session-1", "vod+playback1", media)
+
+	drop, err := h.DropReplacedVOD(hash, 2000)
+	if err == nil || drop.Removed || drop.HeldSizeBytes != 1000 || drop.RelayCacheBytes != 64 {
+		t.Fatalf("drop=%+v err=%v; want a refusal that reports the 1000-byte copy and 64 cached bytes", drop, err)
+	}
+	if !exists(media) {
+		t.Fatal("a refused drop removed the copy")
+	}
+}
+
+// The relay learns the current size from the drop request before anything
+// else, so it stops serving the previous version even when the drop is
+// refused.
+func TestDropReplacedVODTellsTheRelayTheCurrentSize(t *testing.T) {
+	h := setupDeleteHandlers(t)
+	installTestTracker(t)
+	var told []string
+	prev := relayVersions.Load()
+	SetRelayVersions(RelayVersions{Current: func(kind, hash string, size uint64) {
+		told = append(told, kind+"/"+hash+"/"+strconv.FormatUint(size, 10))
+	}})
+	t.Cleanup(func() {
+		if prev != nil {
+			relayVersions.Store(prev)
+		} else {
+			relayVersions.Store(nil)
+		}
+	})
+	const hash = "aabbccddeeff00112233445566778844"
+	_, _ = h.DropReplacedVOD(hash, 2000)
+	if !slices.Equal(told, []string{"vod/" + hash + "/2000"}) {
+		t.Fatalf("relay told %v, want the current size of the VOD", told)
+	}
+}
+
+// The relay learns of a new version before it replaces the served file, so
+// a read in between never takes the new file for a previous version.
+func TestPublishProcessedOutputTellsTheRelayBeforeTheFileIsServed(t *testing.T) {
+	dir := t.TempDir()
+	staged := filepath.Join(dir, "staged.mkv")
+	served := filepath.Join(dir, "vod", "h.mkv")
+	writeSized(t, staged, 2000)
+	writeSized(t, served, 1000)
+	var servedSizeAtNote int64 = -1
+	var notedSize uint64
+	prev := relayVersions.Load()
+	SetRelayVersions(RelayVersions{Produced: func(path string, size uint64) {
+		if path != served {
+			t.Errorf("produced path %q, want %q", path, served)
+		}
+		if info, err := os.Stat(served); err == nil {
+			servedSizeAtNote = info.Size()
+		}
+		notedSize = size
+	}})
+	t.Cleanup(func() { relayVersions.Store(prev) })
+
+	if err := publishProcessedOutput(context.Background(), staged, served, nil); err != nil {
+		t.Fatal(err)
+	}
+	if notedSize != 2000 || servedSizeAtNote != 1000 {
+		t.Fatalf("relay told size %d while the served file was %d bytes; want 2000 told while the previous 1000-byte file was still served", notedSize, servedSizeAtNote)
 	}
 }

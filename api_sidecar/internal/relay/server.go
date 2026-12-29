@@ -77,6 +77,9 @@ type Server struct {
 	// only reach public addresses.
 	tenantHTTPC upstreamClient
 	cache       *resolveCache
+	// versions decides whether a whole local copy is an artifact's current
+	// version (see versions.go).
+	versions *versionBook
 	// renewals shares one Foghorn re-resolve per (kind, hash, ext) among the
 	// requests whose upstream refused or lost the cached resolution.
 	renewals  singleflight.Group
@@ -192,6 +195,7 @@ func New(opts Options) *Server {
 		peerClient:   peerClient,
 		tenantHTTPC:  tenantClient,
 		cache:        newResolveCache(),
+		versions:     newVersionBook(),
 		blockSize:    blockSize,
 		fills:        newBlockFills(),
 		nodeID:       strings.TrimSpace(opts.NodeID),

@@ -149,7 +149,7 @@ func TestIndexJobDropsAPreviousVersionBeforeIndexing(t *testing.T) {
 	setupDeleteHandlers(t)
 	prevDrop := dropPreviousVersion
 	dropPreviousVersion = func(hash string, size uint64) error {
-		_, _, err := (&Handlers{storagePath: storage}).DropReplacedVOD(hash, size)
+		_, err := (&Handlers{storagePath: storage}).DropReplacedVOD(hash, size)
 		return err
 	}
 	t.Cleanup(func() { dropPreviousVersion = prevDrop })

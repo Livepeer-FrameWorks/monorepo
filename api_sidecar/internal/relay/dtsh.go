@@ -75,7 +75,11 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		Hint:      ipcpb.RelayResolveRequest_RELAY_HINT_RANDOM_ACCESS,
 	}
 
-	if info, err := os.Stat(localPath); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+	// The index next to a whole copy of a previous version describes that
+	// copy's bytes; neither is used, and the stored index is checked against
+	// the current version only.
+	mediaCurrent := s.localCopyCurrent(rc, strings.TrimSuffix(localPath, ".dtsh"))
+	if info, err := os.Stat(localPath); mediaCurrent && err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 		if err := dtsh.ValidateFile(localPath); err != nil {
 			if s.logger != nil {
 				s.logger.WithError(err).WithField("local_path", localPath).Warn("relay warm dtsh invalid; removing and returning generation signal")
@@ -114,7 +118,7 @@ func (s *Server) serveSidecarGetWithStream(c *gin.Context, kind, hash, file, str
 		return
 	}
 	source := s.sidecarSource(res)
-	if source.url != "" {
+	if source.url != "" && mediaCurrent {
 		if reason := storedSidecarDescribesOtherMedia(localPath, res); reason != "" {
 			if s.logger != nil {
 				s.logger.WithFields(logging.Fields{"asset_hash": hash, "reason": reason}).Warn("relay not serving the stored index for this node's media file; returning generation signal")
@@ -568,6 +572,14 @@ func (s *Server) putSidecarWithStream(c *gin.Context, kind, streamInternal strin
 	localPath := s.canonicalFilePath(kind, file)
 	if nested := s.nestedSidecarPathFor(kind, file, streamInternal); nested != "" {
 		localPath = nested
+	}
+	// An index stored next to a whole copy of a previous version would be
+	// taken for that copy's index; the copy is dropped, the index not kept.
+	mediaRC := ResolveContext{Ctx: c.Request.Context(), AssetKind: kind, AssetHash: hash, Ext: filepath.Ext(strings.TrimSuffix(file, ".dtsh")),
+		Hint: ipcpb.RelayResolveRequest_RELAY_HINT_RANDOM_ACCESS}
+	if !s.localCopyCurrent(mediaRC, strings.TrimSuffix(localPath, ".dtsh")) {
+		c.String(http.StatusConflict, "the media file next to this index is a previous version")
+		return
 	}
 	if err := os.MkdirAll(filepath.Dir(localPath), 0o755); err != nil {
 		s.serverError(c, "mkdir sidecar dir", err)

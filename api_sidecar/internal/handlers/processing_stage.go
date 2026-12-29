@@ -229,6 +229,9 @@ func removeStaleProcessingStagingOutputs(log *logrus.Entry, procDir, artifactHas
 // previous version is left to write one later. ctx carries the artifact's
 // deletion fence: a delete that arrived during the attempt refuses the rename.
 func publishProcessedOutput(ctx context.Context, stagedPath, servedPath string, stopIndexers func()) error {
+	// The relay serves the new file as the artifact's current version until
+	// Foghorn records it.
+	noteRelayProducedVersion(stagedPath, servedPath)
 	if err := nodeArtifactDeletions.publishFile(ctx, stagedPath, servedPath); err != nil {
 		if !errors.Is(err, syscall.EXDEV) {
 			return err

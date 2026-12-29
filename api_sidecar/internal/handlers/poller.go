@@ -3841,6 +3841,10 @@ func enrichNodeLifecycleTrigger(mistTrigger *ipcpb.MistTrigger, capIngest, capEd
 		// tells Foghorn not to treat a pre-first-complete-scan snapshot as authoritative inventory.
 		nodeUpdate.Artifacts, nodeUpdate.ArtifactsReportSeq, nodeUpdate.ArtifactsReportedAtMs,
 			nodeUpdate.ArtifactsSnapshotIncomplete = captureArtifactSnapshot()
+		if storagePath := appconfig.Runtime().StorageLocalPath; storagePath != "" {
+			nodeUpdate.RelayCaches = captureRelayCaches(storagePath, time.Now())
+			nodeUpdate.RelayCachesReported = true
+		}
 
 		// Attach tenant_id from last ConfigSeed (provided by Foghorn)
 		if t := sidecarcfg.GetTenantID(); t != "" {

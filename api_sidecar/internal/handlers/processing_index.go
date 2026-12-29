@@ -39,7 +39,7 @@ var dropPreviousVersion = func(hash string, size uint64) error {
 	if h == nil {
 		return errors.New("handlers not initialized")
 	}
-	_, _, err := h.DropReplacedVOD(hash, size)
+	_, err := h.DropReplacedVOD(hash, size)
 	return err
 }
 

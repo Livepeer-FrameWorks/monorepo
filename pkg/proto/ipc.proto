@@ -322,6 +322,8 @@ message ControlMessage {
     // Foghorn -> Helmsman: the full list of IP addresses that push targets
     // must not reach. Sent when it changes and once per connection.
     BlockedAddresses blocked_addresses = 193;
+    // Helmsman -> Foghorn: the outcome of a replaced-version drop.
+    VodVersionDropResult vod_version_drop_result = 198;
     // Helmsman to Foghorn: per-seed apply result for TLS/Caddy activation.
     // Gates Navigator's DNS membership decisions.
     ConfigSeedApplyResult config_seed_apply_result = 34;
@@ -1817,6 +1819,38 @@ message VodDeleteRequest {
   uint64 current_size_bytes = 3;
 }
 
+// VodVersionDropResult is a node's answer to a VodDeleteRequest that names a
+// current size: what it did with its copies of the VOD's previous version.
+message VodVersionDropResult {
+  string request_id = 1;
+  string vod_hash = 2;
+  uint64 current_size_bytes = 3;
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    OUTCOME_DROPPED = 1;   // previous-version files or relay caches were removed
+    OUTCOME_NOT_HELD = 2;  // the node held nothing of a previous version
+    OUTCOME_REFUSED = 3;   // the node kept them for now; reason says why
+  }
+  Outcome outcome = 4;
+  string reason = 5;
+  uint64 freed_bytes = 6;
+  // Size of the whole copy the node still holds after the drop, 0 for none.
+  uint64 held_size_bytes = 7;
+  // Bytes of relay block caches of the hash the node still holds.
+  uint64 relay_cache_bytes = 8;
+  string node_id = 9;
+}
+
+// RelayCachedAsset is one read-through relay block cache a node holds: the
+// blocks of one stored object of an artifact, fetched for playback.
+message RelayCachedAsset {
+  string asset_type = 1;        // "vod" | "clip" | "upload"
+  string asset_hash = 2;
+  uint64 total_size_bytes = 3;  // size of the object the blocks are of
+  uint64 cached_bytes = 4;      // bytes of complete blocks on disk
+  string object = 5;            // storage object identity, "" when unknown (peer source)
+}
+
 // FreezePermissionRequest is sent by Helmsman to request presigned URLs for freezing.
 // Helmsman detects storage pressure but cannot access S3 directly.
 message FreezePermissionRequest {
@@ -2036,6 +2070,11 @@ message RelayResolveResponse {
   // The source of a VOD import, or the redirect_host asked about, is not
   // allowed. No attempt can read it. Set with ASSET_STATE_SOURCE_MISSING.
   bool source_refused = 21;
+  // Size of the artifact's current version, whatever state and source the
+  // answer names; 0 when Foghorn does not know it. A node's whole copy of
+  // another size is a previous version (a chapter finalized again, media an
+  // operator repaired) and is not served.
+  uint64 current_size_bytes = 22;
   reserved 15, 17;  // retired self-signed peer_relay_auth_token / _dtsh_auth_token
   reserved "peer_relay_auth_token", "peer_relay_dtsh_auth_token";
 }
@@ -3019,6 +3058,11 @@ message NodeLifecycleUpdate {
   // to object storage. Helmsman slows these uploads as other traffic grows, so
   // the bandwidth they use stays available to viewers.
   uint64 yielding_up_speed = 71;  // bytes/sec
+  // The relay block caches this node holds. They are not node copies: no
+  // routing uses them. relay_caches_reported marks a sidecar that reports
+  // them, so an empty list from it means none.
+  repeated RelayCachedAsset relay_caches = 72;
+  bool relay_caches_reported = 73;
 }
 
 message NodeDeliveryHealth {

@@ -181,11 +181,6 @@ func (s *Server) serveFileWithStream(c *gin.Context, kind, streamInternal string
 	} else {
 		localPath = s.canonicalFilePath(kind, file)
 	}
-	if served := s.serveWarmIfPresent(c, localPath); served {
-		source, status = "local", "served"
-		return
-	}
-
 	ext := path.Ext(strings.TrimSuffix(file, ".dtsh"))
 	rc := ResolveContext{
 		Ctx:       c.Request.Context(),
@@ -194,7 +189,14 @@ func (s *Server) serveFileWithStream(c *gin.Context, kind, streamInternal string
 		Ext:       ext,
 		Hint:      ipcpb.RelayResolveRequest_RELAY_HINT_RANDOM_ACCESS,
 	}
-	res, err := s.resolveCached(rc)
+	if s.localCopyCurrent(rc, localPath) {
+		if served := s.serveWarmIfPresent(c, localPath); served {
+			source, status = "local", "served"
+			return
+		}
+	}
+
+	res, err := s.versionResolutionOrCached(rc)
 	if err != nil {
 		status = s.waitError(c, "relay resolve", err)
 		return
