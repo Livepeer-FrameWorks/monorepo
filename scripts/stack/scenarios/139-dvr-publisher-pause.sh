@@ -2,7 +2,7 @@
 # stack-scenario: default
 # staging: safe
 # tenant: qa
-# concurrency: parallel
+# concurrency: exclusive
 # services: bridge cli commodore edge foghorn livepeer
 # RTMP publishers stop sending audio and video while their connection stays
 # open and the buffer stays online without them. Mist erases the publisher's
@@ -30,6 +30,10 @@
 # checks, logs that the state was not verified there and pauses for the same
 # time; the stack run proves the same publisher reaches the state. The outcome
 # checks read only Foghorn's database and run on both targets.
+# On the stack, the edge's Helmsman restarts during the hold, so the publisher's
+# returning media and the source's end reach a Helmsman that took the writerless
+# recordings back from Foghorn's restart answer. Staging skips the restart to
+# stay safe.
 # Verdict: a FAIL that names "setup:" means the run never reached that state
 # and ends the scenario before any outcome is judged; it says nothing about the
 # recording. Only FAILs that name "outcome:" judge the recording.
@@ -109,6 +113,9 @@ if [ "$MIST_READABLE" = 1 ]; then
     what="setup: the $role stream is still active without source audio or video"
     if online_without_av "${INTERNAL[$role]}"; then pass "$what"; else fail "$what"; finish; fi
   done
+  log "the edge's Helmsman restarts while both recordings have no writer"
+  if helmsman_ctl restart "$STACK_EDGE_A_SERVICE"; then pass "setup: the edge's Helmsman restarted during the hold"; else fail "setup: the edge's Helmsman restarted during the hold"; finish; fi
+  sleep 20
 else
   log "staging has no Mist login: the metadata track and the buffer online without source audio or video are not verified here"
   sleep 75
