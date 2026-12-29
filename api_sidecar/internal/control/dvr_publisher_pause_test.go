@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 )
 
@@ -322,5 +323,71 @@ func sourceStateOf(media dvrSourceMedia) ipcpb.DVRSourceState {
 		return ipcpb.DVRSourceState_DVR_SOURCE_STATE_UNSPECIFIED
 	default:
 		return ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE
+	}
+}
+
+// A held recording does not wait forever on an answer that never resolves (Mist's API stays down, or
+// the buffer hangs initializing) when the source's end was missed: Mist's answer that does not say
+// for dvrHeldUnknownSourceLimit without a break ends the recording. A few unclear answers do not, and
+// a clear answer in between starts the bound again.
+func TestMaintainPushStatus_HeldRecordingEndsAfterUnclearSourceStateForTheBound(t *testing.T) {
+	step := dvrHeldUnknownSourceLimit / 4
+	for _, tc := range []struct {
+		name  string
+		media []dvrSourceMedia
+		ends  bool
+	}{
+		{"unclear for less than the bound", []dvrSourceMedia{dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown}, false},
+		{"unclear past the bound", []dvrSourceMedia{dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown}, true},
+		{"a clear answer starts the bound again", []dvrSourceMedia{dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaPaused, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown, dvrSourceMediaUnknown}, false},
+		// The normal answer during a pause is Paused: single unclear answers far apart are not a
+		// stretch of unclear answers.
+		{"single unclear answers 20 minutes apart with Paused between", []dvrSourceMedia{dvrSourceMediaUnknown, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaPaused, dvrSourceMediaUnknown}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			media := dvrSourceMediaPaused
+			dm, mc, job, stops := pausedPublisherDVR(t, &media)
+			clock := time.Unix(1798000000, 0)
+			dm.nowFn = func() time.Time { return clock }
+			dm.maintainPushStatus(job)
+			for _, m := range tc.media {
+				clock = clock.Add(step)
+				media = m
+				dm.maintainPushStatus(job)
+			}
+			if tc.ends {
+				if len(*stops) != 1 || (*stops)[0].GetStatus() != "success" || dm.jobs[job.DVRHash] != nil || mc.startCalls != 0 {
+					t.Fatalf("reports %v, job kept %v, %d writers; want one success report and no job", *stops, dm.jobs[job.DVRHash] != nil, mc.startCalls)
+				}
+				return
+			}
+			if len(*stops) != 0 || dm.jobs[job.DVRHash] != job || !job.awaitingPublisher {
+				t.Fatalf("%d reports, job kept %v; want the recording still held", len(*stops), dm.jobs[job.DVRHash] == job)
+			}
+		})
+	}
+}
+
+// A writer running again ends a stretch of unclear answers: a later pause starts its bound afresh
+// instead of from an unclear answer before the writer came back.
+func TestMaintainPushStatus_RunningWriterEndsAStretchOfUnclearSourceState(t *testing.T) {
+	media := dvrSourceMediaPaused
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	clock := time.Unix(1798000000, 0)
+	dm.nowFn = func() time.Time { return clock }
+	dm.maintainPushStatus(job)
+
+	media = dvrSourceMediaUnknown
+	dm.maintainPushStatus(job)
+
+	clock = clock.Add(dvrHeldUnknownSourceLimit / 4)
+	mc.pushes = []mist.PushInfo{{ID: job.PushID, StreamName: job.StreamName, TargetURI: job.TargetURI}}
+	dm.maintainPushStatus(job)
+
+	clock = clock.Add(2 * dvrHeldUnknownSourceLimit)
+	mc.pushes = nil
+	dm.maintainPushStatus(job)
+	if len(*stops) != 0 || dm.jobs[job.DVRHash] != job {
+		t.Fatalf("%d reports, job kept %v; want the recording still held after one unclear answer", len(*stops), dm.jobs[job.DVRHash] == job)
 	}
 }

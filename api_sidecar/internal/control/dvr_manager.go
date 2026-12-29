@@ -108,6 +108,10 @@ type DVRJob struct {
 	// mediaEndedAt is when the held recording's writer ended; the stop report carries it as
 	// the recording's end while no writer follows. Zero when a writer is recording.
 	mediaEndedAt time.Time
+	// sourceUnclearSince is when Mist's answers about the held recording's source began to say
+	// nothing without a break (dvrHeldUnknownSourceLimit); zero after a clear answer or a pass
+	// that finds the recording's writer running. Read and written by the recording's monitor only.
+	sourceUnclearSince time.Time
 
 	// Dual-storage: Incremental sync tracking
 	SyncedSegments map[string]bool // Track which segments already synced to S3
@@ -1212,6 +1216,7 @@ func (dm *DVRManager) StartRecording(dvrHash, streamID, internalName, sourceRunt
 
 	// Store job
 	dm.jobs[dvrHash] = job
+	dm.clearStopReportedLocked(dvrHash, outputDir)
 
 	// Start progress monitoring
 	dm.startMonitor(job)
@@ -1512,6 +1517,7 @@ func (dm *DVRManager) adoptExistingDVRJobLocked(dvrHash, internalName, outputDir
 	// re-register the source override BEFORE it is discoverable/monitored.
 	dm.reconcileDVRJobDescriptorLocked(job, sourceRuntimeName, sourceURL, config)
 	dm.jobs[dvrHash] = job
+	dm.clearStopReportedLocked(dvrHash, outputDir)
 	dm.startMonitor(job)
 	dm.logger.WithFields(logging.Fields{
 		"dvr_hash":      dvrHash,
@@ -1674,6 +1680,12 @@ func (dm *DVRManager) newRecoveredDVRJobLocked(dir localDVRDirectory, meta dvrJo
 // gone and a stop has nothing to stop.
 const dvrNoWriter = -1
 
+// dvrHeldUnknownSourceLimit is how long a recording waiting for its publisher waits through Mist answers
+// that do not say whether its source still runs (a failed API call, a buffer that stays initializing or
+// waiting for data) before it ends: past it the source's end was most likely missed, and an open
+// recording without a writer records nothing.
+const dvrHeldUnknownSourceLimit = 10 * time.Minute
+
 // dvrStopReportedFile marks a recording directory whose stop this node reported. It is written before
 // the report is handed to the control stream, whose durable outbox keeps an undelivered report across a
 // restart, so a recording this node ended is never taken back while Foghorn has not yet processed the
@@ -1690,7 +1702,17 @@ func (dm *DVRManager) noteEndReportingLocked(dvrHash string) {
 	dm.endReporting[dvrHash] = struct{}{}
 }
 
-// recordingEndReported says whether this node reported the stop of the recording in outputDir, or is
+// clearStopReportedLocked forgets that this node reported the stop of the recording in outputDir: Foghorn
+// started it again here, and an explicit start never reads the mark, so a later restart adoption of the
+// recording it continues must not either. Callers hold dm.mutex.
+func (dm *DVRManager) clearStopReportedLocked(dvrHash, outputDir string) {
+	delete(dm.endReporting, dvrHash)
+	if err := os.Remove(filepath.Join(outputDir, dvrStopReportedFile)); err != nil && !os.IsNotExist(err) {
+		dm.logger.WithError(err).WithField("dvr_hash", dvrHash).Warn("Could not clear the recording's reported stop after Foghorn started it again")
+	}
+}
+
+// recordingEndReportedLocked says whether this node reported the stop of the recording in outputDir, or is
 // about to. Callers hold dm.mutex.
 func (dm *DVRManager) recordingEndReportedLocked(dvrHash, outputDir string) bool {
 	if _, reporting := dm.endReporting[dvrHash]; reporting {
@@ -2761,7 +2783,13 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 	// does not say (a failed API call, a buffer still initializing or waiting for data)
 	// keeps it waiting: the publisher may still resume into it.
 	resumeAfterPause := false
+	if pushFound {
+		job.sourceUnclearSince = time.Time{}
+	}
 	if !pushFound && segmentCount > 0 {
+		if sourceMedia() != dvrSourceMediaUnknown {
+			job.sourceUnclearSince = time.Time{}
+		}
 		switch sourceMedia() {
 		case dvrSourceMediaPaused:
 			dm.awaitPublisher(job, snap)
@@ -2769,7 +2797,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 		case dvrSourceMediaPresent:
 			resumeAfterPause = awaitingPublisher && retryCount < maxRetries
 		case dvrSourceMediaUnknown:
-			if awaitingPublisher {
+			if awaitingPublisher && !dm.heldSourceUnclearTooLong(job) {
 				return
 			}
 		}
@@ -2907,6 +2935,23 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 		}
 		return
 	}
+}
+
+// heldSourceUnclearTooLong says whether Mist's answers about a held recording's source have said
+// nothing for dvrHeldUnknownSourceLimit without a break, and starts that bound on the first one.
+func (dm *DVRManager) heldSourceUnclearTooLong(job *DVRJob) bool {
+	now := dm.now()
+	if job.sourceUnclearSince.IsZero() {
+		job.sourceUnclearSince = now
+		return false
+	}
+	unclear := now.Sub(job.sourceUnclearSince)
+	if unclear < dvrHeldUnknownSourceLimit {
+		return false
+	}
+	job.Logger.WithFields(logging.Fields{"dvr_hash": job.DVRHash, "unclear_for": unclear.String()}).
+		Warn("Mist has not said whether the held recording's source still runs for the hold's bound; ending the recording with the segments it holds")
+	return true
 }
 
 // awaitPublisher holds a recording whose writer ended on a source left without media.

@@ -161,6 +161,7 @@ func (dm *DVRManager) RebindRecording(req *ipcpb.DVRStartRequest, send func(*ipc
 			return err
 		}
 	}
+	dm.clearStopReportedLocked(job.DVRHash, job.OutputDir)
 	dm.mutex.Unlock()
 	return dm.advanceDVRSourceHandoff(job)
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
@@ -333,4 +334,95 @@ func TestReconcileSingleDVR_AdoptsARecordingWithoutSegments(t *testing.T) {
 	if mc.startCalls != 1 || len(mc.pushes) != 1 || mc.pushes[0].TargetURI != job.TargetURI || len(*stops) != 0 {
 		t.Fatalf("%d writers, pushes %+v, %d reports; want one writer on the recording's target and no report", mc.startCalls, mc.pushes, len(*stops))
 	}
+}
+
+// An explicit start of the same recording on this node is never refused by the mark of a stop this
+// node reported, and clears it with the in-memory note, so the restart adoption of the recording it
+// continues is not refused either. The starts that reach a recording directory again: Foghorn's
+// re-dispatched start adopting a live writer, a re-dispatched start reusing an empty interrupted
+// directory, and a source handoff that rebinds the recording to the publisher's new runtime.
+func TestExplicitStartClearsTheStopReportedMark(t *testing.T) {
+	marked := func(t *testing.T, dm *DVRManager, hash, dir string) {
+		t.Helper()
+		if err := writeDVRMetadataFile(dir, dvrStopReportedFile, nil); err != nil {
+			t.Fatal(err)
+		}
+		dm.mutex.Lock()
+		dm.noteEndReportingLocked(hash)
+		dm.mutex.Unlock()
+	}
+	cleared := func(t *testing.T, dm *DVRManager, hash, dir string) {
+		t.Helper()
+		dm.mutex.Lock()
+		reported := dm.recordingEndReportedLocked(hash, dir)
+		dm.mutex.Unlock()
+		if reported {
+			t.Fatal("the explicit start left the recording marked as reported ended")
+		}
+	}
+
+	t.Run("re-dispatched start adopts a live writer", func(t *testing.T) {
+		clearConn()
+		const dvrHash, streamID, internalName = "hash-mark-adopt", "stream-mark-adopt", "internal-mark-adopt"
+		storagePath := t.TempDir()
+		outputDir, _ := seedExistingDVRDir(t, storagePath, streamID, dvrHash, internalName, false)
+		fake := &fakeMistClient{pushListItems: []mist.PushInfo{{
+			ID: 11, StreamName: "live+" + internalName,
+			TargetURI: filepath.Join(outputDir, "segments", "$segmentCounter.ts") + "?m3u8=../" + dvrHash + ".m3u8",
+		}}}
+		dm := stopMonitorsAtCleanup(t, &DVRManager{logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: storagePath, mistClient: fake,
+			diskCheck: func(string, uint64) error { return nil }})
+		marked(t, dm, dvrHash, outputDir)
+		if err := dm.StartRecording(dvrHash, streamID, internalName, "live+"+internalName, "", &ipcpb.DVRConfig{}, nil); err != nil || dm.jobs[dvrHash] == nil {
+			t.Fatalf("start err %v, job %v; want the live writer adopted", err, dm.jobs[dvrHash])
+		}
+		cleared(t, dm, dvrHash, outputDir)
+	})
+
+	t.Run("re-dispatched start reuses an empty interrupted directory", func(t *testing.T) {
+		clearConn()
+		const dvrHash, streamID, internalName = "hash-mark-reuse", "stream-mark-reuse", "internal-mark-reuse"
+		storagePath := t.TempDir()
+		outputDir := filepath.Join(storagePath, "dvr", streamID, dvrHash)
+		if err := os.MkdirAll(outputDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeDVRJobMeta(outputDir, dvrJobMeta{InternalName: internalName, SourceRuntimeName: "live+" + internalName}); err != nil {
+			t.Fatal(err)
+		}
+		fake := &startAwareFakeMist{pushIDToReturn: 42}
+		dm := stopMonitorsAtCleanup(t, &DVRManager{logger: logging.NewLogger(), jobs: make(map[string]*DVRJob), storagePath: storagePath, mistClient: fake,
+			diskCheck: func(string, uint64) error { return nil }})
+		clock := time.Unix(1_000_000, 0)
+		dm.nowFn = func() time.Time { return clock }
+		dm.sleepFn = func(d time.Duration) { clock = clock.Add(d) }
+		marked(t, dm, dvrHash, outputDir)
+		if err := dm.StartRecording(dvrHash, streamID, internalName, "live+"+internalName, "", &ipcpb.DVRConfig{}, nil); err != nil || dm.jobs[dvrHash] == nil || fake.startCalls != 1 {
+			t.Fatalf("start err %v, job %v, %d writers; want one writer started", err, dm.jobs[dvrHash], fake.startCalls)
+		}
+		cleared(t, dm, dvrHash, outputDir)
+	})
+
+	t.Run("source handoff rebinds the recording", func(t *testing.T) {
+		const old = "live+stream_fw1p_84ed1d3113d2468db7b5ef132d4e3ee9"
+		const next = "live+stream_fw1p_faed1d3113d2468db7b5ef132d4e3ee9"
+		client := &handoffMist{}
+		dm := newDVRManagerWithMist(t, client)
+		dir := t.TempDir()
+		job := &DVRJob{DVRHash: "recording", InternalName: "stream", SourceRuntimeName: old, StreamName: old, PushID: 42, OutputDir: dir,
+			ManifestPath: filepath.Join(dir, "recording.m3u8"), Config: &ipcpb.DVRConfig{SegmentDuration: 2}, StartTime: time.Now(), Status: "recording", Logger: logging.NewLogger()}
+		job.TargetURI = dvrTargetURI(dir, job.DVRHash, job.Config, old)
+		client.pushes = []mist.PushInfo{{ID: 42, StreamName: old, TargetURI: job.TargetURI}}
+		job.writerControllerID = "controller"
+		if err := writeDVRJobMeta(dir, dvrMetaForJob(job)); err != nil {
+			t.Fatal(err)
+		}
+		dm.jobs[job.DVRHash] = job
+		marked(t, dm, job.DVRHash, dir)
+		req := &ipcpb.DVRStartRequest{DvrHash: job.DVRHash, InternalName: job.InternalName, SourceRuntimeName: next, PreviousSourceRuntimeName: old, Config: job.Config}
+		if err := dm.RebindRecording(req, nil); err != nil || client.starts != 1 || job.SourceRuntimeName != next {
+			t.Fatalf("rebind err %v, %d writers, runtime %q; want one writer on the new runtime", err, client.starts, job.SourceRuntimeName)
+		}
+		cleared(t, dm, job.DVRHash, dir)
+	})
 }
