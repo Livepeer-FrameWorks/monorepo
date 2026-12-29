@@ -4,6 +4,7 @@ package tenanterasure
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -165,33 +166,34 @@ func TestErasureKeepsTheRecordThatANodeConnected_RealPG(t *testing.T) {
 	}
 }
 
-// A database that ran a release before v0.3.0 misses connections from then.
+// A migration runs as the role that owns the service's schema, which cannot
+// read the tables of the public schema.
 func TestMigrationDatesTheConnectionRecord_RealPG(t *testing.T) {
 	migration, err := dbsql.Content.ReadFile("migrations/foghorn/v0.3.26/expand/014_node_connection_record.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
-	const complete, fromNow, unknown = "no row", "from now", "unknown"
 	for name, test := range map[string]struct{ prepare, want string }{
-		"created by a CLI":                 {`UPDATE public._schema_baseline SET created_release = 'v0.3.24'`, complete},
-		"created by a CLI, then restored":  {`UPDATE public._schema_baseline SET created_release = 'v0.3.24'; INSERT INTO foghorn.media_authority_restore_fence DEFAULT VALUES`, fromNow},
-		"baseline of unknown origin":       {`UPDATE public._schema_baseline SET created_release = NULL`, fromNow},
-		"upgraded from v0.2.96":            {`UPDATE public._schema_baseline SET floor = 'v0.2.96'`, fromNow},
-		"v0.2.96 can still register edges": {`UPDATE public._schema_baseline SET floor = 'v0.2.96'; CREATE SEQUENCE foghorn.node_control_fence_seq`, unknown},
+		"current release":                  {``, `complete_since > NOW() - INTERVAL '1 minute' AND isfinite(complete_since)`},
+		"v0.2.96 can still register edges": {`CREATE SEQUENCE foghorn.node_control_fence_seq;`, `complete_since = 'infinity'`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := openCellDatabase(t)
-			mustExec(t, db, `DROP TRIGGER restart_node_connection_record ON foghorn.media_authority_restore_fence; DROP TABLE foghorn.node_connection_record; `+test.prepare)
-			for range 2 {
-				mustExec(t, db, string(migration))
-				got := complete
-				if count(t, db, `SELECT count(*) FROM foghorn.node_connection_record WHERE complete_since = 'infinity'`) == 1 {
-					got = unknown
-				} else if count(t, db, `SELECT count(*) FROM foghorn.node_connection_record WHERE complete_since > NOW() - INTERVAL '1 minute'`) == 1 {
-					got = fromNow
+			owner := fmt.Sprintf("connection_record_owner_%d", time.Now().UnixNano())
+			mustExec(t, db, `CREATE ROLE `+owner)
+			t.Cleanup(func() {
+				if _, err := db.ExecContext(context.WithoutCancel(t.Context()), `REASSIGN OWNED BY `+owner+` TO CURRENT_USER; DROP OWNED BY `+owner+`; DROP ROLE `+owner); err != nil {
+					t.Error(err)
 				}
-				if got != test.want {
-					t.Errorf("record = %s, want %s", got, test.want)
+			})
+			mustExec(t, db, `DROP TRIGGER restart_node_connection_record ON foghorn.media_authority_restore_fence;
+				DROP FUNCTION foghorn.restart_node_connection_record(); DROP TABLE foghorn.node_connection_record;
+				ALTER SCHEMA foghorn OWNER TO `+owner+`; ALTER TABLE foghorn.media_authority_restore_fence OWNER TO `+owner+`; `+test.prepare)
+			for range 2 {
+				mustExec(t, db, `SET ROLE `+owner+`; `+string(migration)+`; RESET ROLE`)
+				if all, want := count(t, db, `SELECT count(*) FROM foghorn.node_connection_record`),
+					count(t, db, `SELECT count(*) FROM foghorn.node_connection_record WHERE `+test.want); all != 1 || want != 1 {
+					t.Errorf("%d records, %d with %s; want one", all, want, test.want)
 				}
 			}
 		})
