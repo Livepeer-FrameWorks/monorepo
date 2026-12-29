@@ -2,13 +2,17 @@ package chat
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"frameworks/api_consultant/internal/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	skipperpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/skipper"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type mockReportQuerier struct {
@@ -186,5 +190,13 @@ func TestReportReadAtSerializedWhenSet(t *testing.T) {
 	}
 	if resp.ReadAt == nil {
 		t.Fatal("expected ReadAt to be set")
+	}
+}
+
+func TestGetReportAnswersNotFoundForAnUnknownReport(t *testing.T) {
+	server := NewGRPCServer(GRPCServerConfig{Reports: &mockReportQuerier{err: fmt.Errorf("scan report: %w", sql.ErrNoRows)}})
+	_, err := server.GetReport(tenantContext("tenant-a"), &skipperpb.GetSkipperReportRequest{Id: "unknown"})
+	if status.Code(err) != codes.NotFound {
+		t.Fatalf("GetReport = %v, want NotFound", err)
 	}
 }

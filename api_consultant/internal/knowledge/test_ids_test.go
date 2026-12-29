@@ -1,0 +1,7 @@
+package knowledge
+
+const (
+	someJobID        = "50000000-0000-4000-8000-000000000001"
+	explicitTenantID = "50000000-0000-4000-8000-000000000002"
+	headerTenantID   = "50000000-0000-4000-8000-000000000003"
+)

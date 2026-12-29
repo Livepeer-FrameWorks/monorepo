@@ -135,3 +135,24 @@ func TestDecodeCompositeExpectedErrors(t *testing.T) {
 		}
 	})
 }
+
+func TestIsUUID(t *testing.T) {
+	for id, want := range map[string]bool{
+		"550e8400-e29b-41d4-a716-446655440000":   true,
+		"550E8400-E29B-41D4-A716-446655440000":   true,
+		"550e8400e29b41d4a716446655440000":       true,
+		"{550e8400-e29b-41d4-a716-446655440000}": true,
+		"":                                       false,
+		"bogus":                                  false,
+		"urn:uuid:550e8400-e29b-41d4-a716-446655440000":            false,
+		"URN:UUID:550e8400-e29b-41d4-a716-446655440000":            false,
+		"[550e8400-e29b-41d4-a716-446655440000]":                   false,
+		" 550e8400-e29b-41d4-a716-446655440000":                    false,
+		"550e8400-e29b-41d4-a716-44665544000g":                     false,
+		Encode(TypeStream, "550e8400-e29b-41d4-a716-446655440000"): false,
+	} {
+		if got := IsUUID(id); got != want {
+			t.Errorf("IsUUID(%q) = %t, want %t", id, got, want)
+		}
+	}
+}

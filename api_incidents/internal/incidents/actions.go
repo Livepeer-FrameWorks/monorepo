@@ -11,7 +11,7 @@ import (
 
 	"frameworks/api_incidents/internal/database/lookoutdb"
 
-	"github.com/google/uuid"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 )
 
 const (
@@ -82,7 +82,7 @@ func (s *Service) List(ctx context.Context, access Access, filter ListFilter) (L
 		}
 		tenantFilter := sql.NullString{}
 		if filter.TenantID != "" {
-			if _, parseErr := uuid.Parse(filter.TenantID); parseErr != nil {
+			if !globalid.IsUUID(filter.TenantID) {
 				return ListPage{}, fmt.Errorf("%w: tenant_id must be a UUID", ErrInvalidArgument)
 			}
 			tenantFilter = nullString(filter.TenantID)
@@ -217,7 +217,7 @@ func (s *Service) Acknowledge(ctx context.Context, access Access, incidentID str
 func (s *Service) Assign(ctx context.Context, access Access, incidentID, assigneeUserID string) (lookoutdb.LookoutIncident, error) {
 	assigneeUserID = strings.TrimSpace(assigneeUserID)
 	if assigneeUserID != "" {
-		if _, err := uuid.Parse(assigneeUserID); err != nil {
+		if !globalid.IsUUID(assigneeUserID) {
 			return lookoutdb.LookoutIncident{}, fmt.Errorf("%w: assignee_user_id must be a UUID", ErrInvalidArgument)
 		}
 	}
@@ -295,7 +295,7 @@ func (s *Service) AddNote(ctx context.Context, access Access, incidentID, body s
 func (s *Service) AttachInvestigation(ctx context.Context, incidentID, tenantID, reportID string) (lookoutdb.LookoutIncident, error) {
 	tenantID = strings.TrimSpace(tenantID)
 	reportID = strings.TrimSpace(reportID)
-	if _, err := uuid.Parse(tenantID); err != nil {
+	if !globalid.IsUUID(tenantID) {
 		return lookoutdb.LookoutIncident{}, fmt.Errorf("%w: tenant_id must be a UUID", ErrInvalidArgument)
 	}
 	if reportID == "" {
@@ -355,7 +355,7 @@ func (s *Service) mutate(ctx context.Context, access Access, incidentID string, 
 // indistinguishable from a missing one.
 func (s *Service) load(ctx context.Context, q *lookoutdb.Queries, access Access, incidentID string) (lookoutdb.LookoutIncident, error) {
 	incidentID = strings.TrimSpace(incidentID)
-	if _, err := uuid.Parse(incidentID); err != nil {
+	if !globalid.IsUUID(incidentID) {
 		return lookoutdb.LookoutIncident{}, fmt.Errorf("%w: incident_id must be a UUID", ErrInvalidArgument)
 	}
 	var (
@@ -382,7 +382,7 @@ func (s *Service) load(ctx context.Context, q *lookoutdb.Queries, access Access,
 
 func restrictedTenant(access Access) (string, error) {
 	tenantID := strings.TrimSpace(access.TenantID)
-	if _, err := uuid.Parse(tenantID); err != nil {
+	if !globalid.IsUUID(tenantID) {
 		return "", ErrPermissionDenied
 	}
 	return tenantID, nil
@@ -421,7 +421,7 @@ func decodeCursor(cursor string) (sql.NullTime, sql.NullString, error) {
 	if err != nil {
 		return sql.NullTime{}, sql.NullString{}, fmt.Errorf("%w: malformed cursor", ErrInvalidArgument)
 	}
-	if _, err := uuid.Parse(id); err != nil {
+	if !globalid.IsUUID(id) {
 		return sql.NullTime{}, sql.NullString{}, fmt.Errorf("%w: malformed cursor", ErrInvalidArgument)
 	}
 	return sql.NullTime{Time: createdAt, Valid: true}, sql.NullString{String: id, Valid: true}, nil

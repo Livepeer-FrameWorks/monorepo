@@ -9,12 +9,12 @@ import (
 	"frameworks/api_tenants/internal/database/quartermasterdb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
@@ -29,7 +29,7 @@ func (s *QuartermasterServer) ListNodeFingerprints(ctx context.Context, req *qua
 	if err := middleware.RequirePlatformOperatorJWT(ctx); err != nil {
 		return nil, err
 	}
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -40,9 +40,6 @@ func (s *QuartermasterServer) ListNodeFingerprints(ctx context.Context, req *qua
 		Limit:          params.Limit + 1,
 	}
 	if params.Cursor != nil {
-		if _, parseErr := uuid.Parse(params.Cursor.ID); parseErr != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid pagination cursor")
-		}
 		cursorTime := params.Cursor.Timestamp
 		filter.CursorTime = &cursorTime
 		filter.CursorID = params.Cursor.ID
@@ -106,7 +103,7 @@ func (s *QuartermasterServer) UnbindNodeFingerprint(ctx context.Context, req *qu
 	if nodeID == "" || fingerprintID == "" || reason == "" {
 		return nil, status.Error(codes.InvalidArgument, "node_id, fingerprint_id, and reason are required")
 	}
-	if _, err := uuid.Parse(fingerprintID); err != nil {
+	if !globalid.IsUUID(fingerprintID) {
 		return nil, status.Error(codes.InvalidArgument, "fingerprint_id must be a UUID")
 	}
 	operatorID := ctxkeys.GetUserID(ctx)

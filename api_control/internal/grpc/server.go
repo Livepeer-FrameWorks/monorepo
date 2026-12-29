@@ -52,6 +52,7 @@ import (
 	emailpkg "github.com/Livepeer-FrameWorks/monorepo/pkg/email"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/hostname"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
@@ -2996,6 +2997,9 @@ func (s *CommodoreServer) RecordStreamActiveCluster(ctx context.Context, req *co
 	if streamID == "" || clusterID == "" || tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id, cluster_id and tenant_id required")
 	}
+	if !globalid.IsUUID(streamID) {
+		return &commodorepb.RecordStreamActiveClusterResponse{}, nil
+	}
 	// Records ONLY active ingest placement — NOT thumbnail_serving_cluster_ids, whose sole writer is the service-fenced
 	// RegisterStreamThumbnailServingCell (register-before-mint). Tenant-scoped per the repo tenant-filter rule.
 	//
@@ -3039,6 +3043,9 @@ func (s *CommodoreServer) RegisterStreamThumbnailServingCell(ctx context.Context
 	if streamID == "" || tenantID == "" || clusterID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id, tenant_id and cluster_id required")
 	}
+	if !globalid.IsUUID(streamID) {
+		return &commodorepb.RegisterStreamThumbnailServingCellResponse{}, nil
+	}
 	// Single UPDATE + RowsAffected so registration LINEARIZES with DeleteStream: a concurrent soft-delete either commits
 	// first (this UPDATE's re-check sees deleted_at set → 0 rows → registered=false) or after (this appends the cell →
 	// registered=true and the cell is in the deletion's cleanup fan-out). A split UPDATE-then-SELECT would race (the
@@ -3077,6 +3084,9 @@ func (s *CommodoreServer) ClearStreamActiveCluster(ctx context.Context, req *com
 	tenantID := strings.TrimSpace(req.GetTenantId())
 	if streamID == "" || expected == "" || tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id, expected_cluster_id and tenant_id required")
+	}
+	if !globalid.IsUUID(streamID) {
+		return &commodorepb.ClearStreamActiveClusterResponse{}, nil
 	}
 	// Tenant-scoped per the repo tenant-filter rule, like the Record path, and
 	// owner-fenced like every other release: a retract may only clear the
@@ -3187,6 +3197,9 @@ func (s *CommodoreServer) applyActiveIngestPlacement(ctx context.Context, defaul
 		}
 		if tenantID == "" || internalName == "" {
 			return 0, nil, status.Error(codes.InvalidArgument, "each stream requires tenant_id and internal_name")
+		}
+		if !globalid.IsUUID(tenantID) {
+			return 0, nil, status.Error(codes.InvalidArgument, "each stream's tenant_id must be a UUID")
 		}
 		// Both halves are owner-fenced, and an empty token matches no owner, so
 		// a tokenless entry could only ever be a caller trying to act on a claim
@@ -4255,6 +4268,9 @@ func (s *CommodoreServer) ResolveVodID(ctx context.Context, req *commodorepb.Res
 	if err != nil {
 		return nil, err
 	}
+	if !globalid.IsUUID(vodID) {
+		return &commodorepb.ResolveVodIDResponse{Found: false}, nil
+	}
 	var vod commodoredb.ResolveVODByIDRow
 	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
@@ -4738,12 +4754,11 @@ func (s *CommodoreServer) resolveIdentifierLookup(ctx context.Context, req *comm
 	if err != nil {
 		return nil, err
 	}
-	_, uuidErr := uuid.Parse(identifier)
 	var resolved commodoredb.ResolveIdentifierCatalogRow
 	err = s.retryPostgres(ctx, func() error {
 		var queryErr error
 		resolved, queryErr = commodoredb.New(s.db).ResolveIdentifierCatalog(ctx, commodoredb.ResolveIdentifierCatalogParams{
-			IncludeIds:     uuidErr == nil,
+			IncludeIds:     globalid.IsUUID(identifier),
 			Identifier:     identifier,
 			EnforceTenant:  enforceTenant,
 			CallerTenantID: tenantID,
@@ -7112,7 +7127,7 @@ func (s *CommodoreServer) ListStreams(ctx context.Context, req *commodorepb.List
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -7283,6 +7298,9 @@ func (s *CommodoreServer) UpdateStream(ctx context.Context, req *commodorepb.Upd
 	streamID := req.GetStreamId()
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
+	}
+	if !globalid.IsUUID(streamID) {
+		return nil, status.Error(codes.NotFound, "stream not found")
 	}
 
 	// Verify ownership and fetch immutable ingest mode for validation.
@@ -7626,6 +7644,9 @@ func (s *CommodoreServer) DeleteStream(ctx context.Context, req *commodorepb.Del
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
 	}
+	if !globalid.IsUUID(streamID) {
+		return nil, status.Error(codes.NotFound, "stream not found")
+	}
 
 	queries := commodoredb.New(s.db)
 	stream, err := queries.GetStreamForDeletion(ctx, commodoredb.GetStreamForDeletionParams{
@@ -7923,6 +7944,9 @@ func (s *CommodoreServer) RefreshStreamKey(ctx context.Context, req *commodorepb
 // ============================================================================
 
 func requirePushStream(ctx context.Context, queries *commodoredb.Queries, streamID, userID, tenantID string) error {
+	if !globalid.IsUUID(streamID) {
+		return status.Error(codes.NotFound, "stream not found")
+	}
 	mode, err := queries.GetStreamIngestModeForUser(ctx, commodoredb.GetStreamIngestModeForUserParams{
 		ID: streamID, UserID: userID, TenantID: tenantID,
 	})
@@ -7969,12 +7993,12 @@ func (s *CommodoreServer) ListStreamKeys(ctx context.Context, req *commodorepb.L
 	if err != nil {
 		return nil, err
 	}
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
 	if params.Cursor != nil {
-		if _, parseErr := uuid.Parse(params.Cursor.ID); parseErr != nil || params.Cursor.IsSortKey {
+		if params.Cursor.IsSortKey {
 			return nil, status.Error(codes.InvalidArgument, "invalid stream key cursor")
 		}
 	}
@@ -8291,6 +8315,9 @@ func (s *CommodoreServer) ListPushTargets(ctx context.Context, req *commodorepb.
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
 	}
+	if !globalid.IsUUID(streamID) {
+		return &commodorepb.ListPushTargetsResponse{}, nil
+	}
 
 	rows, err := commodoredb.New(s.db).ListPushTargets(ctx, commodoredb.ListPushTargetsParams{
 		StreamID: streamID, TenantID: tenantID, UserID: userID, TenantManager: canManageTenantStreams(ctx, tenantID, "streams:read"),
@@ -8335,6 +8362,9 @@ func (s *CommodoreServer) UpdatePushTarget(ctx context.Context, req *commodorepb
 	id := req.GetId()
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id required")
+	}
+	if !globalid.IsUUID(id) {
+		return nil, status.Error(codes.NotFound, "push target not found")
 	}
 	// Disabling or renaming a target stays open; enabling one restreams. A new
 	// address is checked below, whether or not it is enabled.
@@ -8467,6 +8497,9 @@ func (s *CommodoreServer) DeletePushTarget(ctx context.Context, req *commodorepb
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id required")
 	}
+	if !globalid.IsUUID(id) {
+		return nil, status.Error(codes.NotFound, "push target not found")
+	}
 
 	err = s.withEventTx(ctx, func(tx *sql.Tx) error {
 		streamID, deleteErr := commodoredb.New(tx).DeletePushTarget(ctx, commodoredb.DeletePushTargetParams{
@@ -8501,6 +8534,9 @@ func (s *CommodoreServer) GetStreamPushTargets(ctx context.Context, req *commodo
 	tenantID := req.GetTenantId()
 	if streamID == "" || tenantID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id and tenant_id required")
+	}
+	if !globalid.IsUUID(streamID) {
+		return &commodorepb.GetStreamPushTargetsResponse{PushTargetsComplete: proto.Bool(true)}, nil
 	}
 	if s.tenantAccountUnverified(ctx, tenantID) {
 		return &commodorepb.GetStreamPushTargetsResponse{PushTargetsComplete: proto.Bool(true)}, nil
@@ -8815,7 +8851,7 @@ func (s *CommodoreServer) ListAPITokens(ctx context.Context, req *commodorepb.Li
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -8945,6 +8981,9 @@ func (s *CommodoreServer) RevokeAPIToken(ctx context.Context, req *commodorepb.R
 	userID, tenantID, err := extractInteractiveUserContext(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if !globalid.IsUUID(req.GetTokenId()) {
+		return nil, status.Error(codes.NotFound, "token not found")
 	}
 
 	tenantManager := canManageDeveloperTokens(ctx, userID, tenantID)
@@ -9123,7 +9162,7 @@ func (s *CommodoreServer) GetStreamsBatch(ctx context.Context, req *commodorepb.
 		return nil, permissionErr
 	}
 
-	streamIDs := req.GetStreamIds()
+	streamIDs := slices.DeleteFunc(slices.Clone(req.GetStreamIds()), func(id string) bool { return !globalid.IsUUID(id) })
 	if len(streamIDs) == 0 {
 		return &commodorepb.GetStreamsBatchResponse{}, nil
 	}
@@ -9162,6 +9201,9 @@ func (s *CommodoreServer) GetStreamsBatch(ctx context.Context, req *commodorepb.
 }
 
 func (s *CommodoreServer) queryStream(ctx context.Context, streamID, userID, tenantID string) (*commodorepb.Stream, error) {
+	if !globalid.IsUUID(streamID) {
+		return nil, status.Error(codes.NotFound, "stream not found")
+	}
 	row, err := commodoredb.New(s.db).GetStreamConfig(ctx, commodoredb.GetStreamConfigParams{
 		ID: streamID, UserID: userID, TenantID: tenantID,
 	})
@@ -9571,6 +9613,9 @@ func (s *CommodoreServer) CreateClip(ctx context.Context, req *sharedpb.CreateCl
 	streamID := req.GetStreamId()
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
+	}
+	if !globalid.IsUUID(streamID) {
+		return nil, status.Error(codes.NotFound, "stream not found")
 	}
 
 	// Resolve internal_name and active ingest cluster for routing
@@ -10421,6 +10466,7 @@ func commodoreAccessInterceptors(cfg CommodoreServerConfig, server *CommodoreSer
 		middleware.RequestTenantInterceptor(),
 		server.refuseSuspendedDelegation,
 		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "commodore"),
+		middleware.TenantIDFormatInterceptor(),
 	}
 }
 

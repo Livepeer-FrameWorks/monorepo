@@ -12,10 +12,10 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/dvrpolicy"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	authority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	media "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -28,7 +28,7 @@ func validatePublisherLeaseIdentity(ctx context.Context, req *pb.PublisherLeaseR
 		return err
 	}
 	for _, id := range []string{req.GetTenantId(), req.GetStreamId()} {
-		if _, err := uuid.Parse(id); err != nil {
+		if !globalid.IsUUID(id) {
 			return status.Error(codes.InvalidArgument, "publisher lease requires tenant and stream UUIDs")
 		}
 	}

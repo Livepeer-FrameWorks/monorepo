@@ -11,6 +11,7 @@ import (
 	"frameworks/api_consultant/internal/database/skipperdb"
 	"frameworks/api_consultant/internal/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 )
 
 var ErrConversationNotFound = errors.New("conversation not found")
@@ -136,6 +137,9 @@ func (s *ConversationStore) GetConversation(ctx context.Context, conversationID 
 	if tenantID == "" {
 		return Conversation{}, fmt.Errorf("tenant ID is required")
 	}
+	if !globalid.IsUUID(conversationID) {
+		return Conversation{}, ErrConversationNotFound
+	}
 	userID := skipper.GetUserID(ctx)
 
 	var convo Conversation
@@ -218,6 +222,9 @@ func (s *ConversationStore) UpdateTitle(ctx context.Context, conversationID, tit
 	if tenantID == "" {
 		return fmt.Errorf("tenant ID is required")
 	}
+	if !globalid.IsUUID(conversationID) {
+		return ErrConversationNotFound
+	}
 	userID := skipper.GetUserID(ctx)
 
 	var rows int64
@@ -245,6 +252,9 @@ func (s *ConversationStore) DeleteConversation(ctx context.Context, conversation
 	tenantID := skipper.GetTenantID(ctx)
 	if tenantID == "" {
 		return fmt.Errorf("tenant ID is required")
+	}
+	if !globalid.IsUUID(conversationID) {
+		return ErrConversationNotFound
 	}
 	userID := skipper.GetUserID(ctx)
 

@@ -16,12 +16,12 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/customeraddress"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -125,6 +125,9 @@ func (s *CommodoreServer) GetSigningKey(ctx context.Context, req *commodorepb.Ge
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
 	}
+	if !globalid.IsUUID(id) {
+		return nil, status.Error(codes.NotFound, "signing key not found")
+	}
 	row, err := commodoredb.New(s.db).GetSigningKey(ctx, commodoredb.GetSigningKeyParams{ID: id, TenantID: tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, status.Error(codes.NotFound, "signing key not found")
@@ -154,6 +157,9 @@ func (s *CommodoreServer) ListSigningKeys(ctx context.Context, req *commodorepb.
 	}
 	var afterCreatedAt time.Time
 	if afterID := strings.TrimSpace(req.GetAfterId()); afterID != "" {
+		if !globalid.IsUUID(afterID) {
+			return nil, status.Error(codes.InvalidArgument, "after cursor not found")
+		}
 		cursor, cursorErr := queries.GetSigningKeyCursor(ctx, commodoredb.GetSigningKeyCursorParams{ID: afterID, TenantID: tenantID})
 		if cursorErr != nil {
 			if errors.Is(cursorErr, sql.ErrNoRows) {
@@ -196,6 +202,9 @@ func (s *CommodoreServer) RevokeSigningKey(ctx context.Context, req *commodorepb
 	id := strings.TrimSpace(req.GetId())
 	if id == "" {
 		return nil, status.Error(codes.InvalidArgument, "id is required")
+	}
+	if !globalid.IsUUID(id) {
+		return nil, status.Error(codes.NotFound, "signing key not found or already revoked")
 	}
 
 	sk, err := s.revokeSigningKey(ctx, id, tenantID, userID, nil)
@@ -390,7 +399,7 @@ func (s *CommodoreServer) SetPlaybackPolicy(ctx context.Context, req *commodorep
 			)
 			switch target.kind {
 			case "stream":
-				if _, parseErr := uuid.Parse(target.id); parseErr != nil {
+				if !globalid.IsUUID(target.id) {
 					return status.Errorf(codes.NotFound, "%s not found", target.kind)
 				}
 				responseID, counts, err = changeStreamPlaybackPolicy(ctx, tx, tenantID, target.id,

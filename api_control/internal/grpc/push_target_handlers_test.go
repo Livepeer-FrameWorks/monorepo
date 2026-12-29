@@ -88,11 +88,11 @@ func TestPushTargetHandlersRejectUnderScopedAPITokensBeforeDatabaseAccess(t *tes
 		call func() error
 	}{
 		{name: "create", call: func() error {
-			_, err := s.CreatePushTarget(ctx, &commodorepb.CreatePushTargetRequest{StreamId: "stream-1", Name: "target", TargetUri: "rtmp://example.test/live/key"})
+			_, err := s.CreatePushTarget(ctx, &commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "target", TargetUri: "rtmp://example.test/live/key"})
 			return err
 		}},
 		{name: "list", call: func() error {
-			_, err := s.ListPushTargets(ctx, &commodorepb.ListPushTargetsRequest{StreamId: "stream-1"})
+			_, err := s.ListPushTargets(ctx, &commodorepb.ListPushTargetsRequest{StreamId: someStreamID})
 			return err
 		}},
 		{name: "update", call: func() error {
@@ -120,7 +120,7 @@ func TestCreatePushTarget(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, _, done := newPushTargetTestServer(t)
 		defer done()
-		_, err := s.CreatePushTarget(context.Background(), &commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "n", TargetUri: "rtmp://x/y/z"})
+		_, err := s.CreatePushTarget(context.Background(), &commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "n", TargetUri: "rtmp://x/y/z"})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -129,9 +129,9 @@ func TestCreatePushTarget(t *testing.T) {
 		defer done()
 		ctx := ctxAs("u1", testTenantID, "owner")
 		for _, req := range []*commodorepb.CreatePushTargetRequest{
-			{Name: "n", TargetUri: "rtmp://x/y/z"},      // no stream_id
-			{StreamId: "s1", TargetUri: "rtmp://x/y/z"}, // no name
-			{StreamId: "s1", Name: "n"},                 // no target_uri
+			{Name: "n", TargetUri: "rtmp://x/y/z"},              // no stream_id
+			{StreamId: someStreamID, TargetUri: "rtmp://x/y/z"}, // no name
+			{StreamId: someStreamID, Name: "n"},                 // no target_uri
 		} {
 			if _, err := s.CreatePushTarget(ctx, req); status.Code(err) != codes.InvalidArgument {
 				t.Errorf("req %+v: expected InvalidArgument, got %v", req, err)
@@ -145,7 +145,7 @@ func TestCreatePushTarget(t *testing.T) {
 		// http is not in validPushSchemes (rtmp/rtmps/srt) — must be rejected
 		// before any DB work.
 		_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "n", TargetUri: "http://evil/x"})
+			&commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "n", TargetUri: "http://evil/x"})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -154,10 +154,10 @@ func TestCreatePushTarget(t *testing.T) {
 		defer done()
 		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").
-			WithArgs("s1", testTenantID, "u1", true).
+			WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(false))
 		_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "n", TargetUri: "rtmp://live/app/secretkey"})
+			&commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "n", TargetUri: "rtmp://live/app/secretkey"})
 		wantCode(t, err, codes.NotFound)
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("expectations: %v", err)
@@ -169,23 +169,23 @@ func TestCreatePushTarget(t *testing.T) {
 		defer done()
 		expectNoBlockedValues(mock, "target_host")
 		mock.ExpectQuery("SELECT EXISTS").
-			WithArgs("s1", testTenantID, "u1", true).
+			WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectBegin()
 		expectTenantLimitLock(mock)
 		mock.ExpectQuery("FROM commodore.push_targets").
-			WithArgs("s1", testTenantID, "u1", true).
+			WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(pushTargetRows())
 		expectTenantPushTargets(mock, resourcelimits.RestreamTargetsPerTenant-1)
 		// The stored target_uri arg must be the ciphertext, never the plaintext.
 		mock.ExpectExec("INSERT INTO commodore.push_targets").
-			WithArgs(sqlmock.AnyArg(), testTenantID, "s1", "custom", "n", encryptedArg{s.fieldEncryptor}, "AUTO", sqlmock.AnyArg()).
+			WithArgs(sqlmock.AnyArg(), testTenantID, someStreamID, "custom", "n", encryptedArg{s.fieldEncryptor}, "AUTO", sqlmock.AnyArg()).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 
 		resp, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "n", TargetUri: "rtmp://live.twitch.tv/app/live_abc123def"})
+			&commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "n", TargetUri: "rtmp://live.twitch.tv/app/live_abc123def"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -214,16 +214,16 @@ func TestCreatePushTarget(t *testing.T) {
 		}
 		now := time.Now()
 		expectNoBlockedValues(mock, "target_host")
-		mock.ExpectQuery("SELECT EXISTS").WithArgs("s1", testTenantID, "u1", true).
+		mock.ExpectQuery("SELECT EXISTS").WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 		mock.ExpectBegin()
 		expectTenantLimitLock(mock)
-		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID, "u1", true).
-			WillReturnRows(pushTargetRows().AddRow("pt-existing", "s1", "custom", "existing", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+		mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, testTenantID, "u1", true).
+			WillReturnRows(pushTargetRows().AddRow("pt-existing", someStreamID, "custom", "existing", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
 		mock.ExpectRollback()
 
 		_, err = s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreatePushTargetRequest{
-			StreamId: "s1", Name: "duplicate", TargetUri: uri,
+			StreamId: someStreamID, Name: "duplicate", TargetUri: uri,
 		})
 		wantCode(t, err, codes.AlreadyExists)
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -247,7 +247,7 @@ func TestListPushTargets(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, _, done := newPushTargetTestServer(t)
 		defer done()
-		_, err := s.ListPushTargets(context.Background(), &commodorepb.ListPushTargetsRequest{StreamId: "s1"})
+		_, err := s.ListPushTargets(context.Background(), &commodorepb.ListPushTargetsRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -268,11 +268,11 @@ func TestListPushTargets(t *testing.T) {
 			t.Fatalf("encrypt: %v", err)
 		}
 		mock.ExpectQuery("FROM commodore.push_targets").
-			WithArgs("s1", testTenantID, "u1", true).
+			WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(pushTargetRows().
-				AddRow("pt1", "s1", "custom", "twitch", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+				AddRow(somePushTargetID, someStreamID, "custom", "twitch", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
 
-		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: "s1"})
+		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: someStreamID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -295,10 +295,10 @@ func TestListPushTargets(t *testing.T) {
 		s, mock, _, done := newPushTargetTestServer(t)
 		defer done()
 		now := time.Now()
-		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID, "u1", true).
-			WillReturnRows(pushTargetRows().AddRow("pt-broken", "s1", "custom", "broken", "enc:v1:not-valid", "AUTO", true, "failed", "configuration_error", nil, nil, now, now))
+		mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, testTenantID, "u1", true).
+			WillReturnRows(pushTargetRows().AddRow("pt-broken", someStreamID, "custom", "broken", "enc:v1:not-valid", "AUTO", true, "failed", "configuration_error", nil, nil, now, now))
 
-		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: "s1"})
+		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: someStreamID})
 		if err != nil {
 			t.Fatalf("one broken credential must not hide the collection: %v", err)
 		}
@@ -328,13 +328,13 @@ func TestListPushTargets(t *testing.T) {
 		previousStored, _ := previous.Encrypt("rtmp://previous.example/live/key")
 		activeStored, _ := active.Encrypt("rtmp://active.example/live/key")
 		now := time.Now()
-		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID, "u1", true).
+		mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, testTenantID, "u1", true).
 			WillReturnRows(pushTargetRows().
-				AddRow("legacy", "s1", "custom", "legacy", legacyStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now).
-				AddRow("previous", "s1", "custom", "previous", previousStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now).
-				AddRow("active", "s1", "custom", "active", activeStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+				AddRow("legacy", someStreamID, "custom", "legacy", legacyStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now).
+				AddRow("previous", someStreamID, "custom", "previous", previousStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now).
+				AddRow("active", someStreamID, "custom", "active", activeStored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
 
-		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: "s1"})
+		resp, err := s.ListPushTargets(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListPushTargetsRequest{StreamId: someStreamID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -361,7 +361,7 @@ func TestGetStreamPushTargets(t *testing.T) {
 	t.Run("missing_args", func(t *testing.T) {
 		s, _, _, done := newPushTargetTestServer(t)
 		defer done()
-		_, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: "s1"})
+		_, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -376,12 +376,12 @@ func TestGetStreamPushTargets(t *testing.T) {
 		// This is the internal Foghorn-facing RPC: it returns the FULL URI so
 		// Helmsman can actually push. No masking.
 		mock.ExpectQuery("FROM commodore.push_targets").
-			WithArgs("s1", testTenantID).
+			WithArgs(someStreamID, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "target_uri", "video_choice"}).
-				AddRow("pt1", "custom", "twitch", stored, "AUTO"))
+				AddRow(somePushTargetID, "custom", "twitch", stored, "AUTO"))
 
 		resp, err := s.GetStreamPushTargets(pushTargetServiceContext(),
-			&commodorepb.GetStreamPushTargetsRequest{StreamId: "s1", TenantId: testTenantID})
+			&commodorepb.GetStreamPushTargetsRequest{StreamId: someStreamID, TenantId: testTenantID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -403,13 +403,13 @@ func TestGetStreamPushTargets(t *testing.T) {
 		s, mock, _, done := newPushTargetTestServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.push_targets").
-			WithArgs("s1", testTenantID).
+			WithArgs(someStreamID, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "target_uri", "video_choice"}).
 				AddRow("pt-broken", "custom", "broken", "enc:v3:missing:not-valid", "AUTO").
 				AddRow("pt-good", "youtube", "healthy", "rtmp://example.test/live/key", "AUTO"))
 
 		resp, err := s.GetStreamPushTargets(pushTargetServiceContext(),
-			&commodorepb.GetStreamPushTargetsRequest{StreamId: "s1", TenantId: testTenantID})
+			&commodorepb.GetStreamPushTargetsRequest{StreamId: someStreamID, TenantId: testTenantID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -470,7 +470,7 @@ func TestUpdatePushTarget(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, _, done := newPushTargetTestServer(t)
 		defer done()
-		_, err := s.UpdatePushTarget(context.Background(), &commodorepb.UpdatePushTargetRequest{Id: "pt1"})
+		_, err := s.UpdatePushTarget(context.Background(), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -486,7 +486,7 @@ func TestUpdatePushTarget(t *testing.T) {
 		defer done()
 		bad := "ftp://nope/x"
 		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.UpdatePushTargetRequest{Id: "pt1", TargetUri: &bad})
+			&commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, TargetUri: &bad})
 		wantCode(t, err, codes.InvalidArgument)
 	})
 
@@ -499,7 +499,7 @@ func TestUpdatePushTarget(t *testing.T) {
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
 		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.UpdatePushTargetRequest{Id: "pt1", Name: &name})
+			&commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, Name: &name})
 		wantCode(t, err, codes.NotFound)
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("expectations: %v", err)
@@ -519,12 +519,12 @@ func TestUpdatePushTarget(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery("UPDATE commodore.push_targets").
 			WillReturnRows(pushTargetRows().
-				AddRow("pt1", "s1", "custom", name, stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+				AddRow(somePushTargetID, someStreamID, "custom", name, stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 
 		resp, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"),
-			&commodorepb.UpdatePushTargetRequest{Id: "pt1", Name: &name})
+			&commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, Name: &name})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -544,7 +544,7 @@ func TestDeletePushTarget(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, _, done := newPushTargetTestServer(t)
 		defer done()
-		_, err := s.DeletePushTarget(context.Background(), &commodorepb.DeletePushTargetRequest{Id: "pt1"})
+		_, err := s.DeletePushTarget(context.Background(), &commodorepb.DeletePushTargetRequest{Id: somePushTargetID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -560,10 +560,10 @@ func TestDeletePushTarget(t *testing.T) {
 		defer done()
 		mock.ExpectBegin()
 		mock.ExpectQuery("DELETE FROM commodore.push_targets").
-			WithArgs("pt1", testTenantID, "u1", true).
+			WithArgs(somePushTargetID, testTenantID, "u1", true).
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
-		_, err := s.DeletePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeletePushTargetRequest{Id: "pt1"})
+		_, err := s.DeletePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeletePushTargetRequest{Id: somePushTargetID})
 		wantCode(t, err, codes.NotFound)
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("expectations: %v", err)
@@ -575,16 +575,16 @@ func TestDeletePushTarget(t *testing.T) {
 		defer done()
 		mock.ExpectBegin()
 		mock.ExpectQuery("DELETE FROM commodore.push_targets").
-			WithArgs("pt1", testTenantID, "u1", true).
-			WillReturnRows(sqlmock.NewRows([]string{"stream_id"}).AddRow("s1"))
+			WithArgs(somePushTargetID, testTenantID, "u1", true).
+			WillReturnRows(sqlmock.NewRows([]string{"stream_id"}).AddRow(someStreamID))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 
-		resp, err := s.DeletePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeletePushTargetRequest{Id: "pt1"})
+		resp, err := s.DeletePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeletePushTargetRequest{Id: somePushTargetID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetId() != "pt1" {
+		if resp.GetId() != somePushTargetID {
 			t.Errorf("id = %q, want pt1", resp.GetId())
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {

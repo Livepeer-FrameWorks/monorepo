@@ -19,7 +19,7 @@ func paymentRows(now time.Time) *sqlmock.Rows {
 		"id", "invoice_id", "method", "amount", "currency", "tx_id", "status",
 		"confirmed_at", "created_at", "updated_at",
 		"original_amount_cents", "original_currency", "eur_amount_cents", "fx_units_per_eur", "fx_source", "fx_reference_date",
-	}).AddRow("pay-1", "inv-1", "card", 12.5, "EUR", "pi_safe", "failed", nil, now, now,
+	}).AddRow(somePaymentID, someInvoiceID, "card", 12.5, "EUR", "pi_safe", "failed", nil, now, now,
 		int64(1250), "EUR", int64(1250), "1.0000000000", "identity", now)
 }
 
@@ -27,15 +27,15 @@ func TestGetPaymentBindsAuthenticatedTenant(t *testing.T) {
 	s, mock := newReadServer(t, true)
 	now := time.Now()
 	mock.ExpectQuery(`FROM purser\.billing_payments payment`).
-		WithArgs("pay-1", true, "tenant-1").
+		WithArgs(somePaymentID, true, "tenant-1").
 		WillReturnRows(paymentRows(now))
 
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyTenantID, "tenant-1")
-	payment, err := s.GetPayment(ctx, &purserpb.GetPaymentRequest{PaymentId: "pay-1"})
+	payment, err := s.GetPayment(ctx, &purserpb.GetPaymentRequest{PaymentId: somePaymentID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if payment.GetId() != "pay-1" || payment.GetInvoiceId() != "inv-1" || payment.GetStatus() != "failed" {
+	if payment.GetId() != somePaymentID || payment.GetInvoiceId() != someInvoiceID || payment.GetStatus() != "failed" {
 		t.Fatalf("payment = %+v", payment)
 	}
 	if fx := payment.GetFx(); fx.GetEurAmountCents() != 1250 || fx.GetUnitsPerEur() != "1" || fx.GetSource() != "identity" {

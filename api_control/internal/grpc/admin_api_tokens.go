@@ -50,7 +50,7 @@ func (s *CommodoreServer) AdminListAPITokens(ctx context.Context, req *commodore
 			return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 		}
 	}
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}

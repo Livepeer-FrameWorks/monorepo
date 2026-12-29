@@ -14,6 +14,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/handlers"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -429,7 +430,7 @@ func (s *PurserServer) GetBillingDocument(ctx context.Context, req *purserpb.Get
 		return nil, err
 	}
 	documentID := strings.TrimSpace(req.GetDocumentId())
-	if _, parseErr := uuid.Parse(documentID); parseErr != nil {
+	if !globalid.IsUUID(documentID) {
 		return nil, status.Error(codes.InvalidArgument, "valid document_id required")
 	}
 	kind := strings.TrimSpace(req.GetKind())

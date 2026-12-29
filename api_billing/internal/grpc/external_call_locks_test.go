@@ -130,7 +130,7 @@ func TestPromoteToFreeAsksForTheIdentityOutsideItsTransaction(t *testing.T) {
 	probe := &openTransactionProbe{db: s.db}
 	s.commodoreClient = &probingIdentity{probe: probe}
 	expectFreeIdentityQuestion(mock)
-	if _, err := s.PromoteToPaid(context.Background(), &purserpb.PromoteToPaidRequest{TenantId: "tenant-1", TierId: "tier-free"}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := s.PromoteToPaid(context.Background(), &purserpb.PromoteToPaidRequest{TenantId: "tenant-1", TierId: someFreeTierID}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("Free promotion err = %v, want the identity refusal", err)
 	}
 	probe.check(t, mock)

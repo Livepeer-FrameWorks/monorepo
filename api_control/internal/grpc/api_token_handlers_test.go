@@ -202,7 +202,7 @@ func TestListAPITokens(t *testing.T) {
 			WithArgs("u1", true, testTenantID, int32(51)).
 			WillReturnRows(sqlmock.NewRows([]string{
 				"id", "token_name", "permissions", "status", "last_used_at", "expires_at", "created_at",
-			}).AddRow("tok1", "ci", "{read,write}", "active", nil, nil, now))
+			}).AddRow(someTokenID, "ci", "{read,write}", "active", nil, nil, now))
 
 		resp, err := s.ListAPITokens(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListAPITokensRequest{})
 		if err != nil {
@@ -231,7 +231,7 @@ func TestRevokeAPIToken(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.RevokeAPIToken(context.Background(), &commodorepb.RevokeAPITokenRequest{TokenId: "tok1"})
+		_, err := s.RevokeAPIToken(context.Background(), &commodorepb.RevokeAPITokenRequest{TokenId: someTokenID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -242,10 +242,10 @@ func TestRevokeAPIToken(t *testing.T) {
 		s.domainEventsCommitted = func() { wakes++ }
 		mock.ExpectBegin()
 		mock.ExpectQuery("UPDATE commodore.api_tokens").
-			WithArgs("tok1", "u1", false, testTenantID).
+			WithArgs(someTokenID, "u1", false, testTenantID).
 			WillReturnError(sql.ErrNoRows)
 		mock.ExpectRollback()
-		_, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: "tok1"})
+		_, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: someTokenID})
 		wantCode(t, err, codes.NotFound)
 		if wakes != 0 {
 			t.Errorf("a rolled-back revocation woke the domain event relay %d times, want 0", wakes)
@@ -269,16 +269,16 @@ func TestRevokeAPIToken(t *testing.T) {
 		}()
 		mock.ExpectBegin()
 		mock.ExpectQuery("UPDATE commodore.api_tokens").
-			WithArgs("tok1", "u1", false, testTenantID).
+			WithArgs(someTokenID, "u1", false, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"token_name", "was_active"}).AddRow("ci", true))
 		expectDualEventInsert(mock, "api_token.revoked", eventTokenRevoked)
 		mock.ExpectCommit()
 
-		resp, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: "tok1"})
+		resp, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: someTokenID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetTokenName() != "ci" || resp.GetTokenId() != "tok1" {
+		if resp.GetTokenName() != "ci" || resp.GetTokenId() != someTokenID {
 			t.Errorf("unexpected response: %+v", resp)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -291,12 +291,12 @@ func TestRevokeAPIToken(t *testing.T) {
 		defer done()
 		mock.ExpectBegin()
 		mock.ExpectQuery("UPDATE commodore.api_tokens").
-			WithArgs("tok2", "owner1", true, testTenantID).
+			WithArgs(someTokenID, "owner1", true, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"token_name", "was_active"}).AddRow("departed-user-token", true))
 		expectDualEventInsert(mock, "api_token.revoked", eventTokenRevoked)
 		mock.ExpectCommit()
 
-		resp, err := s.RevokeAPIToken(ctxAs("owner1", testTenantID, "owner"), &commodorepb.RevokeAPITokenRequest{TokenId: "tok2"})
+		resp, err := s.RevokeAPIToken(ctxAs("owner1", testTenantID, "owner"), &commodorepb.RevokeAPITokenRequest{TokenId: someTokenID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -313,11 +313,11 @@ func TestRevokeAPIToken(t *testing.T) {
 		defer done()
 		mock.ExpectBegin()
 		mock.ExpectQuery("UPDATE commodore.api_tokens").
-			WithArgs("tok1", "u1", false, testTenantID).
+			WithArgs(someTokenID, "u1", false, testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"token_name", "was_active"}).AddRow("ci", false))
 		mock.ExpectCommit()
 
-		if _, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: "tok1"}); err != nil {
+		if _, err := s.RevokeAPIToken(ctxAs("u1", testTenantID, "member"), &commodorepb.RevokeAPITokenRequest{TokenId: someTokenID}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {

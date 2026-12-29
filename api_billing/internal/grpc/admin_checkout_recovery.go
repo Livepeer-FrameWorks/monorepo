@@ -8,6 +8,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/handlers"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
@@ -98,7 +99,7 @@ func (s *PurserServer) adminRecoverCheckout(ctx context.Context, r *purserpb.Adm
 	if _, err := uuid.Parse(r.GetTenantId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	if _, err := uuid.Parse(r.GetReservationId()); err != nil {
+	if !globalid.IsUUID(r.GetReservationId()) {
 		return nil, status.Error(codes.InvalidArgument, "reservation_id must be a UUID")
 	}
 	if strings.TrimSpace(r.GetReason()) == "" {

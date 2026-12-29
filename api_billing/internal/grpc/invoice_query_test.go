@@ -45,7 +45,7 @@ func lineItemRows() *sqlmock.Rows {
 func TestLoadInvoiceLineItems(t *testing.T) {
 	s, mock, done := newInvoiceServer(t)
 	defer done()
-	const inv, tenant = "inv-1", "tenant-1"
+	const inv, tenant = someInvoiceID, "tenant-1"
 
 	mock.ExpectQuery(`FROM purser\.invoice_line_items\s+WHERE invoice_id = \$1::text::uuid\s+AND tenant_id = \$2::text::uuid`).
 		WithArgs(inv, tenant).
@@ -76,7 +76,7 @@ func TestLoadInvoiceLineItems(t *testing.T) {
 func TestGetInvoice_TenantScoped(t *testing.T) {
 	s, mock, done := newInvoiceServer(t)
 	defer done()
-	const inv, tenant = "inv-1", "tenant-1"
+	const inv, tenant = someInvoiceID, "tenant-1"
 	now := time.Unix(1_700_000_000, 0)
 
 	// Main invoice SELECT (tenant-scoped → AND i.tenant_id = $2). tier_id "" so
@@ -130,7 +130,7 @@ func TestGetInvoice_RejectsMissingTenant(t *testing.T) {
 	// A user-scoped call with no tenant is NOT a service call → PermissionDenied
 	// before any query. (An empty context would be treated as a service call.)
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyUserID, "user-1")
-	_, err := s.GetInvoice(ctx, &purserpb.GetInvoiceRequest{InvoiceId: "inv-1"})
+	_, err := s.GetInvoice(ctx, &purserpb.GetInvoiceRequest{InvoiceId: someInvoiceID})
 	if err == nil {
 		t.Fatal("expected PermissionDenied without tenant context")
 	}

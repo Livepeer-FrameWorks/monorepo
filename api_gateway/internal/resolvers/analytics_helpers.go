@@ -86,6 +86,31 @@ func normalizeVodHash(input string) (string, error) {
 	return input, nil
 }
 
+// normalizeGlobalID returns the raw ID behind a global ID of the expected type,
+// and a raw ID as it is. An ID of another type names nothing the caller asked for.
+func normalizeGlobalID(input, expectedType string) (string, error) {
+	typ, id, ok := decodeKnownGlobalID(input)
+	if !ok {
+		return input, nil
+	}
+	if typ != expectedType {
+		return "", middleware.InvalidInput("invalid %s ID: it names a %s", expectedType, typ)
+	}
+	return id, nil
+}
+
+func normalizeGlobalIDs(inputs []string, expectedType string) ([]string, error) {
+	var ids []string
+	for _, input := range inputs {
+		id, err := normalizeGlobalID(input, expectedType)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 // NormalizeStreamID exposes stream ID normalization to other packages.
 func NormalizeStreamID(streamID string) (string, error) {
 	return normalizeStreamID(streamID)

@@ -13,6 +13,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (s *PurserServer) AdminRetryProviderWebhook(ctx context.Context, r *purserp
 	if _, err := uuid.Parse(r.GetTenantId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	if _, err := uuid.Parse(r.GetWebhookId()); err != nil {
+	if !globalid.IsUUID(r.GetWebhookId()) {
 		return nil, status.Error(codes.InvalidArgument, "webhook_id must be a UUID")
 	}
 	reason := strings.TrimSpace(r.GetReason())

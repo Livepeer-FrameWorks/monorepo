@@ -17,6 +17,17 @@ import (
 	"google.golang.org/grpc/status"
 )
 
+const (
+	dupTenant     = "50000000-0000-4000-8000-000000000001"
+	otherTenant   = "50000000-0000-4000-8000-000000000002"
+	someTenant    = "50000000-0000-4000-8000-000000000003"
+	allowedTenant = "50000000-0000-4000-8000-000000000004"
+	removedTenant = "50000000-0000-4000-8000-000000000005"
+	knownTenant   = "50000000-0000-4000-8000-000000000006"
+	revokedTenant = "50000000-0000-4000-8000-000000000007"
+	unknownTenant = "50000000-0000-4000-8000-000000000008"
+)
+
 // TestLookupAbsenceOnlyTreatsNotFoundAsAuthoritative pins the Get* RPC
 // contract: only store.ErrNotFound (wrapped or not) is authoritative absence
 // with an empty Error; every other failure keeps its message so consumers
@@ -82,12 +93,12 @@ func (a errorOnTenantClusterAuthority) EnsureTenantAliasCluster(context.Context,
 // negative delta would panic the Prometheus counter from untrusted input).
 func TestFilterTenantBundlesMalformedDuplicateCannotGoNegative(t *testing.T) {
 	s := &NavigatorServer{
-		TenantClusters: errorOnTenantClusterAuthority{active: "dup"},
+		TenantClusters: errorOnTenantClusterAuthority{active: dupTenant},
 		Logger:         logging.NewLogger(),
 	}
 	filter := s.filterTenantBundlesForCluster(
 		context.Background(), "cluster-1",
-		[]string{"tenant:dup", "tenant:other", "tenant:dup"},
+		[]string{"tenant:" + dupTenant, "tenant:" + otherTenant, "tenant:" + dupTenant},
 		nil,
 	)
 	if filter.err == nil {
@@ -99,7 +110,7 @@ func TestFilterTenantBundlesMalformedDuplicateCannotGoNegative(t *testing.T) {
 	if filter.deferredApplied != 1 {
 		t.Fatalf("deferredApplied=%d, want only the unresolved tenant", filter.deferredApplied)
 	}
-	if !reflect.DeepEqual(filter.applied, []string{"tenant:dup", "tenant:dup"}) {
+	if !reflect.DeepEqual(filter.applied, []string{"tenant:" + dupTenant, "tenant:" + dupTenant}) {
 		t.Fatalf("allowed duplicate handling changed: applied=%v", filter.applied)
 	}
 }
@@ -139,7 +150,7 @@ func (a fixedTenantAckAuthority) ListAliasedTenantsForCluster(context.Context, s
 
 func TestFilterTenantBundlesRequiresAuthority(t *testing.T) {
 	s := &NavigatorServer{}
-	result := s.filterTenantBundlesForCluster(context.Background(), "cluster-1", []string{"tenant:t1"}, nil)
+	result := s.filterTenantBundlesForCluster(context.Background(), "cluster-1", []string{"tenant:" + someTenant}, nil)
 	if result.err == nil {
 		t.Fatal("tenant ACK was silently accepted without Quartermaster authority")
 	}
@@ -162,16 +173,16 @@ func TestFilterNonTenantBundlesDoesNotDependOnQuartermaster(t *testing.T) {
 }
 
 func TestFilterTenantBundlesReportsAuthoritativeOmissions(t *testing.T) {
-	s := &NavigatorServer{Quartermaster: fixedTenantAckAuthority{tenantIDs: []string{"allowed"}}}
+	s := &NavigatorServer{Quartermaster: fixedTenantAckAuthority{tenantIDs: []string{allowedTenant}}}
 	result := s.filterTenantBundlesForCluster(
 		context.Background(), "cluster-1",
-		[]string{"tenant:allowed", "tenant:removed", "cluster:c1"},
-		[]string{"tenant:removed", "platform:default"},
+		[]string{"tenant:" + allowedTenant, "tenant:" + removedTenant, "cluster:c1"},
+		[]string{"tenant:" + removedTenant, "platform:default"},
 	)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	wantApplied := []string{"tenant:allowed", "cluster:c1"}
+	wantApplied := []string{"tenant:" + allowedTenant, "cluster:c1"}
 	wantFailed := []string{"platform:default"}
 	if !reflect.DeepEqual(result.applied, wantApplied) || !reflect.DeepEqual(result.failed, wantFailed) {
 		t.Fatalf("filtered bundles: applied=%v failed=%v", result.applied, result.failed)
@@ -184,16 +195,16 @@ func TestFilterTenantBundlesReportsAuthoritativeOmissions(t *testing.T) {
 func TestFilterTenantBundlesUsesEstablishedLocalAuthorityDuringListGap(t *testing.T) {
 	s := &NavigatorServer{
 		Quartermaster:  failingTenantAckAuthority{},
-		TenantClusters: fixedTenantClusterAuthority{"known/cluster-1": "active"},
+		TenantClusters: fixedTenantClusterAuthority{knownTenant + "/cluster-1": "active"},
 		Logger:         logging.NewLogger(),
 	}
 	result := s.filterTenantBundlesForCluster(
-		context.Background(), "cluster-1", []string{"tenant:known"}, []string{"tenant:known"},
+		context.Background(), "cluster-1", []string{"tenant:" + knownTenant}, []string{"tenant:" + knownTenant},
 	)
 	if result.err != nil {
 		t.Fatalf("established local tenant authority depended on Quartermaster: %v", result.err)
 	}
-	if !reflect.DeepEqual(result.applied, []string{"tenant:known"}) || !reflect.DeepEqual(result.failed, []string{"tenant:known"}) || result.filteredApplied != 0 || result.filteredFailed != 0 {
+	if !reflect.DeepEqual(result.applied, []string{"tenant:" + knownTenant}) || !reflect.DeepEqual(result.failed, []string{"tenant:" + knownTenant}) || result.filteredApplied != 0 || result.filteredFailed != 0 {
 		t.Fatalf("established authority filtered: applied=%v failed=%v counts=%d/%d", result.applied, result.failed, result.filteredApplied, result.filteredFailed)
 	}
 }
@@ -201,19 +212,19 @@ func TestFilterTenantBundlesUsesEstablishedLocalAuthorityDuringListGap(t *testin
 func TestFilterTenantBundlesPreservesEstablishedResultsWhileFirstAdmissionRetries(t *testing.T) {
 	s := &NavigatorServer{
 		Quartermaster:  failingTenantAckAuthority{},
-		TenantClusters: fixedTenantClusterAuthority{"known/cluster-1": "active", "revoked/cluster-1": "revoked"},
+		TenantClusters: fixedTenantClusterAuthority{knownTenant + "/cluster-1": "active", revokedTenant + "/cluster-1": "revoked"},
 		Logger:         logging.NewLogger(),
 	}
 	result := s.filterTenantBundlesForCluster(
 		context.Background(), "cluster-1",
-		[]string{"tenant:known", "tenant:revoked", "tenant:unknown", "cluster:cluster-1"},
-		[]string{"tenant:known", "tenant:revoked", "tenant:unknown", "platform:default"},
+		[]string{"tenant:" + knownTenant, "tenant:" + revokedTenant, "tenant:" + unknownTenant, "cluster:cluster-1"},
+		[]string{"tenant:" + knownTenant, "tenant:" + revokedTenant, "tenant:" + unknownTenant, "platform:default"},
 	)
 	if result.err == nil {
 		t.Fatal("unknown first admission did not retain the delivery for retry")
 	}
-	wantApplied := []string{"tenant:known", "cluster:cluster-1"}
-	wantFailed := []string{"tenant:known", "platform:default"}
+	wantApplied := []string{"tenant:" + knownTenant, "cluster:cluster-1"}
+	wantFailed := []string{"tenant:" + knownTenant, "platform:default"}
 	if !reflect.DeepEqual(result.applied, wantApplied) || !reflect.DeepEqual(result.failed, wantFailed) {
 		t.Fatalf("locally authorized results were stalled: applied=%v failed=%v", result.applied, result.failed)
 	}
@@ -223,19 +234,19 @@ func TestFilterTenantBundlesPreservesEstablishedResultsWhileFirstAdmissionRetrie
 }
 
 func TestFilterTenantBundlesDoesNotReopenRevokedAuthority(t *testing.T) {
-	authority := fixedTenantClusterAuthority{"revoked/cluster-1": "revoked"}
+	authority := fixedTenantClusterAuthority{revokedTenant + "/cluster-1": "revoked"}
 	s := &NavigatorServer{
-		Quartermaster:  fixedTenantAckAuthority{tenantIDs: []string{"revoked"}},
+		Quartermaster:  fixedTenantAckAuthority{tenantIDs: []string{revokedTenant}},
 		TenantClusters: authority,
 	}
 	result := s.filterTenantBundlesForCluster(
-		context.Background(), "cluster-1", []string{"tenant:revoked"}, nil,
+		context.Background(), "cluster-1", []string{"tenant:" + revokedTenant}, nil,
 	)
 	if result.err != nil {
 		t.Fatal(result.err)
 	}
-	if len(result.applied) != 0 || result.filteredApplied != 1 || authority["revoked/cluster-1"] != "revoked" {
-		t.Fatalf("revoked authority reopened: applied=%v filtered=%d state=%q", result.applied, result.filteredApplied, authority["revoked/cluster-1"])
+	if len(result.applied) != 0 || result.filteredApplied != 1 || authority[revokedTenant+"/cluster-1"] != "revoked" {
+		t.Fatalf("revoked authority reopened: applied=%v filtered=%d state=%q", result.applied, result.filteredApplied, authority[revokedTenant+"/cluster-1"])
 	}
 }
 
@@ -243,7 +254,7 @@ func TestReportConfigSeedApplyResultRetriesTenantACKWhenAuthorityIsUnavailable(t
 	s := &NavigatorServer{Quartermaster: failingTenantAckAuthority{}, Logger: logging.NewLogger()}
 	resp, err := s.ReportConfigSeedApplyResult(context.Background(), &dnspb.ReportConfigSeedApplyResultRequest{
 		NodeId: "node-1", ClusterId: "cluster-1", SeedVersion: 7,
-		FailedBundleIds: []string{"tenant:t1"},
+		FailedBundleIds: []string{"tenant:" + someTenant},
 	})
 	if resp != nil || status.Code(err) != codes.Unavailable {
 		t.Fatalf("response=%v code=%s err=%v, want Unavailable", resp, status.Code(err), err)
@@ -282,10 +293,10 @@ func (p *testAliasPublisher) PublishTenantAlias(ctx context.Context, _ string) e
 func TestApplyAckDoesNotWaitForAliasProvider(t *testing.T) {
 	recorder := &testApplyRecorder{}
 	publisher := &testAliasPublisher{recorder: recorder}
-	s := &NavigatorServer{ApplyResultRecorder: recorder, AliasPublisher: publisher, TenantClusters: fixedTenantClusterAuthority{"known/cluster-1": "active"}, Logger: logging.NewLogger()}
+	s := &NavigatorServer{ApplyResultRecorder: recorder, AliasPublisher: publisher, TenantClusters: fixedTenantClusterAuthority{knownTenant + "/cluster-1": "active"}, Logger: logging.NewLogger()}
 	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	response, err := s.ReportConfigSeedApplyResult(ctx, &dnspb.ReportConfigSeedApplyResultRequest{NodeId: "node-1", ClusterId: "cluster-1", SeedVersion: 1, DeliverySequence: 1, AppliedBundleIds: []string{"tenant:known"}})
+	response, err := s.ReportConfigSeedApplyResult(ctx, &dnspb.ReportConfigSeedApplyResultRequest{NodeId: "node-1", ClusterId: "cluster-1", SeedVersion: 1, DeliverySequence: 1, AppliedBundleIds: []string{"tenant:" + knownTenant}})
 	if err != nil || !response.GetAccepted() {
 		t.Fatalf("validated durable ACK rejected: response=%v err=%v", response, err)
 	}
@@ -297,9 +308,27 @@ func TestApplyAckDoesNotWaitForAliasProvider(t *testing.T) {
 func TestApplyAckPersistenceFailureDoesNotWakeOrAccept(t *testing.T) {
 	recorder := &testApplyRecorder{err: errors.New("database unavailable")}
 	publisher := &testAliasPublisher{recorder: recorder}
-	s := &NavigatorServer{ApplyResultRecorder: recorder, AliasPublisher: publisher, TenantClusters: fixedTenantClusterAuthority{"known/cluster-1": "active"}, Logger: logging.NewLogger()}
-	response, err := s.ReportConfigSeedApplyResult(t.Context(), &dnspb.ReportConfigSeedApplyResultRequest{NodeId: "node-1", ClusterId: "cluster-1", SeedVersion: 1, AppliedBundleIds: []string{"tenant:known"}})
+	s := &NavigatorServer{ApplyResultRecorder: recorder, AliasPublisher: publisher, TenantClusters: fixedTenantClusterAuthority{knownTenant + "/cluster-1": "active"}, Logger: logging.NewLogger()}
+	response, err := s.ReportConfigSeedApplyResult(t.Context(), &dnspb.ReportConfigSeedApplyResultRequest{NodeId: "node-1", ClusterId: "cluster-1", SeedVersion: 1, AppliedBundleIds: []string{"tenant:" + knownTenant}})
 	if response != nil || status.Code(err) != codes.Internal || publisher.wakes != 0 {
 		t.Fatalf("failed durable write was accepted: response=%v err=%v wakes=%d", response, err, publisher.wakes)
+	}
+}
+
+// An edge reports bundle IDs in its own words. One that names no tenant is
+// dropped without a lookup, so that it holds up no other result of the batch.
+func TestFilterTenantBundlesDropsAMalformedTenantID(t *testing.T) {
+	s := &NavigatorServer{
+		TenantClusters: errorOnTenantClusterAuthority{active: knownTenant},
+		Logger:         logging.NewLogger(),
+	}
+	result := s.filterTenantBundlesForCluster(
+		context.Background(), "cluster-1", []string{"tenant:not-a-uuid", "tenant:" + knownTenant}, []string{"tenant:urn:uuid:" + otherTenant},
+	)
+	if result.err != nil {
+		t.Fatalf("malformed tenant ID held up the batch: %v", result.err)
+	}
+	if !reflect.DeepEqual(result.applied, []string{"tenant:" + knownTenant}) || len(result.failed) != 0 || result.filteredApplied != 1 || result.filteredFailed != 1 {
+		t.Fatalf("applied=%v failed=%v filtered=%d/%d", result.applied, result.failed, result.filteredApplied, result.filteredFailed)
 	}
 }

@@ -139,7 +139,7 @@ func TestUnresolvableAddressHidesResolver(t *testing.T) {
 			s.webhookDestinationPolicy = restream.DestinationPolicy{LookupIP: lookup}
 			expectBlockedValue(mock, "target_host", "unrelated.example")
 			_, err := s.SetPlaybackPolicy(ctxAs("u1", testTenantID, "owner"), &commodorepb.SetPlaybackPolicyRequest{
-				StreamId: "s1", Type: "webhook", Webhook: &commodorepb.PlaybackWebhookPolicy{Url: "https://gone.example/access", SecretPt: "secret"},
+				StreamId: someStreamID, Type: "webhook", Webhook: &commodorepb.PlaybackWebhookPolicy{Url: "https://gone.example/access", SecretPt: "secret"},
 			})
 			check(t, err, hook)
 		})
@@ -156,7 +156,7 @@ func TestChangedAddressRefusedWhileUnverified(t *testing.T) {
 			s, mock, _, done := newPushTargetTestServer(t)
 			defer done()
 			s.streamAdmissionBilling = trustBilling{unverified: true}
-			_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", TargetUri: &uri, IsEnabled: enabled})
+			_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, TargetUri: &uri, IsEnabled: enabled})
 			wantVerificationRequired(t, err, "restream to other platforms")
 			if err := mock.ExpectationsWereMet(); err != nil {
 				t.Error(err)
@@ -176,7 +176,7 @@ func TestChangedAddressRefusedWhileUnverified(t *testing.T) {
 			mock.ExpectQuery("GetOwnedPullSourceState").
 				WillReturnRows(sqlmock.NewRows([]string{"source_uri_enc", "enabled", "allowed_cluster_ids"}).AddRow(stored, false, "{}"))
 			_, err = s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-				StreamId: "s1", PullSource: &commodorepb.PullSourceInput{SourceUri: "https://new.example/live/index.m3u8", Enabled: enabled},
+				StreamId: someStreamID, PullSource: &commodorepb.PullSourceInput{SourceUri: "https://new.example/live/index.m3u8", Enabled: enabled},
 			})
 			wantVerificationRequired(t, err, "use a pull source")
 			if err := mock.ExpectationsWereMet(); err != nil {

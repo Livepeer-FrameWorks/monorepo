@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 // Type names should match GraphQL object type names implementing Node.
@@ -86,6 +88,16 @@ var knownTypes = map[string]struct{}{
 func IsKnownType(typ string) bool {
 	_, ok := knownTypes[typ]
 	return ok
+}
+
+// IsUUID reports whether PostgreSQL reads id as a uuid. uuid.Parse alone does
+// not tell: it also accepts the urn:uuid: form, which PostgreSQL refuses, and
+// does not check the braces of the {…} form.
+//
+// A handler asks before it hands a caller's ID to a uuid column, and answers a
+// malformed ID the way it answers one that names nothing.
+func IsUUID(id string) bool {
+	return uuid.Validate(id) == nil && !strings.HasPrefix(strings.ToLower(id), "urn:")
 }
 
 // Encode builds a Relay-style global ID (base64("Type:ID")).

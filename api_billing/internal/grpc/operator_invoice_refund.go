@@ -4,9 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"strings"
@@ -17,7 +17,7 @@ func (s *PurserServer) AdminRefundInvoice(ctx context.Context, req *purserpb.Adm
 		return nil, err
 	}
 	for _, v := range []string{req.GetTenantId(), req.GetInvoiceId(), req.GetRequestId()} {
-		if _, err := uuid.Parse(v); err != nil {
+		if !globalid.IsUUID(v) {
 			return nil, status.Error(codes.InvalidArgument, "tenant_id, invoice_id and stable request_id must be UUIDs")
 		}
 	}
@@ -47,7 +47,7 @@ func (s *PurserServer) AdminGetInvoiceRefund(ctx context.Context, req *purserpb.
 		return nil, err
 	}
 	for _, v := range []string{req.GetTenantId(), req.GetRequestId()} {
-		if _, err := uuid.Parse(v); err != nil {
+		if !globalid.IsUUID(v) {
 			return nil, status.Error(codes.InvalidArgument, "tenant and request must be UUIDs")
 		}
 	}

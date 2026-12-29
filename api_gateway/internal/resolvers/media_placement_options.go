@@ -9,6 +9,7 @@ import (
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/demo"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -34,7 +35,11 @@ func (r *Resolver) DoMediaPlacementOptions(ctx context.Context, scope model.Medi
 		return placementInvalidInput(fmt.Errorf("options cursor exceeds bounds")), nil
 	}
 	if filter != nil {
-		request.Filter = &placementpb.OptionsFilter{Query: placementString(filter.Query), ClusterId: strings.TrimSpace(placementString(filter.ClusterID))}
+		clusterID, idErr := normalizeGlobalID(strings.TrimSpace(placementString(filter.ClusterID)), globalid.TypeCluster)
+		if idErr != nil {
+			return placementInvalidInput(idErr), nil
+		}
+		request.Filter = &placementpb.OptionsFilter{Query: placementString(filter.Query), ClusterId: clusterID}
 		if len(request.Filter.Query) > 128 || len(request.Filter.ClusterId) > 255 || len(filter.Classes) > 3 {
 			return placementInvalidInput(fmt.Errorf("options filter exceeds bounds")), nil
 		}

@@ -167,7 +167,7 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 		defer done()
 		expectBlockedValue(mock, "target_host", "pirate-cdn.example")
 		_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreatePushTargetRequest{
-			StreamId: "s1", Name: "n", TargetUri: "rtmp://ingest.Pirate-CDN.example/live/key",
+			StreamId: someStreamID, Name: "n", TargetUri: "rtmp://ingest.Pirate-CDN.example/live/key",
 		})
 		wantCode(t, err, codes.PermissionDenied)
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -179,7 +179,7 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 		defer done()
 		expectBlockedValue(mock, "target_host", "pirate-cdn.example")
 		uri := "srt://pirate-cdn.example:9000"
-		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", TargetUri: &uri})
+		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, TargetUri: &uri})
 		wantCode(t, err, codes.PermissionDenied)
 	})
 	t.Run("pull_source_create", func(t *testing.T) {
@@ -201,7 +201,7 @@ func TestDestinationHostsRefusedWhenBlocked(t *testing.T) {
 		s.webhookDestinationPolicy = resolvingPolicy("93.184.216.34")
 		expectBlockedValue(mock, "target_host", "pirate-cdn.example")
 		_, err := s.SetPlaybackPolicy(ctxAs("u1", testTenantID, "owner"), &commodorepb.SetPlaybackPolicyRequest{
-			StreamId: "s1", Type: "webhook", Webhook: &commodorepb.PlaybackWebhookPolicy{Url: "https://hooks.Pirate-CDN.example/access", SecretPt: "secret"},
+			StreamId: someStreamID, Type: "webhook", Webhook: &commodorepb.PlaybackWebhookPolicy{Url: "https://hooks.Pirate-CDN.example/access", SecretPt: "secret"},
 		})
 		wantCode(t, err, codes.PermissionDenied)
 		if err := mock.ExpectationsWereMet(); err != nil {

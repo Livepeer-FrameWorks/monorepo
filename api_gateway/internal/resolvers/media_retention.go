@@ -205,12 +205,16 @@ func (r *Resolver) DoUpdateMediaRetention(ctx context.Context, input model.Updat
 			Field:   strPtr("retentionDays"),
 		}, nil
 	}
+	targetID, err := retentionTargetID(input.TargetType, input.TargetID)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("targetId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
 	if middleware.IsDemoMode(ctx) {
 		return demoEffectiveRetention(input.RetentionDays), nil
 	}
 	req := &commodorepb.UpdateAssetRetentionRequest{
 		TargetType: protoTargetType(input.TargetType),
-		TargetId:   input.TargetID,
+		TargetId:   targetID,
 	}
 	if input.RetentionUntil != nil {
 		req.RetentionUntil = timestamppb.New(*input.RetentionUntil)
@@ -251,12 +255,16 @@ func (r *Resolver) DoResetMediaRetentionOverride(ctx context.Context, input mode
 			Field:   strPtr("targetId"),
 		}, nil
 	}
+	targetID, err := retentionTargetID(input.TargetType, input.TargetID)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("targetId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
 	if middleware.IsDemoMode(ctx) {
 		return demoEffectiveRetention(nil), nil
 	}
 	resp, err := r.Clients.Commodore.ResetAssetRetention(ctx, &commodorepb.ResetAssetRetentionRequest{
 		TargetType: protoTargetType(input.TargetType),
-		TargetId:   input.TargetID,
+		TargetId:   targetID,
 	})
 	if err != nil {
 		if vErr := mapInvalidArgument(err); vErr != nil {
@@ -372,6 +380,18 @@ func demoEffectiveRetention(retentionDays *int) *model.EffectiveRetention {
 		out.RetentionUntil = &until
 	}
 	return out
+}
+
+// retentionTargetID returns the raw ID of a retention target of the given type.
+func retentionTargetID(target model.MediaRetentionTarget, id string) (string, error) {
+	switch target {
+	case model.MediaRetentionTargetClip:
+		return normalizeClipHash(id)
+	case model.MediaRetentionTargetVod:
+		return normalizeVodHash(id)
+	default:
+		return id, nil
+	}
 }
 
 // protoTargetType translates the GraphQL string enum to the wire-side proto

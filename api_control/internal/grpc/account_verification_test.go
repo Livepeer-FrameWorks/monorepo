@@ -42,7 +42,7 @@ func TestCreatePushTargetRefusedWhileUnverified(t *testing.T) {
 	defer done()
 	s.streamAdmissionBilling = trustBilling{unverified: true}
 	_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"),
-		&commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "twitch", TargetUri: "rtmp://live.example.com/app/key"})
+		&commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "twitch", TargetUri: "rtmp://live.example.com/app/key"})
 	wantVerificationRequired(t, err, "restream to other platforms")
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("refused create touched the database: %v", err)
@@ -55,10 +55,10 @@ func TestUpdatePushTargetEnableRefusedWhileUnverified(t *testing.T) {
 	defer done()
 	s.streamAdmissionBilling = trustBilling{unverified: true}
 	enabled := true
-	_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", IsEnabled: &enabled})
+	_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, IsEnabled: &enabled})
 	wantVerificationRequired(t, err, "restream to other platforms")
 	disabled := false
-	if _, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", IsEnabled: &disabled}); err != nil {
+	if _, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, IsEnabled: &disabled}); err != nil {
 		if _, _, refused := grpcutil.AccountVerificationRequired(err); refused {
 			t.Fatal("disabling a restream target was refused for an unverified account")
 		}
@@ -71,7 +71,7 @@ func TestGetStreamPushTargetsEmptyWhileUnverified(t *testing.T) {
 	s, mock, _, done := newPushTargetTestServer(t)
 	defer done()
 	s.streamAdmissionBilling = trustBilling{unverified: true}
-	resp, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: "s1", TenantId: testTenantID})
+	resp, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: someStreamID, TenantId: testTenantID})
 	if err != nil {
 		t.Fatal(err)
 	}

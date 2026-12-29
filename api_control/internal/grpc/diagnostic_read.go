@@ -8,6 +8,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (s *CommodoreServer) AdminRecordDiagnosticRead(ctx context.Context, req *co
 	}
 	switch req.GetKind() {
 	case "billing", "webhooks", "runtime-totals", "support", "tenant-inspect", "tenant-related", "tenant-erasure-preview", "tenant-export":
-		if _, targetErr := uuid.Parse(target); targetErr != nil {
+		if !globalid.IsUUID(target) {
 			return nil, status.Error(codes.InvalidArgument, "target must be a tenant UUID")
 		}
 	}

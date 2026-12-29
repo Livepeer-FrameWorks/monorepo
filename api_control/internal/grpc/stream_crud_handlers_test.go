@@ -19,7 +19,7 @@ import (
 func TestStreamFromConfigRowManagedSource(t *testing.T) {
 	s := &CommodoreServer{}
 	stream, err := s.streamFromConfigRow(commodoredb.StreamConfigRow{
-		ID: "s1", InternalName: "loop", StreamKey: "unused-secret", PlaybackID: "pb1",
+		ID: someStreamID, InternalName: "loop", StreamKey: "unused-secret", PlaybackID: "pb1",
 		Title: "Platform loop", IngestMode: "mist_native",
 		CreatedAt:                sql.NullTime{Time: fixedTS, Valid: true},
 		UpdatedAt:                sql.NullTime{Time: fixedTS, Valid: true},
@@ -117,7 +117,7 @@ func TestCreateStream(t *testing.T) {
 		mock.ExpectQuery("create_user_stream").
 			WithArgs(testTenantID, "u1", "My Stream").
 			WillReturnRows(sqlmock.NewRows([]string{"stream_id", "stream_key", "playback_id", "internal_name"}).
-				AddRow("s1", "key-1", "pb-1", "live+abc"))
+				AddRow(someStreamID, "key-1", "pb-1", "live+abc"))
 		expectDualEventInsert(mock, "stream.created", eventStreamCreated)
 		mock.ExpectCommit()
 
@@ -125,7 +125,7 @@ func TestCreateStream(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetId() != "s1" || resp.GetStreamKey() != "key-1" || resp.GetPlaybackId() != "pb-1" {
+		if resp.GetId() != someStreamID || resp.GetStreamKey() != "key-1" || resp.GetPlaybackId() != "pb-1" {
 			t.Errorf("response ids = (%s,%s,%s), want (s1,key-1,pb-1)", resp.GetId(), resp.GetStreamKey(), resp.GetPlaybackId())
 		}
 		if resp.GetIngestMode() != "push" {
@@ -146,7 +146,7 @@ func TestCreateStream(t *testing.T) {
 		mock.ExpectQuery("create_user_stream").
 			WithArgs(testTenantID, "u1", "Untitled Stream").
 			WillReturnRows(sqlmock.NewRows([]string{"stream_id", "stream_key", "playback_id", "internal_name"}).
-				AddRow("s1", "key-1", "pb-1", "live+abc"))
+				AddRow(someStreamID, "key-1", "pb-1", "live+abc"))
 		expectDualEventInsert(mock, "stream.created", eventStreamCreated)
 		mock.ExpectCommit()
 
@@ -163,7 +163,7 @@ func TestUpdateStream(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.UpdateStream(context.Background(), &commodorepb.UpdateStreamRequest{StreamId: "s1"})
+		_, err := s.UpdateStream(context.Background(), &commodorepb.UpdateStreamRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -178,10 +178,10 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnError(sql.ErrNoRows)
 		_, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", Name: proto.String("new"),
+			StreamId: someStreamID, Name: proto.String("new"),
 		})
 		wantCode(t, err, codes.NotFound)
 	})
@@ -192,11 +192,11 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", false))
 		_, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", IngestMode: proto.String("pull"),
+			StreamId: someStreamID, IngestMode: proto.String("pull"),
 		})
 		wantCode(t, err, codes.InvalidArgument)
 	})
@@ -205,7 +205,7 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", false))
 		mock.ExpectBegin()
@@ -213,23 +213,23 @@ func TestUpdateStream(t *testing.T) {
 			WithArgs(
 				true, "New Title", false, nil, false, false,
 				false, nil, false, nil, false, nil,
-				false, "", false, "", "s1", "u1", testTenantID,
+				false, "", false, "", someStreamID, "u1", testTenantID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 		// Trailing queryStream re-read.
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "New Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "New Title", nil,
 				false, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, nil, "INHERIT", ""))
 		expectStreamPlacementRead(mock, nil)
 
 		stream, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", Name: proto.String("New Title"),
+			StreamId: someStreamID, Name: proto.String("New Title"),
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -248,7 +248,7 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", true))
 		mock.ExpectBegin()
@@ -256,22 +256,22 @@ func TestUpdateStream(t *testing.T) {
 			WithArgs(
 				false, "", false, nil, false, false,
 				true, "fixed_interval", true, int64(600), false, nil,
-				false, "", false, "", "s1", "u1", testTenantID,
+				false, "", false, "", someStreamID, "u1", testTenantID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "Title", nil,
 				true, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, nil, "INHERIT", ""))
 		expectStreamPlacementRead(mock, nil)
 
 		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(600),
+			StreamId: someStreamID, DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(600),
 		}); err != nil {
 			t.Fatalf("ten-minute fixed interval refused: %v", err)
 		}
@@ -285,7 +285,7 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", true))
 		mock.ExpectQuery("SELECT dvr_chapter_interval_seconds").
@@ -295,22 +295,22 @@ func TestUpdateStream(t *testing.T) {
 			WithArgs(
 				false, "", false, nil, false, false,
 				true, "fixed_interval", false, nil, false, nil,
-				false, "", false, "", "s1", "u1", testTenantID,
+				false, "", false, "", someStreamID, "u1", testTenantID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "Title", nil,
 				true, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, nil, "INHERIT", ""))
 		expectStreamPlacementRead(mock, nil)
 
 		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"),
+			StreamId: someStreamID, DvrChapterMode: proto.String("fixed_interval"),
 		}); err != nil {
 			t.Fatalf("fixed_interval with a stored ten-minute interval refused: %v", err)
 		}
@@ -327,11 +327,11 @@ func TestUpdateStream(t *testing.T) {
 			s, mock, done := newMockServer(t)
 			defer done()
 			mock.ExpectQuery("ingest_mode, is_recording_enabled").
-				WithArgs("s1", "u1", testTenantID).
+				WithArgs(someStreamID, "u1", testTenantID).
 				WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 					AddRow("live+abc", "push", true))
 			_, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-				StreamId: "s1", DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(interval),
+				StreamId: someStreamID, DvrChapterMode: proto.String("fixed_interval"), DvrChapterIntervalSeconds: proto.Int32(interval),
 			})
 			wantCode(t, err, codes.InvalidArgument)
 			if err := mock.ExpectationsWereMet(); err != nil {
@@ -346,13 +346,13 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", false))
 		updateArgs := []driver.Value{
 			true, "New Title", false, nil, false, false,
 			false, nil, false, nil, false, nil,
-			false, "", false, "", "s1", "u1", testTenantID,
+			false, "", false, "", someStreamID, "u1", testTenantID,
 		}
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE commodore.streams SET").WithArgs(updateArgs...).
@@ -364,16 +364,16 @@ func TestUpdateStream(t *testing.T) {
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "New Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "New Title", nil,
 				false, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, nil, "INHERIT", ""))
 		expectStreamPlacementRead(mock, nil)
 
 		stream, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId: "s1", Name: proto.String("New Title"),
+			StreamId: someStreamID, Name: proto.String("New Title"),
 		})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
@@ -392,19 +392,19 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", false))
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "Title", nil,
 				false, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, nil, "INHERIT", ""))
 		expectStreamPlacementRead(mock, nil)
 
-		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{StreamId: "s1"}); err != nil {
+		if _, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{StreamId: someStreamID}); err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -416,7 +416,7 @@ func TestUpdateStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("ingest_mode, is_recording_enabled").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).
 				AddRow("live+abc", "push", false))
 		mock.ExpectBegin()
@@ -424,15 +424,15 @@ func TestUpdateStream(t *testing.T) {
 			WithArgs(
 				false, "", false, nil, false, false,
 				false, nil, false, nil, true, false,
-				false, "", false, "", "s1", "u1", testTenantID,
+				false, "", false, "", someStreamID, "u1", testTenantID,
 			).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 		mock.ExpectCommit()
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(pushFullRow().AddRow(
-				"s1", "live+abc", "key-1", "pb-1", "Title", nil,
+				someStreamID, "live+abc", "key-1", "pb-1", "Title", nil,
 				false, fixedTS, fixedTS, "push",
 				nil, nil, "{}", nil, false, nil, "{}", nil,
 				nil, nil, nil, nil, false, "INHERIT", ""))
@@ -440,7 +440,7 @@ func TestUpdateStream(t *testing.T) {
 
 		monitoring := commodorepb.MonitoringToggle_MONITORING_TOGGLE_OFF
 		stream, err := s.UpdateStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdateStreamRequest{
-			StreamId:   "s1",
+			StreamId:   someStreamID,
 			Monitoring: &monitoring,
 		})
 		if err != nil {
@@ -459,7 +459,7 @@ func TestDeleteStream(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.DeleteStream(context.Background(), &commodorepb.DeleteStreamRequest{StreamId: "s1"})
+		_, err := s.DeleteStream(context.Background(), &commodorepb.DeleteStreamRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -467,9 +467,9 @@ func TestDeleteStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("SELECT internal_name, title FROM commodore.streams").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnError(sql.ErrNoRows)
-		_, err := s.DeleteStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeleteStreamRequest{StreamId: "s1"})
+		_, err := s.DeleteStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeleteStreamRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.NotFound)
 	})
 
@@ -480,26 +480,26 @@ func TestDeleteStream(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("SELECT internal_name, title FROM commodore.streams").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"internal_name", "title"}).AddRow("live+abc", "My Stream"))
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE commodore.streams SET deleted_at").
-			WithArgs("s1", testTenantID).WillReturnResult(sqlmock.NewResult(0, 1))
-		expectStreamDeleteIngestStop(mock, "s1", testTenantID)
+			WithArgs(someStreamID, testTenantID).WillReturnResult(sqlmock.NewResult(0, 1))
+		expectStreamDeleteIngestStop(mock, someStreamID, testTenantID)
 		mock.ExpectExec("INSERT INTO commodore.media_placement_policies").
-			WithArgs(testTenantID, "s1").WillReturnResult(sqlmock.NewResult(0, 1))
+			WithArgs(testTenantID, someStreamID).WillReturnResult(sqlmock.NewResult(0, 1))
 		mock.ExpectQuery("INSERT INTO commodore.stream_cleanup_outbox").
-			WithArgs("s1", testTenantID).
-			WillReturnRows(sqlmock.NewRows([]string{"stream_id"}).AddRow("s1"))
+			WithArgs(someStreamID, testTenantID).
+			WillReturnRows(sqlmock.NewRows([]string{"stream_id"}).AddRow(someStreamID))
 		mock.ExpectCommit()
 		// nil QM ⇒ resolveFoghornForTenant errors ⇒ no finalize, no hard-delete, and NO terminal stream_deleted
 		// event (it is emitted only on actual finalization, never at soft-delete time).
 
-		resp, err := s.DeleteStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeleteStreamRequest{StreamId: "s1"})
+		resp, err := s.DeleteStream(ctxAs("u1", testTenantID, "owner"), &commodorepb.DeleteStreamRequest{StreamId: someStreamID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if resp.GetStreamId() != "s1" || resp.GetStreamTitle() != "My Stream" {
+		if resp.GetStreamId() != someStreamID || resp.GetStreamTitle() != "My Stream" {
 			t.Errorf("resp = (%s,%s), want (s1, My Stream)", resp.GetStreamId(), resp.GetStreamTitle())
 		}
 		if resp.GetDeletionStatus() != "deletion_pending" {
@@ -530,15 +530,15 @@ func TestListStreams(t *testing.T) {
 		mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
 			WithArgs("u1", testTenantID, false, "", int32(51)).
 			WillReturnRows(pushListRow().
-				AddRow("s1", "live+a", "k1", "pb1", "First", nil, false, fixedTS, fixedTS, "push", nil, nil, "{}", nil, false, nil, "{}", nil, nil, nil, nil, nil, nil, "INHERIT", "").
-				AddRow("s2", "live+b", "k2", "pb2", "Second", "desc", true, fixedTS, fixedTS, "push", nil, nil, "{}", nil, false, nil, "{}", nil, nil, nil, nil, nil, nil, "INHERIT", ""))
+				AddRow(someStreamID, "live+a", "k1", "pb1", "First", nil, false, fixedTS, fixedTS, "push", nil, nil, "{}", nil, false, nil, "{}", nil, nil, nil, nil, nil, nil, "INHERIT", "").
+				AddRow(someOtherStreamID, "live+b", "k2", "pb2", "Second", "desc", true, fixedTS, fixedTS, "push", nil, nil, "{}", nil, false, nil, "{}", nil, nil, nil, nil, nil, nil, "INHERIT", ""))
 		restricted, err := proto.Marshal(&placementpb.PolicySet{Revision: 1, Ingest: &placementpb.Rules{SchemaVersion: 1, Constraints: &placementpb.Constraints{
 			Allow: &placementpb.SelectorSet{Any: []*placementpb.Selector{{ClusterIds: []string{"edge-a"}, NodeIds: []string{"node-1"}}}},
 		}}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		expectStreamPlacementRead(mock, sqlmock.NewRows([]string{"stream_id", "revision", "policy_payload"}).AddRow("s1", int64(1), restricted))
+		expectStreamPlacementRead(mock, sqlmock.NewRows([]string{"stream_id", "revision", "policy_payload"}).AddRow(someStreamID, int64(1), restricted))
 
 		resp, err := s.ListStreams(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListStreamsRequest{})
 		if err != nil {
@@ -547,7 +547,7 @@ func TestListStreams(t *testing.T) {
 		if len(resp.GetStreams()) != 2 {
 			t.Fatalf("got %d streams, want 2", len(resp.GetStreams()))
 		}
-		if resp.GetStreams()[0].GetStreamId() != "s1" || resp.GetStreams()[1].GetTitle() != "Second" {
+		if resp.GetStreams()[0].GetStreamId() != someStreamID || resp.GetStreams()[1].GetTitle() != "Second" {
 			t.Errorf("unexpected mapping: %+v", resp.GetStreams())
 		}
 		first, second := resp.GetStreams()[0].GetSourceLocation(), resp.GetStreams()[1].GetSourceLocation()
@@ -592,8 +592,8 @@ func TestListStreamMonitoringMapsNullableToggle(t *testing.T) {
 	mock.ExpectQuery("SELECT id::text AS stream_id, internal_name, monitoring_enabled").
 		WithArgs(testTenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "internal_name", "monitoring_enabled"}).
-			AddRow("s1", "live+a", nil).
-			AddRow("s2", "live+b", true).
+			AddRow(someStreamID, "live+a", nil).
+			AddRow(someOtherStreamID, "live+b", true).
 			AddRow("s3", "live+c", false))
 
 	resp, err := s.ListStreamMonitoring(serviceCtx(), &commodorepb.ListStreamMonitoringRequest{TenantId: testTenantID})

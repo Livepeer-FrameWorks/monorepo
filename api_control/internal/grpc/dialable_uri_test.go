@@ -36,8 +36,8 @@ func TestStoredTargetsLeaveCommodoreInTheFormThatIsChecked(t *testing.T) {
 	t.Run("target list", func(t *testing.T) {
 		s, mock, enc, done := newPushTargetTestServer(t)
 		defer done()
-		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("s1", testTenantID).WillReturnRows(rows(t, enc.Encrypt))
-		resp, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: "s1", TenantId: testTenantID})
+		mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, testTenantID).WillReturnRows(rows(t, enc.Encrypt))
+		resp, err := s.GetStreamPushTargets(pushTargetServiceContext(), &commodorepb.GetStreamPushTargetsRequest{StreamId: someStreamID, TenantId: testTenantID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,8 +49,8 @@ func TestStoredTargetsLeaveCommodoreInTheFormThatIsChecked(t *testing.T) {
 	t.Run("signed push targets", func(t *testing.T) {
 		s, mock, pushKeys, _ := verificationSecretServer(t)
 		s.logger = logging.NewLogger()
-		mock.ExpectQuery("FROM commodore.push_targets").WithArgs("stream-1", "tenant-1").WillReturnRows(rows(t, pushKeys.Encrypt))
-		secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", "stream-1", "tenant-1", "push", false)
+		mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, "tenant-1").WillReturnRows(rows(t, pushKeys.Encrypt))
+		secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", someStreamID, "tenant-1", "push", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -76,11 +76,11 @@ func TestStoredPullSourceLeavesCommodoreInTheFormThatIsChecked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			mock.ExpectQuery("FROM commodore.stream_pull_sources").WithArgs("stream-1").
+			mock.ExpectQuery("FROM commodore.stream_pull_sources").WithArgs(someStreamID).
 				WillReturnRows(sqlmock.NewRows([]string{"source_uri_enc", "enabled", "allowed_cluster_ids"}).AddRow(stored, true, "{cluster-a}"))
-			mock.ExpectQuery("FROM commodore.push_targets").WithArgs("stream-1", "tenant-1").
+			mock.ExpectQuery("FROM commodore.push_targets").WithArgs(someStreamID, "tenant-1").
 				WillReturnRows(sqlmock.NewRows([]string{"id", "platform", "name", "target_uri", "video_choice"}))
-			secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", "stream-1", "tenant-1", "pull", false)
+			secret, err := s.compileLiveStreamSecret(context.Background(), "live:stream-1", someStreamID, "tenant-1", "pull", false)
 			if err != nil {
 				t.Fatal(err)
 			}

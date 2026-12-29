@@ -20,16 +20,16 @@ func TestRecordPullSourceEventResolvedStampsActiveIngestCluster(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectExec("INSERT INTO commodore.pull_source_events").
-		WithArgs("tenant-1", "stream-1", "internal-1", "resolved", "media-eu-1").
+		WithArgs("tenant-1", someStreamID, "internal-1", "resolved", "media-eu-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	mock.ExpectExec("UPDATE commodore.streams").
-		WithArgs("media-eu-1", pullClaimToken("stream-1"), "stream-1", "tenant-1", int64(activeIngestLease.Seconds())).
+		WithArgs("media-eu-1", pullClaimToken(someStreamID), someStreamID, "tenant-1", int64(activeIngestLease.Seconds())).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	_, err = server.RecordPullSourceEvent(serviceCtx(), &commodorepb.RecordPullSourceEventRequest{
 		TenantId:     "tenant-1",
-		StreamId:     "stream-1",
+		StreamId:     someStreamID,
 		InternalName: "internal-1",
 		EventKind:    "resolved",
 		Detail:       "media-eu-1",
@@ -50,13 +50,13 @@ func TestRecordPullSourceEventNonResolvedOnlyLogsEvent(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectExec("INSERT INTO commodore.pull_source_events").
-		WithArgs("tenant-1", "stream-1", "internal-1", "disabled", "").
+		WithArgs("tenant-1", someStreamID, "internal-1", "disabled", "").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	server := &CommodoreServer{db: db, logger: logrus.New()}
 	_, err = server.RecordPullSourceEvent(serviceCtx(), &commodorepb.RecordPullSourceEventRequest{
 		TenantId:     "tenant-1",
-		StreamId:     "stream-1",
+		StreamId:     someStreamID,
 		InternalName: "internal-1",
 		EventKind:    "disabled",
 	})
@@ -82,7 +82,7 @@ func TestRecordPullSourceEvent_RejectsNonServiceAuth(t *testing.T) {
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
 	_, err = server.RecordPullSourceEvent(ctx, &commodorepb.RecordPullSourceEventRequest{
 		TenantId:     "tenant-1",
-		StreamId:     "stream-1",
+		StreamId:     someStreamID,
 		InternalName: "internal-1",
 		EventKind:    "resolved",
 		Detail:       "media-eu-1",

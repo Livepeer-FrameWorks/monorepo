@@ -15,7 +15,7 @@ import (
 )
 
 func retentionAuthCtx(tenant string) context.Context {
-	ctx := context.WithValue(context.Background(), ctxkeys.KeyUserID, "user-1")
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyUserID, someUserID)
 	ctx = context.WithValue(ctx, ctxkeys.KeyTenantID, tenant)
 	ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "jwt")
 	return context.WithValue(ctx, ctxkeys.KeyRole, "owner")
@@ -28,7 +28,7 @@ func expectPolicyReadback(mock sqlmock.Sqlmock, tenant string, dvr int32) {
 		WillReturnRows(sqlmock.NewRows([]string{
 			"default_vod_retention_days", "default_dvr_retention_days",
 			"default_clip_retention_days", "updated_by", "updated_at",
-			"keep_vod_originals"}).AddRow(nil, dvr, nil, "user-1", time.Unix(1_700_000_000, 0), nil))
+			"keep_vod_originals"}).AddRow(nil, dvr, nil, someUserID, time.Unix(1_700_000_000, 0), nil))
 }
 
 func TestSetMediaRetentionPolicy_SetUnderCap(t *testing.T) {
@@ -40,7 +40,7 @@ func TestSetMediaRetentionPolicy_SetUnderCap(t *testing.T) {
 	// event commits in the same transaction.
 	mock.ExpectBegin()
 	mock.ExpectExec(`INSERT INTO commodore\.tenant_media_retention_policies`).
-		WithArgs(tenant, false, nil, true, int32(7), false, nil, "user-1").
+		WithArgs(tenant, false, nil, true, int32(7), false, nil, someUserID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLegacyEventInsert(mock, eventRetentionPolicyChanged)
 	mock.ExpectCommit()
@@ -70,7 +70,7 @@ func TestSetMediaRetentionPolicy_Clear(t *testing.T) {
 	// clear=true → no entitlement lookup, NULL upsert.
 	mock.ExpectBegin()
 	mock.ExpectExec(`INSERT INTO commodore\.tenant_media_retention_policies`).
-		WithArgs(tenant, false, nil, true, nil, false, nil, "user-1").
+		WithArgs(tenant, false, nil, true, nil, false, nil, someUserID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLegacyEventInsert(mock, eventRetentionPolicyChanged)
 	mock.ExpectCommit()
@@ -154,7 +154,7 @@ func TestSetMediaRetentionPolicy_AcceptsOwnerAPITokenWithBillingWrite(t *testing
 
 	mock.ExpectBegin()
 	mock.ExpectExec(`INSERT INTO commodore\.tenant_media_retention_policies`).
-		WithArgs(tenant, false, nil, true, int32(7), false, nil, "user-1").
+		WithArgs(tenant, false, nil, true, int32(7), false, nil, someUserID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	expectLegacyEventInsert(mock, eventRetentionPolicyChanged)
 	mock.ExpectCommit()
@@ -178,7 +178,7 @@ func TestRetentionOverrideWritersUseStreamsWrite(t *testing.T) {
 		call func(*CommodoreServer, context.Context) error
 	}{
 		{"stream", func(s *CommodoreServer, ctx context.Context) error {
-			_, err := s.SetStreamRetentionOverrides(ctx, &commodorepb.SetStreamRetentionOverridesRequest{StreamId: "stream-1"})
+			_, err := s.SetStreamRetentionOverrides(ctx, &commodorepb.SetStreamRetentionOverridesRequest{StreamId: someStreamID})
 			return err
 		}},
 	}

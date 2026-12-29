@@ -110,7 +110,7 @@ func TestHandleChat_WithTenantIDPassesValidation(t *testing.T) {
 
 	// CreateConversation will run an INSERT; make it return a conversation ID.
 	mock.ExpectQuery("INSERT INTO skipper\\.skipper_conversations").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("conv-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(someConversationID))
 
 	w := httptest.NewRecorder()
 	c, _ := newTestContext(w)
@@ -189,12 +189,12 @@ func TestHandleUpdateConversation_InvalidJSON(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := newTestContext(w)
 
-	req := httptest.NewRequest(http.MethodPatch, "/conversations/conv-1", strings.NewReader("{bad json"))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/conversations/"+someConversationID, strings.NewReader("{bad json"))
 	req.Header.Set("Content-Type", "application/json")
 	ctx := skipper.WithTenantID(context.Background(), "tenant-a")
 	ctx = skipper.WithUserID(ctx, "user-a")
 	c.Request = req.WithContext(ctx)
-	c.Params = gin.Params{{Key: "id", Value: "conv-1"}}
+	c.Params = gin.Params{{Key: "id", Value: someConversationID}}
 
 	handler := &ChatHandler{}
 	handler.HandleUpdateConversation(c)
@@ -215,12 +215,12 @@ func TestHandleUpdateConversation_EmptyTitleAfterTrim(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := newTestContext(w)
 
-	req := httptest.NewRequest(http.MethodPatch, "/conversations/conv-1", strings.NewReader(`{"title":"   "}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/conversations/"+someConversationID, strings.NewReader(`{"title":"   "}`))
 	req.Header.Set("Content-Type", "application/json")
 	ctx := skipper.WithTenantID(context.Background(), "tenant-a")
 	ctx = skipper.WithUserID(ctx, "user-a")
 	c.Request = req.WithContext(ctx)
-	c.Params = gin.Params{{Key: "id", Value: "conv-1"}}
+	c.Params = gin.Params{{Key: "id", Value: someConversationID}}
 
 	handler := &ChatHandler{}
 	handler.HandleUpdateConversation(c)
@@ -245,18 +245,18 @@ func TestHandleUpdateConversation_TrimmedTitlePersists(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectExec("UPDATE skipper\\.skipper_conversations").
-		WithArgs("New title", "conv-1", "tenant-a", "user-a").
+		WithArgs("New title", someConversationID, "tenant-a", "user-a").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	w := httptest.NewRecorder()
 	c, _ := newTestContext(w)
 
-	req := httptest.NewRequest(http.MethodPatch, "/conversations/conv-1", strings.NewReader(`{"title":"  New title  "}`))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/conversations/"+someConversationID, strings.NewReader(`{"title":"  New title  "}`))
 	req.Header.Set("Content-Type", "application/json")
 	ctx := skipper.WithTenantID(context.Background(), "tenant-a")
 	ctx = skipper.WithUserID(ctx, "user-a")
 	c.Request = req.WithContext(ctx)
-	c.Params = gin.Params{{Key: "id", Value: "conv-1"}}
+	c.Params = gin.Params{{Key: "id", Value: someConversationID}}
 
 	handler := &ChatHandler{
 		Conversations: NewConversationStore(db),
@@ -310,7 +310,7 @@ func TestHandleChat_UsageLoggerCapturesTokens(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery("INSERT INTO skipper\\.skipper_conversations").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("conv-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(someConversationID))
 
 	mock.ExpectQuery("SELECT id, conversation_id, role, content, confidence, sources, tools_used, confidence_blocks, token_count_input, token_count_output, created_at").
 		WillReturnRows(sqlmock.NewRows([]string{
@@ -377,7 +377,7 @@ func TestHandleChat_UsageLoggerCapturesTokens(t *testing.T) {
 	if event.UserID != "user-a" {
 		t.Fatalf("expected user-a, got %q", event.UserID)
 	}
-	if event.ConversationID != "conv-1" {
+	if event.ConversationID != someConversationID {
 		t.Fatalf("expected conv-1, got %q", event.ConversationID)
 	}
 	if event.TokensIn == 0 || event.TokensOut == 0 {
@@ -777,17 +777,17 @@ func TestHandleChat_OrchestratorErrorSendsErrorBeforeDone(t *testing.T) {
 	defer db.Close()
 
 	mock.ExpectQuery("INSERT INTO skipper\\.skipper_conversations").
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("conv-1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(someConversationID))
 	mock.ExpectQuery("SELECT id, conversation_id, role, content, confidence, sources, tools_used, confidence_blocks, token_count_input, token_count_output, created_at").
-		WithArgs("conv-1", "tenant-a", sqlmock.AnyArg()).
+		WithArgs(someConversationID, "tenant-a", sqlmock.AnyArg()).
 		WillReturnRows(sqlmock.NewRows([]string{
 			"id", "conversation_id", "role", "content", "confidence", "sources", "tools_used", "confidence_blocks", "token_count_input", "token_count_output", "created_at",
 		}))
 	mock.ExpectQuery("INSERT INTO skipper\\.skipper_messages").
-		WithArgs("conv-1", "user", "hello", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), 1, 0, "tenant-a").
+		WithArgs(someConversationID, "user", "hello", "", sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), 1, 0, "tenant-a").
 		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("message-id"))
 	mock.ExpectExec("UPDATE skipper\\.skipper_conversations").
-		WithArgs("conv-1", "tenant-a").
+		WithArgs(someConversationID, "tenant-a").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	w := httptest.NewRecorder()

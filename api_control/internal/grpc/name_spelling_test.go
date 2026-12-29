@@ -170,7 +170,7 @@ func TestAccountLookupTriesTheStoredSpellings(t *testing.T) {
 			if i < len(tc.lookup)-1 {
 				query.WillReturnError(sql.ErrNoRows)
 			} else {
-				query.WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow("user-1", "tenant-1", true, nil))
+				query.WillReturnRows(sqlmock.NewRows([]string{"id", "tenant_id", "verified", "token_expires_at"}).AddRow(someUserID, "tenant-1", true, nil))
 			}
 		}
 		if _, err := s.requeueVerification(context.Background(), tc.typed); err != nil {
@@ -217,10 +217,10 @@ func TestDestinationsRefuseEverySpellingOfABlockedHost(t *testing.T) {
 		}
 		ctx := ctxAs("u1", testTenantID, "owner")
 		uri := "rtmp://" + host + "/live/key"
-		if _, err := s.CreatePushTarget(ctx, &commodorepb.CreatePushTargetRequest{StreamId: "s1", Name: "n", TargetUri: uri}); status.Code(err) != codes.PermissionDenied {
+		if _, err := s.CreatePushTarget(ctx, &commodorepb.CreatePushTargetRequest{StreamId: someStreamID, Name: "n", TargetUri: uri}); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("CreatePushTarget on %+q = %v, want PermissionDenied", host, err)
 		}
-		if _, err := s.UpdatePushTarget(ctx, &commodorepb.UpdatePushTargetRequest{Id: "pt1", TargetUri: &uri}); status.Code(err) != codes.PermissionDenied {
+		if _, err := s.UpdatePushTarget(ctx, &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, TargetUri: &uri}); status.Code(err) != codes.PermissionDenied {
 			t.Errorf("UpdatePushTarget on %+q = %v, want PermissionDenied", host, err)
 		}
 		_, err := s.CreateStream(ctx, &commodorepb.CreateStreamRequest{

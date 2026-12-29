@@ -441,3 +441,20 @@ func TestKeysetBuilder(t *testing.T) {
 		}
 	})
 }
+
+func TestParseUUIDRefusesACursorOfAnotherKind(t *testing.T) {
+	const id = "550e8400-e29b-41d4-a716-446655440000"
+	now := time.Now()
+	for _, tt := range []struct {
+		id      string
+		refused bool
+	}{{id, false}, {"bogus", true}, {"urn:uuid:" + id, true}} {
+		cursor := EncodeCursor(now, tt.id)
+		if _, err := ParseUUID(&commonpb.CursorPaginationRequest{First: 10, After: &cursor}); (err != nil) != tt.refused {
+			t.Errorf("cursor ID %q: err = %v, want refused = %t", tt.id, err, tt.refused)
+		}
+	}
+	if params, err := ParseUUID(nil); err != nil || params.Cursor != nil {
+		t.Errorf("a first page = %+v, %v", params, err)
+	}
+}

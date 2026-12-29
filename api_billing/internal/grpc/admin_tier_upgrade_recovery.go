@@ -13,6 +13,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	internalv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -30,7 +31,7 @@ func (s *PurserServer) AdminRecoverTierUpgrade(ctx context.Context, r *purserpb.
 	if _, err := uuid.Parse(r.GetTenantId()); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	if _, err := uuid.Parse(r.GetUpgradeId()); err != nil {
+	if !globalid.IsUUID(r.GetUpgradeId()) {
 		return nil, status.Error(codes.InvalidArgument, "upgrade_id must be a UUID")
 	}
 	if r.GetConfirmed() && strings.TrimSpace(r.GetReason()) == "" {

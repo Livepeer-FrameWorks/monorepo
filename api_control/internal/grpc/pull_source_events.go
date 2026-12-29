@@ -7,6 +7,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -42,6 +43,9 @@ func (s *CommodoreServer) RecordPullSourceEvent(ctx context.Context, req *commod
 	}
 	if req.GetEventKind() == "" {
 		return nil, status.Error(codes.InvalidArgument, "event_kind is required")
+	}
+	if req.GetStreamId() != "" && !globalid.IsUUID(req.GetStreamId()) {
+		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
 	queries := commodoredb.New(s.db)
 	if execErr := queries.InsertPullSourceEvent(ctx, commodoredb.InsertPullSourceEventParams{
@@ -87,6 +91,9 @@ func (s *CommodoreServer) ListPullSourceEvents(ctx context.Context, req *commodo
 	}
 	if req.GetStreamId() == "" && req.GetInternalName() == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id or internal_name is required")
+	}
+	if req.GetStreamId() != "" && !globalid.IsUUID(req.GetStreamId()) {
+		return &commodorepb.ListPullSourceEventsResponse{}, nil
 	}
 	limit := int(req.GetLimit())
 	if limit <= 0 {

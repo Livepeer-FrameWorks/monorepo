@@ -26,7 +26,11 @@ func placementPreviewInput(in model.PreviewMediaPlacementInput) (*placementpb.Pr
 	if !in.Verb.IsValid() {
 		return nil, fmt.Errorf("valid preview verb is required")
 	}
-	out := &placementpb.PreviewRequest{Scope: scope, Verb: placementpb.Verb_VERB_INGEST, StreamId: placementString(in.StreamID), Protocol: placementString(in.Protocol)}
+	streamID, err := normalizeStreamID(placementString(in.StreamID))
+	if err != nil {
+		return nil, err
+	}
+	out := &placementpb.PreviewRequest{Scope: scope, Verb: placementpb.Verb_VERB_INGEST, StreamId: streamID, Protocol: placementString(in.Protocol)}
 	if in.Verb == model.MediaPlacementVerbServe {
 		out.Verb = placementpb.Verb_VERB_SERVE
 	}

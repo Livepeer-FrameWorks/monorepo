@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/webhooksig"
 
 	"github.com/google/uuid"
@@ -120,7 +121,7 @@ func (s *Store) newSecret() (webhooksig.Key, string, error) {
 
 // GetEndpoint returns one endpoint of the tenant.
 func (s *Store) GetEndpoint(ctx context.Context, tenantID, endpointID string) (Endpoint, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, ErrNotFound
 	}
 	return scanEndpoint(s.DB.QueryRowContext(ctx, `SELECT `+endpointColumns+` FROM bosun.webhook_endpoints e WHERE e.tenant_id = $1 AND e.id = $2`, tenantID, endpointID))
@@ -153,7 +154,7 @@ type EndpointUpdate struct {
 
 // UpdateEndpoint changes an endpoint's URL, description, or event types.
 func (s *Store) UpdateEndpoint(ctx context.Context, tenantID, endpointID string, in EndpointUpdate) (Endpoint, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, ErrNotFound
 	}
 	var eventTypes any
@@ -173,7 +174,7 @@ func (s *Store) UpdateEndpoint(ctx context.Context, tenantID, endpointID string,
 // DeleteEndpoint deletes an endpoint with its secrets, deliveries, and
 // attempts.
 func (s *Store) DeleteEndpoint(ctx context.Context, tenantID, endpointID string) error {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return ErrNotFound
 	}
 	return s.inTx(ctx, func(tx *sql.Tx) error {
@@ -199,7 +200,7 @@ func (s *Store) DeleteEndpoint(ctx context.Context, tenantID, endpointID string)
 // streak. Deliveries skipped while it was disabled stay skipped. Enabling an
 // enabled endpoint changes nothing.
 func (s *Store) EnableEndpoint(ctx context.Context, tenantID, endpointID string) (Endpoint, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, ErrNotFound
 	}
 	ep, err := scanEndpoint(s.DB.QueryRowContext(ctx, `
@@ -217,7 +218,7 @@ func (s *Store) EnableEndpoint(ctx context.Context, tenantID, endpointID string)
 // DisableEndpoint disables an endpoint on the tenant's request and skips its
 // pending deliveries. Disabling a disabled endpoint changes nothing.
 func (s *Store) DisableEndpoint(ctx context.Context, tenantID, endpointID string) (Endpoint, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, ErrNotFound
 	}
 	var ep Endpoint
@@ -248,7 +249,7 @@ type OperatorDisable struct {
 // records the operator's reason with it. It also skips deliveries still pending
 // for an endpoint that is already disabled.
 func (s *Store) DisableEndpointByOperator(ctx context.Context, tenantID, endpointID, actorUserID, reason string) (OperatorDisable, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return OperatorDisable{}, ErrNotFound
 	}
 	var out OperatorDisable
@@ -371,7 +372,7 @@ func skipPendingTx(ctx context.Context, tx *sql.Tx, tenantID, endpointID string)
 // keeps signing for PreviousSecretValidity unless revokePrevious is set; an
 // older previous secret is dropped either way.
 func (s *Store) RotateSecret(ctx context.Context, tenantID, endpointID string, revokePrevious bool) (Endpoint, webhooksig.Key, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, nil, ErrNotFound
 	}
 	key, ciphertext, secretErr := s.newSecret()
@@ -460,7 +461,7 @@ func (s *Store) SigningKeys(ctx context.Context, tenantID, endpointID string) ([
 // ErrTestRateLimited when one ran within TestInterval, and with
 // ErrTenantTestRateLimited when the tenant used up TenantTestLimit.
 func (s *Store) ClaimTestSlot(ctx context.Context, tenantID, endpointID string) (Endpoint, error) {
-	if _, err := uuid.Parse(endpointID); err != nil {
+	if !globalid.IsUUID(endpointID) {
 		return Endpoint{}, ErrNotFound
 	}
 	var ep Endpoint

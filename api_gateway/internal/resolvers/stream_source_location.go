@@ -8,6 +8,7 @@ import (
 	"frameworks/api_gateway/graph/model"
 	"frameworks/api_gateway/internal/middleware"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 )
@@ -18,7 +19,11 @@ var errSourceLocationUnavailable = errors.New("stream source location is unavail
 // errors that do not need tenant facts are rejected here; entitlement, node
 // ownership and private-source consent are checked by Commodore.
 func SourceLocationInputToProto(input *model.SourceLocationInput) (*commodorepb.StreamSourceLocation, *model.ValidationError) {
-	out := &commodorepb.StreamSourceLocation{AvoidNodeIds: trimmedIDs(input.AvoidNodeIds)}
+	avoid, err := normalizeGlobalIDs(trimmedIDs(input.AvoidNodeIds), globalid.TypeInfrastructureNode)
+	if err != nil {
+		return nil, &model.ValidationError{Message: err.Error(), Field: strPtr("sourceLocation.avoidNodeIds")}
+	}
+	out := &commodorepb.StreamSourceLocation{AvoidNodeIds: avoid}
 	switch input.Mode {
 	case model.SourceLocationModeAny:
 		if len(input.Clusters) != 0 || len(out.AvoidNodeIds) != 0 {
@@ -34,9 +39,14 @@ func SourceLocationInputToProto(input *model.SourceLocationInput) (*commodorepb.
 			if cluster == nil || strings.TrimSpace(cluster.ClusterID) == "" {
 				return nil, &model.ValidationError{Message: "every source location cluster needs a cluster ID", Field: strPtr("sourceLocation.clusters")}
 			}
+			clusterID, clusterErr := normalizeGlobalID(strings.TrimSpace(cluster.ClusterID), globalid.TypeCluster)
+			nodeIDs, nodeErr := normalizeGlobalIDs(trimmedIDs(cluster.NodeIds), globalid.TypeInfrastructureNode)
+			if idErr := errors.Join(clusterErr, nodeErr); idErr != nil {
+				return nil, &model.ValidationError{Message: idErr.Error(), Field: strPtr("sourceLocation.clusters")}
+			}
 			out.Clusters = append(out.Clusters, &commodorepb.SourceLocationCluster{
-				ClusterId: strings.TrimSpace(cluster.ClusterID),
-				NodeIds:   trimmedIDs(cluster.NodeIds),
+				ClusterId: clusterID,
+				NodeIds:   nodeIDs,
 			})
 		}
 	default:

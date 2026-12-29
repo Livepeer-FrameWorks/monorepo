@@ -10,10 +10,10 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	mediaauthoritypb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_authority"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -164,14 +164,14 @@ func (s *CommodoreServer) resolveFetchedMediaAuthority(ctx context.Context, req 
 	switch lookup := req.GetLookup().(type) {
 	case *commodorepb.FetchMediaAuthorityRequest_TenantId:
 		tenantID := strings.TrimSpace(lookup.TenantId)
-		if _, err := uuid.Parse(tenantID); err != nil {
+		if !globalid.IsUUID(tenantID) {
 			return fetchedMediaAuthority{}, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 		}
 		return fetchedMediaAuthority{tenantID: tenantID}, nil
 	case *commodorepb.FetchMediaAuthorityRequest_AuthorityId:
 		target := mediaObjectAuthorityTarget(strings.TrimSpace(lookup.AuthorityId))
 		objectID := target.ObjectID()
-		if _, err := uuid.Parse(objectID); err != nil {
+		if !globalid.IsUUID(objectID) {
 			return fetchedMediaAuthority{}, status.Error(codes.InvalidArgument, "authority_id does not name a media object")
 		}
 		tenantID, err := s.fetchedMediaObjectTenant(ctx, queries, target.Kind, objectID, strings.TrimSpace(lookup.AuthorityId))
@@ -322,7 +322,7 @@ func (s *CommodoreServer) ReportMediaAuthorityUse(ctx context.Context, req *comm
 		if (kind != "tenant" && kind != "media_object") || id == "" || len(id) > 255 {
 			continue
 		}
-		if _, err := uuid.Parse(tenantID); err != nil {
+		if !globalid.IsUUID(tenantID) {
 			continue
 		}
 		if err := s.recordMediaAuthorityUse(ctx, kind, id, tenantID); err != nil {

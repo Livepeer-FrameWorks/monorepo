@@ -276,11 +276,11 @@ func TestHandleCrawlStatusTenantIsolation(t *testing.T) {
 
 	// The query must include both job ID and tenant_id, enforcing tenant isolation.
 	mock.ExpectQuery("SELECT.*FROM skipper\\.skipper_crawl_jobs WHERE id = \\$1 AND tenant_id = \\$2").
-		WithArgs("job-123", "tenant-isolated").
+		WithArgs(someJobID, "tenant-isolated").
 		WillReturnError(sql.ErrNoRows)
 
 	router := operatorRouter(api, "tenant-isolated")
-	req := httptest.NewRequest(http.MethodGet, "/crawl/job-123", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crawl/"+someJobID, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -301,14 +301,14 @@ func TestHandleCrawlStatusReturnsJob(t *testing.T) {
 	finished := time.Date(2025, 1, 15, 10, 5, 0, 0, time.UTC)
 
 	rows := sqlmock.NewRows([]string{"id", "tenant_id", "sitemap_url", "status", "error", "started_at", "finished_at"}).
-		AddRow("job-456", "tenant-ok", "https://example.com/sitemap.xml", "completed", nil, started, finished)
+		AddRow(someJobID, "tenant-ok", "https://example.com/sitemap.xml", "completed", nil, started, finished)
 
 	mock.ExpectQuery("SELECT.*FROM skipper\\.skipper_crawl_jobs WHERE id = \\$1 AND tenant_id = \\$2").
-		WithArgs("job-456", "tenant-ok").
+		WithArgs(someJobID, "tenant-ok").
 		WillReturnRows(rows)
 
 	router := operatorRouter(api, "tenant-ok")
-	req := httptest.NewRequest(http.MethodGet, "/crawl/job-456", nil)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/crawl/"+someJobID, nil)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, req)
 
@@ -320,7 +320,7 @@ func TestHandleCrawlStatusReturnsJob(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &job); err != nil {
 		t.Fatalf("json decode: %v", err)
 	}
-	if job.ID != "job-456" {
+	if job.ID != someJobID {
 		t.Errorf("expected id=job-456, got %s", job.ID)
 	}
 	if job.Status != "completed" {
@@ -456,10 +456,11 @@ func TestResolveTenantID(t *testing.T) {
 		wantID   string
 		wantOK   bool
 	}{
-		{"explicit wins (service)", "explicit-t", "header-t", "ctx-t", "service", "explicit-t", true},
-		{"header fallback (service)", "", "header-t", "ctx-t", "service", "header-t", true},
-		{"explicit ignored (non-service)", "explicit-t", "", "ctx-t", "admin", "ctx-t", true},
+		{"explicit wins (service)", explicitTenantID, headerTenantID, "ctx-t", "service", explicitTenantID, true},
+		{"header fallback (service)", "", headerTenantID, "ctx-t", "service", headerTenantID, true},
+		{"explicit ignored (non-service)", explicitTenantID, "", "ctx-t", "admin", "ctx-t", true},
 		{"context fallback", "", "", "ctx-t", "", "ctx-t", true},
+		{"malformed explicit (service)", "explicit-t", "", "ctx-t", "service", "explicit-t", false},
 		{"none", "", "", "", "", "", false},
 	}
 

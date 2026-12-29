@@ -15,6 +15,7 @@ import (
 	"frameworks/api_consultant/internal/database/skipperdb"
 	"frameworks/api_consultant/internal/skipper"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -413,6 +414,10 @@ func (a *AdminAPI) handleCrawlStatus(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id is required"})
 		return
 	}
+	if !globalid.IsUUID(jobID) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "job not found"})
+		return
+	}
 	row, err := a.queries.GetCrawlJob(c.Request.Context(), skipperdb.GetCrawlJobParams{ID: jobID, TenantID: tenantID})
 	if errors.Is(err, sql.ErrNoRows) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "job not found"})
@@ -460,6 +465,10 @@ func (a *AdminAPI) handleCancelCrawl(c *gin.Context) {
 	tenantID, ok := resolveTenantID(c, "")
 	if !ok {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "tenant_id is required"})
+		return
+	}
+	if !globalid.IsUUID(jobID) {
+		c.JSON(http.StatusNotFound, gin.H{"error": "job not found"})
 		return
 	}
 
@@ -534,10 +543,10 @@ func resolveTenantID(c *gin.Context, explicit string) (string, bool) {
 	// Only the internal "service" role may target a different tenant.
 	if role == "service" {
 		if t := strings.TrimSpace(explicit); t != "" {
-			return t, true
+			return t, globalid.IsUUID(t)
 		}
 		if t := strings.TrimSpace(c.GetHeader("X-Tenant-Id")); t != "" {
-			return t, true
+			return t, globalid.IsUUID(t)
 		}
 	}
 

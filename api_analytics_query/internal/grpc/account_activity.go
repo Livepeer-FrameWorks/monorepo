@@ -10,9 +10,9 @@ import (
 
 	"frameworks/api_analytics_query/internal/database/periscopequerydb"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -171,7 +171,7 @@ func (c accountActivityCursor) valid() error {
 		return status.Errorf(codes.InvalidArgument, "limit must be at most %d", accountActivityMaxLimit)
 	}
 	if c.Tenant != "" {
-		if _, err := uuid.Parse(c.Tenant); err != nil {
+		if !globalid.IsUUID(c.Tenant) {
 			return status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 		}
 	}

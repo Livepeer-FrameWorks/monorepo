@@ -11,6 +11,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	"frameworks/api_billing/internal/handlers"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/billing"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
@@ -183,7 +184,7 @@ func (s *PurserServer) AdminRecordInvoicePayment(ctx context.Context, req *purse
 	if _, err := uuid.Parse(tenantID); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	if _, err := uuid.Parse(invoiceID); err != nil {
+	if !globalid.IsUUID(invoiceID) {
 		return nil, status.Error(codes.InvalidArgument, "invoice_id must be a UUID")
 	}
 	if reference == "" {

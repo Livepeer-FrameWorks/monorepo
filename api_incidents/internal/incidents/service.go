@@ -15,11 +15,11 @@ import (
 	"frameworks/api_incidents/internal/database/lookoutdb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/serviceevents"
 
-	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -310,7 +310,7 @@ func nullString(value string) sql.NullString {
 // assignee columns never fail the ::uuid cast.
 func uuidParam(value string) sql.NullString {
 	value = strings.TrimSpace(value)
-	if _, err := uuid.Parse(value); err != nil {
+	if !globalid.IsUUID(value) {
 		return sql.NullString{}
 	}
 	return sql.NullString{String: value, Valid: true}

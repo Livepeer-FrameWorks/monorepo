@@ -12,6 +12,7 @@ import (
 
 	"frameworks/api_billing/internal/database/purserdb"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 	"github.com/google/uuid"
@@ -58,7 +59,7 @@ func (s *PurserServer) AdminListBillingTaxReviews(ctx context.Context, req *purs
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
 	if req.GetAfterId() != "" {
-		if _, err := uuid.Parse(req.GetAfterId()); err != nil {
+		if !globalid.IsUUID(req.GetAfterId()) {
 			return nil, status.Error(codes.InvalidArgument, "invalid review cursor")
 		}
 	}
@@ -116,7 +117,7 @@ func (s *PurserServer) AdminAcknowledgeBillingTaxReview(ctx context.Context, req
 		return nil, err
 	}
 	for _, id := range []string{req.GetTenantId(), req.GetReviewId()} {
-		if _, err := uuid.Parse(id); err != nil {
+		if !globalid.IsUUID(id) {
 			return nil, status.Error(codes.InvalidArgument, "tenant_id and review_id must be UUIDs")
 		}
 	}

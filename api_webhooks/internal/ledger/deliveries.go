@@ -10,6 +10,7 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	internalv1 "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/events/internalv1"
 
 	"github.com/google/uuid"
@@ -626,7 +627,7 @@ func listAttempts(ctx context.Context, q queryRower, tenantID, deliveryID string
 // GetDelivery returns one delivery of the tenant with its attempts, oldest
 // first.
 func (s *Store) GetDelivery(ctx context.Context, tenantID, deliveryID string) (Delivery, []Attempt, error) {
-	if _, err := uuid.Parse(deliveryID); err != nil {
+	if !globalid.IsUUID(deliveryID) {
 		return Delivery{}, nil, ErrNotFound
 	}
 	d, err := getDelivery(ctx, s.DB, tenantID, deliveryID)
@@ -644,7 +645,7 @@ func (s *Store) ListAttemptsForDeliveries(ctx context.Context, tenantID string, 
 	ids := make([]string, 0, len(deliveryIDs))
 	seen := make(map[string]struct{}, len(deliveryIDs))
 	for _, id := range deliveryIDs {
-		if _, err := uuid.Parse(id); err != nil {
+		if !globalid.IsUUID(id) {
 			continue
 		}
 		if _, dup := seen[id]; dup {
@@ -733,16 +734,19 @@ func (s *Store) DeliveryHealth(ctx context.Context, now, since time.Time) (Deliv
 func (s *Store) ListDeliveries(ctx context.Context, tenantID string, f DeliveryFilter) ([]Delivery, int, error) {
 	var endpointID, eventID, statuses, eventType, after, afterID, createdAfter, createdBefore any
 	if f.EndpointID != "" {
-		if _, err := uuid.Parse(f.EndpointID); err != nil {
+		if !globalid.IsUUID(f.EndpointID) {
 			return nil, 0, nil
 		}
 		endpointID = f.EndpointID
 	}
 	if f.EventID != "" {
-		if _, err := uuid.Parse(f.EventID); err != nil {
+		if !globalid.IsUUID(f.EventID) {
 			return nil, 0, nil
 		}
 		eventID = f.EventID
+	}
+	if f.AfterID != "" && !globalid.IsUUID(f.AfterID) {
+		return nil, 0, nil
 	}
 	if len(f.Statuses) > 0 {
 		statuses = arrayLiteral(f.Statuses)
@@ -789,7 +793,7 @@ func (s *Store) ListDeliveries(ctx context.Context, tenantID string, f DeliveryF
 // ReplayDelivery returns a finished event delivery to pending under the same
 // ID, with its retry schedule restarted. The endpoint must be enabled.
 func (s *Store) ReplayDelivery(ctx context.Context, tenantID, deliveryID string) (Delivery, error) {
-	if _, err := uuid.Parse(deliveryID); err != nil {
+	if !globalid.IsUUID(deliveryID) {
 		return Delivery{}, ErrNotFound
 	}
 	var d Delivery
@@ -835,7 +839,7 @@ func (s *Store) ReplayDelivery(ctx context.Context, tenantID, deliveryID string)
 // deliveries of one enabled endpoint, created in [from, to), to pending,
 // oldest first. hasMore reports that more remain in the range.
 func (s *Store) ReplayRange(ctx context.Context, tenantID, endpointID string, from, to time.Time) (int, bool, error) {
-	if _, parseErr := uuid.Parse(endpointID); parseErr != nil {
+	if !globalid.IsUUID(endpointID) {
 		return 0, false, ErrNotFound
 	}
 	if !to.After(from) {

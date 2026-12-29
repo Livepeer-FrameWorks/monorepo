@@ -5,11 +5,14 @@ package pagination
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
-	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
+	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 )
 
 const (
@@ -183,6 +186,19 @@ func Parse(req *commonpb.CursorPaginationRequest) (*Params, error) {
 		params.Cursor = cursor
 	}
 
+	return params, nil
+}
+
+// ParseUUID is Parse for a list whose rows are identified by a UUID: a cursor
+// that names anything else is refused like one that does not decode.
+func ParseUUID(req *commonpb.CursorPaginationRequest) (*Params, error) {
+	params, err := Parse(req)
+	if err != nil {
+		return nil, err
+	}
+	if params.Cursor != nil && !globalid.IsUUID(params.Cursor.ID) {
+		return nil, errors.New("invalid cursor: its id is not a UUID")
+	}
 	return params, nil
 }
 

@@ -13,7 +13,6 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -31,13 +30,13 @@ func resolveOperatorStream(ctx context.Context, q *commodoredb.Queries, ref stri
 		if typ != globalid.TypeStream {
 			return commodoredb.GetOperatorStreamByIDRow{}, status.Errorf(codes.InvalidArgument, "%s ID is not a stream reference", typ)
 		}
-		if _, err := uuid.Parse(id); err != nil {
+		if !globalid.IsUUID(id) {
 			return commodoredb.GetOperatorStreamByIDRow{}, status.Error(codes.InvalidArgument, "invalid stream ID")
 		}
 		ref = id
 	}
 	streamID := ref
-	if _, err := uuid.Parse(ref); err != nil {
+	if !globalid.IsUUID(ref) {
 		id, lookupErr := q.GetOperatorStreamIDByPlaybackID(ctx, ref)
 		if errors.Is(lookupErr, sql.ErrNoRows) {
 			return commodoredb.GetOperatorStreamByIDRow{}, status.Error(codes.NotFound, "stream not found")

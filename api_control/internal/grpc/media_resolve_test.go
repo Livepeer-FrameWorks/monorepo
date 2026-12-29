@@ -58,7 +58,7 @@ func TestResolveClipHash(t *testing.T) {
 				"tenant_id", "user_id", "stream_id", "title", "description",
 				"start_time", "duration", "clip_mode", "stream_internal_name",
 				"playback_id", "internal_name", "origin_cluster_id",
-			}).AddRow("t1", "u1", "s1", "My Clip", "desc",
+			}).AddRow(someTenantID, "u1", someStreamID, "My Clip", "desc",
 				int64(10), int64(30), "precise", "live+stream1",
 				"pb-clip", "clip_internal", "cluster-a"))
 
@@ -69,7 +69,7 @@ func TestResolveClipHash(t *testing.T) {
 		if !resp.GetFound() {
 			t.Fatal("expected Found=true")
 		}
-		if resp.GetTenantId() != "t1" || resp.GetStreamId() != "s1" || resp.GetStreamInternalName() != "live+stream1" {
+		if resp.GetTenantId() != someTenantID || resp.GetStreamId() != someStreamID || resp.GetStreamInternalName() != "live+stream1" {
 			t.Errorf("unexpected projection: %+v", resp)
 		}
 		if resp.GetPlaybackId() != "pb-clip" || resp.GetInternalName() != "clip_internal" {
@@ -112,13 +112,13 @@ func TestResolveDVRHash(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{
 				"tenant_id", "user_id", "stream_id", "stream_internal_name",
 				"playback_id", "internal_name", "origin_cluster_id",
-			}).AddRow("t1", "u1", "s1", "live+stream1", "pb-dvr", "dvr_internal", "cluster-a"))
+			}).AddRow(someTenantID, "u1", someStreamID, "live+stream1", "pb-dvr", "dvr_internal", "cluster-a"))
 
 		resp, err := s.ResolveDVRHash(serviceCtx(), &commodorepb.ResolveDVRHashRequest{DvrHash: "dvr-1"})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if !resp.GetFound() || resp.GetTenantId() != "t1" || resp.GetStreamInternalName() != "live+stream1" {
+		if !resp.GetFound() || resp.GetTenantId() != someTenantID || resp.GetStreamInternalName() != "live+stream1" {
 			t.Errorf("unexpected projection: %+v", resp)
 		}
 		if resp.GetInternalName() != "dvr_internal" {
@@ -154,12 +154,12 @@ func TestResolveVodID(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		mock.ExpectQuery("FROM commodore.vod_assets").
-			WithArgs("vod-1", false, "").
+			WithArgs(someVodID, false, "").
 			WillReturnRows(sqlmock.NewRows([]string{
 				"tenant_id", "user_id", "vod_hash", "playback_id", "internal_name",
-			}).AddRow("t1", "u1", "vodhash", "pb-vod", "vod_internal"))
+			}).AddRow(someTenantID, "u1", "vodhash", "pb-vod", "vod_internal"))
 
-		resp, err := s.ResolveVodID(serviceCtx(), &commodorepb.ResolveVodIDRequest{VodId: "vod-1"})
+		resp, err := s.ResolveVodID(serviceCtx(), &commodorepb.ResolveVodIDRequest{VodId: someVodID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}

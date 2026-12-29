@@ -44,7 +44,7 @@ func expectStreamDeletePhaseOne(mock sqlmock.Sqlmock, streamID string) {
 // though the deletion was durably accepted in phase 1. The call must return promptly with deletion_pending and
 // leave the child cascade to the durable stream-cleanup worker.
 func TestDeleteStream_ManyChildClipsReturnsPromptlyAsPending(t *testing.T) {
-	const streamID = "s1"
+	const streamID = someStreamID
 	const clipCount = 22
 	const perChildDelete = 300 * time.Millisecond
 
@@ -99,7 +99,7 @@ func TestDeleteStream_ManyChildClipsReturnsPromptlyAsPending(t *testing.T) {
 
 // A stream without child media can finalize inline after ingest revocation and thumbnail cleanup are confirmed.
 func TestDeleteStream_NoChildMediaAndConfirmedStopFinalizesInline(t *testing.T) {
-	const streamID = "s1"
+	const streamID = someStreamID
 	s, mock, done := newMockServer(t)
 	defer done()
 

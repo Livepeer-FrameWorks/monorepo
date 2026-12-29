@@ -28,7 +28,7 @@ func streamScopeCtx(authType string, permissions ...string) context.Context {
 
 func scopeTestStreamRow() *sqlmock.Rows {
 	return pushFullRow().AddRow(
-		"s1", "live+abc", scopeTestStreamKey, "pb-1", "Title", nil,
+		someStreamID, "live+abc", scopeTestStreamKey, "pb-1", "Title", nil,
 		false, fixedTS, fixedTS, "push",
 		nil, nil, "{}", nil, false, nil, "{}", nil,
 		nil, nil, nil, nil, nil, "INHERIT", "")
@@ -45,7 +45,7 @@ func TestStreamReadRPCsRejectAPITokenWithoutStreamScope(t *testing.T) {
 			return err
 		},
 		"GetStream": func() error {
-			_, err := s.GetStream(ctx, &commodorepb.GetStreamRequest{StreamId: "s1"})
+			_, err := s.GetStream(ctx, &commodorepb.GetStreamRequest{StreamId: someStreamID})
 			return err
 		},
 		"ListStreams": func() error {
@@ -53,7 +53,7 @@ func TestStreamReadRPCsRejectAPITokenWithoutStreamScope(t *testing.T) {
 			return err
 		},
 		"GetStreamsBatch": func() error {
-			_, err := s.GetStreamsBatch(ctx, &commodorepb.GetStreamsBatchRequest{StreamIds: []string{"s1"}})
+			_, err := s.GetStreamsBatch(ctx, &commodorepb.GetStreamsBatchRequest{StreamIds: []string{someStreamID}})
 			return err
 		},
 	}
@@ -81,27 +81,27 @@ func TestStreamWriteRPCsRejectReadOnlyAPIToken(t *testing.T) {
 			return err
 		},
 		"UpdateStream": func() error {
-			_, err := s.UpdateStream(ctx, &commodorepb.UpdateStreamRequest{StreamId: "s1"})
+			_, err := s.UpdateStream(ctx, &commodorepb.UpdateStreamRequest{StreamId: someStreamID})
 			return err
 		},
 		"DeleteStream": func() error {
-			_, err := s.DeleteStream(ctx, &commodorepb.DeleteStreamRequest{StreamId: "s1"})
+			_, err := s.DeleteStream(ctx, &commodorepb.DeleteStreamRequest{StreamId: someStreamID})
 			return err
 		},
 		"RefreshStreamKey": func() error {
-			_, err := s.RefreshStreamKey(ctx, &commodorepb.RefreshStreamKeyRequest{StreamId: "s1"})
+			_, err := s.RefreshStreamKey(ctx, &commodorepb.RefreshStreamKeyRequest{StreamId: someStreamID})
 			return err
 		},
 		"CreateStreamKey": func() error {
-			_, err := s.CreateStreamKey(ctx, &commodorepb.CreateStreamKeyRequest{StreamId: "s1"})
+			_, err := s.CreateStreamKey(ctx, &commodorepb.CreateStreamKeyRequest{StreamId: someStreamID})
 			return err
 		},
 		"ListStreamKeys": func() error {
-			_, err := s.ListStreamKeys(ctx, &commodorepb.ListStreamKeysRequest{StreamId: "s1"})
+			_, err := s.ListStreamKeys(ctx, &commodorepb.ListStreamKeysRequest{StreamId: someStreamID})
 			return err
 		},
 		"DeactivateStreamKey": func() error {
-			_, err := s.DeactivateStreamKey(ctx, &commodorepb.DeactivateStreamKeyRequest{StreamId: "s1", KeyId: "k1"})
+			_, err := s.DeactivateStreamKey(ctx, &commodorepb.DeactivateStreamKeyRequest{StreamId: someStreamID, KeyId: "k1"})
 			return err
 		},
 	}
@@ -138,11 +138,11 @@ func TestStreamReadsReturnKeyOnlyToWriteScope(t *testing.T) {
 			s, mock, done := newMockServer(t)
 			defer done()
 			mock.ExpectQuery("LEFT JOIN commodore.stream_pull_sources").
-				WithArgs("s1", "u1", testTenantID).
+				WithArgs(someStreamID, "u1", testTenantID).
 				WillReturnRows(scopeTestStreamRow())
 			expectStreamPlacementRead(mock, nil)
 
-			stream, err := s.GetStream(tc.ctx, &commodorepb.GetStreamRequest{StreamId: "s1"})
+			stream, err := s.GetStream(tc.ctx, &commodorepb.GetStreamRequest{StreamId: someStreamID})
 			if err != nil {
 				t.Fatalf("GetStream: %v", err)
 			}
@@ -182,7 +182,7 @@ func TestStreamReadsReturnKeyOnlyToWriteScope(t *testing.T) {
 				WillReturnRows(scopeTestStreamRow())
 			expectStreamPlacementRead(mock, nil)
 
-			resp, err := s.GetStreamsBatch(tc.ctx, &commodorepb.GetStreamsBatchRequest{StreamIds: []string{"s1"}})
+			resp, err := s.GetStreamsBatch(tc.ctx, &commodorepb.GetStreamsBatchRequest{StreamIds: []string{someStreamID}})
 			if err != nil {
 				t.Fatalf("GetStreamsBatch: %v", err)
 			}

@@ -41,6 +41,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	pkgmesh "github.com/Livepeer-FrameWorks/monorepo/pkg/mesh"
@@ -1425,7 +1426,7 @@ func (s *QuartermasterServer) DiscoverServices(ctx context.Context, req *quarter
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", err)
 	}
@@ -2149,7 +2150,7 @@ func (s *QuartermasterServer) ListTenants(ctx context.Context, req *quartermaste
 		return nil, err
 	}
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", err)
 	}
@@ -3603,7 +3604,7 @@ func (s *QuartermasterServer) GetCluster(ctx context.Context, req *quartermaster
 // ListClusters returns all clusters with pagination
 func (s *QuartermasterServer) ListClusters(ctx context.Context, req *quartermasterpb.ListClustersRequest) (*quartermasterpb.ListClustersResponse, error) {
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -4111,7 +4112,7 @@ func (s *QuartermasterServer) ListClustersForTenant(ctx context.Context, req *qu
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -5013,7 +5014,7 @@ func (s *QuartermasterServer) ListMySubscriptions(ctx context.Context, req *quar
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -6534,7 +6535,7 @@ func clusterFromListRow(row quartermasterdb.ClusterListRow) *quartermasterpb.Inf
 // ListNodes returns nodes with optional filters
 func (s *QuartermasterServer) ListNodes(ctx context.Context, req *quartermasterpb.ListNodesRequest) (*quartermasterpb.ListNodesResponse, error) {
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -8339,7 +8340,7 @@ func (s *QuartermasterServer) ListBootstrapTokens(ctx context.Context, req *quar
 		return nil, err
 	}
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", err)
 	}
@@ -8420,6 +8421,9 @@ func (s *QuartermasterServer) RevokeBootstrapToken(ctx context.Context, req *qua
 	tokenID := req.GetTokenId()
 	if tokenID == "" {
 		return nil, status.Error(codes.InvalidArgument, "token_id required")
+	}
+	if !globalid.IsUUID(tokenID) {
+		return nil, status.Error(codes.NotFound, "token not found")
 	}
 
 	rows, err := quartermasterdb.New(s.db).RevokeBootstrapToken(ctx, tokenID)
@@ -9375,7 +9379,7 @@ func (s *QuartermasterServer) ListServiceInstances(ctx context.Context, req *qua
 		return nil, err
 	}
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -9637,7 +9641,7 @@ func (s *QuartermasterServer) ListTLSBundles(ctx context.Context, req *quarterma
 	if err := requireServiceOrPlatformOperator(ctx, "ListTLSBundles"); err != nil {
 		return nil, err
 	}
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -9766,7 +9770,7 @@ func (s *QuartermasterServer) ListIngressSites(ctx context.Context, req *quarter
 	if err := requireServiceOrPlatformOperator(ctx, "ListIngressSites"); err != nil {
 		return nil, err
 	}
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -10701,6 +10705,9 @@ func (s *QuartermasterServer) RevokeClusterInvite(ctx context.Context, req *quar
 	if err := requireTenantSubscriptionActor(ctx, ownerTenantID); err != nil {
 		return nil, err
 	}
+	if !globalid.IsUUID(inviteID) {
+		return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
+	}
 
 	userID := middleware.GetUserID(ctx)
 	// Verify invite exists and owner is correct
@@ -10766,7 +10773,7 @@ func (s *QuartermasterServer) ListClusterInvites(ctx context.Context, req *quart
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -10824,7 +10831,7 @@ func (s *QuartermasterServer) ListMyClusterInvites(ctx context.Context, req *qua
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -11399,7 +11406,7 @@ func (s *QuartermasterServer) ListPendingSubscriptions(ctx context.Context, req 
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid pagination: %v", err)
 	}
@@ -11453,6 +11460,9 @@ func (s *QuartermasterServer) ApproveClusterSubscription(ctx context.Context, re
 	}
 	if err := requireTenantSubscriptionActor(ctx, ownerTenantID); err != nil {
 		return nil, err
+	}
+	if !globalid.IsUUID(subscriptionID) {
+		return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
 	}
 
 	userID := middleware.GetUserID(ctx)
@@ -11537,6 +11547,9 @@ func (s *QuartermasterServer) RejectClusterSubscription(ctx context.Context, req
 	}
 	if err := requireTenantSubscriptionActor(ctx, ownerTenantID); err != nil {
 		return nil, err
+	}
+	if !globalid.IsUUID(subscriptionID) {
+		return nil, status.Error(codes.PermissionDenied, privateInfrastructureDenied)
 	}
 
 	userID := middleware.GetUserID(ctx)
@@ -11801,10 +11814,8 @@ type ServerMetrics struct {
 	MachineServiceUnknown *prometheus.CounterVec
 }
 
-// NewGRPCServer creates a new gRPC server for Quartermaster
-func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, error) {
-	// Chain auth interceptor with logging interceptor
-	grpcAuthCfg := middleware.GRPCAuthConfig{
+func quartermasterAuthConfig(cfg GRPCServerConfig) middleware.GRPCAuthConfig {
+	return middleware.GRPCAuthConfig{
 		ServiceToken:             cfg.ServiceToken,
 		ServiceTokenAccepted:     cfg.ServiceTokenAccepted,
 		JWTSecret:                cfg.JWTSecret,
@@ -11836,22 +11847,29 @@ func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, err
 			"/quartermaster.BootstrapService/BootstrapInfrastructureNode",
 		},
 	}
-	authInterceptor := middleware.GRPCAuthInterceptor(grpcAuthCfg)
-	streamAuthInterceptor := middleware.GRPCStreamAuthInterceptor(grpcAuthCfg)
+}
 
+// quartermasterUnaryInterceptors run in order before every unary handler.
+func quartermasterUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor {
 	// GRPCMetricsInterceptor sits outermost so Unauthenticated / PermissionDenied
 	// rejections from the auth interceptor still show up in
 	// quartermaster_grpc_requests_total.
+	return []grpc.UnaryServerInterceptor{
+		middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
+		grpcutil.SanitizeLoggedUnaryServerInterceptor(cfg.Logger),
+		middleware.GRPCAuthInterceptor(quartermasterAuthConfig(cfg)),
+		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "quartermaster"),
+		middleware.TenantIDFormatInterceptor(),
+	}
+}
+
+// NewGRPCServer creates a new gRPC server for Quartermaster
+func NewGRPCServer(ctx context.Context, cfg GRPCServerConfig) (*grpc.Server, error) {
 	opts := []grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(
-			middleware.GRPCMetricsInterceptor(cfg.Metrics.GRPCRequests, cfg.Metrics.GRPCDuration),
-			grpcutil.SanitizeLoggedUnaryServerInterceptor(cfg.Logger),
-			authInterceptor,
-			middleware.DelegatedJWTReplayInterceptor(cfg.DB, "quartermaster"),
-		),
+		grpc.ChainUnaryInterceptor(quartermasterUnaryInterceptors(cfg)...),
 		grpc.ChainStreamInterceptor(
 			grpcutil.SanitizeLoggedStreamServerInterceptor(cfg.Logger),
-			streamAuthInterceptor,
+			middleware.GRPCStreamAuthInterceptor(quartermasterAuthConfig(cfg)),
 			middleware.DelegatedJWTStreamReplayInterceptor(cfg.DB, "quartermaster"),
 		),
 	}

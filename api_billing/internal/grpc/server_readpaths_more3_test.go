@@ -282,15 +282,15 @@ func TestGetCryptoTopupExpiryFlipAndAssetEnum(t *testing.T) {
 		s, mock := newReadServer(t, true)
 		past := time.Now().Add(-1 * time.Hour)
 		mock.ExpectQuery(`FROM purser\.crypto_wallets\s+WHERE id = \$1::text::uuid`).
-			WithArgs("ct-1", false, "").
+			WithArgs(someTopupID, false, "").
 			WillReturnRows(sqlmock.NewRows(cryptoCols).
-				AddRow("ct-1", "tenant-1", "0xabc", "ETH", int64(1000),
+				AddRow(someTopupID, "tenant-1", "0xabc", "ETH", int64(1000),
 					"pending", nil, int32(0), "", nil,
 					past, nil, nil, time.Now(),
 					nil, nil, "",
 					nil, "", nil, "", "", nil))
 
-		resp, err := s.GetCryptoTopup(serviceTestContext(), &purserpb.GetCryptoTopupRequest{TopupId: "ct-1"})
+		resp, err := s.GetCryptoTopup(serviceTestContext(), &purserpb.GetCryptoTopupRequest{TopupId: someTopupID})
 		if err != nil {
 			t.Fatalf("GetCryptoTopup: %v", err)
 		}
@@ -314,7 +314,7 @@ func TestGetCryptoTopupExpiryFlipAndAssetEnum(t *testing.T) {
 		s, mock := newReadServer(t, true)
 		mock.ExpectQuery(`FROM purser\.crypto_wallets`).
 			WillReturnError(sqlmockNoRows())
-		_, err := s.GetCryptoTopup(serviceTestContext(), &purserpb.GetCryptoTopupRequest{TopupId: "ct-x"})
+		_, err := s.GetCryptoTopup(serviceTestContext(), &purserpb.GetCryptoTopupRequest{TopupId: someTopupID})
 		if status.Code(err) != codes.NotFound {
 			t.Fatalf("err = %v, want NotFound", err)
 		}

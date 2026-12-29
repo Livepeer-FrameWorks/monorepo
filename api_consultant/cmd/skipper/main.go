@@ -689,6 +689,7 @@ func main() {
 		grpc.ChainUnaryInterceptor(
 			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			middleware.GRPCAuthInterceptor(grpcAuthCfg),
+			middleware.TenantIDFormatInterceptor(),
 		),
 		grpc.ChainStreamInterceptor(
 			middleware.GRPCStreamAuthInterceptor(grpcAuthCfg),

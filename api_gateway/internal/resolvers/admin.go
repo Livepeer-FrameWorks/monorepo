@@ -10,6 +10,7 @@ import (
 	"frameworks/api_gateway/internal/demo"
 	gatewayerrors "frameworks/api_gateway/internal/errors"
 	"frameworks/api_gateway/internal/middleware"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
@@ -59,7 +60,11 @@ func (r *Resolver) DoCreateBootstrapToken(ctx context.Context, input model.Creat
 		req.UsageLimit = &limit
 	}
 	if input.ClusterID != nil {
-		req.ClusterId = input.ClusterID
+		clusterID, err := normalizeGlobalID(*input.ClusterID, globalid.TypeCluster)
+		if err != nil {
+			return nil, err
+		}
+		req.ClusterId = &clusterID
 	}
 
 	// Handle optional expiration - convert days to TTL string

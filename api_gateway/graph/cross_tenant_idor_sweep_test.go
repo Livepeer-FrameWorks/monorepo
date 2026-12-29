@@ -283,6 +283,9 @@ func idorValue(nameHint, name string, typ *ast.Type) any {
 	if strings.Contains(nameHint, "PushTarget") && name == "id" {
 		return globalid.Encode(globalid.TypePushTarget, "push_target_tenant_a")
 	}
+	if strings.HasSuffix(strings.ToLower(name), "clusterid") {
+		return globalid.Encode(globalid.TypeCluster, "cluster_tenant_a")
+	}
 	if idorTenantName.MatchString(name) && (typeName(typ) == "ID" || typeName(typ) == "String") {
 		if typ.Elem != nil {
 			return []any{idorTenantA}

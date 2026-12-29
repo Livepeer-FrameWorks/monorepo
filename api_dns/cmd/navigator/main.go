@@ -28,6 +28,7 @@ import (
 	pkgdns "github.com/Livepeer-FrameWorks/monorepo/pkg/dns"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	eventoutbox "github.com/Livepeer-FrameWorks/monorepo/pkg/events/outbox"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -346,6 +347,7 @@ func main() {
 				grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 				authInterceptor,
 				requirePrivatePeerUnaryInterceptor(),
+				middleware.TenantIDFormatInterceptor(),
 			),
 		}
 		if grpcTLSOpt != nil {
@@ -913,6 +915,11 @@ func (s *NavigatorServer) filterTenantBundlesForCluster(ctx context.Context, clu
 			continue
 		}
 		classified[tenantID] = struct{}{}
+		// The bundle IDs come from an edge. One that names no tenant is
+		// dropped like a tenant without authority, not retried.
+		if !globalid.IsUUID(tenantID) {
+			continue
+		}
 		authorityState := ""
 		if s.TenantClusters != nil {
 			var authorityErr error

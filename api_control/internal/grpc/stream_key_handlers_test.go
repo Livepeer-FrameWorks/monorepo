@@ -14,13 +14,13 @@ import (
 
 func expectPushStream(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT ingest_mode").
-		WithArgs("s1", "u1", testTenantID).
+		WithArgs(someStreamID, "u1", testTenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"ingest_mode"}).AddRow("push"))
 }
 
 func expectMissingStream(mock sqlmock.Sqlmock) {
 	mock.ExpectQuery("SELECT ingest_mode").
-		WithArgs("s1", "u1", testTenantID).
+		WithArgs(someStreamID, "u1", testTenantID).
 		WillReturnError(sql.ErrNoRows)
 }
 
@@ -48,7 +48,7 @@ func TestRefreshStreamKey(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.RefreshStreamKey(context.Background(), &commodorepb.RefreshStreamKeyRequest{StreamId: "s1"})
+		_, err := s.RefreshStreamKey(context.Background(), &commodorepb.RefreshStreamKeyRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 
@@ -65,10 +65,10 @@ func TestRefreshStreamKey(t *testing.T) {
 		expectPushStream(mock)
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE commodore.streams").
-			WithArgs(sqlmock.AnyArg(), "s1", "u1", testTenantID).
+			WithArgs(sqlmock.AnyArg(), someStreamID, "u1", testTenantID).
 			WillReturnResult(sqlmock.NewResult(0, 0))
 		mock.ExpectRollback()
-		_, err := s.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &commodorepb.RefreshStreamKeyRequest{StreamId: "s1"})
+		_, err := s.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &commodorepb.RefreshStreamKeyRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.NotFound)
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatalf("expectations: %v", err)
@@ -81,15 +81,15 @@ func TestRefreshStreamKey(t *testing.T) {
 		expectPushStream(mock)
 		mock.ExpectBegin()
 		mock.ExpectExec("UPDATE commodore.streams").
-			WithArgs(sqlmock.AnyArg(), "s1", "u1", testTenantID).
+			WithArgs(sqlmock.AnyArg(), someStreamID, "u1", testTenantID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
 		expectDualEventInsert(mock, "stream.key_rotated", eventStreamUpdated)
 		mock.ExpectCommit()
 		mock.ExpectQuery("SELECT playback_id FROM commodore.streams").
-			WithArgs("s1", "u1", testTenantID).
+			WithArgs(someStreamID, "u1", testTenantID).
 			WillReturnRows(sqlmock.NewRows([]string{"playback_id"}).AddRow("pb-1"))
 
-		resp, err := s.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &commodorepb.RefreshStreamKeyRequest{StreamId: "s1"})
+		resp, err := s.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &commodorepb.RefreshStreamKeyRequest{StreamId: someStreamID})
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
@@ -124,7 +124,7 @@ func TestLegacyAdditionalKeyMutationsRefuse(t *testing.T) {
 			t.Run("unauthenticated", func(t *testing.T) {
 				s, _, done := newMockServer(t)
 				defer done()
-				wantCode(t, call(s, context.Background(), "s1"), codes.Unauthenticated)
+				wantCode(t, call(s, context.Background(), someStreamID), codes.Unauthenticated)
 			})
 			t.Run("missing_id", func(t *testing.T) {
 				s, _, done := newMockServer(t)
@@ -135,7 +135,7 @@ func TestLegacyAdditionalKeyMutationsRefuse(t *testing.T) {
 				s, mock, done := newMockServer(t)
 				defer done()
 				expectMissingStream(mock)
-				wantCode(t, call(s, ctxAs("u1", testTenantID, "owner"), "s1"), codes.NotFound)
+				wantCode(t, call(s, ctxAs("u1", testTenantID, "owner"), someStreamID), codes.NotFound)
 				if err := mock.ExpectationsWereMet(); err != nil {
 					t.Fatal(err)
 				}
@@ -144,7 +144,7 @@ func TestLegacyAdditionalKeyMutationsRefuse(t *testing.T) {
 				s, mock, done := newMockServer(t)
 				defer done()
 				expectPushStream(mock)
-				wantCode(t, call(s, ctxAs("u1", testTenantID, "owner"), "s1"), codes.FailedPrecondition)
+				wantCode(t, call(s, ctxAs("u1", testTenantID, "owner"), someStreamID), codes.FailedPrecondition)
 				if err := mock.ExpectationsWereMet(); err != nil {
 					t.Fatal(err)
 				}
@@ -157,7 +157,7 @@ func TestListStreamKeys(t *testing.T) {
 	t.Run("unauthenticated", func(t *testing.T) {
 		s, _, done := newMockServer(t)
 		defer done()
-		_, err := s.ListStreamKeys(context.Background(), &commodorepb.ListStreamKeysRequest{StreamId: "s1"})
+		_, err := s.ListStreamKeys(context.Background(), &commodorepb.ListStreamKeysRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.Unauthenticated)
 	})
 	t.Run("missing_id", func(t *testing.T) {
@@ -170,7 +170,7 @@ func TestListStreamKeys(t *testing.T) {
 		s, mock, done := newMockServer(t)
 		defer done()
 		expectMissingStream(mock)
-		_, err := s.ListStreamKeys(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListStreamKeysRequest{StreamId: "s1"})
+		_, err := s.ListStreamKeys(ctxAs("u1", testTenantID, "owner"), &commodorepb.ListStreamKeysRequest{StreamId: someStreamID})
 		wantCode(t, err, codes.NotFound)
 		if err := mock.ExpectationsWereMet(); err != nil {
 			t.Fatal(err)

@@ -7,10 +7,10 @@ import (
 	"slices"
 
 	"frameworks/api_control/internal/database/commodoredb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	sharedpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/shared"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -25,7 +25,7 @@ func (s *CommodoreServer) ListStreamArtifacts(ctx context.Context, req *pb.ListS
 	if err = requireTenantStreamPermission(ctx, "streams:read"); err != nil {
 		return nil, err
 	}
-	if _, err = uuid.Parse(req.GetStreamId()); err != nil {
+	if !globalid.IsUUID(req.GetStreamId()) {
 		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
 	if req.GetKind() != "dvr" && req.GetKind() != "clip" {
@@ -39,7 +39,7 @@ func (s *CommodoreServer) ListStreamArtifacts(ctx context.Context, req *pb.ListS
 		page.Limit = 100
 	}
 	if page.Cursor != nil {
-		if _, err = uuid.Parse(page.Cursor.ID); err != nil || page.Cursor.IsSortKey {
+		if !globalid.IsUUID(page.Cursor.ID) || page.Cursor.IsSortKey {
 			return nil, status.Error(codes.InvalidArgument, "invalid media cursor")
 		}
 	}

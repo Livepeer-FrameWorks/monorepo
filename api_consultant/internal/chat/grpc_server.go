@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -580,6 +581,9 @@ func (s *GRPCServer) GetReport(ctx context.Context, req *skipperpb.GetSkipperRep
 	}
 
 	r, err := s.reports.GetByID(ctx, tenantID, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, status.Error(codes.NotFound, "report not found")
+	}
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "get report: %v", err)
 	}

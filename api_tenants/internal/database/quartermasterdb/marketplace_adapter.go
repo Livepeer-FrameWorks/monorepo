@@ -190,7 +190,7 @@ func (q *Queries) ListClusterMetadata(ctx context.Context, tenantID string, clus
 		       COALESCE(a.subscription_status, 'none') AS subscription_status, c.is_platform_official
 		FROM quartermaster.infrastructure_clusters c
 		LEFT JOIN quartermaster.tenants t ON c.owner_tenant_id = t.id
-		LEFT JOIN quartermaster.tenant_cluster_access a ON c.cluster_id = a.cluster_id AND a.tenant_id = $1
+		LEFT JOIN quartermaster.tenant_cluster_access a ON c.cluster_id = a.cluster_id AND a.tenant_id = NULLIF($1, '')::uuid
 		WHERE c.cluster_id = ANY($2) AND c.is_active = true
 	`, tenantID, pq.Array(clusterIDs))
 	if err != nil {

@@ -21,6 +21,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/cryptosweep"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	fwdb "github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
 
@@ -934,7 +935,7 @@ func (s *PurserServer) ReconcileCryptoSweep(ctx context.Context, req *purserpb.R
 		return nil, err
 	}
 	batchID := strings.TrimSpace(req.GetBatchId())
-	if _, err := uuid.Parse(batchID); err != nil {
+	if !globalid.IsUUID(batchID) {
 		return nil, status.Error(codes.InvalidArgument, "valid batch_id required")
 	}
 	networkName, err := purserdb.New(s.db).GetCryptoSweepBatchNetwork(ctx, batchID)
@@ -1314,7 +1315,7 @@ func (s *PurserServer) ReleaseCryptoSweep(ctx context.Context, req *purserpb.Rel
 		return nil, err
 	}
 	batchID := strings.TrimSpace(req.GetBatchId())
-	if _, err := uuid.Parse(batchID); err != nil {
+	if !globalid.IsUUID(batchID) {
 		return nil, status.Error(codes.InvalidArgument, "valid batch_id required")
 	}
 	reason := strings.TrimSpace(req.GetReason())

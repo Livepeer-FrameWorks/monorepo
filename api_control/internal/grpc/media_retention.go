@@ -12,6 +12,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/clients"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
@@ -461,6 +462,9 @@ func (s *CommodoreServer) SetMediaRetentionPolicy(ctx context.Context, req *comm
 	if updatedBy == "" {
 		updatedBy = userID
 	}
+	if !globalid.IsUUID(updatedBy) {
+		return nil, status.Error(codes.InvalidArgument, "updated_by must be a UUID")
+	}
 
 	clear := req.GetClear()
 	days := req.GetDays()
@@ -541,6 +545,9 @@ func (s *CommodoreServer) SetStreamRetentionOverrides(ctx context.Context, req *
 	streamID := req.GetStreamId()
 	if streamID == "" {
 		return nil, status.Error(codes.InvalidArgument, "stream_id required")
+	}
+	if !globalid.IsUUID(streamID) {
+		return nil, status.Error(codes.NotFound, "stream not found")
 	}
 
 	queries := commodoredb.New(s.db)

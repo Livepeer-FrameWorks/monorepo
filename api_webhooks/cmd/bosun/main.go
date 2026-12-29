@@ -396,6 +396,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Bosun, logger logging.Log
 			middleware.GRPCMetricsInterceptor(requests, duration),
 			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			authInterceptor,
+			middleware.TenantIDFormatInterceptor(),
 		),
 	}
 	if tlsOpt != nil {

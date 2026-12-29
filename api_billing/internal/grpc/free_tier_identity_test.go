@@ -64,12 +64,12 @@ func TestPromoteToFreeRequiresVerifiedIdentity(t *testing.T) {
 			}
 			expectPrepaidPhaseRead(mock, "tenant-1", "prepaid")
 			mock.ExpectBegin()
-			expectLockedPromotionSubscription(mock, "tenant-1", "prepaid", "tier-prepaid", nil, nil, nil, nil, nil)
-			mock.ExpectQuery(`SELECT id::text AS id, tier_level, tier_name, is_default_prepaid, is_active`).WithArgs(true, "tier-free").WillReturnRows(sqlmock.NewRows([]string{"id", "tier_level", "tier_name", "is_default_prepaid", "is_active"}).AddRow("tier-free", int32(1), "free", false, true))
-			expectSelfServiceTier(mock, "tier-free", 1, false, true, false)
+			expectLockedPromotionSubscription(mock, "tenant-1", "prepaid", somePrepaidTierID, nil, nil, nil, nil, nil)
+			mock.ExpectQuery(`SELECT id::text AS id, tier_level, tier_name, is_default_prepaid, is_active`).WithArgs(true, someFreeTierID).WillReturnRows(sqlmock.NewRows([]string{"id", "tier_level", "tier_name", "is_default_prepaid", "is_active"}).AddRow(someFreeTierID, int32(1), "free", false, true))
+			expectSelfServiceTier(mock, someFreeTierID, 1, false, true, false)
 			mock.ExpectRollback()
 
-			_, err := s.PromoteToPaid(context.Background(), &purserpb.PromoteToPaidRequest{TenantId: "tenant-1", TierId: "tier-free"})
+			_, err := s.PromoteToPaid(context.Background(), &purserpb.PromoteToPaidRequest{TenantId: "tenant-1", TierId: someFreeTierID})
 			if status.Code(err) != tc.code {
 				t.Fatalf("Free promotion err = %v, want %s", err, tc.code)
 			}

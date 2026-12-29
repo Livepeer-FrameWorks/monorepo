@@ -73,19 +73,19 @@ func TestCreatePushTargetRefusedAtALimit(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				rows.AddRow(fmt.Sprintf("pt-%d", i), "s1", "custom", "n", stored, "AUTO", false, "idle", "unspecified", nil, nil, now, now)
+				rows.AddRow(fmt.Sprintf("pt-%d", i), someStreamID, "custom", "n", stored, "AUTO", false, "idle", "unspecified", nil, nil, now, now)
 			}
 			expectNoBlockedValues(mock, "target_host")
 			mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 			mock.ExpectBegin()
 			expectTenantLimitLock(mock)
-			mock.ExpectQuery("ListPushTargets").WithArgs("s1", testTenantID, "u1", true).WillReturnRows(rows)
+			mock.ExpectQuery("ListPushTargets").WithArgs(someStreamID, testTenantID, "u1", true).WillReturnRows(rows)
 			if tc.tenant > 0 {
 				expectTenantPushTargets(mock, tc.tenant)
 			}
 			mock.ExpectRollback()
 			_, err := s.CreatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.CreatePushTargetRequest{
-				StreamId: "s1", Name: "one more", TargetUri: "rtmp://live.example.com/app/new-key",
+				StreamId: someStreamID, Name: "one more", TargetUri: "rtmp://live.example.com/app/new-key",
 			})
 			wantResourceLimit(t, err, tc.resource, tc.limit)
 			if err := mock.ExpectationsWereMet(); err != nil {
@@ -103,7 +103,7 @@ func TestEnablingAPushTargetRespectsTheStreamLimit(t *testing.T) {
 		defer done()
 		mock.ExpectBegin()
 		expectTenantLimitLock(mock)
-		mock.ExpectQuery("GetPushTargetEnablement").WithArgs("pt1", testTenantID, "u1", true).
+		mock.ExpectQuery("GetPushTargetEnablement").WithArgs(somePushTargetID, testTenantID, "u1", true).
 			WillReturnRows(sqlmock.NewRows([]string{"is_enabled", "enabled_siblings"}).AddRow(enabled, siblings))
 		if enabled || siblings < resourcelimits.RestreamTargetsPerStream {
 			stored, err := enc.Encrypt("rtmp://live.example.com/app/key")
@@ -112,13 +112,13 @@ func TestEnablingAPushTargetRespectsTheStreamLimit(t *testing.T) {
 			}
 			now := time.Now()
 			mock.ExpectQuery("UPDATE commodore.push_targets").WillReturnRows(pushTargetRows().
-				AddRow("pt1", "s1", "custom", "n", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
+				AddRow(somePushTargetID, someStreamID, "custom", "n", stored, "AUTO", true, "idle", "unspecified", nil, nil, now, now))
 			expectDualEventInsert(mock, "stream.updated", eventStreamUpdated)
 			mock.ExpectCommit()
 		} else {
 			mock.ExpectRollback()
 		}
-		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: "pt1", IsEnabled: &enable})
+		_, err := s.UpdatePushTarget(ctxAs("u1", testTenantID, "owner"), &commodorepb.UpdatePushTargetRequest{Id: somePushTargetID, IsEnabled: &enable})
 		return err, mock.ExpectationsWereMet()
 	}
 	t.Run("refused_when_the_stream_is_full", func(t *testing.T) {

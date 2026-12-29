@@ -1693,6 +1693,10 @@ PURSER_SETTLEMENT_IDENTITY_REALYB_TESTS := TestProviderSettlementIdentityBackfil
 # The internal/grpc test of the postgres/purser-eur-ledger run, which covers three packages.
 PURSER_EUR_LEDGER_GRPC_REALPG_TESTS := TestPresentmentCurrencyDerivationAndLock_RealPG
 PURSER_PRESENTMENT_GRPC_REALPG_TESTS := TestProviderWebhookRetryIsAuditedTenantScopedAndFenced_RealPG|TestCardTopupsCreditTheEURLockedAtCheckoutCreation_RealPG|TestUSDCDepositQuoteLocksEURAndAssetUnitsOnOneReferenceDate_RealPG|TestListBillingDocumentsUnionStatesChargedAndEURAmounts_RealPG|TestInvoiceDocumentStatesLinesCreditAndBothParties_RealPG|TestFinalizedDocumentKeepsThePartiesItWasIssuedTo_RealPG|TestOnSessionInvoicePaymentRecordsTheInvoiceLockedEUR_RealPG
+PURSER_GRPC_REALPG_TESTS := $(PURSER_GRPC_REALPG_TESTS)|TestPurserMalformedIDsStayOutOfPostgres_RealPG|TestPurserMalformedIDsAnswerLikeUnknownOnes_RealPG
+COMMODORE_MALFORMED_IDS_REALPG_TESTS := TestCommodoreMalformedIDsStayOutOfPostgres_RealPG|TestCommodoreMalformedIDsAnswerLikeUnknownOnes_RealPG
+QUARTERMASTER_MALFORMED_IDS_REALPG_TESTS := TestQuartermasterMalformedIDsStayOutOfPostgres_RealPG|TestQuartermasterMalformedIDsAnswerLikeUnknownOnes_RealPG
+SKIPPER_MALFORMED_IDS_REALPG_TESTS := TestSkipperMalformedIDsStayOutOfPostgres_RealPG|TestSkipperMalformedIDsAnswerLikeUnknownOnes_RealPG
 PURSER_TIER_FEATURES_REALPG_TESTS := TestTierFeatureFlagRemovalConverges_RealPG
 PURSER_RELEASE_PREFLIGHT_REALPG_TESTS := TestReleasePreflightOldSchemaAndWorkerCandidates_RealPG
 # The handlers downgrade contracts; business logic, so PostgreSQL only.
@@ -1738,6 +1742,9 @@ verify-commodore-placement-test-selection:
 	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_MEDIA_AUTHORITY_REALYB_TESTS)' '^TestMediaAuthority.*_RealYugabyte$$'
 
 verify-foghorn-test-selection: verify-commodore-placement-test-selection verify-purser-free-fallback-test-selection verify-purser-tier-downgrade-test-selection
+	@./scripts/check-go-test-selection.sh api_control ./internal/grpc '$(COMMODORE_MALFORMED_IDS_REALPG_TESTS)' '^TestCommodoreMalformedIDs.*_RealPG$$'
+	@./scripts/check-go-test-selection.sh api_tenants ./internal/grpc '$(QUARTERMASTER_MALFORMED_IDS_REALPG_TESTS)' '^TestQuartermasterMalformedIDs.*_RealPG$$'
+	@./scripts/check-go-test-selection.sh api_consultant ./internal/chat '$(SKIPPER_MALFORMED_IDS_REALPG_TESTS)' '^TestSkipperMalformedIDs.*_RealPG$$'
 	@./scripts/check-go-test-selection.sh cli ./pkg/provisioner '$(CLI_PROVISIONER_REAL_ENGINE_TESTS)' '^Test' schema_verify
 	@./scripts/check-go-test-selection.sh pkg ./erasure '$(ERASURE_REGISTRY_REALPG_TESTS)' '_RealPG$$' schema_verify
 	@./scripts/check-go-test-selection.sh pkg ./erasure '$(ERASURE_REGISTRY_REALCH_TESTS)' '_RealClickHouse$$' schema_verify
@@ -1868,7 +1875,9 @@ MIGRATION_CONTRACTS = clickhouse/periscope-query-rpc clickhouse/periscope-meteri
 	postgres/foghorn-query-catalog postgres/foghorn-jobs postgres/foghorn-media-authority postgres/foghorn-tenant-erasure \
 	postgres/foghorn-triggers postgres/foghorn-data-migration-dry-runs postgres/purser-stripe \
 	postgres/purser-billing postgres/purser-tieraccess postgres/purser-verification postgres/purser-bootstrap \
-	postgres/purser-tier-features postgres/purser-release-preflight
+	postgres/purser-tier-features postgres/purser-release-preflight postgres/commodore-malformed-ids \
+	postgres/quartermaster-malformed-ids postgres/skipper-malformed-ids postgres/bosun-malformed-ids \
+	postgres/lookout-malformed-ids postgres/navigator-malformed-ids
 MIGRATION_CONTRACT_SUITES = verify-placement-db verify-network-observer-db verify-backup-restore-postgres verify-backup-restore-clickhouse \
 	verify-datamigrate-schema test-purser-free-fallback test-purser-tier-downgrade
 MIGRATION_CONTRACT_TARGETS = $(addprefix migration-contract/,$(MIGRATION_CONTRACTS)) $(MIGRATION_CONTRACT_SUITES)
@@ -1962,6 +1971,12 @@ MC_postgres/purser-verification = api_billing -tags schema_verify -run '^Test(Ve
 MC_postgres/purser-bootstrap = api_billing -tags schema_verify -run 'TestBootstrapPricingRepositories_RealPG|TestBootstrapCustomerBillingRepository_RealPG|TestBootstrapFreshDerivedGrantSetsAnEdgePrimaryBeforeInvalidation_RealPG|TestBootstrapDeclaredGrantIsIdempotent_RealPG|TestBootstrapGrantWithoutAssignedTierPreservesHistory_RealPG|TestBootstrapPendingExpiryIsPerTenantAndLiveDeclarationReplacesFallback_RealPG|TestBootstrapTierCatalogRepository_RealPG|TestTierStripeSyncRepository_RealPG' -count=1 -timeout 600s ./internal/bootstrap/
 MC_postgres/purser-tier-features = api_billing -tags schema_verify -run '$(PURSER_TIER_FEATURES_REALPG_TESTS)' -count=1 -timeout 600s ./internal/bootstrap/
 MC_postgres/purser-release-preflight = api_billing -tags schema_verify -run '^($(PURSER_RELEASE_PREFLIGHT_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/releasepreflight/
+MC_postgres/commodore-malformed-ids = api_control -tags schema_verify -run '^($(COMMODORE_MALFORMED_IDS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/quartermaster-malformed-ids = api_tenants -tags schema_verify -run '^($(QUARTERMASTER_MALFORMED_IDS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/grpc/
+MC_postgres/skipper-malformed-ids = api_consultant -tags schema_verify -run '^($(SKIPPER_MALFORMED_IDS_REALPG_TESTS))$$' -count=1 -timeout 600s ./internal/chat/
+MC_postgres/bosun-malformed-ids = api_webhooks -tags schema_verify -run '^(TestBosunMalformedIDsStayOutOfPostgres_RealPG)$$' -count=1 -timeout 600s ./cmd/bosun/
+MC_postgres/lookout-malformed-ids = api_incidents -tags schema_verify -run '^(TestLookoutMalformedIDsStayOutOfPostgres_RealPG)$$' -count=1 -timeout 600s ./cmd/lookout/
+MC_postgres/navigator-malformed-ids = api_dns -tags schema_verify -run '^(TestNavigatorMalformedIDsStayOutOfPostgres_RealPG)$$' -count=1 -timeout 600s ./cmd/navigator/
 
 # Not .PHONY: make skips the pattern-rule search for phony targets.
 migration-contract/%:
@@ -3223,6 +3238,7 @@ FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestOperatorRestorePub
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestRecordsReclaimRemovesOnlyOldObjectsWithoutAnyRecord_RealPG|TestRecordsReclaimKeepsAssetsWithAnyFoghornRecord_RealPG|TestRecordsReclaimKeepsObjectsWhenAnyReadFails_RealPG|TestRecordsReclaimRemovesOnlyTheListedObjects_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestOperatorStorageAuditRecordsReadsFoghornRows_RealPG|TestUndeleteRecordingWithChapters_RealPG|TestUndeleteRefusals_RealPG|TestUndeleteFailedUpload_RealPG|TestUndeleteChaptersWithoutAHorizon_RealPG|TestUndeleteRefusesAClosedAccount_RealPG|TestInspectDeletedRecording_RealPG
 FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestOperatorRepairDropsPreviousVersionOnNodes_RealPG|TestOperatorRepairPublishesResizedChapterOverEdgeCopy_RealPG|TestOperatorRepairRefusesWhatEdgesCannotTellApart_RealPG|TestOperatorRepairPublishesRepairedSizeAndDuration_RealPG|TestRepairedMediaFencesPreviousIndexAndCopies_RealPG|TestInspectAssetReportsTheRestoreInEffect_RealPG
+FOGHORN_GRPC_REALPG_TESTS := $(FOGHORN_GRPC_REALPG_TESTS)|TestFoghornMalformedIDsStayOutOfPostgres_RealPG
 PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestOperatorCryptoDiagnosisReadsDurableStates_RealPG
 PURSER_HANDLERS_REALPG_TESTS := $(PURSER_HANDLERS_REALPG_TESTS)|TestRunningTotalsReadBeforeAnAdoptionAreNotSaved_RealPG|TestLegacyReportIsWrittenAsASet_RealPG
 BOSUN_REALPG_TESTS := $(BOSUN_REALPG_TESTS)|TestBosunStalledDeliveriesLeaveRequestsTheirConnections_RealPG|TestWebhookFleetDiagnosis_RealPG|TestOperatorDisablesTenantWebhookEndpoint_RealPG|TestBosunTenantTestLimit_RealPG|TestBosunClaimedURL_RealPG|TestBosunSuspendedTenantBacklogIsSkipped_RealPG

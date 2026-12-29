@@ -370,6 +370,7 @@ func newGRPCServer(ctx context.Context, cfg *appconfig.Lookout, logger logging.L
 			middleware.GRPCMetricsInterceptor(requests, duration),
 			grpcutil.SanitizeLoggedUnaryServerInterceptor(logger),
 			authInterceptor,
+			middleware.TenantIDFormatInterceptor(),
 		),
 	}
 	if tlsOpt != nil {

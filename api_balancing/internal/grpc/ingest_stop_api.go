@@ -12,9 +12,9 @@ import (
 	"frameworks/api_balancing/internal/domainevents"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/database"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -23,10 +23,10 @@ func (s *FoghornGRPCServer) TerminateClaimedStreamSessions(ctx context.Context, 
 	if ctxkeys.GetAuthType(ctx) != "service" {
 		return nil, status.Error(codes.PermissionDenied, "claim-fenced stops require service authentication")
 	}
-	if _, err := uuid.Parse(request.GetTenantId()); err != nil {
+	if !globalid.IsUUID(request.GetTenantId()) {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
-	if _, err := uuid.Parse(request.GetStreamId()); err != nil {
+	if !globalid.IsUUID(request.GetStreamId()) {
 		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
 	if request.GetEndedPublishersOnly() {

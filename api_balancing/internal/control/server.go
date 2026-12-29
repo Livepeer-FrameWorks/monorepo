@@ -5294,6 +5294,7 @@ func appendCommonInterceptors(opts []grpc.ServerOption, cfg GRPCServerConfig) []
 		unaryInterceptors = append([]grpc.UnaryServerInterceptor{nodeAuth}, unaryInterceptors...)
 	}
 
+	unaryInterceptors = append(unaryInterceptors, middleware.TenantIDFormatInterceptor())
 	opts = append(opts, grpc.ChainUnaryInterceptor(unaryInterceptors...))
 
 	if cfg.ServiceToken != "" {

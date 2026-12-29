@@ -402,7 +402,7 @@ func (h *ChatHandler) HandleDeleteConversation(c *gin.Context) {
 		ctx = skipper.WithUserID(ctx, userID)
 	}
 	if err := h.Conversations.DeleteConversation(ctx, conversationID); err != nil {
-		if strings.Contains(err.Error(), "not found") {
+		if errors.Is(err, ErrConversationNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": "conversation not found"})
 			return
 		}
@@ -446,6 +446,10 @@ func (h *ChatHandler) HandleUpdateConversation(c *gin.Context) {
 		ctx = skipper.WithUserID(ctx, userID)
 	}
 	if err := h.Conversations.UpdateTitle(ctx, conversationID, req.Title); err != nil {
+		if errors.Is(err, ErrConversationNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": "conversation not found"})
+			return
+		}
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to update conversation"})
 		return
 	}

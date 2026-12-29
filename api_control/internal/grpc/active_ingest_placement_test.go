@@ -72,7 +72,7 @@ func TestSyncActiveIngestPlacement_RenewRespectsContentionGuard(t *testing.T) {
 
 	resp, err := s.SyncActiveIngestPlacement(serviceCtx(), &commodorepb.SyncActiveIngestPlacementRequest{
 		ClusterId: "media-eu",
-		Renew:     []*commodorepb.ActiveIngestStream{ingestStream("t1", "s1"), ingestStream("t1", "s2")},
+		Renew:     []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, someStreamID), ingestStream(someTenantID, someOtherStreamID)},
 	})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
@@ -95,7 +95,7 @@ func TestSyncActiveIngestPlacement_ReleaseClearsOwnClaim(t *testing.T) {
 
 	resp, err := s.SyncActiveIngestPlacement(serviceCtx(), &commodorepb.SyncActiveIngestPlacementRequest{
 		ClusterId: "media-eu",
-		Release:   []*commodorepb.ActiveIngestStream{ingestStream("t1", "s1")},
+		Release:   []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, someStreamID)},
 	})
 	if err != nil {
 		t.Fatalf("sync: %v", err)
@@ -133,21 +133,21 @@ func TestSyncActiveIngestPlacement_RejectsIncompleteInput(t *testing.T) {
 			// An entry may name its own cluster, or inherit the request's — but
 			// with neither there is nothing to place it in.
 			name: "no cluster on the entry or the request",
-			req:  &commodorepb.SyncActiveIngestPlacementRequest{Renew: []*commodorepb.ActiveIngestStream{ingestStream("t1", "s1")}},
+			req:  &commodorepb.SyncActiveIngestPlacementRequest{Renew: []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, someStreamID)}},
 		},
 		{
 			// Without a tenant the pair cannot scope the update to one row.
 			name: "stream without tenant",
 			req: &commodorepb.SyncActiveIngestPlacementRequest{
 				ClusterId: "media-eu",
-				Renew:     []*commodorepb.ActiveIngestStream{ingestStream("", "s1")},
+				Renew:     []*commodorepb.ActiveIngestStream{ingestStream("", someStreamID)},
 			},
 		},
 		{
 			name: "stream without internal name",
 			req: &commodorepb.SyncActiveIngestPlacementRequest{
 				ClusterId: "media-eu",
-				Release:   []*commodorepb.ActiveIngestStream{ingestStream("t1", "")},
+				Release:   []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, "")},
 			},
 		},
 	} {
@@ -172,7 +172,7 @@ func TestSyncActiveIngestPlacement_RejectsOversizedBatch(t *testing.T) {
 
 	streams := make([]*commodorepb.ActiveIngestStream, maxActiveIngestPlacementSync+1)
 	for i := range streams {
-		streams[i] = ingestStream("t1", "s")
+		streams[i] = ingestStream(someTenantID, "s")
 	}
 
 	if _, err := s.SyncActiveIngestPlacement(serviceCtx(), &commodorepb.SyncActiveIngestPlacementRequest{
@@ -195,7 +195,7 @@ func TestSyncActiveIngestPlacement_RejectsNonServiceAuth(t *testing.T) {
 			ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, authType)
 			_, err := s.SyncActiveIngestPlacement(ctx, &commodorepb.SyncActiveIngestPlacementRequest{
 				ClusterId: "media-eu",
-				Renew:     []*commodorepb.ActiveIngestStream{ingestStream("t1", "s1")},
+				Renew:     []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, someStreamID)},
 			})
 			if status.Code(err) != codes.PermissionDenied {
 				t.Fatalf("err = %v, want PermissionDenied", err)
@@ -214,9 +214,9 @@ func TestClearStreamActiveCluster_RejectsNonServiceAuth(t *testing.T) {
 
 	ctx := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "jwt")
 	_, err := s.ClearStreamActiveCluster(ctx, &commodorepb.ClearStreamActiveClusterRequest{
-		StreamId:          "stream-1",
+		StreamId:          someStreamID,
 		ExpectedClusterId: "media-eu",
-		TenantId:          "t1",
+		TenantId:          someTenantID,
 	})
 	if status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("err = %v, want PermissionDenied", err)
@@ -233,7 +233,7 @@ func TestClearStreamActiveCluster_RequiresTenant(t *testing.T) {
 	defer done()
 
 	_, err := s.ClearStreamActiveCluster(serviceCtx(), &commodorepb.ClearStreamActiveClusterRequest{
-		StreamId:          "stream-1",
+		StreamId:          someStreamID,
 		ExpectedClusterId: "media-eu",
 	})
 	if status.Code(err) != codes.InvalidArgument {
@@ -250,13 +250,13 @@ func TestClearStreamActiveCluster_ScopesUpdateByTenant(t *testing.T) {
 	defer done()
 
 	mock.ExpectExec(`ClearManagedStreamActiveCluster[\s\S]*tenant_id = \$2`).
-		WithArgs("stream-1", "t1", "media-eu", managedClaimToken("stream-1")).
+		WithArgs(someStreamID, someTenantID, "media-eu", managedClaimToken(someStreamID)).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	resp, err := s.ClearStreamActiveCluster(serviceCtx(), &commodorepb.ClearStreamActiveClusterRequest{
-		StreamId:          "stream-1",
+		StreamId:          someStreamID,
 		ExpectedClusterId: "media-eu",
-		TenantId:          "t1",
+		TenantId:          someTenantID,
 	})
 	if err != nil {
 		t.Fatalf("clear: %v", err)
@@ -282,7 +282,7 @@ func TestSyncActiveIngestPlacement_RenewEstablishesLapsedClaim(t *testing.T) {
 
 	if _, err := s.SyncActiveIngestPlacement(serviceCtx(), &commodorepb.SyncActiveIngestPlacementRequest{
 		ClusterId: "media-eu",
-		Renew:     []*commodorepb.ActiveIngestStream{ingestStream("t1", "s1")},
+		Renew:     []*commodorepb.ActiveIngestStream{ingestStream(someTenantID, someStreamID)},
 	}); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
@@ -300,7 +300,7 @@ func TestSyncActiveIngestPlacement_ReleaseIsOwnerFenced(t *testing.T) {
 	s, mock, done := placementServer(t)
 	defer done()
 
-	stream := ingestStream("t1", "s1")
+	stream := ingestStream(someTenantID, someStreamID)
 	stream.ClaimToken = "someone-elses-connection"
 	refused := &commodorepb.ActiveIngestStream{TenantId: stream.GetTenantId(), InternalName: stream.GetInternalName(), ClaimToken: stream.GetClaimToken(), ClusterId: "media-eu"}
 	expectPlacementSync(mock, false, `SET active_ingest_cluster_id = NULL[\s\S]*s\.active_ingest_claim_id = t\.claim_token`, 0, refused)
@@ -334,14 +334,14 @@ func TestSyncActiveIngestPlacement_RejectsTokenlessStreams(t *testing.T) {
 			name: "renew without a token",
 			req: &commodorepb.SyncActiveIngestPlacementRequest{
 				ClusterId: "media-eu",
-				Renew:     []*commodorepb.ActiveIngestStream{{TenantId: "t1", InternalName: "s1"}},
+				Renew:     []*commodorepb.ActiveIngestStream{{TenantId: someTenantID, InternalName: someStreamID}},
 			},
 		},
 		{
 			name: "release without a token",
 			req: &commodorepb.SyncActiveIngestPlacementRequest{
 				ClusterId: "media-eu",
-				Release:   []*commodorepb.ActiveIngestStream{{TenantId: "t1", InternalName: "s1"}},
+				Release:   []*commodorepb.ActiveIngestStream{{TenantId: someTenantID, InternalName: someStreamID}},
 			},
 		},
 	} {

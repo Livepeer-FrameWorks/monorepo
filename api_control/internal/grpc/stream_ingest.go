@@ -7,8 +7,8 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_control"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -29,7 +29,7 @@ func (s *CommodoreServer) GetStreamIngestStates(ctx context.Context, req *pb.Get
 		return nil, status.Error(codes.InvalidArgument, "at most 500 streams may be read")
 	}
 	for _, id := range req.GetStreamIds() {
-		if _, parseErr := uuid.Parse(id); parseErr != nil {
+		if !globalid.IsUUID(id) {
 			return nil, status.Error(codes.InvalidArgument, "stream_ids must contain UUIDs")
 		}
 	}

@@ -5,10 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"frameworks/api_analytics_query/internal/database/periscopequerydb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	obs "github.com/Livepeer-FrameWorks/monorepo/pkg/networkobservation"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/periscope"
-	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"sync"
@@ -23,7 +23,7 @@ func (s *PeriscopeServer) GetNetworkObservations(ctx context.Context, req *pb.Ne
 		return nil, status.Error(codes.InvalidArgument, "explicit platform scopes required")
 	}
 	for _, id := range req.TenantIds {
-		if _, err := uuid.Parse(id); err != nil {
+		if !globalid.IsUUID(id) {
 			return nil, status.Error(codes.InvalidArgument, "invalid tenant scope")
 		}
 	}

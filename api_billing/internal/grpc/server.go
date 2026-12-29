@@ -37,6 +37,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/geoip"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -569,6 +570,9 @@ func (s *PurserServer) GetBillingTier(ctx context.Context, req *purserpb.GetBill
 	tierID := req.GetTierId()
 	if tierID == "" {
 		return nil, status.Error(codes.InvalidArgument, "tier_id required")
+	}
+	if !globalid.IsUUID(tierID) {
+		return nil, status.Error(codes.NotFound, "Billing tier not found")
 	}
 
 	var row purserdb.GetBillingTierByIDRow
@@ -1152,7 +1156,7 @@ func (s *PurserServer) GetUsageRecords(ctx context.Context, req *purserpb.GetUsa
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", err)
 	}
@@ -1480,6 +1484,9 @@ func (s *PurserServer) CreateSubscription(ctx context.Context, req *purserpb.Cre
 
 	userID := middleware.GetUserID(ctx)
 	// Verify tier exists
+	if !globalid.IsUUID(tierID) {
+		return nil, status.Error(codes.NotFound, "billing tier not found")
+	}
 	tierExists, err := purserdb.New(s.db).ActiveBillingTierExists(ctx, tierID)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to verify billing tier: %v", err)
@@ -1925,6 +1932,9 @@ func (s *PurserServer) GetInvoice(ctx context.Context, req *purserpb.GetInvoiceR
 	if !isServiceCall && ctxTenantID == "" {
 		return nil, status.Error(codes.PermissionDenied, "tenant context required")
 	}
+	if !globalid.IsUUID(invoiceID) {
+		return nil, status.Error(codes.NotFound, "invoice not found")
+	}
 
 	row, err := purserdb.New(s.db).GetInvoiceForCaller(ctx, purserdb.GetInvoiceForCallerParams{
 		InvoiceID:     invoiceID,
@@ -2001,7 +2011,7 @@ func (s *PurserServer) ListInvoices(ctx context.Context, req *purserpb.ListInvoi
 	}
 
 	// Parse bidirectional pagination
-	params, err := pagination.Parse(req.GetPagination())
+	params, err := pagination.ParseUUID(req.GetPagination())
 	if err != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", err)
 	}
@@ -2131,6 +2141,9 @@ func (s *PurserServer) GetPayment(ctx context.Context, req *purserpb.GetPaymentR
 	if !isServiceCall && ctxTenantID == "" {
 		return nil, status.Error(codes.PermissionDenied, "tenant context required")
 	}
+	if !globalid.IsUUID(paymentID) {
+		return nil, status.Error(codes.NotFound, "payment not found")
+	}
 
 	row, err := purserdb.New(s.db).GetInvoicePaymentForCaller(ctx, purserdb.GetInvoicePaymentForCallerParams{
 		PaymentID: paymentID, EnforceTenant: !isServiceCall, TenantID: ctxTenantID,
@@ -2162,7 +2175,7 @@ func (s *PurserServer) ListPayments(ctx context.Context, req *purserpb.ListPayme
 	if err != nil {
 		return nil, err
 	}
-	params, parseErr := pagination.Parse(req.GetPagination())
+	params, parseErr := pagination.ParseUUID(req.GetPagination())
 	if parseErr != nil {
 		return nil, status.Errorf(codes.InvalidArgument, "invalid cursor: %v", parseErr)
 	}
@@ -2176,6 +2189,12 @@ func (s *PurserServer) ListPayments(ctx context.Context, req *purserpb.ListPayme
 	}
 	if req.Method != nil {
 		methodFilter = strings.TrimSpace(*req.Method)
+	}
+	if invoiceFilter != "" && !globalid.IsUUID(invoiceFilter) {
+		return &purserpb.ListPaymentsResponse{
+			Payments:   []*purserpb.Payment{},
+			Pagination: pagination.BuildResponse(0, params.Limit, params.Direction, 0, "", ""),
+		}, nil
 	}
 	queries := purserdb.New(s.db)
 	filterParams := purserdb.CountInvoicePaymentsForTenantParams{
@@ -2285,6 +2304,9 @@ func (s *PurserServer) CreatePayment(ctx context.Context, req *purserpb.PaymentR
 		return nil, status.Errorf(codes.InvalidArgument, "payment method %s not available", method)
 	}
 
+	if !globalid.IsUUID(invoiceID) {
+		return nil, status.Error(codes.NotFound, "invoice not found or not payable")
+	}
 	if err := s.expireStaleInvoicePayments(ctx, invoiceID, ctxTenantID); err != nil {
 		if _, isStatus := status.FromError(err); isStatus {
 			return nil, err
@@ -4776,6 +4798,7 @@ func purserUnaryInterceptors(cfg GRPCServerConfig) []grpc.UnaryServerInterceptor
 		billingMutationAuthorizationInterceptor(),
 		tenantSuspensionInterceptor(cfg.TenantStates),
 		middleware.DelegatedJWTReplayInterceptor(cfg.DB, "purser"),
+		middleware.TenantIDFormatInterceptor(),
 	}
 }
 
@@ -5320,7 +5343,7 @@ func (s *PurserServer) recordBalanceTransactionChecked(
 	if referenceID == nil || strings.TrimSpace(*referenceID) == "" || referenceType == nil || strings.TrimSpace(*referenceType) == "" {
 		return nil, status.Error(codes.InvalidArgument, "reference_id and reference_type are required so a re-sent balance change applies once")
 	}
-	if _, err := uuid.Parse(*referenceID); err != nil {
+	if !globalid.IsUUID(*referenceID) {
 		return nil, status.Error(codes.InvalidArgument, "reference_id must be a UUID")
 	}
 	reason := description
@@ -5792,6 +5815,9 @@ func (s *PurserServer) GetPendingTopup(ctx context.Context, req *purserpb.GetPen
 	queries := purserdb.New(s.db)
 	var topup *purserpb.PendingTopup
 	if req.GetTopupId() != "" {
+		if !globalid.IsUUID(req.GetTopupId()) {
+			return nil, status.Error(codes.NotFound, "topup not found")
+		}
 		var row purserdb.GetPendingTopupByIDRow
 		row, err = queries.GetPendingTopupByID(ctx, purserdb.GetPendingTopupByIDParams{
 			TopupID: req.GetTopupId(), EnforceTenant: enforceTenant, TenantID: tenantID,
@@ -6173,6 +6199,9 @@ func (s *PurserServer) GetCryptoTopup(ctx context.Context, req *purserpb.GetCryp
 	if !isServiceCall && ctxTenantID == "" {
 		return nil, status.Error(codes.PermissionDenied, "tenant context required")
 	}
+	if !globalid.IsUUID(topupID) {
+		return nil, status.Error(codes.NotFound, "crypto topup not found")
+	}
 
 	row, err := purserdb.New(s.db).GetPrepaidCryptoTopup(ctx, purserdb.GetPrepaidCryptoTopupParams{
 		TopupID: topupID, EnforceTenant: ctxTenantID != "", TenantID: ctxTenantID,
@@ -6336,6 +6365,9 @@ func (s *PurserServer) promoteToPaidOnce(ctx context.Context, req *purserpb.Prom
 			return nil
 		}
 
+		if requestedTierID != "" && !globalid.IsUUID(requestedTierID) {
+			return status.Error(codes.NotFound, "tier not found")
+		}
 		tier, err := queries.GetPostpaidPromotionTier(ctx, purserdb.GetPostpaidPromotionTierParams{
 			HasRequestedTier: requestedTierID != "", RequestedTierID: requestedTierID,
 		})
@@ -6532,6 +6564,9 @@ func (s *PurserServer) changeBillingTier(ctx context.Context, req *purserpb.Chan
 			return status.Error(codes.FailedPrecondition, "ChangeBillingTier requires postpaid billing; use PromoteToPaid for prepaid → postpaid")
 		}
 
+		if !globalid.IsUUID(targetTierID) {
+			return status.Error(codes.NotFound, "target tier not found")
+		}
 		target, err = queries.GetTierForBillingChange(ctx, targetTierID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return status.Error(codes.NotFound, "target tier not found")
@@ -8727,7 +8762,7 @@ func (s *PurserServer) ClaimX402MutationResult(ctx context.Context, req *purserp
 	if _, err := uuid.Parse(tenantID); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "valid tenant_id required")
 	}
-	if _, err := uuid.Parse(quoteID); err != nil {
+	if !globalid.IsUUID(quoteID) {
 		return nil, status.Error(codes.InvalidArgument, "valid quote_id required")
 	}
 	if len(key) < 8 || len(key) > 255 {
@@ -8798,7 +8833,7 @@ func (s *PurserServer) CompleteX402MutationResult(ctx context.Context, req *purs
 	if _, err := uuid.Parse(tenantID); err != nil {
 		return nil, status.Error(codes.InvalidArgument, "valid tenant_id required")
 	}
-	if _, err := uuid.Parse(quoteID); err != nil {
+	if !globalid.IsUUID(quoteID) {
 		return nil, status.Error(codes.InvalidArgument, "valid quote_id required")
 	}
 	if !validSHA256Hex(fingerprint) {

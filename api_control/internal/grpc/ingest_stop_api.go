@@ -9,6 +9,7 @@ import (
 
 	"frameworks/api_control/internal/database/commodoredb"
 	foghornclient "github.com/Livepeer-FrameWorks/monorepo/pkg/clients/foghorn"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	pb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -91,7 +92,7 @@ func (s *CommodoreServer) DisconnectIngest(ctx context.Context, request *pb.Disc
 	if err = requireTenantStreamPermission(ctx, "streams:write"); err != nil {
 		return nil, err
 	}
-	if _, err = uuid.Parse(request.GetStreamId()); err != nil {
+	if !globalid.IsUUID(request.GetStreamId()) {
 		return nil, status.Error(codes.InvalidArgument, "stream_id must be a UUID")
 	}
 	mode, err := commodoredb.New(s.dbFor(ctx)).GetStreamIngestModeForUser(ctx, commodoredb.GetStreamIngestModeForUserParams{ID: request.GetStreamId(), UserID: user, TenantID: tenant})

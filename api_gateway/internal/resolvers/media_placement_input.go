@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"frameworks/api_gateway/graph/model"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/placement"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 )
@@ -26,6 +27,11 @@ func placementScopeInput(in *model.MediaPlacementScopeInput) (*placementpb.Scope
 			return nil, fmt.Errorf("stream scope requires streamId")
 		}
 	}
+	streamID, err := normalizeStreamID(out.StreamId)
+	if err != nil {
+		return nil, err
+	}
+	out.StreamId = streamID
 	return out, nil
 }
 
@@ -123,7 +129,11 @@ func placementSelectorInput(in *model.MediaPlacementSelectorInput) (placement.Se
 	if in == nil {
 		return placement.Selector{}, fmt.Errorf("placement selector cannot be null")
 	}
-	out := placement.Selector{ClusterIDs: append([]string(nil), in.ClusterIds...), OwnerIDs: append([]string(nil), in.OwnerIds...), Regions: append([]string(nil), in.Regions...)}
+	clusterIDs, err := normalizeGlobalIDs(in.ClusterIds, globalid.TypeCluster)
+	if err != nil {
+		return placement.Selector{}, err
+	}
+	out := placement.Selector{ClusterIDs: clusterIDs, OwnerIDs: append([]string(nil), in.OwnerIds...), Regions: append([]string(nil), in.Regions...)}
 	for _, class := range in.Classes {
 		if !class.IsValid() {
 			return out, fmt.Errorf("invalid placement class")

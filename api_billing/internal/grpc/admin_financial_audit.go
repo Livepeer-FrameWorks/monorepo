@@ -8,6 +8,7 @@ import (
 	"frameworks/api_billing/internal/database/purserdb"
 	billingstripe "frameworks/api_billing/internal/stripe"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	purserpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/purser"
@@ -57,7 +58,7 @@ func (s *PurserServer) AdminFinancialAuditPage(ctx context.Context, req *purserp
 		return nil, status.Error(codes.InvalidArgument, "unsupported financial source")
 	}
 	if req.GetAfterId() != "" {
-		if _, err := uuid.Parse(req.GetAfterId()); err != nil {
+		if !globalid.IsUUID(req.GetAfterId()) {
 			return nil, status.Error(codes.InvalidArgument, "invalid audit cursor")
 		}
 	}

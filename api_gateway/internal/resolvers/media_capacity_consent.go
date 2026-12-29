@@ -13,6 +13,7 @@ import (
 	"frameworks/api_gateway/internal/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	placementpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/media_placement"
 	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"google.golang.org/grpc/codes"
@@ -48,10 +49,14 @@ func (r *Resolver) DoClusterMediaConsent(ctx context.Context, clusterID string) 
 	if denied := r.capacityConsentAccess(ctx, false); denied != nil {
 		return denied, nil
 	}
+	rawClusterID, err := normalizeGlobalID(clusterID, globalid.TypeCluster)
+	if err != nil {
+		return placementInvalidInput(err), nil
+	}
+	clusterID = rawClusterID
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	var response *quartermasterpb.ClusterMediaConsentState
-	var err error
 	if middleware.IsDemoMode(ctx) {
 		response, err = demo.GenerateMediaCapacityConsent(clusterID)
 	} else {
@@ -114,7 +119,7 @@ func (r *Resolver) DoApplyClusterMediaConsentChange(ctx context.Context, input m
 	if response.GetRevision() != change.GetExpectedRevision()+1 {
 		return r.placementFailed(ctx, status.Error(codes.Internal, "capacity consent revision mismatch")), nil
 	}
-	out, err := capacityConsentChangeOutput(response, input.ClusterID, input.IdempotencyKey)
+	out, err := capacityConsentChangeOutput(response, change.GetClusterId(), input.IdempotencyKey)
 	if err != nil {
 		return r.placementFailed(ctx, err), nil
 	}
@@ -128,6 +133,11 @@ func (r *Resolver) DoClusterMediaConsentChange(ctx context.Context, clusterID, k
 	if middleware.IsDemoMode(ctx) {
 		return placementFailure(status.Error(codes.NotFound, "read-only demo has no saved changes")), nil
 	}
+	rawClusterID, err := normalizeGlobalID(clusterID, globalid.TypeCluster)
+	if err != nil {
+		return placementInvalidInput(err), nil
+	}
+	clusterID = rawClusterID
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	response, err := r.Clients.Quartermaster.GetClusterMediaConsentChange(ctx, &quartermasterpb.GetClusterMediaConsentChangeRequest{ClusterId: clusterID, IdempotencyKey: key})
@@ -149,7 +159,11 @@ func capacityConsentInput(in model.ReviewMediaCapacityConsentInput) (*quartermas
 	if revision == math.MaxInt64 || in.ClusterID == "" || len(in.ClusterID) > 255 || strings.TrimSpace(in.ClusterID) != in.ClusterID {
 		return nil, fmt.Errorf("invalid capacity consent scope or exhausted revision")
 	}
-	return &quartermasterpb.ReviewClusterMediaConsentRequest{ClusterId: in.ClusterID, ExpectedRevision: revision, AllowIngest: in.AllowIngest, AllowServe: in.AllowServe, AllowExternalSource: in.AllowExternalSource}, nil
+	clusterID, err := normalizeGlobalID(in.ClusterID, globalid.TypeCluster)
+	if err != nil {
+		return nil, err
+	}
+	return &quartermasterpb.ReviewClusterMediaConsentRequest{ClusterId: clusterID, ExpectedRevision: revision, AllowIngest: in.AllowIngest, AllowServe: in.AllowServe, AllowExternalSource: in.AllowExternalSource}, nil
 }
 
 func capacityConsentChangeOutput(in *quartermasterpb.ClusterMediaConsentChange, clusterID, key string) (*model.MediaCapacityConsentChange, error) {

@@ -20,6 +20,26 @@ func TestInteractiveValidateStreamKeyMasksCrossTenantIdentity(t *testing.T) {
 	testStreamKeyCheckMasksCrossTenantIdentity(t, (*CommodoreServer).ValidateStreamKey)
 }
 
+// commodoreRequests are requests of methods that refuse the generated one.
+func commodoreRequests() map[string]proto.Message {
+	tenantScope := &placementpb.Scope{Kind: placementpb.ScopeKind_SCOPE_KIND_TENANT}
+	change := &placementpb.ReviewChangeRequest{Scope: tenantScope, Updates: []*placementpb.VerbUpdate{{Verb: placementpb.Verb_VERB_INGEST, Kind: placementpb.UpdateKind_UPDATE_KIND_CLEAR}}}
+	firstName := "A"
+	return map[string]proto.Message{
+		commodorepb.DeveloperService_CreateAPIToken_FullMethodName:                &commodorepb.CreateAPITokenRequest{TokenName: "t", Permissions: []string{"streams:read"}},
+		commodorepb.InternalService_GetMediaPlacementPolicy_FullMethodName:        &placementpb.GetPolicyRequest{Scope: tenantScope},
+		commodorepb.InternalService_GetMediaPlacementOptions_FullMethodName:       &placementpb.GetOptionsRequest{Scope: tenantScope},
+		commodorepb.InternalService_GetMediaPlacementChange_FullMethodName:        &placementpb.GetChangeRequest{Scope: tenantScope, IdempotencyKey: methodaccess.ObjectID},
+		commodorepb.InternalService_PreviewMediaPlacement_FullMethodName:          &placementpb.PreviewRequest{Scope: tenantScope, Verb: placementpb.Verb_VERB_INGEST},
+		commodorepb.InternalService_ReviewMediaPlacementChange_FullMethodName:     change,
+		commodorepb.InternalService_ApplyMediaPlacementChange_FullMethodName:      &placementpb.ApplyChangeRequest{Change: change, ReviewToken: "t", IdempotencyKey: methodaccess.ObjectID},
+		commodorepb.PlaybackAccessControlService_SetPlaybackPolicy_FullMethodName: &commodorepb.SetPlaybackPolicyRequest{StreamId: methodaccess.ObjectID, Type: "public"},
+		commodorepb.StreamService_CreateStream_FullMethodName:                     &commodorepb.CreateStreamRequest{Title: "t"},
+		commodorepb.StreamService_ListStreamArtifacts_FullMethodName:              &commodorepb.ListStreamArtifactsRequest{StreamId: methodaccess.ObjectID, Kind: "dvr"},
+		commodorepb.UserService_UpdateMe_FullMethodName:                           &commodorepb.UpdateMeRequest{FirstName: &firstName},
+	}
+}
+
 func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 	recorder := &methodaccess.Recorder{}
 	cfg := CommodoreServerConfig{
@@ -40,28 +60,13 @@ func TestCommodoreMethodsKeepCustomersApart(t *testing.T) {
 	server := grpcpkg.NewServer(grpcpkg.ChainUnaryInterceptor(append(interceptors, methodaccess.Recover)...))
 	registerCommodoreServices(server, commodore)
 
-	tenantScope := &placementpb.Scope{Kind: placementpb.ScopeKind_SCOPE_KIND_TENANT}
-	change := &placementpb.ReviewChangeRequest{Scope: tenantScope, Updates: []*placementpb.VerbUpdate{{Verb: placementpb.Verb_VERB_INGEST, Kind: placementpb.UpdateKind_UPDATE_KIND_CLEAR}}}
 	provedServiceOnly := []string{
 		erasurepb.TenantErasureAuthorityService_ConfirmErasure_FullMethodName,
 		erasurepb.TenantErasureAuthorityService_ListErasedTenants_FullMethodName,
 	}
-	firstName := "A"
 	methodaccess.Run(t, methodaccess.Check{
 		Server: server, Audience: "commodore", Recorder: recorder, MaxListed: 114,
-		Requests: map[string]proto.Message{
-			commodorepb.DeveloperService_CreateAPIToken_FullMethodName:                &commodorepb.CreateAPITokenRequest{TokenName: "t", Permissions: []string{"streams:read"}},
-			commodorepb.InternalService_GetMediaPlacementPolicy_FullMethodName:        &placementpb.GetPolicyRequest{Scope: tenantScope},
-			commodorepb.InternalService_GetMediaPlacementOptions_FullMethodName:       &placementpb.GetOptionsRequest{Scope: tenantScope},
-			commodorepb.InternalService_GetMediaPlacementChange_FullMethodName:        &placementpb.GetChangeRequest{Scope: tenantScope, IdempotencyKey: methodaccess.ObjectID},
-			commodorepb.InternalService_PreviewMediaPlacement_FullMethodName:          &placementpb.PreviewRequest{Scope: tenantScope, Verb: placementpb.Verb_VERB_INGEST},
-			commodorepb.InternalService_ReviewMediaPlacementChange_FullMethodName:     change,
-			commodorepb.InternalService_ApplyMediaPlacementChange_FullMethodName:      &placementpb.ApplyChangeRequest{Change: change, ReviewToken: "t", IdempotencyKey: methodaccess.ObjectID},
-			commodorepb.PlaybackAccessControlService_SetPlaybackPolicy_FullMethodName: &commodorepb.SetPlaybackPolicyRequest{StreamId: methodaccess.ObjectID, Type: "public"},
-			commodorepb.StreamService_CreateStream_FullMethodName:                     &commodorepb.CreateStreamRequest{Title: "t"},
-			commodorepb.StreamService_ListStreamArtifacts_FullMethodName:              &commodorepb.ListStreamArtifactsRequest{StreamId: methodaccess.ObjectID, Kind: "dvr"},
-			commodorepb.UserService_UpdateMe_FullMethodName:                           &commodorepb.UpdateMeRequest{FirstName: &firstName},
-		},
+		Requests: commodoreRequests(),
 		Proofs: map[string]func(*testing.T){
 			erasurepb.TenantErasureService_EraseTenantData_FullMethodName:            TestEraseTenantDataRefusesEveryCustomer,
 			commodorepb.UserService_AdminEraseTenant_FullMethodName:                  TestAdminEraseTenantRefusesEveryCustomer,

@@ -12,6 +12,7 @@ import (
 	"frameworks/api_control/internal/sessionstore"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/events"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
 	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	commonpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/common"
@@ -57,7 +58,7 @@ func (s *CommodoreServer) ListSessions(ctx context.Context, req *commodorepb.Lis
 	}
 	params := commodoredb.ListAuthSessionsParams{TenantID: tenantID, UserID: userID, PageLimit: int32(page.Limit + 1)}
 	if page.Cursor != nil {
-		if _, cursorErr := uuid.Parse(page.Cursor.ID); cursorErr != nil || page.Cursor.IsSortKey {
+		if !globalid.IsUUID(page.Cursor.ID) || page.Cursor.IsSortKey {
 			return nil, status.Error(codes.InvalidArgument, "invalid session cursor")
 		}
 		params.BeforeCreatedAt = sql.NullTime{Time: page.Cursor.Timestamp, Valid: true}
@@ -96,7 +97,7 @@ func (s *CommodoreServer) RenameSession(ctx context.Context, req *commodorepb.Re
 	if err != nil {
 		return nil, err
 	}
-	if _, idErr := uuid.Parse(req.GetSessionId()); idErr != nil {
+	if !globalid.IsUUID(req.GetSessionId()) {
 		return nil, status.Error(codes.InvalidArgument, "invalid session ID")
 	}
 	label := strings.TrimSpace(req.GetLabel())

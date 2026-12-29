@@ -1386,11 +1386,15 @@ func (r *Resolver) DoCreateEdgeCluster(ctx context.Context, input model.CreateEd
 		return &model.AuthError{Message: "Insufficient permissions"}, nil //nolint:nilerr // authorization failure is encoded in the GraphQL result union
 	}
 
+	controlClusterID, err := normalizeGlobalID(optionalStringField(input, "ControlClusterID"), globalid.TypeCluster)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("controlClusterId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
 	req := &quartermasterpb.EnableSelfHostingRequest{
 		TenantId:         tenantID,
 		ClusterName:      input.ClusterName,
 		ClientIp:         requestClientIP(ctx),
-		ControlClusterId: optionalStringField(input, "ControlClusterID"),
+		ControlClusterId: controlClusterID,
 	}
 	if input.ShortDescription != nil {
 		req.ShortDescription = input.ShortDescription
@@ -1477,8 +1481,12 @@ func (r *Resolver) DoCreateEnrollmentToken(ctx context.Context, clusterID string
 		return &model.AuthError{Message: "Insufficient permissions"}, nil //nolint:nilerr // authorization failure is encoded in the GraphQL result union
 	}
 
+	rawClusterID, err := normalizeGlobalID(clusterID, globalid.TypeCluster)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("clusterId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
 	req := &quartermasterpb.CreateEnrollmentTokenRequest{
-		ClusterId: clusterID,
+		ClusterId: rawClusterID,
 		TenantId:  &tenantID,
 	}
 	if name != nil {
@@ -1723,8 +1731,12 @@ func (r *Resolver) DoCreateClusterInvite(ctx context.Context, input model.Create
 		return &model.AuthError{Message: err.Error()}, nil //nolint:nilerr // GraphQL union carries authorization failures as data.
 	}
 
+	clusterID, err := normalizeGlobalID(input.ClusterID, globalid.TypeCluster)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("clusterId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
 	req := &quartermasterpb.CreateClusterInviteRequest{
-		ClusterId:       input.ClusterID,
+		ClusterId:       clusterID,
 		OwnerTenantId:   tenantID,
 		InvitedTenantId: input.InvitedTenantID,
 	}
@@ -2655,7 +2667,12 @@ func (r *Resolver) DoSetPreferredCluster(ctx context.Context, clusterID string) 
 		return &model.AuthError{Message: "Insufficient permissions"}, nil //nolint:nilerr // authorization failure is encoded in the GraphQL result union
 	}
 
-	err := r.Clients.Quartermaster.UpdateTenantCluster(ctx, &quartermasterpb.UpdateTenantClusterRequest{
+	rawClusterID, err := normalizeGlobalID(clusterID, globalid.TypeCluster)
+	if err != nil {
+		return &model.ValidationError{Message: err.Error(), Field: strPtr("clusterId")}, nil //nolint:nilerr // Validation failures are data in the GraphQL result union.
+	}
+	clusterID = rawClusterID
+	err = r.Clients.Quartermaster.UpdateTenantCluster(ctx, &quartermasterpb.UpdateTenantClusterRequest{
 		TenantId:         tenantID,
 		PrimaryClusterId: &clusterID,
 	})

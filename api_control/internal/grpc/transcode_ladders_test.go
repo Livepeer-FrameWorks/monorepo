@@ -96,14 +96,14 @@ func TestResolveProcessesAppliesTheTranscodeLadder(t *testing.T) {
 		streamID       string
 		want           []string
 	}{
-		"tier default":                     {uhdAllowed: true, abr: "INHERIT", lifecycle: "live", streamID: "s1", want: []string{"720p", "1080p"}},
-		"tenant ladder":                    {uhdAllowed: true, abr: "INHERIT", tenantLadder: "uhd", lifecycle: "live", streamID: "s1", want: []string{"720p", "1080p", "2160p"}},
-		"stream ladder over tenant ladder": {uhdAllowed: true, abr: "INHERIT", streamLadder: "uhd", tenantLadder: "standard", lifecycle: "live", streamID: "s1", want: []string{"720p", "1080p", "2160p"}},
-		"stream ladder after downgrade":    {abr: "INHERIT", streamLadder: "uhd", lifecycle: "live", streamID: "s1", want: []string{"720p", "1080p"}},
-		"tenant ladder after downgrade":    {abr: "INHERIT", tenantLadder: "uhd", lifecycle: "live", streamID: "s1", want: []string{"720p", "1080p"}},
-		"abr off strips the ladder":        {uhdAllowed: true, abr: "OFF", streamLadder: "uhd", lifecycle: "live", streamID: "s1", want: nil},
+		"tier default":                     {uhdAllowed: true, abr: "INHERIT", lifecycle: "live", streamID: someStreamID, want: []string{"720p", "1080p"}},
+		"tenant ladder":                    {uhdAllowed: true, abr: "INHERIT", tenantLadder: "uhd", lifecycle: "live", streamID: someStreamID, want: []string{"720p", "1080p", "2160p"}},
+		"stream ladder over tenant ladder": {uhdAllowed: true, abr: "INHERIT", streamLadder: "uhd", tenantLadder: "standard", lifecycle: "live", streamID: someStreamID, want: []string{"720p", "1080p", "2160p"}},
+		"stream ladder after downgrade":    {abr: "INHERIT", streamLadder: "uhd", lifecycle: "live", streamID: someStreamID, want: []string{"720p", "1080p"}},
+		"tenant ladder after downgrade":    {abr: "INHERIT", tenantLadder: "uhd", lifecycle: "live", streamID: someStreamID, want: []string{"720p", "1080p"}},
+		"abr off strips the ladder":        {uhdAllowed: true, abr: "OFF", streamLadder: "uhd", lifecycle: "live", streamID: someStreamID, want: nil},
 		"vod takes the tenant ladder":      {uhdAllowed: true, tenantLadder: "uhd", lifecycle: "vod", want: []string{"720p", "1080p", "2160p"}},
-		"operator stream policy verbatim":  {uhdAllowed: true, streamOverride: operatorPolicy, abr: "INHERIT", streamLadder: "uhd", lifecycle: "live", streamID: "s1", want: nil},
+		"operator stream policy verbatim":  {uhdAllowed: true, streamOverride: operatorPolicy, abr: "INHERIT", streamLadder: "uhd", lifecycle: "live", streamID: someStreamID, want: nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			server, mock, done := newMockServer(t)
@@ -163,9 +163,9 @@ func TestTranscodeLadderWritesRefuseALadderTheTierDoesNotAllow(t *testing.T) {
 	_, err = server.CreateStream(ctx, &commodorepb.CreateStreamRequest{Title: "typo", TranscodeLadder: "ultra"})
 	wantCode(t, err, codes.InvalidArgument)
 
-	mock.ExpectQuery("ingest_mode, is_recording_enabled").WithArgs("s1", "u1", testTenantID).
+	mock.ExpectQuery("ingest_mode, is_recording_enabled").WithArgs(someStreamID, "u1", testTenantID).
 		WillReturnRows(sqlmock.NewRows([]string{"internal_name", "ingest_mode", "is_recording_enabled"}).AddRow("live+abc", "push", false))
-	_, err = server.UpdateStream(ctx, &commodorepb.UpdateStreamRequest{StreamId: "s1", TranscodeLadder: proto.String("uhd")})
+	_, err = server.UpdateStream(ctx, &commodorepb.UpdateStreamRequest{StreamId: someStreamID, TranscodeLadder: proto.String("uhd")})
 	wantCode(t, err, codes.InvalidArgument)
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
@@ -269,8 +269,8 @@ func TestLiveLadderLookupFailurePreservesProcessing(t *testing.T) {
 				server, mock, done := newMockServer(t)
 				defer done()
 				server.purserClient = startPurserEntitlementFake(t, ladderPurser(t, ladderTier(true)))
-				mock.ExpectQuery("GetStreamProcessingOverrides").WithArgs("s1", testTenantID).WillReturnError(sql.ErrNoRows)
-				choices := mock.ExpectQuery("GetStreamProcessingChoices").WithArgs("s1", testTenantID)
+				mock.ExpectQuery("GetStreamProcessingOverrides").WithArgs(someStreamID, testTenantID).WillReturnError(sql.ErrNoRows)
+				choices := mock.ExpectQuery("GetStreamProcessingChoices").WithArgs(someStreamID, testTenantID)
 				if failure == "stream" {
 					choices.WillReturnError(sql.ErrConnDone)
 				} else {
@@ -279,7 +279,7 @@ func TestLiveLadderLookupFailurePreservesProcessing(t *testing.T) {
 						mock.ExpectQuery("GetTenantTranscodeLadder").WithArgs(testTenantID).WillReturnError(sql.ErrConnDone)
 					}
 				}
-				got := server.resolveProcessesJSON(context.Background(), testTenantID, "s1", "", "live")
+				got := server.resolveProcessesJSON(context.Background(), testTenantID, someStreamID, "", "live")
 				if !strings.Contains(got, `"Thumbs"`) || !strings.Contains(got, `"opus"`) {
 					t.Fatalf("lookup failure discarded audio or thumbnails: %s", got)
 				}

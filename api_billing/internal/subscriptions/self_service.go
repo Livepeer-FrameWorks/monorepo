@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"frameworks/api_billing/internal/database/purserdb"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 )
 
 // ErrSelfServiceTier refuses a tier that cannot be purchased through self-service.
@@ -27,6 +28,9 @@ func ValidateSelfServiceTier(tier purserdb.GetTierForBillingChangeRow) error {
 
 // CheckSelfServiceCheckout refuses a second purchase while a paid subscription is live.
 func CheckSelfServiceCheckout(ctx context.Context, exec purserdb.DBTX, tenantID, tierID, provider string) error {
+	if !globalid.IsUUID(tierID) {
+		return ErrSelfServiceTier
+	}
 	return CheckSelfServiceActivation(ctx, exec, tenantID, tierID, provider, "")
 }
 

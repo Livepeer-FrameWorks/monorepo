@@ -48,13 +48,13 @@ func TestRefreshStreamKeyEndActiveSessionBindsOldClaim(t *testing.T) {
 	defer done()
 	expectPushStream(mock)
 	mock.ExpectBegin()
-	mock.ExpectQuery("LockIngestStopTarget").WillReturnRows(sqlmock.NewRows([]string{"id", "internal_name", "ingest_mode", "active_ingest_claim_id", "control_cell_id", "claim_recently_released"}).AddRow("s1", "runtime", "push", "old-claim", "cell", false))
+	mock.ExpectQuery("LockIngestStopTarget").WillReturnRows(sqlmock.NewRows([]string{"id", "internal_name", "ingest_mode", "active_ingest_claim_id", "control_cell_id", "claim_recently_released"}).AddRow(someStreamID, "runtime", "push", "old-claim", "cell", false))
 	mock.ExpectExec("RefreshPrimaryStreamKey").WillReturnResult(sqlmock.NewResult(0, 1))
 	expectDualEventInsert(mock, "stream.key_rotated", eventStreamUpdated)
 	mock.ExpectExec("EnqueueIngestStopObligation").WithArgs(sqlmock.AnyArg(), testTenantID, "key_rotated", sqlmock.AnyArg(), ingestStopPayloadArgument{claim: "old-claim", refresh: true}).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectCommit()
 	mock.ExpectQuery("GetStreamPlaybackID").WillReturnRows(sqlmock.NewRows([]string{"playback_id"}).AddRow("playback"))
-	response, err := server.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &pb.RefreshStreamKeyRequest{StreamId: "s1", EndActiveSession: true})
+	response, err := server.RefreshStreamKey(ctxAs("u1", testTenantID, "owner"), &pb.RefreshStreamKeyRequest{StreamId: someStreamID, EndActiveSession: true})
 	if err != nil || response.GetStreamKey() == "" {
 		t.Fatalf("rotate-and-end did not capture its publisher and enqueue the stop in one transaction: %v %v", response, err)
 	}

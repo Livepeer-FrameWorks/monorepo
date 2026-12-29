@@ -56,10 +56,10 @@ func TestSelfServiceCheckoutMissingSubscriptionIsRepairable(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	mock.ExpectQuery("GetTierForBillingChange").WithArgs("tier").WillReturnRows(sqlmock.NewRows([]string{"tier_level", "tier_name", "is_default_prepaid", "is_active", "is_enterprise"}).AddRow(2, "pro", false, true, false))
+	mock.ExpectQuery("GetTierForBillingChange").WithArgs(someTierID).WillReturnRows(sqlmock.NewRows([]string{"tier_level", "tier_name", "is_default_prepaid", "is_active", "is_enterprise"}).AddRow(2, "pro", false, true, false))
 	mock.ExpectQuery("SelfServiceAdvanceTierChange").WillReturnRows(sqlmock.NewRows([]string{"changing"}).AddRow(false))
 	mock.ExpectQuery("GetSelfServiceNativeSubscriptions").WithArgs("tenant").WillReturnError(sql.ErrNoRows)
-	err = (&PurserServer{db: db}).requireSelfServiceCheckout(t.Context(), "tenant", "tier", "mollie")
+	err = (&PurserServer{db: db}).requireSelfServiceCheckout(t.Context(), "tenant", someTierID, "mollie")
 	if status.Code(err) != codes.FailedPrecondition || status.Convert(err).Message() != "tenant subscription is missing; bootstrap it before checkout" || subscriptions.IsDefinitiveMollieActivationRefusal(err) {
 		t.Fatalf("missing subscription misclassified: %v", err)
 	}

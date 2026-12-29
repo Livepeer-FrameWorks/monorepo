@@ -338,6 +338,17 @@ two-customer test, or listed as service-only, operator-only or public with a
 reason. `MaxListed` must equal the length of the list: lower it when a method
 leaves the list, and prove a new method instead of raising it.
 
+An ID that is no UUID gets the answer of an ID that names nothing, never a
+database error. `TenantIDFormatInterceptor` refuses a malformed tenant ID with
+`INVALID_ARGUMENT` before the handler. For any other ID the handler asks
+`globalid.IsUUID` before the query and answers as for an unknown one; a list
+refuses a malformed page cursor through `pagination.ParseUUID`.
+`methodaccess.RunMalformedIDs` puts a malformed value in every string field of
+every unary method of a service over a real PostgreSQL and fails when PostgreSQL
+had to refuse it, so a new method or field needs no entry. It does not reach a
+field that is read only after a row was found, unless the test seeds that row,
+nor streaming methods and HTTP handlers.
+
 ## Operator suspension
 
 An operator suspends a tenant in Commodore. Commodore revokes its sessions and

@@ -11,6 +11,7 @@ import (
 	"frameworks/api_control/internal/database/commodoredb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/globalid"
 	sharedauthority "github.com/Livepeer-FrameWorks/monorepo/pkg/mediaauthority"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/pagination"
@@ -31,7 +32,7 @@ func (s *CommodoreServer) AdminSetUserActive(ctx context.Context, req *commodore
 	}
 	tenantID := strings.TrimSpace(req.GetTenantId())
 	userID, email := strings.TrimSpace(req.GetUserId()), strings.TrimSpace(req.GetEmail())
-	if _, err := uuid.Parse(tenantID); err != nil {
+	if !globalid.IsUUID(tenantID) {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
 	tenantID = uuid.MustParse(tenantID).String()
@@ -39,7 +40,7 @@ func (s *CommodoreServer) AdminSetUserActive(ctx context.Context, req *commodore
 		return nil, status.Error(codes.InvalidArgument, "exactly one of user_id or email is required")
 	}
 	if userID != "" {
-		if _, err := uuid.Parse(userID); err != nil {
+		if !globalid.IsUUID(userID) {
 			return nil, status.Error(codes.InvalidArgument, "user_id must be a UUID")
 		}
 	}
@@ -211,7 +212,7 @@ func (s *CommodoreServer) AdminDeactivateTenant(ctx context.Context, req *commod
 		return nil, err
 	}
 	tenantID := strings.TrimSpace(req.GetTenantId())
-	if _, err := uuid.Parse(tenantID); err != nil {
+	if !globalid.IsUUID(tenantID) {
 		return nil, status.Error(codes.InvalidArgument, "tenant_id must be a UUID")
 	}
 	tenantID = uuid.MustParse(tenantID).String()
