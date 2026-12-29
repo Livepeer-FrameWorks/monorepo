@@ -613,7 +613,7 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_version_peer_notices (
     PRIMARY KEY (artifact_hash, peer_cluster_id)
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_peer_notices_pending
-    ON foghorn.replaced_version_peer_notices(told_at) WHERE outcome = 'pending';
+    ON foghorn.replaced_version_peer_notices(told_at ASC) WHERE outcome = 'pending';
 
 -- A replaced version of an artifact's media that this cell's nodes and its
 -- peer cells are still to be told of. Written in the transaction that makes
@@ -632,7 +632,7 @@ CREATE TABLE IF NOT EXISTS foghorn.replaced_version_fanouts (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_foghorn_replaced_version_fanouts_pending
-    ON foghorn.replaced_version_fanouts(updated_at) WHERE state = 'pending';
+    ON foghorn.replaced_version_fanouts(updated_at ASC) WHERE state = 'pending';
 
 CREATE INDEX IF NOT EXISTS idx_foghorn_artifacts_storage_cluster ON foghorn.artifacts(storage_cluster_id, sync_status) WHERE storage_cluster_id IS NOT NULL;
 -- Idempotent chapter finalization: at most one chapter-origin artifact
