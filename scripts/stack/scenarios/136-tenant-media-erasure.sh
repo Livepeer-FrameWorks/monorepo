@@ -159,7 +159,9 @@ EDGE_B_DOWN=0
 eventually 420 'cell B deleted all media and waits only for late uploads' media \
   '($left | test("[0-9] (upload|thumbnail),")) and ($left | test("[0-9] (edge_copy|artifact|artifact_purge|catalog),") | not)' || finish
 check "end cell B's wait for late uploads" end_late_uploads "$FOGHORN_B_DB"
-eventually 480 'the media of the account are erased and nothing was written off' media '.erasure=="erased" and (.unconfirmed // "")==""'
+# The media step is done. It is called erased only after the last count, which
+# waits for the systems nothing erases yet.
+eventually 480 'the media of the account are erased and nothing was written off' media '.erasure=="waiting_for_the_last_count" and (.unconfirmed // "")==""'
 check 'the request stays open for the systems nothing erases yet' jq -e '.complete==false' "$WORK/status"
 check 'cell B closed its erasure' closed "$FOGHORN_B_DB"
 
