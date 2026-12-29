@@ -207,6 +207,9 @@ type Querier interface {
 	ListIngressSitesForNode(ctx context.Context, nodeID string) ([]ListIngressSitesForNodeRow, error)
 	ListNodeCapacitiesByClusters(ctx context.Context, arg ListNodeCapacitiesByClustersParams) ([]ListNodeCapacitiesByClustersRow, error)
 	ListNodeCapacitiesByNodes(ctx context.Context, arg ListNodeCapacitiesByNodesParams) ([]ListNodeCapacitiesByNodesRow, error)
+	// Of the given nodes, the evicted and retired ones, and the ones no cell can
+	// have seen under another control cell.
+	ListNodeDepartures(ctx context.Context, nodeIds []string) ([]ListNodeDeparturesRow, error)
 	ListOperatorTenantAudit(ctx context.Context, tenantID string) ([]ListOperatorTenantAuditRow, error)
 	ListPeerClusters(ctx context.Context, requestingClusterID string) ([]ListPeerClustersRow, error)
 	ListRunningServiceClusterAssignments(ctx context.Context, arg ListRunningServiceClusterAssignmentsParams) ([]string, error)
@@ -221,7 +224,6 @@ type Querier interface {
 	ListTenantErasureClusters(ctx context.Context, tenantID string) ([]ListTenantErasureClustersRow, error)
 	ListTenantErasureNodes(ctx context.Context, tenantID string) ([]ListTenantErasureNodesRow, error)
 	ListTenantIDsForCluster(ctx context.Context, clusterID string) ([]string, error)
-	ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error)
 	LockActiveTenantDomains(ctx context.Context, tenantID string) (LockActiveTenantDomainsRow, error)
 	LockContainmentCluster(ctx context.Context, arg LockContainmentClusterParams) (LockContainmentClusterRow, error)
 	// The metadata outlives the token row in the audit entry, without its hash.

@@ -948,10 +948,11 @@ func (c *GRPCClient) UpdateNodeHardware(ctx context.Context, req *quartermasterp
 	return err
 }
 
-// ListTerminalNodes returns which of nodeIDs are evicted or retired.
-func (c *GRPCClient) ListTerminalNodes(ctx context.Context, nodeIDs []string) ([]string, error) {
-	resp, err := c.node.ListTerminalNodes(ctx, &quartermasterpb.ListTerminalNodesRequest{NodeIds: nodeIDs})
-	return resp.GetNodeIds(), err
+// ListTerminalNodes returns which of nodeIDs are evicted or retired and since
+// when, and which were never reported by any cell. An older Quartermaster
+// answers only the first.
+func (c *GRPCClient) ListTerminalNodes(ctx context.Context, nodeIDs []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
+	return c.node.ListTerminalNodes(ctx, &quartermasterpb.ListTerminalNodesRequest{NodeIds: nodeIDs})
 }
 
 // ReportAliveNodes pushes the current per-node DNS-relevant state (health,

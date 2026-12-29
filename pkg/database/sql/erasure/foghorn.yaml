@@ -207,11 +207,13 @@ tables:
       - table: foghorn.node_admissions
         match: { node_id: canonical_node_id }
     columns: node_id version_counter seed_version seed_payload updated_at
+  foghorn.node_connection_record:
+    rule: not_personal
+    columns: complete_since
+  # The row says that the machine once connected. The erasure of another account
+  # counts on it to know which machines can hold copies.
   foghorn.node_control_fence_counter:
-    rule: delete
-    tenant:
-      - table: foghorn.node_admissions
-        match: { node_id: canonical_node_id }
+    rule: not_personal
     columns: node_id value
   foghorn.node_lifecycle:
     rule: delete

@@ -3336,7 +3336,8 @@ The `media` step covers every media cell of the account: recordings, clips, uplo
 copies on edges, and Foghorn's rows. It takes at least 30 minutes, because an upload that was allowed
 before the deletion can still arrive. Its reason lists what remains per cell and edge. An edge that is
 offline is named and holds the step open until it returns and deletes its files. If it never comes
-back, evict it with `frameworks cluster nodes evict`; that writes its copies off.
+back, evict it with `frameworks cluster nodes evict`; that writes its copies off. An edge that never
+connected, or that was evicted or retired before the media was made, is not named.
 
 `deletion not confirmed` lists what no service could confirm. It holds the request open only for a store
 that needs your confirmation, not for what was written off: files on an

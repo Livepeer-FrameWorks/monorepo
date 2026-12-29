@@ -6,6 +6,7 @@ database: foghorn
 layout: colocated
 colocated_tables:
   - foghorn.node_control_fence_counter
+  - foghorn.node_connection_record
   - foghorn.node_artifact_report_watermark
   - foghorn.node_outputs
   - foghorn.node_config_seeds

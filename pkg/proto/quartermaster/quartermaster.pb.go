@@ -11024,10 +11024,17 @@ func (x *ListTerminalNodesRequest) GetNodeIds() []string {
 }
 
 type ListTerminalNodesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NodeIds       []string               `protobuf:"bytes,1,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	NodeIds []string               `protobuf:"bytes,1,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
+	// When a node in node_ids was evicted or retired. A node without an entry
+	// left at an unknown time.
+	TerminalAt map[string]*timestamppb.Timestamp `protobuf:"bytes,2,rep,name=terminal_at,json=terminalAt,proto3" json:"terminal_at,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// The given nodes that no Foghorn cell ever reported and whose cluster never
+	// changed its control cell. Such a node can have connected to no other cell
+	// than the one that controls its cluster now.
+	UnreportedNodeIds []string `protobuf:"bytes,3,rep,name=unreported_node_ids,json=unreportedNodeIds,proto3" json:"unreported_node_ids,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ListTerminalNodesResponse) Reset() {
@@ -11063,6 +11070,20 @@ func (*ListTerminalNodesResponse) Descriptor() ([]byte, []int) {
 func (x *ListTerminalNodesResponse) GetNodeIds() []string {
 	if x != nil {
 		return x.NodeIds
+	}
+	return nil
+}
+
+func (x *ListTerminalNodesResponse) GetTerminalAt() map[string]*timestamppb.Timestamp {
+	if x != nil {
+		return x.TerminalAt
+	}
+	return nil
+}
+
+func (x *ListTerminalNodesResponse) GetUnreportedNodeIds() []string {
+	if x != nil {
+		return x.UnreportedNodeIds
 	}
 	return nil
 }
@@ -18515,9 +18536,15 @@ const file_quartermaster_proto_rawDesc = "" +
 	"\x05nodes\x18\x02 \x03(\v2\x1c.quartermaster.NodeAlivenessR\x05nodes\x12(\n" +
 	"\x10reporter_cell_id\x18\x03 \x01(\tR\x0ereporterCellIdJ\x04\b\x01\x10\x02R\bnode_ids\"5\n" +
 	"\x18ListTerminalNodesRequest\x12\x19\n" +
-	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\"6\n" +
+	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\"\x9c\x02\n" +
 	"\x19ListTerminalNodesResponse\x12\x19\n" +
-	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\"\x89\x02\n" +
+	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\x12Y\n" +
+	"\vterminal_at\x18\x02 \x03(\v28.quartermaster.ListTerminalNodesResponse.TerminalAtEntryR\n" +
+	"terminalAt\x12.\n" +
+	"\x13unreported_node_ids\x18\x03 \x03(\tR\x11unreportedNodeIds\x1aY\n" +
+	"\x0fTerminalAtEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x120\n" +
+	"\x05value\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05value:\x028\x01\"\x89\x02\n" +
 	"\rNodeAliveness\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\tR\x06nodeId\x12\x1d\n" +
 	"\n" +
@@ -19396,7 +19423,7 @@ func file_quartermaster_proto_rawDescGZIP() []byte {
 }
 
 var file_quartermaster_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_quartermaster_proto_msgTypes = make([]protoimpl.MessageInfo, 241)
+var file_quartermaster_proto_msgTypes = make([]protoimpl.MessageInfo, 242)
 var file_quartermaster_proto_goTypes = []any{
 	(ClusterVisibility)(0),                              // 0: quartermaster.ClusterVisibility
 	(ClusterPricingModel)(0),                            // 1: quartermaster.ClusterPricingModel
@@ -19638,156 +19665,157 @@ var file_quartermaster_proto_goTypes = []any{
 	(*TenantControlRecipient)(nil),                      // 237: quartermaster.TenantControlRecipient
 	(*GetTenantControlRecipientsResponse)(nil),          // 238: quartermaster.GetTenantControlRecipientsResponse
 	nil,                                     // 239: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
-	nil,                                     // 240: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
-	nil,                                     // 241: quartermaster.BootstrapServiceRequest.MetadataEntry
-	nil,                                     // 242: quartermaster.ServiceInstance.MetadataEntry
-	nil,                                     // 243: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
-	nil,                                     // 244: quartermaster.ResolveTenantAliasesResponse.MappingEntry
-	(*common.CursorPaginationRequest)(nil),  // 245: common.CursorPaginationRequest
-	(*timestamppb.Timestamp)(nil),           // 246: google.protobuf.Timestamp
-	(*common.CursorPaginationResponse)(nil), // 247: common.CursorPaginationResponse
-	(*common.SignupAttribution)(nil),        // 248: common.SignupAttribution
-	(*cluster_peer.TenantClusterPeer)(nil),  // 249: cluster_peer.TenantClusterPeer
-	(*tenant_limits.TenantResourceLimits)(nil),              // 250: tenant_limits.TenantResourceLimits
-	(*structpb.Struct)(nil),                                 // 251: google.protobuf.Struct
-	(*common.RequestActor)(nil),                             // 252: common.RequestActor
-	(cluster_peer.TenantClusterAccessSource)(0),             // 253: cluster_peer.TenantClusterAccessSource
-	(*media_placement.CapacityConsent)(nil),                 // 254: media_placement.CapacityConsent
-	(*media_placement.Rollout)(nil),                         // 255: media_placement.Rollout
-	(*quartermaster_values.NodeCapacity)(nil),               // 256: quartermaster.NodeCapacity
-	(*quartermaster_values.SetNodeCapacityRequest)(nil),     // 257: quartermaster.SetNodeCapacityRequest
-	(*quartermaster_values.GetNodeCapacityRequest)(nil),     // 258: quartermaster.GetNodeCapacityRequest
-	(*quartermaster_values.ListNodeCapacitiesRequest)(nil),  // 259: quartermaster.ListNodeCapacitiesRequest
-	(*emptypb.Empty)(nil),                                   // 260: google.protobuf.Empty
-	(*media_placement.Review)(nil),                          // 261: media_placement.Review
-	(*quartermaster_values.ListNodeCapacitiesResponse)(nil), // 262: quartermaster.ListNodeCapacitiesResponse
+	nil,                                     // 240: quartermaster.ListTerminalNodesResponse.TerminalAtEntry
+	nil,                                     // 241: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
+	nil,                                     // 242: quartermaster.BootstrapServiceRequest.MetadataEntry
+	nil,                                     // 243: quartermaster.ServiceInstance.MetadataEntry
+	nil,                                     // 244: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
+	nil,                                     // 245: quartermaster.ResolveTenantAliasesResponse.MappingEntry
+	(*common.CursorPaginationRequest)(nil),  // 246: common.CursorPaginationRequest
+	(*timestamppb.Timestamp)(nil),           // 247: google.protobuf.Timestamp
+	(*common.CursorPaginationResponse)(nil), // 248: common.CursorPaginationResponse
+	(*common.SignupAttribution)(nil),        // 249: common.SignupAttribution
+	(*cluster_peer.TenantClusterPeer)(nil),  // 250: cluster_peer.TenantClusterPeer
+	(*tenant_limits.TenantResourceLimits)(nil),              // 251: tenant_limits.TenantResourceLimits
+	(*structpb.Struct)(nil),                                 // 252: google.protobuf.Struct
+	(*common.RequestActor)(nil),                             // 253: common.RequestActor
+	(cluster_peer.TenantClusterAccessSource)(0),             // 254: cluster_peer.TenantClusterAccessSource
+	(*media_placement.CapacityConsent)(nil),                 // 255: media_placement.CapacityConsent
+	(*media_placement.Rollout)(nil),                         // 256: media_placement.Rollout
+	(*quartermaster_values.NodeCapacity)(nil),               // 257: quartermaster.NodeCapacity
+	(*quartermaster_values.SetNodeCapacityRequest)(nil),     // 258: quartermaster.SetNodeCapacityRequest
+	(*quartermaster_values.GetNodeCapacityRequest)(nil),     // 259: quartermaster.GetNodeCapacityRequest
+	(*quartermaster_values.ListNodeCapacitiesRequest)(nil),  // 260: quartermaster.ListNodeCapacitiesRequest
+	(*emptypb.Empty)(nil),                                   // 261: google.protobuf.Empty
+	(*media_placement.Review)(nil),                          // 262: media_placement.Review
+	(*quartermaster_values.ListNodeCapacitiesResponse)(nil), // 263: quartermaster.ListNodeCapacitiesResponse
 }
 var file_quartermaster_proto_depIdxs = []int32{
-	245, // 0: quartermaster.ListNodeFingerprintsRequest.pagination:type_name -> common.CursorPaginationRequest
-	246, // 1: quartermaster.NodeFingerprintBinding.first_seen:type_name -> google.protobuf.Timestamp
-	246, // 2: quartermaster.NodeFingerprintBinding.last_seen:type_name -> google.protobuf.Timestamp
+	246, // 0: quartermaster.ListNodeFingerprintsRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 1: quartermaster.NodeFingerprintBinding.first_seen:type_name -> google.protobuf.Timestamp
+	247, // 2: quartermaster.NodeFingerprintBinding.last_seen:type_name -> google.protobuf.Timestamp
 	7,   // 3: quartermaster.ListNodeFingerprintsResponse.fingerprints:type_name -> quartermaster.NodeFingerprintBinding
-	247, // 4: quartermaster.ListNodeFingerprintsResponse.pagination:type_name -> common.CursorPaginationResponse
+	248, // 4: quartermaster.ListNodeFingerprintsResponse.pagination:type_name -> common.CursorPaginationResponse
 	16,  // 5: quartermaster.GetTenantResponse.tenant:type_name -> quartermaster.Tenant
-	246, // 6: quartermaster.ValidateTenantResponse.billing_read_at:type_name -> google.protobuf.Timestamp
-	246, // 7: quartermaster.Tenant.created_at:type_name -> google.protobuf.Timestamp
-	246, // 8: quartermaster.Tenant.updated_at:type_name -> google.protobuf.Timestamp
-	245, // 9: quartermaster.ListTenantsRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 6: quartermaster.ValidateTenantResponse.billing_read_at:type_name -> google.protobuf.Timestamp
+	247, // 7: quartermaster.Tenant.created_at:type_name -> google.protobuf.Timestamp
+	247, // 8: quartermaster.Tenant.updated_at:type_name -> google.protobuf.Timestamp
+	246, // 9: quartermaster.ListTenantsRequest.pagination:type_name -> common.CursorPaginationRequest
 	16,  // 10: quartermaster.ListTenantsResponse.tenants:type_name -> quartermaster.Tenant
-	247, // 11: quartermaster.ListTenantsResponse.pagination:type_name -> common.CursorPaginationResponse
-	248, // 12: quartermaster.CreateTenantRequest.attribution:type_name -> common.SignupAttribution
+	248, // 11: quartermaster.ListTenantsResponse.pagination:type_name -> common.CursorPaginationResponse
+	249, // 12: quartermaster.CreateTenantRequest.attribution:type_name -> common.SignupAttribution
 	16,  // 13: quartermaster.CreateTenantResponse.tenant:type_name -> quartermaster.Tenant
-	246, // 14: quartermaster.ApplyTenantBillingEntitlementsRequest.observed_at:type_name -> google.protobuf.Timestamp
-	245, // 15: quartermaster.GetTenantsByClusterRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 14: quartermaster.ApplyTenantBillingEntitlementsRequest.observed_at:type_name -> google.protobuf.Timestamp
+	246, // 15: quartermaster.GetTenantsByClusterRequest.pagination:type_name -> common.CursorPaginationRequest
 	16,  // 16: quartermaster.GetTenantsByClusterResponse.tenants:type_name -> quartermaster.Tenant
-	247, // 17: quartermaster.GetTenantsByClusterResponse.pagination:type_name -> common.CursorPaginationResponse
+	248, // 17: quartermaster.GetTenantsByClusterResponse.pagination:type_name -> common.CursorPaginationResponse
 	35,  // 18: quartermaster.ListAliasedTenantsForClusterResponse.tenants:type_name -> quartermaster.AliasedTenantRef
 	39,  // 19: quartermaster.ListActiveTenantsResponse.tenants:type_name -> quartermaster.ActiveTenant
-	249, // 20: quartermaster.ClusterRoutingResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
-	250, // 21: quartermaster.ClusterRoutingResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	250, // 20: quartermaster.ClusterRoutingResponse.cluster_peers:type_name -> cluster_peer.TenantClusterPeer
+	251, // 21: quartermaster.ClusterRoutingResponse.tenant_resource_limits:type_name -> tenant_limits.TenantResourceLimits
 	43,  // 22: quartermaster.TenantClusterCapability.media:type_name -> quartermaster.ClusterMediaCapabilities
 	44,  // 23: quartermaster.GetTenantClusterCapabilitiesResponse.clusters:type_name -> quartermaster.TenantClusterCapability
-	246, // 24: quartermaster.GetTenantClusterCapabilitiesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	246, // 25: quartermaster.InfrastructureCluster.created_at:type_name -> google.protobuf.Timestamp
-	246, // 26: quartermaster.InfrastructureCluster.updated_at:type_name -> google.protobuf.Timestamp
+	247, // 24: quartermaster.GetTenantClusterCapabilitiesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	247, // 25: quartermaster.InfrastructureCluster.created_at:type_name -> google.protobuf.Timestamp
+	247, // 26: quartermaster.InfrastructureCluster.updated_at:type_name -> google.protobuf.Timestamp
 	0,   // 27: quartermaster.InfrastructureCluster.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 28: quartermaster.InfrastructureCluster.pricing_model:type_name -> quartermaster.ClusterPricingModel
 	47,  // 29: quartermaster.ClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
-	245, // 30: quartermaster.ListClustersRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 30: quartermaster.ListClustersRequest.pagination:type_name -> common.CursorPaginationRequest
 	47,  // 31: quartermaster.ListClustersResponse.clusters:type_name -> quartermaster.InfrastructureCluster
-	247, // 32: quartermaster.ListClustersResponse.pagination:type_name -> common.CursorPaginationResponse
-	245, // 33: quartermaster.ListClustersForTenantRequest.pagination:type_name -> common.CursorPaginationRequest
-	251, // 34: quartermaster.ClusterAccessEntry.resource_limits:type_name -> google.protobuf.Struct
+	248, // 32: quartermaster.ListClustersResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 33: quartermaster.ListClustersForTenantRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 34: quartermaster.ClusterAccessEntry.resource_limits:type_name -> google.protobuf.Struct
 	56,  // 35: quartermaster.ClustersAccessResponse.clusters:type_name -> quartermaster.ClusterAccessEntry
-	247, // 36: quartermaster.ClustersAccessResponse.pagination:type_name -> common.CursorPaginationResponse
-	251, // 37: quartermaster.GrantClusterAccessRequest.resource_limits:type_name -> google.protobuf.Struct
-	246, // 38: quartermaster.GrantClusterAccessRequest.expires_at:type_name -> google.protobuf.Timestamp
-	250, // 39: quartermaster.BootstrapClusterAccessRequest.resource_limits:type_name -> tenant_limits.TenantResourceLimits
-	252, // 40: quartermaster.BootstrapClusterAccessRequest.actor:type_name -> common.RequestActor
-	253, // 41: quartermaster.MaterializeClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
-	246, // 42: quartermaster.MaterializeClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
-	252, // 43: quartermaster.MaterializeClusterAccessRequest.actor:type_name -> common.RequestActor
-	253, // 44: quartermaster.RevokeMaterializedClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
-	246, // 45: quartermaster.RevokeMaterializedClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
+	248, // 36: quartermaster.ClustersAccessResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 37: quartermaster.GrantClusterAccessRequest.resource_limits:type_name -> google.protobuf.Struct
+	247, // 38: quartermaster.GrantClusterAccessRequest.expires_at:type_name -> google.protobuf.Timestamp
+	251, // 39: quartermaster.BootstrapClusterAccessRequest.resource_limits:type_name -> tenant_limits.TenantResourceLimits
+	253, // 40: quartermaster.BootstrapClusterAccessRequest.actor:type_name -> common.RequestActor
+	254, // 41: quartermaster.MaterializeClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
+	247, // 42: quartermaster.MaterializeClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
+	253, // 43: quartermaster.MaterializeClusterAccessRequest.actor:type_name -> common.RequestActor
+	254, // 44: quartermaster.RevokeMaterializedClusterAccessRequest.access_source:type_name -> cluster_peer.TenantClusterAccessSource
+	247, // 45: quartermaster.RevokeMaterializedClusterAccessRequest.authorized_at:type_name -> google.protobuf.Timestamp
 	65,  // 46: quartermaster.ListTenantClusterAccessResponse.rows:type_name -> quartermaster.TenantClusterAccessRow
-	254, // 47: quartermaster.ClusterMediaConsentState.consent:type_name -> media_placement.CapacityConsent
-	255, // 48: quartermaster.ClusterMediaConsentState.rollout:type_name -> media_placement.Rollout
+	255, // 47: quartermaster.ClusterMediaConsentState.consent:type_name -> media_placement.CapacityConsent
+	256, // 48: quartermaster.ClusterMediaConsentState.rollout:type_name -> media_placement.Rollout
 	70,  // 49: quartermaster.ApplyClusterMediaConsentRequest.change:type_name -> quartermaster.ReviewClusterMediaConsentRequest
-	255, // 50: quartermaster.ClusterMediaConsentChange.rollout:type_name -> media_placement.Rollout
-	246, // 51: quartermaster.ClusterMediaConsentChange.created_at:type_name -> google.protobuf.Timestamp
-	249, // 52: quartermaster.GetTenantEntitlementResponse.effective_access:type_name -> cluster_peer.TenantClusterPeer
+	256, // 50: quartermaster.ClusterMediaConsentChange.rollout:type_name -> media_placement.Rollout
+	247, // 51: quartermaster.ClusterMediaConsentChange.created_at:type_name -> google.protobuf.Timestamp
+	250, // 52: quartermaster.GetTenantEntitlementResponse.effective_access:type_name -> cluster_peer.TenantClusterPeer
 	76,  // 53: quartermaster.MediaPlacementInventory.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
-	246, // 54: quartermaster.MediaPlacementInventory.observed_at:type_name -> google.protobuf.Timestamp
+	247, // 54: quartermaster.MediaPlacementInventory.observed_at:type_name -> google.protobuf.Timestamp
 	80,  // 55: quartermaster.PlacementMembershipCluster.storage_backing:type_name -> quartermaster.ClusterStorageBacking
 	79,  // 56: quartermaster.PlacementMembership.clusters:type_name -> quartermaster.PlacementMembershipCluster
 	76,  // 57: quartermaster.PlacementMembership.nodes:type_name -> quartermaster.MediaPlacementInventoryNode
-	246, // 58: quartermaster.PlacementMembership.observed_at:type_name -> google.protobuf.Timestamp
-	245, // 59: quartermaster.ListMySubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 58: quartermaster.PlacementMembership.observed_at:type_name -> google.protobuf.Timestamp
+	246, // 59: quartermaster.ListMySubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
 	0,   // 60: quartermaster.MarketplaceClusterEntry.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 61: quartermaster.MarketplaceClusterEntry.pricing_model:type_name -> quartermaster.ClusterPricingModel
 	2,   // 62: quartermaster.MarketplaceClusterEntry.subscription_status:type_name -> quartermaster.ClusterSubscriptionStatus
-	246, // 63: quartermaster.MarketplaceClusterEntry.created_at:type_name -> google.protobuf.Timestamp
-	245, // 64: quartermaster.ListMarketplaceClustersRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 63: quartermaster.MarketplaceClusterEntry.created_at:type_name -> google.protobuf.Timestamp
+	246, // 64: quartermaster.ListMarketplaceClustersRequest.pagination:type_name -> common.CursorPaginationRequest
 	84,  // 65: quartermaster.ListMarketplaceClustersResponse.clusters:type_name -> quartermaster.MarketplaceClusterEntry
-	247, // 66: quartermaster.ListMarketplaceClustersResponse.pagination:type_name -> common.CursorPaginationResponse
+	248, // 66: quartermaster.ListMarketplaceClustersResponse.pagination:type_name -> common.CursorPaginationResponse
 	0,   // 67: quartermaster.UpdateClusterMarketplaceRequest.visibility:type_name -> quartermaster.ClusterVisibility
 	1,   // 68: quartermaster.UpdateClusterMarketplaceRequest.pricing_model:type_name -> quartermaster.ClusterPricingModel
 	239, // 69: quartermaster.GetClusterMetadataBatchResponse.clusters:type_name -> quartermaster.GetClusterMetadataBatchResponse.ClustersEntry
 	47,  // 70: quartermaster.CreatePrivateClusterResponse.cluster:type_name -> quartermaster.InfrastructureCluster
 	165, // 71: quartermaster.CreatePrivateClusterResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
-	251, // 72: quartermaster.ClusterInvite.resource_limits:type_name -> google.protobuf.Struct
-	246, // 73: quartermaster.ClusterInvite.created_at:type_name -> google.protobuf.Timestamp
-	246, // 74: quartermaster.ClusterInvite.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 75: quartermaster.ClusterInvite.accepted_at:type_name -> google.protobuf.Timestamp
-	246, // 76: quartermaster.TenantOwnedNode.last_heartbeat:type_name -> google.protobuf.Timestamp
-	246, // 77: quartermaster.TenantEnrollmentTokenEntry.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 78: quartermaster.TenantInviteEntry.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 79: quartermaster.InfrastructureOperatorAuditEntry.created_at:type_name -> google.protobuf.Timestamp
+	252, // 72: quartermaster.ClusterInvite.resource_limits:type_name -> google.protobuf.Struct
+	247, // 73: quartermaster.ClusterInvite.created_at:type_name -> google.protobuf.Timestamp
+	247, // 74: quartermaster.ClusterInvite.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 75: quartermaster.ClusterInvite.accepted_at:type_name -> google.protobuf.Timestamp
+	247, // 76: quartermaster.TenantOwnedNode.last_heartbeat:type_name -> google.protobuf.Timestamp
+	247, // 77: quartermaster.TenantEnrollmentTokenEntry.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 78: quartermaster.TenantInviteEntry.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 79: quartermaster.InfrastructureOperatorAuditEntry.created_at:type_name -> google.protobuf.Timestamp
 	96,  // 80: quartermaster.AdminGetTenantInfrastructureResponse.clusters:type_name -> quartermaster.TenantOwnedCluster
 	97,  // 81: quartermaster.AdminGetTenantInfrastructureResponse.nodes:type_name -> quartermaster.TenantOwnedNode
 	98,  // 82: quartermaster.AdminGetTenantInfrastructureResponse.enrollment_tokens:type_name -> quartermaster.TenantEnrollmentTokenEntry
 	99,  // 83: quartermaster.AdminGetTenantInfrastructureResponse.pending_invites:type_name -> quartermaster.TenantInviteEntry
 	100, // 84: quartermaster.AdminGetTenantInfrastructureResponse.access:type_name -> quartermaster.TenantClusterAccessEntry
 	101, // 85: quartermaster.AdminGetTenantInfrastructureResponse.operator_history:type_name -> quartermaster.InfrastructureOperatorAuditEntry
-	246, // 86: quartermaster.EnrollmentPause.paused_at:type_name -> google.protobuf.Timestamp
-	246, // 87: quartermaster.EnrollmentPause.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 88: quartermaster.AdminPauseEnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 86: quartermaster.EnrollmentPause.paused_at:type_name -> google.protobuf.Timestamp
+	247, // 87: quartermaster.EnrollmentPause.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 88: quartermaster.AdminPauseEnrollmentRequest.expires_at:type_name -> google.protobuf.Timestamp
 	105, // 89: quartermaster.AdminEnrollmentPauseResponse.pause:type_name -> quartermaster.EnrollmentPause
-	251, // 90: quartermaster.CreateClusterInviteRequest.resource_limits:type_name -> google.protobuf.Struct
-	245, // 91: quartermaster.ListClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
-	245, // 92: quartermaster.ListMyClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 90: quartermaster.CreateClusterInviteRequest.resource_limits:type_name -> google.protobuf.Struct
+	246, // 91: quartermaster.ListClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 92: quartermaster.ListMyClusterInvitesRequest.pagination:type_name -> common.CursorPaginationRequest
 	94,  // 93: quartermaster.ListClusterInvitesResponse.invites:type_name -> quartermaster.ClusterInvite
-	247, // 94: quartermaster.ListClusterInvitesResponse.pagination:type_name -> common.CursorPaginationResponse
+	248, // 94: quartermaster.ListClusterInvitesResponse.pagination:type_name -> common.CursorPaginationResponse
 	2,   // 95: quartermaster.ClusterSubscription.subscription_status:type_name -> quartermaster.ClusterSubscriptionStatus
-	251, // 96: quartermaster.ClusterSubscription.resource_limits:type_name -> google.protobuf.Struct
-	246, // 97: quartermaster.ClusterSubscription.requested_at:type_name -> google.protobuf.Timestamp
-	246, // 98: quartermaster.ClusterSubscription.approved_at:type_name -> google.protobuf.Timestamp
-	246, // 99: quartermaster.ClusterSubscription.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 100: quartermaster.ClusterSubscription.created_at:type_name -> google.protobuf.Timestamp
-	246, // 101: quartermaster.ClusterSubscription.updated_at:type_name -> google.protobuf.Timestamp
-	245, // 102: quartermaster.ListPendingSubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 96: quartermaster.ClusterSubscription.resource_limits:type_name -> google.protobuf.Struct
+	247, // 97: quartermaster.ClusterSubscription.requested_at:type_name -> google.protobuf.Timestamp
+	247, // 98: quartermaster.ClusterSubscription.approved_at:type_name -> google.protobuf.Timestamp
+	247, // 99: quartermaster.ClusterSubscription.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 100: quartermaster.ClusterSubscription.created_at:type_name -> google.protobuf.Timestamp
+	247, // 101: quartermaster.ClusterSubscription.updated_at:type_name -> google.protobuf.Timestamp
+	246, // 102: quartermaster.ListPendingSubscriptionsRequest.pagination:type_name -> common.CursorPaginationRequest
 	115, // 103: quartermaster.ListPendingSubscriptionsResponse.subscriptions:type_name -> quartermaster.ClusterSubscription
-	247, // 104: quartermaster.ListPendingSubscriptionsResponse.pagination:type_name -> common.CursorPaginationResponse
-	246, // 105: quartermaster.InfrastructureNode.last_heartbeat:type_name -> google.protobuf.Timestamp
-	251, // 106: quartermaster.InfrastructureNode.tags:type_name -> google.protobuf.Struct
-	251, // 107: quartermaster.InfrastructureNode.metadata:type_name -> google.protobuf.Struct
-	246, // 108: quartermaster.InfrastructureNode.created_at:type_name -> google.protobuf.Timestamp
-	246, // 109: quartermaster.InfrastructureNode.updated_at:type_name -> google.protobuf.Timestamp
+	248, // 104: quartermaster.ListPendingSubscriptionsResponse.pagination:type_name -> common.CursorPaginationResponse
+	247, // 105: quartermaster.InfrastructureNode.last_heartbeat:type_name -> google.protobuf.Timestamp
+	252, // 106: quartermaster.InfrastructureNode.tags:type_name -> google.protobuf.Struct
+	252, // 107: quartermaster.InfrastructureNode.metadata:type_name -> google.protobuf.Struct
+	247, // 108: quartermaster.InfrastructureNode.created_at:type_name -> google.protobuf.Timestamp
+	247, // 109: quartermaster.InfrastructureNode.updated_at:type_name -> google.protobuf.Timestamp
 	173, // 110: quartermaster.InfrastructureNode.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
-	256, // 111: quartermaster.InfrastructureNode.capacity:type_name -> quartermaster.NodeCapacity
+	257, // 111: quartermaster.InfrastructureNode.capacity:type_name -> quartermaster.NodeCapacity
 	123, // 112: quartermaster.NodeResponse.node:type_name -> quartermaster.InfrastructureNode
-	245, // 113: quartermaster.ListNodesRequest.pagination:type_name -> common.CursorPaginationRequest
+	246, // 113: quartermaster.ListNodesRequest.pagination:type_name -> common.CursorPaginationRequest
 	123, // 114: quartermaster.ListNodesResponse.nodes:type_name -> quartermaster.InfrastructureNode
-	247, // 115: quartermaster.ListNodesResponse.pagination:type_name -> common.CursorPaginationResponse
+	248, // 115: quartermaster.ListNodesResponse.pagination:type_name -> common.CursorPaginationResponse
 	123, // 116: quartermaster.ListHealthyNodesForDNSResponse.nodes:type_name -> quartermaster.InfrastructureNode
 	123, // 117: quartermaster.ListHealthyNodesForDNSResponse.unhealthy_nodes:type_name -> quartermaster.InfrastructureNode
-	251, // 118: quartermaster.CreateNodeRequest.tags:type_name -> google.protobuf.Struct
-	251, // 119: quartermaster.CreateNodeRequest.metadata:type_name -> google.protobuf.Struct
-	246, // 120: quartermaster.EdgeRelease.published_at:type_name -> google.protobuf.Timestamp
+	252, // 118: quartermaster.CreateNodeRequest.tags:type_name -> google.protobuf.Struct
+	252, // 119: quartermaster.CreateNodeRequest.metadata:type_name -> google.protobuf.Struct
+	247, // 120: quartermaster.EdgeRelease.published_at:type_name -> google.protobuf.Timestamp
 	131, // 121: quartermaster.ListEdgeReleasesResponse.releases:type_name -> quartermaster.EdgeRelease
 	131, // 122: quartermaster.UpsertEdgeReleaseRequest.release:type_name -> quartermaster.EdgeRelease
 	131, // 123: quartermaster.EdgeReleaseResponse.release:type_name -> quartermaster.EdgeRelease
-	246, // 124: quartermaster.ClusterReleaseTarget.updated_at:type_name -> google.protobuf.Timestamp
+	247, // 124: quartermaster.ClusterReleaseTarget.updated_at:type_name -> google.protobuf.Timestamp
 	136, // 125: quartermaster.ListClusterReleaseTargetsResponse.targets:type_name -> quartermaster.ClusterReleaseTarget
 	136, // 126: quartermaster.SetClusterReleaseTargetRequest.target:type_name -> quartermaster.ClusterReleaseTarget
 	142, // 127: quartermaster.SetClusterReleaseTargetRequest.conditional:type_name -> quartermaster.ConditionalClusterReleaseTarget
@@ -19798,341 +19826,343 @@ var file_quartermaster_proto_depIdxs = []int32{
 	136, // 132: quartermaster.ClusterReleaseTargetResponse.target:type_name -> quartermaster.ClusterReleaseTarget
 	3,   // 133: quartermaster.ResolveNodeFingerprintResponse.match_source:type_name -> quartermaster.NodeFingerprintMatchSource
 	152, // 134: quartermaster.ReportAliveNodesRequest.nodes:type_name -> quartermaster.NodeAliveness
-	153, // 135: quartermaster.NodeAliveness.capabilities:type_name -> quartermaster.EdgeCapabilities
-	246, // 136: quartermaster.NodeAliveness.observed_at:type_name -> google.protobuf.Timestamp
-	251, // 137: quartermaster.BootstrapEdgeNodeRequest.labels:type_name -> google.protobuf.Struct
-	174, // 138: quartermaster.BootstrapInfrastructureNodeResponse.seed_peers:type_name -> quartermaster.InfrastructurePeer
-	240, // 139: quartermaster.BootstrapInfrastructureNodeResponse.seed_service_endpoints:type_name -> quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
-	241, // 140: quartermaster.BootstrapServiceRequest.metadata:type_name -> quartermaster.BootstrapServiceRequest.MetadataEntry
-	123, // 141: quartermaster.BootstrapServiceResponse.node:type_name -> quartermaster.InfrastructureNode
-	245, // 142: quartermaster.ServiceDiscoveryRequest.pagination:type_name -> common.CursorPaginationRequest
-	163, // 143: quartermaster.ServiceDiscoveryResponse.instances:type_name -> quartermaster.ServiceInstance
-	247, // 144: quartermaster.ServiceDiscoveryResponse.pagination:type_name -> common.CursorPaginationResponse
-	246, // 145: quartermaster.ServiceInstance.started_at:type_name -> google.protobuf.Timestamp
-	246, // 146: quartermaster.ServiceInstance.stopped_at:type_name -> google.protobuf.Timestamp
-	246, // 147: quartermaster.ServiceInstance.last_health_check:type_name -> google.protobuf.Timestamp
-	246, // 148: quartermaster.ServiceInstance.created_at:type_name -> google.protobuf.Timestamp
-	246, // 149: quartermaster.ServiceInstance.updated_at:type_name -> google.protobuf.Timestamp
-	242, // 150: quartermaster.ServiceInstance.metadata:type_name -> quartermaster.ServiceInstance.MetadataEntry
-	251, // 151: quartermaster.CreateBootstrapTokenRequest.metadata:type_name -> google.protobuf.Struct
-	251, // 152: quartermaster.BootstrapToken.metadata:type_name -> google.protobuf.Struct
-	246, // 153: quartermaster.BootstrapToken.expires_at:type_name -> google.protobuf.Timestamp
-	246, // 154: quartermaster.BootstrapToken.used_at:type_name -> google.protobuf.Timestamp
-	246, // 155: quartermaster.BootstrapToken.created_at:type_name -> google.protobuf.Timestamp
-	165, // 156: quartermaster.CreateBootstrapTokenResponse.token:type_name -> quartermaster.BootstrapToken
-	245, // 157: quartermaster.ListBootstrapTokensRequest.pagination:type_name -> common.CursorPaginationRequest
-	165, // 158: quartermaster.ListBootstrapTokensResponse.tokens:type_name -> quartermaster.BootstrapToken
-	247, // 159: quartermaster.ListBootstrapTokensResponse.pagination:type_name -> common.CursorPaginationResponse
-	251, // 160: quartermaster.ValidateBootstrapTokenResponse.metadata:type_name -> google.protobuf.Struct
-	173, // 161: quartermaster.InfrastructureSyncRequest.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
-	246, // 162: quartermaster.NodeResourceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
-	174, // 163: quartermaster.InfrastructureSyncResponse.peers:type_name -> quartermaster.InfrastructurePeer
-	243, // 164: quartermaster.InfrastructureSyncResponse.service_endpoints:type_name -> quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
-	244, // 165: quartermaster.ResolveTenantAliasesResponse.mapping:type_name -> quartermaster.ResolveTenantAliasesResponse.MappingEntry
-	245, // 166: quartermaster.ListClustersAvailableRequest.pagination:type_name -> common.CursorPaginationRequest
-	184, // 167: quartermaster.ClustersAvailableResponse.clusters:type_name -> quartermaster.AvailableClusterEntry
-	247, // 168: quartermaster.ClustersAvailableResponse.pagination:type_name -> common.CursorPaginationResponse
-	245, // 169: quartermaster.ListServicesRequest.pagination:type_name -> common.CursorPaginationRequest
-	251, // 170: quartermaster.Service.tags:type_name -> google.protobuf.Struct
-	246, // 171: quartermaster.Service.created_at:type_name -> google.protobuf.Timestamp
-	246, // 172: quartermaster.Service.updated_at:type_name -> google.protobuf.Timestamp
-	187, // 173: quartermaster.ListServicesResponse.services:type_name -> quartermaster.Service
-	247, // 174: quartermaster.ListServicesResponse.pagination:type_name -> common.CursorPaginationResponse
-	245, // 175: quartermaster.ListClusterServicesRequest.pagination:type_name -> common.CursorPaginationRequest
-	251, // 176: quartermaster.ClusterServiceAssignment.config_blob:type_name -> google.protobuf.Struct
-	251, // 177: quartermaster.ClusterServiceAssignment.environment_vars:type_name -> google.protobuf.Struct
-	246, // 178: quartermaster.ClusterServiceAssignment.last_deployed:type_name -> google.protobuf.Timestamp
-	246, // 179: quartermaster.ClusterServiceAssignment.created_at:type_name -> google.protobuf.Timestamp
-	246, // 180: quartermaster.ClusterServiceAssignment.updated_at:type_name -> google.protobuf.Timestamp
-	190, // 181: quartermaster.ListClusterServicesResponse.services:type_name -> quartermaster.ClusterServiceAssignment
-	247, // 182: quartermaster.ListClusterServicesResponse.pagination:type_name -> common.CursorPaginationResponse
-	245, // 183: quartermaster.ListServiceInstancesRequest.pagination:type_name -> common.CursorPaginationRequest
-	163, // 184: quartermaster.ListServiceInstancesResponse.instances:type_name -> quartermaster.ServiceInstance
-	247, // 185: quartermaster.ListServiceInstancesResponse.pagination:type_name -> common.CursorPaginationResponse
-	196, // 186: quartermaster.ListServiceInstancesByTypeResponse.instances:type_name -> quartermaster.PhysicalServiceInstance
-	246, // 187: quartermaster.HoldClusterEdgeUpdatesResponse.hold_until:type_name -> google.protobuf.Timestamp
-	246, // 188: quartermaster.ClusterControlCellReassignment.started_at:type_name -> google.protobuf.Timestamp
-	246, // 189: quartermaster.ClusterControlCellReassignment.deadline_at:type_name -> google.protobuf.Timestamp
-	245, // 190: quartermaster.ListServicesHealthRequest.pagination:type_name -> common.CursorPaginationRequest
-	246, // 191: quartermaster.ServiceInstanceHealth.last_health_check:type_name -> google.protobuf.Timestamp
-	208, // 192: quartermaster.ListServicesHealthResponse.instances:type_name -> quartermaster.ServiceInstanceHealth
-	247, // 193: quartermaster.ListServicesHealthResponse.pagination:type_name -> common.CursorPaginationResponse
-	251, // 194: quartermaster.TLSBundle.metadata:type_name -> google.protobuf.Struct
-	246, // 195: quartermaster.TLSBundle.created_at:type_name -> google.protobuf.Timestamp
-	246, // 196: quartermaster.TLSBundle.updated_at:type_name -> google.protobuf.Timestamp
-	210, // 197: quartermaster.UpsertTLSBundleRequest.bundle:type_name -> quartermaster.TLSBundle
-	210, // 198: quartermaster.TLSBundleResponse.bundle:type_name -> quartermaster.TLSBundle
-	245, // 199: quartermaster.ListTLSBundlesRequest.pagination:type_name -> common.CursorPaginationRequest
-	210, // 200: quartermaster.ListTLSBundlesResponse.bundles:type_name -> quartermaster.TLSBundle
-	247, // 201: quartermaster.ListTLSBundlesResponse.pagination:type_name -> common.CursorPaginationResponse
-	251, // 202: quartermaster.IngressSite.metadata:type_name -> google.protobuf.Struct
-	246, // 203: quartermaster.IngressSite.created_at:type_name -> google.protobuf.Timestamp
-	246, // 204: quartermaster.IngressSite.updated_at:type_name -> google.protobuf.Timestamp
-	215, // 205: quartermaster.UpsertIngressSiteRequest.site:type_name -> quartermaster.IngressSite
-	215, // 206: quartermaster.IngressSiteResponse.site:type_name -> quartermaster.IngressSite
-	245, // 207: quartermaster.ListIngressSitesRequest.pagination:type_name -> common.CursorPaginationRequest
-	215, // 208: quartermaster.ListIngressSitesResponse.sites:type_name -> quartermaster.IngressSite
-	247, // 209: quartermaster.ListIngressSitesResponse.pagination:type_name -> common.CursorPaginationResponse
-	163, // 210: quartermaster.ServicePoolClusterEntry.instances:type_name -> quartermaster.ServiceInstance
-	246, // 211: quartermaster.ServiceInstanceAssignment.created_at:type_name -> google.protobuf.Timestamp
-	221, // 212: quartermaster.GetServicePoolStatusResponse.clusters:type_name -> quartermaster.ServicePoolClusterEntry
-	222, // 213: quartermaster.GetServicePoolStatusResponse.assignments:type_name -> quartermaster.ServiceInstanceAssignment
-	229, // 214: quartermaster.ListPeersResponse.peers:type_name -> quartermaster.PeerCluster
-	47,  // 215: quartermaster.EnableSelfHostingResponse.cluster:type_name -> quartermaster.InfrastructureCluster
-	165, // 216: quartermaster.EnableSelfHostingResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
-	237, // 217: quartermaster.GetTenantControlRecipientsResponse.recipients:type_name -> quartermaster.TenantControlRecipient
-	91,  // 218: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry.value:type_name -> quartermaster.ClusterMetadata
-	176, // 219: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
-	176, // 220: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
-	11,  // 221: quartermaster.TenantService.GetTenant:input_type -> quartermaster.GetTenantRequest
-	13,  // 222: quartermaster.TenantService.ValidateTenant:input_type -> quartermaster.ValidateTenantRequest
-	179, // 223: quartermaster.TenantService.ResolveTenant:input_type -> quartermaster.ResolveTenantRequest
-	180, // 224: quartermaster.TenantService.ResolveTenantAliases:input_type -> quartermaster.ResolveTenantAliasesRequest
-	40,  // 225: quartermaster.TenantService.GetClusterRouting:input_type -> quartermaster.GetClusterRoutingRequest
-	236, // 226: quartermaster.TenantService.GetTenantControlRecipients:input_type -> quartermaster.GetTenantControlRecipientsRequest
-	42,  // 227: quartermaster.TenantService.GetTenantClusterCapabilities:input_type -> quartermaster.GetTenantClusterCapabilitiesRequest
-	17,  // 228: quartermaster.TenantService.ListTenants:input_type -> quartermaster.ListTenantsRequest
-	19,  // 229: quartermaster.TenantService.CreateTenant:input_type -> quartermaster.CreateTenantRequest
-	21,  // 230: quartermaster.TenantService.UpdateTenant:input_type -> quartermaster.UpdateTenantRequest
-	22,  // 231: quartermaster.TenantService.ApplyTenantBillingEntitlements:input_type -> quartermaster.ApplyTenantBillingEntitlementsRequest
-	24,  // 232: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:input_type -> quartermaster.CompleteTenantDNSEntitlementHandoffRequest
-	26,  // 233: quartermaster.TenantService.DeleteTenant:input_type -> quartermaster.DeleteTenantRequest
-	27,  // 234: quartermaster.TenantService.SetTenantOperatorSuspension:input_type -> quartermaster.SetTenantOperatorSuspensionRequest
-	29,  // 235: quartermaster.TenantService.GetTenantCluster:input_type -> quartermaster.GetTenantClusterRequest
-	30,  // 236: quartermaster.TenantService.UpdateTenantCluster:input_type -> quartermaster.UpdateTenantClusterRequest
-	31,  // 237: quartermaster.TenantService.GetTenantsBatch:input_type -> quartermaster.GetTenantsBatchRequest
-	32,  // 238: quartermaster.TenantService.GetTenantsByCluster:input_type -> quartermaster.GetTenantsByClusterRequest
-	34,  // 239: quartermaster.TenantService.ListAliasedTenantsForCluster:input_type -> quartermaster.ListAliasedTenantsForClusterRequest
-	37,  // 240: quartermaster.TenantService.ListActiveTenants:input_type -> quartermaster.ListActiveTenantsRequest
-	46,  // 241: quartermaster.ClusterService.GetCluster:input_type -> quartermaster.GetClusterRequest
-	49,  // 242: quartermaster.ClusterService.ListClusters:input_type -> quartermaster.ListClustersRequest
-	51,  // 243: quartermaster.ClusterService.CreateCluster:input_type -> quartermaster.CreateClusterRequest
-	52,  // 244: quartermaster.ClusterService.UpdateCluster:input_type -> quartermaster.UpdateClusterRequest
-	53,  // 245: quartermaster.ClusterService.UpdateClusterMeshConfig:input_type -> quartermaster.UpdateClusterMeshConfigRequest
-	55,  // 246: quartermaster.ClusterService.ListClustersForTenant:input_type -> quartermaster.ListClustersForTenantRequest
-	183, // 247: quartermaster.ClusterService.ListClustersAvailable:input_type -> quartermaster.ListClustersAvailableRequest
-	58,  // 248: quartermaster.ClusterService.GrantClusterAccess:input_type -> quartermaster.GrantClusterAccessRequest
-	59,  // 249: quartermaster.ClusterService.SubscribeToCluster:input_type -> quartermaster.SubscribeToClusterRequest
-	60,  // 250: quartermaster.ClusterService.BootstrapClusterAccess:input_type -> quartermaster.BootstrapClusterAccessRequest
-	61,  // 251: quartermaster.ClusterService.MaterializeClusterAccess:input_type -> quartermaster.MaterializeClusterAccessRequest
-	62,  // 252: quartermaster.ClusterService.RevokeMaterializedClusterAccess:input_type -> quartermaster.RevokeMaterializedClusterAccessRequest
-	63,  // 253: quartermaster.ClusterService.DeactivateClusterAccess:input_type -> quartermaster.DeactivateClusterAccessRequest
-	64,  // 254: quartermaster.ClusterService.ListTenantClusterAccess:input_type -> quartermaster.ListTenantClusterAccessRequest
-	67,  // 255: quartermaster.ClusterService.GetTenantEntitlement:input_type -> quartermaster.GetTenantEntitlementRequest
-	75,  // 256: quartermaster.ClusterService.GetMediaPlacementInventory:input_type -> quartermaster.GetMediaPlacementInventoryRequest
-	78,  // 257: quartermaster.ClusterService.GetPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
-	78,  // 258: quartermaster.ClusterService.WatchPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
-	68,  // 259: quartermaster.ClusterService.GetClusterMediaConsent:input_type -> quartermaster.GetClusterMediaConsentRequest
-	70,  // 260: quartermaster.ClusterService.ReviewClusterMediaConsentChange:input_type -> quartermaster.ReviewClusterMediaConsentRequest
-	71,  // 261: quartermaster.ClusterService.ApplyClusterMediaConsentChange:input_type -> quartermaster.ApplyClusterMediaConsentRequest
-	72,  // 262: quartermaster.ClusterService.GetClusterMediaConsentChange:input_type -> quartermaster.GetClusterMediaConsentChangeRequest
-	82,  // 263: quartermaster.ClusterService.UnsubscribeFromCluster:input_type -> quartermaster.UnsubscribeFromClusterRequest
-	83,  // 264: quartermaster.ClusterService.ListMySubscriptions:input_type -> quartermaster.ListMySubscriptionsRequest
-	85,  // 265: quartermaster.ClusterService.ListMarketplaceClusters:input_type -> quartermaster.ListMarketplaceClustersRequest
-	87,  // 266: quartermaster.ClusterService.GetMarketplaceCluster:input_type -> quartermaster.GetMarketplaceClusterRequest
-	88,  // 267: quartermaster.ClusterService.UpdateClusterMarketplace:input_type -> quartermaster.UpdateClusterMarketplaceRequest
-	92,  // 268: quartermaster.ClusterService.CreatePrivateCluster:input_type -> quartermaster.CreatePrivateClusterRequest
-	201, // 269: quartermaster.ClusterService.ReassignClusterControlCell:input_type -> quartermaster.ReassignClusterControlCellRequest
-	204, // 270: quartermaster.ClusterService.GetClusterControlCellReassignment:input_type -> quartermaster.GetClusterControlCellReassignmentRequest
-	202, // 271: quartermaster.ClusterService.HoldClusterEdgeUpdates:input_type -> quartermaster.HoldClusterEdgeUpdatesRequest
-	95,  // 272: quartermaster.ClusterService.AdminGetTenantInfrastructure:input_type -> quartermaster.AdminGetTenantInfrastructureRequest
-	103, // 273: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	103, // 274: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	103, // 275: quartermaster.ClusterService.AdminDeactivateTenantCluster:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	103, // 276: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
-	106, // 277: quartermaster.ClusterService.AdminPauseEnrollment:input_type -> quartermaster.AdminPauseEnrollmentRequest
-	107, // 278: quartermaster.ClusterService.AdminGetEnrollmentPause:input_type -> quartermaster.AdminGetEnrollmentPauseRequest
-	108, // 279: quartermaster.ClusterService.AdminResumeEnrollment:input_type -> quartermaster.AdminResumeEnrollmentRequest
-	110, // 280: quartermaster.ClusterService.CreateClusterInvite:input_type -> quartermaster.CreateClusterInviteRequest
-	111, // 281: quartermaster.ClusterService.RevokeClusterInvite:input_type -> quartermaster.RevokeClusterInviteRequest
-	112, // 282: quartermaster.ClusterService.ListClusterInvites:input_type -> quartermaster.ListClusterInvitesRequest
-	113, // 283: quartermaster.ClusterService.ListMyClusterInvites:input_type -> quartermaster.ListMyClusterInvitesRequest
-	116, // 284: quartermaster.ClusterService.RequestClusterSubscription:input_type -> quartermaster.RequestClusterSubscriptionRequest
-	117, // 285: quartermaster.ClusterService.AcceptClusterInvite:input_type -> quartermaster.AcceptClusterInviteRequest
-	118, // 286: quartermaster.ClusterService.ListPendingSubscriptions:input_type -> quartermaster.ListPendingSubscriptionsRequest
-	120, // 287: quartermaster.ClusterService.ApproveClusterSubscription:input_type -> quartermaster.ApproveClusterSubscriptionRequest
-	121, // 288: quartermaster.ClusterService.RejectClusterSubscription:input_type -> quartermaster.RejectClusterSubscriptionRequest
-	89,  // 289: quartermaster.ClusterService.GetClusterMetadataBatch:input_type -> quartermaster.GetClusterMetadataBatchRequest
-	228, // 290: quartermaster.ClusterService.ListPeers:input_type -> quartermaster.ListPeersRequest
-	228, // 291: quartermaster.ClusterService.WatchPeers:input_type -> quartermaster.ListPeersRequest
-	231, // 292: quartermaster.ClusterService.AssignServiceToCluster:input_type -> quartermaster.AssignServiceToClusterRequest
-	232, // 293: quartermaster.ClusterService.UnassignServiceFromCluster:input_type -> quartermaster.UnassignServiceFromClusterRequest
-	233, // 294: quartermaster.ClusterService.EnableSelfHosting:input_type -> quartermaster.EnableSelfHostingRequest
-	235, // 295: quartermaster.ClusterService.CreateEnrollmentToken:input_type -> quartermaster.CreateEnrollmentTokenRequest
-	132, // 296: quartermaster.ClusterService.ListEdgeReleases:input_type -> quartermaster.ListEdgeReleasesRequest
-	134, // 297: quartermaster.ClusterService.UpsertEdgeRelease:input_type -> quartermaster.UpsertEdgeReleaseRequest
-	137, // 298: quartermaster.ClusterService.GetClusterReleaseTarget:input_type -> quartermaster.GetClusterReleaseTargetRequest
-	138, // 299: quartermaster.ClusterService.ListClusterReleaseTargets:input_type -> quartermaster.ListClusterReleaseTargetsRequest
-	140, // 300: quartermaster.ClusterService.SetClusterReleaseTarget:input_type -> quartermaster.SetClusterReleaseTargetRequest
-	257, // 301: quartermaster.NodeService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
-	258, // 302: quartermaster.NodeService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
-	259, // 303: quartermaster.NodeService.ListNodeCapacities:input_type -> quartermaster.ListNodeCapacitiesRequest
-	122, // 304: quartermaster.NodeService.GetNode:input_type -> quartermaster.GetNodeRequest
-	125, // 305: quartermaster.NodeService.ListNodes:input_type -> quartermaster.ListNodesRequest
-	127, // 306: quartermaster.NodeService.ListHealthyNodesForDNS:input_type -> quartermaster.ListHealthyNodesForDNSRequest
-	129, // 307: quartermaster.NodeService.CreateNode:input_type -> quartermaster.CreateNodeRequest
-	130, // 308: quartermaster.NodeService.UpdateNodeStatus:input_type -> quartermaster.UpdateNodeStatusRequest
-	4,   // 309: quartermaster.NodeService.SetNodeEnrollmentOrigin:input_type -> quartermaster.SetNodeEnrollmentOriginRequest
-	144, // 310: quartermaster.NodeService.ResolveNodeFingerprint:input_type -> quartermaster.ResolveNodeFingerprintRequest
-	146, // 311: quartermaster.NodeService.GetNodeOwner:input_type -> quartermaster.GetNodeOwnerRequest
-	147, // 312: quartermaster.NodeService.GetNodeByLogicalName:input_type -> quartermaster.GetNodeByLogicalNameRequest
-	148, // 313: quartermaster.NodeService.UpdateNodeHardware:input_type -> quartermaster.UpdateNodeHardwareRequest
-	149, // 314: quartermaster.NodeService.ReportAliveNodes:input_type -> quartermaster.ReportAliveNodesRequest
-	150, // 315: quartermaster.NodeService.ListTerminalNodes:input_type -> quartermaster.ListTerminalNodesRequest
-	6,   // 316: quartermaster.NodeService.ListNodeFingerprints:input_type -> quartermaster.ListNodeFingerprintsRequest
-	9,   // 317: quartermaster.NodeService.UnbindNodeFingerprint:input_type -> quartermaster.UnbindNodeFingerprintRequest
-	155, // 318: quartermaster.BootstrapService.BootstrapEdgeNode:input_type -> quartermaster.BootstrapEdgeNodeRequest
-	157, // 319: quartermaster.BootstrapService.BootstrapInfrastructureNode:input_type -> quartermaster.BootstrapInfrastructureNodeRequest
-	159, // 320: quartermaster.BootstrapService.BootstrapService:input_type -> quartermaster.BootstrapServiceRequest
-	161, // 321: quartermaster.BootstrapService.DiscoverServices:input_type -> quartermaster.ServiceDiscoveryRequest
-	220, // 322: quartermaster.BootstrapService.GetServicePoolStatus:input_type -> quartermaster.GetServicePoolStatusRequest
-	224, // 323: quartermaster.BootstrapService.AddToServicePool:input_type -> quartermaster.AddToServicePoolRequest
-	226, // 324: quartermaster.BootstrapService.DrainServiceInstance:input_type -> quartermaster.DrainServiceInstanceRequest
-	164, // 325: quartermaster.BootstrapService.CreateBootstrapToken:input_type -> quartermaster.CreateBootstrapTokenRequest
-	167, // 326: quartermaster.BootstrapService.ListBootstrapTokens:input_type -> quartermaster.ListBootstrapTokensRequest
-	169, // 327: quartermaster.BootstrapService.RevokeBootstrapToken:input_type -> quartermaster.RevokeBootstrapTokenRequest
-	170, // 328: quartermaster.BootstrapService.ValidateBootstrapToken:input_type -> quartermaster.ValidateBootstrapTokenRequest
-	172, // 329: quartermaster.MeshService.SyncMesh:input_type -> quartermaster.InfrastructureSyncRequest
-	186, // 330: quartermaster.ServiceRegistryService.ListServices:input_type -> quartermaster.ListServicesRequest
-	189, // 331: quartermaster.ServiceRegistryService.ListClusterServices:input_type -> quartermaster.ListClusterServicesRequest
-	192, // 332: quartermaster.ServiceRegistryService.ListServiceInstances:input_type -> quartermaster.ListServiceInstancesRequest
-	193, // 333: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:input_type -> quartermaster.GetClusterGatewayPresenceRequest
-	197, // 334: quartermaster.ServiceRegistryService.ListServiceInstancesByType:input_type -> quartermaster.ListServiceInstancesByTypeRequest
-	199, // 335: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:input_type -> quartermaster.ListServiceClusterAssignmentsRequest
-	206, // 336: quartermaster.ServiceRegistryService.ListServicesHealth:input_type -> quartermaster.ListServicesHealthRequest
-	207, // 337: quartermaster.ServiceRegistryService.GetServiceHealth:input_type -> quartermaster.GetServiceHealthRequest
-	177, // 338: quartermaster.ServiceRegistryService.EnqueueServiceEvent:input_type -> quartermaster.EnqueueServiceEventRequest
-	211, // 339: quartermaster.IngressService.UpsertTLSBundle:input_type -> quartermaster.UpsertTLSBundleRequest
-	213, // 340: quartermaster.IngressService.ListTLSBundles:input_type -> quartermaster.ListTLSBundlesRequest
-	216, // 341: quartermaster.IngressService.UpsertIngressSite:input_type -> quartermaster.UpsertIngressSiteRequest
-	218, // 342: quartermaster.IngressService.ListIngressSites:input_type -> quartermaster.ListIngressSitesRequest
-	12,  // 343: quartermaster.TenantService.GetTenant:output_type -> quartermaster.GetTenantResponse
-	14,  // 344: quartermaster.TenantService.ValidateTenant:output_type -> quartermaster.ValidateTenantResponse
-	182, // 345: quartermaster.TenantService.ResolveTenant:output_type -> quartermaster.ResolveTenantResponse
-	181, // 346: quartermaster.TenantService.ResolveTenantAliases:output_type -> quartermaster.ResolveTenantAliasesResponse
-	41,  // 347: quartermaster.TenantService.GetClusterRouting:output_type -> quartermaster.ClusterRoutingResponse
-	238, // 348: quartermaster.TenantService.GetTenantControlRecipients:output_type -> quartermaster.GetTenantControlRecipientsResponse
-	45,  // 349: quartermaster.TenantService.GetTenantClusterCapabilities:output_type -> quartermaster.GetTenantClusterCapabilitiesResponse
-	18,  // 350: quartermaster.TenantService.ListTenants:output_type -> quartermaster.ListTenantsResponse
-	20,  // 351: quartermaster.TenantService.CreateTenant:output_type -> quartermaster.CreateTenantResponse
-	16,  // 352: quartermaster.TenantService.UpdateTenant:output_type -> quartermaster.Tenant
-	23,  // 353: quartermaster.TenantService.ApplyTenantBillingEntitlements:output_type -> quartermaster.ApplyTenantBillingEntitlementsResponse
-	25,  // 354: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:output_type -> quartermaster.CompleteTenantDNSEntitlementHandoffResponse
-	260, // 355: quartermaster.TenantService.DeleteTenant:output_type -> google.protobuf.Empty
-	28,  // 356: quartermaster.TenantService.SetTenantOperatorSuspension:output_type -> quartermaster.SetTenantOperatorSuspensionResponse
-	12,  // 357: quartermaster.TenantService.GetTenantCluster:output_type -> quartermaster.GetTenantResponse
-	260, // 358: quartermaster.TenantService.UpdateTenantCluster:output_type -> google.protobuf.Empty
-	18,  // 359: quartermaster.TenantService.GetTenantsBatch:output_type -> quartermaster.ListTenantsResponse
-	33,  // 360: quartermaster.TenantService.GetTenantsByCluster:output_type -> quartermaster.GetTenantsByClusterResponse
-	36,  // 361: quartermaster.TenantService.ListAliasedTenantsForCluster:output_type -> quartermaster.ListAliasedTenantsForClusterResponse
-	38,  // 362: quartermaster.TenantService.ListActiveTenants:output_type -> quartermaster.ListActiveTenantsResponse
-	48,  // 363: quartermaster.ClusterService.GetCluster:output_type -> quartermaster.ClusterResponse
-	50,  // 364: quartermaster.ClusterService.ListClusters:output_type -> quartermaster.ListClustersResponse
-	48,  // 365: quartermaster.ClusterService.CreateCluster:output_type -> quartermaster.ClusterResponse
-	48,  // 366: quartermaster.ClusterService.UpdateCluster:output_type -> quartermaster.ClusterResponse
-	54,  // 367: quartermaster.ClusterService.UpdateClusterMeshConfig:output_type -> quartermaster.UpdateClusterMeshConfigResponse
-	57,  // 368: quartermaster.ClusterService.ListClustersForTenant:output_type -> quartermaster.ClustersAccessResponse
-	185, // 369: quartermaster.ClusterService.ListClustersAvailable:output_type -> quartermaster.ClustersAvailableResponse
-	260, // 370: quartermaster.ClusterService.GrantClusterAccess:output_type -> google.protobuf.Empty
-	260, // 371: quartermaster.ClusterService.SubscribeToCluster:output_type -> google.protobuf.Empty
-	260, // 372: quartermaster.ClusterService.BootstrapClusterAccess:output_type -> google.protobuf.Empty
-	260, // 373: quartermaster.ClusterService.MaterializeClusterAccess:output_type -> google.protobuf.Empty
-	260, // 374: quartermaster.ClusterService.RevokeMaterializedClusterAccess:output_type -> google.protobuf.Empty
-	260, // 375: quartermaster.ClusterService.DeactivateClusterAccess:output_type -> google.protobuf.Empty
-	66,  // 376: quartermaster.ClusterService.ListTenantClusterAccess:output_type -> quartermaster.ListTenantClusterAccessResponse
-	74,  // 377: quartermaster.ClusterService.GetTenantEntitlement:output_type -> quartermaster.GetTenantEntitlementResponse
-	77,  // 378: quartermaster.ClusterService.GetMediaPlacementInventory:output_type -> quartermaster.MediaPlacementInventory
-	81,  // 379: quartermaster.ClusterService.GetPlacementMembership:output_type -> quartermaster.PlacementMembership
-	81,  // 380: quartermaster.ClusterService.WatchPlacementMembership:output_type -> quartermaster.PlacementMembership
-	69,  // 381: quartermaster.ClusterService.GetClusterMediaConsent:output_type -> quartermaster.ClusterMediaConsentState
-	261, // 382: quartermaster.ClusterService.ReviewClusterMediaConsentChange:output_type -> media_placement.Review
-	73,  // 383: quartermaster.ClusterService.ApplyClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
-	73,  // 384: quartermaster.ClusterService.GetClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
-	260, // 385: quartermaster.ClusterService.UnsubscribeFromCluster:output_type -> google.protobuf.Empty
-	50,  // 386: quartermaster.ClusterService.ListMySubscriptions:output_type -> quartermaster.ListClustersResponse
-	86,  // 387: quartermaster.ClusterService.ListMarketplaceClusters:output_type -> quartermaster.ListMarketplaceClustersResponse
-	84,  // 388: quartermaster.ClusterService.GetMarketplaceCluster:output_type -> quartermaster.MarketplaceClusterEntry
-	48,  // 389: quartermaster.ClusterService.UpdateClusterMarketplace:output_type -> quartermaster.ClusterResponse
-	93,  // 390: quartermaster.ClusterService.CreatePrivateCluster:output_type -> quartermaster.CreatePrivateClusterResponse
-	205, // 391: quartermaster.ClusterService.ReassignClusterControlCell:output_type -> quartermaster.ClusterControlCellReassignment
-	205, // 392: quartermaster.ClusterService.GetClusterControlCellReassignment:output_type -> quartermaster.ClusterControlCellReassignment
-	203, // 393: quartermaster.ClusterService.HoldClusterEdgeUpdates:output_type -> quartermaster.HoldClusterEdgeUpdatesResponse
-	102, // 394: quartermaster.ClusterService.AdminGetTenantInfrastructure:output_type -> quartermaster.AdminGetTenantInfrastructureResponse
-	104, // 395: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	104, // 396: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	104, // 397: quartermaster.ClusterService.AdminDeactivateTenantCluster:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	104, // 398: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
-	109, // 399: quartermaster.ClusterService.AdminPauseEnrollment:output_type -> quartermaster.AdminEnrollmentPauseResponse
-	109, // 400: quartermaster.ClusterService.AdminGetEnrollmentPause:output_type -> quartermaster.AdminEnrollmentPauseResponse
-	109, // 401: quartermaster.ClusterService.AdminResumeEnrollment:output_type -> quartermaster.AdminEnrollmentPauseResponse
-	94,  // 402: quartermaster.ClusterService.CreateClusterInvite:output_type -> quartermaster.ClusterInvite
-	260, // 403: quartermaster.ClusterService.RevokeClusterInvite:output_type -> google.protobuf.Empty
-	114, // 404: quartermaster.ClusterService.ListClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
-	114, // 405: quartermaster.ClusterService.ListMyClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
-	115, // 406: quartermaster.ClusterService.RequestClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	115, // 407: quartermaster.ClusterService.AcceptClusterInvite:output_type -> quartermaster.ClusterSubscription
-	119, // 408: quartermaster.ClusterService.ListPendingSubscriptions:output_type -> quartermaster.ListPendingSubscriptionsResponse
-	115, // 409: quartermaster.ClusterService.ApproveClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	115, // 410: quartermaster.ClusterService.RejectClusterSubscription:output_type -> quartermaster.ClusterSubscription
-	90,  // 411: quartermaster.ClusterService.GetClusterMetadataBatch:output_type -> quartermaster.GetClusterMetadataBatchResponse
-	230, // 412: quartermaster.ClusterService.ListPeers:output_type -> quartermaster.ListPeersResponse
-	230, // 413: quartermaster.ClusterService.WatchPeers:output_type -> quartermaster.ListPeersResponse
-	260, // 414: quartermaster.ClusterService.AssignServiceToCluster:output_type -> google.protobuf.Empty
-	260, // 415: quartermaster.ClusterService.UnassignServiceFromCluster:output_type -> google.protobuf.Empty
-	234, // 416: quartermaster.ClusterService.EnableSelfHosting:output_type -> quartermaster.EnableSelfHostingResponse
-	166, // 417: quartermaster.ClusterService.CreateEnrollmentToken:output_type -> quartermaster.CreateBootstrapTokenResponse
-	133, // 418: quartermaster.ClusterService.ListEdgeReleases:output_type -> quartermaster.ListEdgeReleasesResponse
-	135, // 419: quartermaster.ClusterService.UpsertEdgeRelease:output_type -> quartermaster.EdgeReleaseResponse
-	143, // 420: quartermaster.ClusterService.GetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
-	139, // 421: quartermaster.ClusterService.ListClusterReleaseTargets:output_type -> quartermaster.ListClusterReleaseTargetsResponse
-	143, // 422: quartermaster.ClusterService.SetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
-	256, // 423: quartermaster.NodeService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	256, // 424: quartermaster.NodeService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
-	262, // 425: quartermaster.NodeService.ListNodeCapacities:output_type -> quartermaster.ListNodeCapacitiesResponse
-	124, // 426: quartermaster.NodeService.GetNode:output_type -> quartermaster.NodeResponse
-	126, // 427: quartermaster.NodeService.ListNodes:output_type -> quartermaster.ListNodesResponse
-	128, // 428: quartermaster.NodeService.ListHealthyNodesForDNS:output_type -> quartermaster.ListHealthyNodesForDNSResponse
-	124, // 429: quartermaster.NodeService.CreateNode:output_type -> quartermaster.NodeResponse
-	124, // 430: quartermaster.NodeService.UpdateNodeStatus:output_type -> quartermaster.NodeResponse
-	5,   // 431: quartermaster.NodeService.SetNodeEnrollmentOrigin:output_type -> quartermaster.SetNodeEnrollmentOriginResponse
-	145, // 432: quartermaster.NodeService.ResolveNodeFingerprint:output_type -> quartermaster.ResolveNodeFingerprintResponse
-	154, // 433: quartermaster.NodeService.GetNodeOwner:output_type -> quartermaster.NodeOwnerResponse
-	124, // 434: quartermaster.NodeService.GetNodeByLogicalName:output_type -> quartermaster.NodeResponse
-	260, // 435: quartermaster.NodeService.UpdateNodeHardware:output_type -> google.protobuf.Empty
-	260, // 436: quartermaster.NodeService.ReportAliveNodes:output_type -> google.protobuf.Empty
-	151, // 437: quartermaster.NodeService.ListTerminalNodes:output_type -> quartermaster.ListTerminalNodesResponse
-	8,   // 438: quartermaster.NodeService.ListNodeFingerprints:output_type -> quartermaster.ListNodeFingerprintsResponse
-	10,  // 439: quartermaster.NodeService.UnbindNodeFingerprint:output_type -> quartermaster.UnbindNodeFingerprintResponse
-	156, // 440: quartermaster.BootstrapService.BootstrapEdgeNode:output_type -> quartermaster.BootstrapEdgeNodeResponse
-	158, // 441: quartermaster.BootstrapService.BootstrapInfrastructureNode:output_type -> quartermaster.BootstrapInfrastructureNodeResponse
-	160, // 442: quartermaster.BootstrapService.BootstrapService:output_type -> quartermaster.BootstrapServiceResponse
-	162, // 443: quartermaster.BootstrapService.DiscoverServices:output_type -> quartermaster.ServiceDiscoveryResponse
-	223, // 444: quartermaster.BootstrapService.GetServicePoolStatus:output_type -> quartermaster.GetServicePoolStatusResponse
-	225, // 445: quartermaster.BootstrapService.AddToServicePool:output_type -> quartermaster.AddToServicePoolResponse
-	227, // 446: quartermaster.BootstrapService.DrainServiceInstance:output_type -> quartermaster.DrainServiceInstanceResponse
-	166, // 447: quartermaster.BootstrapService.CreateBootstrapToken:output_type -> quartermaster.CreateBootstrapTokenResponse
-	168, // 448: quartermaster.BootstrapService.ListBootstrapTokens:output_type -> quartermaster.ListBootstrapTokensResponse
-	260, // 449: quartermaster.BootstrapService.RevokeBootstrapToken:output_type -> google.protobuf.Empty
-	171, // 450: quartermaster.BootstrapService.ValidateBootstrapToken:output_type -> quartermaster.ValidateBootstrapTokenResponse
-	175, // 451: quartermaster.MeshService.SyncMesh:output_type -> quartermaster.InfrastructureSyncResponse
-	188, // 452: quartermaster.ServiceRegistryService.ListServices:output_type -> quartermaster.ListServicesResponse
-	191, // 453: quartermaster.ServiceRegistryService.ListClusterServices:output_type -> quartermaster.ListClusterServicesResponse
-	195, // 454: quartermaster.ServiceRegistryService.ListServiceInstances:output_type -> quartermaster.ListServiceInstancesResponse
-	194, // 455: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:output_type -> quartermaster.GetClusterGatewayPresenceResponse
-	198, // 456: quartermaster.ServiceRegistryService.ListServiceInstancesByType:output_type -> quartermaster.ListServiceInstancesByTypeResponse
-	200, // 457: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:output_type -> quartermaster.ListServiceClusterAssignmentsResponse
-	209, // 458: quartermaster.ServiceRegistryService.ListServicesHealth:output_type -> quartermaster.ListServicesHealthResponse
-	209, // 459: quartermaster.ServiceRegistryService.GetServiceHealth:output_type -> quartermaster.ListServicesHealthResponse
-	178, // 460: quartermaster.ServiceRegistryService.EnqueueServiceEvent:output_type -> quartermaster.EnqueueServiceEventResponse
-	212, // 461: quartermaster.IngressService.UpsertTLSBundle:output_type -> quartermaster.TLSBundleResponse
-	214, // 462: quartermaster.IngressService.ListTLSBundles:output_type -> quartermaster.ListTLSBundlesResponse
-	217, // 463: quartermaster.IngressService.UpsertIngressSite:output_type -> quartermaster.IngressSiteResponse
-	219, // 464: quartermaster.IngressService.ListIngressSites:output_type -> quartermaster.ListIngressSitesResponse
-	343, // [343:465] is the sub-list for method output_type
-	221, // [221:343] is the sub-list for method input_type
-	221, // [221:221] is the sub-list for extension type_name
-	221, // [221:221] is the sub-list for extension extendee
-	0,   // [0:221] is the sub-list for field type_name
+	240, // 135: quartermaster.ListTerminalNodesResponse.terminal_at:type_name -> quartermaster.ListTerminalNodesResponse.TerminalAtEntry
+	153, // 136: quartermaster.NodeAliveness.capabilities:type_name -> quartermaster.EdgeCapabilities
+	247, // 137: quartermaster.NodeAliveness.observed_at:type_name -> google.protobuf.Timestamp
+	252, // 138: quartermaster.BootstrapEdgeNodeRequest.labels:type_name -> google.protobuf.Struct
+	174, // 139: quartermaster.BootstrapInfrastructureNodeResponse.seed_peers:type_name -> quartermaster.InfrastructurePeer
+	241, // 140: quartermaster.BootstrapInfrastructureNodeResponse.seed_service_endpoints:type_name -> quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry
+	242, // 141: quartermaster.BootstrapServiceRequest.metadata:type_name -> quartermaster.BootstrapServiceRequest.MetadataEntry
+	123, // 142: quartermaster.BootstrapServiceResponse.node:type_name -> quartermaster.InfrastructureNode
+	246, // 143: quartermaster.ServiceDiscoveryRequest.pagination:type_name -> common.CursorPaginationRequest
+	163, // 144: quartermaster.ServiceDiscoveryResponse.instances:type_name -> quartermaster.ServiceInstance
+	248, // 145: quartermaster.ServiceDiscoveryResponse.pagination:type_name -> common.CursorPaginationResponse
+	247, // 146: quartermaster.ServiceInstance.started_at:type_name -> google.protobuf.Timestamp
+	247, // 147: quartermaster.ServiceInstance.stopped_at:type_name -> google.protobuf.Timestamp
+	247, // 148: quartermaster.ServiceInstance.last_health_check:type_name -> google.protobuf.Timestamp
+	247, // 149: quartermaster.ServiceInstance.created_at:type_name -> google.protobuf.Timestamp
+	247, // 150: quartermaster.ServiceInstance.updated_at:type_name -> google.protobuf.Timestamp
+	243, // 151: quartermaster.ServiceInstance.metadata:type_name -> quartermaster.ServiceInstance.MetadataEntry
+	252, // 152: quartermaster.CreateBootstrapTokenRequest.metadata:type_name -> google.protobuf.Struct
+	252, // 153: quartermaster.BootstrapToken.metadata:type_name -> google.protobuf.Struct
+	247, // 154: quartermaster.BootstrapToken.expires_at:type_name -> google.protobuf.Timestamp
+	247, // 155: quartermaster.BootstrapToken.used_at:type_name -> google.protobuf.Timestamp
+	247, // 156: quartermaster.BootstrapToken.created_at:type_name -> google.protobuf.Timestamp
+	165, // 157: quartermaster.CreateBootstrapTokenResponse.token:type_name -> quartermaster.BootstrapToken
+	246, // 158: quartermaster.ListBootstrapTokensRequest.pagination:type_name -> common.CursorPaginationRequest
+	165, // 159: quartermaster.ListBootstrapTokensResponse.tokens:type_name -> quartermaster.BootstrapToken
+	248, // 160: quartermaster.ListBootstrapTokensResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 161: quartermaster.ValidateBootstrapTokenResponse.metadata:type_name -> google.protobuf.Struct
+	173, // 162: quartermaster.InfrastructureSyncRequest.resource_snapshot:type_name -> quartermaster.NodeResourceSnapshot
+	247, // 163: quartermaster.NodeResourceSnapshot.collected_at:type_name -> google.protobuf.Timestamp
+	174, // 164: quartermaster.InfrastructureSyncResponse.peers:type_name -> quartermaster.InfrastructurePeer
+	244, // 165: quartermaster.InfrastructureSyncResponse.service_endpoints:type_name -> quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry
+	245, // 166: quartermaster.ResolveTenantAliasesResponse.mapping:type_name -> quartermaster.ResolveTenantAliasesResponse.MappingEntry
+	246, // 167: quartermaster.ListClustersAvailableRequest.pagination:type_name -> common.CursorPaginationRequest
+	184, // 168: quartermaster.ClustersAvailableResponse.clusters:type_name -> quartermaster.AvailableClusterEntry
+	248, // 169: quartermaster.ClustersAvailableResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 170: quartermaster.ListServicesRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 171: quartermaster.Service.tags:type_name -> google.protobuf.Struct
+	247, // 172: quartermaster.Service.created_at:type_name -> google.protobuf.Timestamp
+	247, // 173: quartermaster.Service.updated_at:type_name -> google.protobuf.Timestamp
+	187, // 174: quartermaster.ListServicesResponse.services:type_name -> quartermaster.Service
+	248, // 175: quartermaster.ListServicesResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 176: quartermaster.ListClusterServicesRequest.pagination:type_name -> common.CursorPaginationRequest
+	252, // 177: quartermaster.ClusterServiceAssignment.config_blob:type_name -> google.protobuf.Struct
+	252, // 178: quartermaster.ClusterServiceAssignment.environment_vars:type_name -> google.protobuf.Struct
+	247, // 179: quartermaster.ClusterServiceAssignment.last_deployed:type_name -> google.protobuf.Timestamp
+	247, // 180: quartermaster.ClusterServiceAssignment.created_at:type_name -> google.protobuf.Timestamp
+	247, // 181: quartermaster.ClusterServiceAssignment.updated_at:type_name -> google.protobuf.Timestamp
+	190, // 182: quartermaster.ListClusterServicesResponse.services:type_name -> quartermaster.ClusterServiceAssignment
+	248, // 183: quartermaster.ListClusterServicesResponse.pagination:type_name -> common.CursorPaginationResponse
+	246, // 184: quartermaster.ListServiceInstancesRequest.pagination:type_name -> common.CursorPaginationRequest
+	163, // 185: quartermaster.ListServiceInstancesResponse.instances:type_name -> quartermaster.ServiceInstance
+	248, // 186: quartermaster.ListServiceInstancesResponse.pagination:type_name -> common.CursorPaginationResponse
+	196, // 187: quartermaster.ListServiceInstancesByTypeResponse.instances:type_name -> quartermaster.PhysicalServiceInstance
+	247, // 188: quartermaster.HoldClusterEdgeUpdatesResponse.hold_until:type_name -> google.protobuf.Timestamp
+	247, // 189: quartermaster.ClusterControlCellReassignment.started_at:type_name -> google.protobuf.Timestamp
+	247, // 190: quartermaster.ClusterControlCellReassignment.deadline_at:type_name -> google.protobuf.Timestamp
+	246, // 191: quartermaster.ListServicesHealthRequest.pagination:type_name -> common.CursorPaginationRequest
+	247, // 192: quartermaster.ServiceInstanceHealth.last_health_check:type_name -> google.protobuf.Timestamp
+	208, // 193: quartermaster.ListServicesHealthResponse.instances:type_name -> quartermaster.ServiceInstanceHealth
+	248, // 194: quartermaster.ListServicesHealthResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 195: quartermaster.TLSBundle.metadata:type_name -> google.protobuf.Struct
+	247, // 196: quartermaster.TLSBundle.created_at:type_name -> google.protobuf.Timestamp
+	247, // 197: quartermaster.TLSBundle.updated_at:type_name -> google.protobuf.Timestamp
+	210, // 198: quartermaster.UpsertTLSBundleRequest.bundle:type_name -> quartermaster.TLSBundle
+	210, // 199: quartermaster.TLSBundleResponse.bundle:type_name -> quartermaster.TLSBundle
+	246, // 200: quartermaster.ListTLSBundlesRequest.pagination:type_name -> common.CursorPaginationRequest
+	210, // 201: quartermaster.ListTLSBundlesResponse.bundles:type_name -> quartermaster.TLSBundle
+	248, // 202: quartermaster.ListTLSBundlesResponse.pagination:type_name -> common.CursorPaginationResponse
+	252, // 203: quartermaster.IngressSite.metadata:type_name -> google.protobuf.Struct
+	247, // 204: quartermaster.IngressSite.created_at:type_name -> google.protobuf.Timestamp
+	247, // 205: quartermaster.IngressSite.updated_at:type_name -> google.protobuf.Timestamp
+	215, // 206: quartermaster.UpsertIngressSiteRequest.site:type_name -> quartermaster.IngressSite
+	215, // 207: quartermaster.IngressSiteResponse.site:type_name -> quartermaster.IngressSite
+	246, // 208: quartermaster.ListIngressSitesRequest.pagination:type_name -> common.CursorPaginationRequest
+	215, // 209: quartermaster.ListIngressSitesResponse.sites:type_name -> quartermaster.IngressSite
+	248, // 210: quartermaster.ListIngressSitesResponse.pagination:type_name -> common.CursorPaginationResponse
+	163, // 211: quartermaster.ServicePoolClusterEntry.instances:type_name -> quartermaster.ServiceInstance
+	247, // 212: quartermaster.ServiceInstanceAssignment.created_at:type_name -> google.protobuf.Timestamp
+	221, // 213: quartermaster.GetServicePoolStatusResponse.clusters:type_name -> quartermaster.ServicePoolClusterEntry
+	222, // 214: quartermaster.GetServicePoolStatusResponse.assignments:type_name -> quartermaster.ServiceInstanceAssignment
+	229, // 215: quartermaster.ListPeersResponse.peers:type_name -> quartermaster.PeerCluster
+	47,  // 216: quartermaster.EnableSelfHostingResponse.cluster:type_name -> quartermaster.InfrastructureCluster
+	165, // 217: quartermaster.EnableSelfHostingResponse.bootstrap_token:type_name -> quartermaster.BootstrapToken
+	237, // 218: quartermaster.GetTenantControlRecipientsResponse.recipients:type_name -> quartermaster.TenantControlRecipient
+	91,  // 219: quartermaster.GetClusterMetadataBatchResponse.ClustersEntry.value:type_name -> quartermaster.ClusterMetadata
+	247, // 220: quartermaster.ListTerminalNodesResponse.TerminalAtEntry.value:type_name -> google.protobuf.Timestamp
+	176, // 221: quartermaster.BootstrapInfrastructureNodeResponse.SeedServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
+	176, // 222: quartermaster.InfrastructureSyncResponse.ServiceEndpointsEntry.value:type_name -> quartermaster.ServiceEndpoints
+	11,  // 223: quartermaster.TenantService.GetTenant:input_type -> quartermaster.GetTenantRequest
+	13,  // 224: quartermaster.TenantService.ValidateTenant:input_type -> quartermaster.ValidateTenantRequest
+	179, // 225: quartermaster.TenantService.ResolveTenant:input_type -> quartermaster.ResolveTenantRequest
+	180, // 226: quartermaster.TenantService.ResolveTenantAliases:input_type -> quartermaster.ResolveTenantAliasesRequest
+	40,  // 227: quartermaster.TenantService.GetClusterRouting:input_type -> quartermaster.GetClusterRoutingRequest
+	236, // 228: quartermaster.TenantService.GetTenantControlRecipients:input_type -> quartermaster.GetTenantControlRecipientsRequest
+	42,  // 229: quartermaster.TenantService.GetTenantClusterCapabilities:input_type -> quartermaster.GetTenantClusterCapabilitiesRequest
+	17,  // 230: quartermaster.TenantService.ListTenants:input_type -> quartermaster.ListTenantsRequest
+	19,  // 231: quartermaster.TenantService.CreateTenant:input_type -> quartermaster.CreateTenantRequest
+	21,  // 232: quartermaster.TenantService.UpdateTenant:input_type -> quartermaster.UpdateTenantRequest
+	22,  // 233: quartermaster.TenantService.ApplyTenantBillingEntitlements:input_type -> quartermaster.ApplyTenantBillingEntitlementsRequest
+	24,  // 234: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:input_type -> quartermaster.CompleteTenantDNSEntitlementHandoffRequest
+	26,  // 235: quartermaster.TenantService.DeleteTenant:input_type -> quartermaster.DeleteTenantRequest
+	27,  // 236: quartermaster.TenantService.SetTenantOperatorSuspension:input_type -> quartermaster.SetTenantOperatorSuspensionRequest
+	29,  // 237: quartermaster.TenantService.GetTenantCluster:input_type -> quartermaster.GetTenantClusterRequest
+	30,  // 238: quartermaster.TenantService.UpdateTenantCluster:input_type -> quartermaster.UpdateTenantClusterRequest
+	31,  // 239: quartermaster.TenantService.GetTenantsBatch:input_type -> quartermaster.GetTenantsBatchRequest
+	32,  // 240: quartermaster.TenantService.GetTenantsByCluster:input_type -> quartermaster.GetTenantsByClusterRequest
+	34,  // 241: quartermaster.TenantService.ListAliasedTenantsForCluster:input_type -> quartermaster.ListAliasedTenantsForClusterRequest
+	37,  // 242: quartermaster.TenantService.ListActiveTenants:input_type -> quartermaster.ListActiveTenantsRequest
+	46,  // 243: quartermaster.ClusterService.GetCluster:input_type -> quartermaster.GetClusterRequest
+	49,  // 244: quartermaster.ClusterService.ListClusters:input_type -> quartermaster.ListClustersRequest
+	51,  // 245: quartermaster.ClusterService.CreateCluster:input_type -> quartermaster.CreateClusterRequest
+	52,  // 246: quartermaster.ClusterService.UpdateCluster:input_type -> quartermaster.UpdateClusterRequest
+	53,  // 247: quartermaster.ClusterService.UpdateClusterMeshConfig:input_type -> quartermaster.UpdateClusterMeshConfigRequest
+	55,  // 248: quartermaster.ClusterService.ListClustersForTenant:input_type -> quartermaster.ListClustersForTenantRequest
+	183, // 249: quartermaster.ClusterService.ListClustersAvailable:input_type -> quartermaster.ListClustersAvailableRequest
+	58,  // 250: quartermaster.ClusterService.GrantClusterAccess:input_type -> quartermaster.GrantClusterAccessRequest
+	59,  // 251: quartermaster.ClusterService.SubscribeToCluster:input_type -> quartermaster.SubscribeToClusterRequest
+	60,  // 252: quartermaster.ClusterService.BootstrapClusterAccess:input_type -> quartermaster.BootstrapClusterAccessRequest
+	61,  // 253: quartermaster.ClusterService.MaterializeClusterAccess:input_type -> quartermaster.MaterializeClusterAccessRequest
+	62,  // 254: quartermaster.ClusterService.RevokeMaterializedClusterAccess:input_type -> quartermaster.RevokeMaterializedClusterAccessRequest
+	63,  // 255: quartermaster.ClusterService.DeactivateClusterAccess:input_type -> quartermaster.DeactivateClusterAccessRequest
+	64,  // 256: quartermaster.ClusterService.ListTenantClusterAccess:input_type -> quartermaster.ListTenantClusterAccessRequest
+	67,  // 257: quartermaster.ClusterService.GetTenantEntitlement:input_type -> quartermaster.GetTenantEntitlementRequest
+	75,  // 258: quartermaster.ClusterService.GetMediaPlacementInventory:input_type -> quartermaster.GetMediaPlacementInventoryRequest
+	78,  // 259: quartermaster.ClusterService.GetPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
+	78,  // 260: quartermaster.ClusterService.WatchPlacementMembership:input_type -> quartermaster.GetPlacementMembershipRequest
+	68,  // 261: quartermaster.ClusterService.GetClusterMediaConsent:input_type -> quartermaster.GetClusterMediaConsentRequest
+	70,  // 262: quartermaster.ClusterService.ReviewClusterMediaConsentChange:input_type -> quartermaster.ReviewClusterMediaConsentRequest
+	71,  // 263: quartermaster.ClusterService.ApplyClusterMediaConsentChange:input_type -> quartermaster.ApplyClusterMediaConsentRequest
+	72,  // 264: quartermaster.ClusterService.GetClusterMediaConsentChange:input_type -> quartermaster.GetClusterMediaConsentChangeRequest
+	82,  // 265: quartermaster.ClusterService.UnsubscribeFromCluster:input_type -> quartermaster.UnsubscribeFromClusterRequest
+	83,  // 266: quartermaster.ClusterService.ListMySubscriptions:input_type -> quartermaster.ListMySubscriptionsRequest
+	85,  // 267: quartermaster.ClusterService.ListMarketplaceClusters:input_type -> quartermaster.ListMarketplaceClustersRequest
+	87,  // 268: quartermaster.ClusterService.GetMarketplaceCluster:input_type -> quartermaster.GetMarketplaceClusterRequest
+	88,  // 269: quartermaster.ClusterService.UpdateClusterMarketplace:input_type -> quartermaster.UpdateClusterMarketplaceRequest
+	92,  // 270: quartermaster.ClusterService.CreatePrivateCluster:input_type -> quartermaster.CreatePrivateClusterRequest
+	201, // 271: quartermaster.ClusterService.ReassignClusterControlCell:input_type -> quartermaster.ReassignClusterControlCellRequest
+	204, // 272: quartermaster.ClusterService.GetClusterControlCellReassignment:input_type -> quartermaster.GetClusterControlCellReassignmentRequest
+	202, // 273: quartermaster.ClusterService.HoldClusterEdgeUpdates:input_type -> quartermaster.HoldClusterEdgeUpdatesRequest
+	95,  // 274: quartermaster.ClusterService.AdminGetTenantInfrastructure:input_type -> quartermaster.AdminGetTenantInfrastructureRequest
+	103, // 275: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 276: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 277: quartermaster.ClusterService.AdminDeactivateTenantCluster:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	103, // 278: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:input_type -> quartermaster.AdminTenantInfrastructureChangeRequest
+	106, // 279: quartermaster.ClusterService.AdminPauseEnrollment:input_type -> quartermaster.AdminPauseEnrollmentRequest
+	107, // 280: quartermaster.ClusterService.AdminGetEnrollmentPause:input_type -> quartermaster.AdminGetEnrollmentPauseRequest
+	108, // 281: quartermaster.ClusterService.AdminResumeEnrollment:input_type -> quartermaster.AdminResumeEnrollmentRequest
+	110, // 282: quartermaster.ClusterService.CreateClusterInvite:input_type -> quartermaster.CreateClusterInviteRequest
+	111, // 283: quartermaster.ClusterService.RevokeClusterInvite:input_type -> quartermaster.RevokeClusterInviteRequest
+	112, // 284: quartermaster.ClusterService.ListClusterInvites:input_type -> quartermaster.ListClusterInvitesRequest
+	113, // 285: quartermaster.ClusterService.ListMyClusterInvites:input_type -> quartermaster.ListMyClusterInvitesRequest
+	116, // 286: quartermaster.ClusterService.RequestClusterSubscription:input_type -> quartermaster.RequestClusterSubscriptionRequest
+	117, // 287: quartermaster.ClusterService.AcceptClusterInvite:input_type -> quartermaster.AcceptClusterInviteRequest
+	118, // 288: quartermaster.ClusterService.ListPendingSubscriptions:input_type -> quartermaster.ListPendingSubscriptionsRequest
+	120, // 289: quartermaster.ClusterService.ApproveClusterSubscription:input_type -> quartermaster.ApproveClusterSubscriptionRequest
+	121, // 290: quartermaster.ClusterService.RejectClusterSubscription:input_type -> quartermaster.RejectClusterSubscriptionRequest
+	89,  // 291: quartermaster.ClusterService.GetClusterMetadataBatch:input_type -> quartermaster.GetClusterMetadataBatchRequest
+	228, // 292: quartermaster.ClusterService.ListPeers:input_type -> quartermaster.ListPeersRequest
+	228, // 293: quartermaster.ClusterService.WatchPeers:input_type -> quartermaster.ListPeersRequest
+	231, // 294: quartermaster.ClusterService.AssignServiceToCluster:input_type -> quartermaster.AssignServiceToClusterRequest
+	232, // 295: quartermaster.ClusterService.UnassignServiceFromCluster:input_type -> quartermaster.UnassignServiceFromClusterRequest
+	233, // 296: quartermaster.ClusterService.EnableSelfHosting:input_type -> quartermaster.EnableSelfHostingRequest
+	235, // 297: quartermaster.ClusterService.CreateEnrollmentToken:input_type -> quartermaster.CreateEnrollmentTokenRequest
+	132, // 298: quartermaster.ClusterService.ListEdgeReleases:input_type -> quartermaster.ListEdgeReleasesRequest
+	134, // 299: quartermaster.ClusterService.UpsertEdgeRelease:input_type -> quartermaster.UpsertEdgeReleaseRequest
+	137, // 300: quartermaster.ClusterService.GetClusterReleaseTarget:input_type -> quartermaster.GetClusterReleaseTargetRequest
+	138, // 301: quartermaster.ClusterService.ListClusterReleaseTargets:input_type -> quartermaster.ListClusterReleaseTargetsRequest
+	140, // 302: quartermaster.ClusterService.SetClusterReleaseTarget:input_type -> quartermaster.SetClusterReleaseTargetRequest
+	258, // 303: quartermaster.NodeService.SetNodeCapacity:input_type -> quartermaster.SetNodeCapacityRequest
+	259, // 304: quartermaster.NodeService.GetNodeCapacity:input_type -> quartermaster.GetNodeCapacityRequest
+	260, // 305: quartermaster.NodeService.ListNodeCapacities:input_type -> quartermaster.ListNodeCapacitiesRequest
+	122, // 306: quartermaster.NodeService.GetNode:input_type -> quartermaster.GetNodeRequest
+	125, // 307: quartermaster.NodeService.ListNodes:input_type -> quartermaster.ListNodesRequest
+	127, // 308: quartermaster.NodeService.ListHealthyNodesForDNS:input_type -> quartermaster.ListHealthyNodesForDNSRequest
+	129, // 309: quartermaster.NodeService.CreateNode:input_type -> quartermaster.CreateNodeRequest
+	130, // 310: quartermaster.NodeService.UpdateNodeStatus:input_type -> quartermaster.UpdateNodeStatusRequest
+	4,   // 311: quartermaster.NodeService.SetNodeEnrollmentOrigin:input_type -> quartermaster.SetNodeEnrollmentOriginRequest
+	144, // 312: quartermaster.NodeService.ResolveNodeFingerprint:input_type -> quartermaster.ResolveNodeFingerprintRequest
+	146, // 313: quartermaster.NodeService.GetNodeOwner:input_type -> quartermaster.GetNodeOwnerRequest
+	147, // 314: quartermaster.NodeService.GetNodeByLogicalName:input_type -> quartermaster.GetNodeByLogicalNameRequest
+	148, // 315: quartermaster.NodeService.UpdateNodeHardware:input_type -> quartermaster.UpdateNodeHardwareRequest
+	149, // 316: quartermaster.NodeService.ReportAliveNodes:input_type -> quartermaster.ReportAliveNodesRequest
+	150, // 317: quartermaster.NodeService.ListTerminalNodes:input_type -> quartermaster.ListTerminalNodesRequest
+	6,   // 318: quartermaster.NodeService.ListNodeFingerprints:input_type -> quartermaster.ListNodeFingerprintsRequest
+	9,   // 319: quartermaster.NodeService.UnbindNodeFingerprint:input_type -> quartermaster.UnbindNodeFingerprintRequest
+	155, // 320: quartermaster.BootstrapService.BootstrapEdgeNode:input_type -> quartermaster.BootstrapEdgeNodeRequest
+	157, // 321: quartermaster.BootstrapService.BootstrapInfrastructureNode:input_type -> quartermaster.BootstrapInfrastructureNodeRequest
+	159, // 322: quartermaster.BootstrapService.BootstrapService:input_type -> quartermaster.BootstrapServiceRequest
+	161, // 323: quartermaster.BootstrapService.DiscoverServices:input_type -> quartermaster.ServiceDiscoveryRequest
+	220, // 324: quartermaster.BootstrapService.GetServicePoolStatus:input_type -> quartermaster.GetServicePoolStatusRequest
+	224, // 325: quartermaster.BootstrapService.AddToServicePool:input_type -> quartermaster.AddToServicePoolRequest
+	226, // 326: quartermaster.BootstrapService.DrainServiceInstance:input_type -> quartermaster.DrainServiceInstanceRequest
+	164, // 327: quartermaster.BootstrapService.CreateBootstrapToken:input_type -> quartermaster.CreateBootstrapTokenRequest
+	167, // 328: quartermaster.BootstrapService.ListBootstrapTokens:input_type -> quartermaster.ListBootstrapTokensRequest
+	169, // 329: quartermaster.BootstrapService.RevokeBootstrapToken:input_type -> quartermaster.RevokeBootstrapTokenRequest
+	170, // 330: quartermaster.BootstrapService.ValidateBootstrapToken:input_type -> quartermaster.ValidateBootstrapTokenRequest
+	172, // 331: quartermaster.MeshService.SyncMesh:input_type -> quartermaster.InfrastructureSyncRequest
+	186, // 332: quartermaster.ServiceRegistryService.ListServices:input_type -> quartermaster.ListServicesRequest
+	189, // 333: quartermaster.ServiceRegistryService.ListClusterServices:input_type -> quartermaster.ListClusterServicesRequest
+	192, // 334: quartermaster.ServiceRegistryService.ListServiceInstances:input_type -> quartermaster.ListServiceInstancesRequest
+	193, // 335: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:input_type -> quartermaster.GetClusterGatewayPresenceRequest
+	197, // 336: quartermaster.ServiceRegistryService.ListServiceInstancesByType:input_type -> quartermaster.ListServiceInstancesByTypeRequest
+	199, // 337: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:input_type -> quartermaster.ListServiceClusterAssignmentsRequest
+	206, // 338: quartermaster.ServiceRegistryService.ListServicesHealth:input_type -> quartermaster.ListServicesHealthRequest
+	207, // 339: quartermaster.ServiceRegistryService.GetServiceHealth:input_type -> quartermaster.GetServiceHealthRequest
+	177, // 340: quartermaster.ServiceRegistryService.EnqueueServiceEvent:input_type -> quartermaster.EnqueueServiceEventRequest
+	211, // 341: quartermaster.IngressService.UpsertTLSBundle:input_type -> quartermaster.UpsertTLSBundleRequest
+	213, // 342: quartermaster.IngressService.ListTLSBundles:input_type -> quartermaster.ListTLSBundlesRequest
+	216, // 343: quartermaster.IngressService.UpsertIngressSite:input_type -> quartermaster.UpsertIngressSiteRequest
+	218, // 344: quartermaster.IngressService.ListIngressSites:input_type -> quartermaster.ListIngressSitesRequest
+	12,  // 345: quartermaster.TenantService.GetTenant:output_type -> quartermaster.GetTenantResponse
+	14,  // 346: quartermaster.TenantService.ValidateTenant:output_type -> quartermaster.ValidateTenantResponse
+	182, // 347: quartermaster.TenantService.ResolveTenant:output_type -> quartermaster.ResolveTenantResponse
+	181, // 348: quartermaster.TenantService.ResolveTenantAliases:output_type -> quartermaster.ResolveTenantAliasesResponse
+	41,  // 349: quartermaster.TenantService.GetClusterRouting:output_type -> quartermaster.ClusterRoutingResponse
+	238, // 350: quartermaster.TenantService.GetTenantControlRecipients:output_type -> quartermaster.GetTenantControlRecipientsResponse
+	45,  // 351: quartermaster.TenantService.GetTenantClusterCapabilities:output_type -> quartermaster.GetTenantClusterCapabilitiesResponse
+	18,  // 352: quartermaster.TenantService.ListTenants:output_type -> quartermaster.ListTenantsResponse
+	20,  // 353: quartermaster.TenantService.CreateTenant:output_type -> quartermaster.CreateTenantResponse
+	16,  // 354: quartermaster.TenantService.UpdateTenant:output_type -> quartermaster.Tenant
+	23,  // 355: quartermaster.TenantService.ApplyTenantBillingEntitlements:output_type -> quartermaster.ApplyTenantBillingEntitlementsResponse
+	25,  // 356: quartermaster.TenantService.CompleteTenantDNSEntitlementHandoff:output_type -> quartermaster.CompleteTenantDNSEntitlementHandoffResponse
+	261, // 357: quartermaster.TenantService.DeleteTenant:output_type -> google.protobuf.Empty
+	28,  // 358: quartermaster.TenantService.SetTenantOperatorSuspension:output_type -> quartermaster.SetTenantOperatorSuspensionResponse
+	12,  // 359: quartermaster.TenantService.GetTenantCluster:output_type -> quartermaster.GetTenantResponse
+	261, // 360: quartermaster.TenantService.UpdateTenantCluster:output_type -> google.protobuf.Empty
+	18,  // 361: quartermaster.TenantService.GetTenantsBatch:output_type -> quartermaster.ListTenantsResponse
+	33,  // 362: quartermaster.TenantService.GetTenantsByCluster:output_type -> quartermaster.GetTenantsByClusterResponse
+	36,  // 363: quartermaster.TenantService.ListAliasedTenantsForCluster:output_type -> quartermaster.ListAliasedTenantsForClusterResponse
+	38,  // 364: quartermaster.TenantService.ListActiveTenants:output_type -> quartermaster.ListActiveTenantsResponse
+	48,  // 365: quartermaster.ClusterService.GetCluster:output_type -> quartermaster.ClusterResponse
+	50,  // 366: quartermaster.ClusterService.ListClusters:output_type -> quartermaster.ListClustersResponse
+	48,  // 367: quartermaster.ClusterService.CreateCluster:output_type -> quartermaster.ClusterResponse
+	48,  // 368: quartermaster.ClusterService.UpdateCluster:output_type -> quartermaster.ClusterResponse
+	54,  // 369: quartermaster.ClusterService.UpdateClusterMeshConfig:output_type -> quartermaster.UpdateClusterMeshConfigResponse
+	57,  // 370: quartermaster.ClusterService.ListClustersForTenant:output_type -> quartermaster.ClustersAccessResponse
+	185, // 371: quartermaster.ClusterService.ListClustersAvailable:output_type -> quartermaster.ClustersAvailableResponse
+	261, // 372: quartermaster.ClusterService.GrantClusterAccess:output_type -> google.protobuf.Empty
+	261, // 373: quartermaster.ClusterService.SubscribeToCluster:output_type -> google.protobuf.Empty
+	261, // 374: quartermaster.ClusterService.BootstrapClusterAccess:output_type -> google.protobuf.Empty
+	261, // 375: quartermaster.ClusterService.MaterializeClusterAccess:output_type -> google.protobuf.Empty
+	261, // 376: quartermaster.ClusterService.RevokeMaterializedClusterAccess:output_type -> google.protobuf.Empty
+	261, // 377: quartermaster.ClusterService.DeactivateClusterAccess:output_type -> google.protobuf.Empty
+	66,  // 378: quartermaster.ClusterService.ListTenantClusterAccess:output_type -> quartermaster.ListTenantClusterAccessResponse
+	74,  // 379: quartermaster.ClusterService.GetTenantEntitlement:output_type -> quartermaster.GetTenantEntitlementResponse
+	77,  // 380: quartermaster.ClusterService.GetMediaPlacementInventory:output_type -> quartermaster.MediaPlacementInventory
+	81,  // 381: quartermaster.ClusterService.GetPlacementMembership:output_type -> quartermaster.PlacementMembership
+	81,  // 382: quartermaster.ClusterService.WatchPlacementMembership:output_type -> quartermaster.PlacementMembership
+	69,  // 383: quartermaster.ClusterService.GetClusterMediaConsent:output_type -> quartermaster.ClusterMediaConsentState
+	262, // 384: quartermaster.ClusterService.ReviewClusterMediaConsentChange:output_type -> media_placement.Review
+	73,  // 385: quartermaster.ClusterService.ApplyClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
+	73,  // 386: quartermaster.ClusterService.GetClusterMediaConsentChange:output_type -> quartermaster.ClusterMediaConsentChange
+	261, // 387: quartermaster.ClusterService.UnsubscribeFromCluster:output_type -> google.protobuf.Empty
+	50,  // 388: quartermaster.ClusterService.ListMySubscriptions:output_type -> quartermaster.ListClustersResponse
+	86,  // 389: quartermaster.ClusterService.ListMarketplaceClusters:output_type -> quartermaster.ListMarketplaceClustersResponse
+	84,  // 390: quartermaster.ClusterService.GetMarketplaceCluster:output_type -> quartermaster.MarketplaceClusterEntry
+	48,  // 391: quartermaster.ClusterService.UpdateClusterMarketplace:output_type -> quartermaster.ClusterResponse
+	93,  // 392: quartermaster.ClusterService.CreatePrivateCluster:output_type -> quartermaster.CreatePrivateClusterResponse
+	205, // 393: quartermaster.ClusterService.ReassignClusterControlCell:output_type -> quartermaster.ClusterControlCellReassignment
+	205, // 394: quartermaster.ClusterService.GetClusterControlCellReassignment:output_type -> quartermaster.ClusterControlCellReassignment
+	203, // 395: quartermaster.ClusterService.HoldClusterEdgeUpdates:output_type -> quartermaster.HoldClusterEdgeUpdatesResponse
+	102, // 396: quartermaster.ClusterService.AdminGetTenantInfrastructure:output_type -> quartermaster.AdminGetTenantInfrastructureResponse
+	104, // 397: quartermaster.ClusterService.AdminRevokeTenantEnrollmentToken:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 398: quartermaster.ClusterService.AdminRevokeTenantClusterInvite:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 399: quartermaster.ClusterService.AdminDeactivateTenantCluster:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	104, // 400: quartermaster.ClusterService.AdminAuthorizeTenantNodeEviction:output_type -> quartermaster.AdminTenantInfrastructureChangeResult
+	109, // 401: quartermaster.ClusterService.AdminPauseEnrollment:output_type -> quartermaster.AdminEnrollmentPauseResponse
+	109, // 402: quartermaster.ClusterService.AdminGetEnrollmentPause:output_type -> quartermaster.AdminEnrollmentPauseResponse
+	109, // 403: quartermaster.ClusterService.AdminResumeEnrollment:output_type -> quartermaster.AdminEnrollmentPauseResponse
+	94,  // 404: quartermaster.ClusterService.CreateClusterInvite:output_type -> quartermaster.ClusterInvite
+	261, // 405: quartermaster.ClusterService.RevokeClusterInvite:output_type -> google.protobuf.Empty
+	114, // 406: quartermaster.ClusterService.ListClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
+	114, // 407: quartermaster.ClusterService.ListMyClusterInvites:output_type -> quartermaster.ListClusterInvitesResponse
+	115, // 408: quartermaster.ClusterService.RequestClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	115, // 409: quartermaster.ClusterService.AcceptClusterInvite:output_type -> quartermaster.ClusterSubscription
+	119, // 410: quartermaster.ClusterService.ListPendingSubscriptions:output_type -> quartermaster.ListPendingSubscriptionsResponse
+	115, // 411: quartermaster.ClusterService.ApproveClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	115, // 412: quartermaster.ClusterService.RejectClusterSubscription:output_type -> quartermaster.ClusterSubscription
+	90,  // 413: quartermaster.ClusterService.GetClusterMetadataBatch:output_type -> quartermaster.GetClusterMetadataBatchResponse
+	230, // 414: quartermaster.ClusterService.ListPeers:output_type -> quartermaster.ListPeersResponse
+	230, // 415: quartermaster.ClusterService.WatchPeers:output_type -> quartermaster.ListPeersResponse
+	261, // 416: quartermaster.ClusterService.AssignServiceToCluster:output_type -> google.protobuf.Empty
+	261, // 417: quartermaster.ClusterService.UnassignServiceFromCluster:output_type -> google.protobuf.Empty
+	234, // 418: quartermaster.ClusterService.EnableSelfHosting:output_type -> quartermaster.EnableSelfHostingResponse
+	166, // 419: quartermaster.ClusterService.CreateEnrollmentToken:output_type -> quartermaster.CreateBootstrapTokenResponse
+	133, // 420: quartermaster.ClusterService.ListEdgeReleases:output_type -> quartermaster.ListEdgeReleasesResponse
+	135, // 421: quartermaster.ClusterService.UpsertEdgeRelease:output_type -> quartermaster.EdgeReleaseResponse
+	143, // 422: quartermaster.ClusterService.GetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
+	139, // 423: quartermaster.ClusterService.ListClusterReleaseTargets:output_type -> quartermaster.ListClusterReleaseTargetsResponse
+	143, // 424: quartermaster.ClusterService.SetClusterReleaseTarget:output_type -> quartermaster.ClusterReleaseTargetResponse
+	257, // 425: quartermaster.NodeService.SetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	257, // 426: quartermaster.NodeService.GetNodeCapacity:output_type -> quartermaster.NodeCapacity
+	263, // 427: quartermaster.NodeService.ListNodeCapacities:output_type -> quartermaster.ListNodeCapacitiesResponse
+	124, // 428: quartermaster.NodeService.GetNode:output_type -> quartermaster.NodeResponse
+	126, // 429: quartermaster.NodeService.ListNodes:output_type -> quartermaster.ListNodesResponse
+	128, // 430: quartermaster.NodeService.ListHealthyNodesForDNS:output_type -> quartermaster.ListHealthyNodesForDNSResponse
+	124, // 431: quartermaster.NodeService.CreateNode:output_type -> quartermaster.NodeResponse
+	124, // 432: quartermaster.NodeService.UpdateNodeStatus:output_type -> quartermaster.NodeResponse
+	5,   // 433: quartermaster.NodeService.SetNodeEnrollmentOrigin:output_type -> quartermaster.SetNodeEnrollmentOriginResponse
+	145, // 434: quartermaster.NodeService.ResolveNodeFingerprint:output_type -> quartermaster.ResolveNodeFingerprintResponse
+	154, // 435: quartermaster.NodeService.GetNodeOwner:output_type -> quartermaster.NodeOwnerResponse
+	124, // 436: quartermaster.NodeService.GetNodeByLogicalName:output_type -> quartermaster.NodeResponse
+	261, // 437: quartermaster.NodeService.UpdateNodeHardware:output_type -> google.protobuf.Empty
+	261, // 438: quartermaster.NodeService.ReportAliveNodes:output_type -> google.protobuf.Empty
+	151, // 439: quartermaster.NodeService.ListTerminalNodes:output_type -> quartermaster.ListTerminalNodesResponse
+	8,   // 440: quartermaster.NodeService.ListNodeFingerprints:output_type -> quartermaster.ListNodeFingerprintsResponse
+	10,  // 441: quartermaster.NodeService.UnbindNodeFingerprint:output_type -> quartermaster.UnbindNodeFingerprintResponse
+	156, // 442: quartermaster.BootstrapService.BootstrapEdgeNode:output_type -> quartermaster.BootstrapEdgeNodeResponse
+	158, // 443: quartermaster.BootstrapService.BootstrapInfrastructureNode:output_type -> quartermaster.BootstrapInfrastructureNodeResponse
+	160, // 444: quartermaster.BootstrapService.BootstrapService:output_type -> quartermaster.BootstrapServiceResponse
+	162, // 445: quartermaster.BootstrapService.DiscoverServices:output_type -> quartermaster.ServiceDiscoveryResponse
+	223, // 446: quartermaster.BootstrapService.GetServicePoolStatus:output_type -> quartermaster.GetServicePoolStatusResponse
+	225, // 447: quartermaster.BootstrapService.AddToServicePool:output_type -> quartermaster.AddToServicePoolResponse
+	227, // 448: quartermaster.BootstrapService.DrainServiceInstance:output_type -> quartermaster.DrainServiceInstanceResponse
+	166, // 449: quartermaster.BootstrapService.CreateBootstrapToken:output_type -> quartermaster.CreateBootstrapTokenResponse
+	168, // 450: quartermaster.BootstrapService.ListBootstrapTokens:output_type -> quartermaster.ListBootstrapTokensResponse
+	261, // 451: quartermaster.BootstrapService.RevokeBootstrapToken:output_type -> google.protobuf.Empty
+	171, // 452: quartermaster.BootstrapService.ValidateBootstrapToken:output_type -> quartermaster.ValidateBootstrapTokenResponse
+	175, // 453: quartermaster.MeshService.SyncMesh:output_type -> quartermaster.InfrastructureSyncResponse
+	188, // 454: quartermaster.ServiceRegistryService.ListServices:output_type -> quartermaster.ListServicesResponse
+	191, // 455: quartermaster.ServiceRegistryService.ListClusterServices:output_type -> quartermaster.ListClusterServicesResponse
+	195, // 456: quartermaster.ServiceRegistryService.ListServiceInstances:output_type -> quartermaster.ListServiceInstancesResponse
+	194, // 457: quartermaster.ServiceRegistryService.GetClusterGatewayPresence:output_type -> quartermaster.GetClusterGatewayPresenceResponse
+	198, // 458: quartermaster.ServiceRegistryService.ListServiceInstancesByType:output_type -> quartermaster.ListServiceInstancesByTypeResponse
+	200, // 459: quartermaster.ServiceRegistryService.ListServiceClusterAssignments:output_type -> quartermaster.ListServiceClusterAssignmentsResponse
+	209, // 460: quartermaster.ServiceRegistryService.ListServicesHealth:output_type -> quartermaster.ListServicesHealthResponse
+	209, // 461: quartermaster.ServiceRegistryService.GetServiceHealth:output_type -> quartermaster.ListServicesHealthResponse
+	178, // 462: quartermaster.ServiceRegistryService.EnqueueServiceEvent:output_type -> quartermaster.EnqueueServiceEventResponse
+	212, // 463: quartermaster.IngressService.UpsertTLSBundle:output_type -> quartermaster.TLSBundleResponse
+	214, // 464: quartermaster.IngressService.ListTLSBundles:output_type -> quartermaster.ListTLSBundlesResponse
+	217, // 465: quartermaster.IngressService.UpsertIngressSite:output_type -> quartermaster.IngressSiteResponse
+	219, // 466: quartermaster.IngressService.ListIngressSites:output_type -> quartermaster.ListIngressSitesResponse
+	345, // [345:467] is the sub-list for method output_type
+	223, // [223:345] is the sub-list for method input_type
+	223, // [223:223] is the sub-list for extension type_name
+	223, // [223:223] is the sub-list for extension extendee
+	0,   // [0:223] is the sub-list for field type_name
 }
 
 func init() { file_quartermaster_proto_init() }
@@ -20189,7 +20219,7 @@ func file_quartermaster_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_quartermaster_proto_rawDesc), len(file_quartermaster_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   241,
+			NumMessages:   242,
 			NumExtensions: 0,
 			NumServices:   7,
 		},

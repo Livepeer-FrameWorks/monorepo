@@ -728,6 +728,14 @@ CREATE TABLE IF NOT EXISTS foghorn.node_control_fence_counter (
     value BIGINT NOT NULL CHECK (value >= 4503599627370496 AND value < 9007199254740992)
 );
 
+-- From when every edge that connects to this cell has a row in
+-- node_control_fence_counter: the latest time counts. No row here: since the
+-- database was created. infinity: an edge without a row can have connected at
+-- any time.
+CREATE TABLE IF NOT EXISTS foghorn.node_connection_record (
+    complete_since TIMESTAMPTZ PRIMARY KEY
+);
+
 -- Per-node high-water mark of the last APPLIED (connection_fence, seq). The durable backstop for
 -- the in-memory acceptance gate; an internal/eviction mutation persists unversioned and bypasses it.
 CREATE TABLE IF NOT EXISTS foghorn.node_artifact_report_watermark (
@@ -2322,6 +2330,21 @@ CREATE TABLE IF NOT EXISTS foghorn.media_authority_restore_fence (
     singleton BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     fenced_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- A restored database has lost the rows written after its backup. The time is
+-- the end of the hour, so that a fence raised repeatedly adds one row an hour.
+CREATE OR REPLACE FUNCTION foghorn.restart_node_connection_record() RETURNS trigger AS $$
+BEGIN
+    INSERT INTO foghorn.node_connection_record (complete_since)
+    VALUES (date_trunc('hour', clock_timestamp()) + INTERVAL '1 hour')
+    ON CONFLICT (complete_since) DO NOTHING;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS restart_node_connection_record ON foghorn.media_authority_restore_fence;
+CREATE TRIGGER restart_node_connection_record
+    AFTER INSERT OR UPDATE ON foghorn.media_authority_restore_fence
+    FOR EACH ROW EXECUTE FUNCTION foghorn.restart_node_connection_record();
 
 CREATE TABLE IF NOT EXISTS foghorn.tenant_authority_projection (
     tenant_id UUID PRIMARY KEY,

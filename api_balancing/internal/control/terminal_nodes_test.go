@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"errors"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"slices"
 	"testing"
 
@@ -44,13 +45,13 @@ func TestTerminalNodesLoseStreamAndSavedAdmission(t *testing.T) {
 		mock.ExpectExec("DELETE FROM foghorn.node_admissions").WithArgs(nodeID).WillReturnResult(sqlmock.NewResult(0, 1))
 	}
 
-	err := endTerminalNodes(t.Context(), func(_ context.Context, nodeIDs []string) ([]string, error) {
+	err := endTerminalNodes(t.Context(), func(_ context.Context, nodeIDs []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
 		for _, want := range []string{connected.canonicalID, "edge-saved", "edge-healthy"} {
 			if !slices.Contains(nodeIDs, want) {
 				t.Errorf("asked about %v, want %s included", nodeIDs, want)
 			}
 		}
-		return []string{connected.canonicalID, "edge-saved"}, nil
+		return &quartermasterpb.ListTerminalNodesResponse{NodeIds: []string{connected.canonicalID, "edge-saved"}}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -79,8 +80,8 @@ func TestTerminalNodeLookupFailureChangesNothing(t *testing.T) {
 		connected.identityDigest = nodeIdentityDigest([]byte("connected"))
 		mock := setupTerminalNodeDB(t)
 		mock.ExpectQuery("FROM foghorn.node_admissions").WillReturnRows(sqlmock.NewRows([]string{"canonical_node_id", "public_key_ed25519"}))
-		err := endTerminalNodes(t.Context(), func(context.Context, []string) ([]string, error) {
-			return []string{connected.canonicalID}, lookupErr
+		err := endTerminalNodes(t.Context(), func(context.Context, []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
+			return &quartermasterpb.ListTerminalNodesResponse{NodeIds: []string{connected.canonicalID}}, lookupErr
 		})
 		if (err == nil) != (status.Code(lookupErr) == codes.Unimplemented) {
 			t.Errorf("lookup error %v: endTerminalNodes = %v", lookupErr, err)

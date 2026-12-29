@@ -18,9 +18,11 @@ import (
 	"frameworks/api_balancing/internal/jobs"
 	"frameworks/api_balancing/internal/storage"
 
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/artifactid"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure/erasureserver"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 )
 
 const (
@@ -33,6 +35,8 @@ const (
 	sweepsPerPass  = 500
 	sendsPerPass   = 2000
 	namedPerReport = 5
+	// clockDifference is how far the clocks of two hosts are taken to differ.
+	clockDifference = 5 * time.Minute
 )
 
 // ErrTenantOpen refuses the erasure of an account this cell knows as open. The
@@ -89,9 +93,9 @@ type Eraser struct {
 	Cells []string
 	// Nodes returns the cluster of every edge node of the cell, connected or not.
 	Nodes func() (map[string]string, error)
-	// Terminal returns which of the nodes were evicted or retired. Such a node
-	// can never connect again.
-	Terminal func(ctx context.Context, nodeIDs []string) ([]string, error)
+	// Terminal returns which of the nodes were evicted or retired and since when,
+	// and which no cell ever reported. A node that left can never connect again.
+	Terminal func(ctx context.Context, nodeIDs []string) (*quartermasterpb.ListTerminalNodesResponse, error)
 	// MayHold reports whether a node of the cluster can have the tenant's media.
 	MayHold func(ctx context.Context, clusterID, tenantID string) (bool, error)
 	// Send tells a node to delete an artifact.
@@ -277,7 +281,9 @@ func (p *pass) deleteMedia(ctx context.Context) {
 // dropCopies tells every node that can have a copy of a deleted artifact to
 // delete it, reports the nodes that have not confirmed, and returns the
 // artifacts no node has. A node that was evicted or retired can never confirm,
-// so its copies are written off by name.
+// so its copies are written off by name. A node without a copy on record is not
+// asked when it cannot have one: it never connected, or it left before the
+// artifact existed.
 func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 	nodes, err := p.Nodes()
 	if err != nil {
@@ -301,12 +307,17 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 	asked := append(slices.Clone(candidates), holders...)
 	slices.Sort(asked)
 	asked = slices.Compact(asked)
-	var left []string
+	var platform *quartermasterpb.ListTerminalNodesResponse
 	undecided := ""
 	if len(asked) > 0 {
-		if left, err = p.Terminal(ctx, asked); err != nil {
-			left, undecided = nil, "; whether it left the platform is unknown: "+err.Error()
+		if platform, err = p.Terminal(ctx, asked); err != nil {
+			platform, undecided = nil, "; whether it left the platform is unknown: "+err.Error()
 		}
+	}
+	left := platform.GetNodeIds()
+	never, err := p.neverConnected(ctx, candidates, holders, platform.GetUnreportedNodeIds())
+	if err != nil {
+		return nil, err
 	}
 	owed, writtenOff := map[string]int64{}, map[string]int64{}
 	sends := 0
@@ -318,10 +329,17 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 		for _, artifact := range page {
 			after = artifact.ArtifactHash
 			owing := slices.Clone(artifact.Holders)
+			madeAt, known := artifactMadeAt(artifact)
 			for _, node := range candidates {
-				if !slices.Contains(artifact.Confirmed, node) && !slices.Contains(owing, node) {
-					owing = append(owing, node)
+				if slices.Contains(artifact.Confirmed, node) || slices.Contains(owing, node) || never.includes(node, madeAt, known) {
+					continue
 				}
+				leftAt := platform.GetTerminalAt()[node]
+				if known && leftAt != nil && slices.Contains(left, node) &&
+					madeAt.After(leftAt.AsTime().Add(control.TerminalNodeEndsWithin+clockDifference)) {
+					continue
+				}
+				owing = append(owing, node)
 			}
 			owing = slices.DeleteFunc(owing, func(node string) bool {
 				if !slices.Contains(left, node) {
@@ -367,6 +385,59 @@ func (p *pass) dropCopies(ctx context.Context) (gone []string, err error) {
 		}
 	}
 	return gone, nil
+}
+
+// neverConnected are nodes that this cell has no connection of on record, and
+// from when the record is complete.
+type neverConnected struct {
+	nodes []string
+	// always means that the record misses no connection at all.
+	always bool
+	since  foghorndb.GetNodeConnectionRecordStartRow
+}
+
+// includes reports whether the node cannot have a copy of an artifact made at
+// madeAt. An older artifact can have reached it before the record was complete.
+func (n neverConnected) includes(node string, madeAt time.Time, known bool) bool {
+	return slices.Contains(n.nodes, node) &&
+		(n.always || known && n.since.Known && madeAt.After(n.since.CompleteSince.Add(clockDifference)))
+}
+
+// neverConnected returns the candidates that never connected to this cell nor,
+// as Quartermaster says, to another one. A node with a copy on record did.
+func (p *pass) neverConnected(ctx context.Context, candidates, holders, unreported []string) (neverConnected, error) {
+	var none neverConnected
+	connected, err := p.queries.ListConnectedBefore(ctx, candidates)
+	if err != nil {
+		return none, fmt.Errorf("list the nodes that connected before: %w", err)
+	}
+	since, err := p.queries.GetNodeConnectionRecordStart(ctx)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return none, fmt.Errorf("read since when connections are on record: %w", err)
+	}
+	never := neverConnected{always: err != nil, since: since}
+	for _, node := range candidates {
+		if slices.Contains(unreported, node) && !slices.Contains(connected, node) && !slices.Contains(holders, node) {
+			never.nodes = append(never.nodes, node)
+		}
+	}
+	return never, nil
+}
+
+// artifactMadeAt returns a time before which no file of the artifact existed.
+// The row can be younger than the media, so the time comes from the hash; that
+// of a chapter has none, and its recording's counts. It reports false when
+// neither says.
+func artifactMadeAt(artifact foghorndb.ListTenantErasureCopiesRow) (time.Time, bool) {
+	hash := artifact.ArtifactHash
+	if artifact.RecordingHash != "" {
+		hash = artifact.RecordingHash
+	}
+	at, ok := artifactid.MadeAt(hash)
+	if ok && artifact.CreatedAt.Before(at) {
+		at = artifact.CreatedAt
+	}
+	return at, ok
 }
 
 // sweepObjects empties every prefix that belongs to the tenant or to one of its

@@ -11,6 +11,7 @@ import (
 	"frameworks/api_balancing/internal/database/foghorndb"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -21,7 +22,11 @@ const TerminalNodeCheckInterval = 30 * time.Second
 
 const terminalNodeCheckTimeout = 10 * time.Second
 
-type listTerminalNodesFunc func(ctx context.Context, nodeIDs []string) ([]string, error)
+// TerminalNodeEndsWithin is how long a node can still get media from this cell
+// after it was evicted or retired, while Quartermaster answers.
+const TerminalNodeEndsWithin = TerminalNodeCheckInterval + terminalNodeCheckTimeout
+
+type listTerminalNodesFunc func(ctx context.Context, nodeIDs []string) (*quartermasterpb.ListTerminalNodesResponse, error)
 
 // StartTerminalNodeLoop ends what this cell holds for nodes that Quartermaster
 // has evicted or retired. A registration checks the node only when it connects,
@@ -48,8 +53,9 @@ func StartTerminalNodeLoop(ctx context.Context, interval time.Duration, logger l
 	}
 }
 
-// TerminalNodes returns which of nodeIDs Quartermaster has evicted or retired.
-func TerminalNodes(ctx context.Context, nodeIDs []string) ([]string, error) {
+// TerminalNodes returns which of nodeIDs Quartermaster has evicted or retired
+// and since when, and which no cell ever reported.
+func TerminalNodes(ctx context.Context, nodeIDs []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
 	client := quartermasterClient
 	if client == nil {
 		return nil, errors.New("no connection to Quartermaster")
@@ -74,7 +80,7 @@ func endTerminalNodes(ctx context.Context, listTerminal listTerminalNodesFunc) e
 		return fmt.Errorf("list terminal nodes: %w", err)
 	}
 	var failures []error
-	for _, nodeID := range terminal {
+	for _, nodeID := range terminal.GetNodeIds() {
 		if db != nil {
 			if err := foghorndb.New(db).DeleteNodeAdmission(ctx, nodeID); err != nil {
 				failures = append(failures, fmt.Errorf("delete admission of node %s: %w", nodeID, err))

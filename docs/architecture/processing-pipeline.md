@@ -985,6 +985,17 @@ what is left:
    the periodic cleanup does not forget its copies meanwhile. A node that Quartermaster lists as evicted
    or retired can never confirm: its copies are written off in `foghorn.tenant_erasure_unconfirmed`,
    which every later answer repeats.
+
+   Two kinds of nodes without a copy on record are left out, because they cannot have one. The first
+   never connected: it has no row in `foghorn.node_control_fence_counter`, which a registration writes
+   before the node gets anything from the cell, and Quartermaster knows of no other cell that had it.
+   Releases before v0.3.0 wrote no such row, and a restored database can have lost some, so
+   `foghorn.node_connection_record` says from when the rows are complete, and a missing row counts only
+   for artifacts made after that. The second was evicted or retired (`terminal_at` in
+   `quartermaster.infrastructure_nodes`) before the artifact was made. The time in the artifact's hash
+   (`pkg/artifactid`) says when that was; an artifact without one counts as older than everything.
+   Without an answer from Quartermaster the erasure waits.
+
 3. Presigned uploads that were allowed before the deletion can arrive for 30 minutes. After that the
    cell aborts open multipart uploads, empties the account's prefixes and each asset's thumbnail
    prefix, old object versions included, and lists them again. A storage error is a remaining item. A

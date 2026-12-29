@@ -12,27 +12,44 @@ import (
 	"github.com/lib/pq"
 )
 
-const listTerminalNodes = `-- name: ListTerminalNodes :many
-SELECT node_id
-FROM quartermaster.infrastructure_nodes
-WHERE node_id = ANY($1::text[])
-  AND status IN ('retired', 'evicted')
-ORDER BY node_id
+const listNodeDepartures = `-- name: ListNodeDepartures :many
+SELECT n.node_id,
+       (COALESCE(n.status, '') IN ('retired', 'evicted'))::boolean AS terminal,
+       n.terminal_at,
+       (COALESCE(n.control_cell_id, '') = '' AND COALESCE(c.previous_control_cell_id, '') = '')::boolean AS unreported
+FROM quartermaster.infrastructure_nodes n
+JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
+WHERE n.node_id = ANY($1::text[])
+ORDER BY n.node_id
 `
 
-func (q *Queries) ListTerminalNodes(ctx context.Context, nodeIds []string) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listTerminalNodes, pq.Array(nodeIds))
+type ListNodeDeparturesRow struct {
+	NodeID     string       `db:"node_id" json:"node_id"`
+	Terminal   bool         `db:"terminal" json:"terminal"`
+	TerminalAt sql.NullTime `db:"terminal_at" json:"terminal_at"`
+	Unreported bool         `db:"unreported" json:"unreported"`
+}
+
+// Of the given nodes, the evicted and retired ones, and the ones no cell can
+// have seen under another control cell.
+func (q *Queries) ListNodeDepartures(ctx context.Context, nodeIds []string) ([]ListNodeDeparturesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listNodeDepartures, pq.Array(nodeIds))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []string{}
+	items := []ListNodeDeparturesRow{}
 	for rows.Next() {
-		var node_id string
-		if err := rows.Scan(&node_id); err != nil {
+		var i ListNodeDeparturesRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Terminal,
+			&i.TerminalAt,
+			&i.Unreported,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, node_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

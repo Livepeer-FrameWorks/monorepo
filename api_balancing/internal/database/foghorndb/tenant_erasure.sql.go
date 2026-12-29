@@ -8,6 +8,7 @@ package foghorndb
 import (
 	"context"
 	"database/sql"
+	"time"
 
 	"github.com/lib/pq"
 )
@@ -170,6 +171,28 @@ func (q *Queries) ForgetTenantErasureCopies(ctx context.Context, arg ForgetTenan
 	return result.RowsAffected()
 }
 
+const getNodeConnectionRecordStart = `-- name: GetNodeConnectionRecordStart :one
+SELECT isfinite(complete_since)::boolean AS known,
+       (CASE WHEN isfinite(complete_since) THEN complete_since ELSE 'epoch' END)::timestamptz AS complete_since
+FROM foghorn.node_connection_record
+ORDER BY complete_since DESC
+LIMIT 1
+`
+
+type GetNodeConnectionRecordStartRow struct {
+	Known         bool      `db:"known" json:"known"`
+	CompleteSince time.Time `db:"complete_since" json:"complete_since"`
+}
+
+// From when ListConnectedBefore misses nobody. No row: since the database was
+// created.
+func (q *Queries) GetNodeConnectionRecordStart(ctx context.Context) (GetNodeConnectionRecordStartRow, error) {
+	row := q.db.QueryRowContext(ctx, getNodeConnectionRecordStart)
+	var i GetNodeConnectionRecordStartRow
+	err := row.Scan(&i.Known, &i.CompleteSince)
+	return i, err
+}
+
 const getTenantAuthorityForErasure = `-- name: GetTenantAuthorityForErasure :one
 SELECT lifecycle::text AS lifecycle, (valid_until <= NOW())::boolean AS expired
 FROM foghorn.tenant_authority_projection
@@ -202,6 +225,36 @@ func (q *Queries) IsTenantInactiveInCell(ctx context.Context, tenantID string) (
 	var inactive bool
 	err := row.Scan(&inactive)
 	return inactive, err
+}
+
+const listConnectedBefore = `-- name: ListConnectedBefore :many
+SELECT node_id FROM foghorn.node_control_fence_counter
+WHERE node_id = ANY($1::text[])
+`
+
+// Which of the nodes ever connected to this cell. A registration writes the row
+// before the node gets anything from the cell.
+func (q *Queries) ListConnectedBefore(ctx context.Context, nodeIds []string) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listConnectedBefore, pq.Array(nodeIds))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var node_id string
+		if err := rows.Scan(&node_id); err != nil {
+			return nil, err
+		}
+		items = append(items, node_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listErasedAssets = `-- name: ListErasedAssets :many
@@ -417,6 +470,9 @@ func (q *Queries) ListTenantErasureAssetKeys(ctx context.Context, tenantID strin
 
 const listTenantErasureCopies = `-- name: ListTenantErasureCopies :many
 SELECT artifact.artifact_hash, artifact.artifact_type,
+       COALESCE(artifact.created_at AT TIME ZONE 'UTC', 'epoch')::timestamptz AS created_at,
+       COALESCE((SELECT chapter.artifact_hash FROM foghorn.dvr_chapters chapter
+                 WHERE artifact.origin_type = 'dvr_chapter' AND chapter.chapter_id = artifact.origin_id), '')::text AS recording_hash,
        ARRAY(SELECT node.node_id::text FROM foghorn.artifact_nodes node
              WHERE node.artifact_hash = artifact.artifact_hash)::text[] AS holders,
        ARRAY(SELECT gone.node_id::text FROM foghorn.artifact_node_deletion_watermark gone
@@ -439,10 +495,12 @@ type ListTenantErasureCopiesParams struct {
 }
 
 type ListTenantErasureCopiesRow struct {
-	ArtifactHash string   `db:"artifact_hash" json:"artifact_hash"`
-	ArtifactType string   `db:"artifact_type" json:"artifact_type"`
-	Holders      []string `db:"holders" json:"holders"`
-	Confirmed    []string `db:"confirmed" json:"confirmed"`
+	ArtifactHash  string    `db:"artifact_hash" json:"artifact_hash"`
+	ArtifactType  string    `db:"artifact_type" json:"artifact_type"`
+	CreatedAt     time.Time `db:"created_at" json:"created_at"`
+	RecordingHash string    `db:"recording_hash" json:"recording_hash"`
+	Holders       []string  `db:"holders" json:"holders"`
+	Confirmed     []string  `db:"confirmed" json:"confirmed"`
 }
 
 // The tenant's deleted artifacts with the nodes that still have a copy on
@@ -459,6 +517,8 @@ func (q *Queries) ListTenantErasureCopies(ctx context.Context, arg ListTenantEra
 		if err := rows.Scan(
 			&i.ArtifactHash,
 			&i.ArtifactType,
+			&i.CreatedAt,
+			&i.RecordingHash,
 			pq.Array(&i.Holders),
 			pq.Array(&i.Confirmed),
 		); err != nil {

@@ -110,6 +110,9 @@ RETURNING media_deleted_at,
 -- record and the nodes that confirmed after media_deleted_at that they hold none.
 -- name: ListTenantErasureCopies :many
 SELECT artifact.artifact_hash, artifact.artifact_type,
+       COALESCE(artifact.created_at AT TIME ZONE 'UTC', 'epoch')::timestamptz AS created_at,
+       COALESCE((SELECT chapter.artifact_hash FROM foghorn.dvr_chapters chapter
+                 WHERE artifact.origin_type = 'dvr_chapter' AND chapter.chapter_id = artifact.origin_id), '')::text AS recording_hash,
        ARRAY(SELECT node.node_id::text FROM foghorn.artifact_nodes node
              WHERE node.artifact_hash = artifact.artifact_hash)::text[] AS holders,
        ARRAY(SELECT gone.node_id::text FROM foghorn.artifact_node_deletion_watermark gone
@@ -123,6 +126,21 @@ WHERE artifact.tenant_id = sqlc.arg(tenant_id)::uuid
   AND artifact.artifact_hash > sqlc.arg(after_hash)::text
 ORDER BY artifact.artifact_hash
 LIMIT sqlc.arg(page_size)::int;
+
+-- Which of the nodes ever connected to this cell. A registration writes the row
+-- before the node gets anything from the cell.
+-- name: ListConnectedBefore :many
+SELECT node_id FROM foghorn.node_control_fence_counter
+WHERE node_id = ANY(sqlc.arg(node_ids)::text[]);
+
+-- From when ListConnectedBefore misses nobody. No row: since the database was
+-- created.
+-- name: GetNodeConnectionRecordStart :one
+SELECT isfinite(complete_since)::boolean AS known,
+       (CASE WHEN isfinite(complete_since) THEN complete_since ELSE 'epoch' END)::timestamptz AS complete_since
+FROM foghorn.node_connection_record
+ORDER BY complete_since DESC
+LIMIT 1;
 
 -- The one read that skips the retention of deleted artifacts. It answers only
 -- for a tenant with an erasure on record, whose artifacts are all deleted, and

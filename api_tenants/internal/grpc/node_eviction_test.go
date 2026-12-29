@@ -184,8 +184,9 @@ func TestListTerminalNodesIsForServicesOnly(t *testing.T) {
 	if _, err := srv.ListTerminalNodes(tenantCtx(evictionTenant, "owner"), req); status.Code(err) != codes.PermissionDenied {
 		t.Fatalf("tenant ListTerminalNodes = %v, want PermissionDenied", err)
 	}
-	mock.ExpectQuery(`(?s)WHERE node_id = ANY\(\$1::text\[\]\)\s+AND status IN \('retired', 'evicted'\)`).
-		WillReturnRows(sqlmock.NewRows([]string{"node_id"}).AddRow("edge-2"))
+	mock.ExpectQuery(`FROM quartermaster\.infrastructure_nodes n`).
+		WillReturnRows(sqlmock.NewRows([]string{"node_id", "terminal", "terminal_at", "unreported"}).
+			AddRow("edge-1", false, nil, false).AddRow("edge-2", true, nil, false))
 	resp, err := srv.ListTerminalNodes(serviceCtx(), req)
 	if err != nil || len(resp.GetNodeIds()) != 1 || resp.GetNodeIds()[0] != "edge-2" {
 		t.Fatalf("ListTerminalNodes = %v, %v; want edge-2", resp, err)

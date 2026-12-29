@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"frameworks/api_balancing/internal/artifacts"
 	"frameworks/api_balancing/internal/control"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/erasure"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	quartermasterpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/quartermaster"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const cellStore = "backend-a"
@@ -116,7 +119,11 @@ type cell struct {
 	bucket  *bucket
 	offline map[string]bool
 	left    []string
-	sent    []string
+	// leftAt is when a node in left did, if Quartermaster knows it.
+	leftAt map[string]time.Time
+	// unreported are the nodes that Quartermaster never heard of from a cell.
+	unreported []string
+	sent       []string
 	// unconfirmed is what the last pass wrote off.
 	unconfirmed []Remaining
 }
@@ -129,6 +136,7 @@ func newCell(t *testing.T) *cell {
 	control.SetDB(db)
 	t.Cleanup(func() { control.SetDB(nil) })
 	mustExec(t, db, `INSERT INTO foghorn.cell_storage_identity (backend_id, bucket, endpoint, region, prefix) VALUES ($1, 'b', 'e', 'r', '') ON CONFLICT DO NOTHING`, cellStore)
+	mustExec(t, db, `INSERT INTO foghorn.node_control_fence_counter (node_id, value) SELECT unnest(ARRAY['edge-1','edge-2','edge-3','stranger']), 4503599627370496`)
 	c := &cell{db: db, bucket: &bucket{objects: map[string]bool{}, uploads: map[string]string{}, versions: map[string]bool{}}, offline: map[string]bool{}}
 	c.Eraser = &Eraser{
 		DB: db, Logger: logging.NewLogger(), Deleter: softDelete{db}, Objects: c.bucket,
@@ -136,14 +144,20 @@ func newCell(t *testing.T) *cell {
 		Nodes: func() (map[string]string, error) {
 			return map[string]string{"edge-1": "cluster-a", "edge-2": "cluster-a", "stranger": "cluster-private"}, nil
 		},
-		Terminal: func(_ context.Context, nodes []string) ([]string, error) {
-			var left []string
-			for _, node := range c.left {
-				if slices.Contains(nodes, node) {
-					left = append(left, node)
+		Terminal: func(_ context.Context, nodes []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
+			resp := &quartermasterpb.ListTerminalNodesResponse{TerminalAt: map[string]*timestamppb.Timestamp{}}
+			for _, node := range nodes {
+				if slices.Contains(c.left, node) {
+					resp.NodeIds = append(resp.NodeIds, node)
+					if at, known := c.leftAt[node]; known {
+						resp.TerminalAt[node] = timestamppb.New(at)
+					}
+				}
+				if slices.Contains(c.unreported, node) {
+					resp.UnreportedNodeIds = append(resp.UnreportedNodeIds, node)
 				}
 			}
-			return left, nil
+			return resp, nil
 		},
 		MayHold: func(_ context.Context, cluster, _ string) (bool, error) { return cluster == "cluster-a", nil },
 		Send: func(node, _, hash string) error {
@@ -352,7 +366,9 @@ func TestErasureKeepsNodesWhenTheirStateIsUnknown_RealPG(t *testing.T) {
 	c := newCell(t)
 	c.artifact(t, "video", "vod", erasedTenant)
 	c.offline["edge-2"] = true
-	c.Terminal = func(context.Context, []string) ([]string, error) { return nil, errors.New("quartermaster is away") }
+	c.Terminal = func(context.Context, []string) (*quartermasterpb.ListTerminalNodesResponse, error) {
+		return nil, errors.New("quartermaster is away")
+	}
 	c.pass(t)
 	c.acknowledge(t)
 	remaining := c.pass(t)

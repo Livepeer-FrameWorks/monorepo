@@ -571,6 +571,9 @@ type Querier interface {
 	GetNextDVRSegmentSequence(ctx context.Context, artifactHash string) (int64, error)
 	GetNodeAdmissionByFingerprint(ctx context.Context, fingerprintSha256 []byte) (GetNodeAdmissionByFingerprintRow, error)
 	GetNodeComponentVersion(ctx context.Context, arg GetNodeComponentVersionParams) (string, error)
+	// From when ListConnectedBefore misses nobody. No row: since the database was
+	// created.
+	GetNodeConnectionRecordStart(ctx context.Context) (GetNodeConnectionRecordStartRow, error)
 	GetNodeRelayDeleteCursor(ctx context.Context, nodeID string) (time.Time, error)
 	GetNodeUpdatePhase(ctx context.Context, nodeID string) (string, error)
 	GetNodeUpdatePhaseForRelease(ctx context.Context, arg GetNodeUpdatePhaseForReleaseParams) (string, error)
@@ -774,6 +777,9 @@ type Querier interface {
 	// what refuses the object's return.
 	ListCollectableMediaAuthorities(ctx context.Context, arg ListCollectableMediaAuthoritiesParams) ([]ListCollectableMediaAuthoritiesRow, error)
 	ListComponentVersionsForNodes(ctx context.Context, nodeIds []string) ([]ListComponentVersionsForNodesRow, error)
+	// Which of the nodes ever connected to this cell. A registration writes the row
+	// before the node gets anything from the cell.
+	ListConnectedBefore(ctx context.Context, nodeIds []string) ([]string, error)
 	ListCooledDownRuntimePushTargetEffectsForRearm(ctx context.Context) ([]ListCooledDownRuntimePushTargetEffectsForRearmRow, error)
 	// The chapters whose range holds a moment between two media starts, with what
 	// each one's finalized artifact holds. The repair pass reads them once for a

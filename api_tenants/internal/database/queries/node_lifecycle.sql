@@ -17,9 +17,14 @@ SET health_status = 'unhealthy', status = 'offline',
 WHERE si.node_id = sqlc.arg(node_id)
   AND si.status IS DISTINCT FROM 'stopped';
 
--- name: ListTerminalNodes :many
-SELECT node_id
-FROM quartermaster.infrastructure_nodes
-WHERE node_id = ANY(sqlc.arg(node_ids)::text[])
-  AND status IN ('retired', 'evicted')
-ORDER BY node_id;
+-- Of the given nodes, the evicted and retired ones, and the ones no cell can
+-- have seen under another control cell.
+-- name: ListNodeDepartures :many
+SELECT n.node_id,
+       (COALESCE(n.status, '') IN ('retired', 'evicted'))::boolean AS terminal,
+       n.terminal_at,
+       (COALESCE(n.control_cell_id, '') = '' AND COALESCE(c.previous_control_cell_id, '') = '')::boolean AS unreported
+FROM quartermaster.infrastructure_nodes n
+JOIN quartermaster.infrastructure_clusters c ON c.cluster_id = n.cluster_id
+WHERE n.node_id = ANY(sqlc.arg(node_ids)::text[])
+ORDER BY n.node_id;

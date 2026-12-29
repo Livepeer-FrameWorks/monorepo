@@ -87,7 +87,8 @@ tables:
     tenant:
       - table: quartermaster.infrastructure_clusters
         match: { cluster_id: cluster_id }
-    columns: id node_id cluster_id node_name node_type status internal_ip external_ip wireguard_ip
+    columns:
+      id node_id cluster_id node_name node_type status terminal_at internal_ip external_ip wireguard_ip
       wireguard_public_key wireguard_listen_port enrollment_origin region availability_zone
       latitude longitude cpu_cores memory_gb disk_gb last_heartbeat snapshot_cpu_percent
       snapshot_ram_used_bytes snapshot_ram_total_bytes snapshot_disk_used_bytes

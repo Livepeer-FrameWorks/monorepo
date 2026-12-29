@@ -1803,6 +1803,13 @@ message ListTerminalNodesRequest {
 
 message ListTerminalNodesResponse {
   repeated string node_ids = 1;
+  // When a node in node_ids was evicted or retired. A node without an entry
+  // left at an unknown time.
+  map<string, google.protobuf.Timestamp> terminal_at = 2;
+  // The given nodes that no Foghorn cell ever reported and whose cluster never
+  // changed its control cell. Such a node can have connected to no other cell
+  // than the one that controls its cluster now.
+  repeated string unreported_node_ids = 3;
 }
 
 // NodeAliveness carries the per-node fields Quartermaster needs to maintain

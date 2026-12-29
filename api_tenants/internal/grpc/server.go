@@ -5228,8 +5228,9 @@ func takeNodeInstancesOffline(ctx context.Context, queries *quartermasterdb.Quer
 	return nil
 }
 
-// ListTerminalNodes returns which of the given nodes are evicted or retired.
-// Foghorn asks it to end what it still holds for such a node.
+// ListTerminalNodes returns which of the given nodes are evicted or retired and
+// since when, and which no cell ever reported. Foghorn asks it to end what it
+// still holds for such a node, and to know which nodes can have a file.
 func (s *QuartermasterServer) ListTerminalNodes(ctx context.Context, req *quartermasterpb.ListTerminalNodesRequest) (*quartermasterpb.ListTerminalNodesResponse, error) {
 	if err := requireServiceOrPlatformOperator(ctx, "ListTerminalNodes"); err != nil {
 		return nil, err
@@ -5237,11 +5238,23 @@ func (s *QuartermasterServer) ListTerminalNodes(ctx context.Context, req *quarte
 	if len(req.GetNodeIds()) == 0 {
 		return &quartermasterpb.ListTerminalNodesResponse{}, nil
 	}
-	nodeIDs, err := quartermasterdb.New(s.db).ListTerminalNodes(ctx, req.GetNodeIds())
+	nodes, err := quartermasterdb.New(s.db).ListNodeDepartures(ctx, req.GetNodeIds())
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "list terminal nodes: %v", err)
 	}
-	return &quartermasterpb.ListTerminalNodesResponse{NodeIds: nodeIDs}, nil
+	resp := &quartermasterpb.ListTerminalNodesResponse{TerminalAt: map[string]*timestamppb.Timestamp{}}
+	for _, node := range nodes {
+		if node.Terminal {
+			resp.NodeIds = append(resp.NodeIds, node.NodeID)
+			if node.TerminalAt.Valid {
+				resp.TerminalAt[node.NodeID] = timestamppb.New(node.TerminalAt.Time)
+			}
+		}
+		if node.Unreported {
+			resp.UnreportedNodeIds = append(resp.UnreportedNodeIds, node.NodeID)
+		}
+	}
+	return resp, nil
 }
 
 func (s *QuartermasterServer) hasProviderLifecycleAuthority(ctx context.Context, tenantID string) (bool, error) {
