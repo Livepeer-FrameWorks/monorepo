@@ -95,6 +95,15 @@ func mapSettlementErrorToHTTPDecision(ctx context.Context, tenantID, resourceID 
 			Status: http.StatusPaymentRequired,
 			Body:   buildPaymentFailedResponse(err.Message),
 		}
+	case pkgx402.ErrSettlementPending:
+		return &x402Decision{
+			Status: http.StatusServiceUnavailable,
+			Body: map[string]any{
+				"error": "settlement_pending", "code": "SETTLEMENT_PENDING",
+				"message": err.Message, "transaction": err.TxHash,
+				"network": err.Network, "retry_same_payment": true,
+			},
+		}
 	case pkgx402.ErrBillingDetailsRequired:
 		return &x402Decision{
 			Status: http.StatusPaymentRequired,

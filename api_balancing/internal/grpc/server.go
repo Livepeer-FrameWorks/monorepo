@@ -3714,6 +3714,9 @@ func (s *FoghornGRPCServer) mapSettlementErrorToGRPC(ctx context.Context, tenant
 	switch err.Code {
 	case x402.ErrInvalidPayment:
 		return s.paymentFailedError(ctx, tenantID, resourcePath, err.Message)
+	case x402.ErrSettlementPending:
+		// No payment requirements: the client sends the same payment again.
+		return status.Error(codes.FailedPrecondition, err.Message)
 	case x402.ErrBillingDetailsRequired:
 		return s.billingDetailsRequiredError(err.Message)
 	case x402.ErrAuthOnly:

@@ -289,7 +289,10 @@ func SettleX402Payment(ctx context.Context, opts SettlementOptions) (*Settlement
 				TxHash: settleResp.GetTxHash(), Network: settleResp.GetNetwork(),
 			}
 		}
-		return nil, &SettlementError{Code: ErrSettlementFailed, PublicCode: settleResp.GetErrorCode(), Message: msg}
+		return nil, &SettlementError{
+			Code: ErrSettlementFailed, PublicCode: settleResp.GetErrorCode(), Message: msg,
+			TxHash: settleResp.GetTxHash(), Network: settleResp.GetNetwork(),
+		}
 	}
 	if settleResp.IsAuthOnly {
 		return nil, &SettlementError{Code: ErrAuthOnly, Message: "auth-only payments cannot be used for settlement"}

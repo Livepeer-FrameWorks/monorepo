@@ -8572,19 +8572,10 @@ func x402ResourceURL(resource string) string {
 
 // VerifyX402Payment verifies a tenant-bound x402 payment without settling.
 func (s *PurserServer) VerifyX402Payment(ctx context.Context, req *purserpb.VerifyX402PaymentRequest) (*purserpb.VerifyX402PaymentResponse, error) {
-	if !appconfig.Runtime().X402PaymentsEnabled {
-		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
-	}
 	tenantID := req.GetTenantId()
-
-	payment := req.GetPayment()
-	if payment == nil {
-		return nil, status.Error(codes.InvalidArgument, "payment required")
-	}
-
-	handlerPayload := x402PaymentFromProto(payment)
-	if err := s.x402handler.PaymentReadiness(ctx, handlerPayload.Accepted); err != nil {
-		return nil, status.Error(codes.Unavailable, err.Error())
+	handlerPayload, err := s.admitX402Payment(ctx, tenantID, req.GetPayment())
+	if err != nil {
+		return nil, err
 	}
 	result, err := s.x402handler.VerifyPayment(ctx, tenantID, handlerPayload, req.GetClientIp())
 	if err != nil {
@@ -8599,6 +8590,30 @@ func (s *PurserServer) VerifyX402Payment(ctx context.Context, req *purserpb.Veri
 		RequiresBillingDetails: result.RequiresBillingDetails,
 		IsAuthOnly:             result.IsAuthOnly,
 	}, nil
+}
+
+// admitX402Payment converts a payment and refuses a new one that cannot be taken
+// now. A payment that already has a settlement needs nothing but its record, so
+// its result stays available.
+func (s *PurserServer) admitX402Payment(ctx context.Context, tenantID string, payment *x402pb.X402PaymentPayload) (*handlers.X402PaymentPayload, error) {
+	if payment == nil {
+		return nil, status.Error(codes.InvalidArgument, "payment required")
+	}
+	payload := x402PaymentFromProto(payment)
+	earlier, err := s.x402handler.EarlierSettlement(ctx, tenantID, payload)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "look up earlier settlement: %v", err)
+	}
+	if earlier != nil {
+		return payload, nil
+	}
+	if !appconfig.Runtime().X402PaymentsEnabled {
+		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
+	}
+	if err := s.x402handler.PaymentReadiness(ctx, payload.Accepted); err != nil {
+		return nil, status.Error(codes.Unavailable, err.Error())
+	}
+	return payload, nil
 }
 
 // x402PaymentFromProto converts a payment for the x402 handler. The scheme and
@@ -8651,19 +8666,10 @@ func x402PaymentFromProto(payment *x402pb.X402PaymentPayload) *handlers.X402Paym
 
 // SettleX402Payment settles a tenant-bound x402 payment and credits the balance.
 func (s *PurserServer) SettleX402Payment(ctx context.Context, req *purserpb.SettleX402PaymentRequest) (*purserpb.SettleX402PaymentResponse, error) {
-	if !appconfig.Runtime().X402PaymentsEnabled {
-		return nil, status.Error(codes.Unavailable, "x402 payments are temporarily disabled; submitted settlements continue reconciling")
-	}
 	tenantID := req.GetTenantId()
-
-	payment := req.GetPayment()
-	if payment == nil {
-		return nil, status.Error(codes.InvalidArgument, "payment required")
-	}
-
-	handlerPayload := x402PaymentFromProto(payment)
-	if err := s.x402handler.PaymentReadiness(ctx, handlerPayload.Accepted); err != nil {
-		return nil, status.Error(codes.Unavailable, err.Error())
+	handlerPayload, err := s.admitX402Payment(ctx, tenantID, req.GetPayment())
+	if err != nil {
+		return nil, err
 	}
 	result, err := s.x402handler.SettlePayment(ctx, tenantID, handlerPayload, req.GetClientIp())
 	if errors.Is(err, handlers.ErrTenantMayNotSettle) {

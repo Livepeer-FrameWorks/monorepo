@@ -130,17 +130,20 @@ func (q *Queries) ConfirmX402SettlementAttempt(ctx context.Context, arg ConfirmX
 
 const countX402NonceUses = `-- name: CountX402NonceUses :one
 SELECT COUNT(*) FROM purser.x402_nonces
-WHERE network = $1 AND payer_address = $2 AND nonce = $3
+WHERE network = $1 AND payer_address = $2
+  AND REPLACE(LOWER(nonce), '0x', '') = $3::text
 `
 
 type CountX402NonceUsesParams struct {
 	Network      string `db:"network" json:"network"`
 	PayerAddress string `db:"payer_address" json:"payer_address"`
-	Nonce        string `db:"nonce" json:"nonce"`
+	NonceHex     string `db:"nonce_hex" json:"nonce_hex"`
 }
 
+// Counts the settlements of one authorization nonce. nonce_hex is the nonce in
+// lower case without 0x; a stored nonce is spelled the way its sender spelled it.
 func (q *Queries) CountX402NonceUses(ctx context.Context, arg CountX402NonceUsesParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countX402NonceUses, arg.Network, arg.PayerAddress, arg.Nonce)
+	row := q.db.QueryRowContext(ctx, countX402NonceUses, arg.Network, arg.PayerAddress, arg.NonceHex)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -377,7 +380,8 @@ func (q *Queries) GetX402CurrentBalance(ctx context.Context, arg GetX402CurrentB
 const getX402SettlementByIdentity = `-- name: GetX402SettlementByIdentity :one
 SELECT id::text AS id, network, tx_hash, tenant_id::text AS tenant_id,
        amount_cents, status, COALESCE(auth_payload::text, '')::text AS auth_payload,
-       COALESCE(client_ip::text, '')::text AS client_ip
+       COALESCE(client_ip::text, '')::text AS client_ip,
+       COALESCE(quote_id::text, '')::text AS quote_id
 FROM purser.x402_nonces
 WHERE network = $1 AND payer_address = $2 AND nonce = $3
 `
@@ -397,6 +401,7 @@ type GetX402SettlementByIdentityRow struct {
 	Status      string         `db:"status" json:"status"`
 	AuthPayload string         `db:"auth_payload" json:"auth_payload"`
 	ClientIp    string         `db:"client_ip" json:"client_ip"`
+	QuoteID     string         `db:"quote_id" json:"quote_id"`
 }
 
 func (q *Queries) GetX402SettlementByIdentity(ctx context.Context, arg GetX402SettlementByIdentityParams) (GetX402SettlementByIdentityRow, error) {
@@ -411,6 +416,7 @@ func (q *Queries) GetX402SettlementByIdentity(ctx context.Context, arg GetX402Se
 		&i.Status,
 		&i.AuthPayload,
 		&i.ClientIp,
+		&i.QuoteID,
 	)
 	return i, err
 }

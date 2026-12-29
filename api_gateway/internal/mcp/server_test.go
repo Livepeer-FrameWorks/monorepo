@@ -63,6 +63,26 @@ func TestMCPX402HeaderPolicyUsesTheOperationClass(t *testing.T) {
 	}
 }
 
+// Sending the same payment again is answered with its first settlement, so a
+// tool that does more than read would run once for each time it is sent.
+func TestMCPX402HeaderIsRefusedForEveryToolThatDoesMoreThanRead(t *testing.T) {
+	for toolName, policy := range tools.ToolPolicies() {
+		if policy.AccessClass == accesspolicy.PaymentRecovery {
+			continue
+		}
+		if strategy, _ := accesspolicy.MCPX402MutationStrategy(toolName); strategy == accesspolicy.X402OwnerIdempotency {
+			continue
+		}
+		want := policy.Risk != tools.ToolRiskRead || policy.AccessClass == accesspolicy.Rated
+		if strip, reject := mcpX402HeaderPolicy(toolName); strip || reject != want {
+			t.Errorf("%s (%s, %s): strip=%v reject=%v, want reject=%v", toolName, policy.Risk, policy.AccessClass, strip, reject, want)
+		}
+	}
+	if _, reject := mcpX402HeaderPolicy("get_unregistered"); !reject {
+		t.Error("an unregistered tool takes a payment header")
+	}
+}
+
 func TestAuthorizeMCPToolUsesExistingTokenScopes(t *testing.T) {
 	apiToken := context.WithValue(context.Background(), ctxkeys.KeyAuthType, "api_token")
 	apiToken = context.WithValue(apiToken, ctxkeys.KeyPermissions, []string{"streams:read"})

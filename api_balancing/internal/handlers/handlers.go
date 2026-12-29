@@ -2434,6 +2434,9 @@ func respondPlaybackError(c *gin.Context, status int, code, message string, extr
 }
 
 func respondX402Decision(c *gin.Context, decision *x402Decision) {
+	if decision.Status == http.StatusServiceUnavailable {
+		c.Header("Retry-After", "3")
+	}
 	// x402 decision body already has {error, message, code} + extras
 	c.JSON(decision.Status, decision.Body)
 }

@@ -490,6 +490,14 @@ func (h *X402Handler) VerifyPayment(ctx context.Context, tenantID string, payloa
 	if payload.X402Version != 2 {
 		return &VerifyResult{Valid: false, Error: "x402 payment quote required"}, nil
 	}
+
+	// A retry of a payment that is already being settled or was settled is valid
+	// whatever its quote, its nonce and the payer's balance look like by now;
+	// SettlePayment answers it from the record.
+	if earlier, err := h.verifiedEarlier(ctx, tenantID, payload); earlier != nil || err != nil {
+		return earlier, err
+	}
+
 	quote, network, err := h.validateV2Quote(ctx, tenantID, payload)
 	if err != nil {
 		return &VerifyResult{Valid: false, Error: err.Error()}, nil
@@ -577,18 +585,22 @@ func (h *X402Handler) VerifyPayment(ctx context.Context, tenantID string, payloa
 	if nonceErr != nil {
 		return &VerifyResult{Valid: false, Error: "failed to verify nonce on-chain"}, nil //nolint:nilerr // verification failures are returned in VerifyResult
 	} else if nonceUsed {
-		return &VerifyResult{Valid: false, Error: "nonce already used"}, nil
+		return h.usedNonceResult(ctx, tenantID, payload)
 	}
 
 	// Check also in our database (for in-flight transactions)
+	nonce, err := padBytes32(auth.Nonce)
+	if err != nil {
+		return nil, fmt.Errorf("authorization nonce: %w", err)
+	}
 	count, err := purserdb.New(h.db).CountX402NonceUses(ctx, purserdb.CountX402NonceUsesParams{
-		Network: payload.Network, PayerAddress: strings.ToLower(auth.From), Nonce: auth.Nonce,
+		Network: network.Name, PayerAddress: strings.ToLower(auth.From), NonceHex: hex.EncodeToString(nonce),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to check nonce in database: %w", err)
 	}
 	if count > 0 {
-		return &VerifyResult{Valid: false, Error: "nonce already used"}, nil
+		return h.usedNonceResult(ctx, tenantID, payload)
 	}
 
 	// Check payer USDC balance on the specified network
@@ -613,6 +625,45 @@ func (h *X402Handler) VerifyPayment(ctx context.Context, tenantID string, payloa
 	}, nil
 }
 
+// EarlierSettlement returns the tenant's settlement of this same signed payment,
+// or nil. A settlement of another tenant, or of another payment on the same
+// nonce, counts as none, so that a caller learns nothing about it here.
+func (h *X402Handler) EarlierSettlement(ctx context.Context, tenantID string, payload *X402PaymentPayload) (*SettlementRow, error) {
+	row, err := h.existingSettlementForPayload(ctx, tenantID, payload)
+	var conflict x402SettlementConflictError
+	if errors.As(err, &conflict) {
+		return nil, nil //nolint:nilnil // nil is the answer "none".
+	}
+	if err != nil || row == nil || row.AuthPayload == "" {
+		return nil, err
+	}
+	return row, nil
+}
+
+func (h *X402Handler) verifiedEarlier(ctx context.Context, tenantID string, payload *X402PaymentPayload) (*VerifyResult, error) {
+	row, err := h.EarlierSettlement(ctx, tenantID, payload)
+	if err != nil || row == nil {
+		return nil, err
+	}
+	return &VerifyResult{Valid: true, PayerAddress: strings.ToLower(payload.Payload.Authorization.From), AmountCents: row.AmountCents}, nil
+}
+
+// usedNonceResult judges a payment whose nonce is taken. It looks for the
+// payment's own settlement again, because the same payment sent twice at once
+// can have been recorded since the verification began.
+func (h *X402Handler) usedNonceResult(ctx context.Context, tenantID string, payload *X402PaymentPayload) (*VerifyResult, error) {
+	if earlier, err := h.verifiedEarlier(ctx, tenantID, payload); earlier != nil || err != nil {
+		return earlier, err
+	}
+	if _, err := h.existingSettlementForPayload(ctx, tenantID, payload); err != nil {
+		var conflict x402SettlementConflictError
+		if !errors.As(countX402Conflict(err), &conflict) {
+			return nil, err
+		}
+	}
+	return &VerifyResult{Valid: false, Error: "nonce already used"}, nil
+}
+
 // RequiredTopupUSDCents is the minimum USD amount a durable quote asks for.
 func (h *X402Handler) RequiredTopupUSDCents() int64 {
 	if h == nil || h.topupUSDCents <= 0 || h.topupUSDCents > maximumX402TopupUSDCents {
@@ -627,7 +678,7 @@ func (h *X402Handler) SettlePayment(ctx context.Context, tenantID string, payloa
 	existing, err := h.existingSettlementForPayload(ctx, tenantID, payload)
 	if err != nil {
 		var conflict x402SettlementConflictError
-		if errors.As(err, &conflict) {
+		if errors.As(countX402Conflict(err), &conflict) {
 			return &SettleResult{Success: false, Error: err.Error()}, nil
 		}
 		return nil, err
@@ -667,7 +718,7 @@ func (h *X402Handler) SettlePayment(ctx context.Context, tenantID string, payloa
 		if !claimed {
 			existing, existingErr := h.existingSettlementForPayload(ctx, tenantID, payload)
 			if existingErr != nil {
-				return nil, existingErr
+				return nil, countX402Conflict(existingErr)
 			}
 			if existing != nil {
 				return h.buildIdempotentSettleResult(ctx, tenantID, existing, clientIP)
@@ -753,7 +804,7 @@ func (h *X402Handler) SettlePayment(ctx context.Context, tenantID string, payloa
 	if err != nil {
 		if errors.Is(err, errX402TransactionReverted) {
 			h.markSettlementFailed(ctx, nonceID, "transaction reverted on-chain")
-			return &SettleResult{Success: false, TxHash: txHash, Error: "settlement reverted on-chain"}, nil
+			return revertedX402SettleResult(txHash, settlementNetwork), nil
 		}
 		// The broadcast outcome is durable and remains pending. A timeout or RPC
 		// error is an unknown outcome, not a failure: the reconciler or an
@@ -810,6 +861,13 @@ func (h *X402Handler) SettlePayment(ctx context.Context, tenantID string, payloa
 	}, nil
 }
 
+func revertedX402SettleResult(txHash, network string) *SettleResult {
+	return &SettleResult{
+		TxHash: txHash, Network: network, Error: "settlement reverted on-chain",
+		ErrorCode: "SETTLEMENT_FAILED", SettlementStatus: "failed",
+	}
+}
+
 func pendingX402SettleResult(txHash, network string) *SettleResult {
 	return &SettleResult{
 		Success:          false,
@@ -842,9 +900,19 @@ func (e x402SettlementConflictError) Error() string {
 	return e.msg
 }
 
+// newX402SettlementConflict counts and returns the refusal of a payment.
 func newX402SettlementConflict(msg string) error {
-	x402AuthorizationConflicts.Inc()
-	return x402SettlementConflictError{msg: msg}
+	return countX402Conflict(x402SettlementConflictError{msg: msg})
+}
+
+// countX402Conflict counts err if it is a conflict. Looking a settlement up does
+// not count; refusing the payment for it does, once.
+func countX402Conflict(err error) error {
+	var conflict x402SettlementConflictError
+	if errors.As(err, &conflict) {
+		x402AuthorizationConflicts.Inc()
+	}
+	return err
 }
 
 func (h *X402Handler) existingSettlementForPayload(ctx context.Context, tenantID string, payload *X402PaymentPayload) (*SettlementRow, error) {
@@ -876,10 +944,10 @@ func (h *X402Handler) existingSettlementForPayload(ctx context.Context, tenantID
 		return nil, fmt.Errorf("check existing settlement: %w", err)
 	}
 	if stored.TenantID != tenantID {
-		return nil, newX402SettlementConflict("nonce already used by another tenant")
+		return nil, x402SettlementConflictError{msg: "nonce already used by another tenant"}
 	}
-	if stored.AuthPayload != "" && !sameX402Payload(stored.AuthPayload, payload) {
-		return nil, newX402SettlementConflict("nonce already used for a different authorization")
+	if stored.AuthPayload != "" && !sameX402Payment(stored.AuthPayload, stored.QuoteID, payload) {
+		return nil, x402SettlementConflictError{msg: "nonce already used for a different authorization"}
 	}
 	row := SettlementRow{ID: stored.ID, Network: stored.Network, TxHash: stored.TxHash.String,
 		TenantID: stored.TenantID, AmountCents: stored.AmountCents, Status: stored.Status,
@@ -894,6 +962,13 @@ func (p *X402PaymentPayload) paidTerms() (scheme, network string) {
 		return p.Accepted.Scheme, p.Accepted.Network
 	}
 	return p.Scheme, p.Network
+}
+
+// sameX402Payment reports whether a stored settlement is of this payment: the
+// same signed authorization, for the same quote.
+func sameX402Payment(storedPayload, storedQuoteID string, current *X402PaymentPayload) bool {
+	return sameX402Payload(storedPayload, current) &&
+		(storedQuoteID == "" || strings.EqualFold(storedQuoteID, current.QuoteID))
 }
 
 func sameX402Payload(stored string, current *X402PaymentPayload) bool {
@@ -911,6 +986,7 @@ func sameX402Payload(stored string, current *X402PaymentPayload) bool {
 	return prev.X402Version == current.X402Version &&
 		prevScheme == scheme &&
 		prevNetwork == network &&
+		sameX402Terms(prev.Accepted, current.Accepted) &&
 		prev.Payload.Signature == current.Payload.Signature &&
 		a.From == b.From &&
 		a.To == b.To &&
@@ -918,6 +994,16 @@ func sameX402Payload(stored string, current *X402PaymentPayload) bool {
 		a.ValidAfter == b.ValidAfter &&
 		a.ValidBefore == b.ValidBefore &&
 		a.Nonce == b.Nonce
+}
+
+// sameX402Terms compares what a payment accepted. The extensions are not stored;
+// the quote they name is.
+func sameX402Terms(a, b *X402AcceptedRequirements) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return strings.EqualFold(a.Asset, b.Asset) && a.Amount == b.Amount &&
+		strings.EqualFold(a.PayTo, b.PayTo) && a.MaxTimeoutSeconds == b.MaxTimeoutSeconds
 }
 
 // recordSettlementIntent writes the durable pre-submit record. If a row for
@@ -955,7 +1041,7 @@ func (h *X402Handler) recordSettlementIntent(ctx context.Context, network, payer
 	if stored.AmountCents != amountCents {
 		return "", false, nil, newX402SettlementConflict("nonce already used for a different amount")
 	}
-	if stored.AuthPayload != "" && !sameX402Payload(stored.AuthPayload, payload) {
+	if stored.AuthPayload != "" && !sameX402Payment(stored.AuthPayload, stored.QuoteID, payload) {
 		return "", false, nil, newX402SettlementConflict("nonce already used for a different authorization")
 	}
 	return stored.ID, false, &SettlementRow{
@@ -1061,17 +1147,19 @@ func (h *X402Handler) buildIdempotentSettleResult(ctx context.Context, tenantID 
 	if row == nil {
 		return &SettleResult{Success: false, Error: "settlement unavailable"}, nil
 	}
+	settlementNetwork := ""
+	if network, err := h.getNetworkConfig(row.Network); err == nil {
+		settlementNetwork, _ = x402CAIP2Network(network)
+	}
 	if row.Status == "failed" {
 		return &SettleResult{
 			Success:          false,
 			Error:            "settlement failed",
 			ErrorCode:        "SETTLEMENT_FAILED",
 			SettlementStatus: "failed",
+			TxHash:           row.TxHash,
+			Network:          settlementNetwork,
 		}, nil
-	}
-	settlementNetwork := ""
-	if network, err := h.getNetworkConfig(row.Network); err == nil {
-		settlementNetwork, _ = x402CAIP2Network(network)
 	}
 	if row.Status == "submitting" {
 		return pendingX402SettleResult(row.TxHash, settlementNetwork), nil
@@ -1098,7 +1186,7 @@ func (h *X402Handler) buildIdempotentSettleResult(ctx context.Context, tenantID 
 			if waitErr != nil {
 				if errors.Is(waitErr, errX402TransactionReverted) {
 					h.markSettlementFailed(ctx, row.ID, "transaction reverted on-chain")
-					return &SettleResult{Success: false, TxHash: row.TxHash, Error: "settlement reverted on-chain"}, nil
+					return revertedX402SettleResult(row.TxHash, settlementNetwork), nil
 				}
 				return pendingX402SettleResult(row.TxHash, settlementNetwork), nil
 			}

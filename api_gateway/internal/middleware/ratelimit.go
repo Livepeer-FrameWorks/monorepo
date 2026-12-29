@@ -474,6 +474,11 @@ type graphqlAccess struct {
 // document can name a mutation-root field and must not reach resource
 // resolution before GraphQL rejects the malformed document.
 func graphQLX402HeaderPolicy(access graphqlAccess) (stripPayment, reject bool) {
+	if access.OperationType == "subscription" {
+		// Over plain HTTP a subscription starts its work for every request, and a
+		// payment sent again is answered with its first settlement.
+		return false, true
+	}
 	names := access.Fields
 	if len(names) == 0 && access.OperationName != "" {
 		names = []string{access.OperationName}
@@ -551,7 +556,7 @@ func rateLimitMiddlewareInternal(rl *RateLimiter, getLimits func(tenantID string
 			if reject {
 				c.AbortWithStatusJSON(http.StatusConflict, gin.H{
 					"error": "x402_mutation_requires_topup", "code": "X402_MUTATION_DIRECT_EXECUTION_UNSUPPORTED",
-					"message": "this mutation does not yet have owner-level idempotency; use x402 to top up, then retry without the payment header",
+					"message": "this operation does not have owner-level idempotency; use x402 to top up, then retry without the payment header",
 				})
 				return
 			}

@@ -20,14 +20,18 @@ ON CONFLICT (network, asset, address) DO UPDATE
 SET tenant_id = EXCLUDED.tenant_id, derivation_index = EXCLUDED.derivation_index,
     derivation_xpub = EXCLUDED.derivation_xpub, updated_at = NOW();
 
+-- Counts the settlements of one authorization nonce. nonce_hex is the nonce in
+-- lower case without 0x; a stored nonce is spelled the way its sender spelled it.
 -- name: CountX402NonceUses :one
 SELECT COUNT(*) FROM purser.x402_nonces
-WHERE network = sqlc.arg(network) AND payer_address = sqlc.arg(payer_address) AND nonce = sqlc.arg(nonce);
+WHERE network = sqlc.arg(network) AND payer_address = sqlc.arg(payer_address)
+  AND REPLACE(LOWER(nonce), '0x', '') = sqlc.arg(nonce_hex)::text;
 
 -- name: GetX402SettlementByIdentity :one
 SELECT id::text AS id, network, tx_hash, tenant_id::text AS tenant_id,
        amount_cents, status, COALESCE(auth_payload::text, '')::text AS auth_payload,
-       COALESCE(client_ip::text, '')::text AS client_ip
+       COALESCE(client_ip::text, '')::text AS client_ip,
+       COALESCE(quote_id::text, '')::text AS quote_id
 FROM purser.x402_nonces
 WHERE network = sqlc.arg(network) AND payer_address = sqlc.arg(payer_address) AND nonce = sqlc.arg(nonce);
 

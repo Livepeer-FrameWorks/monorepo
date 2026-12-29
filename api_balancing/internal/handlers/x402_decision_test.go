@@ -40,6 +40,18 @@ func TestMapSettlementErrorToHTTPDecision(t *testing.T) {
 	}
 }
 
+// A payment that is still settling is not a failed one: the viewer is told to
+// send the same payment again, not to make another.
+func TestMapPendingSettlementToHTTPDecision(t *testing.T) {
+	decision := mapSettlementErrorToHTTPDecision(context.Background(), "tenant-1", "stream-1", &pkgx402.SettlementError{
+		Code: pkgx402.ErrSettlementPending, Message: "pending", TxHash: "0xabc", Network: "eip155:42161",
+	})
+	if decision.Status != http.StatusServiceUnavailable || decision.Body["code"] != "SETTLEMENT_PENDING" ||
+		decision.Body["transaction"] != "0xabc" || decision.Body["network"] != "eip155:42161" || decision.Body["retry_same_payment"] != true {
+		t.Fatalf("decision = %+v", decision)
+	}
+}
+
 // The response builders default a blank message to a sensible fallback and stamp
 // a stable machine-readable code clients switch on.
 func TestX402ResponseBuilders(t *testing.T) {

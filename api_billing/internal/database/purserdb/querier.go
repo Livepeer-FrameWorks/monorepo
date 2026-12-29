@@ -232,6 +232,8 @@ type Querier interface {
 	// abandoned notice waits for an operator requeue and is not retried, so it
 	// is not counted here; cluster doctor --deep lists it.
 	CountRepeatedOperatorGrantNoticeFailures(ctx context.Context) (int64, error)
+	// Counts the settlements of one authorization nonce. nonce_hex is the nonce in
+	// lower case without 0x; a stored nonce is spelled the way its sender spelled it.
 	CountX402NonceUses(ctx context.Context, arg CountX402NonceUsesParams) (int64, error)
 	// A payment the operator received outside any provider (a bank transfer) and
 	// records against the invoice it pays. Its receipt is issued now, to the

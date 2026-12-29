@@ -443,6 +443,11 @@ settle request ──> submitting ──broadcast acknowledged──> pending
       └─ validation/simulation failure ────────────────────────────────────────────────────> failed
 ```
 
+Verification and settlement both look for an earlier settlement by the same
+tenant with the same signed payment first. If there is one, its recorded result
+is the answer, and quote expiry, network readiness, the on-chain nonce and the
+payer's balance are not checked again.
+
 - **submitting** — Purser atomically claims the tenant-bound quote and the
   `(network, payer, authorization nonce)` replay key. For the embedded
   facilitator it serializes the relayer nonce, signs once, and commits the raw

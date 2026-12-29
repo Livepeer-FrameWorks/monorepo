@@ -345,6 +345,17 @@ func (f fakeX402Settler) SettleX402Payment(context.Context, string, *x402pb.X402
 }
 
 func TestRateLimitMiddlewareRejectsUnsupportedDirectX402MutationBeforeSettlement(t *testing.T) {
+	for name, body := range map[string]string{
+		"mutation": `{"query":"mutation { createClip(input: {streamId: \"stream-1\"}) { __typename } }"}`,
+		// Over plain HTTP a subscription starts its work for every request.
+		"subscription": `{"query":"subscription { skipperChat(input: {message: \"hi\"}) { __typename } }"}`,
+	} {
+		t.Run(name, func(t *testing.T) { assertX402HeaderRefusedBeforeSettlement(t, body) })
+	}
+}
+
+func assertX402HeaderRefusedBeforeSettlement(t *testing.T, body string) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	settlements := 0
 	executions := 0
@@ -364,7 +375,7 @@ func TestRateLimitMiddlewareRejectsUnsupportedDirectX402MutationBeforeSettlement
 		executions++
 		c.Status(http.StatusCreated)
 	})
-	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/graphql", strings.NewReader(`{"query":"mutation { createClip(input: {streamId: \"stream-1\"}) { __typename } }"}`))
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/graphql", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(x402.PaymentSignatureHeader, "must-not-be-consumed")
 	response := httptest.NewRecorder()

@@ -35,6 +35,11 @@ const (
 // settling, and returns a valid payment for it.
 func signedX402Payment(t *testing.T, db *sql.DB, key *ecdsa.PrivateKey) *x402pb.X402PaymentPayload {
 	t.Helper()
+	return signedX402PaymentForQuote(t, db, key, "settling")
+}
+
+func signedX402PaymentForQuote(t *testing.T, db *sql.DB, key *ecdsa.PrivateKey, quoteStatus string) *x402pb.X402PaymentPayload {
+	t.Helper()
 	network := handlers.Networks["arbitrum"]
 	quoteID := uuid.NewString()
 	extra := map[string]any{"name": "USD Coin", "version": "2", "quoteId": quoteID}
@@ -53,9 +58,9 @@ func signedX402Payment(t *testing.T, db *sql.DB, key *ecdsa.PrivateKey) *x402pb.
 			id, tenant_id, resource, resource_class, network, asset, pay_to, amount_atomic, credit_amount_cents,
 			requirements_json, status, expires_at, original_amount_cents, original_currency, eur_amount_cents,
 			fx_units_per_eur, fx_source, fx_reference_date
-		) VALUES ($1, $2, 'graphql', 'graphql', $3, $4, $5, $6, 500, $7, 'settling', NOW() + INTERVAL '10 minutes',
+		) VALUES ($1, $2, 'graphql', 'graphql', $3, $4, $5, $6, 500, $7, $8, NOW() + INTERVAL '10 minutes',
 			500, 'EUR', 500, 1, 'identity', CURRENT_DATE)`,
-		quoteID, x402TestTenant, x402Arbitrum, network.USDCContract, x402TestPayTo, x402TestAmount, requirements); err != nil {
+		quoteID, x402TestTenant, x402Arbitrum, network.USDCContract, x402TestPayTo, x402TestAmount, requirements, quoteStatus); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().Unix()

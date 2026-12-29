@@ -65,7 +65,7 @@ func TestX402StartsNoSettlementForSuspendedTenant(t *testing.T) {
 	}
 	defer db.Close()
 	mock.ExpectQuery("SELECT id::text AS id, network, tx_hash, tenant_id::text AS tenant_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "network", "tx_hash", "tenant_id", "amount_cents", "status", "auth_payload", "client_ip"}))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "network", "tx_hash", "tenant_id", "amount_cents", "status", "auth_payload", "client_ip", "quote_id"}))
 	handler := &X402Handler{db: db, logger: logrus.New()}
 	handler.SetTenantStates(new(tenantstatetest.Reader).Suspend("tenant-1").Guard())
 	result, err := handler.SettlePayment(context.Background(), "tenant-1", x402SuspensionPayload(), "127.0.0.1")
@@ -83,8 +83,8 @@ func TestX402ReportsEarlierSettlementOfSuspendedTenant(t *testing.T) {
 	}
 	defer db.Close()
 	mock.ExpectQuery("SELECT id::text AS id, network, tx_hash, tenant_id::text AS tenant_id").
-		WillReturnRows(sqlmock.NewRows([]string{"id", "network", "tx_hash", "tenant_id", "amount_cents", "status", "auth_payload", "client_ip"}).
-			AddRow("nonce-1", "base", "0xabc", "tenant-1", int64(2300), "confirmed", "", "127.0.0.1"))
+		WillReturnRows(sqlmock.NewRows([]string{"id", "network", "tx_hash", "tenant_id", "amount_cents", "status", "auth_payload", "client_ip", "quote_id"}).
+			AddRow("nonce-1", "base", "0xabc", "tenant-1", int64(2300), "confirmed", "", "127.0.0.1", ""))
 	mock.ExpectQuery("SELECT EXISTS").WillReturnRows(sqlmock.NewRows([]string{"exists"}).AddRow(true))
 	mock.ExpectQuery("SELECT balance_cents FROM purser.prepaid_balances").
 		WillReturnRows(sqlmock.NewRows([]string{"balance_cents"}).AddRow(int64(7300)))

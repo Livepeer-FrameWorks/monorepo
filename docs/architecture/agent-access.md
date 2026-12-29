@@ -341,9 +341,9 @@ tenant. Direct top-ups and every non-viewer resource require `billing:write`
 plus tenant owner/admin authority for the resolved target tenant. Demo mode does
 not bypass either rule.
 
-Direct x402 execution of a side-effecting GraphQL/MCP mutation is rejected
-before settlement until that mutation's owning service has registered durable
-idempotency. Use `submit_payment` (or the payment-recovery API) to top up, then
+Direct x402 execution of a GraphQL mutation or subscription, or of an MCP tool
+that changes something or does rated work, is rejected before settlement until
+its owning service has registered durable idempotency. Use `submit_payment` (or the payment-recovery API) to top up, then
 retry the mutation without `PAYMENT-SIGNATURE`. The access-policy catalog has an
 exhaustive CI-checked strategy entry for every rated mutation.
 
@@ -353,6 +353,12 @@ If transaction submission has an unknown outcome, HTTP returns 503 with
 the identical payment payload. This is a FrameWorks nonterminal error, not an
 official x402 `PAYMENT-RESPONSE`; that standard header is emitted only after
 canonical confirmation and credit.
+
+The identical payment always gets the result of its first settlement: pending,
+confirmed or failed, also after the quote expired or the authorization was used
+on chain. It is never credited or submitted twice. The same authorization with
+another signature, quote or accepted terms, or from another tenant, is refused.
+A read that is sent again runs again, from the credited balance.
 
 Terminal facilitator failures preserve their machine code across HTTP and MCP
 (for example, `AUTHORIZATION_USED`) instead of collapsing into a generic

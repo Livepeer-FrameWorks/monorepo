@@ -769,17 +769,15 @@ type durableMCPMutationResult struct {
 	HandlerError      string          `json:"handler_error,omitempty"`
 }
 
+// isSideEffectingMCPCall reports whether a tool call does more than read: it
+// changes something, or it does rated work. An unregistered tool counts as one.
 func isSideEffectingMCPCall(opName string) bool {
-	tool := strings.TrimPrefix(opName, "mcp:tools/call:")
-	for _, prefix := range []string{
-		"get_", "list_", "browse_", "search_", "diagnose_", "introspect_",
-		"generate_", "test_", "resolve_", "ask_", "check_",
-	} {
-		if strings.HasPrefix(tool, prefix) {
-			return false
-		}
+	tool, isToolCall := strings.CutPrefix(opName, "mcp:tools/call:")
+	if !isToolCall || tool == "" {
+		return false
 	}
-	return tool != "" && tool != opName
+	policy, registered := tools.ToolPolicyForName(tool)
+	return !registered || policy.Risk != tools.ToolRiskRead || policy.AccessClass == accesspolicy.Rated
 }
 
 func mcpX402HeaderPolicy(toolName string) (stripPayment, reject bool) {
