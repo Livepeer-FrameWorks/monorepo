@@ -30,7 +30,7 @@
 # chapters with holes that no operator command could fill.
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg ffprobe jq curl python3 docker || finish
+need ffmpeg ffprobe jq curl python3 docker sha256sum || finish
 [ "${STACK_TARGET:-stack}" != staging ] || { blocked 'removing ledger rows and edge files needs an isolated stack'; finish; }
 [ -x "$STACK_REPO/bin/cli" ] || { blocked 'operator CLI binary missing'; finish; }
 # shellcheck source=scripts/stack/cli-context.sh
@@ -302,6 +302,21 @@ check 'the published chapter has two jumps left' test "$JUMPS" = 2
 check "the edge-restored rows' stored copies are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${edge_sql%,}) AND status <> 'reclaimed'")" = 0
 eventually 300 "the edge-restored segments' stored objects are deleted" objects_gone $EDGE_RANKS
+# The stored object the edge repair published is the file the CLI uploaded,
+# and ffprobe reads it, with the flags the CLI reads published media with,
+# both downloaded and from its share URL.
+cli_probe() {
+  ffprobe -v error -protocol_whitelist "$1" -format_whitelist matroska,webm,mov,mp4,mpegts \
+    -show_entries stream=index,codec_name,codec_type -show_entries packet=stream_index,pts_time,duration_time \
+    -of compact "$2" 2>"$work/probe.err" >/dev/null || { sed 's/[?].*//; s/^/    ffprobe: /' "$work/probe.err" >&2; return 1; }
+}
+operator asset share "$CPB" --output json >"$work/grant.json" 2>"$work/grant.err" || tail -2 "$work/grant.err"
+published_url=$(jq -er '.download_url' "$work/grant.json" 2>/dev/null || true)
+curl -fsS -o "$work/published.mkv" "$published_url" 2>"$work/download.err" || sed 's/[?].*//' "$work/download.err"
+uploaded_sha=$(fpg "SELECT sha256 FROM foghorn.operator_asset_restores WHERE artifact_hash='$CHASH' AND committed_at IS NOT NULL ORDER BY committed_at DESC LIMIT 1")
+check 'the published object is the file the CLI uploaded' test "$(sha256sum "$work/published.mkv" 2>/dev/null | cut -d' ' -f1)" = "$uploaded_sha"
+check 'ffprobe reads the downloaded published object as the CLI does' cli_probe file "$work/published.mkv"
+check "ffprobe reads the published object's share URL as the CLI does" cli_probe http,https,tcp,tls,crypto "$published_url"
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
