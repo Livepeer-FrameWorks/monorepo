@@ -249,6 +249,25 @@ func TestErasureWaitsForCatalogAndNodesNotForRetention_RealPG(t *testing.T) {
 	}
 }
 
+// The wait for late uploads runs from the start and is named only once it is the
+// last thing left: thumbnails are swept again before it, and copies come first.
+func TestErasureNamesLateUploadsLast_RealPG(t *testing.T) {
+	c := newCell(t)
+	c.artifact(t, "video", "vod", erasedTenant)
+	c.offline["edge-2"] = true
+	c.pass(t)
+	c.acknowledge(t)
+	mustExec(t, c.db, `INSERT INTO foghorn.stream_cleanup_obligation (asset_key, tenant_id) VALUES ('stream-1', $1)`, erasedTenant)
+	expect(t, c.pass(t), "edge_copy edge-2", "artifact_purge", "thumbnail")
+	c.offline["edge-2"] = false
+	c.pass(t)
+	expect(t, c.pass(t), "thumbnail")
+	mustExec(t, c.db, `UPDATE foghorn.stream_cleanup_obligation SET status = 'cleaned'`)
+	expect(t, c.pass(t), "upload")
+	c.uploadsExpire(t)
+	expect(t, c.pass(t))
+}
+
 func TestErasureRefusesAnOpenAccount_RealPG(t *testing.T) {
 	c := newCell(t)
 	c.artifact(t, "video", "vod", erasedTenant)

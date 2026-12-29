@@ -127,17 +127,20 @@ media() { # <jq filter>: whether the media step of the request satisfies it
   echo "    media: $(jq -c '.services[] | select(.service=="media") | [.erasure, .waiting_for, .last_error, .unconfirmed]' "$WORK/status")"
   jq -e --arg edge "$EDGE_B_NODE" ".services[] | select(.service==\"media\") | (.waiting_for // \"\") as \$left | $1" "$WORK/status" >/dev/null 2>&1
 }
-# The cell waits for uploads that were allowed before the deletion. Nothing here
-# uploads any more, so the scenario ends that wait.
-end_upload_window() {
-  pg_fixture "$1" "UPDATE foghorn.tenant_erasures SET media_deleted_at = media_deleted_at - INTERVAL '31 minutes' WHERE tenant_id='$TENANT'" >/dev/null
+# The cell sweeps thumbnail directories again 20 minutes after their deletion, and
+# waits 30 minutes for uploads that were allowed before it. It names the uploads
+# only when nothing else is left. Nothing here uploads any more, so the scenario
+# ends both waits.
+end_late_uploads() {
+  pg_fixture "$1" "UPDATE foghorn.stream_cleanup_obligation SET enqueued_at = enqueued_at - INTERVAL '21 minutes', next_attempt_at = NOW() WHERE tenant_id='$TENANT' AND status='pending'" >/dev/null &&
+    pg_fixture "$1" "UPDATE foghorn.tenant_erasures SET media_deleted_at = media_deleted_at - INTERVAL '31 minutes' WHERE tenant_id='$TENANT'" >/dev/null
 }
 rows() { pg "$1" "SELECT count(*) FROM foghorn.artifacts WHERE tenant_id='$TENANT'"; }
 closed() { [ "$(pg "$1" "SELECT count(*) FROM foghorn.tenant_erasures WHERE tenant_id='$TENANT' AND closed_at IS NOT NULL")" = 1 ]; }
 # shellcheck disable=SC2016 # jq expands $left and $edge
-eventually 600 "only late uploads and $EDGE_B_NODE are left" media \
-  '.erasure=="waiting" and ($left | contains(" " + $edge + ": ")) and ($left | test("[0-9] upload,")) and ($left | test("[0-9] (artifact|catalog|stream|cell),") | not)' || finish
-end_upload_window "$FOGHORN_A_DB"
+eventually 600 "all media is deleted and only $EDGE_B_NODE has copies left" media \
+  '.erasure=="waiting" and ([$left | scan("(\\S+): [0-9]+ edge_copy,")[0]] == [$edge]) and ($left | test("[0-9] (artifact|catalog|stream|cell),") | not)' || finish
+check "end cell A's wait for late uploads" end_late_uploads "$FOGHORN_A_DB"
 erased_in_a() { media 'true' && closed "$FOGHORN_A_DB" && [ "$(rows "$FOGHORN_A_DB")" = 0 ]; }
 eventually 300 'cell A holds nothing of the account' erased_in_a
 # shellcheck disable=SC2016
@@ -152,8 +155,8 @@ helmsman_ctl start "$EDGE_B" || { fail "start Helmsman on $EDGE_B"; finish; }
 EDGE_B_DOWN=0
 # shellcheck disable=SC2016
 eventually 420 'cell B deleted all media and waits only for late uploads' media \
-  '($left | test("[0-9] upload,")) and ($left | test("[0-9] (edge_copy|artifact|artifact_purge|catalog),") | not)' || finish
-end_upload_window "$FOGHORN_B_DB"
+  '($left | test("[0-9] (upload|thumbnail),")) and ($left | test("[0-9] (edge_copy|artifact|artifact_purge|catalog),") | not)' || finish
+check "end cell B's wait for late uploads" end_late_uploads "$FOGHORN_B_DB"
 eventually 300 'the media of the account are erased and nothing was written off' media '.erasure=="erased" and (.unconfirmed // "")==""'
 check 'the request stays open for the systems nothing erases yet' jq -e '.complete==false' "$WORK/status"
 check 'cell B closed its erasure' closed "$FOGHORN_B_DB"
