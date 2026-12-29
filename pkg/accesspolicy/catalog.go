@@ -29,7 +29,7 @@ const (
 var graphqlX402MutationStrategies = map[string]X402MutationStrategy{
 	"createClip": X402Unsupported, "startDVR": X402Unsupported,
 	"createVodUpload": X402Unsupported, "completeVodUpload": X402Unsupported, "importVodAsset": X402Unsupported,
-	"sendMessage": X402Unsupported, "updateMediaRetention": X402Unsupported,
+	"updateMediaRetention": X402Unsupported,
 }
 
 var mcpX402MutationStrategies = map[string]X402MutationStrategy{
@@ -133,7 +133,7 @@ var graphqlMutationClasses = map[string]Class{
 	"updateSkipperConversation":           Control,
 	"markSkipperReportsRead":              Control,
 	"createConversation":                  Control,
-	"sendMessage":                         Rated,
+	"sendMessage":                         Control,
 	"setNodeCapacity":                     Control,
 	"setNodeMode":                         Control,
 	"openMistAdminSession":                Privileged,

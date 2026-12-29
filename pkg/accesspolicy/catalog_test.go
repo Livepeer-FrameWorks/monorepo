@@ -90,3 +90,14 @@ func TestEveryRatedMutationHasExplicitX402ExecutionStrategy(t *testing.T) {
 		}
 	}
 }
+
+// A customer without credit reaches support in full: opening a conversation is
+// no use when the replies in it are refused. Deckhand limits the volume.
+func TestSupportMessagesNeedNoFunds(t *testing.T) {
+	for _, name := range []string{"createConversation", "sendMessage"} {
+		class, ok := GraphQLMutationClass(name)
+		if !ok || !class.UnfundedAllowed() {
+			t.Errorf("%s class = %q (%v), want one that is allowed without funds", name, class, ok)
+		}
+	}
+}
