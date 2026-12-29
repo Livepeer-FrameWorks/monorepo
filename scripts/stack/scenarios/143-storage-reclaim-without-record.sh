@@ -40,10 +40,11 @@ spec.loader.exec_module(s3)
 s3.signed_request("DELETE", sys.argv[1], sys.argv[2])
 PY
 }
-live_id='' purged_id='' fresh_key='' policy_set=0 previous_days=null previous_policy=''
+live_id='' purged_id='' fresh_key='' policy_set=0 previous_days=null previous_policy='' account_set=0 account_policy=''
 cleanup() {
   proxy -d '{"age":{"prefixes":[],"seconds":0}}' >/dev/null 2>&1
   [ "$policy_set" = 0 ] || restore_policy
+  [ "$account_set" = 0 ] || restore_account_policy
   local id
   for id in "$live_id" "$purged_id"; do
     [ -n "$id" ] && gql 'mutation($id:ID!){deleteVodAsset(id:$id){__typename}}' "$(jq -cn --arg id "$id" '{id:$id}')" >/dev/null
@@ -74,13 +75,13 @@ policy_row() {
   pg_fixture_diagnostic commodore "SELECT row_to_json(p) FROM commodore.tenant_media_retention_policies p
     WHERE tenant_id = '$STACK_TENANT_ID'"
 }
-restore_policy_row() {
-  if [ -z "$previous_policy" ]; then
+put_policy_row() { # put_policy_row <row json|empty>: exactly this row, or no row
+  if [ -z "$1" ]; then
     pg_fixture_diagnostic commodore "DELETE FROM commodore.tenant_media_retention_policies WHERE tenant_id = '$STACK_TENANT_ID'" >/dev/null
   else
     pg_fixture_diagnostic commodore "INSERT INTO commodore.tenant_media_retention_policies SELECT * FROM
       json_populate_record(NULL::commodore.tenant_media_retention_policies,
-        convert_from(decode('$(printf '%s' "$previous_policy" | base64 | tr -d '\n')', 'base64'), 'UTF8')::json)
+        convert_from(decode('$(printf '%s' "$1" | base64 | tr -d '\n')', 'base64'), 'UTF8')::json)
       ON CONFLICT (tenant_id) DO UPDATE SET
       default_vod_retention_days = EXCLUDED.default_vod_retention_days, default_dvr_retention_days = EXCLUDED.default_dvr_retention_days,
       default_clip_retention_days = EXCLUDED.default_clip_retention_days, keep_vod_originals = EXCLUDED.keep_vod_originals,
@@ -91,16 +92,37 @@ restore_policy_row() {
 restore_policy() {
   policy_set=0
   set_vod_days "$previous_days" || fail "restore the account's upload retention"
-  restore_policy_row || fail "restore the account's retention policy row"
+  put_policy_row "$previous_policy" || fail "restore the account's retention policy row"
   local after
   after=$(policy_row)
   echo "    retention policy row before: ${previous_policy:-<none>}"
   echo "    retention policy row after:  ${after:-<none>}"
   check "the account's retention policy row is as it was before the scenario" [ "$after" = "$previous_policy" ]
 }
+restore_account_policy() {
+  account_set=0
+  put_policy_row "$account_policy" || fail "put back the account's own retention policy row"
+  local after
+  after=$(policy_row)
+  echo "    account's own retention policy row: ${account_policy:-<none>}"
+  echo "    after the scenario:                 ${after:-<none>}"
+  check "the account's own retention policy row is back" [ "$after" = "$account_policy" ]
+}
+account_policy=$(policy_row) || { fail "read the account's own retention policy row"; finish; }
+account_set=1
+# The scenario starts from a choice of its own on every column, so its restore has to write a whole row back; putting
+# back the account's own state afterwards covers an account without a row.
+put_policy_row "$(jq -cn --arg t "$STACK_TENANT_ID" '{tenant_id:$t, default_vod_retention_days:17,
+  default_dvr_retention_days:23, default_clip_retention_days:11, keep_vod_originals:true,
+  updated_by:"0f0e0d0c-0b0a-4908-8706-050403020100", created_at:"2026-01-02T03:04:05.678901",
+  updated_at:"2026-02-03T04:05:06.789012"}')" || { fail 'give the account a retention policy row of its own'; finish; }
 previous_days=$(gql '{mediaRetentionPolicy{defaultVodRetentionDays}}' '{}' "$(session_token)" | jq -c '.data.mediaRetentionPolicy.defaultVodRetentionDays') ||
   { fail "read the account's upload retention"; finish; }
 previous_policy=$(policy_row) || { fail "read the account's retention policy row"; finish; }
+seeded=false
+json_has "$previous_policy" '.default_vod_retention_days==17 and .default_dvr_retention_days==23 and
+  .default_clip_retention_days==11 and .keep_vod_originals==true' && [ "$previous_days" = 17 ] && seeded=true
+check 'the scenario starts from a retention policy row on every column' "$seeded"
 policy_set=1
 set_vod_days 0 || { fail 'choose keep forever for uploads'; finish; }
 
@@ -200,4 +222,5 @@ else
   cat "$work/undelete.err" >&2
 fi
 restore_policy
+restore_account_policy
 finish
