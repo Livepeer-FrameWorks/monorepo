@@ -944,7 +944,6 @@ Read by `api_sidecar/cmd/helmsman`.
 | `CADDY_ADMIN_SOCKET` | string |  |  | v0.3.0 | Unix socket of the Caddy admin API used for config reloads and restarts. Takes precedence over CADDY_ADMIN_URL. |
 | `CADDY_ADMIN_URL` | string |  |  | v0.3.0 | Caddy admin API address used when CADDY_ADMIN_SOCKET is empty. Empty uses localhost:2019. |
 | `CADDY_CONFIG_PATH` | string | `/etc/caddy/Caddyfile` |  | v0.3.0 | Caddyfile that Helmsman writes and posts to the Caddy admin API on reload. |
-| `CHANDLER_URL` | string | `chandler:18020` |  | v0.3.0 | Chandler host:port that the Caddyfile rendered from the config seed reverse-proxies to. |
 | `MISTSERVER_HTTP_URL` | string | `http://mistserver:8080` |  | v0.3.0 | MistServer HTTP output URL that the rendered Caddyfile reverse-proxies to. An http:// prefix is stripped. |
 | `HELMSMAN_SUPERVISOR` | string |  |  | v0.3.0 | Process supervisor used for in-place component updates: s6, systemd, or launchd. Any other value detects s6 supervision, then uses launchd on macOS and systemd elsewhere. |
 | `DEPLOY_MODE` | string | `native` |  | v0.3.0 | Deployment mode reported to Foghorn. A value other than native without s6 supervision refuses in-place component updates. |

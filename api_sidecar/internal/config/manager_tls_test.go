@@ -200,7 +200,6 @@ func TestRenderCaddyfileMultiBundle(t *testing.T) {
 		},
 		CaddyAdminAddr:   "localhost:2019",
 		HelmsmanUpstream: "helmsman:18007",
-		ChandlerUpstream: "chandler:18020",
 		MistUpstream:     "mistserver:8080",
 		MaintenanceRoot:  "/etc/caddy",
 	})

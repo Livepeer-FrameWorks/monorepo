@@ -60,7 +60,6 @@ type EdgeRuntime struct {
 	CaddyAdminSocket string `env:"CADDY_ADMIN_SOCKET" desc:"Unix socket of the Caddy admin API used for config reloads and restarts. Takes precedence over CADDY_ADMIN_URL." introduced:"v0.3.0"`
 	CaddyAdminURL    string `env:"CADDY_ADMIN_URL" desc:"Caddy admin API address used when CADDY_ADMIN_SOCKET is empty. Empty uses localhost:2019." introduced:"v0.3.0"`
 	CaddyConfigPath  string `env:"CADDY_CONFIG_PATH" default:"/etc/caddy/Caddyfile" desc:"Caddyfile that Helmsman writes and posts to the Caddy admin API on reload." introduced:"v0.3.0"`
-	ChandlerUpstream string `env:"CHANDLER_URL" default:"chandler:@port(chandler)" desc:"Chandler host:port that the Caddyfile rendered from the config seed reverse-proxies to." introduced:"v0.3.0"`
 	MistHTTPUpstream string `env:"MISTSERVER_HTTP_URL" default:"http://mistserver:@port(mistserver)" desc:"MistServer HTTP output URL that the rendered Caddyfile reverse-proxies to. An http:// prefix is stripped." introduced:"v0.3.0"`
 
 	Supervisor      string `env:"HELMSMAN_SUPERVISOR" desc:"Process supervisor used for in-place component updates: s6, systemd, or launchd. Any other value detects s6 supervision, then uses launchd on macOS and systemd elsewhere." introduced:"v0.3.0"`

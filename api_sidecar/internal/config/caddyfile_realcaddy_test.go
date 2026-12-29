@@ -175,7 +175,6 @@ func realCaddyParams(helmsmanUpstream string, bundles []CaddyfileBundle) Caddyfi
 		Bundles:          bundles,
 		CaddyAdminAddr:   "localhost:2019",
 		HelmsmanUpstream: helmsmanUpstream,
-		ChandlerUpstream: "127.0.0.1:9",
 		MistUpstream:     "127.0.0.1:9",
 		MaintenanceRoot:  "/fw",
 		EdgeDomain:       realCaddyEdgeDomain,

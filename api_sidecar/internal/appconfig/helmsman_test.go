@@ -68,7 +68,6 @@ func TestHelmsmanDefaultsMatchLegacyReaders(t *testing.T) {
 		"HELMSMAN_TLS_KEY_PATH":         {cfg.EdgeTLSKeyPath, "/etc/frameworks/certs/key.pem"},
 		"HELMSMAN_TLS_BUNDLE_DIR":       {cfg.EdgeTLSBundleDir, "/etc/frameworks/certs/bundles"},
 		"CADDY_CONFIG_PATH":             {cfg.CaddyConfigPath, "/etc/caddy/Caddyfile"},
-		"CHANDLER_URL":                  {cfg.ChandlerUpstream, "chandler:18020"},
 		"MISTSERVER_HTTP_URL":           {cfg.MistHTTPUpstream, "http://mistserver:8080"},
 		"DEPLOY_MODE":                   {cfg.DeployMode, "native"},
 		"MIST_ONNX_PROFILE":             {cfg.MistONNXProfile, "cpu"},

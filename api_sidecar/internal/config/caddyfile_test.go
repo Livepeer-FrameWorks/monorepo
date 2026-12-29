@@ -25,7 +25,6 @@ func baseParams() CaddyfileParams {
 		},
 		CaddyAdminAddr:   "localhost:2019",
 		HelmsmanUpstream: "localhost:18007",
-		ChandlerUpstream: "chandler:18020",
 		MistUpstream:     "mistserver:8080",
 		MaintenanceRoot:  "/etc/caddy",
 	}
@@ -442,12 +441,23 @@ func TestRenderCaddyfile_MediaRoutesExposeCorsHeaders(t *testing.T) {
 		t.Fatalf("RenderCaddyfile: %v", err)
 	}
 
-	if count := strings.Count(out, "Access-Control-Allow-Origin \"*\""); count < 2 {
-		t.Fatalf("expected CORS headers on /assets and /view routes, got %d occurrences:\n%s", count, out)
-	}
-	for _, want := range []string{"respond @assets_options \"\" 204", "respond \"\" 204"} {
+	for _, want := range []string{"Access-Control-Allow-Origin \"*\"", "respond \"\" 204"} {
 		if !strings.Contains(out, want) {
-			t.Fatalf("expected CORS preflight response %q; got:\n%s", want, out)
+			t.Fatalf("expected the /view route to contain %q; got:\n%s", want, out)
+		}
+	}
+}
+
+// Thumbnails are served on their cluster's Chandler host. An edge has no
+// Chandler to send /assets to.
+func TestRenderCaddyfile_HasNoAssetsRoute(t *testing.T) {
+	out, err := RenderCaddyfile(baseParams())
+	if err != nil {
+		t.Fatalf("RenderCaddyfile: %v", err)
+	}
+	for _, unwanted := range []string{"/assets", "chandler"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("the edge's Caddyfile contains %q:\n%s", unwanted, out)
 		}
 	}
 }

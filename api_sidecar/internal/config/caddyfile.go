@@ -33,7 +33,6 @@ type CaddyfileParams struct {
 	CaddyAdminAddr   string // e.g. "unix//run/caddy/admin.sock" or "localhost:2019"
 	AcmeEmail        string
 	HelmsmanUpstream string // e.g. "helmsman:18007" or "localhost:18007"
-	ChandlerUpstream string // e.g. "chandler:18020" or "localhost:18020"
 	MistUpstream     string // e.g. "mistserver:8080" or "localhost:8080"
 	// MaintenanceRoot is the directory holding maintenance.html, the page
 	// served when an upstream answers 502/503/504: the Caddyfile's own
@@ -167,18 +166,6 @@ const caddyfileTmpl = `{
 		}
 	}
 {{- end}}
-
-	handle /assets/* {
-		header {
-			Access-Control-Allow-Origin "*"
-			Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
-			Access-Control-Allow-Headers "DNT,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Range"
-			Access-Control-Expose-Headers "Content-Length,Content-Range,Accept-Ranges"
-		}
-		@assets_options method OPTIONS
-		respond @assets_options "" 204
-		reverse_proxy {{.ChandlerUpstream}}
-	}
 
 	handle_path /view/* {
 		header {

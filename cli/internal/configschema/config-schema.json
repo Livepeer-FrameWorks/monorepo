@@ -5274,13 +5274,6 @@
           "description": "Caddyfile that Helmsman writes and posts to the Caddy admin API on reload."
         },
         {
-          "key": "CHANDLER_URL",
-          "type": "string",
-          "default": "chandler:18020",
-          "introduced": "v0.3.0",
-          "description": "Chandler host:port that the Caddyfile rendered from the config seed reverse-proxies to."
-        },
-        {
           "key": "MISTSERVER_HTTP_URL",
           "type": "string",
           "default": "http://mistserver:8080",

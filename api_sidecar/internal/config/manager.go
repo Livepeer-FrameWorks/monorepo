@@ -1580,7 +1580,6 @@ func caddyfileParamsForSeed(seed *ipcpb.ConfigSeed, bundles []CaddyfileBundle) C
 		Bundles:          bundles,
 		CaddyAdminAddr:   caddyfileAdminAddr(),
 		HelmsmanUpstream: appconfig.Runtime().MistWebhookBaseURL,
-		ChandlerUpstream: appconfig.Runtime().ChandlerUpstream,
 		MistUpstream:     appconfig.Runtime().MistHTTPUpstream,
 		MaintenanceRoot:  filepath.Dir(caddyConfigPath()),
 	}

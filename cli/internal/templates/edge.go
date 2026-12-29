@@ -76,7 +76,6 @@ type EdgeVars struct {
 	ONNXProfile      string // Profile baked into EdgeImage; NVIDIA profiles need GPU device access.
 	ONNXAccelDevice  bool   // Pass an available Intel NPU device into an OpenVINO container.
 	ONNXDRIDevice    bool   // Pass an available Intel DRM device into an OpenVINO container.
-	ChandlerUpstream string // localhost:18020 in both modes
 	TelemetryURL     string
 	TelemetryToken   string
 	// ClusterID and Region become the cluster and region external labels on
@@ -129,9 +128,6 @@ func (v *EdgeVars) SetModeDefaults() {
 		} else {
 			v.CaddyAdminAddr = "unix//run/caddy/admin.sock"
 		}
-	}
-	if v.ChandlerUpstream == "" {
-		v.ChandlerUpstream = "localhost:18020"
 	}
 	if v.EdgeImage == "" {
 		v.EdgeImage = "livepeerframeworks/frameworks-edge:latest"
@@ -462,7 +458,6 @@ func RenderEdgeTemplates(vars EdgeVars) ([]EdgeRenderedFile, error) {
 		content = strings.ReplaceAll(content, "{{EDGE_NETWORK_BLOCK}}", edgeNetworkBlock(vars.EdgeOS, baseline))
 		content = strings.ReplaceAll(content, "{{EDGE_TUNING_SERVICE}}", edgeTuningService(vars.EdgeOS, baseline))
 		content = strings.ReplaceAll(content, "{{CONTAINER_LOGGING}}", composelog.Block("    "))
-		content = strings.ReplaceAll(content, "{{CHANDLER_UPSTREAM}}", vars.ChandlerUpstream)
 		content = strings.ReplaceAll(content, "{{TELEMETRY_URL}}", vars.TelemetryURL)
 		content = strings.ReplaceAll(content, "{{VMAGENT_EDGE_SERVICE}}", vmagentServiceBlock)
 		content = strings.ReplaceAll(content, "{{TELEMETRY_TOKEN}}", vars.TelemetryToken)
