@@ -231,6 +231,15 @@ func (b *binder) bind(text string, names []string, types []string) []paramBindin
 			out[i] = pb
 			continue
 		}
+		// The retention scan starts at the oldest artifact; a sampled cursor would start behind what it reads.
+		if name := nameAt(names, i); b.queryID == "foghorn:ListAgedFailedArtifacts" && (name == "after_created_at" || name == "after_hash") {
+			pb.Source, pb.Value = "name "+name+" (first page)", "1970-01-01T00:00:00Z"
+			if name == "after_hash" {
+				pb.Value = ""
+			}
+			out[i] = pb
+			continue
+		}
 		if kind, ok := limits[n]; ok {
 			pb.Source = strings.ToLower(kind)
 			pb.Value = "100"

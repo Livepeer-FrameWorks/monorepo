@@ -1222,14 +1222,16 @@
     "rows_scanned": 20000
   },
   "foghorn:MarkFailedArtifactsDeleted@declared": {
-    "flags": ["MANY_READ_RPCS", "SLOW"],
-    "read_requests": 1393,
-    "rows_scanned": 4262
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "MANY_READ_RPCS", "READ_AMPLIFICATION", "SLOW"],
+    "read_requests": 1738,
+    "reason": "Background purge. Reads every failed artifact once through the status index and looks up what media it left; only what left none is marked, and those rows leave the scan.",
+    "rows_scanned": 5535
   },
   "foghorn:MarkFailedArtifactsDeleted@distributed": {
-    "flags": ["MANY_READ_RPCS", "SLOW"],
-    "read_requests": 1393,
-    "rows_scanned": 4262
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "MANY_READ_RPCS", "READ_AMPLIFICATION", "SLOW"],
+    "read_requests": 1738,
+    "reason": "Background purge. Reads every failed artifact once through the status index and looks up what media it left; only what left none is marked, and those rows leave the scan.",
+    "rows_scanned": 5535
   },
   "foghorn:OrphanGloballyStaleArtifactNodes@declared": {
     "flags": ["MANY_READ_RPCS", "SEQ_SCAN_LARGE", "SLOW"],
@@ -1348,6 +1350,30 @@
     "read_requests": 307,
     "reason": "Batched retention delete over the terminal-range index with indexed parent and unconsumed-creation anti-joins; one storage read per deleted row.",
     "rows_scanned": 2448
+  },
+  "foghorn:StorageNoRecordReclaimHolds@declared": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 28,
+    "reason": "An operator's reclaim asks this once per asset it is about to delete. Four of its tables have no index on the asset, and each is read whole.",
+    "rows_scanned": 51619
+  },
+  "foghorn:StorageNoRecordReclaimHolds@distributed": {
+    "flags": ["READ_AMPLIFICATION", "SEQ_SCAN_LARGE"],
+    "read_requests": 28,
+    "reason": "An operator's reclaim asks this once per asset it is about to delete. Four of its tables have no index on the asset, and each is read whole.",
+    "rows_scanned": 51619
+  },
+  "foghorn:StorageReclaimPendingUnder@declared": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads the key range of one asset's prefix. The fixture's keys all start with the bound prefix, so its range is the whole table.",
+    "rows_scanned": 9932
+  },
+  "foghorn:StorageReclaimPendingUnder@distributed": {
+    "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
+    "read_requests": 1,
+    "reason": "Reads the key range of one asset's prefix. The fixture's keys all start with the bound prefix, so its range is the whole table.",
+    "rows_scanned": 9932
   },
   "foghorn:ThumbnailResourceProducedByNode@declared": {
     "flags": ["INDEX_SCAN_AMPLIFICATION", "READ_AMPLIFICATION"],
