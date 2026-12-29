@@ -31,7 +31,7 @@ func plainRestoreFixture(t *testing.T, conn *sql.DB, dvr string, restoredMs int6
 		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
 		 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
 		 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
-		VALUES ($1, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1, 6, false, 0, 36000, 5, '{}',
+		VALUES ($1::text, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1::text, 6, false, 0, 36000, 5, '{}',
 		        NOW() - INTERVAL '3 hours', NOW() - INTERVAL '3 hours')`, dvr+"-ch", dvr, dvr+"-pb")
 	for seq, name := range []string{"0.ts", "1.ts", "2.ts", "3.ts", "4.ts", "5.ts"} {
 		status, ok := rows[name]
@@ -45,7 +45,7 @@ func plainRestoreFixture(t *testing.T, conn *sql.DB, dvr string, restoredMs int6
 		exec(`INSERT INTO foghorn.dvr_segments
 			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason,
 			 size_bytes, uploaded_at)
-			VALUES ($1, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, 'dvr/' || $1 || '/' || $2::text,
+			VALUES ($1::text, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, 'dvr/' || $1::text || '/' || $2::text,
 			        $4, $5, 10, NOW() - INTERVAL '4 hours')`, dvr, name, seq, status, reason)
 	}
 	attempt := "eeeeeeee-0000-0000-0000-" + dvr[len(dvr)-12:]

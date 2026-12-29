@@ -26,8 +26,8 @@ func TestPlainRestoreSettleRecordsWhatItsMediaHolds_RealPG(t *testing.T) {
 	conn := startRealPGForCleanup(t)
 	prevDB := control.GetDB()
 	control.SetDB(conn)
-	control.SetS3Client(settleS3Stub{})
-	t.Cleanup(func() { control.SetDB(prevDB); control.SetS3Client(nil) })
+	useControlS3Client(t, settleS3Stub{})
+	t.Cleanup(func() { control.SetDB(prevDB) })
 	ctx := t.Context()
 	const dvr = "plain-000000000002"
 	attempt := plainRestoreFixture(t, conn, dvr, 12000, map[string]string{
@@ -92,8 +92,8 @@ func TestPlainRestoreSettleRecordsTheFilesSpan_RealPG(t *testing.T) {
 	conn := startRealPGForCleanup(t)
 	prevDB := control.GetDB()
 	control.SetDB(conn)
-	control.SetS3Client(settleS3Stub{})
-	t.Cleanup(func() { control.SetDB(prevDB); control.SetS3Client(nil) })
+	useControlS3Client(t, settleS3Stub{})
+	t.Cleanup(func() { control.SetDB(prevDB) })
 	ctx := t.Context()
 	for _, c := range []struct {
 		dvr          string

@@ -69,8 +69,8 @@ func TestSegmentRepairSettleKeepsWhatTheMediaLacks_RealPG(t *testing.T) {
 	conn := startRealPGForCleanup(t)
 	prevDB := control.GetDB()
 	control.SetDB(conn)
-	control.SetS3Client(settleS3Stub{})
-	t.Cleanup(func() { control.SetDB(prevDB); control.SetS3Client(nil) })
+	useControlS3Client(t, settleS3Stub{})
+	t.Cleanup(func() { control.SetDB(prevDB) })
 	ctx := t.Context()
 	exec := func(query string, args ...any) {
 		t.Helper()
@@ -80,8 +80,9 @@ func TestSegmentRepairSettleKeepsWhatTheMediaLacks_RealPG(t *testing.T) {
 	}
 
 	const (
-		plainRestore  = "cccccccc-0000-0000-0000-00000000000a"
-		repairRestore = "cccccccc-0000-0000-0000-00000000000b"
+		// Attempt ids are unique across recordings: each case appends its index.
+		plainRestore  = "cccccccc-0000-0000-0000-0000000000a"
+		repairRestore = "cccccccc-0000-0000-0000-0000000000b"
 	)
 	type row struct {
 		name   string
@@ -111,8 +112,9 @@ func TestSegmentRepairSettleKeepsWhatTheMediaLacks_RealPG(t *testing.T) {
 		// The kept segment is awaited: its node may still upload it.
 		{"awaited", int64(5), 12000, false, row{"4.ts", 4, "uploaded", nil}, row{"3.ts", 3, "lost_local", control.DVRSegmentDropUploadUnfinished}},
 	}
-	for _, c := range cases {
+	for i, c := range cases {
 		t.Run(c.dvr, func(t *testing.T) {
+			plainRestore, repairRestore := fmt.Sprintf("%s%d", plainRestore, i), fmt.Sprintf("%s%d", repairRestore, i)
 			exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, stream_internal_name)
 				VALUES ($1, 'dvr', $2, 'completed', 'live')`, c.dvr, ledgerTenant)
 			exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status, origin_type, origin_id)
@@ -121,20 +123,20 @@ func TestSegmentRepairSettleKeepsWhatTheMediaLacks_RealPG(t *testing.T) {
 				(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
 				 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
 				 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
-				VALUES ($1, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1, 2, true, 0, $4::bigint, $5::bigint, '{}',
+				VALUES ($1::text, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1::text, 2, true, 0, $4::bigint, $5::bigint, '{}',
 				        NOW() - INTERVAL '3 hours', NOW() - INTERVAL '3 hours')`,
 				c.dvr+"-ch", c.dvr, c.dvr+"-pb", c.spanEndMs, c.maxSeq)
 			for _, r := range []row{{"0.ts", 0, "reclaimed", "chapter_reclaim"}, {"1.ts", 1, "reclaimed", "chapter_reclaim"}, c.settled, c.kept} {
 				exec(`INSERT INTO foghorn.dvr_segments
 					(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason,
 					 size_bytes, uploaded_at)
-					VALUES ($1, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, $1 || '/' || $2::text,
+					VALUES ($1::text, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, $1::text || '/' || $2::text,
 					        $4, $5, 10, NOW() - INTERVAL '2 hours')`, c.dvr, r.name, r.seq, r.status, r.reason)
 			}
 			restore := func(attempt string, agoMinutes int64, segmentRepair bool) {
 				exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
 					backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms, segment_repair)
-					VALUES ($1::uuid, $2, $3::text, $3::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
+					VALUES ($1::uuid, $2, $3::text, $3::text::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
 					        NOW() - $4::bigint * INTERVAL '1 minute', 18000, $5::boolean)`,
 					ledgerTenant, c.dvr+"-pb", attempt, agoMinutes, segmentRepair)
 			}

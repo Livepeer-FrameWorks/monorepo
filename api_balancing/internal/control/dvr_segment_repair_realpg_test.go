@@ -319,10 +319,17 @@ func TestSegmentRepairSettleNamesItsRestore_RealPG(t *testing.T) {
 	untouched("settle raced by a restore")
 
 	restore(finalRestore, "final", -time.Minute, true)
+	// The plain restores before it published media no record describes, so
+	// the settle records only what it names: 1.ts it filled, and 0.ts, which
+	// the CLI's probe of the published file finds there. Without 0.ts named,
+	// the chapter would lack its stored 0.ts and await a splice.
 	if attempt, repaired := planned(); attempt != finalRestore || len(repaired) != 2 || !repaired["1.ts"] || repaired["0.ts"] {
 		t.Errorf("plan: restore %q, lacking repaired %v; want %s and only 1.ts repaired", attempt, repaired, finalRestore)
 	}
-	if err := settle(finalRestore); err != nil {
+	if _, err := SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+		TenantId: repairTenant, DvrHash: "settle", ChapterId: "settle-ch", SegmentNames: []string{"1.ts"}, CoveredSegmentNames: []string{"0.ts"},
+		RestoreAttemptId: finalRestore,
+	}); err != nil {
 		t.Fatalf("settle by the latest segment-repair restore: %v", err)
 	}
 	var queued int

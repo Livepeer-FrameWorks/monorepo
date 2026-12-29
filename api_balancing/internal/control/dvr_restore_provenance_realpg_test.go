@@ -23,7 +23,7 @@ func restoreChapterSeed(seed repairSeed, dvr string, maxSeq, spanEndMs int64, se
 		(chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state, finalize_attempts,
 		 playback_artifact_hash, playback_id, segment_count, has_gaps, actual_media_start_ms, actual_media_end_ms,
 		 source_max_sequence, source_omitted_sequences, frozen_at, finalize_started_at)
-		VALUES ($1, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1, $4::integer, false, 0, $5::bigint, $6::bigint, '{}',
+		VALUES ($1::text, $2, 'fixed_interval', 60, 0, 60000, 'frozen', 1, $3, $1::text, $4::integer, false, 0, $5::bigint, $6::bigint, '{}',
 		        NOW() - INTERVAL '4 hours', NOW() - INTERVAL '4 hours')`, dvr+"-ch", dvr, dvr+"-pb", segmentCount, spanEndMs, maxSeq)
 	for name, st := range rows {
 		var seq int64
@@ -36,7 +36,7 @@ func restoreChapterSeed(seed repairSeed, dvr string, maxSeq, spanEndMs int64, se
 		}
 		seed.exec(`INSERT INTO foghorn.dvr_segments
 			(artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, s3_key, status, drop_reason, size_bytes, uploaded_at)
-			VALUES ($1, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, 'k/' || $1 || '/' || $2::text, $4, $5, 10,
+			VALUES ($1::text, $2::text, $3::bigint, $3::bigint * 6000, $3::bigint * 6000 + 6000, 6000, 'k/' || $1::text || '/' || $2::text, $4, $5, 10,
 			        NOW() - INTERVAL '5 hours')`, dvr, name, seq, st, reason)
 	}
 }
@@ -45,7 +45,7 @@ func (s repairSeed) restore(dvr, attempt string, agoMinutes int64, segmentRepair
 	s.t.Helper()
 	s.exec(`INSERT INTO foghorn.operator_asset_restores (tenant_id, artifact_hash, sha256, attempt_id, source_size_bytes,
 		backend_id, previous_object_key, candidate_key, actor_user_id, expires_at, committed_at, restored_duration_ms, segment_repair)
-		VALUES ($1::uuid, $2, $3::text, $3::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
+		VALUES ($1::uuid, $2, $3::text, $3::text::uuid, 100, 'b', 'old', 'new', 'op', NOW() + INTERVAL '1 day',
 		        NOW() - $4::bigint * INTERVAL '1 minute', 60000, $5::boolean)`, repairTenant, dvr+"-pb", attempt, agoMinutes, segmentRepair)
 }
 
@@ -63,26 +63,36 @@ func TestRecordedRestoreNeverOpensTheRequeue_RealPG(t *testing.T) {
 	t.Cleanup(func() { db, s3Client = prev, prevS3 })
 	ctx := t.Context()
 	seed := repairSeed{t: t, conn: conn}
-	const dvr, plain = "requeue-recorded", "cccccccc-0000-0000-0000-0000000000a1"
-	restoreChapterSeed(seed, dvr, 4, 30000, 5, map[string]string{
-		"0.ts": "uploaded", "1.ts": "uploaded", "2.ts": "uploaded", "3.ts": "uploaded", "4.ts": "uploaded", "5.ts": "uploaded",
-	})
-	seed.restore(dvr, plain, 60, false)
-	if _, err := SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
-		TenantId: repairTenant, DvrHash: dvr, ChapterId: dvr + "-ch", RestoreAttemptId: plain,
-		CoveredSegmentNames: []string{"0.ts", "1.ts", "2.ts", "3.ts", "4.ts"}, MediaStartMs: 0, MediaEndMs: 60000,
-	}); err != nil {
-		t.Fatalf("record the restore: %v", err)
-	}
-	if n, err := RebuildChaptersLackingStoredSegments(ctx, 50, logging.NewLogger()); err != nil || n != 0 {
-		t.Errorf("the periodic pass requeued %d chapters (err %v) whose media an operator restore replaced", n, err)
-	}
-	requeued, err := RefinalizeChaptersForStoredSegments(ctx, repairTenant, dvr, "", nil)
-	if err != nil || len(requeued) != 0 {
-		t.Errorf("requeued %v (err %v), want none: a ledger version would hold 6 segments, the restored file 10", requeued, err)
-	}
-	if st := repairChapterState(t, conn, dvr+"-ch"); st != "frozen" {
-		t.Errorf("chapter is %s, want frozen", st)
+	// Each query gets its own recording: the periodic pass requeues through
+	// the requeue query, so a chapter it took would leave nothing to judge.
+	for _, c := range []struct {
+		dvr, plain string
+		requeue    func(dvr string) (int, error)
+	}{
+		{"requeue-listed", "cccccccc-0000-0000-0000-0000000000a1", func(string) (int, error) {
+			return RebuildChaptersLackingStoredSegments(ctx, 50, logging.NewLogger())
+		}},
+		{"requeue-stored", "cccccccc-0000-0000-0000-0000000000a2", func(dvr string) (int, error) {
+			requeued, err := RefinalizeChaptersForStoredSegments(ctx, repairTenant, dvr, "", nil)
+			return len(requeued), err
+		}},
+	} {
+		restoreChapterSeed(seed, c.dvr, 4, 30000, 5, map[string]string{
+			"0.ts": "uploaded", "1.ts": "uploaded", "2.ts": "uploaded", "3.ts": "uploaded", "4.ts": "uploaded", "5.ts": "uploaded",
+		})
+		seed.restore(c.dvr, c.plain, 60, false)
+		if _, err := SettleDVRSegmentRepairChapter(ctx, &foghornpb.SettleDVRSegmentRepairChapterRequest{
+			TenantId: repairTenant, DvrHash: c.dvr, ChapterId: c.dvr + "-ch", RestoreAttemptId: c.plain,
+			CoveredSegmentNames: []string{"0.ts", "1.ts", "2.ts", "3.ts", "4.ts"}, MediaStartMs: 0, MediaEndMs: 60000,
+		}); err != nil {
+			t.Fatalf("%s: record the restore: %v", c.dvr, err)
+		}
+		if n, err := c.requeue(c.dvr); err != nil || n != 0 {
+			t.Errorf("%s: requeued %d chapters (err %v), want none: a ledger version would hold 6 segments, the restored file 10", c.dvr, n, err)
+		}
+		if st := repairChapterState(t, conn, c.dvr+"-ch"); st != "frozen" {
+			t.Errorf("%s: chapter is %s, want frozen", c.dvr, st)
+		}
 	}
 }
 
