@@ -38,6 +38,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
+	"github.com/sirupsen/logrus"
 )
 
 var mcpSessionIdentityChanges = promauto.NewCounter(prometheus.CounterOpts{
@@ -563,9 +564,7 @@ func (s *Server) registerAccessMiddleware() {
 				if err == nil {
 					result = filterMCPDiscovery(ctx, method, result, s.skipperClient)
 				}
-				s.logger.WithField("operation", opName).
-					WithField("auth_type", deriveAuthType(ctx)).
-					WithField("client_ip", clientIP).
+				s.mcpRequestLog(ctx, method, opName, req.GetParams()).
 					WithField("failed", err != nil).
 					Info("MCP discovery request")
 				return result, err
@@ -581,20 +580,21 @@ func (s *Server) registerAccessMiddleware() {
 					} else {
 						mcpToolDenialsTotal.WithLabelValues("unknown", "unknown_tool").Inc()
 					}
-					s.logRefusedMCPOperation(ctx, opName)
+					s.mcpRequestLog(ctx, method, opName, req.GetParams()).Warn("MCP operation not permitted")
 					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
 			if method == "resources/read" {
 				if err := authorizeMCPResource(ctx, mcpReadResourceURI(req.GetParams())); err != nil {
 					s.recordMCPDenial(ctx, method, opName, req.GetParams(), middleware.Refusal{Result: middleware.RefusalDenied})
-					s.logRefusedMCPOperation(ctx, "mcp:resources/read")
+					s.mcpRequestLog(ctx, method, opName, req.GetParams()).Warn("MCP operation not permitted")
 					return nil, s.refusedMCPCall(ctx, err)
 				}
 			}
 			if xPayment != "" && method == "tools/call" {
 				stripPayment, reject := mcpX402HeaderPolicy(strings.TrimPrefix(opName, "mcp:tools/call:"))
 				if reject {
+					s.mcpRequestLog(ctx, method, opName, req.GetParams()).Warn("MCP tool call with a payment header refused")
 					return nil, &jsonrpc.Error{
 						Code: -32015, Message: "x402 direct mutation execution unsupported",
 						Data: json.RawMessage(`{"code":"X402_MUTATION_DIRECT_EXECUTION_UNSUPPORTED","message":"use submit_payment to top up, then retry without the payment header"}`),
@@ -621,9 +621,7 @@ func (s *Server) registerAccessMiddleware() {
 				if method == "tools/call" {
 					mcpToolDenialsTotal.WithLabelValues(strings.TrimPrefix(opName, "mcp:tools/call:"), accessDenialReason(decision.Status)).Inc()
 				}
-				s.logger.WithField("operation", opName).
-					WithField("tenant_id", tenantID).
-					WithField("auth_type", deriveAuthType(ctx)).
+				s.mcpRequestLog(ctx, method, opName, req.GetParams()).
 					WithField("status", decision.Status).
 					WithField("duration_ms", time.Since(start).Milliseconds()).
 					Warn("MCP request denied")
@@ -669,10 +667,7 @@ func (s *Server) registerAccessMiddleware() {
 				mcpToolCallsTotal.WithLabelValues(toolName, string(policy.Risk), outcome).Inc()
 				mcpToolDurationSeconds.WithLabelValues(toolName, string(policy.Risk)).Observe(time.Since(start).Seconds())
 				mcpToolResultBytes.WithLabelValues(toolName).Observe(float64(mcpEncodedResultBytes(result)))
-				entry := s.logger.WithField("operation", opName).
-					WithField("tenant_id", ctxkeys.GetTenantID(ctx)).
-					WithField("user_id", ctxkeys.GetUserID(ctx)).
-					WithField("auth_type", deriveAuthType(ctx)).
+				entry := s.mcpRequestLog(ctx, method, opName, req.GetParams()).
 					WithField("duration_ms", time.Since(start).Milliseconds())
 				if err != nil {
 					entry.WithError(err).Warn("MCP tool call failed")
@@ -681,6 +676,11 @@ func (s *Server) registerAccessMiddleware() {
 				} else {
 					entry.WithField("result_bytes", mcpResultTextBytes(result)).Info("MCP tool call completed")
 				}
+			} else {
+				s.mcpRequestLog(ctx, method, opName, req.GetParams()).
+					WithField("duration_ms", time.Since(start).Milliseconds()).
+					WithField("failed", err != nil).
+					Info("MCP request")
 			}
 			if s.usageTracker != nil {
 				durationMs := uint64(time.Since(start).Milliseconds())
@@ -704,19 +704,33 @@ func (s *Server) registerAccessMiddleware() {
 	})
 }
 
-// logRefusedMCPOperation logs a call refused by its scope or role. The name of a
-// tool that does not exist is the caller's own text, so it is not logged.
-func (s *Server) logRefusedMCPOperation(ctx context.Context, opName string) {
-	if tool, isTool := strings.CutPrefix(opName, "mcp:tools/call:"); isTool {
-		if _, known := tools.ToolPolicyForName(tool); !known {
-			opName = "mcp:tools/call:unknown"
-		}
-	}
-	s.logger.WithField("operation", opName).
+// mcpRequestLog is the log entry of one request: its operation, the caller's
+// account and the address it came from.
+func (s *Server) mcpRequestLog(ctx context.Context, method, opName string, params mcp.Params) *logrus.Entry {
+	return s.logger.WithField("operation", mcpLoggedOperation(method, opName, params)).
 		WithField("tenant_id", ctxkeys.GetTenantID(ctx)).
+		WithField("user_id", ctxkeys.GetUserID(ctx)).
 		WithField("auth_type", deriveAuthType(ctx)).
-		WithField("client_ip", ctxkeys.GetClientIP(ctx)).
-		Warn("MCP operation not permitted")
+		WithField("client_ip", ctxkeys.GetClientIP(ctx))
+}
+
+// mcpLoggedOperation names a request's operation without the caller's own text:
+// an unregistered tool and an unknown resource are "unknown", and a resource
+// with an ID is named by its prefix.
+func mcpLoggedOperation(method, opName string, params mcp.Params) string {
+	switch method {
+	case "tools/call":
+		if _, known := tools.ToolPolicyForName(strings.TrimPrefix(opName, "mcp:tools/call:")); !known {
+			return "mcp:tools/call:unknown"
+		}
+	case "resources/read":
+		name, _, _ := mcpResourceTarget(mcpReadResourceURI(params))
+		if name == "" {
+			name = "unknown"
+		}
+		return "mcp:resources/read:" + name
+	}
+	return opName
 }
 
 // recordMCPDenial records one refused tool call or resource read under a name
