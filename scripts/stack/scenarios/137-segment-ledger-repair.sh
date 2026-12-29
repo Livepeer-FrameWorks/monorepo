@@ -157,7 +157,6 @@ for rank in $EDGE_RANKS $FOLDER_RANKS; do
   [ -z "$PREFIX" ] || object="${PREFIX%/}/$object"
   s3_delete "s3://$BUCKET/$object" || { fail "delete the stored copy of segment $rank"; finish; }
 done
-names_sql=$(printf "'%s'," "${LOST[@]}")
 # objects_gone <rank...>: succeeds once the bucket lists none of the ranks'
 # segment objects. A settle queues them for the staging cleanup worker, which
 # drains about once a minute.
@@ -299,8 +298,9 @@ check 'the rebuilt chapter is published as an operator repair' test \
 check 'the ledger has no gap left, only the two lost rows' test "$(ledger_gaps)/$(lost_rows)" = 0/2
 read -r JUMPS _ <<<"$(published_jumps)"
 check 'the published chapter has two jumps left' test "$JUMPS" = 2
-check "the restored rows' stored copies are reclaimed with the chapter" test \
-  "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${names_sql%,}) AND status <> 'reclaimed'")" = 0
+# Only the edge files are restored here; the folder rows stay lost_local.
+check "the edge-restored rows' stored copies are reclaimed with the chapter" test \
+  "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${edge_sql%,}) AND status <> 'reclaimed'")" = 0
 eventually 300 "the edge-restored segments' stored objects are deleted" objects_gone $EDGE_RANKS
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
