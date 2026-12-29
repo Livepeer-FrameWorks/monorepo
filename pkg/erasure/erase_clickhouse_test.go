@@ -76,19 +76,26 @@ func erasedAnalyticsTables(db *Database) []string {
 	})
 }
 
+// eraseAnalytics repeats the call until the account is erased, as Commodore's
+// worker does, and returns the last result with the rows of all calls added up.
 func eraseAnalytics(t *testing.T, conn *sql.DB, db *Database, tenant string) Result {
 	t.Helper()
-	for range 10 {
+	var deleted, anonymised int64
+	// A call starts at most analyticsAtOnce tables, and starts none while it waits for a refresh.
+	limit := 2 * len(db.Tables)
+	for range limit {
 		result, err := Erase(t.Context(), conn, db, Request{ID: uuid.NewString(), TenantID: tenant})
 		if err != nil {
 			t.Fatal(err)
 		}
+		deleted, anonymised = deleted+result.Deleted, anonymised+result.Anonymised
 		if result.Done() {
+			result.Deleted, result.Anonymised = deleted, anonymised
 			return result
 		}
 		t.Logf("not done: waiting %q, %d remaining", result.Waiting, result.Remaining())
 	}
-	t.Fatal("the account is not erased")
+	t.Fatalf("the account is not erased after %d calls", limit)
 	return Result{}
 }
 
