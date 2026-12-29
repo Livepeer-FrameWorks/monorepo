@@ -75,6 +75,8 @@ jobs:
               # The Go build job runs make test-remote-dev-job.
               - 'scripts/remote-dev*'
               - 'scripts/test-remote-dev-*'
+              - 'scripts/ansible-galaxy-cached.sh'
+              - 'scripts/test-ansible-galaxy-cached.sh'
               - 'api_network_observer/deploy/**'
               - 'ansible/requirements.yml'
               - 'ansible/requirements-github.yml'
@@ -316,6 +318,7 @@ jobs:
               - 'ansible/requirements.yml'
               - 'ansible/requirements-github.yml'
               - 'scripts/ansible-galaxy-deps.sh'
+              - 'scripts/ansible-galaxy-cached.sh'
               - 'cli/go.mod'
               - 'cli/go.sum'
               - 'cli/internal/releases/**'

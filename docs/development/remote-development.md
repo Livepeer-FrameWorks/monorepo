@@ -38,7 +38,10 @@ on the host until someone deletes it. The wrapper validates slot names and maps 
 `/srv/frameworks-dev/workspaces/<user>/<slot>/monorepo`. Sync removes stale files inside that slot
 only. It transfers unpublished commit objects first, checks out the exact local HEAD, and then
 mirrors tracked and untracked working-tree changes. Repository ignore rules keep local dependencies
-and secrets out of the transfer. Shared Go, pnpm, and Cargo caches live outside the slots.
+and secrets out of the transfer. Shared Go, pnpm, and Cargo caches live outside the slots, and so
+do the Ansible collections and roles: `make ansible-galaxy-install` copies them from
+`/srv/frameworks-dev/cache/<user>/ansible-galaxy/<hash of the requirements files>` once one job
+has fetched them, as CI restores them from its cache (`scripts/ansible-galaxy-cached.sh`).
 
 A job never runs in the slot itself. Submission checks out the slot's commit as a Git worktree in
 the job's own directory (`tree/`) and copies the slot's modified and untracked files into it, so

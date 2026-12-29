@@ -1084,6 +1084,7 @@ test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage test-remo
 	@bash $(CURDIR)/scripts/test-remote-dev-job.sh
 	@bash $(CURDIR)/scripts/test-remote-dev-tree.sh
 	@bash $(CURDIR)/scripts/test-remote-dev-sync.sh
+	@bash $(CURDIR)/scripts/test-ansible-galaxy-cached.sh
 
 test-remote-dev-storage:
 	@python3 $(CURDIR)/scripts/test-remote-dev-storage.py
@@ -2857,7 +2858,7 @@ ansible-lint-image:
 ansible-galaxy-install: ansible-lint-image
 	@echo "=== Installing Ansible collections ==="
 	@mkdir -p $(ANSIBLE_DIR)/$(ANSIBLE_CACHE_REL) $(ANSIBLE_DIR)/.cache/roles $(ANSIBLE_LOCAL_TEMP) $(ANSIBLE_HOME)
-	$(ANSIBLE_RUN) env $(ANSIBLE_ENV) $(CURDIR)/scripts/ansible-galaxy-deps.sh
+	$(CURDIR)/scripts/ansible-galaxy-cached.sh $(ANSIBLE_RUN) env $(ANSIBLE_ENV) $(CURDIR)/scripts/ansible-galaxy-deps.sh
 
 ansible-lint: ansible-galaxy-install
 	@echo "=== Linting frameworks.infra collection ==="

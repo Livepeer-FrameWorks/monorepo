@@ -85,6 +85,7 @@ export GOMODCACHE=/srv/frameworks-dev/cache/$remote_user/go-mod
 export PNPM_HOME=/srv/frameworks-dev/cache/$remote_user/pnpm-home
 export PNPM_STORE_DIR=/srv/frameworks-dev/cache/$remote_user/pnpm-store
 export CARGO_HOME=/srv/frameworks-dev/cache/$remote_user/cargo
+export ANSIBLE_GALAXY_CACHE=/srv/frameworks-dev/cache/$remote_user/ansible-galaxy
 export PATH="\$PNPM_HOME/bin:\$PNPM_HOME:\$HOME/go/bin:\$CARGO_HOME/bin:\$PATH"
 mkdir -p "\$GOCACHE" "\$GOMODCACHE" "\$PNPM_HOME/bin" "\$PNPM_STORE_DIR" "\$CARGO_HOME"
 EOF
