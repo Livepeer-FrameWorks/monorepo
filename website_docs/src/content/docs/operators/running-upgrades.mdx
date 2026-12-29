@@ -893,6 +893,12 @@ The first rollup pass after Periscope Ingest starts rebuilds every network
 rollup from the retained observations. Later passes rebuild only the buckets
 that received rows since the previous pass.
 
+## v0.3.26 Record what restored DVR chapters hold
+
+After every Foghorn replica runs v0.3.26, run `frameworks asset restore-segments <dvr> --apply`
+for each recording that `frameworks cluster diagnose unrecorded-restores` lists with an
+unrecorded restore. Until then a replica on the older version may still reclaim by the old rule.
+
 ## Rollback behavior
 
 When a service fails its readiness check after an upgrade, `cluster upgrade` and `release apply`
