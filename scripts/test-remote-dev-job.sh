@@ -173,6 +173,10 @@ mkdir -p "$fixture/remote/workspaces/fixture/job-test/monorepo/pkg" "$fixture/re
 cp "$repo/scripts/remote-dev-preflight.sh" "$fixture/remote/workspaces/fixture/job-test/monorepo/scripts/"
 cp "$repo/ansible/requirements-ci-molecule.txt" "$fixture/remote/workspaces/fixture/job-test/monorepo/ansible/"
 printf 'module fixture\n\ngo 1.27.0\n' > "$fixture/remote/workspaces/fixture/job-test/monorepo/pkg/go.mod"
+# A job runs in its own worktree of the slot's commit (remote-dev-jobs.sh).
+git -C "$fixture/remote/workspaces/fixture/job-test/monorepo" init -q
+git -C "$fixture/remote/workspaces/fixture/job-test/monorepo" add -A
+git -C "$fixture/remote/workspaces/fixture/job-test/monorepo" -c user.name=t -c user.email=t@t commit -qm fixture
 cat > "$fixture/bin/go" <<'GO'
 #!/usr/bin/env bash
 [[ "$*" == "env GOVERSION" ]] && echo "${REMOTE_DEV_TEST_GO_VERSION:-go1.27.4-X:nodwarf5}"
@@ -208,7 +212,7 @@ fi
 # The outer job may itself have a working Molecule installation. Give the
 # missing-tool case only the tools needed to submit, preflight and attach.
 mkdir -p "$fixture/base-bin" "$fixture/home"
-for tool in awk bash cat cp date dirname find flock git head id mkdir mktemp mv od rm seq setsid sleep sort tail tee timeout touch tr wc; do
+for tool in awk bash cat chmod cp date dirname find flock git head id mkdir mktemp mv od readlink rm sed seq setsid sleep sort stat tail tee timeout touch tr wc xargs; do
   ln -s "$(type -P "$tool")" "$fixture/base-bin/$tool"
 done
 set +e

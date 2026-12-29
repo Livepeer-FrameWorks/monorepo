@@ -72,6 +72,9 @@ jobs:
               - 'scripts/edge-dev-dist.sh'
               - 'scripts/resolve-mist-release.sh'
               - 'scripts/test-network-prober-install.sh'
+              # The Go build job runs make test-remote-dev-job.
+              - 'scripts/remote-dev*'
+              - 'scripts/test-remote-dev-*'
               - 'api_network_observer/deploy/**'
               - 'ansible/requirements.yml'
               - 'ansible/requirements-github.yml'

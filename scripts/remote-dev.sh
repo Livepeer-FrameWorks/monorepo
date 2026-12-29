@@ -13,6 +13,8 @@ Jobs:
   cancel <job>                     stop a job, queued or running; its command's own teardown runs
   queue                            running jobs, slots held outside the queue, waiting jobs and ETAs
   A job runs detached on the host: a dropped SSH connection never stops it.
+  A job runs in its own checkout of the slot as submitted, so the slot can be synced again at
+  once; use one slot per branch. The checkout goes when the job ends.
   Options:
     --class gate|stack|job|short   what the job needs (default: gate for verify-prepush,
                                    verify-schema-migrations, make test and make verify; stack for

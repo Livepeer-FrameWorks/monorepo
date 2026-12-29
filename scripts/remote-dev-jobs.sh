@@ -17,7 +17,24 @@
 #   output.log   append-only command output; every attempt starts with a header
 #   supervisor   "<pid> <process start time> <boot id>" of the supervising process
 #   state        preflight | queued: <position and reason> | running in lane <a|b>
+#   tree/        the job's own checkout of the slot as it was at submission
+#   tree.lock    held for as long as a process works in tree/
+#   kept         compose projects still up from tree/, which keep it (STACK_KEEP)
+#   stack/       the tree's .stack directory (stack evidence) once the tree is gone
 #   exit         the exit code, written last
+#
+# Job trees. A queued job can wait for hours, and a job that ran straight from
+# its slot changed under every later sync of that slot. So submission checks out
+# the slot's HEAD as a Git worktree in tree/ and copies over the slot's modified
+# and untracked files (what sync mirrored there); deletions carry over too. The
+# job runs in tree/, and the slot can be synced again at once. A job ends by
+# moving the tree's .stack into stack/ and removing the tree, whatever its exit
+# code. A tree stays only while a compose project brought up from it runs (its
+# containers' working_dir label names the tree): a later stack job of the same
+# slot then runs in that tree, brought to its own submitted state first, and the
+# tree goes when a job ends with no stack up from it. Every submission releases
+# the trees of jobs that ended without doing so (a lost supervisor, a stack
+# removed from outside a job).
 #
 # The supervisor runs in its own session with SIGHUP ignored, so a dropped SSH
 # connection ends only the attach that was watching it. Stopping a job is an
@@ -95,8 +112,154 @@ prune_jobs() {
   # Finished jobs keep their logs for two weeks after their last event.
   while IFS= read -r events; do
     dir=$(dirname "$events")
-    [[ -f $dir/exit ]] && rm -rf -- "$dir"
+    [[ -f $dir/exit && ! -e $dir/tree ]] && rm -rf -- "$dir"
   done < <(find "$jobs_root/$user_name" -mindepth 2 -maxdepth 2 -name events.log -mtime +"$retention_days" 2>/dev/null)
+}
+
+# Copies the working-tree changes of checkout $1 against its HEAD (modified and
+# untracked files, deletions) into checkout $2, which holds that HEAD.
+apply_changes() {
+  local from=$1 to=$2
+  (
+    cd "$from" || exit 1
+    { git ls-files -z --others --exclude-standard && git diff -z --name-only --no-renames --diff-filter=d HEAD; } |
+      xargs -0r cp -a --parents -t "$to" &&
+      git diff -z --name-only --no-renames --diff-filter=D HEAD | (cd "$to" && xargs -0r rm -f --)
+  )
+}
+
+# Creates $job_dir/tree from the slot checkout in the working directory.
+create_tree() {
+  local head
+  head=$(git rev-parse --verify HEAD 2>/dev/null) || {
+    printf 'remote-dev: %s is not a Git checkout with a commit; run scripts/remote-dev.sh sync %s first\n' "$PWD" "$slot" >&2
+    return 1
+  }
+  git worktree add --quiet --detach "$job_dir/tree" "$head" >/dev/null &&
+    apply_changes "$PWD" "$job_dir/tree" &&
+    head_commit=$head
+}
+
+# Stack files that outlive one run and belong to the slot: scheduling durations
+# and the scenarios each stack slot's last run failed (STACK_SCENARIOS=failed).
+# Copies them from checkout $1 to checkout $2; with $3 = keep, files already in
+# $2 stay.
+carry_stack_state() {
+  local from=$1/.stack to=$2/.stack file
+  [[ -d $from ]] || return 0
+  (
+    cd "$from" || exit 0
+    for file in scenario-durations.tsv slot-*/failed-scenarios.txt; do
+      [[ -f $file ]] || continue
+      [[ ${3:-} == keep && -e $to/$file ]] && continue
+      mkdir -p "$to/$(dirname "$file")" && cp -p "$file" "$to/$file"
+    done
+  )
+}
+
+# Prints the compose projects with containers brought up from directory $1;
+# fails when Docker cannot answer.
+stack_projects_from() {
+  command -v docker >/dev/null 2>&1 || return 0
+  local want listing project dir
+  want=$(readlink -m "$1")
+  listing=$(docker ps -a --filter label=com.docker.compose.project.working_dir \
+    --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null) ||
+    return 1
+  while read -r project dir; do
+    if [[ -n $dir && $(readlink -m "$dir") == "$want" ]]; then printf '%s\n' "$project"; fi
+  done <<<"$listing" | sort -u
+}
+
+# Releases the tree of job directory $1, whose tree.lock the caller holds: its
+# .stack moves into $2/stack, the slot keeps its lasting stack files, and Git
+# forgets the worktree. Returns 1, recording the projects in $1/kept, while a
+# stack brought up from the tree still runs; 2 when the tree could not go.
+release_tree() {
+  local owner=$1 evidence=$2 tree=$1/tree projects slot_repo
+  [[ -d $tree ]] || { rm -f "$owner/kept"; return 0; }
+  if ! projects=$(stack_projects_from "$tree"); then
+    projects='(unknown: docker ps failed)'
+  fi
+  if [[ -n $projects ]]; then
+    write_atomically "$owner/kept" "$projects"
+    return 1
+  fi
+  slot_repo=$(git -C "$tree" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+  slot_repo=${slot_repo%/.git}
+  [[ -z $slot_repo || ! -d $slot_repo ]] || carry_stack_state "$tree" "$slot_repo"
+  if [[ -d $tree/.stack ]]; then
+    if [[ -e $evidence/stack ]]; then
+      cp -a "$tree/.stack/." "$evidence/stack/" && rm -rf -- "$tree/.stack"
+    else
+      mv -- "$tree/.stack" "$evidence/stack"
+    fi
+  fi
+  if ! rm -rf -- "$tree" 2>/dev/null; then
+    chmod -R u+w -- "$tree" 2>/dev/null
+    rm -rf -- "$tree" 2>/dev/null || return 2
+  fi
+  [[ -z $slot_repo || ! -d $slot_repo ]] || git -C "$slot_repo" worktree prune 2>/dev/null
+  rm -f "$owner/kept"
+  return 0
+}
+
+# Releases the trees of this account's jobs that ended without releasing them:
+# a supervisor killed outright, or a kept stack removed from outside a job.
+reap_trees() {
+  local dir fd
+  for dir in "$jobs_root/$user_name"/*/; do
+    dir=${dir%/}
+    [[ -d $dir/tree && -f $dir/supervisor ]] || continue
+    supervisor_alive "$dir" && continue
+    exec {fd}>"$dir/tree.lock"
+    if flock -n "$fd" && release_tree "$dir" "$dir"; then
+      printf '%s tree released after the job ended\n' "$(now_iso)" >>"$dir/events.log"
+    fi
+    exec {fd}>&-
+  done
+}
+
+# Whether a command brings up, uses or removes a stack slot.
+uses_stack() {
+  case " $* " in
+    *verify-stack* | *scripts/stack/* | *stack-up* | *stack-down* | *STACK_REUSE=1*) return 0 ;;
+  esac
+  return 1
+}
+
+meta_value() {
+  sed -n "s/^$2=//p" "$1/meta"
+}
+
+# A stack job runs in the tree a finished job of its slot kept for a stack that
+# is still up, as it ran in the slot itself before job trees: compose's working
+# directory, the bind mounts and the stack slot's ownership all name that tree.
+# The kept tree is first brought to this job's own tree. Sets run_tree and
+# tree_owner when it does.
+adopt_kept_tree() {
+  local kept owner fd
+  # The most recently kept tree first.
+  while read -r _ kept; do
+    owner=${kept%/kept}
+    [[ $owner != "$job_dir" && -d $owner/tree && $(meta_value "$owner" slot) == "$slot" ]] || continue
+    exec {fd}>"$owner/tree.lock"
+    flock -n "$fd" || { exec {fd}>&-; continue; }
+    if ! (cd "$owner/tree" && git checkout --quiet --detach --force "$head_commit" && git clean -fdq) ||
+      ! apply_changes "$tree" "$owner/tree"; then
+      event "could not bring the stack tree kept by ${owner##*/} to this job's tree; running in its own tree"
+      exec {fd}>&-
+      continue
+    fi
+    carry_stack_state "$tree" "$owner/tree" keep
+    rm -rf -- "$tree"
+    git -C "$repo" worktree prune 2>/dev/null
+    run_tree=$owner/tree
+    tree_owner=$owner
+    event "running in the stack tree kept by ${owner##*/}"
+    printf 'remote-dev: running in the stack tree that job %s kept (%s)\n' "${owner##*/}" "$run_tree"
+    return 0
+  done < <(stat -c '%Y %n' "$jobs_root/$user_name"/*/kept 2>/dev/null | sort -rn)
 }
 
 launch_supervisor() {
@@ -119,24 +282,34 @@ cmd_submit() {
   (($#)) || fail "submit requires a command"
   mkdir -p "$jobs_root/$user_name" || fail "cannot create $jobs_root/$user_name"
   prune_jobs
+  reap_trees
   id="$(date -u +%Y%m%dT%H%M%SZ)-$slot-$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')"
   job_dir=$jobs_root/$user_name/$id
   mkdir -p "$job_dir/bin" || fail "cannot create $job_dir"
-  local script_dir
+  local script_dir head_commit=''
   script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
   cp "$script_dir"/remote-dev-jobs.sh "$script_dir"/remote-dev-job.sh "$script_dir"/remote-dev-preflight.sh "$job_dir/bin/" ||
     fail "cannot copy the job scripts into $job_dir"
+  if ! create_tree; then
+    rm -rf -- "$job_dir"
+    git worktree prune 2>/dev/null
+    fail "cannot check out the job's own tree of $PWD"
+  fi
   printf '%s\0' "$@" >"$job_dir/argv"
-  commit=$(git rev-parse HEAD 2>/dev/null || echo unknown)
+  commit=$head_commit
   [[ -z $(git status --porcelain --untracked-files=no 2>/dev/null | head -1) ]] || commit="$commit+changes"
   {
-    printf 'id=%q\nuser=%q\nslot=%q\nrepo=%q\ncommit=%q\nclass=%q\nmax_wait=%q\nsubmitted=%q\n' \
-      "$id" "$user_name" "$slot" "$PWD" "$commit" "$class" "$max_wait" "$(date +%s)"
+    printf 'id=%q\nuser=%q\nslot=%q\nrepo=%q\ntree=%q\nhead_commit=%q\ncommit=%q\nclass=%q\nmax_wait=%q\nsubmitted=%q\n' \
+      "$id" "$user_name" "$slot" "$PWD" "$job_dir/tree" "$head_commit" "$commit" "$class" "$max_wait" "$(date +%s)"
     printf 'command=%q\n' "$*"
   } >"$job_dir/meta"
   : >"$job_dir/output.log"
   event "submitted slot=$slot class=$class commit=$commit"
-  launch_supervisor
+  if ! (launch_supervisor); then
+    rm -rf -- "$job_dir"
+    git worktree prune 2>/dev/null
+    fail "job supervisor for $id did not start"
+  fi
   printf '%s\n' "$id"
 }
 
@@ -450,10 +623,27 @@ finish() {
     rm -f -- "$queue_dir/running/${job_dir##*/}"
     printf '%s %s %s %s\n' "$(date +%s)" "$class" "$((SECONDS - admitted_seconds))" "$status" >>"$queue_dir/history"
   fi
+  release_job_tree
   write_atomically "$job_dir/exit" "$status"
   event "ended rc=$status after ${elapsed}s"
   rm -f "$job_dir/state"
   exit "$status"
+}
+
+# Ends the job's use of its tree: removed, or kept for a stack still up from it.
+release_job_tree() {
+  [[ -n ${run_tree:-} ]] || return 0
+  cd / || return 0
+  release_tree "$tree_owner" "$job_dir"
+  case $? in
+    0) [[ ! -d $job_dir/stack ]] || printf 'remote-dev: stack evidence of this job: %s\n' "$job_dir/stack" ;;
+    1)
+      event "tree kept: compose projects $(tr '\n' ' ' <"$tree_owner/kept")are up from $run_tree"
+      printf 'remote-dev: kept %s for the stack still up from it (%s); the next stack job of slot %s runs there, and the job that takes the stack down removes the tree\n' \
+        "$run_tree" "$(tr '\n' ' ' <"$tree_owner/kept" | sed 's/ $//')" "$slot"
+      ;;
+    *) event "tree $run_tree could not be removed; the next submission retries" ;;
+  esac
 }
 
 on_signal() {
@@ -469,9 +659,14 @@ cmd_supervise() {
   job_dir=$1
   child=''
   started_seconds=$SECONDS
-  local repo=''
+  local repo='' tree='' head_commit=''
+  run_tree=''
+  tree_owner=$job_dir
   # shellcheck disable=SC1091
   source "$job_dir/meta" || exit 1
+  # Held, and inherited by the command, while this job works in its tree.
+  exec {tree_fd}>"$job_dir/tree.lock"
+  flock -n "$tree_fd" || exit 1
   trap '' HUP
   trap 'on_signal 143' TERM
   trap 'on_signal 130' INT
@@ -483,7 +678,9 @@ cmd_supervise() {
   rm -f "$job_dir/exit"
   printf '=== attempt %s %s job %s commit %s: %s ===\n' "$attempt" "$(now_iso)" "$id" "$commit" "$command"
   event "attempt $attempt started"
-  cd "$repo" || finish 1
+  # A job submitted before job trees has none and runs in the slot.
+  run_tree=${tree:-}
+  cd "${run_tree:-$repo}" || finish 1
   mapfile -d '' -t argv <"$job_dir/argv"
 
   write_atomically "$job_dir/state" preflight
@@ -510,8 +707,14 @@ cmd_supervise() {
     printf 'remote-dev: lane %s is %s on CPUs %s\n' "$lane" "$FW_LANE_SLICE" "${FW_LANE_CPUS:-all}"
   fi
 
+  if [[ -n $run_tree ]]; then
+    uses_stack "${argv[@]}" && adopt_kept_tree
+    cd "$run_tree" || finish 1
+    carry_stack_state "$repo" "$run_tree" keep
+  fi
   write_atomically "$job_dir/state" "running in lane $lane"
-  mkdir -p .stack && touch .stack/last-job
+  # The slot's last use, for storage maintenance's idle check.
+  mkdir -p "$repo/.stack" && touch "$repo/.stack/last-job"
   bash "$job_dir/bin/remote-dev-job.sh" "${REMOTE_DEV_JOB_TMP:-$base/cache/$user_name/job-tmp}" "${argv[@]}" </dev/null &
   child=$!
   wait "$child"
@@ -574,6 +777,9 @@ cmd_status() {
     find_job "$1"
     printf 'job:     %s\nstate:   %s\n' "${job_dir##*/}" "$(job_state "$job_dir")"
     sed -n 's/^\(user\|slot\|commit\|class\|command\)=/\1: /p' "$job_dir/meta"
+    [[ ! -d $job_dir/tree ]] || printf 'tree:    %s\n' "$job_dir/tree"
+    [[ ! -f $job_dir/kept ]] || printf 'kept for: %s\n' "$(tr '\n' ' ' <"$job_dir/kept")"
+    [[ ! -d $job_dir/stack ]] || printf 'stack evidence: %s\n' "$job_dir/stack"
     printf '%s\n' '--- events' && cat "$job_dir/events.log"
     printf '%s\n' '--- last output' && tail -n 20 "$job_dir/output.log"
     return 0

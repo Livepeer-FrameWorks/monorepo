@@ -1082,6 +1082,7 @@ test-remote-dev-attach:
 
 test-remote-dev-job: test-stack-slot-ownership test-remote-dev-storage test-remote-dev-attach
 	@bash $(CURDIR)/scripts/test-remote-dev-job.sh
+	@bash $(CURDIR)/scripts/test-remote-dev-tree.sh
 	@bash $(CURDIR)/scripts/test-remote-dev-sync.sh
 
 test-remote-dev-storage:

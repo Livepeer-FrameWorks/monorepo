@@ -32,12 +32,24 @@ use ansible-core 2.21 in CI. To select a dedicated installation for those
 tests, pass `FRAMEWORKS_ANSIBLE_PLAYBOOK` with its absolute executable path.
 A failed check exits 78 and names the repair.
 
-Use a distinct slot for each agent conversation or branch. The wrapper validates slot names and
-maps each one to `/srv/frameworks-dev/workspaces/<user>/<slot>/monorepo`. Sync removes stale files
-inside that slot only. It transfers unpublished commit objects first, checks out the exact local
-HEAD, and then mirrors tracked and untracked working-tree changes. Repository ignore rules keep
-local dependencies and secrets out of the transfer. Shared Go, pnpm, and Cargo caches live outside
-the slots.
+Use one slot per branch, and keep using it: sync it again whenever the branch changes, even
+while its jobs wait or run. Do not create a slot per run; every slot is a full checkout that stays
+on the host until someone deletes it. The wrapper validates slot names and maps each one to
+`/srv/frameworks-dev/workspaces/<user>/<slot>/monorepo`. Sync removes stale files inside that slot
+only. It transfers unpublished commit objects first, checks out the exact local HEAD, and then
+mirrors tracked and untracked working-tree changes. Repository ignore rules keep local dependencies
+and secrets out of the transfer. Shared Go, pnpm, and Cargo caches live outside the slots.
+
+A job never runs in the slot itself. Submission checks out the slot's commit as a Git worktree in
+the job's own directory (`tree/`) and copies the slot's modified and untracked files into it, so
+the job runs exactly what the slot held when it was submitted. A later sync changes neither a
+queued nor a running job. The tree shares the slot's Git objects, so it costs a checkout of the
+tracked files (about 350 MB and one second) and holds no dependencies or build outputs: the job
+installs and builds into it from the shared Go and pnpm caches. When the job ends, by success,
+failure, cancel, a preflight refusal or `--max-wait`, the tree is removed and its `.stack`
+directory moves to the job directory as `stack/`. The tree of a job whose supervisor was killed
+(host reboot) is removed by the next submission. A slot holds the Git objects of its jobs' trees:
+delete a slot only when none of its jobs is queued, running or keeping a stack.
 
 ### The queue
 
@@ -118,15 +130,16 @@ scripts/remote-dev.sh cancel <job>                         # TERM to the command
 Every job keeps a directory under `/srv/frameworks-dev/cache/jobs/<user>/<job>` with its
 submission facts (`meta`), an append-only `events.log` (submitted, admitted, ended with the exit
 code), the append-only `output.log` whose attempts each start with a `=== attempt N ... ===`
-header, and an `exit` file written last. A job runs the remote-dev scripts as they were at
-submission, so a later `sync` of the slot does not change a running job. Finished jobs are kept for
-14 days. Jobs read no standard input. If the host reboots or the supervisor is killed outright, the
+header, and an `exit` file written last. A job runs the remote-dev scripts and the tree as they were at
+submission, so a later `sync` of the slot does not change a queued or running job. Finished jobs
+are kept for 14 days. Jobs read no standard input. If the host reboots or the supervisor is killed outright, the
 job has no exit file: `attach` and `status` report it as `lost` (exit 70) instead of waiting.
 
 Each job owns a private temporary directory under the developer cache and sets `TMPDIR` and
 `GOTMPDIR` to it. Completion, failure and a cancel stop the command's process group before
 deleting its temporary files; a hangup does not. Background children belong to that job and
-stop when it ends. Keep durable diagnostics in the slot's `.stack` directory. Do not override
+stop when it ends. Keep durable diagnostics in the tree's `.stack` directory, which the job
+directory keeps as `stack/` (`status <job>` names it). Do not override
 temporary paths with persistent ad hoc cache directories; Go, pnpm, and Cargo caches already
 persist separately. Environment generation, compose verification and test selection honor the
 configured shared Go cache. An uncatchable host/process kill can still require orphan cleanup.
@@ -135,7 +148,10 @@ Admission budgets 48 GB of free workspace disk and 16 GB of available memory per
 counting slots held outside the queue (`REMOTE_DEV_MIN_FREE_GB` overrides the disk budget). The
 first job needs 48 GB free, a second needs 96 GB, and a third needs 144 GB. Admissions share a
 lock so simultaneous starts cannot reuse one allocation. A job short of memory or disk waits in
-the queue and says so in `status` and `queue`; it starts when a running job ends or space comes free. Check
+the queue and says so in `status` and `queue`; it starts when a running job ends or space comes free.
+The budget is measured on the filesystem that holds the job trees and the slots: a queued job's
+tree already occupies its space when admission measures, and the tree's builds count against the
+job's own 48 GB. Check
 `/srv/frameworks-dev`, not `/`: the build disk can be full while the OS disk
 has space. This admission budget is not a filesystem quota for running jobs.
 Use `storage <slot> --usage` to identify the actual devices and filesystem sizes;
@@ -160,7 +176,7 @@ Without a wait allowance, an occupied slot returns 75. Do not invoke maintenance
 inside `remote-dev.sh run`, which already owns one of those locks.
 
 Maintenance removes only ignored dependencies and generated outputs from
-workspaces idle for three days. Process working directories, container bind mounts,
+workspaces idle for three days; job trees are not workspaces and go with their jobs. Process working directories, container bind mounts,
 the invoking workspace and explicit `--keep-workspace` names protect a workspace.
 Source, Git history, `.stack` evidence and native install archives are retained.
 New runs update `.stack/last-job` for the retention check.
@@ -244,7 +260,7 @@ compose profile `selfhosted`).
   scenario and is named. With no change, and on staging, the run takes every default scenario.
   `python3 scripts/stack/tags.py affected scripts/stack/scenarios` prints the selection alone.
 - `STACK_SCENARIOS` selects `default` (the full default set), `smoke`, `failed` (what the slot's last
-  run failed), `manual` (long outage and load scenarios, which no change selects by itself), `all`,
+  run failed; every job tree starts with its slot's last failed lists and scheduling durations), `manual` (long outage and load scenarios, which no change selects by itself), `all`,
   `affected:<base>`, or numbers such as `01,04`.
 - `STACK_REPEAT=N` runs each selected scenario N times, recording every attempt and its own log
   verdict. Use it to reproduce intermittent races; a failed attempt stays failed.
@@ -253,11 +269,19 @@ compose profile `selfhosted`).
   release candidate run.
 - `STACK_KEEP=1` leaves the slot running for inspection; `STACK_REUSE=1` runs scenarios against a
   slot that is already up. `make stack-down` removes its containers, volumes and slot-owned build
-  images; an edge image still referenced by a container is retained.
+  images; an edge image still referenced by a container is retained. A stack runs from its job's
+  tree (compose's working directory and every bind mount point there), so a job whose stack is
+  still up when it ends keeps its tree, and says so. The next job of the same slot whose command
+  uses a stack (`verify-stack`, `stack-up`, `stack-down`, `scripts/stack/`, `STACK_REUSE=1`) runs in
+  that kept tree, brought to its own submitted state first, just as such a job used to run in the
+  slot after a sync. The job that ends with no stack up from the tree (a run without
+  `STACK_KEEP`, or `make stack-down`) removes it; so does the next submission once the stack is
+  gone by other means.
 - `STACK_SLOT=N` runs independent slots side by side on the same host. A slot number belongs to
   one workspace at a time on the host's Docker engine: `make verify-stack`, `make stack-up`, and
   `make stack-down` from another workspace refuse a slot that is up or coming up elsewhere and name
-  the workspace holding it. Pick a different `STACK_SLOT`, or free it from that workspace.
+  the workspace holding it; for a stack a job brought up, that is the job's tree
+  (`/srv/frameworks-dev/cache/jobs/<user>/<job>/tree`). Pick a different `STACK_SLOT`, or free it from that workspace.
 
 `make verify-mist-vod-idle` checks the first HLS segment across VOD input idle
 shutdown. Set `MIST_CONTRACT_IMAGE` to the immutable Mist image under test and
@@ -276,8 +300,9 @@ scripts/remote-dev.sh run stack-1 bash -lc 'STACK_SLOT=1 STACK_REUSE=1 STACK_KEE
 
 `MIST_STRESS_RUNS` defaults to 4 and `MIST_STRESS_CPU_WORKERS` to 2. Pass
 `MIST_SOURCE_DIR` when bringing up a fresh slot; for `STACK_REUSE=1`, the
-existing slot's Mist build is used. A failed stack run keeps its compose logs
-under the slot's `.stack/` directory for diagnosis.
+existing slot's Mist build is used. A failed stack run keeps its compose logs and
+scenario state in the job directory, `/srv/frameworks-dev/cache/jobs/<user>/<job>/stack/slot-N/`
+(`compose.log`, `runner-state/`, `scenario-logs/`), for diagnosis.
 
 Default scenario 48 provisions two system-owned managed executable inputs with
 expiring cluster-access grants. In both directions it opens the public playback
