@@ -289,3 +289,21 @@ func TestStoredObjectExistsTellsA404FromOtherAnswers(t *testing.T) {
 		}
 	}
 }
+
+// When storage has no object for any of a chapter's stored copies, nothing
+// deletable is left: the file is placed by its timestamps, as in a chapter
+// without stored copies, and the rows without an object stay lacking.
+func TestCoveragePlacesByTimestampsWhenNoStoredCopyHasAnObject(t *testing.T) {
+	c := newContentCase(4, 0, 3)
+	// 2.ts and 3.ts have no stored copy; 0.ts and 1.ts name copies that are gone.
+	c.rows[2].DownloadUrl, c.rows[3].DownloadUrl = "", ""
+	c.failing = map[string]error{"https://storage.test/0.ts": errNoStoredObject, "https://storage.test/1.ts": errNoStoredObject}
+	fake, out := c.record(t)
+	s := onlySettle(t, fake, out)
+	if want := []string{"2.ts", "3.ts"}; !slices.Equal(s.GetCoveredSegmentNames(), want) {
+		t.Fatalf("covered %v, want %v: 0.ts and 1.ts have no object", s.GetCoveredSegmentNames(), want)
+	}
+	if s.GetMediaStartMs() != 50000 || s.GetMediaEndMs() != 74000 {
+		t.Fatalf("span [%d,%d), want [50000,74000)", s.GetMediaStartMs(), s.GetMediaEndMs())
+	}
+}

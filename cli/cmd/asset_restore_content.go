@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -241,8 +242,9 @@ type filePlacement struct {
 // place, so no copy is ever reclaimed on timestamps alone. A row whose copy
 // storage has no object for (errNoStoredObject) is compared with nothing and
 // not named; any other failure to read a copy fails the placement. The place itself
-// comes from that content; only a chapter without any stored copy, where a
-// wrong name deletes nothing, is placed by timestamps (fileLedgerOffset).
+// comes from that content; only a chapter without any stored copy, or whose
+// copies storage has no object for, where a wrong name deletes nothing, is
+// placed by timestamps (fileLedgerOffset).
 func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (filePlacement, error) {
 	var stored []*foghornpb.DVRSegmentRepairRow
 	for _, r := range rows {
@@ -291,8 +293,20 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		}
 		compared = append(compared, contents[i])
 	}
+	// With no object left for any copy nothing deletable remains: the file is
+	// placed by timestamps, and the rows without an object stay lacking.
 	if len(compared) == 0 {
-		return filePlacement{noObject: noObject, reason: "storage has no object for any of the chapter's stored segments, so none can be compared"}, nil
+		offset, ok := fileLedgerOffset(tracks[0], rows)
+		if !ok {
+			return filePlacement{noObject: noObject, reason: "storage has no object for any of the chapter's stored segments, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
+		}
+		placement := filePlacement{offsetMs: offset, noObject: noObject}
+		for _, name := range coveredLedgerRows(tracks, rows, offset) {
+			if !slices.Contains(noObject, name) {
+				placement.covered = append(placement.covered, name)
+			}
+		}
+		return placement, nil
 	}
 	proof := proveByContent(file, compared)
 	if proof.reason != "" {
