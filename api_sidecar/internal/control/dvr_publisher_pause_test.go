@@ -1,6 +1,7 @@
 package control
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -40,9 +41,14 @@ func TestDVRSourceMediaFromMistHealth(t *testing.T) {
 			"opus 2ch":{"codec":"opus","rate":48000,"channels":2,"source":"Invalid track 1"}}}}}`, dvrSourceMediaPaused},
 		{"online buffer without tracks", `{"active_streams":{"live+abc":{"status":"Online","health":{"tracks":null,"jitter":0}}}}`, dvrSourceMediaPaused},
 		{"online buffer without health", `{"active_streams":{"live+abc":{"status":"Online"}}}`, dvrSourceMediaUnknown},
-		{"buffer shutting down", `{"active_streams":{"live+abc":{"status":"Shutting down","health":{"tracks":null}}}}`, dvrSourceMediaUnknown},
-		{"stream not active", `{"active_streams":null}`, dvrSourceMediaUnknown},
+		{"buffer shutting down", `{"active_streams":{"live+abc":{"status":"Shutting down","health":{"tracks":null}}}}`, dvrSourceMediaEnded},
+		{"buffer offline", `{"active_streams":{"live+abc":{"status":"Offline"}}}`, dvrSourceMediaEnded},
+		{"stream not active", `{"active_streams":null}`, dvrSourceMediaEnded},
+		{"stream not listed", `{"active_streams":{"live+other":{"status":"Online"}}}`, dvrSourceMediaEnded},
 		{"buffer waiting for data", `{"active_streams":{"live+abc":{"status":"Waiting for data","health":{"tracks":null}}}}`, dvrSourceMediaUnknown},
+		{"buffer initializing", `{"active_streams":{"live+abc":{"status":"Initializing"}}}`, dvrSourceMediaUnknown},
+		{"buffer booting", `{"active_streams":{"live+abc":{"status":"Booting"}}}`, dvrSourceMediaUnknown},
+		{"answer without the stream list", `{}`, dvrSourceMediaUnknown},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -52,6 +58,11 @@ func TestDVRSourceMediaFromMistHealth(t *testing.T) {
 			}
 		})
 	}
+	t.Run("API call fails", func(t *testing.T) {
+		if got := mistDVRSourceMedia(&fakeActiveStreams{err: errors.New("timeout")})(stream); got != dvrSourceMediaUnknown {
+			t.Fatalf("source media = %v, want unknown", got)
+		}
+	})
 }
 
 // pausedPublisherDVR is a recording that wrote segments and whose writer is gone from
@@ -75,12 +86,7 @@ func pausedPublisherDVR(t *testing.T, media *dvrSourceMedia) (*DVRManager, *erro
 	dm := &DVRManager{
 		logger: logging.NewLogger(), jobs: map[string]*DVRJob{dvrHash: job}, mistClient: mc,
 		sourceMedia: func(string) dvrSourceMedia { return *media },
-		sourceState: func(string) ipcpb.DVRSourceState {
-			if *media == dvrSourceMediaUnknown {
-				return ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED
-			}
-			return ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE
-		},
+		sourceState: func(string) ipcpb.DVRSourceState { return sourceStateOf(*media) },
 	}
 	return dm, mc, job, &stops
 }
@@ -166,7 +172,7 @@ func TestMaintainPushStatus_SourceEndWhilePausedCompletesRecording(t *testing.T)
 	dm, mc, job, stops := pausedPublisherDVR(t, &media)
 	dm.maintainPushStatus(job)
 
-	media = dvrSourceMediaUnknown
+	media = dvrSourceMediaEnded
 	dm.maintainPushStatus(job)
 
 	if len(*stops) != 1 || (*stops)[0].GetStatus() != "success" || (*stops)[0].GetSourceState() != ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED {
@@ -174,6 +180,47 @@ func TestMaintainPushStatus_SourceEndWhilePausedCompletesRecording(t *testing.T)
 	}
 	if _, kept := dm.jobs[job.DVRHash]; kept || mc.startCalls != 0 {
 		t.Fatalf("job kept=%v, PushStart calls %d; want the job removed and no writer", kept, mc.startCalls)
+	}
+}
+
+// A recording waiting for its publisher ends only on Mist's definite report that its source ended.
+// A failed or timed-out API call, or a buffer still initializing, booting or waiting for data, says
+// nothing about the source, and ending the recording on it loses the media the publisher sends when
+// it resumes.
+func TestMaintainPushStatus_HeldRecordingWaitsThroughUnclearSourceState(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reader *fakeActiveStreams
+	}{
+		{"API call fails", &fakeActiveStreams{err: errors.New("context deadline exceeded")}},
+		{"buffer initializing", &fakeActiveStreams{body: `{"active_streams":{"live+x":{"status":"Initializing"}}}`}},
+		{"buffer waiting for data", &fakeActiveStreams{body: `{"active_streams":{"live+x":{"status":"Waiting for data","health":{"tracks":null}}}}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			media := dvrSourceMediaPaused
+			dm, mc, job, stops := pausedPublisherDVR(t, &media)
+			dm.maintainPushStatus(job)
+			if !job.awaitingPublisher {
+				t.Fatal("the paused recording is not held")
+			}
+
+			dm.sourceMedia = mistDVRSourceMedia(tc.reader)
+			dm.sourceState = mistDVRSourceState(tc.reader)
+			for range 3 {
+				dm.maintainPushStatus(job)
+			}
+			if len(*stops) != 0 || dm.jobs[job.DVRHash] != job || mc.startCalls != 0 {
+				t.Fatalf("%d stop reports, job kept %v, %d writers; want the recording still held", len(*stops), dm.jobs[job.DVRHash] == job, mc.startCalls)
+			}
+
+			ended := &fakeActiveStreams{body: `{"active_streams":null}`}
+			dm.sourceMedia = mistDVRSourceMedia(ended)
+			dm.sourceState = mistDVRSourceState(ended)
+			dm.maintainPushStatus(job)
+			if len(*stops) != 1 || (*stops)[0].GetStatus() != "success" {
+				t.Fatalf("source ended: reports %v, want one success report", *stops)
+			}
+		})
 	}
 }
 
@@ -227,7 +274,7 @@ func TestMaintainPushStatus_SourceEndWhilePausedReportsWriterEnd(t *testing.T) {
 
 	clock = clock.Add(3 * time.Minute)
 	dm.maintainPushStatus(job)
-	media = dvrSourceMediaUnknown
+	media = dvrSourceMediaEnded
 	dm.maintainPushStatus(job)
 
 	if len(*stops) != 1 || (*stops)[0].GetEndedAt() != writerEnd.Unix() {
@@ -263,5 +310,17 @@ func TestMaintainPushStatus_RecordingWithMediaReportsItsStopTime(t *testing.T) {
 		if len(*stops) != 1 || (*stops)[0].GetEndedAt() != clock.Unix() {
 			t.Fatalf("resumed=%v: want one report ending at %d, got %v", resumed, clock.Unix(), *stops)
 		}
+	}
+}
+
+// sourceStateOf is the stop report's source state a test's source media stands for.
+func sourceStateOf(media dvrSourceMedia) ipcpb.DVRSourceState {
+	switch media {
+	case dvrSourceMediaEnded:
+		return ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED
+	case dvrSourceMediaUnknown:
+		return ipcpb.DVRSourceState_DVR_SOURCE_STATE_UNSPECIFIED
+	default:
+		return ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE
 	}
 }

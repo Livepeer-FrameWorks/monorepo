@@ -258,7 +258,7 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 		}
 	}
 	if len(names) == 0 {
-		return nil
+		return adoptRecordingWithoutSegments(ctx, dvrHash, dvrDir, logger)
 	}
 
 	// Ask Foghorn for current ledger state, batched.
@@ -421,6 +421,26 @@ func reconcileSingleDVR(ctx context.Context, dvrHash, dvrDir string, logger logg
 	// The ledger now holds what the directory could give it; a recording Foghorn still has open on this
 	// node whose writer is gone continues from here.
 	adoptWriterlessDVR(dvrHash, dvrDir, recordingStatus, recordingNode, logger)
+	return nil
+}
+
+// adoptRecordingWithoutSegments hands a recording directory that holds no segment yet to the adoption:
+// a Helmsman that restarted before its recording's first segment, while Mist runs no writer for it, has
+// nothing to ledger, and Foghorn ends the recording only when its source ends, so without adoption it
+// would record nothing while the publisher sends. Only a directory of a recording this node started
+// (its job metadata) whose stop it has not reported asks Foghorn.
+func adoptRecordingWithoutSegments(ctx context.Context, dvrHash, dvrDir string, logger logging.Logger) error {
+	if _, ok := readDVRJobMeta(dvrDir); !ok {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(dvrDir, dvrStopReportedFile)); err == nil {
+		return nil
+	}
+	status, nodeID, err := LookupDVRRecordingState(ctx, dvrHash)
+	if err != nil {
+		return fmt.Errorf("recording state lookup: %w", err)
+	}
+	adoptWriterlessDVR(dvrHash, dvrDir, status, nodeID, logger)
 	return nil
 }
 

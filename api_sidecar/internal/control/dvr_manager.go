@@ -217,6 +217,10 @@ type DVRManager struct {
 	// adoptedSendFunc delivers the reports of jobs rebuilt after a restart (nil = the control stream);
 	// tests read them here.
 	adoptedSendFunc func(*ipcpb.ControlMessage)
+	// endReporting holds the recordings whose job ended on this node and whose stop report has not yet
+	// been written down in the recording's directory (dvrStopReportedFile): the adoption of a writerless
+	// recording reads both. Guarded by mutex.
+	endReporting map[string]struct{}
 	// nowFn is the clock (nil = time.Now); tests inject a controllable clock so the
 	// time-based absence grace/interval and the push-confirmation windows are
 	// deterministic.
@@ -1670,12 +1674,39 @@ func (dm *DVRManager) newRecoveredDVRJobLocked(dir localDVRDirectory, meta dvrJo
 // gone and a stop has nothing to stop.
 const dvrNoWriter = -1
 
+// dvrStopReportedFile marks a recording directory whose stop this node reported. It is written before
+// the report is handed to the control stream, whose durable outbox keeps an undelivered report across a
+// restart, so a recording this node ended is never taken back while Foghorn has not yet processed the
+// report and still reads it 'recording'.
+const dvrStopReportedFile = "stop-reported"
+
+// noteEndReportingLocked records that job's recording ended on this node and its stop report follows.
+// Callers hold dm.mutex and call it where they take the job out of the manager, so no adoption pass
+// sees the recording without a job and without this note.
+func (dm *DVRManager) noteEndReportingLocked(dvrHash string) {
+	if dm.endReporting == nil {
+		dm.endReporting = make(map[string]struct{})
+	}
+	dm.endReporting[dvrHash] = struct{}{}
+}
+
+// recordingEndReported says whether this node reported the stop of the recording in outputDir, or is
+// about to. Callers hold dm.mutex.
+func (dm *DVRManager) recordingEndReportedLocked(dvrHash, outputDir string) bool {
+	if _, reporting := dm.endReporting[dvrHash]; reporting {
+		return true
+	}
+	_, err := os.Stat(filepath.Join(outputDir, dvrStopReportedFile))
+	return err == nil
+}
+
 // adoptWriterlessRecording takes back, after a restart, a recording whose writer Mist no longer runs,
 // when Foghorn's restart answer says the recording is open and dispatched to this node. A recording
 // still 'recording' waits held for its publisher and resumes on a new writer when the media returns;
 // one 'stopping' was asked to end, so it ledgers what it holds and reports its stop. A recording with a
 // writer in Mist is recovered from the push list instead, and nothing is adopted on an answer without
-// the recording's state.
+// the recording's state, nor a recording whose stop this node reported (Foghorn reads it 'recording'
+// until it processes the report).
 func (dm *DVRManager) adoptWriterlessRecording(dir localDVRDirectory, status, nodeID string, logger logging.Logger) bool {
 	if status != "recording" && status != "stopping" {
 		return false
@@ -1695,7 +1726,7 @@ func (dm *DVRManager) adoptWriterlessRecording(dir localDVRDirectory, status, no
 		return false
 	}
 	dm.mutex.Lock()
-	if _, active := dm.jobs[dir.dvrHash]; active {
+	if _, active := dm.jobs[dir.dvrHash]; active || dm.recordingEndReportedLocked(dir.dvrHash, dir.outputDir) {
 		dm.mutex.Unlock()
 		return false
 	}
@@ -1706,6 +1737,7 @@ func (dm *DVRManager) adoptWriterlessRecording(dir localDVRDirectory, status, no
 		job.Status = "completed"
 		job.pushGeneration++
 		delete(dm.jobs, dir.dvrHash)
+		dm.noteEndReportingLocked(dir.dvrHash)
 		ClearDVRSourceOverride(job.StreamName)
 		dm.mutex.Unlock()
 		dm.syncNewSegments(job)
@@ -2000,6 +2032,7 @@ func (dm *DVRManager) stopRecording(dvrHash string, sendFunc func(*ipcpb.Control
 	dm.mutex.Lock()
 	streamName := job.StreamName
 	delete(dm.jobs, dvrHash)
+	dm.noteEndReportingLocked(dvrHash)
 	ClearDVRSourceOverride(streamName)
 	dm.mutex.Unlock()
 
@@ -2458,6 +2491,7 @@ func (dm *DVRManager) monitorJob(job *DVRJob) {
 				streamName := job.StreamName
 				job.Status = "failed"
 				job.pushGeneration++
+				dm.noteEndReportingLocked(job.DVRHash)
 				dm.mutex.Unlock()
 				if stopPushID > 0 {
 					if stopErr := dm.mistClient.PushStop(stopPushID); stopErr != nil {
@@ -2722,6 +2756,10 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 	// afresh on a source without media, a recording that fails with no playable
 	// segments. The recording waits instead, resumes on a new writer appending to its
 	// playlist when the media returns, and ends with its segments when the source does.
+	//
+	// A held recording ends only on Mist's report that its source ended. An answer that
+	// does not say (a failed API call, a buffer still initializing or waiting for data)
+	// keeps it waiting: the publisher may still resume into it.
 	resumeAfterPause := false
 	if !pushFound && segmentCount > 0 {
 		switch sourceMedia() {
@@ -2730,6 +2768,10 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			return
 		case dvrSourceMediaPresent:
 			resumeAfterPause = awaitingPublisher && retryCount < maxRetries
+		case dvrSourceMediaUnknown:
+			if awaitingPublisher {
+				return
+			}
 		}
 	}
 
@@ -2744,6 +2786,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			job.Status = "completed"
 			job.pushGeneration++
 			delete(dm.jobs, job.DVRHash)
+			dm.noteEndReportingLocked(job.DVRHash)
 			ClearDVRSourceOverride(job.StreamName)
 		}
 		dm.mutex.Unlock()
@@ -2854,6 +2897,7 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 			job.Status = "failed"
 			job.pushGeneration++
 			delete(dm.jobs, job.DVRHash)
+			dm.noteEndReportingLocked(job.DVRHash)
 			ClearDVRSourceOverride(job.StreamName)
 		}
 		dm.mutex.Unlock()
@@ -3205,8 +3249,12 @@ func (dm *DVRManager) sendCompletion(job *DVRJob, status string, errorMsg string
 	}
 	dm.mutex.RUnlock()
 	if sendFunc == nil {
+		dm.mutex.Lock()
+		delete(dm.endReporting, job.DVRHash)
+		dm.mutex.Unlock()
 		return
 	}
+	dm.writeStopReported(job)
 
 	if endedAt.IsZero() {
 		endedAt = dm.now()
@@ -3236,6 +3284,28 @@ func (dm *DVRManager) sendCompletion(job *DVRJob, status string, errorMsg string
 		Payload: &ipcpb.ControlMessage_DvrStopped{DvrStopped: stopped},
 	}
 	sendFunc(msg)
+}
+
+// writeStopReported marks job's directory as one whose stop this node reported, before the report is
+// sent, and then drops the in-memory note the mark replaces. A mark that cannot be written leaves the
+// note, which keeps the recording from adoption until this process ends.
+func (dm *DVRManager) writeStopReported(job *DVRJob) {
+	var err error
+	if job.OutputDir == "" {
+		err = errors.New("recording has no directory")
+	} else {
+		err = writeDVRMetadataFile(job.OutputDir, dvrStopReportedFile, nil)
+	}
+	if err != nil {
+		job.Logger.WithError(err).WithField("dvr_hash", job.DVRHash).Warn("Could not mark the recording's stop as reported")
+		dm.mutex.Lock()
+		dm.noteEndReportingLocked(job.DVRHash)
+		dm.mutex.Unlock()
+		return
+	}
+	dm.mutex.Lock()
+	delete(dm.endReporting, job.DVRHash)
+	dm.mutex.Unlock()
 }
 
 func sanitizeDvrStorageError(err error) string {

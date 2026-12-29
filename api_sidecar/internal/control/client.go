@@ -3599,6 +3599,25 @@ func SendRestoreLocalSegmentIndex(ctx context.Context, dvrHash string, segmentNa
 	if len(segmentNames) == 0 {
 		return &ipcpb.RestoreLocalSegmentIndexResponse{DvrHash: dvrHash}, nil
 	}
+	return sendRestoreLocalSegmentIndexRequest(ctx, stream, dvrHash, segmentNames)
+}
+
+// LookupDVRRecordingState asks Foghorn for a recording's status and dispatch node alone, for a
+// recording directory that holds no segment to ask about. Foghorn answers them to the recording's
+// owner only; a Foghorn that predates the lookup answers neither, which reads as nothing to adopt.
+func LookupDVRRecordingState(ctx context.Context, dvrHash string) (status, nodeID string, err error) {
+	stream := getStream()
+	if stream == nil {
+		return "", "", fmt.Errorf("gRPC control stream not connected")
+	}
+	resp, err := sendRestoreLocalSegmentIndexRequest(ctx, stream, dvrHash, nil)
+	if err != nil {
+		return "", "", err
+	}
+	return resp.GetRecordingStatus(), resp.GetRecordingNodeId(), nil
+}
+
+func sendRestoreLocalSegmentIndexRequest(ctx context.Context, stream ipcpb.HelmsmanControl_ConnectClient, dvrHash string, segmentNames []string) (*ipcpb.RestoreLocalSegmentIndexResponse, error) {
 	// Foghorn runs every lookup it receives on one of the node's two lookup
 	// slots, whether or not anyone still waits for the reply.
 	if err := ctx.Err(); err != nil {

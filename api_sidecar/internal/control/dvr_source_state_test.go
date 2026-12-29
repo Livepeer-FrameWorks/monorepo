@@ -85,7 +85,8 @@ func TestSendCompletionReportsSourceState(t *testing.T) {
 			return ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED
 		},
 	}
-	job := &DVRJob{DVRHash: "h1", StreamName: "live+abc", SendFunc: func(m *ipcpb.ControlMessage) { sent = append(sent, m) }}
+	job := &DVRJob{DVRHash: "h1", StreamName: "live+abc", OutputDir: t.TempDir(), Logger: logging.NewLogger(),
+		SendFunc: func(m *ipcpb.ControlMessage) { sent = append(sent, m) }}
 
 	dm.sendCompletion(job, "success", "")
 

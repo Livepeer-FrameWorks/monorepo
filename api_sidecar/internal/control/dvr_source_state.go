@@ -44,7 +44,8 @@ func mistDVRSourceState(client dvrSourceActiveStreamsReader) func(streamName str
 type dvrSourceMedia int
 
 const (
-	// dvrSourceMediaUnknown: the buffer is not online, or Mist's answer does not say.
+	// dvrSourceMediaUnknown: Mist's answer does not say: the API call failed, the buffer is
+	// still initializing, booting or waiting for data, or the answer lacks the stream's state.
 	dvrSourceMediaUnknown dvrSourceMedia = iota
 	// dvrSourceMediaPresent: the buffer is online and holds a source audio or video track.
 	dvrSourceMediaPresent
@@ -52,6 +53,9 @@ const (
 	// Mist erases a publisher's tracks once they go unfed for its input timeout while the
 	// publisher's connection, and any metadata or derived track, keeps the buffer up.
 	dvrSourceMediaPaused
+	// dvrSourceMediaEnded: Mist reports the source ended: its buffer is shutting down or
+	// offline, or no active stream is listed for it.
+	dvrSourceMediaEnded
 )
 
 // mistDVRSourceMedia reads whether a recording's source stream holds source media.
@@ -70,12 +74,17 @@ func mistDVRSourceMedia(client dvrSourceActiveStreamsReader) func(streamName str
 	}
 }
 
-// classifyDVRSourceMedia reads an online buffer's track health. The recording selects
+// classifyDVRSourceMedia reads an online buffer's track health; a source Mist reports ended is
+// dvrSourceMediaEnded. The recording selects
 // audio=source and video=source: tracks Mist lists without a "source" field (derived
 // process outputs carry one), with video geometry or audio parameters. Thumbnail JPEG
 // tracks are not linked as derived tracks and are never recorded, so they do not count.
 func classifyDVRSourceMedia(response map[string]interface{}, streamName string) dvrSourceMedia {
-	if classifyDVRSourceState(response, streamName) != ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE {
+	switch classifyDVRSourceState(response, streamName) {
+	case ipcpb.DVRSourceState_DVR_SOURCE_STATE_LIVE:
+	case ipcpb.DVRSourceState_DVR_SOURCE_STATE_ENDED:
+		return dvrSourceMediaEnded
+	default:
 		return dvrSourceMediaUnknown
 	}
 	streams, ok := response["active_streams"].(map[string]interface{})
