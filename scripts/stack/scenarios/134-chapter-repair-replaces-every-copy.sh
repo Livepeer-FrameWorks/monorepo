@@ -28,15 +28,22 @@
 # the probe holds the stored media to the cut's duration and reports the
 # operator restore instead of a stored-media-end failure, and a truncation of
 # that restored file in storage still fails the stored-media-end step.
-# Last, under a JWT playback policy on the
+# After the second repair, the chapter's stored index is replaced by the index
+# of the truncated version, bound to that version's media, as an index stored
+# from a previous copy would be: the records audit lists it as an index of
+# other media, and Foghorn's verifier retires it and rebuilds the index from
+# the stored media without an operator, counted in
+# foghorn_media_index_repairs_total, after which the audit, `asset inspect`
+# and the verification list nothing. Last, under a JWT playback policy on the
 # recording that refuses a viewer without a token, the operator probe plays the
 # repaired chapter with an operator viewer grant and reads it green.
 # Catches: prod, a repaired chapter whose edge kept serving the previous
 # 12.8 s copy because a probe-booted stream held it, whose stored index was
 # built from that copy, whose node fan-out failed with PermissionDenied, and a
 # rebuilt file whose audio ended at 12.8 s of 46.8 s that restore accepted;
-# and protected chapters that no operator command could probe on an edge;
-# a deliberately shorter repair that the probe reported as a truncation.
+# a stored index of other media that the verifier only logged; protected
+# chapters that no operator command could probe on an edge; and a deliberately
+# shorter repair that the probe reported as a truncation.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -183,6 +190,16 @@ probe_matches() {
     and (($r.restored_seconds - .catalog_duration_seconds) | fabs) <= 1.5
     and $r.original_seconds > $r.restored_seconds + 10' "$work/probe.json" >/dev/null
 }
+# stored_index_url: the s3:// URL of the chapter's active stored index.
+stored_index_url() {
+  local row key url bucket
+  row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(active_dtsh_key,'') || '|' || COALESCE(s3_url,'')
+    FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+  IFS='|' read -r key url <<<"$row"
+  [ -n "$key" ] && [ -n "$url" ] || return 1
+  bucket=${url#s3://}
+  echo "s3://${bucket%%/*}/$key"
+}
 index_matches() {
   local row key url bucket got
   row=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(dtsh_synced,false) || '|' || COALESCE(active_dtsh_key,'') || '|' || COALESCE(s3_url,'')
@@ -259,6 +276,11 @@ check 'the refused restore left the stored media alone' test "$(pg "$FOGHORN_A_D
 
 log "repair 1: the chapter is repaired to a truncated cut while edge A holds and plays the finalized file"
 repair_with short.mkv short
+# The truncated version's media and index, for the stored index of other media below.
+SHORT_MEDIA=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(NULLIF(active_object_key,''), sync_object_key, '') FROM foghorn.artifacts WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'")
+if ! SHORT_INDEX=$(stored_index_url) || ! python3 -I "$STACK_LIB_DIR/s3-object.py" get "$SHORT_INDEX" "$work/short.dtsh"; then
+  fail "save the truncated version's stored index"
+fi
 
 log "a truncation of the restored cut in storage still fails the stored-media-end step"
 # The stored file keeps its size, but its bytes past the first quarter are
@@ -291,6 +313,56 @@ edge_lists_copy() {
 }
 eventually 180 "edge A reports its copy of the stored version" edge_lists_copy || finish
 repair_with full.mkv
+
+log "a stored index of the truncated version is retired and rebuilt from the stored media"
+FULL_MS=$(duration_ms "$work/full.mkv")
+GOOD_URL=$(stored_index_url) || { fail 'the repaired chapter has no stored index'; finish; }
+WRONG_URL="$GOOD_URL.stack-previous-media"
+python3 -I "$STACK_LIB_DIR/s3-object.py" put "$work/short.dtsh" "$WRONG_URL" || { fail 'store the index of the truncated version'; finish; }
+# An index stored from a previous copy: the truncated version's index, bound
+# to that version's media where Foghorn records an index's media.
+media_column=$(pg "$FOGHORN_A_DB" "SELECT count(*) FROM information_schema.columns WHERE table_schema='foghorn' AND table_name='artifacts' AND column_name='dtsh_media_key'")
+bind=''
+[ "$media_column" = 1 ] && bind=", dtsh_media_key='$SHORT_MEDIA'"
+pg "$FOGHORN_A_DB" "UPDATE foghorn.artifacts SET active_dtsh_key='${WRONG_URL#s3://*/}'$bind
+  WHERE artifact_hash='$CHASH' AND tenant_id='$STACK_TENANT_ID'" >/dev/null
+repairs_queued() {
+  local base
+  # shellcheck disable=SC2086 # one URL per replica
+  for base in $FOGHORN_A_URLS; do curl -fsS -m 5 "$base/metrics" 2>/dev/null; done |
+    awk '/^foghorn_media_index_repairs_total\{.*outcome="queued"/ {n += $NF} END {printf "%d\n", n}'
+}
+REPAIRS_BEFORE=$(repairs_queued)
+# audit_index_problem: this chapter's index finding in the records audit, or "".
+audit_index_problem() {
+  operator storage audit --records --tenant "$STACK_TENANT_ID" --cluster "$CELL_A_CLUSTER" --output json >"$work/audit.json" 2>"$work/audit.err" ||
+    { tail -3 "$work/audit.err" >&2; return 1; }
+  jq -r --arg h "$CHASH" '[.index_problems[]? | select(.artifact_hash == $h) | "\(.kind) \(.repair_state)"] | join("; ")' "$work/audit.json"
+}
+listed_as_other_media() {
+  local found
+  found=$(audit_index_problem) || return 1
+  echo "    audit: ${found:-nothing listed}"
+  [[ "$found" == identity* ]]
+}
+check 'the records audit lists the stored index of the truncated version as an index of other media' listed_as_other_media
+index_rebuilt() {
+  local url
+  url=$(stored_index_url) || { echo "    no stored index yet"; return 1; }
+  [ "$url" != "$WRONG_URL" ] || { echo "    still serving the index of the truncated version"; return 1; }
+  index_matches "$FULL_MS"
+}
+eventually 600 'Foghorn retires the index of other media and stores one rebuilt from the stored media' index_rebuilt
+check 'the rebuild is counted in foghorn_media_index_repairs_total' test "$(repairs_queued)" -gt "$REPAIRS_BEFORE"
+audit_clean() {
+  local found
+  found=$(audit_index_problem) || return 1
+  echo "    audit: ${found:-nothing listed}"
+  [ -z "$found" ]
+}
+eventually 300 'the records audit lists no index problem for the chapter once the rebuilt index is verified' audit_clean
+check 'asset inspect reports no index problem after the rebuild' inspect_clean
+check "the cell's stored-index verification lists no index of other media after the rebuild" verification_clean
 
 check 'no service logged a PermissionDenied during the repairs' log_absent "$START" 'PermissionDenied|permission denied' \
   foghorn foghorn-2 commodore quartermaster bridge "$EDGE"
