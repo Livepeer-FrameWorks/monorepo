@@ -2,7 +2,10 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
 	"os/exec"
 	"sort"
 	"strconv"
@@ -24,12 +27,49 @@ type keyframe struct {
 // storedSegmentProbes bounds how many stored segments are read at once.
 const storedSegmentProbes = 4
 
+// errNoStoredObject is storage's answer that a stored copy's object does not
+// exist (HTTP 404, as S3 answers NoSuchKey): a ledger row may still name a
+// copy reclaimed or lost after it was read.
+var errNoStoredObject = errors.New("storage has no object for this copy")
+
+// storedObjectExists asks storage for the first byte of a copy's object with
+// its presigned GET. Only a 404 means no object; any other failure is an
+// error.
+func storedObjectExists(ctx context.Context, url string) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Range", "bytes=0-0")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	response, err := client.Do(request)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", redactURL(url), err)
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 1<<16)) //nolint:errcheck // drained only to reuse the connection
+	switch response.StatusCode {
+	case http.StatusNotFound:
+		return errNoStoredObject
+	case http.StatusOK, http.StatusPartialContent:
+		return nil
+	default:
+		return fmt.Errorf("read %s: storage answered %s", redactURL(url), response.Status)
+	}
+}
+
 // probeKeyframes decodes only the key frames of a source's main video and
-// hashes each picture.
+// hashes each picture. A stored copy (an http source) storage has no object
+// for answers errNoStoredObject.
 var probeKeyframes = func(ctx context.Context, source string) ([]keyframe, error) {
 	target, err := mediaTarget(source)
 	if err != nil {
 		return nil, err
+	}
+	if strings.HasPrefix(source, "https://") || strings.HasPrefix(source, "http://") {
+		if err = storedObjectExists(ctx, source); err != nil {
+			return nil, err
+		}
 	}
 	out, err := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", mediaProtocols(source),
 		"-skip_frame", "nokey", "-copyts", "-i", target, "-map", "0:v:0", "-fps_mode", "passthrough",
@@ -190,12 +230,17 @@ type filePlacement struct {
 	offsetMs int64
 	covered  []string
 	reason   string
+	// noObject lists the rows whose stored copy storage has no object for:
+	// none is named, as if it had no copy.
+	noObject []string
 }
 
 // placeRestoredFile proves where a restored file (source, probed as tracks)
 // sits on the chapter's ledger and names the rows it holds. A row with a
 // stored copy is named only when that copy's content is in the file at its
-// place, so no copy is ever reclaimed on timestamps alone. The place itself
+// place, so no copy is ever reclaimed on timestamps alone. A row whose copy
+// storage has no object for (errNoStoredObject) is compared with nothing and
+// not named; any other failure to read a copy fails the placement. The place itself
 // comes from that content; only a chapter without any stored copy, where a
 // wrong name deletes nothing, is placed by timestamps (fileLedgerOffset).
 func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (filePlacement, error) {
@@ -217,11 +262,16 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		return filePlacement{}, err
 	}
 	contents := make([]storedRowContent, len(stored))
+	missing := make([]bool, len(stored))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(storedSegmentProbes)
 	for i, r := range stored {
 		g.Go(func() error {
 			frames, probeErr := probeKeyframes(gctx, r.GetDownloadUrl())
+			if errors.Is(probeErr, errNoStoredObject) {
+				missing[i] = true
+				return nil
+			}
 			if probeErr != nil {
 				return fmt.Errorf("stored segment %s: %w", r.GetSegmentName(), probeErr)
 			}
@@ -232,11 +282,23 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 	if err = g.Wait(); err != nil {
 		return filePlacement{}, err
 	}
-	proof := proveByContent(file, contents)
-	if proof.reason != "" {
-		return filePlacement{reason: proof.reason}, nil
+	var noObject []string
+	compared := contents[:0:0]
+	for i, r := range stored {
+		if missing[i] {
+			noObject = append(noObject, r.GetSegmentName())
+			continue
+		}
+		compared = append(compared, contents[i])
 	}
-	placement := filePlacement{offsetMs: proof.offsetMs}
+	if len(compared) == 0 {
+		return filePlacement{noObject: noObject, reason: "storage has no object for any of the chapter's stored segments, so none can be compared"}, nil
+	}
+	proof := proveByContent(file, compared)
+	if proof.reason != "" {
+		return filePlacement{noObject: noObject, reason: proof.reason}, nil
+	}
+	placement := filePlacement{offsetMs: proof.offsetMs, noObject: noObject}
 	storedNames := map[string]bool{}
 	for _, r := range stored {
 		storedNames[r.GetSegmentName()] = true
@@ -247,4 +309,12 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		}
 	}
 	return placement, nil
+}
+
+// writeNoObject names the rows whose stored copy storage has no object for.
+func writeNoObject(w io.Writer, chapterID string, rows []string) {
+	if len(rows) > 0 {
+		_, _ = fmt.Fprintf(w, "Chapter %s: storage has no object for the stored copies of %s; they are not compared and stay lacking\n",
+			chapterID, strings.Join(rows, ", "))
+	}
 }

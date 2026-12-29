@@ -664,6 +664,7 @@ func publishedCovered(ctx context.Context, w io.Writer, rebuild chapterRebuild, 
 	if err != nil {
 		return nil, err
 	}
+	writeNoObject(w, chapter.GetChapterId(), placement.noObject)
 	if placement.reason != "" {
 		_, _ = fmt.Fprintf(w, "Chapter %s: where its published media sits among its ledger segments cannot be proven: %s. The settle records only the restored segments as held\n",
 			chapter.GetChapterId(), placement.reason)

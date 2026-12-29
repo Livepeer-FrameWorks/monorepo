@@ -3,7 +3,10 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -30,6 +33,8 @@ type contentCase struct {
 	file     []keyframe
 	fileEnd  int64
 	segments map[string][]keyframe
+	// failing answers reading a stored copy with an error.
+	failing map[string]error
 }
 
 func newContentCase(ledgerSegments, fileFrom, fileTo int) *contentCase {
@@ -48,6 +53,15 @@ func newContentCase(ledgerSegments, fileFrom, fileTo int) *contentCase {
 
 func (c *contentCase) record(t *testing.T) (*fakeCoverageClient, string) {
 	t.Helper()
+	fake, out, err := c.recordErr(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fake, out
+}
+
+func (c *contentCase) recordErr(t *testing.T) (*fakeCoverageClient, string, error) {
+	t.Helper()
 	prevTracks, prevFrames := probeCoverageTracks, probeKeyframes
 	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
 		return [][]mediaSpan{runPackets([]mediaSpan{{0, c.fileEnd}})}, nil
@@ -55,6 +69,9 @@ func (c *contentCase) record(t *testing.T) (*fakeCoverageClient, string) {
 	probeKeyframes = func(_ context.Context, source string) ([]keyframe, error) {
 		if source == "/backup.mkv" {
 			return c.file, nil
+		}
+		if err := c.failing[source]; err != nil {
+			return nil, err
 		}
 		frames, ok := c.segments[source]
 		if !ok {
@@ -66,10 +83,8 @@ func (c *contentCase) record(t *testing.T) (*fakeCoverageClient, string) {
 	fake := &fakeCoverageClient{}
 	chapter := &foghornpb.DVRSegmentRepairChapter{ChapterId: "c1", ActualMediaStartMs: 50000, Ledger: c.rows}
 	var out bytes.Buffer
-	if err := recordChapterCoverage(context.Background(), &out, fake, "t", "dvr1", chapter, "/backup.mkv", "attempt-1"); err != nil {
-		t.Fatal(err)
-	}
-	return fake, out.String()
+	err := recordChapterCoverage(context.Background(), &out, fake, "t", "dvr1", chapter, "/backup.mkv", "attempt-1")
+	return fake, out.String(), err
 }
 
 func onlySettle(t *testing.T, fake *fakeCoverageClient, out string) *foghornpb.SettleDVRSegmentRepairChapterRequest {
@@ -213,5 +228,64 @@ func TestProbeKeyframesMatchAcrossContainers(t *testing.T) {
 	row := ledgerKeyframes(&foghornpb.DVRSegmentRepairRow{SegmentName: "0.ts", MediaStartMs: 50000, MediaEndMs: 56000}, seg)
 	if got := contentOffsets(restored, row); len(got) != 1 || got[0] != 50000-restored[0].PtsMs {
 		t.Fatalf("offsets %v, want only %d", got, 50000-restored[0].PtsMs)
+	}
+}
+
+// A row may still name a stored copy whose object is gone. Storage's 404 for
+// it means no copy to compare: that row is not named and the output says so,
+// while the other rows are placed and named.
+func TestCoverageGoesOnWithoutACopyStorageHasNoObjectFor(t *testing.T) {
+	c := newContentCase(6, 0, 5)
+	c.failing = map[string]error{"https://storage.test/2.ts": errNoStoredObject}
+	fake, out := c.record(t)
+	s := onlySettle(t, fake, out)
+	if want := []string{"0.ts", "1.ts", "3.ts", "4.ts", "5.ts"}; !slices.Equal(s.GetCoveredSegmentNames(), want) {
+		t.Fatalf("covered %v, want %v without 2.ts", s.GetCoveredSegmentNames(), want)
+	}
+	if !strings.Contains(out, "storage has no object for the stored copies of 2.ts") {
+		t.Fatalf("output does not name the row without an object:\n%s", out)
+	}
+}
+
+// Any other failure to read a stored copy, such as a refusal or a timeout,
+// records nothing.
+func TestCoverageRecordsNothingWhenAStoredCopyCannotBeRead(t *testing.T) {
+	for _, readErr := range []error{
+		errors.New("read https://storage.test/2.ts: storage answered 403 Forbidden"),
+		context.DeadlineExceeded,
+	} {
+		c := newContentCase(6, 0, 5)
+		c.failing = map[string]error{"https://storage.test/2.ts": readErr}
+		fake, _, err := c.recordErr(t)
+		if err == nil || len(fake.settles) != 0 {
+			t.Fatalf("%v: err %v with %d settles, want the error and nothing recorded", readErr, err, len(fake.settles))
+		}
+	}
+}
+
+// Only storage's 404 means a copy has no object.
+func TestStoredObjectExistsTellsA404FromOtherAnswers(t *testing.T) {
+	for _, c := range []struct {
+		status int
+		want   func(error) bool
+	}{
+		{http.StatusPartialContent, func(err error) bool { return err == nil }},
+		{http.StatusOK, func(err error) bool { return err == nil }},
+		{http.StatusNotFound, func(err error) bool { return errors.Is(err, errNoStoredObject) }},
+		{http.StatusForbidden, func(err error) bool { return err != nil && !errors.Is(err, errNoStoredObject) }},
+		{http.StatusInternalServerError, func(err error) bool { return err != nil && !errors.Is(err, errNoStoredObject) }},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Range") != "bytes=0-0" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(c.status)
+		}))
+		err := storedObjectExists(t.Context(), srv.URL+"/k/0.ts")
+		srv.Close()
+		if !c.want(err) {
+			t.Errorf("status %d: err %v", c.status, err)
+		}
 	}
 }

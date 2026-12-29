@@ -2798,7 +2798,8 @@ file has media over its range on each main track. It records the file's span
 as the chapter's. When no stored segment is in the file at exactly one place,
 or two place it differently, it records nothing and names the segments, and
 reclaim keeps every copy of the chapter. Only a chapter with no stored copy
-left is placed by the file's timestamps. If it cannot run (for
+left is placed by the file's timestamps. A stored copy whose object storage no longer has (a 404) is compared with nothing, stays lacking and is named in the output; any
+other failure to read a copy stops the command for that chapter. If it cannot run (for
 example ffprobe fails), it prints the command that does it later.
 `frameworks cluster diagnose unrecorded-restores` lists every such chapter of
 every cell. That command

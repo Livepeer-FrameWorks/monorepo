@@ -213,6 +213,7 @@ func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCover
 	if err != nil {
 		return err
 	}
+	writeNoObject(w, chapter.GetChapterId(), placement.noObject)
 	if placement.reason != "" {
 		_, _ = fmt.Fprintf(w, "Chapter %s: where the restored media sits among its %d ledger segments cannot be proven: %s. Nothing is recorded, and reclaim keeps every segment copy of the chapter\n",
 			chapter.GetChapterId(), len(chapter.GetLedger()), placement.reason)
