@@ -23,7 +23,10 @@
 # reads HLS and MP4 to the catalog duration through viewer routing; the stored
 # active index describes the repaired media, judged by the duration in the
 # index against the file's own; `asset inspect` reports no index problem; the
-# cell's stored-index verification lists no index of other media; edge A's
+# cell's stored-index verification lists no index of other media; before and
+# after each repair a viewer routed to each cell's edge reads the chapter's HLS
+# there, first at the stored version's duration and then at the repaired
+# media's, so every edge that held the previous version replaced it; edge A's
 # relay serves the repaired bytes; `asset inspect` lists no relay cache of
 # another size, and every online node told to drop the previous version
 # answered that it dropped it or held none; and no service logged a
@@ -52,7 +55,8 @@
 # chapters that no operator command could probe on an edge; a deliberately
 # shorter repair that the probe reported as a truncation; and edge relays that
 # served a warm copy of the previous version, caches no drop targeted, and
-# drops no node answered.
+# drops no node answered; edges that kept playing the previous version after
+# a repair.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg ffprobe jq curl python3 docker || finish
@@ -155,6 +159,8 @@ duration_ms() {
   esac
   awk -v d="$d" 'BEGIN { printf "%d\n", d * 1000 + 0.5 }'
 }
+# The duration of the stored version, which each repair replaces.
+STORED_MS=$(duration_ms "$work/full.mkv")
 for f in full short; do echo "    $f.mkv: $(wc -c <"$work/$f.mkv") bytes, $(duration_ms "$work/$f.mkv") ms"; done
 [ "$(wc -c <"$work/full.mkv")" != "$(wc -c <"$work/short.mkv")" ] || { fail 'the cut has the chapter size'; finish; }
 PORT=$((20000 + RANDOM % 10000))
@@ -241,6 +247,7 @@ repair_with() {
   local file=$1 cut=${2:-} size ms
   size=$(wc -c <"$work/$file")
   ms=$(duration_ms "$work/$file")
+  eventually 120 "a viewer gets the stored ${STORED_MS} ms version from every edge before the repair" every_edge_plays "$STORED_MS" || return 1
   eventually 60 'a viewer plays the chapter on edge A' watch_on_edge_a || return 1
   if ! operator asset restore "$CPB" --from "http://127.0.0.1:$PORT/$file" --repair --output json >"$work/restore.json" 2>"$work/restore.err"; then
     fail "repair the chapter from $file: $(tail -3 "$work/restore.err")"
@@ -252,12 +259,37 @@ repair_with() {
   kill "$VIEWER" 2>/dev/null
   VIEWER=''
   check "the catalog has the repaired size and duration" catalog_matches "$size" "$ms"
+  eventually 180 "every edge that held the previous version replaced it: a viewer gets the repaired $ms ms media from every edge" every_edge_plays "$ms"
+  STORED_MS=$ms
   eventually 120 'viewer routing serves HLS and MP4 of the catalog duration' probe_matches "$cut"
   eventually 420 'the stored active index describes the repaired media' index_matches "$ms"
   check 'asset inspect reports no index problem' inspect_clean
   check "the cell's stored-index verification lists no index of other media" verification_clean
   eventually 120 "edge A's relay serves the repaired $size bytes" relay_serves "$size"
   eventually 180 'no relay cache of another size is listed and every online node told answered its drop' drops_answered "$size"
+}
+# edge_viewer_ms <foghorn> <edge host>: the duration of the chapter's HLS a
+# viewer that Foghorn routes to the edge reads there; fails when the viewer is
+# routed to another edge.
+edge_viewer_ms() {
+  local loc
+  loc=$(location_at "$1" "$CPB")
+  [[ "$loc" == "https://$2/"* ]] || { echo "    $1 routed the viewer to ${loc:-nowhere}, want $2" >&2; return 1; }
+  SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffprobe -v error -show_entries format=duration -of csv=p=0 "$loc" 2>/dev/null |
+    awk '$1 ~ /^[0-9.]+$/ { printf "%d\n", $1 * 1000 + 0.5; found = 1 } END { exit !found }'
+}
+# every_edge_plays <ms>: a viewer of each cell's Foghorn, routed to that
+# cell's edge, reads HLS of the chapter that lasts <ms> ms, within 2 s.
+every_edge_plays() {
+  local foghorn host got rc=0
+  for foghorn in "$FOGHORN_A_URL" "$FOGHORN_B_URL"; do
+    host=$EDGE_A_HOST
+    [ "$foghorn" = "$FOGHORN_A_URL" ] || host=$EDGE_B_HOST
+    got=$(edge_viewer_ms "$foghorn" "$host") || { echo "    $host: no HLS duration"; rc=1; continue; }
+    echo "    $host: HLS of $got ms, want $1 ms"
+    [ $((got - $1)) -le 2000 ] && [ $(($1 - got)) -le 2000 ] || rc=1
+  done
+  return "$rc"
 }
 # relay_read <edge> [range]: "<status> <bytes>" the edge's relay serves Mist.
 relay_read() {
