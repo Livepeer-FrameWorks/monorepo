@@ -351,16 +351,18 @@ func TestNetworkObservationsReadSettledBucketsFromRollups_RealClickHouse(t *test
 		t.Fatal("poll logged no queries")
 	}
 	// The start edge reads its whole day: the sorting key orders a day's rows
-	// by event, not time. Today's rows are read for the end edge and for the
+	// by event, not time. The end days are read for the end edge and for the
 	// buckets that received rows after the pass, and by the sample query up to
-	// four times: twice to choose the newest rows, once for their payload.
-	// Snapshot rows and granule rounding stay under the slack.
-	var startDay, today uint64
-	if err := db.QueryRowContext(t.Context(), `SELECT countIf(toDate(timestamp)=toDate(?)),countIf(toDate(timestamp)=toDate(?)) FROM periscope.network_observations WHERE tenant_id=?`,
-		now.Add(-7*24*time.Hour+15*time.Second), now, tenant).Scan(&startDay, &today); err != nil {
+	// four times: twice to choose the newest rows, once for their payload. That
+	// query looks at the last hour, which starts on the day before when now is
+	// within an hour after midnight. Snapshot rows and granule rounding stay
+	// under the slack.
+	var startDay, endDays uint64
+	if err := db.QueryRowContext(t.Context(), `SELECT countIf(toDate(timestamp)=toDate(?)),countIf(toDate(timestamp)>=toDate(?)) FROM periscope.network_observations WHERE tenant_id=?`,
+		now.Add(-7*24*time.Hour+15*time.Second), now.Add(-time.Hour), tenant).Scan(&startDay, &endDays); err != nil {
 		t.Fatal(err)
 	}
-	budget := startDay + 4*today + 40000
+	budget := startDay + 4*endDays + 40000
 	var rollupReads int
 	var total uint64
 	for _, read := range reads {
