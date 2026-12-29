@@ -222,3 +222,46 @@ func TestCustomerAddressRulesAreExplicit(t *testing.T) {
 		t.Errorf("an address of an unregistered kind = %v, want a refusal", err)
 	}
 }
+
+// A refused address of any kind leaves one log line that names the tenant, the
+// kind and the host, and never the rest of the address, which can carry a
+// stream key.
+func TestRefusedCustomerAddressIsLogged(t *testing.T) {
+	for name, tc := range map[string]struct {
+		kind          customeraddress.Kind
+		address, host string
+		unverified    bool
+	}{
+		"import from a private address":  {kind: customeraddress.VideoImport, address: "https://10.0.0.8/s3cret.mp4", host: "10.0.0.8"},
+		"import by an unverified tenant": {kind: customeraddress.VideoImport, address: "https://cdn.example/s3cret.mp4", host: "cdn.example", unverified: true},
+		"push to a private address":      {kind: customeraddress.PushTarget, address: "rtmp://10.0.0.8/live/s3cret", host: "10.0.0.8"},
+		"pull by an unverified tenant":   {kind: customeraddress.PullSource, address: "rtsp://cam.example/s3cret", host: "cam.example", unverified: true},
+		"webhook on the metadata host":   {kind: customeraddress.PlaybackWebhook, address: "https://169.254.169.254/s3cret", host: "169.254.169.254"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _ := importAddressServer(t, trustBilling{unverified: tc.unverified})
+			logger, logs := logrustest.NewNullLogger()
+			s.logger = logger
+			if _, err := s.admitCustomerAddress(ctxAs("u1", testTenantID, "owner"), testTenantID, tc.kind, tc.address); err == nil {
+				t.Fatal("address admitted, want a refusal")
+			}
+			found := 0
+			for _, entry := range logs.AllEntries() {
+				line, err := entry.String()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(line, "s3cret") {
+					t.Errorf("log carries the address: %s", line)
+				}
+				if entry.Message == "Refused a customer-supplied address" && entry.Data["tenant_id"] == testTenantID &&
+					entry.Data["kind"] == tc.kind && entry.Data["host"] == tc.host && entry.Data["code"] != nil {
+					found++
+				}
+			}
+			if found != 1 {
+				t.Errorf("found %d refusal lines, want 1", found)
+			}
+		})
+	}
+}

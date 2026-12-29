@@ -97,8 +97,19 @@ var customerAddressRules = map[customeraddress.Kind]customerAddressRule{
 // address calls it. The lookup comes last, so an account or host that is
 // refused cannot make the platform resolve a name. An account whose trust
 // level cannot be read and a blocklist that cannot be read refuse the address
-// with Unavailable.
+// with Unavailable. A refusal is logged with the host only: the rest of the
+// address can carry a stream key.
 func (s *CommodoreServer) admitCustomerAddress(ctx context.Context, tenantID string, kind customeraddress.Kind, raw string) (string, error) {
+	address, err := s.checkCustomerAddress(ctx, tenantID, kind, raw)
+	if err != nil {
+		s.logger.WithFields(logging.Fields{
+			"tenant_id": tenantID, "kind": kind, "host": blocklist.URIHost(raw), "code": status.Code(err).String(),
+		}).Info("Refused a customer-supplied address")
+	}
+	return address, err
+}
+
+func (s *CommodoreServer) checkCustomerAddress(ctx context.Context, tenantID string, kind customeraddress.Kind, raw string) (string, error) {
 	rule, ok := customerAddressRules[kind]
 	if !ok {
 		s.logger.WithField("kind", kind).Error("Refused an address of a kind without a rule")

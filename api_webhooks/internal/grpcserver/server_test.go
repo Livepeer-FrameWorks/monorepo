@@ -1,6 +1,7 @@
 package grpcserver
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net"
@@ -10,6 +11,7 @@ import (
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/auth"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/grpcutil"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
 	bosunpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/bosun"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/restream"
@@ -221,6 +223,53 @@ func TestEndpointHostResolutionOutcomes(t *testing.T) {
 				st, _ := status.FromError(err)
 				if st.Code() != tc.code || !strings.Contains(st.Message(), tc.message) {
 					t.Errorf("%s = %v, want %v containing %q", call, err, tc.code, tc.message)
+				}
+			}
+		})
+	}
+}
+
+// A refused destination leaves one log line that names the tenant, the host
+// and the policy's reason, and never the path or query, which can carry a
+// secret.
+func TestRefusedEndpointDestinationIsLogged(t *testing.T) {
+	const tenantID = "9dd90a31-eef1-4a0c-919c-606142491c92"
+	ctx := context.WithValue(context.Background(), ctxkeys.KeyTenantID, tenantID)
+	ctx = context.WithValue(ctx, ctxkeys.KeyAuthType, "jwt")
+	ctx = context.WithValue(ctx, ctxkeys.KeyRole, "owner")
+	for name, tc := range map[string]struct{ url, host, reason string }{
+		"private address":  {"https://10.0.0.8:8443/hook?token=s3cret", "10.0.0.8", "not a public destination"},
+		"metadata address": {"https://169.254.169.254/s3cret", "169.254.169.254", "cloud metadata"},
+		"platform name":    {"https://db.internal/s3cret", "db.internal", "operator-internal"},
+		"resolves inside":  {"https://rebind.example/s3cret", "rebind.example", "forbidden address"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			logger := logging.NewLogger()
+			logger.SetOutput(&out)
+			policy := restream.WebhookDestinationPolicy(false)
+			policy.LookupIP = func(context.Context, string) ([]net.IP, error) { return []net.IP{net.ParseIP("10.1.2.3")}, nil }
+			s := &Server{Tenants: new(tenantstatetest.Reader).Guard(), Policy: policy, Logger: logger}
+			for call, send := range map[string]func() error{
+				"create": func() error {
+					return errOf(s.CreateWebhookEndpoint(ctx, &bosunpb.CreateWebhookEndpointRequest{Url: tc.url, EventTypes: []string{"*"}}))
+				},
+				"update": func() error {
+					return errOf(s.UpdateWebhookEndpoint(ctx, &bosunpb.UpdateWebhookEndpointRequest{EndpointId: "e", Url: &tc.url}))
+				},
+			} {
+				out.Reset()
+				if err := send(); status.Code(err) != codes.InvalidArgument {
+					t.Fatalf("%s = %v, want InvalidArgument", call, err)
+				}
+				line := out.String()
+				for _, want := range []string{"Refused a webhook endpoint address", tenantID, tc.host, tc.reason} {
+					if !strings.Contains(line, want) {
+						t.Errorf("%s log lacks %q: %s", call, want, line)
+					}
+				}
+				if strings.Contains(line, "s3cret") {
+					t.Errorf("%s log carries the URL: %s", call, line)
 				}
 			}
 		})

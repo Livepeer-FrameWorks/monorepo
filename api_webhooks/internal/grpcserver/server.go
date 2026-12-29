@@ -13,6 +13,7 @@ import (
 	"frameworks/api_webhooks/internal/validate"
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/authz"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/blocklist"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/middleware"
@@ -178,7 +179,7 @@ func (s *Server) CreateWebhookEndpoint(ctx context.Context, req *bosunpb.CreateW
 	if err != nil {
 		return nil, err
 	}
-	in, err := s.validateNew(ctx, req)
+	in, err := s.validateNew(ctx, tenantID, req)
 	if err != nil {
 		return nil, s.toStatus(err)
 	}
@@ -189,8 +190,20 @@ func (s *Server) CreateWebhookEndpoint(ctx context.Context, req *bosunpb.CreateW
 	return &bosunpb.WebhookEndpointWithSecret{Endpoint: endpointProto(ep), Secret: key.String()}, nil
 }
 
-func (s *Server) validateNew(ctx context.Context, req *bosunpb.CreateWebhookEndpointRequest) (ledger.NewEndpoint, error) {
-	url, err := validate.URL(ctx, s.Policy, req.GetUrl())
+// endpointURL validates an endpoint URL. A refusal is logged with the host
+// only: the path and query can carry the tenant's secret.
+func (s *Server) endpointURL(ctx context.Context, tenantID, raw string) (string, error) {
+	url, err := validate.URL(ctx, s.Policy, raw)
+	if errors.Is(err, validate.ErrInvalid) && s.Logger != nil {
+		s.Logger.WithError(err).WithFields(logging.Fields{
+			"tenant_id": tenantID, "host": blocklist.URIHost(raw),
+		}).Info("Refused a webhook endpoint address")
+	}
+	return url, err
+}
+
+func (s *Server) validateNew(ctx context.Context, tenantID string, req *bosunpb.CreateWebhookEndpointRequest) (ledger.NewEndpoint, error) {
+	url, err := s.endpointURL(ctx, tenantID, req.GetUrl())
 	if err != nil {
 		return ledger.NewEndpoint{}, err
 	}
@@ -209,10 +222,10 @@ func (s *Server) validateNew(ctx context.Context, req *bosunpb.CreateWebhookEndp
 	return ledger.NewEndpoint{URL: url, Description: description, EventTypes: types, APIVersion: version}, nil
 }
 
-func (s *Server) validateUpdate(ctx context.Context, req *bosunpb.UpdateWebhookEndpointRequest) (ledger.EndpointUpdate, error) {
+func (s *Server) validateUpdate(ctx context.Context, tenantID string, req *bosunpb.UpdateWebhookEndpointRequest) (ledger.EndpointUpdate, error) {
 	var update ledger.EndpointUpdate
 	if req.Url != nil {
-		url, err := validate.URL(ctx, s.Policy, req.GetUrl())
+		url, err := s.endpointURL(ctx, tenantID, req.GetUrl())
 		if err != nil {
 			return update, err
 		}
@@ -241,7 +254,7 @@ func (s *Server) UpdateWebhookEndpoint(ctx context.Context, req *bosunpb.UpdateW
 	if err != nil {
 		return nil, err
 	}
-	update, err := s.validateUpdate(ctx, req)
+	update, err := s.validateUpdate(ctx, tenantID, req)
 	if err != nil {
 		return nil, s.toStatus(err)
 	}
