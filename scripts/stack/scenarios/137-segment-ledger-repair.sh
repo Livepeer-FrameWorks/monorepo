@@ -320,8 +320,19 @@ check "ffprobe reads the published object's share URL as the CLI does" cli_probe
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
-ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/copies/$first_copy" -t 3 -map 0 -c copy -f mpegts "$work/copies/misfit-$first_copy" ||
+# A 3 s cut of a lost row's segment, under that segment's name, is refused
+# for lasting other than its row, and the refusal changes nothing.
+mkdir -p "$work/misfit"
+ffmpeg -nostdin -hide_banner -loglevel error -y -i "$work/copies/$first_copy" -t 3 -map 0 -c copy -f mpegts "$work/misfit/$first_copy" ||
   { fail 'cut a misfit copy'; finish; }
+BEFORE=$(audit_counts)
+if ! operator asset restore-segments "$DVR" --from "$work/misfit" >"$work/misfit.out" 2>"$work/misfit.err"; then
+  fail "dry run of the misfit: $(tail -5 "$work/misfit.err")"
+  finish
+fi
+sed 's/^/    /' "$work/misfit.out"
+check 'the 3 s cut is refused for lasting other than its lost row' grep -Eq "$first_copy: its media lasts [0-9.]+ s, its lost ledger row" "$work/misfit.out"
+check 'the refused cut changed nothing' test "$(audit_counts)" = "$BEFORE"
 if ! operator asset restore-segments "$DVR" --from "$work/copies" --apply >"$work/folder.out" 2>"$work/folder.err"; then
   fail "apply from the folder: $(tail -5 "$work/folder.err")"
   finish
@@ -330,7 +341,6 @@ sed 's/^/    /' "$work/folder.out"
 check 'the folder repair places the two copies' grep -q 'Segments to add (2)' "$work/folder.out"
 check 'each copy is placed on its lost row' test "$(grep -c 'on its lost row' "$work/folder.out")" = 2
 check 'the folder repair restores two lost rows' grep -q 'restored the media of 2 lost rows' "$work/folder.out"
-check 'the 3 s cut is refused with the reason' grep -Eq "misfit-$first_copy: .*(fills|overlaps)" "$work/folder.out"
 check 'the ledger has no gap and no lost row' test "$(ledger_gaps)/$(lost_rows)" = 0/0
 check "the restored lost rows keep their sequence and are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 2
