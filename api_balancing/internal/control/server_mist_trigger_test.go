@@ -358,6 +358,40 @@ func TestProcessMistTrigger_ReplaysTerminalBlockingRejection(t *testing.T) {
 	}
 }
 
+// A duplicate refusal holds only while the other publisher does, and Helmsman
+// asks again under the same trigger once it has ended that publisher.
+func TestProcessMistTrigger_DecidesADuplicateIngestAgain(t *testing.T) {
+	prevProcessor := mistTriggerProcessor
+	t.Cleanup(func() { mistTriggerProcessor = prevProcessor })
+	resetBlockingTriggerReplayForTest(t)
+
+	capture := &captureMistTriggerProcessor{err: ingesterrors.New(
+		ipcpb.IngestErrorCode_INGEST_ERROR_DUPLICATE_INGEST,
+		"another publisher is active",
+	)}
+	mistTriggerProcessor = capture
+	session := NodeSession{CanonicalNodeID: "node-1", ClusterID: "cluster-1"}
+	ask := func(requestID string) *ipcpb.MistTriggerResponse {
+		stream := &captureStream{}
+		processMistTrigger(&ipcpb.MistTrigger{
+			TriggerType: "PUSH_REWRITE", TriggerUuid: "duplicate-attempt-1", Blocking: true, RequestId: requestID,
+		}, session, stream, logging.Logger(logrus.New()))
+		return stream.lastSent().GetMistTriggerResponse()
+	}
+
+	if refused := ask("request-1"); !refused.GetAbort() || refused.GetErrorCode() != ipcpb.IngestErrorCode_INGEST_ERROR_DUPLICATE_INGEST {
+		t.Fatalf("first response = abort:%v code:%s, want a duplicate refusal", refused.GetAbort(), refused.GetErrorCode())
+	}
+	capture.err = nil
+	capture.response = "live+accepted"
+	if accepted := ask("request-2"); accepted.GetAbort() || accepted.GetResponse() != "live+accepted" {
+		t.Fatalf("response after the other publisher ended = (%q, abort=%v, code=%s), want a fresh decision", accepted.GetResponse(), accepted.GetAbort(), accepted.GetErrorCode())
+	}
+	if ask("request-3"); capture.calls != 2 {
+		t.Fatalf("processor calls = %d, want the accept replayed", capture.calls)
+	}
+}
+
 func TestProcessMistTrigger_ReplaysExplicitTerminalInternalOutcome(t *testing.T) {
 	prevProcessor := mistTriggerProcessor
 	t.Cleanup(func() { mistTriggerProcessor = prevProcessor })

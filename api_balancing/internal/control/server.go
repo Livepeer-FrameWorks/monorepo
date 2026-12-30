@@ -6426,8 +6426,12 @@ func processMistTrigger(trigger *ipcpb.MistTrigger, session NodeSession, stream 
 				// must replay exactly like an approval. Retryable infrastructure
 				// failures wake current waiters but leave a later delivery free to
 				// execute the handler again.
+				// So does a duplicate refusal: it holds only while the other publisher
+				// does, and Helmsman asks again under the same trigger once it has
+				// ended a publisher that delivered nothing.
 				_, retryable := classifyTriggerError(err)
-				completeBlockingTriggerReplay(replayEntry, response, !retryable)
+				retain := !retryable && response.GetErrorCode() != ipcpb.IngestErrorCode_INGEST_ERROR_DUPLICATE_INGEST
+				completeBlockingTriggerReplay(replayEntry, response, retain)
 			}
 			sendMistTriggerResponse(stream, response, logger)
 		}
