@@ -526,14 +526,23 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	requestURL := control.RedactSourcePullCredential(userNew.GetRequestUrl())
 	viewerToken := mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken())
 
-	var decisionKey string
-	if p.webhookDecisions != nil && playbackWebhookDecisionReuse(ctx) {
-		decisionKey = playbackWebhookDecisionKey(playbackDenyScopeFrom(ctx).tenantID, internalName,
+	requestKey := func(sessionID string) string {
+		return playbackWebhookDecisionKey(playbackDenyScopeFrom(ctx).tenantID, internalName,
 			policy.GetUrl(), policy.GetSecretPt(), policy.GetContextJson(),
-			userNew.GetStreamName(), userNew.GetSessionId(), userNew.GetHost(), requestURL, viewerToken,
+			userNew.GetStreamName(), sessionID, userNew.GetHost(), requestURL, viewerToken,
 			userNew.GetConnector(), userNew.GetOrigin(), userNew.GetReferer(),
 			strconv.FormatBool(userNew.UserAgent != nil), userNew.GetUserAgent())
-		if cached, ok := p.webhookDecisions.get(decisionKey); ok {
+	}
+	var decisionKey, lookupKey string
+	if p.webhookDecisions != nil && playbackWebhookDecisionReuse(ctx) {
+		decisionKey = requestKey(userNew.GetSessionId())
+		lookupKey = decisionKey
+	} else if p.webhookDecisions != nil && playbackWebhookPlayDecision(ctx) {
+		// The play's PLAY_REWRITE carried no session id.
+		lookupKey = requestKey("")
+	}
+	if lookupKey != "" {
+		if cached, ok := p.webhookDecisions.get(lookupKey); ok {
 			// WebhookLatencyMs stays 0: no call was made for this request.
 			d := &PlaybackDecision{PolicyType: "webhook", Allowed: cached.allowed, Reason: cached.reason, WebhookStatus: cached.status}
 			if !d.Allowed {

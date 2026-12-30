@@ -14,8 +14,9 @@ import (
 // starting source retries about once a second and polls stream info at a
 // similar rate, so 30 seconds turns those into at most two calls a minute per
 // viewer while a policy change still reaches waiting viewers within half a
-// minute. USER_NEW never reuses an answer, so a media session is always
-// admitted on a fresh decision.
+// minute. USER_NEW reuses an answer only for a play whose PLAY_REWRITE applied
+// the policy to that same request (mist.PlayRewriteDecidesPlayback); any other
+// media session is admitted on a fresh decision.
 const playbackWebhookDecisionTTL = 30 * time.Second
 
 // playbackWebhookDecisionMaxEntries bounds the memory a burst of distinct
@@ -32,6 +33,21 @@ func withPlaybackWebhookDecisionReuse(ctx context.Context) context.Context {
 
 func playbackWebhookDecisionReuse(ctx context.Context) bool {
 	reuse, ok := ctx.Value(playbackWebhookDecisionReuseKey{}).(bool)
+	return ok && reuse
+}
+
+type playbackWebhookPlayDecisionKey struct{}
+
+// withPlaybackWebhookPlayDecision marks the USER_NEW of a play whose
+// PLAY_REWRITE applied the playback policy: the webhook answer that request
+// got, stored without a session id, decides the session, so the customer is
+// asked once per play.
+func withPlaybackWebhookPlayDecision(ctx context.Context) context.Context {
+	return context.WithValue(ctx, playbackWebhookPlayDecisionKey{}, true)
+}
+
+func playbackWebhookPlayDecision(ctx context.Context) bool {
+	reuse, ok := ctx.Value(playbackWebhookPlayDecisionKey{}).(bool)
 	return ok && reuse
 }
 

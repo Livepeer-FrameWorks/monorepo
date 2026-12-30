@@ -5119,7 +5119,11 @@ func (p *Processor) handleUserNew(trigger *ipcpb.MistTrigger) (string, bool, err
 	}
 
 	if !acceptedPull {
-		decision, err := p.enforcePlaybackPolicy(WithPlaybackDenyNode(requestCtx, trigger.GetNodeId()), internalName, info, userNew)
+		policyCtx := WithPlaybackDenyNode(requestCtx, trigger.GetNodeId())
+		if mist.PlayRewriteDecidesPlayback(userNew.GetConnector()) {
+			policyCtx = withPlaybackWebhookPlayDecision(policyCtx)
+		}
+		decision, err := p.enforcePlaybackPolicy(policyCtx, internalName, info, userNew)
 		if playbackUndecided(err) {
 			return "", true, err
 		}
