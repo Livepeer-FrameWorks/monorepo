@@ -41,15 +41,17 @@ type mistAPIHealth struct {
 	consecutiveFailures int
 }
 
-// recordSuccess returns true when the API was unreachable before this call.
-func (h *mistAPIHealth) recordSuccess() bool {
+// recordSuccess reports whether the API was unreachable before this call and
+// whether any poll failed since the previous success.
+func (h *mistAPIHealth) recordSuccess() (wasUnreachable, afterFailures bool) {
 	h.mu.Lock()
-	wasUnreachable := h.consecutiveFailures >= mistAPIUnreachableThreshold
+	wasUnreachable = h.consecutiveFailures >= mistAPIUnreachableThreshold
+	afterFailures = h.consecutiveFailures > 0
 	h.consecutiveFailures = 0
 	h.mu.Unlock()
 	mistAPIConsecutiveFailuresGauge.Set(0)
 	mistAPIReachableGauge.Set(1)
-	return wasUnreachable
+	return wasUnreachable, afterFailures
 }
 
 // recordFailure returns true when this failure crossed the unreachable

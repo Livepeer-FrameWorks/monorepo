@@ -243,7 +243,8 @@ func StripAVGOPSize(processesJSON string) string {
 // CapabilityCache holds an answer the local Mist's capabilities gave, such as
 // MistProcAV's option dialect. A known answer stays the answer until Invalidate,
 // which the caller calls when the Mist payload changed; a failed probe never
-// drops it. Without a known answer one probe runs at a time and every caller
+// drops it, and Refresh reads it again in the background while it stays the
+// answer. Without a known answer one probe runs at a time and every caller
 // shares it; after a failed probe the next one waits out a backoff that doubles
 // up to maxBackoff.
 type CapabilityCache[T any] struct {
@@ -314,6 +315,17 @@ func (c *CapabilityCache[T]) Prefetch() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if !c.known && c.inflight == nil && !c.now().Before(c.nextProbe) {
+		c.startProbeLocked()
+	}
+}
+
+// Refresh starts a probe even when an answer is known, unless one is running or
+// waiting out a backoff, without waiting for it. The known answer stays the
+// answer until the probe succeeds; a failed probe leaves it in place.
+func (c *CapabilityCache[T]) Refresh() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.inflight == nil && !c.now().Before(c.nextProbe) {
 		c.startProbeLocked()
 	}
 }

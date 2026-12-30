@@ -26,18 +26,32 @@ const (
 
 // localMist is a local Mist controller API for the dialect tests: its MistProcAV
 // advertises av, and while down is set (or delay passes) a capability read fails.
+// Every other request is answered with the controller's identity (config.iid and
+// config.version), as Mist answers each request made without "minimal".
 type localMist struct {
 	reads atomic.Int32
 	down  atomic.Bool
+	// apiDown fails every request, as a controller that does not answer.
+	apiDown atomic.Bool
 	// delay holds every capability read before it is answered.
 	delay time.Duration
+	// hold, while set, holds every capability read until it is closed.
+	hold     atomic.Pointer[chan struct{}]
+	av       atomic.Pointer[string]
+	identity atomic.Pointer[string]
+	url      string
 }
 
 // serveLocalMist starts a local Mist controller API whose MistProcAV advertises av.
 func serveLocalMist(t *testing.T, av string, delay time.Duration) *localMist {
 	t.Helper()
 	m := &localMist{delay: delay}
+	m.replace(av, "controller-1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m.apiDown.Load() {
+			http.Error(w, "controller down", http.StatusServiceUnavailable)
+			return
+		}
 		var command map[string]any
 		if err := json.Unmarshal([]byte(r.URL.Query().Get("command")), &command); err != nil {
 			t.Error(err)
@@ -45,18 +59,57 @@ func serveLocalMist(t *testing.T, av string, delay time.Duration) *localMist {
 		if command["capabilities"] == true {
 			m.reads.Add(1)
 			time.Sleep(m.delay)
+			if hold := m.hold.Load(); hold != nil {
+				<-*hold
+			}
 			if m.down.Load() {
 				http.Error(w, "controller busy", http.StatusServiceUnavailable)
 				return
 			}
-			_, _ = w.Write([]byte(`{"authorize":{"status":"OK"},"capabilities":{"processes":{"AV":` + av + `}}}`))
+			_, _ = w.Write([]byte(`{"authorize":{"status":"OK"},"capabilities":{"processes":{"AV":` + *m.av.Load() + `}}}`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"authorize":{"status":"OK"}}`))
+		_, _ = w.Write([]byte(`{"authorize":{"status":"OK"},"active_streams":{},"config":{"iid":"` + *m.identity.Load() + `","version":"3.10 Generic_64"}}`))
 	}))
 	t.Cleanup(srv.Close)
+	m.url = srv.URL
 	appconfigtest.Setenv(t, "MISTSERVER_URL", srv.URL)
 	return m
+}
+
+// replace makes the controller a freshly started one, with instance ID iid,
+// whose MistProcAV advertises av.
+func (m *localMist) replace(av, iid string) {
+	m.av.Store(&av)
+	m.identity.Store(&iid)
+}
+
+// holdCapabilityReads holds capability reads until the returned func is called.
+func (m *localMist) holdCapabilityReads(t *testing.T) func() {
+	t.Helper()
+	hold := make(chan struct{})
+	m.hold.Store(&hold)
+	var once sync.Once
+	release := func() {
+		once.Do(func() {
+			m.hold.Store(nil)
+			close(hold)
+		})
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// waitForReads waits until the controller answered want capability reads.
+func (m *localMist) waitForReads(t *testing.T, want int32) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for m.reads.Load() < want {
+		if time.Now().After(deadline) {
+			t.Fatalf("capability reads = %d, want %d", m.reads.Load(), want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // localMistWithAV serves a local Mist controller API whose MistProcAV advertises
@@ -341,5 +394,83 @@ func TestLocalH264EncodesKeepProductionTuningOnLocalMist(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A Mist replaced outside Helmsman's updater (provisioning, a reinstall, a
+// rollback) shows up in the controller poll as another instance ID. The dialect
+// read from the replaced Mist is not used for it: the next trigger sends no frame
+// count, and once the background read of the new Mist succeeds it gets the new
+// MistProcAV's unit.
+func TestMistReplacedWhileHelmsmanRunsMakesDialectUnknownUntilRead(t *testing.T) {
+	setupTriggerTest(t, "tenant-gop")
+	pm := newStreamWSTestMonitor(t)
+	mist := serveLocalMist(t, frameCountMistAV, 0)
+	const policy = `[{"process":"AV","codec":"H264","framerate":25,"gopsize":50}]`
+	pollActiveStreamsOnce(t, pm, mist.url)
+	if got := decodeProcesses(t, avOptionsForLocalMist(policy))[0]["gopsize"]; got != float64(50) {
+		t.Fatalf("frame-count MistProcAV gopsize = %v, want 50", got)
+	}
+	readsBefore := mist.reads.Load()
+
+	mist.replace(millisecondMistAV, "controller-2")
+	release := mist.holdCapabilityReads(t)
+	pollActiveStreamsOnce(t, pm, mist.url)
+	// The trigger is answered while the read of the new Mist is still held, well
+	// inside the read's own timeout.
+	answer := avOptionsForLocalMistBy(policy, time.Now().Add(100*time.Millisecond))
+	if gop, set := decodeProcesses(t, answer)[0]["gopsize"]; set {
+		t.Fatalf("after the Mist was replaced, gopsize = %v; want none until the new MistProcAV is read", gop)
+	}
+	release()
+	mist.waitForReads(t, readsBefore+1)
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		got := decodeProcesses(t, avOptionsForLocalMist(policy))[0]["gopsize"]
+		if got == float64(2000) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after reading the replacing Mist, gopsize = %v, want its 2000 ms", got)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if reads := mist.reads.Load(); reads != readsBefore+1 {
+		t.Fatalf("the replacing Mist was read %d times, want once", reads-readsBefore)
+	}
+}
+
+// When the controller answers again after failed polls and is the same Mist, the
+// known dialect stays the answer while one background read confirms it.
+func TestMistAPIRecoveryKeepsDialectAndReadsItOnce(t *testing.T) {
+	setupTriggerTest(t, "tenant-gop")
+	pm := newStreamWSTestMonitor(t)
+	mist := serveLocalMist(t, millisecondMistAV, 0)
+	const policy = `[{"process":"AV","codec":"H264","framerate":25,"gopsize":50}]`
+	pollActiveStreamsOnce(t, pm, mist.url)
+	if got := decodeProcesses(t, avOptionsForLocalMist(policy))[0]["gopsize"]; got != float64(2000) {
+		t.Fatalf("gopsize = %v, want 2000", got)
+	}
+	readsBefore := mist.reads.Load()
+
+	mist.apiDown.Store(true)
+	for range mistAPIUnreachableThreshold {
+		pollActiveStreamsOnce(t, pm, mist.url)
+	}
+	mist.apiDown.Store(false)
+	release := mist.holdCapabilityReads(t)
+	pollActiveStreamsOnce(t, pm, mist.url)
+	mist.waitForReads(t, readsBefore+1)
+	if got := decodeProcesses(t, avOptionsForLocalMist(policy))[0]["gopsize"]; got != float64(2000) {
+		t.Fatalf("while the recovery read runs, gopsize = %v, want the known 2000", got)
+	}
+	release()
+	pollActiveStreamsOnce(t, pm, mist.url)
+	if got := decodeProcesses(t, avOptionsForLocalMist(policy))[0]["gopsize"]; got != float64(2000) {
+		t.Fatalf("after the recovery read, gopsize = %v, want 2000", got)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if reads := mist.reads.Load() - readsBefore; reads != 1 {
+		t.Fatalf("API recovery read the dialect %d times, want once", reads)
 	}
 }

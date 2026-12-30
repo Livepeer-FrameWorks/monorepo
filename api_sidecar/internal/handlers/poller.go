@@ -1133,12 +1133,14 @@ func (pm *PrometheusMonitor) emitStreamLifecycleWithClient(
 		}
 		return streamLifecyclePollFailed
 	}
-	if pm.mistAPI.recordSuccess() {
+	wasUnreachable, afterFailures := pm.mistAPI.recordSuccess()
+	if wasUnreachable {
 		monitorLogger.WithFields(logging.Fields{
 			"api_url": baseURL + "/api2",
 			"node_id": nodeID,
 		}).Info("MistServer controller API reachable again")
 	}
+	observeLocalMistController(baseURL, mist.ControllerIdentityFromResponse(apiResponse), afterFailures)
 	if !current() {
 		return streamLifecyclePollFailed
 	}

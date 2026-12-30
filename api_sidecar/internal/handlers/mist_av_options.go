@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,6 +43,9 @@ var (
 	localMistAVDialectMu    sync.Mutex
 	localMistAVDialectURL   string
 	localMistAVDialectCache *mist.CapabilityCache[mist.AVOptionDialect]
+	// localMistController is the controller identity the last successful poll of
+	// localMistAVDialectURL saw.
+	localMistController mist.ControllerIdentity
 
 	avDialectUnknownLogMu   sync.Mutex
 	avDialectUnknownLogged  bool
@@ -71,6 +75,7 @@ func localMistAVDialect() *mist.CapabilityCache[mist.AVOptionDialect] {
 	defer localMistAVDialectMu.Unlock()
 	if localMistAVDialectCache == nil || localMistAVDialectURL != url {
 		localMistAVDialectURL = url
+		localMistController = mist.ControllerIdentity{}
 		// The probe runs on its own goroutine, so it gets the client settings and
 		// logger as they are now.
 		log, cfg := logger, appconfig.MistClient()
@@ -80,6 +85,41 @@ func localMistAVDialect() *mist.CapabilityCache[mist.AVOptionDialect] {
 		}, localMistAVDialectProbeTimeout, localMistAVDialectMinBackoff, localMistAVDialectMaxBackoff)
 	}
 	return localMistAVDialectCache
+}
+
+// observeLocalMistController takes what a successful controller poll of baseURL
+// saw. The dialect cache follows the controller it describes:
+//   - another instance ID or version than the previous poll saw means the Mist
+//     was restarted or replaced, possibly outside Helmsman's updater (edge
+//     provisioning, a reinstall, a rollback), so the dialect is unknown until a
+//     read of the new controller succeeds, which starts now;
+//   - the same controller answering again after failed polls keeps the known
+//     dialect and reads it again in the background;
+//   - otherwise an unknown dialect is read in the background.
+//
+// Each read is the cache's shared probe with its backoff, so no trigger waits
+// longer for the dialect than it does without a poll.
+func observeLocalMistController(baseURL string, identity mist.ControllerIdentity, afterFailures bool) {
+	cache := localMistAVDialect()
+	localMistAVDialectMu.Lock()
+	if cache != localMistAVDialectCache || strings.TrimRight(baseURL, "/") != strings.TrimRight(localMistAVDialectURL, "/") {
+		localMistAVDialectMu.Unlock()
+		return
+	}
+	previous := localMistController
+	if identity.Known() {
+		localMistController = identity
+	}
+	localMistAVDialectMu.Unlock()
+	switch {
+	case previous.Known() && identity.Known() && previous != identity:
+		cache.Invalidate()
+		cache.Prefetch()
+	case afterFailures:
+		cache.Refresh()
+	default:
+		cache.Prefetch()
+	}
 }
 
 // prefetchLocalMistAVDialect starts reading the local MistProcAV's dialect when
