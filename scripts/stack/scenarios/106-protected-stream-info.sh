@@ -9,9 +9,16 @@
 # the stream's playback policy: a valid token (fwjwt or a bearer token) from an
 # allowed origin. Mist opens no viewer session for stream info, so the check is
 # Foghorn's PLAY_REWRITE decision on the Origin, Referer and token Mist reports.
-# Measures: the edge's stream info answer for each combination of token and origin.
-# Catches: stream info of a protected stream served without a token or to
-#   another site; Mist not reporting the request headers to PLAY_REWRITE.
+# Mist counts a DTSC play as an output session and runs no USER_NEW for it, so
+# the same decision covers DTSC: only a request that passes the policy gets
+# media, while the platform's own DTSC pull still brings the protected stream to
+# the other cell's edge.
+# Measures: the edge's stream info answer for each combination of token and
+#   origin; the media packets a DTSC play gets with and without a token; the
+#   protected stream's playlist on edge B.
+# Catches: stream info or DTSC media of a protected stream served without a
+#   token or to another site; Mist not reporting the request headers to
+#   PLAY_REWRITE; a protected stream that no longer replicates.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl python3 || finish
@@ -97,4 +104,45 @@ expect_info "info_ without a token is refused" refused info "" -H "Origin: $ALLO
 expect_info "json_ with a forged token is refused" refused json "?fwjwt=e30.e30.c2ln" -H "Origin: $ALLOWED"
 expect_info "json_ with a valid token from another site is refused" refused json "?fwjwt=$TOKEN" -H "Origin: https://other.stack.example"
 expect_info "json_ with a valid token and no Origin or Referer is refused" refused json "?fwjwt=$TOKEN"
+
+# replica_plays: the resolver of the other cell sends the viewer to its own
+# edge, whose HLS playlist lists the stream's variants. The edge has them only
+# by pulling the protected stream from edge A over DTSC.
+replica_plays() {
+  local loc
+  loc=$(location_at "${FOGHORN_B_URLS%% *}" "$PB" -H "Origin: $ALLOWED" -H "Authorization: Bearer $TOKEN")
+  case "$loc" in
+    *"$EDGE_B_HOST"*) ;;
+    *) echo "    cell B resolves to ${loc%%[?]*}"; return 1 ;;
+  esac
+  curl -s -m 15 -H "Origin: $ALLOWED" -H "Authorization: Bearer $TOKEN" "$loc" | grep -q '^#EXT-X-STREAM-INF'
+}
+eventually 120 "the protected stream plays on edge B, pulled from edge A over DTSC" replica_plays
+
+# dtsc_packets [name=value]: media packets a DTSC play on edge A gets.
+dtsc_packets() { python3 "$STACK_LIB_DIR/dtsc_play.py" "$EDGE_A_HOST" 4200 "$PB" 12 "$@"; }
+# DTSC reports no Origin, which a policy with allowed origins refuses, so the
+# policy asks for a token only.
+R=$(gql 'mutation($i:SetPlaybackPolicyInput!){setPlaybackPolicy(input:$i){__typename}}' \
+  "$(jq -cn --arg s "$SID" '{i:{streamId:$s, policy:{type:"JWT", jwt:{}}}}')")
+gql_ok "$R" '.data.setPlaybackPolicy.__typename' Stream || { fail "setPlaybackPolicy: $R"; finish; }
+dtsc_with_token() {
+  local got
+  got=$(dtsc_packets "fwjwt=$TOKEN") || return 1
+  echo "    DTSC play with a token: $got media packets"
+  [ "${got:-0}" -ge 25 ]
+}
+eventually 60 "a DTSC play with a valid token gets the stream" dtsc_with_token
+expect_no_dtsc() { # expect_no_dtsc <description> [name=value]
+  local description=$1 got
+  shift
+  if got=$(dtsc_packets "$@") && [ "$got" = 0 ]; then
+    pass "$description"
+  else
+    fail "$description: the play got ${got:-no answer} media packets"
+  fi
+}
+expect_no_dtsc "a DTSC play without a token gets no media"
+expect_no_dtsc "a DTSC play with a forged token gets no media" "fwjwt=e30.e30.c2ln"
+expect_no_dtsc "a DTSC play with an unknown source credential gets no media" "token=unknown"
 finish
