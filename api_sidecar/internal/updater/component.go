@@ -526,6 +526,29 @@ func installMistPayload(ctx context.Context, stagedRoot, root string) (string, e
 	return completeMistReload(ctx, filepath.Join(root, "bin", "MistController"), unclearSignal)
 }
 
+var (
+	mistChangedMu        sync.Mutex
+	mistChangedObservers []func()
+)
+
+// OnMistChanged registers fn to run whenever an update replaced the
+// MistServer payload and reloaded or restarted the controller.
+func OnMistChanged(fn func()) {
+	mistChangedMu.Lock()
+	mistChangedObservers = append(mistChangedObservers, fn)
+	mistChangedMu.Unlock()
+}
+
+// NotifyMistChanged runs every OnMistChanged observer.
+func NotifyMistChanged() {
+	mistChangedMu.Lock()
+	observers := append([]func(){}, mistChangedObservers...)
+	mistChangedMu.Unlock()
+	for _, fn := range observers {
+		fn()
+	}
+}
+
 // verifyMistReload is replaced in tests; production waits for the controller
 // to run the new executable and for its API to answer an authenticated call.
 var verifyMistReload = func(ctx context.Context, controllerPath string) error {
@@ -582,6 +605,10 @@ func checkMistReload(ctx context.Context, controllerPath string) error {
 // check, which would restart a MistServer that works, nor stops the recovery
 // of one that does not.
 func completeMistReload(ctx context.Context, controllerPath string, unclearSignal error) (string, error) {
+	// The payload is replaced and the reload signal was sent, or may have been, so
+	// whatever the outcome the controller may now run (or is being restarted onto)
+	// the new payload.
+	defer NotifyMistChanged()
 	if unclearSignal != nil && !mistReloadShowsProgram {
 		return "", fmt.Errorf("MistServer keeps the new files and was not restarted: its reload signal may have been delivered, and this system cannot show whether it runs them: %w", unclearSignal)
 	}

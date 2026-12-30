@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"frameworks/api_sidecar/internal/control"
 
@@ -127,6 +128,7 @@ func reportProcessDegradation(evt ProcessReplaceEvent) {
 // locally so a replacement never waits on the control plane, then reports the
 // degradation to Foghorn and to any processing job running on the stream.
 func HandleProcessReplace(c *gin.Context) {
+	arrived := time.Now()
 	incMistWebhook("PROCESS_REPLACE", "received")
 
 	body, err := io.ReadAll(c.Request.Body)
@@ -159,6 +161,10 @@ func HandleProcessReplace(c *gin.Context) {
 	}
 
 	replacement, count := processReplacementFor(evt)
+	if count > 0 {
+		// Read the local MistProcAV's dialect while memory admission runs.
+		prefetchLocalMistAVDialect()
+	}
 	evt.ReplacementCount = count
 	fields := logging.Fields{
 		"stream":            evt.StreamName,
@@ -210,6 +216,7 @@ func HandleProcessReplace(c *gin.Context) {
 	}
 	evt.ReplacementCount = len(admitted)
 	fields["replacement_count"] = evt.ReplacementCount
+	replacement = avOptionsForTrigger(replacement, arrived)
 	RouteProcessReplace(evt)
 	if evt.ProcessType == "Livepeer" && evt.ShortReason == "SOURCE_ROTATED" {
 		incMistWebhook("PROCESS_REPLACE", "routed")

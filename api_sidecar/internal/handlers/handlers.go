@@ -990,7 +990,9 @@ func HandlePlayRewrite(c *gin.Context) {
 // HandleStreamProcess handles the STREAM_PROCESS trigger from MistServer.
 // Returns a JSON array of process objects to override the wildcard's default processes.
 func HandleStreamProcess(c *gin.Context) {
+	arrived := time.Now()
 	incMistWebhook("STREAM_PROCESS", "received")
+	prefetchLocalMistAVDialect()
 
 	body, err := io.ReadAll(c.Request.Body)
 	if err != nil {
@@ -1011,7 +1013,7 @@ func HandleStreamProcess(c *gin.Context) {
 	if streamProcess := mistTrigger.GetStreamProcess(); streamProcess != nil {
 		if override, ok := getProcessingProcessOverride(streamProcess.GetStreamName()); ok {
 			incMistWebhook("STREAM_PROCESS", "success")
-			c.String(http.StatusOK, override)
+			c.String(http.StatusOK, avOptionsForTrigger(override, arrived))
 			return
 		}
 	}
@@ -1026,6 +1028,9 @@ func HandleStreamProcess(c *gin.Context) {
 
 	if result.Response != "" {
 		incMistWebhook("STREAM_PROCESS", "success")
+		if !result.Abort {
+			result.Response = avOptionsForTrigger(result.Response, arrived)
+		}
 	} else {
 		incMistWebhook("STREAM_PROCESS", "default")
 	}
