@@ -70,6 +70,9 @@ func TestBuildChapterSpliceFillsHolesWithRealMedia(t *testing.T) {
 		{Name: "seg_3.ts", StartMs: start + 12000, EndMs: start + 18000, Source: segments[2]},
 		{Name: "seg_6.ts", StartMs: start + 30000, EndMs: start + 36000, Source: segments[5]},
 	}
+	if err = probePictureLeads(ctx, lacking); err != nil {
+		t.Fatal(err)
+	}
 	splice, err := planChapterSplice(runs, lacking, start)
 	if err != nil {
 		t.Fatal(err)

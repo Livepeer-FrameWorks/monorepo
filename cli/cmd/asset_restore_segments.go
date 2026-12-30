@@ -169,14 +169,18 @@ type segmentRepairChapterReport struct {
 
 // segmentRepairPieceReport is one piece of a rebuilt chapter: a restored
 // segment (Segment set) or a run of the media published before (Run), where
-// its picture starts and ends in the file's timestamps and on the wall clock.
+// it starts and ends in the file's timestamps and on the wall clock, and
+// where its first picture is in the file. A restored segment starts at its
+// earliest decoding time, as the finalize places a segment, so its picture
+// follows its start by its B-frame reordering.
 type segmentRepairPieceReport struct {
-	Segment     string `json:"segment,omitempty"`
-	Run         int    `json:"run"`
-	FileStartMs int64  `json:"file_start_ms"`
-	FileEndMs   int64  `json:"file_end_ms"`
-	WallStartMs int64  `json:"wall_start_ms"`
-	WallEndMs   int64  `json:"wall_end_ms"`
+	Segment        string `json:"segment,omitempty"`
+	Run            int    `json:"run"`
+	FileStartMs    int64  `json:"file_start_ms"`
+	FileEndMs      int64  `json:"file_end_ms"`
+	PictureStartMs int64  `json:"picture_start_ms"`
+	WallStartMs    int64  `json:"wall_start_ms"`
+	WallEndMs      int64  `json:"wall_end_ms"`
 }
 
 // segmentRepairPollInterval is how often a repair asks whether the node has
@@ -421,14 +425,14 @@ func spliceLacks(ctx context.Context, file string, splice chapterSplice) ([]stri
 	if len(frames) == 0 || len(splice.Pieces) == 0 {
 		return nil, fmt.Errorf("the rebuilt media has no key frames")
 	}
-	offset := splice.Pieces[0].WallStartMs - frames[0].PtsMs
+	offset := splice.Pieces[0].pictureWallMs() - frames[0].PtsMs
 	var missing []string
 	for _, s := range splice.Filled {
 		copyFrames, probeErr := probeKeyframes(ctx, s.Source)
 		if probeErr != nil && !errors.Is(probeErr, errNoStoredObject) {
 			return nil, fmt.Errorf("stored segment %s: %w", s.Name, probeErr)
 		}
-		row := ledgerKeyframes(&foghornpb.DVRSegmentRepairRow{SegmentName: s.Name, MediaStartMs: s.StartMs}, copyFrames)
+		row := ledgerKeyframes(&foghornpb.DVRSegmentRepairRow{SegmentName: s.Name, MediaStartMs: s.StartMs + s.PictureLeadMs}, copyFrames)
 		if !contentAt(frames, row, offset) {
 			missing = append(missing, s.Name)
 		}
@@ -741,6 +745,9 @@ func planChapterRebuild(ctx context.Context, opts segmentRepairOptions, chapter 
 	if err != nil {
 		return chapterRebuild{}, err
 	}
+	if err = probePictureLeads(ctx, lacking); err != nil {
+		return chapterRebuild{}, err
+	}
 	splice, err := planChapterSplice(runs, lacking, chapter.GetActualMediaStartMs())
 	if err != nil {
 		return chapterRebuild{}, err
@@ -844,13 +851,13 @@ func chapterRebuildReport(ctx context.Context, chapterID, file string, splice ch
 	if err != nil {
 		return segmentRepairChapterReport{}, err
 	}
-	origin := splice.Pieces[0].WallStartMs
+	origin := splice.Pieces[0].pictureWallMs()
 	videoStart := int64(math.Round(times.videoStartMs))
 	entry := segmentRepairChapterReport{ChapterID: chapterID, SHA256: sum, OffsetMs: origin - videoStart}
 	for _, p := range splice.Pieces {
 		entry.Pieces = append(entry.Pieces, segmentRepairPieceReport{Segment: p.Segment, Run: p.Run,
-			FileStartMs: videoStart + p.WallStartMs - origin, FileEndMs: videoStart + p.WallEndMs - origin,
-			WallStartMs: p.WallStartMs, WallEndMs: p.WallEndMs})
+			FileStartMs: p.WallStartMs - entry.OffsetMs, FileEndMs: p.WallEndMs - entry.OffsetMs,
+			PictureStartMs: p.pictureWallMs() - entry.OffsetMs, WallStartMs: p.WallStartMs, WallEndMs: p.WallEndMs})
 	}
 	return entry, nil
 }

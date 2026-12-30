@@ -98,6 +98,7 @@ func (w *settleWorld) SettleDVRSegmentRepairChapter(_ context.Context, req *fogh
 // except 4.ts's; a rebuilt file holds them for every row, 4.ts's excepted.
 func (w *settleWorld) stub(t *testing.T) {
 	t.Helper()
+	stubSegmentLead(t)
 	filePictures := func(runs []mediaSpan) []keyframe {
 		var frames []keyframe
 		for i := range 6 {

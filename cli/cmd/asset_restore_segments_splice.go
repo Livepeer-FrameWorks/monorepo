@@ -27,21 +27,28 @@ const spliceToleranceMs = 100
 type mediaSpan struct{ StartMs, EndMs int64 }
 
 // lackingSegment is a stored ledger row a reclaimed chapter's media lacks, on
-// the wall clock, with where its media can be read.
+// the wall clock, with where its media can be read. PictureLeadMs is how far
+// its first picture follows its row's start, PictureSpanMs how long its
+// pictures play and FrameMs one picture's duration (probeSegmentPictures).
 type lackingSegment struct {
 	Name           string
 	StartMs, EndMs int64
 	Source         string
+	PictureLeadMs  int64
+	PictureSpanMs  int64
+	FrameMs        int64
 }
 
 // splicePiece is one entry of the rebuilt media: a run of the published file
 // (Segment empty, Run its index) or a restored segment. EntryMs is how long
 // the entry lasts in the concat list: until the next piece starts, so a hole
-// nothing fills stays a timestamp jump.
+// nothing fills stays a timestamp jump. PictureLeadMs is how far a restored
+// segment's first picture follows its row's start (pictureWallMs).
 type splicePiece struct {
 	Segment                  string
 	Run                      int
 	WallStartMs, WallEndMs   int64
+	PictureLeadMs            int64
 	EntryMs                  int64
 	Source                   string
 	MediaStartMs, MediaEndMs int64
@@ -93,19 +100,26 @@ func planChapterSplice(runs []mediaSpan, lacking []lackingSegment, defaultOffset
 	segments := append([]lackingSegment(nil), lacking...)
 	sort.Slice(segments, func(i, j int) bool { return segments[i].StartMs < segments[j].StartMs })
 
+	// A hole is measured between the published pictures around it, and a
+	// group of segments fills it from its first segment's first picture.
 	var groups []mediaSpan
-	for _, s := range segments {
+	var groupLeads []int64
+	var members [][]int
+	for i, s := range segments {
 		if n := len(groups); n > 0 && s.StartMs-groups[n-1].EndMs <= dvrpolicy.SegmentFitToleranceMs {
 			groups[n-1].EndMs = s.EndMs
+			members[n-1] = append(members[n-1], i)
 			continue
 		}
 		groups = append(groups, mediaSpan{s.StartMs, s.EndMs})
+		groupLeads = append(groupLeads, s.PictureLeadMs)
+		members = append(members, []int{i})
 	}
 	votes := map[int64]int{}
 	for i := 1; i < len(runs); i++ {
 		hole := mediaSpan{runs[i-1].EndMs, runs[i].StartMs}
-		for _, g := range groups {
-			offset := g.StartMs - hole.StartMs
+		for gi, g := range groups {
+			offset := g.StartMs + groupLeads[gi] - hole.StartMs
 			if abs64((g.EndMs-g.StartMs)-(hole.EndMs-hole.StartMs)) <= spliceToleranceMs && abs64(offset-defaultOffsetMs) <= dvrpolicy.SegmentGapToleranceMs {
 				votes[offset]++
 			}
@@ -118,10 +132,44 @@ func planChapterSplice(runs []mediaSpan, lacking []lackingSegment, defaultOffset
 			splice.OffsetMs, best = offset, count
 		}
 	}
+	// A group that fills a hole exactly plays its pictures from where the
+	// hole starts, each member's right after the one before
+	// (exactFillShifts): a copy encoded again has a picture lead other than
+	// the segment it stands for. Any other group keeps Mist's rule, and its
+	// members' pictures must meet within a frame (fillJoints).
+	for gi := range groups {
+		group := make([]*lackingSegment, len(members[gi]))
+		for j, k := range members[gi] {
+			group[j] = &segments[k]
+		}
+		for i := 1; i < len(runs); i++ {
+			shifts, ok := exactFillShifts(group, mediaSpan{runs[i-1].EndMs + splice.OffsetMs, runs[i].StartMs + splice.OffsetMs})
+			if !ok {
+				continue
+			}
+			for j, m := range group {
+				m.PictureLeadMs += shifts[j]
+			}
+			break
+		}
+	}
 
+	// A segment is compared with the published runs where its pictures
+	// play: the runs are measured by their pictures, and each segment's
+	// pictures follow its row's start by its picture lead.
 	var problems []string
+	for gi := range groups {
+		group := make([]*lackingSegment, len(members[gi]))
+		for j, k := range members[gi] {
+			group[j] = &segments[k]
+		}
+		problems = append(problems, fillJoints(group)...)
+	}
+	if len(problems) > 0 {
+		return chapterSplice{}, fmt.Errorf("restored segments do not meet: %s", strings.Join(problems, "; "))
+	}
 	for _, s := range segments {
-		start, end := s.StartMs-splice.OffsetMs, s.EndMs-splice.OffsetMs
+		start, end := s.StartMs+s.PictureLeadMs-splice.OffsetMs, s.EndMs+s.PictureLeadMs-splice.OffsetMs
 		var covered int64
 		for _, r := range runs {
 			covered += max(0, min(end, r.EndMs)-max(start, r.StartMs))
@@ -145,7 +193,8 @@ func planChapterSplice(runs []mediaSpan, lacking []lackingSegment, defaultOffset
 		splice.MediaBeforeMs += r.EndMs - r.StartMs
 	}
 	for _, s := range splice.Filled {
-		splice.Pieces = append(splice.Pieces, splicePiece{Segment: s.Name, WallStartMs: s.StartMs, WallEndMs: s.EndMs, Source: s.Source})
+		splice.Pieces = append(splice.Pieces, splicePiece{Segment: s.Name, WallStartMs: s.StartMs, WallEndMs: s.EndMs, Source: s.Source,
+			PictureLeadMs: s.PictureLeadMs})
 	}
 	sort.SliceStable(splice.Pieces, func(i, j int) bool { return splice.Pieces[i].WallStartMs < splice.Pieces[j].WallStartMs })
 	for i := range splice.Pieces {
@@ -316,7 +365,8 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 		return "", err
 	}
 	runPath := func(i int) string { return filepath.Join(dir, fmt.Sprintf("run_%04d.ts", i)) }
-	if err = cutPublishedRuns(ctx, published, publishedTarget, publishedMain, runs, runPath); err != nil {
+	runStarts, err := cutPublishedRuns(ctx, published, publishedTarget, publishedMain, runs, runPath)
+	if err != nil {
 		return "", err
 	}
 	for i, r := range runs {
@@ -355,12 +405,12 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 	}
 	var list strings.Builder
 	list.WriteString("ffconcat version 1.0\n")
-	origin := splice.Pieces[0].WallStartMs - leads[0]
+	origin := splice.Pieces[0].pictureWallMs() - leads[0]
 	for i, p := range splice.Pieces {
-		place := p.WallStartMs - leads[i] - origin
+		place := p.pictureWallMs() - leads[i] - origin
 		next := place + p.EntryMs
 		if i+1 < len(splice.Pieces) {
-			next = splice.Pieces[i+1].WallStartMs - leads[i+1] - origin
+			next = splice.Pieces[i+1].pictureWallMs() - leads[i+1] - origin
 		}
 		if next <= place {
 			return "", fmt.Errorf("piece %d of the splice has no room on the timeline", i)
@@ -371,9 +421,18 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 	if err = os.WriteFile(listPath, []byte(list.String()), 0o600); err != nil {
 		return "", err
 	}
+	// The joined file starts at the first entry's earliest packet. Moving it
+	// to that packet's place on the published timeline keeps the published
+	// media's timestamps, so the rebuilt file starts where the finalize's
+	// did and its runs keep their times.
+	firstAt := float64(splice.Pieces[0].pictureWallMs() - splice.OffsetMs - leads[0])
+	if splice.Pieces[0].Segment == "" {
+		firstAt = runStarts[splice.Pieces[0].Run]
+	}
 	outPath := filepath.Join(dir, "spliced.mkv")
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-f", "concat", "-safe", "0", "-protocol_whitelist", "file",
-		"-i", listPath, "-map", "0", "-c", "copy", "-f", "matroska", outPath).CombinedOutput(); runErr != nil {
+		"-i", listPath, "-map", "0", "-c", "copy", "-output_ts_offset", strconv.FormatFloat(firstAt/1000, 'f', 3, 64),
+		"-f", "matroska", outPath).CombinedOutput(); runErr != nil {
 		return "", fmt.Errorf("ffmpeg could not join the spliced media: %w", toolFailure(runErr, out))
 	}
 	if err = checkSplicePlacement(ctx, splice.Pieces, paths, outPath); err != nil {
@@ -401,13 +460,19 @@ func buildChapterSplice(ctx context.Context, dir, published string, runs []media
 // which Matroska does not store and its reader guesses, and so puts audio
 // frames from before a hole into the run after it, where they would play
 // behind the restored segment in the hole. Each run keeps the published
-// timestamps. Each audio frame goes into its own PES packet with its own
-// timestamp: MPEG-TS gives the frames of one PES consecutive times, which
+// timestamps' spacing. Each audio frame goes into its own PES packet with its
+// own timestamp: MPEG-TS gives the frames of one PES consecutive times, which
 // would close a timestamp gap in the audio and move it to the next PES start.
-func cutPublishedRuns(ctx context.Context, published, target string, main []int, runs []mediaSpan, runPath func(int) string) error {
+// It returns where each run's earliest packet plays in the published media,
+// in ms.
+func cutPublishedRuns(ctx context.Context, published, target string, main []int, runs []mediaSpan, runPath func(int) string) ([]float64, error) {
 	pts, err := probeStreamPts(ctx, published, target, main)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	starts := make([]float64, len(runs))
+	for i := range starts {
+		starts[i] = math.Inf(1)
 	}
 	args := []string{"-v", "error", "-protocol_whitelist", mediaProtocols(published), "-i", target}
 	for i := range runs {
@@ -431,16 +496,17 @@ func cutPublishedRuns(ctx context.Context, published, target string, main []int,
 					continue
 				}
 				if end >= 0 && n != end {
-					return fmt.Errorf("run %d of the published media is not one stretch of its track %d in file order", i, index)
+					return nil, fmt.Errorf("run %d of the published media is not one stretch of its track %d in file order", i, index)
 				}
 				if first < 0 {
 					first = n
 				}
+				starts[i] = math.Min(starts[i], t)
 				end = n + 1
 			}
 			if first < 0 {
 				if track == 0 {
-					return fmt.Errorf("run %d of the published media has no video packets", i)
+					return nil, fmt.Errorf("run %d of the published media has no video packets", i)
 				}
 				first, end = 0, 0
 			}
@@ -451,9 +517,9 @@ func cutPublishedRuns(ctx context.Context, published, target string, main []int,
 		args = append(args, "-pes_payload_size", "0", "-f", "mpegts", runPath(i))
 	}
 	if out, runErr := exec.CommandContext(ctx, "ffmpeg", args...).CombinedOutput(); runErr != nil {
-		return fmt.Errorf("ffmpeg could not cut the published media into its runs: %w", toolFailure(runErr, out))
+		return nil, fmt.Errorf("ffmpeg could not cut the published media into its runs: %w", toolFailure(runErr, out))
 	}
-	return nil
+	return starts, nil
 }
 
 // probeStreamPts is the presentation time of every packet of the given
@@ -481,6 +547,172 @@ func probeStreamPts(ctx context.Context, source, target string, streams []int) (
 		pts[stream] = append(pts[stream], t*1000)
 	}
 	return pts, nil
+}
+
+// pictureWallMs is where the piece's first picture belongs on the wall
+// clock. A run's place is its pictures'. A restored segment is placed as the
+// chapter finalize places a segment: Mist's HLS input puts the earliest
+// decoding time of any track at the row's start (the playlist's program date
+// time), so its first picture follows by its picture lead, two frames of
+// B-frame reordering for a usual encode.
+func (p splicePiece) pictureWallMs() int64 { return p.WallStartMs + p.PictureLeadMs }
+
+// exactFillShifts reports whether a group of adjacent restored segments, in
+// ledger order, fills a hole between published pictures (hole, on the wall
+// clock) exactly, and how far each member's pictures move from Mist's rule
+// (its row's start plus its picture lead): the first member's to where the
+// hole starts, each next one's to where the one before ends, so the
+// members' pictures abut whatever each one's own lead. It is exact only
+// when every member's move stays within spliceToleranceMs, the tolerance
+// settle compares content with, the group's pictures under Mist's rule end
+// within it of the hole's end, and the members, so placed, end within half a
+// frame of the hole's end, the picture start the hole's end gives agreeing
+// with the one its start gives. A member whose frame duration is unknown (a
+// single picture) leaves the group to Mist's rule. The rebuild places by it.
+func exactFillShifts(group []*lackingSegment, hole mediaSpan) ([]int64, bool) {
+	if len(group) == 0 {
+		return nil, false
+	}
+	var frame int64
+	for _, m := range group {
+		if m.FrameMs <= 0 {
+			return nil, false
+		}
+		frame = max(frame, m.FrameMs)
+	}
+	last := group[len(group)-1]
+	if abs64(last.StartMs+last.PictureLeadMs+last.PictureSpanMs-hole.EndMs) > spliceToleranceMs {
+		return nil, false
+	}
+	shifts := make([]int64, len(group))
+	at := hole.StartMs
+	for j, m := range group {
+		shifts[j] = at - (m.StartMs + m.PictureLeadMs)
+		if abs64(shifts[j]) > spliceToleranceMs {
+			return nil, false
+		}
+		at += m.PictureSpanMs
+	}
+	if 2*abs64(at-hole.EndMs) > frame {
+		return nil, false
+	}
+	return shifts, true
+}
+
+// fillJoints names each joint between two adjacent members of a group of
+// restored segments, placed as the rebuild plays them, where the later
+// one's first picture does not follow the earlier one's last within a frame
+// of the two. A member whose frame duration is unknown is not measured.
+func fillJoints(group []*lackingSegment) []string {
+	var out []string
+	for j := 1; j < len(group); j++ {
+		a, b := group[j-1], group[j]
+		if a.FrameMs <= 0 || b.FrameMs <= 0 {
+			continue
+		}
+		gap := (b.StartMs + b.PictureLeadMs) - (a.StartMs + a.PictureLeadMs + a.PictureSpanMs)
+		if abs64(gap) > max(a.FrameMs, b.FrameMs) {
+			out = append(out, fmt.Sprintf("%s plays its first picture %d ms from where %s's last ends, more than a frame", b.Name, gap, a.Name))
+		}
+	}
+	return out
+}
+
+// pictureLayout is how a segment's main-video pictures sit in its file:
+// LeadMs how far the first follows the earliest decoding time of its main
+// tracks, SpanMs from the first picture's start to the last one's end, and
+// FrameMs one picture's duration, all in ms; SpanMs and FrameMs are 0 for
+// a single picture.
+type pictureLayout struct{ LeadMs, SpanMs, FrameMs int64 }
+
+// probeSegmentPictures reads a segment's pictureLayout.
+var probeSegmentPictures = func(ctx context.Context, source string) (pictureLayout, error) {
+	target, err := mediaTarget(source)
+	if err != nil {
+		return pictureLayout{}, err
+	}
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", mediaProtocols(source),
+		"-format_whitelist", "matroska,webm,mov,mp4,mpegts", "-show_entries", "stream=index,codec_name,codec_type",
+		"-show_entries", "packet=stream_index,pts_time,dts_time", "-of", "compact", target).Output()
+	if err != nil {
+		return pictureLayout{}, fmt.Errorf("ffprobe could not read %s: %w", redactURL(source), probeFailure(err))
+	}
+	main := mainTrackIndexes(parseAssetRestoreTracks(string(out)))
+	if len(main) == 0 {
+		return pictureLayout{}, fmt.Errorf("%s has no main video track", redactURL(source))
+	}
+	video := strconv.Itoa(main[0])
+	tracks := map[string]bool{}
+	for _, index := range main {
+		tracks[strconv.Itoa(index)] = true
+	}
+	decode := math.Inf(1)
+	var pictures []float64
+	for _, line := range strings.Split(string(out), "\n") {
+		section, rest, _ := strings.Cut(strings.TrimSpace(line), "|")
+		if section != "packet" {
+			continue
+		}
+		fields := map[string]string{}
+		for _, kv := range strings.Split(rest, "|") {
+			if k, v, ok := strings.Cut(kv, "="); ok {
+				fields[k] = v
+			}
+		}
+		if !tracks[fields["stream_index"]] {
+			continue
+		}
+		pts, ptsErr := strconv.ParseFloat(fields["pts_time"], 64)
+		dts, dtsErr := strconv.ParseFloat(fields["dts_time"], 64)
+		if dtsErr != nil {
+			dts, dtsErr = pts, ptsErr
+		}
+		if dtsErr == nil {
+			decode = math.Min(decode, dts)
+		}
+		if ptsErr == nil && fields["stream_index"] == video {
+			pictures = append(pictures, pts)
+		}
+	}
+	if len(pictures) == 0 || math.IsInf(decode, 1) {
+		return pictureLayout{}, fmt.Errorf("%s has no timed video packets", redactURL(source))
+	}
+	sort.Float64s(pictures)
+	// One picture lasts the smallest step between two in display order.
+	frame := math.Inf(1)
+	for i := 1; i < len(pictures); i++ {
+		if d := pictures[i] - pictures[i-1]; d > 0 {
+			frame = math.Min(frame, d)
+		}
+	}
+	first := pictures[0]
+	// A single picture has no duration to read: its span and frame stay
+	// unknown (0), and the rebuild places it by Mist's rule.
+	if math.IsInf(frame, 1) {
+		return pictureLayout{LeadMs: int64(math.Round((first - decode) * 1000))}, nil
+	}
+	end := pictures[len(pictures)-1] + frame
+	return pictureLayout{
+		LeadMs:  int64(math.Round((first - decode) * 1000)),
+		SpanMs:  int64(math.Round((end - first) * 1000)),
+		FrameMs: int64(math.Round(frame * 1000)),
+	}, nil
+}
+
+// probePictureLeads sets each lacking segment's picture lead from its stored
+// copy.
+func probePictureLeads(ctx context.Context, lacking []lackingSegment) error {
+	for i := range lacking {
+		if lacking[i].Source == "" {
+			continue
+		}
+		pictures, err := probeSegmentPictures(ctx, lacking[i].Source)
+		if err != nil {
+			return fmt.Errorf("segment %s: %w", lacking[i].Name, err)
+		}
+		lacking[i].PictureLeadMs, lacking[i].PictureSpanMs, lacking[i].FrameMs = pictures.LeadMs, pictures.SpanMs, pictures.FrameMs
+	}
+	return nil
 }
 
 // pieceVideoLead is how far a piece's first video packet follows its start
@@ -615,7 +847,7 @@ func restoredAudioInSlots(ctx context.Context, pieces []splicePiece, runPath fun
 		times[i] = t
 	}
 	at := func(i int, ts float64) float64 {
-		return float64(pieces[i].WallStartMs-pieces[0].WallStartMs) + ts - times[i].videoStartMs
+		return float64(pieces[i].pictureWallMs()-pieces[0].pictureWallMs()) + ts - times[i].videoStartMs
 	}
 	keep := make([]audioKeep, len(pieces))
 	for i := range pieces {
@@ -666,7 +898,7 @@ func checkSplicePlacement(ctx context.Context, pieces []splicePiece, paths []str
 			return fmt.Errorf("piece %d of the splice: %w", i, probeErr)
 		}
 		at := func(ts float64) float64 {
-			return float64(pieces[i].WallStartMs-pieces[0].WallStartMs) + ts - t.videoStartMs
+			return float64(pieces[i].pictureWallMs()-pieces[0].pictureWallMs()) + ts - t.videoStartMs
 		}
 		for _, pts := range t.video {
 			video = append(video, at(pts))

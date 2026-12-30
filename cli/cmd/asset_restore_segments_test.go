@@ -161,6 +161,15 @@ func (f *fakeSegmentRepair) SettleDVRSegmentRepairChapter(_ context.Context, req
 
 // stubSegmentMedia gives every copy in dir a media timeline 5 s ahead of the
 // wall clock: a_1_N starts at (N-1)*6 s + 5 s.
+// stubSegmentLead makes every stub segment's first picture its earliest
+// packet.
+func stubSegmentLead(t *testing.T) {
+	t.Helper()
+	prev := probeSegmentPictures
+	probeSegmentPictures = func(context.Context, string) (pictureLayout, error) { return pictureLayout{}, nil }
+	t.Cleanup(func() { probeSegmentPictures = prev })
+}
+
 func stubSegmentMedia(t *testing.T, dir string, names ...int64) {
 	t.Helper()
 	for _, n := range names {
@@ -202,6 +211,7 @@ func stubSegmentMedia(t *testing.T, dir string, names ...int64) {
 		return frames, nil
 	}
 	t.Cleanup(func() { probeCoverageTracks, probeKeyframes = prevCoverage, prevFrames })
+	stubSegmentLead(t)
 	prev := probeSegmentMedia
 	probeSegmentMedia = func(_ context.Context, source string) (int64, int64, error) {
 		base := filepath.Base(source)
@@ -538,6 +548,7 @@ func TestSegmentRepairAssignsASegmentToTheChapterItStartsIn(t *testing.T) {
 // staging cleanup then deletes: the rows a rebuild settles are found in the
 // rebuilt file, never in the published object after the publish.
 func TestRebuildPlacesThePublishedFileBeforeReplacingIt(t *testing.T) {
+	stubSegmentLead(t)
 	ledger := chapterLedgerRows(4)
 	lacking := &foghornpb.DVRSegmentRepairRow{SegmentName: "2.ts", MediaStartMs: ledger[2].GetMediaStartMs(), MediaEndMs: ledger[2].GetMediaEndMs(),
 		DownloadUrl: "http://stored.invalid/2.ts", Repaired: true}

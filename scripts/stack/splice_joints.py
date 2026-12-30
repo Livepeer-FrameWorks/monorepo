@@ -33,7 +33,7 @@ def main(report_path: str, packets_path: str) -> int:
     for before, after in zip(pieces, pieces[1:]):
         if after["wall_start_ms"] - before["wall_end_ms"] > 1000:
             continue
-        joint = after["file_start_ms"]
+        joint = after.get("picture_start_ms", after["file_start_ms"])
         k = min(range(len(packets)), key=lambda i: abs(packets[i][0] - joint))
         if k == 0:
             print(f"{joint} no pictures before the joint", file=sys.stderr)
