@@ -9,6 +9,10 @@ import (
 
 const dvrSourceStateTimeout = 3 * time.Second
 
+// dvrSourceMovementWait separates the two reads that show whether a source still sends. A source
+// that pauses for this long is held and picked up again on the next check.
+var dvrSourceMovementWait = time.Second
+
 // Mist's active_streams "status" values (controller_statistics.cpp) that decide a source state.
 const (
 	mistStreamStatusOnline       = "Online"
@@ -47,11 +51,14 @@ const (
 	// dvrSourceMediaUnknown: Mist's answer does not say: the API call failed, the buffer is
 	// still initializing, booting or waiting for data, or the answer lacks the stream's state.
 	dvrSourceMediaUnknown dvrSourceMedia = iota
-	// dvrSourceMediaPresent: the buffer is online and holds a source audio or video track.
+	// dvrSourceMediaPresent: the buffer is online, holds a source audio or video track, and its
+	// media position moves.
 	dvrSourceMediaPresent
-	// dvrSourceMediaPaused: the buffer is online but holds no source audio or video track.
-	// Mist erases a publisher's tracks once they go unfed for its input timeout while the
-	// publisher's connection, and any metadata or derived track, keeps the buffer up.
+	// dvrSourceMediaPaused: the buffer is online but holds no source audio or video track, or
+	// its media position stands still. Mist erases a publisher's tracks once they go unfed for
+	// its input timeout while the publisher's connection, and any metadata or derived track,
+	// keeps the buffer up. Until then the unfed tracks stay listed, and a writer can already
+	// have given up on them.
 	dvrSourceMediaPaused
 	// dvrSourceMediaEnded: Mist reports the source ended: its buffer is shutting down or
 	// offline, or no active stream is listed for it.
@@ -64,17 +71,38 @@ func mistDVRSourceMedia(client dvrSourceActiveStreamsReader) func(streamName str
 		if streamName == "" {
 			return dvrSourceMediaUnknown
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), dvrSourceStateTimeout)
-		defer cancel()
-		response, err := client.GetActiveStreamsFilteredContext(ctx, []string{streamName})
-		if err != nil {
-			return dvrSourceMediaUnknown
+		media, before, known := readDVRSourceMedia(client, streamName)
+		if media != dvrSourceMediaPresent || !known {
+			return media
 		}
-		return classifyDVRSourceMedia(response, streamName)
+		time.Sleep(dvrSourceMovementWait)
+		media, after, known := readDVRSourceMedia(client, streamName)
+		if media == dvrSourceMediaPresent && known && after == before {
+			return dvrSourceMediaPaused
+		}
+		return media
 	}
 }
 
-// classifyDVRSourceMedia reads an online buffer's track health; a source Mist reports ended is
+// readDVRSourceMedia reads a stream once: its tracks, and the newest media time in its buffer.
+// Derived tracks never pass the source, so a transcode that catches up does not move that time.
+func readDVRSourceMedia(client dvrSourceActiveStreamsReader, streamName string) (media dvrSourceMedia, lastMs float64, known bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), dvrSourceStateTimeout)
+	defer cancel()
+	response, err := client.GetActiveStreamsFilteredContext(ctx, []string{streamName})
+	if err != nil {
+		return dvrSourceMediaUnknown, 0, false
+	}
+	media = classifyDVRSourceMedia(response, streamName)
+	if streams, ok := response["active_streams"].(map[string]any); ok {
+		if info, listed := streams[streamName].(map[string]any); listed {
+			lastMs, known = info["lastms"].(float64)
+		}
+	}
+	return media, lastMs, known
+}
+
+// classifyDVRSourceMedia tells from one answer whether a stream holds source media tracks. It reads an online buffer's track health; a source Mist reports ended is
 // dvrSourceMediaEnded. The recording selects
 // audio=source and video=source: tracks Mist lists without a "source" field (derived
 // process outputs carry one), with video geometry or audio parameters. Thumbnail JPEG

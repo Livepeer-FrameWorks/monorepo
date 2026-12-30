@@ -1,6 +1,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -142,6 +143,80 @@ func TestMaintainPushStatus_TranscodeBacklogKeepsRecordingOpen(t *testing.T) {
 	if dm.jobs[job.DVRHash] != job || mc.startCalls != 0 {
 		t.Fatalf("job kept=%v, PushStart calls %d; want the job held and no writer", dm.jobs[job.DVRHash] == job, mc.startCalls)
 	}
+}
+
+// movingActiveStreams answers each read with the next body and repeats the last one.
+type movingActiveStreams struct {
+	bodies []string
+	fakeActiveStreams
+}
+
+func (m *movingActiveStreams) GetActiveStreamsFilteredContext(ctx context.Context, streams []string) (map[string]any, error) {
+	m.body = m.bodies[min(m.called, len(m.bodies)-1)]
+	return m.fakeActiveStreams.GetActiveStreamsFilteredContext(ctx, streams)
+}
+
+func sourceTracksAt(lastMs string) string {
+	return `{"active_streams":{"live+x":{"status":"Online","lastms":` + lastMs + `,"health":{
+		"tracks":["H264 1920x1080","AAC 2ch"],
+		"H264 1920x1080":{"codec":"H264","width":1920,"height":1080},
+		"AAC 2ch":{"codec":"AAC","rate":48000,"channels":2}}}}}`
+}
+
+// A stalled publisher's tracks stay listed for as long as other writers hold the buffer, while a
+// reader gives up on them sooner. Tracks whose position stands still are no media.
+func TestDVRSourceMediaNeedsAMovingSource(t *testing.T) {
+	shortenSourceMovementWait(t)
+	const gone = `{"active_streams":null}`
+	for _, tc := range []struct {
+		name   string
+		bodies []string
+		want   dvrSourceMedia
+	}{
+		{"position moves", []string{sourceTracksAt("9000"), sourceTracksAt("9033")}, dvrSourceMediaPresent},
+		{"position stands still", []string{sourceTracksAt("9000")}, dvrSourceMediaPaused},
+		{"position restarts", []string{sourceTracksAt("9000"), sourceTracksAt("40")}, dvrSourceMediaPresent},
+		{"position unreadable", []string{sourceTracksAt("null")}, dvrSourceMediaPresent},
+		{"source ends between the reads", []string{sourceTracksAt("9000"), gone}, dvrSourceMediaEnded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mistDVRSourceMedia(&movingActiveStreams{bodies: tc.bodies})("live+x"); got != tc.want {
+				t.Fatalf("source media = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The writer ends before Mist erases the stalled publisher's tracks. Completing the recording there
+// makes Foghorn start one on a source that sends nothing, which ends nearly empty.
+func TestMaintainPushStatus_StalledPublisherWithTracksKeepsRecordingOpen(t *testing.T) {
+	shortenSourceMovementWait(t)
+	media := dvrSourceMediaPresent
+	dm, mc, job, stops := pausedPublisherDVR(t, &media)
+	read := func(bodies ...string) {
+		reader := &movingActiveStreams{bodies: bodies}
+		dm.sourceMedia, dm.sourceState = mistDVRSourceMedia(reader), mistDVRSourceState(reader)
+	}
+	read(sourceTracksAt("9000"))
+	for range 3 {
+		dm.maintainPushStatus(job)
+	}
+	if len(*stops) != 0 || dm.jobs[job.DVRHash] != job || mc.startCalls != 0 {
+		t.Fatalf("%d stop reports, job kept %v, %d writers; want the recording held without a writer", len(*stops), dm.jobs[job.DVRHash] == job, mc.startCalls)
+	}
+
+	read(sourceTracksAt("9000"), sourceTracksAt("9033"))
+	dm.maintainPushStatus(job)
+	if len(*stops) != 0 || mc.startCalls != 1 {
+		t.Fatalf("%d stop reports, %d writers; want the same recording on one new writer once the publisher sends again", len(*stops), mc.startCalls)
+	}
+}
+
+func shortenSourceMovementWait(t *testing.T) {
+	t.Helper()
+	previous := dvrSourceMovementWait
+	dvrSourceMovementWait = time.Millisecond
+	t.Cleanup(func() { dvrSourceMovementWait = previous })
 }
 
 // When the publisher feeds the source again, the same recording resumes on a new writer

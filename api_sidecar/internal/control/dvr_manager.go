@@ -2772,9 +2772,9 @@ func (dm *DVRManager) maintainPushStatus(job *DVRJob) {
 	}
 
 	// A writer that ended because the publisher stopped feeding a buffer that stays
-	// online did not end the recording: Mist erases unfed tracks after its input
-	// timeout while the connection, or a metadata or derived track, keeps the buffer
-	// up. Reporting the recording stopped then has Foghorn record the live session
+	// online did not end the recording: a reader gives up on unfed tracks, and Mist
+	// erases them after its input timeout, while the connection, or a metadata or
+	// derived track, keeps the buffer up. Reporting the recording stopped then has Foghorn record the live session
 	// afresh on a source without media, a recording that fails with no playable
 	// segments. The recording waits instead, resumes on a new writer appending to its
 	// playlist when the media returns, and ends with its segments when the source does.
