@@ -29,7 +29,14 @@ func startPurserTransitionRealPG(t *testing.T) *sql.DB {
 // that also opens its own pool on the same database.
 func startPurserTransitionRealPGWithDSN(t *testing.T) (*sql.DB, string) {
 	t.Helper()
-	if _, err := exec.LookPath("docker"); err != nil {
+	schema, err := dbsql.Content.ReadFile("schema/purser.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if native, nativeDSN, ok := dockerpg.OpenNativePostgresBaseline(t, "transition", schema); ok {
+		return native, nativeDSN
+	}
+	if _, lookErr := exec.LookPath("docker"); lookErr != nil {
 		t.Skip("docker not available")
 	}
 	name := fmt.Sprintf("fw-purser-transition-realpg-%d", time.Now().UnixNano())
@@ -52,10 +59,6 @@ func startPurserTransitionRealPGWithDSN(t *testing.T) (*sql.DB, string) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	if err := dockerpg.WaitReady(db, name); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := dbsql.Content.ReadFile("schema/purser.sql")
-	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(string(schema)); err != nil {
