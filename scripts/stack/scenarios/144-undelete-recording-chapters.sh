@@ -6,7 +6,8 @@
 # services: bridge cli commodore edge foghorn
 # An account chooses to keep its recordings forever. Two recordings are made in
 # cell A with fixed one-minute chapters: "chapters" spans at least three of
-# them, "aged" one. Both are then deleted the way a release that did not ask for
+# them, "aged" one. Every chapter plays (`asset probe`) and its row is kept
+# for comparison. Both are then deleted the way a release that did not ask for
 # the choice did it, 30 days after their end, with their chapters and without a
 # recorded cause; the deletion of "aged" is moreover older than the purge
 # interval.
@@ -18,8 +19,9 @@
 # well, and a repeat finds nothing left. Afterwards the recording and every
 # chapter are kept forever at the cell and in the catalog and carry no deletion
 # and no purge verdict, so neither the retention scan nor the purge can take
-# them; every chapter plays under its old playback ID through viewer routing,
-# HLS at its start, middle and end and progressive MP4 (`asset probe`).
+# them; every chapter row is rebuilt with the range and media range it had;
+# every chapter plays under its old playback ID through viewer routing, HLS at
+# its start, middle and end and progressive MP4 (`asset probe`).
 # For "aged" Foghorn's purge, which first runs an hour after Foghorn starts,
 # finds that the customer chose to keep it: the rows and objects stay, with the
 # verdict "keep", and `asset undelete` still brings it back, kept forever.
@@ -44,6 +46,8 @@ work=$(mktemp -d "$STACK_STATE_DIR/undelete-chapters.XXXXXX")
 declare -A SID=() UUID=() KEY=() PUB=() DVR=() PUSH=([chapters]=170 [aged]=40)
 # The chapters of each recording in playing order: "<hash> <playback id>" lines.
 declare -A CHAPTERS=()
+# The chapter rows as recorded: "<chapter id> <start> <end> <media start> <media end>" lines.
+declare -A RANGES=()
 POLICY_SET=0 PREVIOUS_DAYS=null
 
 set_account_days() { # set_account_days <days|null>
@@ -231,6 +235,21 @@ for r in chapters aged; do
   eventually 120 "$r and its chapters are kept forever, as the account chose" kept_forever "$r" || finish
 done
 
+ranges() { # ranges <recording>: its chapter rows, as RANGES holds them
+  pg "$FOGHORN_A_DB" "SELECT string_agg(chapter_id || ' ' || start_ms || ' ' || end_ms || ' ' || COALESCE(actual_media_start_ms::text,'-')
+      || ' ' || COALESCE(actual_media_end_ms::text,'-'), E'\n' ORDER BY start_ms)
+    FROM foghorn.dvr_chapters WHERE artifact_hash='${DVR[$1]}' AND state='reclaimed'"
+}
+stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" a || { fail 'configure the CLI for cell A'; finish; }
+for r in chapters aged; do
+  RANGES[$r]=$(ranges "$r")
+  echo "    $r chapter rows:"
+  sed 's/^/      /' <<<"${RANGES[$r]}"
+  while read -r hash playback; do
+    eventually 300 "$r chapter $hash plays at its start, middle and end before the deletion" plays "$playback"
+  done <<<"${CHAPTERS[$r]}"
+done
+
 log "both recordings are deleted 30 days after their end, against the choice"
 delete_unasked chapters 30 || { fail 'delete "chapters" without asking'; finish; }
 delete_unasked aged 61 || { fail 'delete "aged" without asking'; finish; }
@@ -305,6 +324,10 @@ rebuilt=$(pg "$FOGHORN_A_DB" "SELECT string_agg(playback_artifact_hash || ' ' ||
 # chapter's media through its catalog entry without them, so this check, not the
 # probe, shows that the recording has its chapters again.
 check 'the recording has every chapter again, under its old playback ID' [ "$rebuilt" = "${CHAPTERS[chapters]}" ]
+now=$(ranges chapters)
+echo "    chapter rows now:"
+sed 's/^/      /' <<<"$now"
+check 'every rebuilt chapter row has the range and the media range it was recorded with' [ "$now" = "${RANGES[chapters]}" ]
 while read -r hash playback; do
   eventually 300 "chapter $hash plays at its start, middle and end through viewer routing" plays "$playback"
 done <<<"${CHAPTERS[chapters]}"
