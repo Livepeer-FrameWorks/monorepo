@@ -88,6 +88,8 @@ func sampleDVRDiagnosis() *foghornpb.DiagnoseDVRResponse {
 			{ChapterId: "ch-2", State: "finalized", PlaybackArtifactHash: "chpb2", PlaybackSyncStatus: "pending", PlaybackDtshSynced: proto.Bool(false)},
 			// A Foghorn that predates the playback index fields reports none of them.
 			{ChapterId: "ch-3", State: "reclaimed", PlaybackArtifactHash: "chpb3"},
+			{ChapterId: "ch-4", State: "reclaimed", StartMs: 360000, EndMs: 420000, ActualMediaStartMs: proto.Int64(364242), ActualMediaEndMs: proto.Int64(388242),
+				LeftOutSegments: []*foghornpb.DVRChapterLeftOutSegment{{Sequence: 5, SegmentName: "seg5", MediaStartMs: 388242, MediaEndMs: 412242, Status: "reclaimed"}}, LeftOutCount: 3},
 		},
 		PendingFinalize: []*foghornpb.DVRPendingFinalize{{ChapterId: "ch-1", State: "finalizing", FinalizeAttempts: 2, FinalizeJobId: "chapter-finalize-v2-2-ch-1"}},
 	}
@@ -125,6 +127,7 @@ func TestRunDVRDiagnoseRoutesToOriginCellEntry(t *testing.T) {
 		"ch-0 state=frozen [0,0) attempts=0 artifact=chpb0 sync=synced index=stored(v4)/synced",
 		"ch-2 state=finalized [0,0) attempts=0 artifact=chpb2 sync=pending index=missing",
 		"ch-3 state=reclaimed [0,0) attempts=0 artifact=chpb3 sync=- index=unreported",
+		"ch-4 state=reclaimed [360000,420000) attempts=0 media=[364242,388242) left_out=5(reclaimed),+2 more",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)

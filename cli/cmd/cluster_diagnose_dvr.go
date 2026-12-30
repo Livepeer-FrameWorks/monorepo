@@ -416,6 +416,19 @@ func renderDVRDiagnosis(w io.Writer, resolved *commodorepb.ResolveDVRHashRespons
 				_, _ = fmt.Fprintf(w, " sync_error=%q", c.GetPlaybackSyncError())
 			}
 		}
+		if c.ActualMediaStartMs != nil && c.ActualMediaEndMs != nil {
+			_, _ = fmt.Fprintf(w, " media=[%d,%d)", c.GetActualMediaStartMs(), c.GetActualMediaEndMs())
+		}
+		if left := c.GetLeftOutSegments(); len(left) > 0 {
+			sequences := make([]string, 0, len(left))
+			for _, seg := range left {
+				sequences = append(sequences, fmt.Sprintf("%d(%s)", seg.GetSequence(), seg.GetStatus()))
+			}
+			if more := c.GetLeftOutCount() - int64(len(left)); more > 0 {
+				sequences = append(sequences, fmt.Sprintf("+%d more", more))
+			}
+			_, _ = fmt.Fprintf(w, " left_out=%s", strings.Join(sequences, ","))
+		}
 		_, _ = fmt.Fprintln(w)
 		if c.GetSpliceReason() != "" {
 			_, _ = fmt.Fprintf(w, "    lacks %d stored segments only a splice adds (asset restore-segments): %s\n", len(c.GetSpliceSegments()), c.GetSpliceReason())

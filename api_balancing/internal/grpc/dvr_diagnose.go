@@ -17,6 +17,10 @@ import (
 
 const dvrDiagnosisGapLimit = 100
 
+// dvrDiagnosisLeftOutLimit bounds the left-out segments listed per chapter;
+// each chapter also carries its total.
+const dvrDiagnosisLeftOutLimit = 100
+
 // DiagnoseDVR reads one recording's state for a platform operator. The reads
 // are keyed by dvr_hash alone, with no tenant filter: the operator is
 // diagnosing another tenant's recording on purpose, and the platform-operator
@@ -60,6 +64,18 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 	pending, err := q.ListDVRDiagnosisPendingFinalize(ctx, dvrHash, foghorndb.DVRDiagnosisChapterLimit)
 	if err != nil {
 		return nil, s.dvrDiagnosisError(err, dvrHash, "finalize queue")
+	}
+	leftOut, err := q.ListDVRDiagnosisLeftOutSegments(ctx, dvrHash, dvrDiagnosisLeftOutLimit)
+	if err != nil {
+		return nil, s.dvrDiagnosisError(err, dvrHash, "left-out segments")
+	}
+	leftOutByChapter := make(map[string][]*foghornpb.DVRChapterLeftOutSegment)
+	leftOutCount := make(map[string]int64)
+	for _, seg := range leftOut {
+		leftOutByChapter[seg.ChapterID] = append(leftOutByChapter[seg.ChapterID], &foghornpb.DVRChapterLeftOutSegment{
+			Sequence: seg.Sequence, SegmentName: seg.SegmentName, MediaStartMs: seg.MediaStartMs, MediaEndMs: seg.MediaEndMs, Status: seg.Status,
+		})
+		leftOutCount[seg.ChapterID] = seg.ChapterLeftOut
 	}
 
 	resp := &foghornpb.DiagnoseDVRResponse{
@@ -139,6 +155,8 @@ func (s *FoghornGRPCServer) DiagnoseDVR(ctx context.Context, req *foghornpb.Diag
 			PlaybackSyncStatus:   c.PlaybackSyncStatus,
 			PlaybackDtshStatus:   c.PlaybackDtshStatus,
 			PlaybackSyncError:    c.PlaybackSyncError,
+			LeftOutSegments:      leftOutByChapter[c.ChapterID],
+			LeftOutCount:         leftOutCount[c.ChapterID],
 		}
 		if sp, ok := spliceByChapter[c.ChapterID]; ok && len(sp.Lacking) > 0 {
 			ch.SpliceReason, ch.SpliceSegments = sp.Reason, sp.Lacking

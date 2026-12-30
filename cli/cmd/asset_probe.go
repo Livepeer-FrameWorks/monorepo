@@ -178,18 +178,20 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 	defer cancel()
 	expected := catalogSeconds
 	chapter := identity.GetChapterId() != "" && identity.GetDvrHash() != ""
+	leftOut := ""
 	if chapter {
 		diagnosis, diagErr := client.DiagnoseDVR(withOperatorBearer(rpc, cfg.Auth.JWT), identity.GetDvrHash())
 		if diagErr != nil {
 			return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the chapter's recording: %v", diagErr)}
 		}
 		expected = chapterExpectedSeconds(diagnosis, identity.GetChapterId())
+		leftOut = chapterLeftOutProblem(diagnosis, identity.GetChapterId())
 	}
 	inspected, err := client.InspectAsset(withOperatorBearer(rpc, cfg.Auth.JWT), &foghornpb.InspectAssetRequest{
 		TenantId: identity.GetTenantId(), ArtifactHash: identity.GetArtifactHash(), ChapterId: identity.GetChapterId(),
 	})
 	if err != nil {
-		return assetprobe.Step{Name: name, Error: fmt.Sprintf("read the asset's operator restore: %v", err)}
+		return withLeftOutSegments(assetprobe.Step{Name: name, Error: fmt.Sprintf("read the asset's operator restore: %v", err)}, leftOut, nil)
 	}
 	restore := storedMediaRestore(inspected.GetOperatorRestore(), chapter, expected)
 	grant, err := issueAssetShare(withOperatorBearer(rpc, cfg.Auth.JWT), assetShareCalls{
@@ -197,9 +199,36 @@ func assetProbeStoredMedia(ctx context.Context, resolver *controlplane.Resolver,
 		share:  client.ShareAsset,
 	}, identity, 15*time.Minute, "", service)
 	if err != nil {
-		return assetprobe.Step{Name: name, Error: fmt.Sprintf("issue a storage read grant: %v", err)}
+		return withLeftOutSegments(assetprobe.Step{Name: name, Error: fmt.Sprintf("issue a storage read grant: %v", err)}, leftOut, restore)
 	}
-	return assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, restore, ffprobe)
+	step := assetprobe.StoredMediaEnd(ctx, grant.GetDownloadUrl(), grant.GetSizeBytes(), expected, restore, ffprobe)
+	return withLeftOutSegments(step, leftOut, restore)
+}
+
+// withLeftOutSegments adds the recorded segments a chapter lacks to the
+// stored-media step, next to whatever the file check found. Without an
+// operator restore they fail the step. With one the stored media is the
+// restored file, and the repair's settle clears a chapter's left-out record
+// only for the segments it compared, so the ones it did not are reported in
+// the detail without failing a chapter the operator restored.
+func withLeftOutSegments(step assetprobe.Step, leftOut string, restore *assetprobe.Restore) assetprobe.Step {
+	if leftOut == "" {
+		return step
+	}
+	if restore != nil && restore.RestoredSeconds > 0 {
+		note := "the segment ledger does not confirm these under the operator restore: " + leftOut
+		if step.Detail != "" {
+			note = step.Detail + "; " + note
+		}
+		step.Detail = note
+		return step
+	}
+	if step.Error != "" {
+		step.Error += "; " + leftOut
+	} else {
+		step.Error = leftOut
+	}
+	return step
 }
 
 // storedMediaRestore is the operator restore in effect that stored media is
@@ -264,16 +293,21 @@ func chapterGaps(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID string) []a
 	return nil
 }
 
-// chapterExpectedSeconds is the length of the part of a chapter's window that
+// chapterExpectedSeconds is the length of the media a chapter holds: the media
+// range its segments recorded, which can be shorter than its window when
+// segments meet at its edges. Without that range it is the part of the window
 // the recording's segments cover, or 0 when the diagnosis cannot tell.
 func chapterExpectedSeconds(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID string) float64 {
 	first, last := diagnosis.GetSegments().GetFirstMediaStartMs(), diagnosis.GetSegments().GetLastMediaEndMs()
-	if last <= first {
-		return 0
-	}
 	for _, chapter := range diagnosis.GetChapters() {
 		if chapter.GetChapterId() != chapterID {
 			continue
+		}
+		if chapter.ActualMediaStartMs != nil && chapter.ActualMediaEndMs != nil && chapter.GetActualMediaEndMs() > chapter.GetActualMediaStartMs() {
+			return float64(chapter.GetActualMediaEndMs()-chapter.GetActualMediaStartMs()) / 1000
+		}
+		if last <= first {
+			return 0
 		}
 		start, end := max(chapter.GetStartMs(), first), min(chapter.GetEndMs(), last)
 		if end <= start {
@@ -282,6 +316,41 @@ func chapterExpectedSeconds(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID 
 		return float64(end-start) / 1000
 	}
 	return 0
+}
+
+// chapterLeftOutProblem names the recorded segments a chapter's media lacks:
+// segments of the recording's ledger that start inside its window but lie
+// outside the media range its artifact holds. Its expected length is that
+// actual range, so a chapter finalized without its last segments would match
+// its own short file; these segments are what tell it from a chapter whose
+// recording really was that short. Empty when it lacks none, or when the
+// Foghorn predates the field.
+func chapterLeftOutProblem(diagnosis *foghornpb.DiagnoseDVRResponse, chapterID string) string {
+	const listed = 10
+	for _, chapter := range diagnosis.GetChapters() {
+		if chapter.GetChapterId() != chapterID {
+			continue
+		}
+		left := chapter.GetLeftOutSegments()
+		total := max(chapter.GetLeftOutCount(), int64(len(left)))
+		if total == 0 {
+			return ""
+		}
+		names := make([]string, 0, min(len(left), listed)+1)
+		for _, seg := range left[:min(len(left), listed)] {
+			names = append(names, fmt.Sprintf("sequence %d %s (%d-%d ms, %s)", seg.GetSequence(), seg.GetSegmentName(), seg.GetMediaStartMs(), seg.GetMediaEndMs(), seg.GetStatus()))
+		}
+		if shown := int64(len(names)); total > shown {
+			names = append(names, fmt.Sprintf("and %d more", total-shown))
+		}
+		held := "no recorded media range"
+		if chapter.ActualMediaStartMs != nil && chapter.ActualMediaEndMs != nil {
+			held = fmt.Sprintf("media %d-%d ms", chapter.GetActualMediaStartMs(), chapter.GetActualMediaEndMs())
+		}
+		return fmt.Sprintf("chapter %s holds %s but lacks %d recorded segments inside its window %d-%d ms: %s",
+			chapterID, held, total, chapter.GetStartMs(), chapter.GetEndMs(), strings.Join(names, ", "))
+	}
+	return ""
 }
 
 func validateAssetProbeInput(playbackID string, flags assetProbeFlags) (assetprobe.Options, error) {

@@ -116,4 +116,74 @@ func verifyDVRDiagnosis(t *testing.T, db *sql.DB) {
 		!pending[0].FinalizeStartedAt.Valid || pending[1].ChapterID != "diag-ch-3" {
 		t.Fatalf("pending = %+v", pending)
 	}
+	if left, err := q.ListDVRDiagnosisLeftOutSegments(ctx, hash, 100); err != nil || len(left) != 0 {
+		t.Fatalf("a recording without finalized chapters reports left-out segments %+v (%v)", left, err)
+	}
+
+	// Three finalized chapters of 60 s whose 24 s segments meet at their edges.
+	// The middle one holds 48 s of media in its window and lacks nothing; the
+	// last one, reclaimed as undelete rebuilds it, was frozen after sequence 4,
+	// so sequence 5 inside its window is left out; sequence 6 lies in a chapter
+	// still finalizing.
+	const edges = "diagdvr0000000000000000000000002"
+	exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status) VALUES ($1, 'dvr', '00000000-0000-0000-0000-00000000000b', 'completed')`, edges)
+	for seq, start := range []int64{268242, 292242, 316242, 340242, 364242, 388242, 424242} {
+		exec(`INSERT INTO foghorn.dvr_segments (artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, size_bytes, s3_key, status)
+			VALUES ($1, $2, $3, $4, $5, 24000, 100, 'k', 'reclaimed')`, edges, "edge"+string(rune('a'+seq)), int64(seq), start, start+24000)
+	}
+	for _, ch := range []struct {
+		id, state   string
+		start       int64
+		actualStart int64
+		actualEnd   int64
+		maxSeq      int64
+	}{
+		{"edge-prev", "frozen", 240000, 268242, 316242, 1},
+		{"edge-short", "frozen", 300000, 316242, 364242, 3},
+		{"edge-last", "reclaimed", 360000, 364242, 388242, 4},
+		{"edge-busy", "finalizing", 420000, 424242, 424242, 5},
+	} {
+		exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state,
+				actual_media_start_ms, actual_media_end_ms, source_max_sequence)
+			VALUES ($1, $2, 'fixed_interval', 60, $3, $4, $5, $6, $7, $8)`,
+			ch.id, edges, ch.start, ch.start+60000, ch.state, ch.actualStart, ch.actualEnd, ch.maxSeq)
+	}
+	left, err := q.ListDVRDiagnosisLeftOutSegments(ctx, edges, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0] != (DVRDiagnosisLeftOutSegment{ChapterID: "edge-last", Sequence: 5, SegmentName: "edgef", MediaStartMs: 388242, MediaEndMs: 412242, Status: "reclaimed", ChapterLeftOut: 1}) {
+		t.Fatalf("left-out segments = %+v, want only sequence 5 of edge-last", left)
+	}
+
+	// The limit holds per chapter: a later chapter lacking more segments than
+	// the limit does not hide an earlier one lacking a single segment, and each
+	// carries its own total.
+	const limits = "diagdvr0000000000000000000000003"
+	exec(`INSERT INTO foghorn.artifacts (artifact_hash, artifact_type, tenant_id, status) VALUES ($1, 'dvr', '00000000-0000-0000-0000-00000000000b', 'completed')`, limits)
+	for seq, start := range []int64{0, 10000, 60000, 70000, 80000, 90000} {
+		exec(`INSERT INTO foghorn.dvr_segments (artifact_hash, segment_name, sequence, media_start_ms, media_end_ms, duration_ms, size_bytes, s3_key, status)
+			VALUES ($1, $2, $3, $4, $5, 10000, 100, 'k', 'uploaded')`, limits, "limit"+string(rune('a'+seq)), int64(seq), start, start+10000)
+	}
+	exec(`INSERT INTO foghorn.dvr_chapters (chapter_id, artifact_hash, mode, interval_seconds, start_ms, end_ms, state,
+			actual_media_start_ms, actual_media_end_ms, source_max_sequence)
+		VALUES ('limit-early', $1, 'fixed_interval', 60, 0, 60000, 'frozen', 0, 10000, 0),
+		       ('limit-late', $1, 'fixed_interval', 60, 60000, 120000, 'frozen', 60000, 70000, 2)`, limits)
+	perChapter, err := q.ListDVRDiagnosisLeftOutSegments(ctx, limits, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantPerChapter := []DVRDiagnosisLeftOutSegment{
+		{ChapterID: "limit-early", Sequence: 1, SegmentName: "limitb", MediaStartMs: 10000, MediaEndMs: 20000, Status: "uploaded", ChapterLeftOut: 1},
+		{ChapterID: "limit-late", Sequence: 3, SegmentName: "limitd", MediaStartMs: 70000, MediaEndMs: 80000, Status: "uploaded", ChapterLeftOut: 3},
+		{ChapterID: "limit-late", Sequence: 4, SegmentName: "limite", MediaStartMs: 80000, MediaEndMs: 90000, Status: "uploaded", ChapterLeftOut: 3},
+	}
+	if len(perChapter) != len(wantPerChapter) {
+		t.Fatalf("left-out segments with a limit of 2 per chapter = %+v, want %+v", perChapter, wantPerChapter)
+	}
+	for i := range wantPerChapter {
+		if perChapter[i] != wantPerChapter[i] {
+			t.Fatalf("left-out segments with a limit of 2 per chapter = %+v, want %+v", perChapter, wantPerChapter)
+		}
+	}
 }

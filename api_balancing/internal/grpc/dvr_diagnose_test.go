@@ -112,6 +112,9 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 			"ch-2", "fixed_interval", "closed", int64(3600000), int64(7200000), false, int32(0),
 			"", "", nil, nil, nil, now, int32(0), false, "", nil, nil,
 			"", nil, nil, "", ""))
+	mock.ExpectQuery("source_omitted_sequences").WithArgs("dvr-1", int32(dvrDiagnosisLeftOutLimit)).WillReturnRows(
+		sqlmock.NewRows([]string{"chapter_id", "sequence", "segment_name", "media_start_ms", "media_end_ms", "status", "chapter_left_out"}).
+			AddRow("ch-1", int64(7), "seg-7", int64(3000000), int64(3006000), "uploaded", int64(140)))
 	// ch-1's published media holds 4 segments; reclaim took one of them and a
 	// stored segment it lacks can only be spliced in.
 	mock.ExpectQuery("held_unstored").WithArgs("tenant-b", "dvr-1").WillReturnRows(
@@ -143,6 +146,10 @@ func TestDiagnoseDVROperatorReadsEveryPart(t *testing.T) {
 	if ch[0].GetSpliceReason() != "1 segments its published media holds are no longer in storage" ||
 		len(ch[0].GetSpliceSegments()) != 1 || ch[0].GetSpliceSegments()[0] != "seg_9.ts" {
 		t.Fatalf("splice of ch-1 = %q %v, want the reclaimed-segment reason and seg_9.ts", ch[0].GetSpliceReason(), ch[0].GetSpliceSegments())
+	}
+	if left := ch[0].GetLeftOutSegments(); len(left) != 1 || left[0].GetSequence() != 7 || left[0].GetSegmentName() != "seg-7" ||
+		left[0].GetMediaStartMs() != 3000000 || left[0].GetMediaEndMs() != 3006000 || left[0].GetStatus() != "uploaded" || ch[0].GetLeftOutCount() != 140 {
+		t.Fatalf("left-out segments = %+v", left)
 	}
 	pending := resp.GetPendingFinalize()
 	if len(pending) != 1 || pending[0].GetChapterId() != "ch-2" || pending[0].GetFinalizeJobId() != "" || pending[0].GetQueuedAt() == nil {

@@ -968,6 +968,23 @@ message DVRChapterDiagnosis {
   // recorded which segments it holds: no segment counts as held, so reclaim
   // keeps every copy. asset restore-segments records them.
   string unrecorded_restore = 27;
+  // Segments of the recording's ledger that start inside the window of this
+  // chapter (finalized, frozen or reclaimed) but lie outside the media its
+  // artifact holds: the finalize omitted them, they came after its last
+  // sequence, or they reach past its actual media range. A chapter whose
+  // actual range is short with none of these holds all the media recorded in
+  // its window. At most the first 100 in media order; left_out_count is the
+  // total.
+  repeated DVRChapterLeftOutSegment left_out_segments = 28;
+  int64 left_out_count = 29;
+}
+
+message DVRChapterLeftOutSegment {
+  int64 sequence = 1;
+  string segment_name = 2;
+  int64 media_start_ms = 3;
+  int64 media_end_ms = 4;
+  string status = 5;
 }
 
 message DVRPendingFinalize {

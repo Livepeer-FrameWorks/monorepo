@@ -266,3 +266,59 @@ func (q *Queries) listDVRDiagnosisChapters(ctx context.Context, query, dvrHash s
 	}
 	return out, rows.Err()
 }
+
+type DVRDiagnosisLeftOutSegment struct {
+	ChapterID    string
+	Sequence     int64
+	SegmentName  string
+	MediaStartMs int64
+	MediaEndMs   int64
+	Status       string
+	// ChapterLeftOut is how many segments the chapter lacks in all, of which
+	// at most the limit are listed.
+	ChapterLeftOut int64
+}
+
+// ListDVRDiagnosisLeftOutSegments returns, for each of the recording's
+// chapters that hold a finalized artifact, the ledger segments that start
+// inside its window but lie outside the media that artifact holds: the first
+// perChapterLimit of each chapter in media order, with the chapter's total.
+// The ownership and the four conditions are those of
+// HasDVRChapterLackingStoredSegment. Unlike that query it reads reclaimed
+// chapters too, the state undelete rebuilds chapters in, and every segment
+// status: a segment lost or never uploaded is media the recording took that
+// the chapter lacks as well.
+func (q *Queries) ListDVRDiagnosisLeftOutSegments(ctx context.Context, dvrHash string, perChapterLimit int32) ([]DVRDiagnosisLeftOutSegment, error) {
+	rows, err := q.db.QueryContext(ctx, `
+		SELECT chapter_id, sequence, segment_name, media_start_ms, media_end_ms, status, chapter_left_out
+		FROM (
+			SELECT c.chapter_id, s.sequence, s.segment_name, s.media_start_ms, s.media_end_ms, s.status,
+			       ROW_NUMBER() OVER (PARTITION BY c.chapter_id ORDER BY s.media_start_ms, s.sequence) AS position,
+			       COUNT(*) OVER (PARTITION BY c.chapter_id) AS chapter_left_out
+			FROM foghorn.dvr_segments s
+			JOIN foghorn.dvr_chapters c
+			  ON c.artifact_hash = s.artifact_hash AND c.start_ms <= s.media_start_ms AND c.end_ms > s.media_start_ms
+			WHERE s.artifact_hash = $1
+			  AND c.state IN ('finalized', 'frozen', 'reclaimed')
+			  AND (s.sequence = ANY(c.source_omitted_sequences)
+			    OR s.sequence > COALESCE(c.source_max_sequence, s.sequence)
+			    OR s.media_start_ms < COALESCE(c.actual_media_start_ms, s.media_start_ms)
+			    OR s.media_end_ms > COALESCE(c.actual_media_end_ms, s.media_end_ms))
+		) ranked
+		WHERE position <= $2
+		ORDER BY media_start_ms, sequence
+	`, dvrHash, perChapterLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DVRDiagnosisLeftOutSegment
+	for rows.Next() {
+		var s DVRDiagnosisLeftOutSegment
+		if err := rows.Scan(&s.ChapterID, &s.Sequence, &s.SegmentName, &s.MediaStartMs, &s.MediaEndMs, &s.Status, &s.ChapterLeftOut); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, rows.Err()
+}
