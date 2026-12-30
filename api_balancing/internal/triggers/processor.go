@@ -6411,7 +6411,7 @@ func (p *Processor) handleUserEnd(trigger *ipcpb.MistTrigger) (string, bool, err
 		return "", false, nil
 	}
 
-	if !mist.IsPlaybackViewerRequest(userEnd.GetConnector(), "") &&
+	if !mist.IsPlaybackViewerDisconnect(userEnd.GetConnector()) &&
 		!state.DefaultManager().HasActiveVirtualViewerSession(userEnd.GetSessionId(), trigger.GetNodeId(), internalStreamName) {
 		p.logger.WithFields(logging.Fields{
 			"session_id":    userEnd.GetSessionId(),

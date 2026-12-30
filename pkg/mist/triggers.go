@@ -227,6 +227,21 @@ func IsPlaybackViewerRequest(connector, requestURL string) bool {
 	return false
 }
 
+// IsPlaybackViewerDisconnect reports whether a USER_END ends a viewer. It carries no request URL to
+// tell motion JPEG from a still by, but Mist opens no session for a still, so a JPG session is a
+// motion JPEG viewer's.
+func IsPlaybackViewerDisconnect(connector string) bool {
+	if IsPlaybackViewerRequest(connector, "") {
+		return true
+	}
+	for part := range strings.SplitSeq(connector, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), "JPG") {
+			return true
+		}
+	}
+	return false
+}
+
 // isViewerFormat reports whether a session playing a format is a viewer. The
 // player page and a still JPG snapshot are not: the page is answered by the
 // HTTP connector, and a snapshot is a preview PLAY_REWRITE already checks.

@@ -39,6 +39,7 @@ func TestProcessingReadUserEndStaysOutOfViewerAnalytics(t *testing.T) {
 		}
 	}
 	end("mist-viewer", "viewer-token", "HLS")
+	end("mist-motion-jpeg", "mjpg-token", "JPG")
 	end("mist-read", mist.ProcessingReadSessionPrefix+"job-1", "MKV")
 
 	sessions := map[string]bool{}
@@ -49,6 +50,9 @@ func TestProcessingReadUserEndStaysOutOfViewerAnalytics(t *testing.T) {
 	}
 	if !sessions["mist-viewer"] {
 		t.Fatalf("the viewer's USER_END did not reach Periscope: %v", sessions)
+	}
+	if !sessions["mist-motion-jpeg"] {
+		t.Fatalf("the motion JPEG viewer's USER_END did not reach Periscope: %v", sessions)
 	}
 	if sessions["mist-read"] {
 		t.Fatalf("the processing read's USER_END reached Periscope as a viewer session: %v", sessions)

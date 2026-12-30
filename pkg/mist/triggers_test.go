@@ -172,6 +172,29 @@ func TestIsPlaybackViewerConnector(t *testing.T) {
 	}
 }
 
+// USER_END carries no request URL, so the connector alone has to end every session whose USER_NEW
+// was a viewer's. Mist opens no session for a still JPG, so a JPG session is a motion JPEG viewer.
+func TestIsPlaybackViewerDisconnectEndsEveryAdmittedViewer(t *testing.T) {
+	for _, f := range Formats() {
+		if f.Connector == "" || !isViewerFormat(f) {
+			continue
+		}
+		if !IsPlaybackViewerDisconnect(f.Connector) {
+			t.Errorf("the end of a %s viewer (connector %s) is ignored", f.ID, f.Connector)
+		}
+	}
+	for _, connector := range []string{"JPG", "jpg", "HLS,JPG"} {
+		if !IsPlaybackViewerDisconnect(connector) {
+			t.Errorf("the end of a %q session is ignored", connector)
+		}
+	}
+	for _, connector := range []string{"", "HTTP", "ThumbVTT", "INPUT:RTMP", "OUTPUT:TS", "INPUT:JPG", "OUTPUT:JPG", "Raw/WS,info_json"} {
+		if IsPlaybackViewerDisconnect(connector) {
+			t.Errorf("the end of a %q session counts as a viewer's", connector)
+		}
+	}
+}
+
 // Push outputs and ingests always reach Foghorn with an OUTPUT: or INPUT:
 // prefix (Mist aab4eaa11), so treating the bare push-only and ingest connector
 // names as viewers never refuses a multistream push or an ingest:

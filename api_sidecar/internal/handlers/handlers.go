@@ -1976,7 +1976,7 @@ func HandleUserEnd(c *gin.Context) {
 
 	forgetProcessingRead(mistTrigger.GetViewerDisconnect())
 
-	if viewerDisconnect := mistTrigger.GetViewerDisconnect(); viewerDisconnect != nil && !mist.IsPlaybackViewerRequest(viewerDisconnect.GetConnector(), "") {
+	if viewerDisconnect := mistTrigger.GetViewerDisconnect(); viewerDisconnect != nil && !mist.IsPlaybackViewerDisconnect(viewerDisconnect.GetConnector()) {
 		incMistWebhook("USER_END", "ignored_non_viewer")
 		logger.WithFields(logging.Fields{
 			"connector":     viewerDisconnect.GetConnector(),

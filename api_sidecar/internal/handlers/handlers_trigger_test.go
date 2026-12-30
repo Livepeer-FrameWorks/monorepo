@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -445,6 +446,30 @@ func TestDurableTriggerHandlerRefusesWalFailure(t *testing.T) {
 
 	if recorder.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected status 503, got %d", recorder.Code)
+	}
+}
+
+// USER_END carries no request URL. A viewer of motion JPEG was admitted by the .mjpg URL of its
+// USER_NEW, and its end arrives with the JPG connector alone.
+func TestMotionJPEGViewerEndIsForwarded(t *testing.T) {
+	setupTriggerTest(t, "tenant-39b")
+
+	var forwarded []string
+	stubSendMistTrigger(t, func(trigger *ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
+		forwarded = append(forwarded, trigger.GetTriggerType())
+		return &control.MistTriggerResult{Response: "true"}, nil
+	})
+
+	ctx, _ := newWebhookContext("live+stream-1\n192.0.2.20\nconn-1\nJPG\nhttp://example.com/live+stream-1.mjpg\nsess-1")
+	HandleUserNew(ctx)
+	ctx, recorder := newWebhookContext("sess-1\nlive+stream-1\nJPG\n192.0.2.20\n17\n4096\n0\ntags")
+	HandleUserEnd(ctx)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("USER_END status = %d, want 200", recorder.Code)
+	}
+	if want := []string{"USER_NEW", "USER_END"}; !slices.Equal(forwarded, want) {
+		t.Fatalf("forwarded %v, want %v: an admitted motion JPEG viewer is never counted out", forwarded, want)
 	}
 }
 
