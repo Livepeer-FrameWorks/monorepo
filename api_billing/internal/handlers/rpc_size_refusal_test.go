@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -114,9 +115,9 @@ func TestBatchCallDoesNotSplitOtherFailures(t *testing.T) {
 		"silence":                       {reason: "timeout"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				requests++
+				requests.Add(1)
 				_, _ = io.Copy(io.Discard, request.Body)
 				if test.status == 0 {
 					<-request.Context().Done()
@@ -131,8 +132,8 @@ func TestBatchCallDoesNotSplitOtherFailures(t *testing.T) {
 			if err == nil {
 				t.Fatal("refused batch succeeded")
 			}
-			if requests != 1 {
-				t.Errorf("%d requests, want one", requests)
+			if got := requests.Load(); got != 1 {
+				t.Errorf("%d requests, want one", got)
 			}
 			if got := cryptoScannerErrorReason(err); got != test.reason {
 				t.Errorf("reason = %q (%v), want %q", got, err, test.reason)
@@ -244,9 +245,9 @@ func TestUSDCLogsShrinkAfterAnUnknownRefusal(t *testing.T) {
 	network := Networks["base-sepolia"]
 	for _, silent := range []bool{false, true} {
 		t.Run(fmt.Sprintf("silent=%t", silent), func(t *testing.T) {
-			requests := 0
+			var requests atomic.Int32
 			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-				requests++
+				requests.Add(1)
 				var call struct {
 					Params []struct {
 						FromBlock string `json:"fromBlock"`
@@ -270,9 +271,9 @@ func TestUSDCLogsShrinkAfterAnUnknownRefusal(t *testing.T) {
 				_, err := monitor.scanUSDCLogs(t.Context(), server.URL, network, 1, 800, map[string]struct{}{quorumTestAddress: {}})
 				return err
 			}
-			for attempt := 1; attempt <= 3; attempt++ {
-				if err := read(); err == nil || requests != attempt {
-					t.Fatalf("attempt %d = %v after %d requests, want one refused request each", attempt, err, requests)
+			for attempt := int32(1); attempt <= 3; attempt++ {
+				if err := read(); err == nil || requests.Load() != attempt {
+					t.Fatalf("attempt %d = %v after %d requests, want one refused request each", attempt, err, requests.Load())
 				}
 			}
 			if err := read(); err != nil {
@@ -285,9 +286,9 @@ func TestUSDCLogsShrinkAfterAnUnknownRefusal(t *testing.T) {
 func TestUSDCLogsAreNotSplitForRateLimitsOrRefusedAccess(t *testing.T) {
 	network := Networks["base-sepolia"]
 	for _, status := range []int{401, 403, 429, 503} {
-		requests := 0
+		var requests atomic.Int32
 		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-			requests++
+			requests.Add(1)
 			writer.WriteHeader(status)
 			_, _ = io.WriteString(writer, `{"error":{"code":-32602,"message":"Archive requests require a personal token"}}`)
 		}))
@@ -296,8 +297,8 @@ func TestUSDCLogsAreNotSplitForRateLimitsOrRefusedAccess(t *testing.T) {
 		if _, err := monitor.scanUSDCLogs(context.Background(), server.URL, network, 1, 1000, scannerAddresses(50)); err == nil || errors.Is(err, context.Canceled) {
 			t.Fatalf("HTTP %d = %v", status, err)
 		}
-		if requests != 1 {
-			t.Errorf("HTTP %d: %d requests, want one", status, requests)
+		if got := requests.Load(); got != 1 {
+			t.Errorf("HTTP %d: %d requests, want one", status, got)
 		}
 	}
 }
