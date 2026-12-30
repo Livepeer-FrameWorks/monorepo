@@ -907,8 +907,14 @@ func HandlePlayRewrite(c *gin.Context) {
 	if basis := grantBasis(result, err); viewerRequest && basis != "" {
 		// A new session of a stream whose grant this edge holds is mapped on
 		// the grant; its credential and origin are checked when Mist runs
-		// USER_NEW for it.
+		// USER_NEW for it, or here when Mist runs none.
 		decision := playbackGrants.DecideNewRequest(play.GetRequestedStream())
+		if decision.Allow && mist.PlayRewriteDecidesPlayback(play.GetOutputType()) {
+			decision = playbackGrants.DecideNewSession(&ipcpb.ViewerConnectTrigger{
+				StreamName: decision.Internal, Host: play.GetViewerHost(), Connector: play.GetOutputType(),
+				RequestUrl: play.GetRequestUrl(), ViewerToken: play.GetViewerToken(), Origin: play.Origin, Referer: play.Referer,
+			})
+		}
 		if decision.Allow {
 			playbackGrants.AdmitRequest(play.GetRequestedStream(), decision.Internal, play.GetViewerHost(), play.GetOutputType(), play.GetRequestUrl())
 			incMistWebhook("PLAY_REWRITE", "admitted_on_grant")

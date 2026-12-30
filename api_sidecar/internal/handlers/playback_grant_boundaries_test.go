@@ -233,3 +233,35 @@ func TestUseGrantSessionIsHandedBackWhenFoghornDecidesTheStreamAgain(t *testing.
 		t.Fatalf("re-run again while Foghorn answers use-grant: %v", got)
 	}
 }
+
+// Mist runs no USER_NEW for a DTSC play, so on the grant its credential is
+// checked when the play is resolved: the name alone never opens a protected
+// stream, and a revoked or foreign token does not either.
+func TestDTSCPlayOnGrantNeedsThePolicysCredential(t *testing.T) {
+	setupTriggerTest(t, "tenant-grant")
+	store := installTestPlaybackGrants(t, &fakeMistSessions{}, noGrantFetch(t))
+	key, foreign := playbackgranttest.NewSigningKey(t, "kid-1"), playbackgranttest.NewSigningKey(t, "kid-2")
+	store.ApplyGrant(playbackgranttest.Grant("live+jwt", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_JWT, []playbackgranttest.SigningKey{key}, "pbjwt"))
+	store.ApplyGrant(playbackgranttest.Grant("live+open", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pbopen"))
+	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return foghornSaysUseGrant() })
+	expires := time.Now().Add(time.Hour)
+	for name, tc := range map[string]struct {
+		requested, query, want string
+	}{
+		"protected, no token":      {"pbjwt", "", ""},
+		"protected, foreign token": {"pbjwt", "?fwjwt=" + foreign.Token(t, "pbjwt", expires), ""},
+		"protected, its token":     {"pbjwt", "?fwjwt=" + key.Token(t, "pbjwt", expires), "live+jwt"},
+		"public":                   {"pbopen", "", "live+open"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, body, _ := playRewrite(t, tc.requested+"\n198.51.100.5\nDTSC\ndtsc://edge:4200/"+tc.requested+tc.query)
+			if tc.want == "" {
+				if code == http.StatusOK {
+					t.Fatalf("DTSC play = %d %q, want it refused", code, body)
+				}
+			} else if code != http.StatusOK || body != tc.want {
+				t.Fatalf("DTSC play = %d %q, want %q", code, body, tc.want)
+			}
+		})
+	}
+}

@@ -102,6 +102,62 @@ func TestPlayRewriteStreamInfoFollowsPlaybackPolicy(t *testing.T) {
 	}
 }
 
+// Mist counts a DTSC play as an output session, for which USER_NEW never runs,
+// so its PLAY_REWRITE is where a protected stream's playback policy applies.
+func TestPlayRewriteDTSCPlayFollowsPlaybackPolicy(t *testing.T) {
+	priv, pubPEM := mustGeneratePlaybackAuthKey(t)
+	const kid = "kid-dtsc"
+	token := mintPlaybackAuthJWT(t, priv, kid)
+	empty := ""
+	for _, tc := range []struct {
+		name         string
+		requestURL   string
+		headers      *string
+		requiresAuth bool
+		wantAllowed  bool
+	}{
+		{name: "no token", requestURL: "dtsc://edge:4200/live+stream", headers: &empty, requiresAuth: true},
+		{name: "no token from a Mist without header reporting", requestURL: "dtsc://edge:4200/live+stream", requiresAuth: true},
+		{name: "a source credential no pull has", requestURL: "dtsc://edge:4200/live+stream?token=fwpull_unknown.x", headers: &empty, requiresAuth: true},
+		{name: "an invalid token", requestURL: "dtsc://edge:4200/live+stream?fwjwt=not.a.jwt", headers: &empty, requiresAuth: true},
+		{name: "a passing token", requestURL: "dtsc://edge:4200/live+stream?fwjwt=" + token, headers: &empty, requiresAuth: true, wantAllowed: true},
+		{name: "a public stream", requestURL: "dtsc://edge:4200/live+stream", headers: &empty, wantAllowed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			resetStateTrigHandlers(t)
+			p := newTestProcessor(t)
+			commodoreClient, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
+			t.Cleanup(cleanup)
+			stub.resolvePlaybackResponse = &commodorepb.ResolvePlaybackPolicyResponse{
+				Type:     "jwt",
+				TenantId: "tenant",
+				JwtPolicy: &commodorepb.PlaybackJwtPolicy{
+					AllowedKids: []string{kid},
+					ActiveKeys:  []*commodorepb.PlaybackSigningKey{{Kid: kid, PublicKeyPem: pubPEM}},
+				},
+			}
+			p.commodoreClient = commodoreClient
+			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
+			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", "dtsc", placement.Serve)
+				decision.SourceGeneration = "source"
+				return decision, nil
+			})
+			trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("cluster"), TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{
+				PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "live+stream", OutputType: "DTSC", ViewerHost: "203.0.113.1", RequestUrl: tc.requestURL,
+					Origin: tc.headers, Referer: tc.headers}}}
+			response, abort, err := p.handlePlayRewrite(trigger)
+			if tc.wantAllowed {
+				if err != nil || abort || response != "live+stream" {
+					t.Fatalf("play refused: %q abort=%t err=%v", response, abort, err)
+				}
+			} else if err == nil || !abort || response != "" {
+				t.Fatalf("play answered %q abort=%t err=%v, want a refusal by the playback policy", response, abort, err)
+			}
+		})
+	}
+}
+
 func TestIsStreamInfoRequest(t *testing.T) {
 	for _, tc := range []struct {
 		connector, requestURL string

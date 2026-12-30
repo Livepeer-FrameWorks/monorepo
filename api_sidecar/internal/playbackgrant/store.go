@@ -309,7 +309,9 @@ type Decision struct {
 
 // DecideNewRequest is the PLAY_REWRITE verdict for a new session while Foghorn
 // cannot be asked. The grant maps the name; the session's credential and
-// origin are checked by USER_NEW, which Mist runs for every new session.
+// origin are checked by USER_NEW, which Mist runs for every new viewer
+// session; for a play without one (mist.PlayRewriteDecidesPlayback) the caller
+// also asks DecideNewSession.
 func (s *Store) DecideNewRequest(requested string) Decision {
 	d := s.decideNewRequest(requested)
 	if !d.Allow {
