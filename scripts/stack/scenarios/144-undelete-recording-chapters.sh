@@ -143,6 +143,8 @@ delete_unasked() {
 undelete() { # undelete <recording> [--apply]: the report in $work/undelete.json
   local r=$1
   shift
+  # A failed call leaves no report, so no check reads the previous one.
+  rm -f "$work/undelete.json"
   operator asset undelete "${DVR[$r]}" "$@" --output json >"$work/undelete.json" 2>"$work/undelete.err" && return 0
   sed 's/^/    /' "$work/undelete.err"
   return 1
@@ -150,6 +152,8 @@ undelete() { # undelete <recording> [--apply]: the report in $work/undelete.json
 # reports <recording> <jq>: $dvr, $chapters (hashes in order) and $pbs (their
 # playback IDs) are bound.
 reports() {
+  # jq -e passes on an empty file, which is what a failed call leaves.
+  [ -s "$work/undelete.json" ] || { echo '    no report from the last call'; return 1; }
   jq -e --arg dvr "${DVR[$1]}" --argjson chapters "$(chapter_hashes "$1" | jq -Rn '[inputs]')" \
     --argjson pbs "$(awk '{print $2}' <<<"${CHAPTERS[$1]}" | jq -Rn '[inputs]')" "$2" "$work/undelete.json" >/dev/null ||
     { jq -c . "$work/undelete.json"; return 1; }
@@ -297,6 +301,9 @@ check 'inspect shows the recording as it was: no deletion, no purge verdict, no 
   '.status == "completed" and .deleted_at == null and (.deletion_cause // "") == "" and (.purge_verdict // "") == "" and .retention_until == null'
 rebuilt=$(pg "$FOGHORN_A_DB" "SELECT string_agg(playback_artifact_hash || ' ' || playback_id, E'\n' ORDER BY start_ms) FROM foghorn.dvr_chapters
   WHERE artifact_hash='${DVR[chapters]}' AND state='reclaimed'")
+# The cell's chapter rows are what undelete rebuilds; the probe below can find a
+# chapter's media through its catalog entry without them, so this check, not the
+# probe, shows that the recording has its chapters again.
 check 'the recording has every chapter again, under its old playback ID' [ "$rebuilt" = "${CHAPTERS[chapters]}" ]
 while read -r hash playback; do
   eventually 300 "chapter $hash plays at its start, middle and end through viewer routing" plays "$playback"
