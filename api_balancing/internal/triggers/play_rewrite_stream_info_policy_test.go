@@ -102,59 +102,71 @@ func TestPlayRewriteStreamInfoFollowsPlaybackPolicy(t *testing.T) {
 	}
 }
 
-// Mist counts a DTSC play as an output session, for which USER_NEW never runs,
-// so its PLAY_REWRITE is where a protected stream's playback policy applies.
-func TestPlayRewriteDTSCPlayFollowsPlaybackPolicy(t *testing.T) {
+// Mist 4c96dd439 counts a DTSC play and an SRT play on the protocol port as
+// output sessions, for which USER_NEW never runs, so their PLAY_REWRITE is
+// where a protected stream's playback policy applies.
+func TestPlayRewriteOutputSessionPlayFollowsPlaybackPolicy(t *testing.T) {
 	priv, pubPEM := mustGeneratePlaybackAuthKey(t)
 	const kid = "kid-dtsc"
 	token := mintPlaybackAuthJWT(t, priv, kid)
 	empty := ""
-	for _, tc := range []struct {
-		name         string
-		requestURL   string
-		headers      *string
-		requiresAuth bool
-		wantAllowed  bool
+	for _, conn := range []struct {
+		connector, format, base, join string
 	}{
-		{name: "no token", requestURL: "dtsc://edge:4200/live+stream", headers: &empty, requiresAuth: true},
-		{name: "no token from a Mist without header reporting", requestURL: "dtsc://edge:4200/live+stream", requiresAuth: true},
-		{name: "a source credential no pull has", requestURL: "dtsc://edge:4200/live+stream?token=fwpull_unknown.x", headers: &empty, requiresAuth: true},
-		{name: "an invalid token", requestURL: "dtsc://edge:4200/live+stream?fwjwt=not.a.jwt", headers: &empty, requiresAuth: true},
-		{name: "a passing token", requestURL: "dtsc://edge:4200/live+stream?fwjwt=" + token, headers: &empty, requiresAuth: true, wantAllowed: true},
-		{name: "a public stream", requestURL: "dtsc://edge:4200/live+stream", headers: &empty, wantAllowed: true},
+		{connector: "DTSC", format: "dtsc", base: "dtsc://edge:4200/live+stream", join: "?"},
+		{connector: "TSSRT", format: "srt_pull", base: "srt://edge:8889?streamid=live+stream", join: "&"},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			resetStateTrigHandlers(t)
-			p := newTestProcessor(t)
-			commodoreClient, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
-			t.Cleanup(cleanup)
-			stub.resolvePlaybackResponse = &commodorepb.ResolvePlaybackPolicyResponse{
-				Type:     "jwt",
-				TenantId: "tenant",
-				JwtPolicy: &commodorepb.PlaybackJwtPolicy{
-					AllowedKids: []string{kid},
-					ActiveKeys:  []*commodorepb.PlaybackSigningKey{{Kid: kid, PublicKeyPem: pubPEM}},
-				},
-			}
-			p.commodoreClient = commodoreClient
-			p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
-			p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
-				decision := placementDecisionForTest("tenant", "stream", "cluster", "node", "dtsc", placement.Serve)
-				decision.SourceGeneration = "source"
-				return decision, nil
-			})
-			trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("cluster"), TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{
-				PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "live+stream", OutputType: "DTSC", ViewerHost: "203.0.113.1", RequestUrl: tc.requestURL,
-					Origin: tc.headers, Referer: tc.headers}}}
-			response, abort, err := p.handlePlayRewrite(trigger)
-			if tc.wantAllowed {
-				if err != nil || abort || response != "live+stream" {
-					t.Fatalf("play refused: %q abort=%t err=%v", response, abort, err)
+		for _, tc := range []struct {
+			name         string
+			query        string
+			headers      *string
+			requiresAuth bool
+			wantAllowed  bool
+		}{
+			{name: "no token", headers: &empty, requiresAuth: true},
+			{name: "no token from a Mist without header reporting", requiresAuth: true},
+			{name: "a source credential no pull has", query: "token=fwpull_unknown.x", headers: &empty, requiresAuth: true},
+			{name: "an invalid token", query: "fwjwt=not.a.jwt", headers: &empty, requiresAuth: true},
+			{name: "a passing token", query: "fwjwt=" + token, headers: &empty, requiresAuth: true, wantAllowed: true},
+			{name: "a public stream", headers: &empty, wantAllowed: true},
+		} {
+			t.Run(conn.connector+"/"+tc.name, func(t *testing.T) {
+				requestURL := conn.base
+				if tc.query != "" {
+					requestURL += conn.join + tc.query
 				}
-			} else if err == nil || !abort || response != "" {
-				t.Fatalf("play answered %q abort=%t err=%v, want a refusal by the playback policy", response, abort, err)
-			}
-		})
+				resetStateTrigHandlers(t)
+				p := newTestProcessor(t)
+				commodoreClient, cleanup, stub := setupCommodoreClientWithStub(t, nil, nil)
+				t.Cleanup(cleanup)
+				stub.resolvePlaybackResponse = &commodorepb.ResolvePlaybackPolicyResponse{
+					Type:     "jwt",
+					TenantId: "tenant",
+					JwtPolicy: &commodorepb.PlaybackJwtPolicy{
+						AllowedKids: []string{kid},
+						ActiveKeys:  []*commodorepb.PlaybackSigningKey{{Kid: kid, PublicKeyPem: pubPEM}},
+					},
+				}
+				p.commodoreClient = commodoreClient
+				p.streamCache.Set("source:stream", streamContext{TenantID: "tenant", BillingModel: "postpaid", RequiresAuthKnown: true, RequiresAuth: tc.requiresAuth}, time.Minute)
+				p.SetViewerPlacementAdmission(func(context.Context, ViewerPlacementConnection) (federation.PlacementAdmissionDecision, error) {
+					decision := placementDecisionForTest("tenant", "stream", "cluster", "node", conn.format, placement.Serve)
+					decision.SourceGeneration = "source"
+					return decision, nil
+				})
+				trigger := &ipcpb.MistTrigger{NodeId: "node", TenantId: ptrTrigHandlers("tenant"), ClusterId: ptrTrigHandlers("cluster"), TriggerPayload: &ipcpb.MistTrigger_PlayRewrite{
+					PlayRewrite: &ipcpb.ViewerResolveTrigger{RequestedStream: "live+stream", OutputType: conn.connector, ViewerHost: "203.0.113.1", RequestUrl: requestURL,
+						Origin: tc.headers, Referer: tc.headers}}}
+				response, abort, err := p.handlePlayRewrite(trigger)
+				if tc.wantAllowed {
+					if err != nil || abort || response != "live+stream" {
+						t.Fatalf("play refused: %q abort=%t err=%v", response, abort, err)
+					}
+				} else if err == nil || !abort || response != "" {
+					t.Fatalf("play answered %q abort=%t err=%v, want a refusal by the playback policy", response, abort, err)
+				}
+			})
+		}
 	}
 }
 

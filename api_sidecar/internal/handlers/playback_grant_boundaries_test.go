@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"frameworks/api_sidecar/internal/control"
 	"frameworks/api_sidecar/internal/playbackgrant"
 	"frameworks/api_sidecar/internal/playbackgrant/playbackgranttest"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/mist"
 	ipcpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/ipc"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 )
@@ -234,10 +236,11 @@ func TestUseGrantSessionIsHandedBackWhenFoghornDecidesTheStreamAgain(t *testing.
 	}
 }
 
-// Mist runs no USER_NEW for a DTSC play, so on the grant its credential is
-// checked when the play is resolved: the name alone never opens a protected
-// stream, and a revoked or foreign token does not either.
-func TestDTSCPlayOnGrantNeedsThePolicysCredential(t *testing.T) {
+// Mist 4c96dd439 runs no USER_NEW for a DTSC play or an SRT play on the
+// protocol port, so on the grant its credential is checked when the play is
+// resolved: the name alone never opens a protected stream, and a revoked or
+// foreign token does not either.
+func TestOutputSessionPlayOnGrantNeedsThePolicysCredential(t *testing.T) {
 	setupTriggerTest(t, "tenant-grant")
 	store := installTestPlaybackGrants(t, &fakeMistSessions{}, noGrantFetch(t))
 	key, foreign := playbackgranttest.NewSigningKey(t, "kid-1"), playbackgranttest.NewSigningKey(t, "kid-2")
@@ -245,22 +248,92 @@ func TestDTSCPlayOnGrantNeedsThePolicysCredential(t *testing.T) {
 	store.ApplyGrant(playbackgranttest.Grant("live+open", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_PUBLIC, nil, "pbopen"))
 	stubSendMistTrigger(t, func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error) { return foghornSaysUseGrant() })
 	expires := time.Now().Add(time.Hour)
-	for name, tc := range map[string]struct {
-		requested, query, want string
+	for _, conn := range []struct {
+		connector string
+		url       func(requested, query string) string
 	}{
-		"protected, no token":      {"pbjwt", "", ""},
-		"protected, foreign token": {"pbjwt", "?fwjwt=" + foreign.Token(t, "pbjwt", expires), ""},
-		"protected, its token":     {"pbjwt", "?fwjwt=" + key.Token(t, "pbjwt", expires), "live+jwt"},
-		"public":                   {"pbopen", "", "live+open"},
+		{"DTSC", func(requested, query string) string { return "dtsc://edge:4200/" + requested + query }},
+		{"TSSRT", func(requested, query string) string {
+			if query != "" {
+				query = "&" + query[1:]
+			}
+			return "srt://edge:8889?streamid=" + requested + query
+		}},
 	} {
-		t.Run(name, func(t *testing.T) {
-			code, body, _ := playRewrite(t, tc.requested+"\n198.51.100.5\nDTSC\ndtsc://edge:4200/"+tc.requested+tc.query)
-			if tc.want == "" {
-				if code == http.StatusOK {
-					t.Fatalf("DTSC play = %d %q, want it refused", code, body)
+		for name, tc := range map[string]struct {
+			requested, query, want string
+		}{
+			"protected, no token":      {"pbjwt", "", ""},
+			"protected, foreign token": {"pbjwt", "?fwjwt=" + foreign.Token(t, "pbjwt", expires), ""},
+			"protected, its token":     {"pbjwt", "?fwjwt=" + key.Token(t, "pbjwt", expires), "live+jwt"},
+			"public":                   {"pbopen", "", "live+open"},
+		} {
+			t.Run(conn.connector+"/"+name, func(t *testing.T) {
+				code, body, _ := playRewrite(t, tc.requested+"\n198.51.100.5\n"+conn.connector+"\n"+conn.url(tc.requested, tc.query))
+				if tc.want == "" {
+					if code == http.StatusOK {
+						t.Fatalf("%s play = %d %q, want it refused", conn.connector, code, body)
+					}
+				} else if code != http.StatusOK || body != tc.want {
+					t.Fatalf("%s play = %d %q, want %q", conn.connector, code, body, tc.want)
 				}
-			} else if code != http.StatusOK || body != tc.want {
-				t.Fatalf("DTSC play = %d %q, want %q", code, body, tc.want)
+			})
+		}
+	}
+}
+
+// A Mist that counts an SRT play on the protocol port as a viewer session runs
+// USER_NEW after PLAY_REWRITE. Once the session is admitted, its next play
+// carrying the session token is answered by the edge, and the USER_NEW of
+// that play is decided as before: by Foghorn, or on the grant while Foghorn
+// leaves it to the grant.
+func TestAdmittedSRTSessionStillRunsUserNew(t *testing.T) {
+	for _, foghornDecides := range []bool{true, false} {
+		name := "foghorn decides"
+		if !foghornDecides {
+			name = "grant decides"
+		}
+		t.Run(name, func(t *testing.T) {
+			setupTriggerTest(t, "tenant-grant")
+			store := installTestPlaybackGrants(t, &fakeMistSessions{}, noGrantFetch(t))
+			key := playbackgranttest.NewSigningKey(t, "kid-1")
+			grant := playbackgranttest.Grant("live+jwt", ipcpb.PlaybackGrantPolicyKind_PLAYBACK_GRANT_POLICY_KIND_JWT, []playbackgranttest.SigningKey{key}, "pbjwt")
+			store.ApplyGrant(grant)
+			calls := &foghornCalls{}
+			stubSendMistTrigger(t, func(trigger *ipcpb.MistTrigger) (*control.MistTriggerResult, error) {
+				calls.add(trigger.GetTriggerType())
+				if !foghornDecides {
+					return foghornSaysUseGrant()
+				}
+				if trigger.GetTriggerType() == string(mist.TriggerPlayRewrite) {
+					return &control.MistTriggerResult{Response: "live+jwt", Action: ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE}, nil
+				}
+				return &control.MistTriggerResult{Response: "true", Action: ipcpb.MistTriggerAction_MIST_TRIGGER_ACTION_VALUE}, nil
+			})
+			url := "srt://edge:8889?fwjwt=" + key.Token(t, "pbjwt", time.Now().Add(time.Hour)) + "&tkn=tkn-srt&streamid=pbjwt"
+			srtUserNew := func(sessionID string) string {
+				return fmt.Sprintf("live+jwt\n198.51.100.5\ntkn-srt\nTSSRT\n%s\n%s\nfalse\n\n\n", url, sessionID)
+			}
+
+			if code, body, _ := playRewrite(t, "pbjwt\n198.51.100.5\nTSSRT\n"+url); code != http.StatusOK || body != "live+jwt" {
+				t.Fatalf("first play = %d %q", code, body)
+			}
+			if code, body, _ := userNew(t, srtUserNew("sess-srt-1")); code != http.StatusOK || body != "true" {
+				t.Fatalf("USER_NEW of the first play = %d %q", code, body)
+			}
+			before := calls.get(string(mist.TriggerPlayRewrite))
+			if code, body, action := playRewrite(t, "pbjwt\n198.51.100.5\nTSSRT\n"+url); code != http.StatusOK || body != "live+jwt" || action != "value" {
+				t.Fatalf("play of the admitted session = %d %q action %q", code, body, action)
+			}
+			if got := calls.get(string(mist.TriggerPlayRewrite)); got != before {
+				t.Fatalf("the admitted session's play reached Foghorn (%d calls, was %d)", got, before)
+			}
+			usersBefore := calls.get(string(mist.TriggerUserNew))
+			if code, body, _ := userNew(t, srtUserNew("sess-srt-2")); code != http.StatusOK || body != "true" {
+				t.Fatalf("USER_NEW of the admitted session's play = %d %q", code, body)
+			}
+			if got := calls.get(string(mist.TriggerUserNew)); got != usersBefore+1 {
+				t.Fatalf("USER_NEW reached Foghorn %d times, want %d", got, usersBefore+1)
 			}
 		})
 	}

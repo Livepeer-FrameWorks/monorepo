@@ -186,11 +186,15 @@ func IsPlaybackViewerConnector(connector string) bool {
 }
 
 // PlayRewriteDecidesPlayback reports whether PLAY_REWRITE is the only trigger
-// that can refuse a play of this connector. Mist counts every DTSC play as an
-// output session, and USER_NEW runs only for viewer sessions, so the stream's
-// playback policy has to be applied when the play is resolved.
+// that can refuse a play of this connector. Mist counts every DTSC play, and
+// up to 4c96dd439 every SRT play on the TSSRT protocol port, as an output
+// session, and USER_NEW runs only for viewer sessions, so the stream's
+// playback policy has to be applied when the play is resolved. A Mist that
+// counts the SRT play as a viewer session runs USER_NEW for it as well, which
+// applies the same policy to the same credential.
 func PlayRewriteDecidesPlayback(connector string) bool {
-	return strings.EqualFold(strings.TrimSpace(connector), "DTSC")
+	connector = strings.TrimSpace(connector)
+	return strings.EqualFold(connector, "DTSC") || strings.EqualFold(connector, "TSSRT")
 }
 
 // IsPlaybackViewerRequest filters Mist viewer/session triggers down to actual playback media.

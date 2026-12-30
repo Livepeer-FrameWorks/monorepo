@@ -103,9 +103,10 @@ func isStreamInfoRequest(connector, requestURL string) bool {
 // playRewritePolicyRequest returns the kind of a PLAY_REWRITE request whose
 // playback policy is applied at PLAY_REWRITE, or "" for one checked later or
 // not at all: media previews (no viewer session), stream info (no viewer
-// session, and it discloses the stream's sources) and DTSC plays (an output
-// session, for which USER_NEW never runs; a platform pull is admitted by its
-// source credential before this). Helmsman's own reads carry
+// session, and it discloses the stream's sources) and plays Mist may count as
+// output sessions, for which USER_NEW never runs (mist.PlayRewriteDecidesPlayback:
+// DTSC, and SRT on the protocol port; a platform DTSC pull is admitted by its source
+// credential before this). Helmsman's own reads carry
 // no viewer credential and are not checked. Stream info from a Mist build that
 // does not report the request's headers is not checked either: that build
 // cannot report the origin or the bearer token a viewer sends, so the check
@@ -118,7 +119,7 @@ func playRewritePolicyRequest(play *ipcpb.ViewerResolveTrigger) string {
 		return "media preview"
 	}
 	if mist.PlayRewriteDecidesPlayback(play.GetOutputType()) {
-		return "DTSC play"
+		return "output session play"
 	}
 	if isStreamInfoRequest(play.GetOutputType(), play.GetRequestUrl()) && play.Origin != nil {
 		return "stream info"
