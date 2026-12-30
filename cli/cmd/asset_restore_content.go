@@ -245,12 +245,12 @@ type filePlacement struct {
 // (coveredLedgerRows), those whose copies are gone for good (reclaimed): a
 // wrong name there deletes nothing, now or later. Any other row without a
 // compared copy is returned as uncompared.
-func byTimestamps(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offset int64, skip func(string) bool) (named, uncompared []string) {
+func byTimestamps(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offset int64, leads func(string) []int64, skip func(string) bool) (named, uncompared []string) {
 	reclaimed := map[string]bool{}
 	for _, r := range rows {
 		reclaimed[r.GetSegmentName()] = r.GetReclaimed()
 	}
-	for _, name := range coveredLedgerRows(tracks, rows, offset) {
+	for _, name := range coveredLedgerRows(tracks, rows, offset, leads) {
 		switch {
 		case skip(name):
 		case reclaimed[name]:
@@ -271,8 +271,10 @@ func byTimestamps(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, o
 // not named; any other failure to read a copy fails the placement. The place itself
 // comes from that content; only a chapter without any stored copy, or whose
 // copies storage has no object for, is placed by timestamps
-// (fileLedgerOffset).
-func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) (filePlacement, error) {
+// (fileLedgerOffset). placed holds the picture lead a rebuild gave each copy
+// it spliced in (chapterSplice.placedLeads); such a copy is compared there,
+// any other read copy at its own probed lead.
+func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, placed map[string]int64) (filePlacement, error) {
 	var stored []*foghornpb.DVRSegmentRepairRow
 	for _, r := range rows {
 		if r.GetDownloadUrl() != "" {
@@ -285,7 +287,7 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 			return filePlacement{reason: "the chapter has no stored segment to compare with, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
 		}
 		placement := filePlacement{offsetMs: offset}
-		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, func(string) bool { return false })
+		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, noLead, func(string) bool { return false })
 		return placement, nil
 	}
 	file, err := probeKeyframes(ctx, source)
@@ -293,6 +295,7 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 		return filePlacement{}, err
 	}
 	contents := make([]storedRowContent, len(stored))
+	copyLeads := make([]int64, len(stored))
 	missing := make([]bool, len(stored))
 	g, gctx := errgroup.WithContext(ctx)
 	g.SetLimit(storedSegmentProbes)
@@ -306,7 +309,18 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 			if probeErr != nil {
 				return fmt.Errorf("stored segment %s: %w", r.GetSegmentName(), probeErr)
 			}
-			contents[i] = ledgerKeyframes(r, frames)
+			// The finalize puts a segment's earliest packet at its row's
+			// start, so its first picture follows by its picture lead.
+			lead, ok := placed[r.GetSegmentName()]
+			if !ok {
+				pictures, leadErr := probeSegmentPictures(gctx, r.GetDownloadUrl())
+				if leadErr != nil {
+					return fmt.Errorf("stored segment %s: %w", r.GetSegmentName(), leadErr)
+				}
+				lead = pictures.LeadMs
+			}
+			copyLeads[i] = lead
+			contents[i] = ledgerKeyframes(&foghornpb.DVRSegmentRepairRow{SegmentName: r.GetSegmentName(), MediaStartMs: r.GetMediaStartMs() + lead}, frames)
 			return nil
 		})
 	}
@@ -330,7 +344,7 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 			return filePlacement{noObject: noObject, reason: "storage has no object for any of the chapter's stored segments, and the restored media's timestamps fit its ledger at more than one place or none"}, nil
 		}
 		placement := filePlacement{offsetMs: offset, noObject: noObject}
-		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, func(name string) bool { return slices.Contains(noObject, name) })
+		placement.covered, placement.uncompared = byTimestamps(tracks, rows, offset, noLead, func(name string) bool { return slices.Contains(noObject, name) })
 		return placement, nil
 	}
 	proof := proveByContent(file, compared)
@@ -339,19 +353,49 @@ func placeRestoredFile(ctx context.Context, source string, tracks [][]mediaSpan,
 	}
 	placement := filePlacement{offsetMs: proof.offsetMs, noObject: noObject}
 	storedNames := map[string]bool{}
-	for _, r := range stored {
+	probed := map[string]int64{}
+	for i, r := range stored {
 		storedNames[r.GetSegmentName()] = true
+		if !missing[i] {
+			probed[r.GetSegmentName()] = copyLeads[i]
+		}
 	}
-	for _, name := range coveredLedgerRows(tracks, rows, proof.offsetMs) {
+	// A row whose copy was read is compared at that copy's own lead. Any
+	// other row must be covered both without a lead and at the lead its
+	// chapter's copies share, so an assumed lead never makes it held.
+	shared := sharedLead(probed)
+	leads := func(name string) []int64 {
+		if lead, ok := probed[name]; ok {
+			return []int64{lead}
+		}
+		return []int64{0, shared}
+	}
+	for _, name := range coveredLedgerRows(tracks, rows, proof.offsetMs, leads) {
 		if storedNames[name] && proof.held[name] {
 			placement.covered = append(placement.covered, name)
 		}
 	}
-	named, uncompared := byTimestamps(tracks, rows, proof.offsetMs, func(name string) bool { return storedNames[name] })
+	named, uncompared := byTimestamps(tracks, rows, proof.offsetMs, leads, func(name string) bool { return storedNames[name] })
 	placement.covered = append(placement.covered, named...)
 	placement.uncompared = uncompared
 	slices.SortFunc(placement.covered, func(a, b string) int { return ledgerOrder(rows, a) - ledgerOrder(rows, b) })
 	return placement, nil
+}
+
+// sharedLead is the picture lead most of the read copies have, the smallest
+// on a tie, or 0 without any.
+func sharedLead(probed map[string]int64) int64 {
+	counts := map[int64]int{}
+	var best int64
+	for _, lead := range probed {
+		counts[lead]++
+	}
+	for lead, n := range counts {
+		if n > counts[best] || (n == counts[best] && lead < best) {
+			best = lead
+		}
+	}
+	return best
 }
 
 // writeNoObject names the rows whose stored copy storage has no object for.

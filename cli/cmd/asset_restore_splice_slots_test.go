@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	foghornpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn"
 )
 
 // slotTrim is what the rebuild dropped of one restored segment's audio, where
@@ -316,6 +318,25 @@ func TestBuildChapterSpliceKeepsARestoredSegmentsAudioInItsSlot(t *testing.T) {
 		}
 		if d := spans[4][0] - spans[3][1]; math.Abs(d-40) > 2 {
 			t.Errorf("the next published picture plays %.1f ms after the copy's last one at %.1f ms; want one copy frame, 40 ms", d, spans[3][1])
+		}
+
+		// Settle compares each stored copy where the rebuild put it, so the
+		// copy from another encoder is held with the original.
+		row := func(name string, from, to int64, url string) *foghornpb.DVRSegmentRepairRow {
+			return &foghornpb.DVRSegmentRepairRow{SegmentName: name, MediaStartMs: start + from, MediaEndMs: start + to, DownloadUrl: url, Reclaimed: url == "", Repaired: url != ""}
+		}
+		rows := []*foghornpb.DVRSegmentRepairRow{row("rec1.ts", 0, 6000, ""), row("rec2.ts", 6000, 12000, rec[1]), row("rec3.ts", 12000, 18000, ""),
+			row("other4.ts", 18000, 24000, other), row("rec5.ts", 24000, 30000, "")}
+		tracks, err := probeCoverageTracks(t.Context(), c.out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		placement, err := placeRestoredFile(t.Context(), c.out, tracks, rows, c.splice.placedLeads())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if placement.reason != "" || !slices.Contains(placement.covered, "rec2.ts") || !slices.Contains(placement.covered, "other4.ts") {
+			t.Errorf("settle names %v held (%s); want both stored copies, the one from another encoder at the place the rebuild gave it", placement.covered, placement.reason)
 		}
 	})
 	t.Run("restored segment whose picture runs past its slot is refused", func(t *testing.T) {

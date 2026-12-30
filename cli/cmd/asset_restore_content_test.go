@@ -67,6 +67,7 @@ func (c *contentCase) recordErr(t *testing.T) (*fakeCoverageClient, string, erro
 	probeCoverageTracks = func(context.Context, string) ([][]mediaSpan, error) {
 		return [][]mediaSpan{runPackets([]mediaSpan{{0, c.fileEnd}})}, nil
 	}
+	stubSegmentLead(t)
 	probeKeyframes = func(_ context.Context, source string) ([]keyframe, error) {
 		if source == "/backup.mkv" {
 			return c.file, nil

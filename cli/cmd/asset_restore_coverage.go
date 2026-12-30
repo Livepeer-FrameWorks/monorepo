@@ -140,8 +140,12 @@ func fileLedgerOffset(video []mediaSpan, rows []*foghornpb.DVRSegmentRepairRow) 
 
 // coveredLedgerRows names the rows the file holds, its timeline mapped to the
 // ledger's by offsetMs: on every main track a packet starts inside the row's
-// range and the track's media covers that range but for rowTolerance.
-func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offsetMs int64) []string {
+// range and the track's media covers that range but for rowTolerance. A row
+// spans its segment's decoding times, where the chapter finalize puts it, and
+// its pictures play later by the segment's picture lead: the video track
+// (the first) is compared over the row's range moved by each lead leads
+// names for the row, and the row is held only under every one of them.
+func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairRow, offsetMs int64, leads func(name string) []int64) []string {
 	if len(tracks) == 0 {
 		return nil
 	}
@@ -156,18 +160,15 @@ func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairR
 			continue
 		}
 		held := true
-		for i, packets := range tracks {
-			if !slices.ContainsFunc(packets, func(p mediaSpan) bool { return p.StartMs >= start && p.StartMs < end }) {
-				held = false
-				break
-			}
-			var covered int64
-			for _, run := range runs[i] {
-				covered += max(0, min(end, run.EndMs)-max(start, run.StartMs))
-			}
-			if covered < end-start-rowTolerance(end-start) {
-				held = false
-				break
+		for _, lead := range leads(r.GetSegmentName()) {
+			for i, packets := range tracks {
+				from, to := start, end
+				if i == 0 {
+					from, to = start+lead, end+lead
+				}
+				if !trackCovers(packets, runs[i], from, to) {
+					held = false
+				}
 			}
 		}
 		if held {
@@ -176,6 +177,22 @@ func coveredLedgerRows(tracks [][]mediaSpan, rows []*foghornpb.DVRSegmentRepairR
 	}
 	return names
 }
+
+// trackCovers reports whether a packet of the track starts in [from, to)
+// and its runs cover that range but for rowTolerance.
+func trackCovers(packets, runs []mediaSpan, from, to int64) bool {
+	if !slices.ContainsFunc(packets, func(p mediaSpan) bool { return p.StartMs >= from && p.StartMs < to }) {
+		return false
+	}
+	var covered int64
+	for _, run := range runs {
+		covered += max(0, min(to, run.EndMs)-max(from, run.StartMs))
+	}
+	return covered >= to-from-rowTolerance(to-from)
+}
+
+// noLead compares every row's pictures over its own range.
+func noLead(string) []int64 { return []int64{0} }
 
 // mediaSpanOf is the first packet start and the last packet end over every
 // track.
@@ -202,13 +219,14 @@ func mediaSpanOf(tracks [][]mediaSpan) (mediaSpan, bool) {
 // timestamps. chapter comes from a plan read after this run's last commit, so
 // rows restored in the run are compared with their new copies. Rows it cannot
 // compare, and stored copies the file does not hold, are named in w and stay
-// unsettled; when the file's place cannot be proven it names no row.
-func heldByContent(ctx context.Context, w io.Writer, chapter *foghornpb.DVRSegmentRepairChapter, file string) (filePlacement, [][]mediaSpan, error) {
+// unsettled; when the file's place cannot be proven it names no row. placed
+// is passed to placeRestoredFile.
+func heldByContent(ctx context.Context, w io.Writer, chapter *foghornpb.DVRSegmentRepairChapter, file string, placed map[string]int64) (filePlacement, [][]mediaSpan, error) {
 	tracks, err := probeCoverageTracks(ctx, file)
 	if err != nil {
 		return filePlacement{}, nil, err
 	}
-	placement, err := placeRestoredFile(ctx, file, tracks, chapter.GetLedger())
+	placement, err := placeRestoredFile(ctx, file, tracks, chapter.GetLedger(), placed)
 	if err != nil {
 		return filePlacement{}, nil, err
 	}
@@ -244,7 +262,7 @@ func heldByContent(ctx context.Context, w io.Writer, chapter *foghornpb.DVRSegme
 // file's place on the ledger cannot be proven, it records nothing and the
 // chapter keeps every copy.
 func recordChapterCoverage(ctx context.Context, w io.Writer, client chapterCoverageClient, tenantID, dvrHash string, chapter *foghornpb.DVRSegmentRepairChapter, source, attemptID string) error {
-	placement, tracks, err := heldByContent(ctx, w, chapter, source)
+	placement, tracks, err := heldByContent(ctx, w, chapter, source, nil)
 	if err != nil {
 		return err
 	}

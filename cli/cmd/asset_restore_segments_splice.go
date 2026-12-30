@@ -84,6 +84,16 @@ func mediaRuns(packets []mediaSpan) []mediaSpan {
 	return runs
 }
 
+// placedLeads is the picture lead each filled segment was spliced in at,
+// by segment name: its first picture plays at its row's start plus it.
+func (s chapterSplice) placedLeads() map[string]int64 {
+	out := make(map[string]int64, len(s.Filled))
+	for _, f := range s.Filled {
+		out[f.Name] = f.PictureLeadMs
+	}
+	return out
+}
+
 // planChapterSplice places the lacking segments into the published media's
 // holes. The chapter's recorded media start, defaultOffsetMs, maps the
 // published media to the wall clock to within its millisecond rounding; the
@@ -568,7 +578,8 @@ func (p splicePiece) pictureWallMs() int64 { return p.WallStartMs + p.PictureLea
 // within it of the hole's end, and the members, so placed, end within half a
 // frame of the hole's end, the picture start the hole's end gives agreeing
 // with the one its start gives. A member whose frame duration is unknown (a
-// single picture) leaves the group to Mist's rule. The rebuild places by it.
+// single picture) leaves the group to Mist's rule. The rebuild places by it,
+// and settle compares each copy at that place (chapterSplice.placedLeads).
 func exactFillShifts(group []*lackingSegment, hole mediaSpan) ([]int64, bool) {
 	if len(group) == 0 {
 		return nil, false

@@ -474,7 +474,7 @@ func splitHeld(held, candidates []string) settledRows {
 // settleablePending compares a pending settle's published media with the
 // chapter's stored copies (heldByContent) and returns the rows it settles.
 func settleablePending(ctx context.Context, w io.Writer, ps pendingSettle) (settledRows, error) {
-	placement, _, err := heldByContent(ctx, w, ps.chapter, ps.rebuild.Published)
+	placement, _, err := heldByContent(ctx, w, ps.chapter, ps.rebuild.Published, nil)
 	if err != nil {
 		return settledRows{}, err
 	}
@@ -790,7 +790,7 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	}
 	// The rebuilt file is what the publish stores, so the rows it holds are
 	// found in it before the publish replaces the published object.
-	placement, _, err := heldByContent(ctx, w, chapter, file)
+	placement, _, err := heldByContent(ctx, w, chapter, file, rebuild.Splice.placedLeads())
 	if err != nil {
 		return err
 	}

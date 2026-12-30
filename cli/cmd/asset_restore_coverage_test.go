@@ -62,7 +62,7 @@ func TestCoverageNamesOnlyRowsEveryTrackHolds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := coveredLedgerRows(tracks, chapterLedgerRows(6), 50000)
+	got := coveredLedgerRows(tracks, chapterLedgerRows(6), 50000, noLead)
 	if want := []string{"0.ts", "1.ts", "3.ts", "4.ts"}; !slices.Equal(got, want) {
 		t.Fatalf("covered %v, want %v: 2.ts has no video, 5.ts no audio", got, want)
 	}
@@ -80,6 +80,25 @@ func (f *fakeCoverageClient) PlanDVRSegmentRepair(context.Context, *foghornpb.Pl
 func (f *fakeCoverageClient) SettleDVRSegmentRepairChapter(_ context.Context, req *foghornpb.SettleDVRSegmentRepairChapterRequest) (*foghornpb.SettleDVRSegmentRepairChapterResponse, error) {
 	f.settles = append(f.settles, req)
 	return &foghornpb.SettleDVRSegmentRepairChapterResponse{}, nil
+}
+
+// A row's pictures are compared at each lead named for it, and the row is
+// held only under all of them: a row whose copy was never read is checked
+// both without a lead and at its chapter's shared lead, so a lead assumed
+// for it never makes a row whose last pictures are missing count as held.
+func TestCoverageHoldsARowOnlyUnderEveryLeadNamedForIt(t *testing.T) {
+	// 0.ts is 0-6000 ms of the file; its pictures run 300-6250 ms and its
+	// audio 0-6000 ms. At a 300 ms lead they cover the row, without a lead
+	// its last 250 ms of pictures are missing.
+	tracks := [][]mediaSpan{runPackets([]mediaSpan{{300, 6250}}), runPackets([]mediaSpan{{0, 6000}})}
+	rows := chapterLedgerRows(1)
+	offset := rows[0].GetMediaStartMs()
+	if got := coveredLedgerRows(tracks, rows, offset, func(string) []int64 { return []int64{300} }); !slices.Equal(got, []string{"0.ts"}) {
+		t.Fatalf("covered %v at the copy's own 300 ms lead, want 0.ts", got)
+	}
+	if got := coveredLedgerRows(tracks, rows, offset, func(string) []int64 { return []int64{0, 300} }); len(got) != 0 {
+		t.Fatalf("covered %v with the 300 ms lead only assumed, want nothing: without it the row's last pictures are missing", got)
+	}
 }
 
 // asset restore of a chapter records, right after the publish, which ledger
@@ -151,7 +170,7 @@ func TestCoverageNeedsMediaInsideAShortRow(t *testing.T) {
 	if !ok || offset != 50000 {
 		t.Fatalf("offset %d (proven %v), want 50000", offset, ok)
 	}
-	if got := coveredLedgerRows(tracks, rows, offset); !slices.Equal(got, []string{"0.ts", "1.ts", "2.ts", "3.ts"}) {
+	if got := coveredLedgerRows(tracks, rows, offset, noLead); !slices.Equal(got, []string{"0.ts", "1.ts", "2.ts", "3.ts"}) {
 		t.Fatalf("covered %v, want 0.ts-3.ts without the 90 ms 4.ts past the file's end", got)
 	}
 }
