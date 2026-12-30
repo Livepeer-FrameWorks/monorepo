@@ -6,16 +6,19 @@
 # services: bridge cli commodore edge foghorn purser quartermaster
 # An operator restores DVR segments the recording's ledger lacks with
 # `asset restore-segments`, into a chapter that was reclaimed without them.
-# A recording on edge A runs while five of its segments lose their stored
+# A recording on edge A runs while six of its segments lose their stored
 # copies. Three, as segments Helmsman never recorded, lose their ledger rows
 # and their entries in edge A's playlist and segment clock journal, so no
-# startup reconcile can record them again; their files stay on edge A. Two
+# startup reconcile can record them again; their files stay on edge A. Three
 # lose their edge files too and survive only as copies in a folder; their rows
 # keep their timing as lost_local, as Helmsman's startup reconcile leaves a
-# row whose file is gone. The chapter finalizes from the stored rows, with four
-# holes, freezes and is reclaimed, so no stored segment of it is left.
-# Before the repair the ledger has two gaps and two lost rows, and the
-# published chapter four timestamp jumps. A dry run from the edge changes no
+# row whose file is gone. Two of the folder's segments directly follow edge
+# ones, so the edge repair fills each of its holes only in part, and the
+# publisher's B-frames put each segment's first picture after its earliest
+# packet. The chapter finalizes from the stored rows, with three holes,
+# freezes and is reclaimed, so no stored segment of it is left.
+# Before the repair the ledger has two gaps and three lost rows, and the
+# published chapter three timestamp jumps. A dry run from the edge changes no
 # ledger row, chapter, publication or audit. Applied from the edge, the three
 # edge files fill the two gaps, timed from their media, and the chapter is
 # rebuilt from its published media and the restored segments and published as
@@ -30,9 +33,12 @@
 # Reads across the splice: at every joint of each rebuilt file, where the
 # repair's JSON report puts its pieces, the picture before the joint ends
 # within a frame of where the next piece's picture starts and no picture plays
-# out of order; and a viewer reading through Mist over HLS and over MP4 gets,
-# just before, inside and just after each restored segment, the pictures the
-# published file holds there.
+# out of order. Each rebuilt file starts where the finalized one did, so its
+# published runs keep their times. Just after each joint of the edge repair,
+# where its holes are filled in part, the rebuilt file holds the edge file's
+# own pictures. A viewer reading through Mist over HLS and over MP4 gets, just
+# before and just after each restored segment's start and after its end, the
+# pictures the published file holds there.
 # Catches: prod, recordings whose untracked segment files were never added to
 # the ledger, or whose rows a startup reconcile left lost_local, leaving
 # chapters with holes that no operator command could fill.
@@ -51,10 +57,11 @@ STORAGE=${STACK_EDGE_STORAGE_DIR:-/data/storage}
 PUSH=${STACK_SEGMENT_REPAIR_PUSH_SECONDS:-600}
 CHAPTER_SECONDS=86400
 # Ledger ranks (1-based, in sequence order) of the segments that lose their
-# media: two runs restored from the edge, whose rows go, and two from the
-# folder, whose rows become lost_local.
+# media: two runs restored from the edge, whose rows go, and three from the
+# folder, whose rows become lost_local. Ranks 5 and 9 follow edge runs, so no
+# hole the edge repair fills is filled whole.
 EDGE_RANKS='4 7 8'
-FOLDER_RANKS='11 14'
+FOLDER_RANKS='5 9 14'
 LAST_RANK=16
 work=$(mktemp -d "$STACK_STATE_DIR/segment-repair.XXXXXX")
 mkdir -p "$work/copies"
@@ -92,7 +99,7 @@ module.signed_request("DELETE", bucket, key)
 PY
 }
 
-log "a recording on edge A loses five segments' ledger rows and stored copies while it runs"
+log "a recording on edge A loses six segments' ledger rows and stored copies while it runs"
 S=$(create_stream "stack-segment-repair-$(date +%s)" true)
 SID=$(jq -r '.id // empty' <<<"$S")
 UUID=$(jq -r '.streamId // empty' <<<"$S")
@@ -159,6 +166,13 @@ for rank in $FOLDER_RANKS; do
   docker cp "$(container_of "$REC_EDGE"):$segments_dir/$(name_at "$rank")" "$work/copies/" >/dev/null ||
     { fail "copy segment $rank off $REC_EDGE"; finish; }
   stack_exec "$REC_EDGE" rm -f "$segments_dir/$(name_at "$rank")"
+done
+# The edge files stay on edge A; the scenario keeps a copy to compare the
+# rebuilt file's pictures with.
+mkdir -p "$work/edge-files"
+for rank in $EDGE_RANKS; do
+  docker cp "$(container_of "$REC_EDGE"):$segments_dir/$(name_at "$rank")" "$work/edge-files/" >/dev/null ||
+    { fail "copy edge file $rank off $REC_EDGE"; finish; }
 done
 # The last folder copy, encoded again at 25 fps with B-frames and its audio
 # 30 ms later, keeping its timestamps: a restored segment whose pictures last
@@ -278,12 +292,30 @@ audit_counts() {
 }
 
 lost_rows() { fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND status='lost_local'"; }
-log "before the repair the ledger has two gaps and two lost rows, and the published chapter four jumps"
+log "before the repair the ledger has two gaps and three lost rows, and the published chapter three jumps"
 check 'the ledger has two gaps' test "$(ledger_gaps)" = 2
-check 'the ledger has two lost rows' test "$(lost_rows)" = 2
+check 'the ledger has three lost rows' test "$(lost_rows)" = 3
 read -r JUMPS SPAN <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${SPAN} ms span"
-check 'the published chapter has four timestamp jumps' test "$JUMPS" = 4
+check 'the published chapter has three timestamp jumps' test "$JUMPS" = 3
+curl -fsS -o "$work/finalized.mkv" "$(jq -er '.download_url' "$work/grant.json" 2>/dev/null)" 2>"$work/download.err" ||
+  sed 's/[?].*//' "$work/download.err"
+# first_picture_ms <file>: the presentation time of the file's first picture.
+first_picture_ms() {
+  ffprobe -v error -select_streams v:0 -read_intervals '%+10' -show_entries packet=pts_time -of csv=p=0 "$1" |
+    awk -F, '$1 != "" && (m == "" || $1 < m) {m = $1} END {if (m != "") printf "%.0f", m * 1000}'
+}
+finalized_first=$(first_picture_ms "$work/finalized.mkv")
+finalized_start_ms=$(ffprobe -v error -show_entries format=start_time -of csv=p=0 "$work/finalized.mkv" | awk '{printf "%d", $1 * 1000 + 0.5}')
+echo "    finalized chapter: first picture at ${finalized_first:-?} ms, file start ${finalized_start_ms:-?} ms"
+# starts_as_finalized <file>: the rebuilt file's first picture plays where the
+# finalized file's did, within a ms.
+starts_as_finalized() {
+  local got
+  got=$(first_picture_ms "$1")
+  echo "    first picture at ${got:-?} ms, the finalized file's at ${finalized_first:-?} ms"
+  [ -n "$got" ] && [ -n "$finalized_first" ] && [ $((got - finalized_first)) -le 1 ] && [ $((finalized_first - got)) -le 1 ]
+}
 operator asset inspect "$CPB" --output json >"$work/inspect.json" 2>/dev/null &&
   echo "    inspect: $(jq -c '.asset | {duration_ms, size_bytes}' "$work/inspect.json")"
 
@@ -295,8 +327,8 @@ if ! operator asset restore-segments "$DVR" --from-edge >"$work/dry.out" 2>"$wor
 fi
 sed 's/^/    /' "$work/dry.out"
 check 'the dry run places the three edge files' grep -q 'Segments to add (3)' "$work/dry.out"
-check 'the dry run reports the two lost rows' grep -q '2 rows without media (lost)' "$work/dry.out"
-check 'the dry run shows the chapter going from 4 holes to 2' grep -q 'holes 4 -> 2' "$work/dry.out"
+check 'the dry run reports the three lost rows' grep -q '3 rows without media (lost)' "$work/dry.out"
+check 'the dry run shows the chapter keeping 3 holes, each filled in part' grep -q 'holes 3 -> 3' "$work/dry.out"
 check 'the dry run says nothing changed' grep -q '^Dry run' "$work/dry.out"
 check 'the dry run left the ledger, the publications and the audit alone' test "$(audit_counts)" = "$BEFORE"
 check 'the chapter is still reclaimed' test "$(fpg "SELECT state FROM foghorn.dvr_chapters WHERE chapter_id='$CHAPTER_ID'")" = reclaimed
@@ -311,9 +343,9 @@ check 'the edge repair is audited with its three segments' test \
   "$(fpg "SELECT source || ' ' || cardinality(segment_names) || ' ' || cardinality(chapter_ids) FROM foghorn.operator_dvr_segment_repairs WHERE artifact_hash='$DVR'")" = 'edge 3 1'
 check 'the rebuilt chapter is published as an operator repair' test \
   "$(fpg "SELECT count(*) FROM foghorn.operator_asset_restores WHERE artifact_hash='$CHASH'")" -gt "$(cut -d'|' -f2 <<<"$BEFORE")"
-check 'the ledger has no gap left, only the two lost rows' test "$(ledger_gaps)/$(lost_rows)" = 0/2
+check 'the ledger has no gap left, only the three lost rows' test "$(ledger_gaps)/$(lost_rows)" = 0/3
 read -r JUMPS _ <<<"$(published_jumps)"
-check 'the published chapter has two jumps left' test "$JUMPS" = 2
+check 'the published chapter keeps its three jumps' test "$JUMPS" = 3
 # Only the edge files are restored here; the folder rows stay lost_local.
 check "the edge-restored rows' stored copies are reclaimed with the chapter" test \
   "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${edge_sql%,}) AND status <> 'reclaimed'")" = 0
@@ -353,7 +385,61 @@ joints_hold() {
   [ "$bad" = 0 ]
 }
 check 'the report of the edge repair names the published file' test "$(jq -r '.chapters[-1].sha256' "$work/edge.json")" = "$uploaded_sha"
+# keep_media_evidence <name> <file...>: each file's packets and key-frame
+# hashes as text in the scenario state, which keeps text but no media, so a
+# failed run can be read without running it again.
+keep_media_evidence() {
+  local name=$1 f
+  shift
+  mkdir -p "$work/evidence/$name"
+  for f in "$@"; do
+    ffprobe -v error -show_entries stream=index,codec_type,start_time:format=start_time \
+      -show_entries packet=stream_index,pts_time,dts_time,duration_time,flags -of compact "$f" \
+      >"$work/evidence/$name/$(basename "$f").packets.txt" 2>&1 || true
+    ffmpeg -nostdin -v error -skip_frame nokey -copyts -i "$f" -map 0:v:0 -fps_mode passthrough -enc_time_base:v demux \
+      -f framemd5 - >"$work/evidence/$name/$(basename "$f").keys.txt" 2>&1 || true
+  done
+}
+keep_media_evidence edge "$work/published.mkv" "$work/finalized.mkv" "$work"/edge-files/*.ts
 check "every joint of the edge repair's rebuild is within a frame and in order" joints_hold "$work/edge.json" "$work/published.mkv"
+check "the edge repair's rebuild starts where the finalized chapter did" starts_as_finalized "$work/published.mkv"
+# pictures <source> <seconds>: the hashes of the two pictures from that many
+# seconds after the source's start.
+pictures() {
+  SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffmpeg -nostdin -hide_banner -loglevel error -ss "$2" -i "$1" -map 0:v:0 -frames:v 2 \
+    -f framemd5 - 2>"$work/pictures.err" | awk -F', *' '!/^#/ {print $NF}' | paste -sd' ' -
+}
+# Half a second before and after the start of each edge-restored segment's
+# first picture, in seconds from the finalized file's start: the published
+# run before the joint, then the restored segment.
+EDGE_POINTS=$(jq -r --argjson s "${finalized_start_ms:-0}" '.chapters[-1].pieces[] | select(.segment != null) |
+  ((.picture_start_ms // .file_start_ms) - $s) / 1000 | ((. - 0.5), (. + 0.5)) | tostring' "$work/edge.json")
+# pictures_at <file> <seconds>: the hashes of the first two pictures that
+# play at or after that presentation time, read on the file's own timestamps
+# (-copyts). Seeking from the file's start instead counts from a zero ffmpeg
+# picks per file: on an edge MPEG-TS file it is the video's first picture,
+# not the format start, which moved the read two frames on that side only.
+pictures_at() {
+  ffmpeg -nostdin -hide_banner -loglevel error -copyts -i "$1" -map 0:v:0 -vf "select=gte(t\\,$2)" -frames:v 2 \
+    -f framemd5 - 2>"$work/pictures.err" | awk -F', *' '!/^#/ {print $NF}' | paste -sd' ' -
+}
+# holds_edge_pictures: half a second after each edge-restored segment's first
+# picture, the rebuilt file holds the pictures the edge file holds half a
+# second after its own first picture. Both files keep the published
+# timestamps, so both are read at the same presentation time.
+holds_edge_pictures() {
+  local seg at want got bad=0
+  while IFS=' ' read -r seg at; do
+    want=$(pictures_at "$work/edge-files/$seg" "$(awk -v f="$(first_picture_ms "$work/edge-files/$seg")" 'BEGIN {printf "%.3f", f / 1000 + 0.5}')")
+    got=$(pictures_at "$work/published.mkv" "$at")
+    if [ -z "$want" ] || [ "$got" != "$want" ]; then
+      echo "    $seg at ${at}s: the rebuilt file holds [${got:-nothing}], the edge file [${want:-nothing}]"
+      bad=1
+    fi
+  done < <(jq -r '.chapters[-1].pieces[] | select(.segment != null) | "\(.segment) \((.picture_start_ms // .file_start_ms) / 1000 + 0.5)"' "$work/edge.json")
+  [ "$bad" = 0 ] && echo "    the edge files' pictures are where the report puts them"
+}
+check "just after each joint of the edge repair the rebuilt file holds the edge file's pictures" holds_edge_pictures
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
@@ -375,12 +461,12 @@ if ! operator asset restore-segments "$DVR" --from "$work/copies" --apply --outp
   finish
 fi
 sed 's/^/    /' "$work/folder.out"
-check 'the folder repair places the two copies' grep -q 'Segments to add (2)' "$work/folder.out"
-check 'each copy is placed on its lost row' test "$(grep -c 'on its lost row' "$work/folder.out")" = 2
-check 'the folder repair restores two lost rows' grep -q 'restored the media of 2 lost rows' "$work/folder.out"
+check 'the folder repair places the three copies' grep -q 'Segments to add (3)' "$work/folder.out"
+check 'each copy is placed on its lost row' test "$(grep -c 'on its lost row' "$work/folder.out")" = 3
+check 'the folder repair restores three lost rows' grep -q 'restored the media of 3 lost rows' "$work/folder.out"
 check 'the ledger has no gap and no lost row' test "$(ledger_gaps)/$(lost_rows)" = 0/0
 check "the restored lost rows keep their sequence and are reclaimed with the chapter" test \
-  "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 2
+  "$(fpg "SELECT count(*) FROM foghorn.dvr_segments WHERE artifact_hash='$DVR' AND segment_name IN (${folder_sql%,}) AND status = 'reclaimed'")" = 3
 eventually 300 "the folder-restored segments' stored objects are deleted" objects_gone $FOLDER_RANKS
 # The sweep's reclaim invariant, on the repaired recording's reclaimed rows:
 # each describes deleted copies its owning chapter's artifact holds.
@@ -398,16 +484,18 @@ fpg "SELECT json_build_object('segments', COALESCE(json_agg(json_build_object(
 python3 "$STACK_LIB_DIR/sweep.py" reclaimed "$work/reclaimed.json" | sed 's/^/    /'
 check "every reclaimed row of the repaired recording is held by its chapter's artifact" \
   python3 "$STACK_LIB_DIR/sweep.py" reclaimed "$work/reclaimed.json"
-check 'the sweep judged the five restored segments among the reclaimed rows' test \
+check 'the sweep judged the six restored segments among the reclaimed rows' test \
   "$(jq --argjson n "$(printf '%s\n' "${LOST[@]}" | jq -R . | jq -s .)" \
-     '[.segments[].name] as $s | [$n[] | select(. as $x | $s | index($x))] | length' "$work/reclaimed.json")" = 5
+     '[.segments[].name] as $s | [$n[] | select(. as $x | $s | index($x))] | length' "$work/reclaimed.json")" = 6
 read -r JUMPS FULL <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${FULL} ms span"
 operator asset share "$CPB" --output json >"$work/grant.json" 2>"$work/grant.err" || tail -2 "$work/grant.err"
 curl -fsS -o "$work/published.mkv" "$(jq -er '.download_url' "$work/grant.json" 2>/dev/null)" 2>"$work/download.err" || sed 's/[?].*//' "$work/download.err"
 check 'the report of the folder repair names the published file' test \
   "$(jq -r '.chapters[-1].sha256' "$work/folder.json")" = "$(sha256sum "$work/published.mkv" 2>/dev/null | cut -d' ' -f1)"
+keep_media_evidence folder "$work/published.mkv" "$work"/copies/*.ts
 check "every joint of the folder repair's rebuild is within a frame and in order" joints_hold "$work/folder.json" "$work/published.mkv"
+check "the folder repair's rebuild starts where the finalized chapter did" starts_as_finalized "$work/published.mkv"
 check 'the published chapter has no jump' test "$JUMPS" = 0
 check 'the rebuilt chapter spans the recording' test $((FULL - SPAN)) -le 1000 -a $((SPAN - FULL)) -le 1000
 
@@ -432,17 +520,14 @@ viewer_url() {
   [ "$3" = hls ] || path="$2.$3"
   curl -s -m 10 -o /dev/null -D - "$1/play/$path" | awk 'tolower($1)=="location:"{print $2}' | tr -d '\r'
 }
-# pictures <source> <seconds>: the hashes of the two pictures from that many
-# seconds after the source's start.
-pictures() {
-  SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffmpeg -nostdin -hide_banner -loglevel error -ss "$2" -i "$1" -map 0:v:0 -frames:v 2 \
-    -f framemd5 - 2>"$work/pictures.err" | awk -F', *' '!/^#/ {print $NF}' | paste -sd' ' -
-}
 file_start_ms=$(ffprobe -v error -show_entries format=start_time -of csv=p=0 "$work/published.mkv" | awk '{printf "%d", $1 * 1000 + 0.5}')
 # Half a second before, inside and after each segment the folder repair
-# restored, in seconds from the published file's start.
+# restored, in seconds from the published file's start, and around each
+# joint of the edge repair, whose times the folder repair kept.
 POINTS=$(jq -r --argjson s "${file_start_ms:-0}" '.chapters[-1].pieces[] | select(.segment != null) |
   ((.file_start_ms - $s) / 1000 | (. - 0.5), (. + 0.5)), ((.file_end_ms - $s) / 1000 + 0.5) | tostring' "$work/folder.json")
+POINTS="$POINTS
+$EDGE_POINTS"
 reads_across_splice() {
   local proto=$1 base loc t want got bad=0
   base=$(foghorn_replica_urls a | head -1)
@@ -458,7 +543,7 @@ reads_across_splice() {
   done
   [ "$bad" = 0 ] && echo "    $proto: the pictures at $(tr '\n' ' ' <<<"$POINTS")s are the published file's"
 }
-check 'the folder repair restored two segments to read across' test "$(wc -w <<<"$POINTS")" = 6
+check 'the repairs restored six segments to read across' test "$(wc -w <<<"$POINTS")" = 15
 eventually 120 'over HLS a viewer gets the published pictures across the splice' reads_across_splice hls
 eventually 120 'over MP4 a viewer gets the published pictures across the splice' reads_across_splice mp4
 
