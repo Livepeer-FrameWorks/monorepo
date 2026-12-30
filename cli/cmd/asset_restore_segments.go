@@ -2,9 +2,13 @@ package cmd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +25,7 @@ import (
 )
 
 func newAssetRestoreSegmentsCmd() *cobra.Command {
-	var from, service, workDir string
+	var from, service, workDir, outputFormat string
 	var fromEdge, apply bool
 	var wait time.Duration
 	cmd := &cobra.Command{
@@ -49,6 +53,16 @@ media rebuilt with the restored segments and published through asset restore
 			if fromEdge && from != "" {
 				return fmt.Errorf("pass at most one of --from-edge and --from <dir>")
 			}
+			if outputFormat != "text" && outputFormat != "json" {
+				return fmt.Errorf("--output is text or json, not %q", outputFormat)
+			}
+			// With --output json the account of the run goes to stderr and
+			// stdout holds only the JSON report.
+			w := cmd.OutOrStdout()
+			var report *segmentRepairReport
+			if outputFormat == "json" {
+				w, report = cmd.ErrOrStderr(), &segmentRepairReport{Chapters: []segmentRepairChapterReport{}}
+			}
 			return withOperatorAssetCellResolver(cmd.Context(), args[0], service, func(ctx context.Context, client *fhclient.GRPCClient, identity *commodorepb.AdminResolveAssetResponse, resolve assetResolver) error {
 				dvrHash := identity.GetDvrHash()
 				if dvrHash == "" {
@@ -56,6 +70,7 @@ media rebuilt with the restored segments and published through asset restore
 				}
 				opts := segmentRepairOptions{
 					TenantID: identity.GetTenantId(), DVRHash: dvrHash, FromEdge: fromEdge, Folder: from, Apply: apply, WorkDir: workDir,
+					Report: report,
 				}
 				opts.Publish = func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) (string, error) {
 					chapterIdentity, err := resolve(ctx, chapter.GetChapterId())
@@ -66,7 +81,7 @@ media rebuilt with the restored segments and published through asset restore
 						return "", fmt.Errorf("chapter %s resolves to %s, Foghorn names %s", chapter.GetChapterId(), chapterIdentity.GetArtifactHash(), chapter.GetPlaybackArtifactHash())
 					}
 					var attempt string
-					err = runAssetRestore(ctx, cmd.OutOrStdout(), client, chapterIdentity, file, assetRestoreOptions{
+					err = runAssetRestore(ctx, w, client, chapterIdentity, file, assetRestoreOptions{
 						Repair: true, Wait: wait, SegmentRepair: true, Published: func(id string) { attempt = id },
 						StoredTracks: func(context.Context) ([]assetRestoreTrack, error) { return published, nil },
 						Inspect: func(ctx context.Context) (*foghornpb.InspectAssetResponse, error) {
@@ -91,7 +106,15 @@ media rebuilt with the restored segments and published through asset restore
 					}
 					return grant.GetDownloadUrl(), nil
 				}
-				return runSegmentRepair(ctx, cmd.OutOrStdout(), client, opts)
+				if err := runSegmentRepair(ctx, w, client, opts); err != nil {
+					return err
+				}
+				if report == nil {
+					return nil
+				}
+				enc := json.NewEncoder(cmd.OutOrStdout())
+				enc.SetIndent("", "  ")
+				return enc.Encode(report)
 			})
 		},
 	}
@@ -100,6 +123,7 @@ media rebuilt with the restored segments and published through asset restore
 	cmd.Flags().BoolVar(&apply, "apply", false, "add the segments and rebuild their chapters (without it, only print the plan)")
 	cmd.Flags().StringVar(&workDir, "work-dir", "", "folder for the rebuilt chapter media (default: the system temporary folder)")
 	cmd.Flags().StringVar(&service, "service", "", "manifest Foghorn service entry to query")
+	cmd.Flags().StringVar(&outputFormat, "output", "text", "text, or json: a report of each rebuilt chapter's pieces on stdout, the account of the run on stderr")
 	cmd.Flags().DurationVar(&wait, "wait", 30*time.Minute, "how long each rebuilt chapter waits until every node copy and the stored index describe it")
 	return cmd
 }
@@ -123,6 +147,36 @@ type segmentRepairOptions struct {
 	PublishedURL      func(context.Context, *foghornpb.DVRSegmentRepairChapter) (string, error)
 	// Publish returns the attempt of the restore that published the file.
 	Publish func(ctx context.Context, chapter *foghornpb.DVRSegmentRepairChapter, file string, published []assetRestoreTrack) (string, error)
+	// Report, when set, collects each published rebuild's pieces.
+	Report *segmentRepairReport
+}
+
+// segmentRepairReport is the --output json report of a repair: the chapters
+// whose media it rebuilt and published.
+type segmentRepairReport struct {
+	Chapters []segmentRepairChapterReport `json:"chapters"`
+}
+
+// segmentRepairChapterReport is one rebuilt chapter: the published file's
+// SHA-256 and its pieces in order. OffsetMs maps the file's timestamps to the
+// wall clock (wall = file + OffsetMs).
+type segmentRepairChapterReport struct {
+	ChapterID string                     `json:"chapter_id"`
+	SHA256    string                     `json:"sha256"`
+	OffsetMs  int64                      `json:"offset_ms"`
+	Pieces    []segmentRepairPieceReport `json:"pieces"`
+}
+
+// segmentRepairPieceReport is one piece of a rebuilt chapter: a restored
+// segment (Segment set) or a run of the media published before (Run), where
+// its picture starts and ends in the file's timestamps and on the wall clock.
+type segmentRepairPieceReport struct {
+	Segment     string `json:"segment,omitempty"`
+	Run         int    `json:"run"`
+	FileStartMs int64  `json:"file_start_ms"`
+	FileEndMs   int64  `json:"file_end_ms"`
+	WallStartMs int64  `json:"wall_start_ms"`
+	WallEndMs   int64  `json:"wall_end_ms"`
 }
 
 // segmentRepairPollInterval is how often a repair asks whether the node has
@@ -734,9 +788,18 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 		return err
 	}
 	rows := splitHeld(placement.covered, names)
+	var entry segmentRepairChapterReport
+	if opts.Report != nil {
+		if entry, err = chapterRebuildReport(ctx, chapter.GetChapterId(), file, rebuild.Splice); err != nil {
+			return err
+		}
+	}
 	attempt, err := opts.Publish(ctx, chapter, file, rebuild.Tracks)
 	if err != nil {
 		return err
+	}
+	if opts.Report != nil {
+		opts.Report.Chapters = append(opts.Report.Chapters, entry)
 	}
 	if len(rows.names) == 0 {
 		_, _ = fmt.Fprintf(w, "Chapter %s: the rebuilt media holds none of the segments %s by content; nothing is settled and their stored copies are kept\n",
@@ -753,6 +816,43 @@ func rebuildChapter(ctx context.Context, w io.Writer, client segmentRepairClient
 	}
 	_, _ = fmt.Fprintf(w, "Chapter %s holds its restored segments; %d stored copies were reclaimed\n", chapter.GetChapterId(), settled.GetReclaimed())
 	return nil
+}
+
+// fileSHA256 is the hex SHA-256 of a local file.
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path) //nolint:gosec // the rebuilt file this run wrote
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	digest := sha256.New()
+	if _, err = io.Copy(digest, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(digest.Sum(nil)), nil
+}
+
+// chapterRebuildReport describes a rebuilt file for --output json. The join
+// puts the first piece's picture at the file's video start and every other
+// piece at its wall-clock distance from it.
+func chapterRebuildReport(ctx context.Context, chapterID, file string, splice chapterSplice) (segmentRepairChapterReport, error) {
+	times, err := probePieceTimes(ctx, file)
+	if err != nil {
+		return segmentRepairChapterReport{}, err
+	}
+	sum, err := fileSHA256(file)
+	if err != nil {
+		return segmentRepairChapterReport{}, err
+	}
+	origin := splice.Pieces[0].WallStartMs
+	videoStart := int64(math.Round(times.videoStartMs))
+	entry := segmentRepairChapterReport{ChapterID: chapterID, SHA256: sum, OffsetMs: origin - videoStart}
+	for _, p := range splice.Pieces {
+		entry.Pieces = append(entry.Pieces, segmentRepairPieceReport{Segment: p.Segment, Run: p.Run,
+			FileStartMs: videoStart + p.WallStartMs - origin, FileEndMs: videoStart + p.WallEndMs - origin,
+			WallStartMs: p.WallStartMs, WallEndMs: p.WallEndMs})
+	}
+	return entry, nil
 }
 
 func writeSegmentRepairFit(w io.Writer, plan *foghornpb.PlanDVRSegmentRepairResponse, fit dvrpolicy.FitResult, folderFiles int) {

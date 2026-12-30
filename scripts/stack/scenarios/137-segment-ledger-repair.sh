@@ -21,10 +21,18 @@
 # rebuilt from its published media and the restored segments and published as
 # an operator repair; the rows' stored copies are reclaimed like the rest of
 # the chapter. Applied from the folder, each copy restores its lost row at the
-# row's own timing and a 3 s cut of one copy is refused with the reason. Then:
-# the ledger has no gap and no lost row, the published chapter no jump, every
-# replica of the cell's Foghorn routes a viewer that reads the chapter's whole
-# span, and repeated runs from either source add nothing.
+# row's own timing and a 3 s cut of one copy is refused with the reason. One
+# copy is encoded again at 25 fps against the recording's 15, its audio 30 ms
+# later than its picture, as a segment from another encoder. Then: the ledger
+# has no gap and no lost row, the published chapter no jump, every replica of
+# the cell's Foghorn routes a viewer that reads the chapter's whole span, and
+# repeated runs from either source add nothing.
+# Reads across the splice: at every joint of each rebuilt file, where the
+# repair's JSON report puts its pieces, the picture before the joint ends
+# within a frame of where the next piece's picture starts and no picture plays
+# out of order; and a viewer reading through Mist over HLS and over MP4 gets,
+# just before, inside and just after each restored segment, the pictures the
+# published file holds there.
 # Catches: prod, recordings whose untracked segment files were never added to
 # the ledger, or whose rows a startup reconcile left lost_local, leaving
 # chapters with holes that no operator command could fill.
@@ -152,6 +160,14 @@ for rank in $FOLDER_RANKS; do
     { fail "copy segment $rank off $REC_EDGE"; finish; }
   stack_exec "$REC_EDGE" rm -f "$segments_dir/$(name_at "$rank")"
 done
+# The last folder copy, encoded again at 25 fps with B-frames and its audio
+# 30 ms later, keeping its timestamps: a restored segment whose pictures last
+# other than the recording's and whose audio leads differently.
+other=$(name_at "${FOLDER_RANKS##* }")
+mv "$work/copies/$other" "$work/$other.orig"
+ffmpeg -nostdin -hide_banner -loglevel error -y -copyts -i "$work/$other.orig" -itsoffset 0.03 -i "$work/$other.orig" \
+  -map 0:v:0 -map 1:a:0 -vf fps=25 -c:v libx264 -preset veryfast -bf 3 -g 50 -pix_fmt yuv420p -c:a copy \
+  -muxdelay 0 -f mpegts "$work/copies/$other" || { fail "encode $other again at 25 fps"; finish; }
 for rank in $EDGE_RANKS $FOLDER_RANKS; do
   object=$(key_at "$rank")
   [ -z "$PREFIX" ] || object="${PREFIX%/}/$object"
@@ -286,8 +302,8 @@ check 'the dry run left the ledger, the publications and the audit alone' test "
 check 'the chapter is still reclaimed' test "$(fpg "SELECT state FROM foghorn.dvr_chapters WHERE chapter_id='$CHAPTER_ID'")" = reclaimed
 
 log "applied from the edge, the edge files fill two gaps and the chapter is rebuilt"
-if ! operator asset restore-segments "$DVR" --from-edge --apply >"$work/edge.out" 2>"$work/edge.err"; then
-  fail "apply from the edge: $(tail -5 "$work/edge.err")"
+if ! operator asset restore-segments "$DVR" --from-edge --apply --output json >"$work/edge.json" 2>"$work/edge.out"; then
+  fail "apply from the edge: $(tail -5 "$work/edge.out")"
   finish
 fi
 sed 's/^/    /' "$work/edge.out"
@@ -317,6 +333,27 @@ uploaded_sha=$(fpg "SELECT sha256 FROM foghorn.operator_asset_restores WHERE art
 check 'the published object is the file the CLI uploaded' test "$(sha256sum "$work/published.mkv" 2>/dev/null | cut -d' ' -f1)" = "$uploaded_sha"
 check 'ffprobe reads the downloaded published object as the CLI does' cli_probe file "$work/published.mkv"
 check "ffprobe reads the published object's share URL as the CLI does" cli_probe http,https,tcp,tls,crypto "$published_url"
+# joints <report> <file>: one line per joint between adjacent pieces of the
+# report's last chapter: "<joint ms> <overlap ms> <frame ms> <out of order>",
+# where overlap is how far the pictures before the joint end past the next
+# piece's first picture (negative: a gap), frame the duration of the last
+# picture before it, and out of order the pictures before the joint that play
+# at or after that first picture.
+joints() {
+  ffprobe -v error -select_streams v:0 -show_entries packet=pts_time,duration_time -of csv=p=0 "$2" >"$work/joint-packets.csv" || return 1
+  python3 -I "$STACK_LIB_DIR/splice_joints.py" "$1" "$work/joint-packets.csv"
+}
+# joints_hold <report> <file>: every joint is within a frame and in order.
+joints_hold() {
+  local out bad
+  out=$(joints "$1" "$2") || { echo "    the joints of $2 could not be read"; return 1; }
+  [ -n "$out" ] || { echo "    the report names no joint"; return 1; }
+  sed 's/^/    joint at /; s/$/ (ms: overlap, frame, pictures out of order)/' <<<"$out"
+  bad=$(awk '{o = $2 < 0 ? -$2 : $2; if (o > $3 + 1 || $4 > 0) n++} END {print n + 0}' <<<"$out")
+  [ "$bad" = 0 ]
+}
+check 'the report of the edge repair names the published file' test "$(jq -r '.chapters[-1].sha256' "$work/edge.json")" = "$uploaded_sha"
+check "every joint of the edge repair's rebuild is within a frame and in order" joints_hold "$work/edge.json" "$work/published.mkv"
 
 log "applied from the folder, the copies restore the lost rows and a misfit is refused"
 first_copy=$(name_at "${FOLDER_RANKS%% *}")
@@ -333,8 +370,8 @@ fi
 sed 's/^/    /' "$work/misfit.out"
 check 'the 3 s cut is refused for lasting other than its lost row' grep -Eq "$first_copy: its media lasts [0-9.]+ s, its lost ledger row" "$work/misfit.out"
 check 'the refused cut changed nothing' test "$(audit_counts)" = "$BEFORE"
-if ! operator asset restore-segments "$DVR" --from "$work/copies" --apply >"$work/folder.out" 2>"$work/folder.err"; then
-  fail "apply from the folder: $(tail -5 "$work/folder.err")"
+if ! operator asset restore-segments "$DVR" --from "$work/copies" --apply --output json >"$work/folder.json" 2>"$work/folder.out"; then
+  fail "apply from the folder: $(tail -5 "$work/folder.out")"
   finish
 fi
 sed 's/^/    /' "$work/folder.out"
@@ -366,6 +403,11 @@ check 'the sweep judged the five restored segments among the reclaimed rows' tes
      '[.segments[].name] as $s | [$n[] | select(. as $x | $s | index($x))] | length' "$work/reclaimed.json")" = 5
 read -r JUMPS FULL <<<"$(published_jumps)"
 echo "    published chapter: $JUMPS jumps over a ${FULL} ms span"
+operator asset share "$CPB" --output json >"$work/grant.json" 2>"$work/grant.err" || tail -2 "$work/grant.err"
+curl -fsS -o "$work/published.mkv" "$(jq -er '.download_url' "$work/grant.json" 2>/dev/null)" 2>"$work/download.err" || sed 's/[?].*//' "$work/download.err"
+check 'the report of the folder repair names the published file' test \
+  "$(jq -r '.chapters[-1].sha256' "$work/folder.json")" = "$(sha256sum "$work/published.mkv" 2>/dev/null | cut -d' ' -f1)"
+check "every joint of the folder repair's rebuild is within a frame and in order" joints_hold "$work/folder.json" "$work/published.mkv"
 check 'the published chapter has no jump' test "$JUMPS" = 0
 check 'the rebuilt chapter spans the recording' test $((FULL - SPAN)) -le 1000 -a $((SPAN - FULL)) -le 1000
 
@@ -382,6 +424,43 @@ reads_whole_chapter() {
 while read -r base; do
   eventually 180 "$base routes a viewer through the whole chapter" reads_whole_chapter "$base"
 done < <(foghorn_replica_urls a)
+
+log "a viewer reads across the splice through Mist over HLS and MP4"
+# viewer_url <foghorn> <playback id> <hls|mp4>: the viewer redirect, or empty.
+viewer_url() {
+  local path="$2/hls"
+  [ "$3" = hls ] || path="$2.$3"
+  curl -s -m 10 -o /dev/null -D - "$1/play/$path" | awk 'tolower($1)=="location:"{print $2}' | tr -d '\r'
+}
+# pictures <source> <seconds>: the hashes of the two pictures from that many
+# seconds after the source's start.
+pictures() {
+  SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" ffmpeg -nostdin -hide_banner -loglevel error -ss "$2" -i "$1" -map 0:v:0 -frames:v 2 \
+    -f framemd5 - 2>"$work/pictures.err" | awk -F', *' '!/^#/ {print $NF}' | paste -sd' ' -
+}
+file_start_ms=$(ffprobe -v error -show_entries format=start_time -of csv=p=0 "$work/published.mkv" | awk '{printf "%d", $1 * 1000 + 0.5}')
+# Half a second before, inside and after each segment the folder repair
+# restored, in seconds from the published file's start.
+POINTS=$(jq -r --argjson s "${file_start_ms:-0}" '.chapters[-1].pieces[] | select(.segment != null) |
+  ((.file_start_ms - $s) / 1000 | (. - 0.5), (. + 0.5)), ((.file_end_ms - $s) / 1000 + 0.5) | tostring' "$work/folder.json")
+reads_across_splice() {
+  local proto=$1 base loc t want got bad=0
+  base=$(foghorn_replica_urls a | head -1)
+  loc=$(viewer_url "$base" "$CPB" "$proto")
+  [ -n "$loc" ] || { echo "    $base routed no $proto viewer ($(play_status "$base" "$CPB"))"; return 1; }
+  for t in $POINTS; do
+    want=$(pictures "$work/published.mkv" "$t")
+    got=$(pictures "$loc" "$t")
+    if [ -z "$want" ] || [ "$got" != "$want" ]; then
+      echo "    $proto at ${t}s: got [${got:-nothing: $(tail -1 "$work/pictures.err")}], the published file holds [$want]"
+      bad=1
+    fi
+  done
+  [ "$bad" = 0 ] && echo "    $proto: the pictures at $(tr '\n' ' ' <<<"$POINTS")s are the published file's"
+}
+check 'the folder repair restored two segments to read across' test "$(wc -w <<<"$POINTS")" = 6
+eventually 120 'over HLS a viewer gets the published pictures across the splice' reads_across_splice hls
+eventually 120 'over MP4 a viewer gets the published pictures across the splice' reads_across_splice mp4
 
 log "repeated runs from either source add nothing"
 AFTER=$(audit_counts)

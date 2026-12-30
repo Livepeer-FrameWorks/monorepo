@@ -205,3 +205,40 @@ func TestBuildChapterSpliceKeepsARestoredSegmentsAudioInItsSlot(t *testing.T) {
 		t.Log(err)
 	})
 }
+
+// The --output json report names where each piece's picture starts in the
+// rebuilt file, which is where a reader of the published chapter finds it.
+func TestChapterRebuildReportPlacesEachPieceWhereTheFileHoldsIt(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	const start = 1_796_000_000_000
+	dir := t.TempDir()
+	seg := sliceTestStream(t, dir, "seg", 5, 6)
+	restored := filepath.Join(dir, "r3.ts")
+	encodeSpliceTestMedia(t, restored, 30, 6, 0.05, 5.75)
+	published := filepath.Join(dir, "published.mkv")
+	concatSpliceTestMedia(t, published, []string{seg[0], seg[1], seg[3], seg[4]}, []float64{6, 12, 6, 6})
+	c := rebuildSpliceCase(t, published, 2, []lackingSegment{{Name: "r3.ts", StartMs: start + 12000, EndMs: start + 18000, Source: restored}}, start)
+	report, err := chapterRebuildReport(t.Context(), "chapter", c.out, c.splice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum, _ := fileSHA256(c.out); report.SHA256 != sum || len(report.Pieces) != 3 || report.Pieces[1].Segment != "r3.ts" {
+		t.Fatalf("report %+v", report)
+	}
+	sources := spliceCaseSources(t, c)
+	got := spliceTestPackets(t, c.out)["video"]
+	at := 0
+	for i, s := range sources {
+		first := got[at].ptsMs
+		for _, p := range got[at : at+len(s.packets["video"])] {
+			first = math.Min(first, p.ptsMs)
+		}
+		if piece := report.Pieces[i]; math.Abs(float64(piece.FileStartMs)-first) > 2 || piece.WallStartMs-piece.FileStartMs != report.OffsetMs {
+			t.Errorf("piece %d (%s): reported at %d ms of the file (wall %d, offset %d), its picture starts at %.1f ms",
+				i, s.name, piece.FileStartMs, piece.WallStartMs, report.OffsetMs, first)
+		}
+		at += len(s.packets["video"])
+	}
+}
