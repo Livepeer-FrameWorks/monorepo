@@ -69,7 +69,10 @@ func processLookahead(process map[string]any) int {
 	if _, present := process["lookahead"]; present {
 		return max(0, min(250, processOptionInt(process, "lookahead", 20)))
 	}
-	preset, _ := process["preset"].(string) //nolint:errcheck // absent preset uses Mist's faster default
+	// An absent preset is costed as faster. libx264 runs a process that sets no
+	// preset at preset index 0 (ultrafast), which has no lookahead, on either
+	// MistProcAV line (AdaptAVOptions), so this costs more than it holds.
+	preset, _ := process["preset"].(string) //nolint:errcheck // absent preset is costed as faster
 	switch preset {
 	case "ultrafast", "superfast":
 		return 0

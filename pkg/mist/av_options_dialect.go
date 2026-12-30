@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"sync"
 	"time"
 )
@@ -15,6 +16,14 @@ import (
 // gop_unit reads gopsize as a frame count.
 const AVGOPUnitMilliseconds = "ms"
 
+// x264PresetIndexUltrafast is the preset an H264 process that sets none gets
+// from a MistProcAV that fills in its own preset. A MistProcAV that advertises
+// no dialect hands libx264 an empty preset, which libx264 reads as preset index
+// 0 (ultrafast); "0" gives libx264 that index, and MistProcAV's NVENC preset
+// mapping knows no "0" and keeps NVENC at p4, the preset NVENC runs when no
+// preset is set.
+const x264PresetIndexUltrafast = "0"
+
 // AVOptionDialect is how the local MistProcAV reads the AV process options the
 // platform writes. The platform writes them as a MistProcAV that advertises
 // nothing reads them; AdaptAVOptions translates them for one that differs.
@@ -22,11 +31,16 @@ type AVOptionDialect struct {
 	// GOPUnit is the gop_unit MistProcAV advertises: AVGOPUnitMilliseconds, or ""
 	// for a frame count.
 	GOPUnit string
+	// GenericTune is the tune that runs an encoder with its own tuning, for a
+	// MistProcAV that tunes for zerolatency when a process sets no tune; "" when
+	// setting no tune already runs the encoder's own tuning. Such a MistProcAV
+	// also fills in its own preset when a process sets none.
+	GenericTune string
 }
 
 // differs reports whether the MistProcAV reads any option differently.
 func (d AVOptionDialect) differs() bool {
-	return d.GOPUnit == AVGOPUnitMilliseconds
+	return d.GOPUnit == AVGOPUnitMilliseconds || d.GenericTune != ""
 }
 
 // ParseAVOptionDialect reads the dialect from the controller's
@@ -37,7 +51,41 @@ func ParseAVOptionDialect(av map[string]any) AVOptionDialect {
 	if unit, ok := av["gop_unit"].(string); ok {
 		dialect.GOPUnit = unit
 	}
+	if optional, ok := av["optional"].(map[string]any); ok {
+		dialect.GenericTune = genericTune(optional)
+	}
 	return dialect
+}
+
+// genericTune finds MistProcAV's tune option among its optional options (at
+// the top level or inside an option group's "options") and returns "hq" when
+// that option defaults to zerolatency and offers hq, the select value that
+// runs the encoder with its own tuning.
+func genericTune(options map[string]any) string {
+	if tune, ok := options["tune"].(map[string]any); ok {
+		if tune["default"] != "zerolatency" {
+			return ""
+		}
+		selectable, _ := tune["select"].([]any) //nolint:errcheck // a missing select offers nothing
+		for _, entry := range selectable {
+			if pair, ok := entry.([]any); ok && len(pair) > 0 && pair[0] == "hq" {
+				return "hq"
+			}
+		}
+		return ""
+	}
+	for _, option := range options {
+		group, ok := option.(map[string]any)
+		if !ok {
+			continue
+		}
+		if nested, ok := group["options"].(map[string]any); ok {
+			if tune := genericTune(nested); tune != "" {
+				return tune
+			}
+		}
+	}
+	return ""
 }
 
 // avCapabilities is the controller's capabilities.processes.AV object, nil when the controller has
@@ -86,16 +134,27 @@ func HasAdaptableAVOptions(processesJSON string) bool {
 		if _, set := p["gopsize"]; set {
 			return true
 		}
+		if isH264Process(p) && (p["tune"] == nil || p["preset"] == nil) {
+			return true
+		}
 	}
 	return false
+}
+
+func isH264Process(p map[string]any) bool {
+	codec, _ := p["codec"].(string) //nolint:errcheck // a missing codec is not H264
+	return strings.EqualFold(codec, "H264")
 }
 
 // AdaptAVOptions rewrites the AV processes of a list for a MistProcAV with
 // dialect d. A MistProcAV that reads gopsize in milliseconds gets the frame
 // count as the duration of that many frames at the process's framerate, and
 // none when the process sets no framerate: it then follows the source's
-// keyframes. The input is returned unchanged when nothing changes or it does
-// not parse.
+// keyframes. A MistProcAV with a GenericTune gets every H264 process that sets
+// no tune with that tune, and one that sets no preset with
+// x264PresetIndexUltrafast, so its encoders run as a MistProcAV that advertises
+// no dialect runs them. The input is returned unchanged when nothing changes or
+// it does not parse.
 func AdaptAVOptions(processesJSON string, d AVOptionDialect) string {
 	if !d.differs() {
 		return processesJSON
@@ -117,6 +176,16 @@ func AdaptAVOptions(processesJSON string, d AVOptionDialect) string {
 				} else {
 					delete(p, "gopsize")
 				}
+			}
+		}
+		if d.GenericTune != "" && isH264Process(p) {
+			if _, set := p["tune"]; !set {
+				p["tune"] = d.GenericTune
+				changed = true
+			}
+			if _, set := p["preset"]; !set {
+				p["preset"] = x264PresetIndexUltrafast
+				changed = true
 			}
 		}
 	}

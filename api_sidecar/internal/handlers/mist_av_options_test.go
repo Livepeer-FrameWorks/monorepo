@@ -272,3 +272,74 @@ func TestMistUpdateMakesDialectUnknown(t *testing.T) {
 		t.Fatalf("a Mist update read the dialect %d times in all, want 2", reads)
 	}
 }
+
+// Production MistProcAV runs an H264 process that sets no tune and no preset
+// with libx264's own tuning and the empty preset, which libx264 reads as preset
+// 0 (ultrafast); NVENC keeps its own tune and its p4 preset. The node pipeline
+// MistProcAV fills in tune zerolatency and preset faster instead. An H264
+// process reaches it with tune hq (no tuning) and preset 0, which give libx264
+// and NVENC what production MistProcAV gives them; a process's own tune and
+// preset are kept, and other codecs are left as they are.
+func TestLocalH264EncodesKeepProductionTuningOnLocalMist(t *testing.T) {
+	type tuning struct{ tune, preset any }
+	for _, tc := range []struct {
+		name string
+		av   string
+		want tuning
+	}{
+		{"production MistProcAV", frameCountMistAV, tuning{nil, nil}},
+		{"node pipeline MistProcAV", millisecondMistAV, tuning{"hq", "0"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setupTriggerTest(t, "tenant-tune")
+			localMistWithAV(t, tc.av)
+
+			// Live: the local fallback for a failed Livepeer ladder.
+			_, reported := stubDegradedReports(t)
+			reported.Add(1)
+			code, body := callProcessReplace(t, processReplaceBody("live+tune", "Livepeer", failedLivepeerConfig))
+			reported.Wait()
+			if code != http.StatusOK {
+				t.Fatalf("PROCESS_REPLACE answered %d: %s", code, body)
+			}
+			live := decodeProcesses(t, body)
+			if len(live) != 2 {
+				t.Fatalf("replacement %s, want 2 AV processes", body)
+			}
+			for _, process := range live {
+				if got := (tuning{process["tune"], process["preset"]}); got != tc.want {
+					t.Fatalf("live rendition tune/preset = %v, want %v (%s)", got, tc.want, body)
+				}
+			}
+
+			// VOD: a processing job's admitted policy, including the lookahead
+			// memory admission may set and processes that set their own tuning.
+			const policy = `[{"process":"AV","codec":"H264","resolution":"x720","encode_threads":4,"lookahead":0},{"process":"AV","codec":"H264","resolution":"x480","tune":"film","preset":"medium"},{"process":"AV","codec":"H264","resolution":"x360","preset":"veryfast"},{"process":"AV","codec":"opus","track_select":"video=none&audio=maxbps"},{"process":"Thumbs"}]`
+			if err := setProcessingProcessOverride("processing+tune", policy, "tune-job", time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { clearProcessingProcessOverride("processing+tune") })
+			ctx, rec := newWebhookContext("processing+tune")
+			HandleStreamProcess(ctx)
+			vod := decodeProcesses(t, rec.Body.String())
+			if got := (tuning{vod[0]["tune"], vod[0]["preset"]}); got != tc.want || vod[0]["lookahead"] != float64(0) || vod[0]["encode_threads"] != float64(4) {
+				t.Fatalf("VOD rendition = %v, want tune/preset %v with its lookahead and threads (%s)", vod[0], tc.want, rec.Body.String())
+			}
+			if vod[1]["tune"] != "film" || vod[1]["preset"] != "medium" {
+				t.Fatalf("a process's own tune and preset changed: %v", vod[1])
+			}
+			wantTune := tc.want.tune
+			if got := (tuning{vod[2]["tune"], vod[2]["preset"]}); got != (tuning{wantTune, "veryfast"}) {
+				t.Fatalf("process with its own preset = %v, want tune %v and its preset", got, wantTune)
+			}
+			for _, i := range []int{3, 4} {
+				if _, tuned := vod[i]["tune"]; tuned {
+					t.Fatalf("non-H264 process got a tune: %v", vod[i])
+				}
+				if _, preset := vod[i]["preset"]; preset {
+					t.Fatalf("non-H264 process got a preset: %v", vod[i])
+				}
+			}
+		})
+	}
+}

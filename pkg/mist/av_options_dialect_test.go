@@ -40,6 +40,7 @@ func TestAVOptionDialectReadsMistProcAVCapability(t *testing.T) {
 		wantErr            bool
 	}{
 		{"milliseconds", `{"processes":{"AV":{"name":"AV","gop_unit":"ms"}}}`, AVOptionDialect{GOPUnit: "ms"}, false},
+		{"node pipeline build", `{"processes":{"AV":{"name":"AV","gop_unit":"ms","optional":{"advanced":{"options":{"tune":{"select":[["zerolatency","Low latency"],["hq","No tuning (generic, hq)"]],"default":"zerolatency"}}}}}}}`, AVOptionDialect{GOPUnit: "ms", GenericTune: "hq"}, false},
 		{"frame-count build advertises nothing", `{"processes":{"AV":{"name":"AV"}}}`, AVOptionDialect{}, false},
 		{"no MistProcAV", `{"processes":{"Thumbs":{}}}`, AVOptionDialect{}, false},
 		{"no processes", `{"inputs":{}}`, AVOptionDialect{}, false},
@@ -237,5 +238,59 @@ func TestStripAVGOPSizeRemovesOnlyAVGOPSize(t *testing.T) {
 	}
 	if out := StripAVGOPSize("not json"); out != "not json" {
 		t.Fatalf("malformed input changed: %q", out)
+	}
+}
+
+// The tune option as the two MistProcAV lines advertise it: production's at the
+// top of its optional options, defaulting to no tuning; the node pipeline's in
+// its advanced option group, defaulting to zerolatency and offering hq.
+func TestParseAVOptionDialectFindsGenericTune(t *testing.T) {
+	for _, tc := range []struct {
+		name, av string
+		want     string
+	}{
+		{"production MistProcAV", `{"optional":{"tune":{"type":"select","select":[["zerolatency","Low latency"],["film","Movie-like content"]],"default":"No tuning (generic)"}}}`, ""},
+		{"node pipeline MistProcAV", `{"gop_unit":"ms","optional":{"common":{"options":{"gopsize":[{}]}},"advanced":{"options":{"tune":{"type":"select","select":[["zerolatency","Low latency"],["hq","No tuning (generic, hq)"]],"default":"zerolatency"}}}}}`, "hq"},
+		{"zerolatency default without hq", `{"optional":{"advanced":{"options":{"tune":{"select":[["zerolatency","Low latency"]],"default":"zerolatency"}}}}}`, ""},
+		{"no tune option", `{"optional":{"advanced":{"options":{}}}}`, ""},
+		{"no optional options", `{"name":"AV"}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var av map[string]any
+			if err := json.Unmarshal([]byte(tc.av), &av); err != nil {
+				t.Fatal(err)
+			}
+			if got := ParseAVOptionDialect(av).GenericTune; got != tc.want {
+				t.Fatalf("GenericTune = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAdaptAVOptionsGivesH264ProductionTuning(t *testing.T) {
+	const input = `[{"process":"AV","codec":"H264","lookahead":0},{"process":"AV","codec":"h264","tune":"zerolatency"},{"process":"AV","codec":"H264","preset":"medium"},{"process":"AV","codec":"HEVC"},{"process":"AV","codec":"opus"},{"process":"Thumbs"}]`
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(AdaptAVOptions(input, AVOptionDialect{GOPUnit: AVGOPUnitMilliseconds, GenericTune: "hq"})), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got[0]["tune"] != "hq" || got[0]["preset"] != "0" || got[0]["lookahead"] != float64(0) {
+		t.Fatalf("H264 without tuning: %v", got[0])
+	}
+	if got[1]["tune"] != "zerolatency" || got[1]["preset"] != "0" {
+		t.Fatalf("H264 with its own tune: %v", got[1])
+	}
+	if got[2]["tune"] != "hq" || got[2]["preset"] != "medium" {
+		t.Fatalf("H264 with its own preset: %v", got[2])
+	}
+	for _, p := range got[3:] {
+		if p["tune"] != nil || p["preset"] != nil {
+			t.Fatalf("non-H264 process tuned: %v", p)
+		}
+	}
+	if out := AdaptAVOptions(`[{"process":"AV","codec":"H264"}]`, AVOptionDialect{}); out != `[{"process":"AV","codec":"H264"}]` {
+		t.Fatalf("production MistProcAV got %s, want the list unchanged", out)
+	}
+	if !HasAdaptableAVOptions(`[{"process":"AV","codec":"H264"}]`) || HasAdaptableAVOptions(`[{"process":"AV","codec":"H264","tune":"film","preset":"fast"}]`) {
+		t.Fatal("H264 tuning to fill in misreported")
 	}
 }
