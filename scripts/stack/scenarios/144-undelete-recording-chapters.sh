@@ -136,13 +136,22 @@ catalog_forgot() {
   echo "    $1: catalog entries $left, signed deletions $signed"
   [ "$left|$signed" = "0|$(($(chapter_count "$1") + 1))" ]
 }
-# delete_unasked <recording> <days ago>: ended that long ago and deleted 30
-# days after its end, without a cause and without the event of a request; the
-# chapter rows go, the segment history stays.
+# delete_unasked <recording> [days ago]: deleted 30 days after its end, without
+# a cause and without the event of a request; the chapter rows go, the segment
+# history stays. Without days ago the recording keeps its own times, so the
+# chapters undelete derives from them are the ones it had, and its deletion is
+# dated 30 days after its end. With days ago it ended that long ago, for a
+# deletion the purge can already reach; its chapters then reach to its media's
+# end, since its segments keep their own times.
 delete_unasked() {
-  pg_fixture_diagnostic "$FOGHORN_A_DB" "UPDATE foghorn.artifacts SET started_at=started_at - (ended_at - (NOW() - INTERVAL '$2 days 1 hour')), ended_at=NOW() - INTERVAL '$2 days 1 hour' WHERE artifact_hash='${DVR[$1]}' AND $(of_tenant);
-    UPDATE foghorn.artifacts SET status='deleted', deletion_cause=NULL, retention_until=NOW() - INTERVAL '$(($2 - 30)) days 1 hour', updated_at=NOW()
-      WHERE artifact_hash IN ($(in_list "$1")) AND $(of_tenant);
+  local shift=''
+  if [ -n "${2:-}" ]; then
+    shift="UPDATE foghorn.artifacts SET started_at=started_at - (ended_at - (NOW() - INTERVAL '$2 days 1 hour')), ended_at=NOW() - INTERVAL '$2 days 1 hour' WHERE artifact_hash='${DVR[$1]}' AND $(of_tenant);"
+  fi
+  pg_fixture_diagnostic "$FOGHORN_A_DB" "$shift
+    UPDATE foghorn.artifacts a SET status='deleted', deletion_cause=NULL, retention_until=d.ended_at + INTERVAL '30 days',
+        updated_at=d.ended_at + INTERVAL '30 days 1 hour'
+      FROM foghorn.artifacts d WHERE d.artifact_hash='${DVR[$1]}' AND a.artifact_hash IN ($(in_list "$1")) AND a.$(of_tenant);
     DELETE FROM foghorn.dvr_chapters WHERE artifact_hash='${DVR[$1]}'" >/dev/null
 }
 undelete() { # undelete <recording> [--apply]: the report in $work/undelete.json
@@ -253,7 +262,7 @@ for r in chapters aged; do
 done
 
 log "both recordings are deleted 30 days after their end, against the choice"
-delete_unasked chapters 30 || { fail 'delete "chapters" without asking'; finish; }
+delete_unasked chapters || { fail 'delete "chapters" without asking'; finish; }
 delete_unasked aged 61 || { fail 'delete "aged" without asking'; finish; }
 for r in chapters aged; do eventually 420 "the catalog forgot $r" catalog_forgot "$r" || finish; done
 # The purge reads a deletion only once it is older than its interval. Foghorn
