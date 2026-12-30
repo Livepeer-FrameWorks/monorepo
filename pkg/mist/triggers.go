@@ -124,7 +124,8 @@ var deterministicExitReasons = map[string]struct{}{
 // crash signals (SEGFAULT, SIGABRT, SIGBUS, SIGFPE, SIGILL, SIGTRAP),
 // PROCESS_TRACKS_CHANGED and TRACK_CUT_SHORT (a processing recording whose
 // rendition process stopped before its source ended) end on the node's state,
-// not on the media.
+// not on the media. SOURCE_STALLED (the source stopped sending before its end,
+// as in a storage outage) ends on the source's availability.
 //
 // UNKNOWN, an empty reason and any reason this list does not name are
 // retryable too. Mist uses UNKNOWN both as the default for an exit that never
