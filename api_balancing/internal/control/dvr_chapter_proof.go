@@ -29,19 +29,30 @@ func RecordingChapterIDs(ctx context.Context, conn foghorndb.DBTX, recordingHash
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
+	return provenChapters(recordingHash, policy, media.MediaEndMs), nil
+}
+
+// provenChapters lists the chapters of a recording with the range its chapter
+// rows had: the stop truncates the last one at the recording's end
+// (CloseTerminalChapterTx). Media can end after that end when the two clocks
+// differ, so the chapters reach to the media's end, and one that starts after
+// the recording's end runs to the media's end.
+func provenChapters(recordingHash string, policy DVRChapterPolicy, mediaEndMs int64) map[string]ProvenChapter {
 	interval := policy.EffectiveIntervalSeconds()
 	intervalMs := int64(interval) * 1000
 	first := policy.StartedAtMs
 	if policy.Mode == ChapterModeFixedInterval {
 		first = (policy.StartedAtMs / intervalMs) * intervalMs
 	}
-	// The writer's end bounds the last chapter; media can end after it when the
-	// two clocks differ.
-	end := max(policy.EndedAtMs, media.MediaEndMs)
+	end := max(policy.EndedAtMs, mediaEndMs)
 	chapters := make(map[string]ProvenChapter)
 	for start := first; start < end; start += intervalMs {
 		id := BuildChapterID(recordingHash, policy.Mode, interval, start)
-		chapters[id] = ProvenChapter{ChapterID: id, Mode: policy.Mode, IntervalSeconds: interval, StartMs: start, EndMs: min(start+intervalMs, end)}
+		chapterEnd := min(start+intervalMs, end)
+		if policy.EndedAtMs > start {
+			chapterEnd = min(start+intervalMs, policy.EndedAtMs)
+		}
+		chapters[id] = ProvenChapter{ChapterID: id, Mode: policy.Mode, IntervalSeconds: interval, StartMs: start, EndMs: chapterEnd}
 	}
-	return chapters, nil
+	return chapters
 }
