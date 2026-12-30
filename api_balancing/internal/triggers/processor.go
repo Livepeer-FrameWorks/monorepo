@@ -3317,6 +3317,15 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 	return target.InternalName, false, nil
 }
 
+// playRewritePolicyViewer is the viewer a PLAY_REWRITE request presents to
+// the playback policy, for the stream Foghorn resolved it to.
+func playRewritePolicyViewer(playRewrite *ipcpb.ViewerResolveTrigger, internalName string) *ipcpb.ViewerConnectTrigger {
+	return &ipcpb.ViewerConnectTrigger{StreamName: internalName, Host: playRewrite.GetViewerHost(),
+		Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
+		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer,
+		UserAgent: playRewrite.UserAgent}
+}
+
 // playRewritePolicyError applies the stream's playback policy to a
 // PLAY_REWRITE request of the given kind: nil when it admits, an undecided
 // error when the policy could not be read, or a policy_denied refusal.
@@ -3326,10 +3335,7 @@ func (p *Processor) handlePlayRewrite(trigger *ipcpb.MistTrigger) (string, bool,
 // request is reused for playbackWebhookDecisionTTL instead of calling the
 // customer on every repeat.
 func (p *Processor) playRewritePolicyError(ctx context.Context, trigger *ipcpb.MistTrigger, playRewrite *ipcpb.ViewerResolveTrigger, internalName string, streamInfo streamContext, kind string) error {
-	viewer := &ipcpb.ViewerConnectTrigger{StreamName: internalName, Host: playRewrite.GetViewerHost(),
-		Connector: playRewrite.GetOutputType(), RequestUrl: playRewrite.GetRequestUrl(),
-		ViewerToken: playRewrite.GetViewerToken(), Origin: playRewrite.Origin, Referer: playRewrite.Referer,
-		UserAgent: playRewrite.UserAgent}
+	viewer := playRewritePolicyViewer(playRewrite, internalName)
 	policyCtx := withPlaybackWebhookDecisionReuse(WithPlaybackDenyNode(ctx, trigger.GetNodeId()))
 	decision, policyErr := p.enforcePlaybackPolicy(policyCtx, mist.ExtractInternalName(internalName), streamInfo, viewer)
 	if playbackUndecided(policyErr) {

@@ -503,6 +503,19 @@ func sanitizeViewerHeaders(userNew *ipcpb.ViewerConnectTrigger) {
 	}
 }
 
+// playbackWebhookRequestKey is the decision cache key of a viewer request to
+// the webhook policy, for the session id given. The stream is keyed by its
+// internal name: PLAY_REWRITE reports the name Foghorn resolved, and the
+// USER_NEW of the same play the runtime name Foghorn answered with.
+func playbackWebhookRequestKey(tenantID, internalName string, policy *commodorepb.PlaybackWebhookPolicy, viewer *ipcpb.ViewerConnectTrigger, sessionID string) string {
+	return playbackWebhookDecisionKey(tenantID, internalName,
+		policy.GetUrl(), policy.GetSecretPt(), policy.GetContextJson(),
+		mist.ExtractInternalName(viewer.GetStreamName()), sessionID, viewer.GetHost(), control.RedactSourcePullCredential(viewer.GetRequestUrl()),
+		mist.ViewerJWT(viewer.GetRequestUrl(), viewer.GetViewerToken()),
+		viewer.GetConnector(), viewer.GetOrigin(), viewer.GetReferer(),
+		strconv.FormatBool(viewer.UserAgent != nil), viewer.GetUserAgent())
+}
+
 // enforceWebhookPolicy POSTs to the customer URL with an HMAC-signed body.
 // Any 2xx allows; everything else (403, redirects, other 4xx, 5xx, timeout,
 // network error, blocked SSRF target) denies.
@@ -527,11 +540,7 @@ func (p *Processor) enforceWebhookPolicy(ctx context.Context, internalName strin
 	viewerToken := mist.ViewerJWT(userNew.GetRequestUrl(), userNew.GetViewerToken())
 
 	requestKey := func(sessionID string) string {
-		return playbackWebhookDecisionKey(playbackDenyScopeFrom(ctx).tenantID, internalName,
-			policy.GetUrl(), policy.GetSecretPt(), policy.GetContextJson(),
-			userNew.GetStreamName(), sessionID, userNew.GetHost(), requestURL, viewerToken,
-			userNew.GetConnector(), userNew.GetOrigin(), userNew.GetReferer(),
-			strconv.FormatBool(userNew.UserAgent != nil), userNew.GetUserAgent())
+		return playbackWebhookRequestKey(playbackDenyScopeFrom(ctx).tenantID, internalName, policy, userNew, sessionID)
 	}
 	var decisionKey, lookupKey string
 	if p.webhookDecisions != nil && playbackWebhookDecisionReuse(ctx) {
