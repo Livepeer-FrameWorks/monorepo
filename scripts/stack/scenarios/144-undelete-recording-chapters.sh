@@ -46,7 +46,8 @@ work=$(mktemp -d "$STACK_STATE_DIR/undelete-chapters.XXXXXX")
 declare -A SID=() UUID=() KEY=() PUB=() DVR=() PUSH=([chapters]=170 [aged]=40)
 # The chapters of each recording in playing order: "<hash> <playback id>" lines.
 declare -A CHAPTERS=()
-# The chapter rows as recorded: "<chapter id> <start> <end> <media start> <media end>" lines.
+# The chapter rows as recorded, one line each: chapter id, range, media range,
+# segment count, gaps, last source sequence, omitted sequences, playback hash and ID.
 declare -A RANGES=()
 POLICY_SET=0 PREVIOUS_DAYS=null
 
@@ -236,8 +237,9 @@ for r in chapters aged; do
 done
 
 ranges() { # ranges <recording>: its chapter rows, as RANGES holds them
-  pg "$FOGHORN_A_DB" "SELECT string_agg(chapter_id || ' ' || start_ms || ' ' || end_ms || ' ' || COALESCE(actual_media_start_ms::text,'-')
-      || ' ' || COALESCE(actual_media_end_ms::text,'-'), E'\n' ORDER BY start_ms)
+  pg "$FOGHORN_A_DB" "SELECT string_agg(concat_ws(' ', chapter_id, start_ms, end_ms, COALESCE(actual_media_start_ms::text,'-'),
+      COALESCE(actual_media_end_ms::text,'-'), segment_count, has_gaps, COALESCE(source_max_sequence::text,'-'),
+      COALESCE(source_omitted_sequences::text,'{}'), playback_artifact_hash, playback_id), E'\n' ORDER BY start_ms)
     FROM foghorn.dvr_chapters WHERE artifact_hash='${DVR[$1]}' AND state='reclaimed'"
 }
 stack_cli_cluster_context "$work" "$CELL_A_CLUSTER" a || { fail 'configure the CLI for cell A'; finish; }
@@ -327,7 +329,14 @@ check 'the recording has every chapter again, under its old playback ID' [ "$reb
 now=$(ranges chapters)
 echo "    chapter rows now:"
 sed 's/^/      /' <<<"$now"
-check 'every rebuilt chapter row has the range and the media range it was recorded with' [ "$now" = "${RANGES[chapters]}" ]
+same_rows() { # same_rows <recorded> <now>: names each field that differs
+  [ "$1" = "$2" ] && return 0
+  paste -d'\n' <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk 'BEGIN { split("chapter_id start_ms end_ms actual_media_start_ms actual_media_end_ms segment_count has_gaps source_max_sequence source_omitted_sequences playback_artifact_hash playback_id", f, " ") }
+    NR % 2 { split($0, a, " "); next }
+    { n = split($0, b, " "); for (i = 1; i <= n; i++) if (a[i] != b[i]) printf "      chapter %s %s: recorded %s, rebuilt %s\n", a[1], f[i], a[i], b[i] }'
+  return 1
+}
+check 'every rebuilt chapter row equals the row it was recorded with, field by field' same_rows "${RANGES[chapters]}" "$now"
 while read -r hash playback; do
   eventually 300 "chapter $hash plays at its start, middle and end through viewer routing" plays "$playback"
 done <<<"${CHAPTERS[chapters]}"
