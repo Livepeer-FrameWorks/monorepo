@@ -208,15 +208,25 @@ func startHelmsman(t *testing.T, program string, answerAfter, restartDelay time.
 			answerAfter: answerAfter, registered: make(chan struct{}, 16), durable: map[string]bool{},
 		},
 	}
-	mistAPI := httptest.NewServer(h.mist)
-	t.Cleanup(mistAPI.Close)
 	copyProgram(t, program, h.exe)
+	h.run(t, h.mist, h.foghorn, restartDelay)
+	h.awaitRegistration(t)
+	return h
+}
+
+// run keeps h's program running against the given MistServer API and Foghorn
+// until the test ends, starting it again restartDelay after every exit.
+func (h *updatedHelmsman) run(t *testing.T, mist http.Handler, foghorn ipcpb.HelmsmanControlServer, restartDelay time.Duration) {
+	t.Helper()
+	dir := h.dir
+	mistAPI := httptest.NewServer(mist)
+	t.Cleanup(mistAPI.Close)
 	control, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	server := grpc.NewServer()
-	ipcpb.RegisterHelmsmanControlServer(server, h.foghorn)
+	ipcpb.RegisterHelmsmanControlServer(server, foghorn)
 	go func() { _ = server.Serve(control) }()
 	t.Cleanup(server.Stop)
 
@@ -267,8 +277,6 @@ func startHelmsman(t *testing.T, program string, answerAfter, restartDelay time.
 			t.Logf("Helmsman output:\n%s", body[max(0, len(body)-12000):])
 		}
 	})
-	h.awaitRegistration(t)
-	return h
 }
 
 func (h *updatedHelmsman) awaitRegistration(t *testing.T) {

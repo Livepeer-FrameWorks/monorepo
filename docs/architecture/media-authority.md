@@ -882,7 +882,9 @@ prepare`, perform the native restore, then use `cluster restore-fence complete`
   claim token when the claim is in its own cluster; if every session under that
   token has ended in this cell's database, the admission releases exactly that
   token (owner-fenced at Commodore) and claims once more. A live, unknown or
-  other-cluster owner stays a duplicate. Helmsman's Mist inventory supplies the local runtime backstop:
+  other-cluster owner stays a duplicate. A publisher on the newcomer's own node that
+  delivers nothing is ended by Helmsman before the refusal becomes final; see
+  [Silent publishers](publisher-admission.md#silent-publishers). Helmsman's Mist inventory supplies the local runtime backstop:
   it compares the admitted connector PID with Mist's `sourcepids`, so a viewer
   or replacement input retaining the same runtime name cannot mask a dead
   publisher. Mist exposes `sourcepids`; the FrameWorks fork additionally

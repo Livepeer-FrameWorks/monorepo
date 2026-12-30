@@ -44,7 +44,10 @@ var (
 	nodeName string
 )
 
-var sendMistTrigger = control.SendMistTriggerContext
+var (
+	sendMistTrigger = control.SendMistTriggerContext
+	admitPublisher  = control.AdmitPublisherContext
+)
 
 func mistTriggerForwardContext(requestContext context.Context, trigger *ipcpb.MistTrigger) context.Context {
 	if trigger.GetBlocking() {
@@ -751,7 +754,14 @@ func HandlePushRewrite(c *gin.Context) {
 	}
 
 	// Forward trigger to Foghorn via gRPC and get response
-	result, err := sendMistTrigger(mistTriggerForwardContext(c.Request.Context(), mistTrigger), mistTrigger, logger)
+	result, err := admitPublisher(mistTriggerForwardContext(c.Request.Context(), mistTrigger), mistTrigger, logger)
+	if errors.Is(err, control.ErrPublisherHeld) {
+		incMistWebhook("PUSH_REWRITE", "held")
+		logger.WithField("trigger_uuid", mistTrigger.GetTriggerUuid()).Info("PUSH_REWRITE attempt ended undecided; MistServer's next attempt continues it")
+		c.String(http.StatusServiceUnavailable, "trigger handler unavailable")
+		settlePushRewriteAfterAnswer(c, mistTrigger, result, false)
+		return
+	}
 	if err != nil {
 		incMistWebhook("PUSH_REWRITE", "forward_error")
 		logger.WithFields(logging.Fields{

@@ -80,11 +80,12 @@ func TestMistTriggerForwardContextDetachesOnlyNonBlockingTriggers(t *testing.T) 
 
 func stubSendMistTrigger(t *testing.T, fn func(*ipcpb.MistTrigger) (*control.MistTriggerResult, error)) {
 	t.Helper()
-	originalSend := sendMistTrigger
+	originalSend, originalAdmit := sendMistTrigger, admitPublisher
 	originalDurable := sendDurableMistTrigger
 	sendMistTrigger = func(_ context.Context, trigger *ipcpb.MistTrigger, _ logging.Logger) (*control.MistTriggerResult, error) {
 		return fn(trigger)
 	}
+	admitPublisher = sendMistTrigger
 	sendDurableMistTrigger = func(trigger *ipcpb.MistTrigger) error {
 		_, err := fn(trigger)
 		return err
@@ -95,7 +96,7 @@ func stubSendMistTrigger(t *testing.T, fn func(*ipcpb.MistTrigger) (*control.Mis
 		return trigger.GetRequestId(), err
 	}
 	t.Cleanup(func() {
-		sendMistTrigger = originalSend
+		sendMistTrigger, admitPublisher = originalSend, originalAdmit
 		sendDurableMistTrigger = originalDurable
 		recordProcessBillingSample = originalBilling
 	})

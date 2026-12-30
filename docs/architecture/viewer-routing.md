@@ -853,8 +853,10 @@ gets its analytics `stream_end` from that transaction, since its node may never
 send one ([finalized-fact-tables.md](finalized-fact-tables.md)). The other cases are the
 publisher's close, `STREAM_END`, Helmsman's runtime-absence report, the
 node's re-registration inventory (below), or the lost-node window. While the
-old node is connected, or its presence cannot be read, a second publisher is
-`DUPLICATE_INGEST`.
+old node is connected, or its presence cannot be read, a second publisher on
+another node is `DUPLICATE_INGEST`. On the same node it is `DUPLICATE_INGEST`
+while the first one delivers media; Helmsman ends one that delivers nothing
+([Silent publishers](publisher-admission.md#silent-publishers)).
 
 The lost-node window bounds a session whose node never comes back. One Foghorn
 replica per cell, the holder of the `ingest-node-lost` Valkey lease, runs the

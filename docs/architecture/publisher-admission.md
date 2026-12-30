@@ -85,6 +85,8 @@ Exceptional takeover, stale-owner recovery and divergent source repair may
 perform more operations. They retain exact-generation fences and are not the
 normal latency bound. Unknown, live or other-cluster lease owners remain
 exclusive; a duplicate is released only with durable proof that its owner ended.
+Helmsman can bring that proof about for a publisher on its own node that delivers
+nothing; see [Silent publishers](#silent-publishers).
 
 DVR stop obligations commit with preparation/settlement. Bounded, nonblocking
 hints wake the existing DVR recovery worker immediately after commit; network
@@ -233,6 +235,56 @@ Authority churn or an unavailable dependency has its own explanation, rather
 than implying that the caller exhausted its deadline. A proven hard placement
 denial is checked before taking a lease; final current-policy, capacity and
 ownership validation still decides admission.
+
+## Silent publishers
+
+A publisher whose network vanishes without closing its connection leaves its
+connector in Mist until Mist's idle limit. Foghorn cannot see that nothing
+arrives anymore and refuses the same stream key as `DUPLICATE_INGEST`. Helmsman
+therefore does not pass that refusal on at once when the key's current publisher
+is a connector it admitted on this node (`control.AdmitPublisherContext`):
+
+1. It reads the publisher's progress every second: the bytes and packets of that
+   connector's own Mist session and the media position of the stream.
+2. If the media position advances twice, or a value cannot be read, the refusal
+   stands. A delivering publisher is never interrupted by a second one. The
+   session counters are five seconds old, so those of a publisher that vanished
+   just now still move; they prolong the watch, for ten seconds at most. The
+   refusal stands when they have not stopped by then.
+3. Once nothing has moved for three seconds, Helmsman ends that one session with Mist's `stop_sessid`.
+   The connector closes and fires `PUSH_INPUT_CLOSE`; the stream, its buffer, its
+   viewers and its recording go on as after any quick reconnect. No process is
+   signalled by PID.
+4. Once the close is in the WAL, Helmsman asks Foghorn once more under the same
+   trigger UUID. The causal order delivers the close first. A second refusal is
+   final.
+
+The session is proven to be the admitted publisher's by the runtime name, which
+is bound to one publisher generation, or, in a runtime that publishers share, by
+the admitted PID among Mist's `sourcepids`. There must be exactly one publisher
+session on the runtime. Mist reports session counters as of five seconds ago and
+does not list a younger session, so a publisher admitted within the last five
+seconds stays. The admission is read from the persisted generation record and
+survives a Helmsman restart.
+
+The hold can outlast one Mist attempt. Any HTTP answer would end Mist's delivery,
+so an undecided attempt is left unanswered, and Mist's next attempt with the same
+UUID joins the hold. Each execution is held once. Publishers refused because of
+the same incumbent share one hold; Foghorn then admits one of them. When no
+request waits anymore, the incumbent is left alone.
+
+A connected publisher that sends nothing at all, neither media nor protocol
+traffic, is silent too: when its owner starts a second publisher with the same
+key, the new one wins. An RTMP encoder that is paused but answers Mist's pings
+moves the received bytes and stays.
+
+A publisher on another node is outside this: its node decides about its own
+connectors, and the refusal stands while that node is connected.
+
+Foghorn does not keep a `DUPLICATE_INGEST` refusal in its blocking-trigger replay
+cache, so the second question is decided anew on the legacy transport too. An
+older Foghorn replays its refusal there: the publisher is refused, and its next
+connection is admitted because the silent one has ended.
 
 ## Unknown results and settlement
 
