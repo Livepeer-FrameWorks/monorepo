@@ -78,6 +78,25 @@ func TestAdaptAVOptionsConvertsGOPFramesToMilliseconds(t *testing.T) {
 	}
 }
 
+// A MistProcAV that a buffer of the previous release starts gets no word of the
+// unit from that buffer, so a process whose gopsize became milliseconds carries
+// the unit itself.
+func TestAdaptAVOptionsMarksConvertedGOPWithItsUnit(t *testing.T) {
+	const input = `[{"process":"AV","codec":"H264","framerate":30,"gopsize":60},{"process":"AV","codec":"H264","gopsize":60},{"process":"AV","codec":"H264","framerate":30},{"process":"Thumbs","gopsize":5}]`
+	var got []map[string]any
+	if err := json.Unmarshal([]byte(AdaptAVOptions(input, AVOptionDialect{GOPUnit: AVGOPUnitMilliseconds})), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got[0]["gop_unit"] != AVGOPUnitMilliseconds {
+		t.Fatalf("converted gopsize without its unit: %v", got[0])
+	}
+	for _, i := range []int{1, 2, 3} {
+		if _, set := got[i]["gop_unit"]; set {
+			t.Fatalf("unit set on a process without a millisecond gopsize: %v", got[i])
+		}
+	}
+}
+
 func TestAdaptAVOptionsKeepsFrameCountForMistThatAdvertisesNothing(t *testing.T) {
 	const input = `[{"process":"AV","codec":"H264","framerate":30,"gopsize":60}]`
 	if out := AdaptAVOptions(input, AVOptionDialect{}); out != input {

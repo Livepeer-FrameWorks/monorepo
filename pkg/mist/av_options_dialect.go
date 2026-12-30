@@ -148,13 +148,13 @@ func isH264Process(p map[string]any) bool {
 
 // AdaptAVOptions rewrites the AV processes of a list for a MistProcAV with
 // dialect d. A MistProcAV that reads gopsize in milliseconds gets the frame
-// count as the duration of that many frames at the process's framerate, and
-// none when the process sets no framerate: it then follows the source's
-// keyframes. A MistProcAV with a GenericTune gets every H264 process that sets
-// no tune with that tune, and one that sets no preset with
-// x264PresetIndexUltrafast, so its encoders run as a MistProcAV that advertises
-// no dialect runs them. The input is returned unchanged when nothing changes or
-// it does not parse.
+// count as the duration of that many frames at the process's framerate, with
+// gop_unit naming that unit, and none when the process sets no framerate: it
+// then follows the source's keyframes. A MistProcAV with a GenericTune gets
+// every H264 process that sets no tune with that tune, and one that sets no
+// preset with x264PresetIndexUltrafast, so its encoders run as a MistProcAV
+// that advertises no dialect runs them. The input is returned unchanged when
+// nothing changes or it does not parse.
 func AdaptAVOptions(processesJSON string, d AVOptionDialect) string {
 	if !d.differs() {
 		return processesJSON
@@ -173,6 +173,9 @@ func AdaptAVOptions(processesJSON string, d AVOptionDialect) string {
 				changed = true
 				if ms, ok := gopFramesToMilliseconds(frames, p["framerate"]); ok {
 					p["gopsize"] = ms
+					// A buffer of the previous release starts this MistProcAV without
+					// telling it the unit, and it then reads gopsize as frames.
+					p["gop_unit"] = AVGOPUnitMilliseconds
 				} else {
 					delete(p, "gopsize")
 				}
