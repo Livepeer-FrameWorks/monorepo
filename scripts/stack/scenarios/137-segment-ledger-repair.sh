@@ -83,7 +83,13 @@ operator_token=$(awk '$6=="access_token"{print $7}' "$work/operator.cookies" | t
 # operator: the CLI as the stack operator, with the session refreshed first;
 # the access token lives 15 minutes and the scenario runs longer.
 operator() {
-  operator_token=$(jar_session_token "$work/operator.cookies") && [ -n "$operator_token" ] ||
+  local session=jar_session_token
+  # An apply can spend several minutes waiting for the repaired index.
+  # Start it with a full session even if the previous one has a minute left.
+  if [[ $1 == asset && $2 == restore-segments && " $* " == *" --apply "* ]]; then
+    session=refresh_session_token
+  fi
+  operator_token=$("$session" "$work/operator.cookies") && [ -n "$operator_token" ] ||
     { echo "    the operator session could not be refreshed" >&2; return 1; }
   FW_USER_TOKEN="$operator_token" SSL_CERT_FILE="$STACK_EDGE_TRUST_FILE" "$STACK_REPO/bin/cli" "$@"
 }
