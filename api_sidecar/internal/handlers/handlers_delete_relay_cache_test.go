@@ -126,3 +126,65 @@ func TestDeleteVODImmediate_LeasedRelayCacheStaysForDeferredDelete(t *testing.T)
 		t.Fatalf("files remain after the lease released: %v", left)
 	}
 }
+
+func TestDeleteInterruptedProcessingOutputs(t *testing.T) {
+	for _, kind := range []string{"vod", "clip"} {
+		t.Run(kind, func(t *testing.T) {
+			h := setupDeleteHandlers(t)
+			remove, drain := h.DeleteVOD, h.deleteVODImmediate
+			if kind == "clip" {
+				remove, drain = h.DeleteClip, h.deleteClipImmediate
+			}
+			const hash = "aabbccddeeff001122"
+			dir := filepath.Join(h.storagePath, "processing")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			attempt := processingStagingOutputPath(dir, hash, processingStagingKindOutput, "job/1")
+			targets := []string{attempt, attempt + ".dtsh", attempt + ".gop", processingStagingOutputPath(dir, hash, processingStagingKindOutput, "job-2")}
+			keep := []string{processingStagingOutputPath(dir, hash+"aa", processingStagingKindOutput, "job-1"),
+				processingStagingOutputPath(dir, hash, processingStagingKindFinalize, "job-2"), attempt + ".other"}
+			for _, name := range append(targets, keep...) {
+				if err := os.WriteFile(name, []byte("data"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, _, ok := claimPendingJob("processing+"+hash, "job-2"); !ok {
+				t.Fatal("job already active")
+			}
+			_, deleteErr := remove(hash)
+			releasePendingJob("processing+"+hash, "job-2")
+			if !errors.Is(deleteErr, leases.ErrLeaseHeld) {
+				t.Errorf("delete while processing returned %v, want deferred delete", deleteErr)
+			}
+			for _, name := range targets {
+				if _, err := os.Stat(name); err != nil {
+					t.Errorf("removed during processing: %s", name)
+				}
+			}
+			tracker := installTestTracker(t)
+			tracker.AcquireViewer("reader", "vod+"+hash, attempt)
+			n, drainErr := drain(hash)
+			if !errors.Is(drainErr, leases.ErrLeaseHeld) || n != 12 {
+				t.Errorf("delete with one lease freed %d bytes, err %v", n, drainErr)
+			}
+			if _, err := os.Stat(attempt); err != nil {
+				t.Errorf("removed a leased output: %v", err)
+			}
+			tracker.ReleaseViewer("reader")
+			if n, err := drain(hash); err != nil || n != 4 {
+				t.Errorf("delete after release freed %d bytes, err %v", n, err)
+			}
+			for _, name := range targets {
+				if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("interrupted output remains: %s", name)
+				}
+			}
+			for _, name := range keep {
+				if _, err := os.Stat(name); err != nil {
+					t.Errorf("unrelated file removed: %v", err)
+				}
+			}
+		})
+	}
+}

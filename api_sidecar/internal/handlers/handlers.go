@@ -365,7 +365,7 @@ func enqueueDeferredDelete(assetType, assetHash string) error {
 func (h *Handlers) deleteClipImmediate(clipHash string) (uint64, error) {
 	clipsDir := filepath.Join(h.storagePath, "clips")
 
-	matches, err := h.assetLocalPaths(clipHash)
+	matches, err := h.assetDeletionPaths(clipHash)
 	if err != nil {
 		return 0, err
 	}
@@ -548,7 +548,7 @@ func (h *Handlers) DeleteVOD(vodHash string) (uint64, error) {
 }
 
 func (h *Handlers) deleteVODImmediate(vodHash string) (uint64, error) {
-	matches, err := h.assetLocalPaths(vodHash)
+	matches, err := h.assetDeletionPaths(vodHash)
 	if err != nil {
 		return 0, err
 	}
@@ -578,6 +578,42 @@ func (h *Handlers) deleteVODImmediate(vodHash string) (uint64, error) {
 		return totalSize, leases.ErrLeaseHeld
 	}
 	return totalSize, nil
+}
+
+// A restart can leave an interrupted recording without a job to retry it.
+// Only a delete owns these outputs. Replacing a served version must leave
+// the next version's staging files alone.
+func (h *Handlers) assetDeletionPaths(hash string) ([]string, error) {
+	if HasPendingJob("processing+" + hash) {
+		return nil, leases.ErrLeaseHeld
+	}
+	paths, err := h.assetLocalPaths(hash)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(h.storagePath, "processing")
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return paths, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list processing outputs: %w", err)
+	}
+	for _, entry := range entries {
+		name, ok := strings.CutPrefix(entry.Name(), hash+"."+processingStagingKindOutput+"-")
+		if !ok {
+			continue
+		}
+		job, suffix, ok := strings.Cut(name, ".mkv")
+		if !ok || job == "" {
+			continue
+		}
+		switch suffix {
+		case "", ".dtsh", ".gop", ".blocks":
+			paths = append(paths, filepath.Join(dir, entry.Name()))
+		}
+	}
+	return paths, nil
 }
 
 // assetLocalPaths returns every path on this node that holds bytes of the
