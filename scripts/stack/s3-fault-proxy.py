@@ -297,6 +297,8 @@ class Age:
         with self.lock:
             self.prefixes = [p.encode() for p in prefixes]
             self.seconds = seconds
+            # The dry run and its confirmation must see the same object versions.
+            self.stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - seconds)).encode()
 
     def applies(self, method, path):
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(path).query)
@@ -305,8 +307,7 @@ class Age:
 
     def rewrite(self, body):
         with self.lock:
-            prefixes, seconds = list(self.prefixes), self.seconds
-        stamp = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - seconds)).encode()
+            prefixes, stamp = self.prefixes, self.stamp
 
         def entry(match):
             block = match.group(0)

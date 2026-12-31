@@ -320,7 +320,19 @@ class AgeTest(unittest.TestCase):
     def tearDown(self):
         proxy.AGE.arm([], 0)
 
-    def test_only_listed_objects_under_armed_prefixes_are_aged(self):
+    def test_listing_time_stays_fixed_until_rearmed(self):
+        with mock.patch.object(proxy.time, "time", return_value=1800000000) as clock:
+            proxy.AGE.arm(["vod/t/orphan/"], 3 * 86400)
+            listed = proxy.AGE.rewrite(self.LISTING)
+            clock.return_value += 2
+            self.assertEqual(listed, proxy.AGE.rewrite(self.LISTING))
+            proxy.AGE.arm([], 0)
+            self.assertEqual(self.LISTING, proxy.AGE.rewrite(self.LISTING))
+            proxy.AGE.arm(["vod/t/orphan/"], 3 * 86400)
+            self.assertNotEqual(listed, proxy.AGE.rewrite(self.LISTING))
+
+    @mock.patch.object(proxy.time, "time", return_value=1800000000)
+    def test_only_listed_objects_under_armed_prefixes_are_aged(self, _clock):
         proxy.AGE.arm(["vod/t/orphan/"], 3 * 86400)
         self.assertTrue(proxy.AGE.applies("GET", "/bucket?list-type=2&prefix=vod%2F"))
         self.assertFalse(proxy.AGE.applies("GET", "/bucket/vod/t/orphan/orphan.mov.dtsh"))
