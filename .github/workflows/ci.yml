@@ -93,6 +93,7 @@ jobs:
               - 'ansible/collections/ansible_collections/frameworks/infra/meta/*.yml'
               - 'ansible/collections/ansible_collections/frameworks/infra/plugins/modules/*.py'
               - 'api_balancing/internal/state/*.lua'
+              - 'api_balancing/internal/triggers/testdata/**'
               - 'api_billing/internal/bootstrap/catalog/*.yaml'
               - 'api_billing/internal/datamigrations/testdata/**'
               - 'api_billing/internal/fx/testdata/**'
