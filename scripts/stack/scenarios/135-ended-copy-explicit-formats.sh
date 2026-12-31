@@ -33,6 +33,8 @@ PB=$(echo "$S" | jq -r '.playbackId // empty')
 KEY=$(echo "$S" | jq -r '.streamKey // empty')
 [ -n "$SID" ] && [ -n "$UUID" ] && [ -n "$PB" ] && [ -n "$KEY" ] || { fail "createStream: $S"; finish; }
 
+INTERNAL=$(internal_name_of "$UUID") || { fail "find the logical stream for the copy"; finish; }
+
 # ask <foghorn> <format path>: sets CODE and REASON, and LOCATION on a redirect.
 ask() {
   local headers body
@@ -104,17 +106,28 @@ find_copy() {
 # copy_ended: the copy's newest list has no audio or video, or Mist reported the
 # end of the stream on that node after the copy last listed any.
 copy_ended() {
-  local ended
-  ended=$(ch "WITH (SELECT max(timestamp) FROM periscope.track_list_events
+  local row last ended since events
+  row=$(ch "WITH (SELECT max(timestamp) FROM periscope.track_list_events
       WHERE tenant_id = toUUID('$STACK_TENANT_ID') AND stream_id = toUUID('$UUID') AND node_id = '$COPY_NODE'
         AND video_track_count + audio_track_count > 0) AS last_media
-    SELECT (SELECT count() FROM periscope.track_list_events
+    SELECT toUnixTimestamp(last_media), (SELECT count() FROM periscope.track_list_events
       WHERE tenant_id = toUUID('$STACK_TENANT_ID') AND stream_id = toUUID('$UUID') AND node_id = '$COPY_NODE'
         AND timestamp > last_media)
       + (SELECT count() FROM periscope.stream_event_log
       WHERE tenant_id = toUUID('$STACK_TENANT_ID') AND stream_id = toUUID('$UUID') AND node_id = '$COPY_NODE'
         AND event_type = 'stream_end' AND timestamp > last_media)")
-  [[ "$ended" =~ ^[1-9][0-9]*$ ]]
+  read -r last ended <<<"$row"
+  [[ $last =~ ^[1-9][0-9]*$ && $ended =~ ^[0-9]+$ ]] && [ "$last" -ge "$MARK" ] || return 1
+  [ "$ended" -gt 0 ] && return 0
+
+  # A relay can close with media still in its last list. Foghorn handles its
+  # STREAM_END locally so the origin stays online. Require that exact copy's
+  # end after its last media, even when the stream has already had another copy.
+  since=$(jq -nr --argjson last "$last" '$last + 1 | todateiso8601') || return 1
+  events=$(log_runtime_json "$since" "$INTERNAL" \
+    "select(.node_id == \"$COPY_NODE\" and .msg == \"Node-local STREAM_END; suppressing stream-wide effects\") | .node_id" \
+    "${FOGHORN_B_SERVICES[@]}") || return 1
+  [ -n "$events" ]
 }
 
 # copy_plays_and_ends <moment>: a viewer in the other cell plays the stream on
