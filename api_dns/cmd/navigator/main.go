@@ -656,7 +656,7 @@ func (s *NavigatorServer) IssueCertificate(ctx context.Context, req *dnspb.Issue
 
 func (s *NavigatorServer) GetTLSBundle(ctx context.Context, req *dnspb.GetTLSBundleRequest) (*dnspb.GetTLSBundleResponse, error) {
 	log := s.Logger.WithField("bundle_id", req.GetBundleId())
-	log.Info("Received GetTLSBundle request")
+	log.Debug("Received GetTLSBundle request")
 
 	bundle, err := s.CertManager.GetTLSBundle(ctx, req.GetBundleId())
 	if err != nil {
@@ -665,7 +665,8 @@ func (s *NavigatorServer) GetTLSBundle(ctx context.Context, req *dnspb.GetTLSBun
 		// material instead of treating the bundle as removed.
 		absent, msg := lookupAbsence(err)
 		if absent {
-			log.Info("TLS bundle not found")
+			// Nodes ask on every sync until a certificate has been issued.
+			log.Debug("TLS bundle not found")
 		} else {
 			log.WithError(err).Warn("TLS bundle lookup failed")
 		}
