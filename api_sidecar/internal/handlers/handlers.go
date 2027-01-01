@@ -602,6 +602,9 @@ func (h *Handlers) assetDeletionPaths(hash string) ([]string, error) {
 	for _, entry := range entries {
 		name, ok := strings.CutPrefix(entry.Name(), hash+"."+processingStagingKindOutput+"-")
 		if !ok {
+			name, ok = strings.CutPrefix(entry.Name(), hash+"."+processingStagingKindFinalize+"-")
+		}
+		if !ok {
 			continue
 		}
 		job, suffix, ok := strings.Cut(name, ".mkv")

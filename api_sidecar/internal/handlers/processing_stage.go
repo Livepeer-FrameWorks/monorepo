@@ -255,6 +255,10 @@ func publishProcessedOutput(ctx context.Context, stagedPath, servedPath string, 
 }
 
 func copyProcessedOutputBeside(ctx context.Context, stagedPath, servedPath string) error {
+	// A delete removes the staged file as well, so report the delete itself.
+	if err := context.Cause(ctx); err != nil {
+		return err
+	}
 	tmp := filepath.Join(filepath.Dir(servedPath), "."+filepath.Base(servedPath)+".publishing")
 	src, err := os.Open(stagedPath)
 	if err != nil {

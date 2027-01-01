@@ -128,10 +128,14 @@ func TestDeleteVODImmediate_LeasedRelayCacheStaysForDeferredDelete(t *testing.T)
 }
 
 func TestDeleteInterruptedProcessingOutputs(t *testing.T) {
-	for _, kind := range []string{"vod", "clip"} {
+	for _, kind := range []string{"vod", "clip", "chapter"} {
 		t.Run(kind, func(t *testing.T) {
 			h := setupDeleteHandlers(t)
 			remove, drain := h.DeleteVOD, h.deleteVODImmediate
+			staging, other := processingStagingKindOutput, processingStagingKindFinalize
+			if kind == "chapter" {
+				staging, other = other, staging
+			}
 			if kind == "clip" {
 				remove, drain = h.DeleteClip, h.deleteClipImmediate
 			}
@@ -140,10 +144,10 @@ func TestDeleteInterruptedProcessingOutputs(t *testing.T) {
 			if err := os.MkdirAll(dir, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			attempt := processingStagingOutputPath(dir, hash, processingStagingKindOutput, "job/1")
-			targets := []string{attempt, attempt + ".dtsh", attempt + ".gop", processingStagingOutputPath(dir, hash, processingStagingKindOutput, "job-2")}
-			keep := []string{processingStagingOutputPath(dir, hash+"aa", processingStagingKindOutput, "job-1"),
-				processingStagingOutputPath(dir, hash, processingStagingKindFinalize, "job-2"), attempt + ".other"}
+			attempt := processingStagingOutputPath(dir, hash, staging, "job/1")
+			targets := []string{attempt, attempt + ".dtsh", attempt + ".gop", processingStagingOutputPath(dir, hash, staging, "job-2")}
+			keep := []string{processingStagingOutputPath(dir, hash+"aa", staging, "job-1"),
+				processingStagingOutputPath(dir, hash+"aa", other, "job-2"), attempt + ".other"}
 			for _, name := range append(targets, keep...) {
 				if err := os.WriteFile(name, []byte("data"), 0o600); err != nil {
 					t.Fatal(err)
