@@ -33,7 +33,7 @@ var (
 	// silentPublisherWatch is how long a publisher must deliver nothing.
 	silentPublisherWatch = 3 * time.Second
 	// silentPublisherLimit bounds the time to become that silent. Mist reports
-	// session counters as of five seconds ago, collected about once a second, so
+	// session counters as of two seconds ago, collected about once a second, so
 	// those of a publisher that vanished just now still move for that long.
 	silentPublisherLimit = 10 * time.Second
 	// silentPublisherInterval separates the readings of one watch.

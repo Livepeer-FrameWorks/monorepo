@@ -35,6 +35,7 @@ type heldNode struct {
 	step       func(n *heldNode)
 	lastMs     any
 	received   any
+	receivedAt func(int) int
 	packets    any
 	sourcePIDs any
 	sessions   []string
@@ -132,7 +133,11 @@ func (n *heldNode) serveMist(w http.ResponseWriter, r *http.Request) {
 		}
 		answer["active_streams"] = streams
 	}
-	if _, ok := command["clients"]; ok {
+	if query, ok := command["clients"].(map[string]any); ok {
+		if n.receivedAt != nil {
+			offset, _ := query["time"].(float64)
+			n.received = n.receivedAt(n.readings - 1 + int(offset))
+		}
 		rows := []any{[]any{n.runtime, "INPUT:AV", 10 * n.readings, "Iprocess", n.readings}}
 		for _, session := range n.sessions {
 			rows = append(rows, []any{n.runtime, "INPUT:RTMP", n.received, session, n.packets})
@@ -273,6 +278,29 @@ func TestVanishedPublisherGivesWayOnceItsCountersCaughtUp(t *testing.T) {
 	}
 	if stops := n.stops(); !slices.Equal(stops, []string{"Iheld"}) {
 		t.Fatalf("sessions ended = %v, want exactly the publisher's", stops)
+	}
+}
+
+// The returning encoder arrives five seconds after the last packet. The last
+// bytes reached the session counters two seconds after that packet. Waiting
+// through another trigger delivery can outlast the recording buffer.
+func TestSilentPublisherRejoinsBeforeTriggerRetry(t *testing.T) {
+	n := newHeldNode(t, boundRuntime)
+	n.receivedAt = func(second int) int {
+		if second < -3 {
+			return 4096
+		}
+		return 8192
+	}
+	result, err := attempt(t.Context(), "returning")
+	if err != nil || result.Abort {
+		t.Fatalf("result = %+v, err = %v; want the returning encoder admitted", result, err)
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	// One reading each second, including the initial observation at zero.
+	if elapsed := n.readings - 1; elapsed >= 5 {
+		t.Fatalf("took %d polling intervals to release a silent publisher; want admission within the first five-second trigger attempt", elapsed)
 	}
 }
 

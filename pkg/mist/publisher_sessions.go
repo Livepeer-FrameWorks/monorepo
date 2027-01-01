@@ -25,14 +25,17 @@ type PublisherSession struct {
 }
 
 // PublisherSessions lists the sessions of the connectors that push into exactly
-// the named stream, with their counters as of five seconds ago. A session
+// the named stream, with their counters as of two seconds ago. A session
 // younger than that is not listed. Sessions of Mist's own processes and of
 // connectors IngestProtocol does not know are left out. A response with an
 // unreadable session of the stream is an error.
 func (c *Client) PublisherSessions(ctx context.Context, stream string) ([]PublisherSession, error) {
 	response, err := c.makeAPIRequestContext(ctx, map[string]interface{}{
 		"clients": map[string]interface{}{
-			"time": -5, "streams": []string{stream},
+			// Allow one tick each for the session and the controller. An older
+			// snapshot can report pre-disconnect traffic throughout the first
+			// rewrite attempt and delay a reconnect past the input timeout.
+			"time": -2, "streams": []string{stream},
 			"fields": []string{"stream", "protocol", "down", "sessid", "pktcount"},
 		},
 	})
