@@ -248,7 +248,7 @@ is a connector it admitted on this node (`control.AdmitPublisherContext`):
    connector's own Mist session and the media position of the stream.
 2. If the media position advances twice, or a value cannot be read, the refusal
    stands. A delivering publisher is never interrupted by a second one. The
-   session counters are five seconds old, so those of a publisher that vanished
+   session counters are two seconds old, so those of a publisher that vanished
    just now still move; they prolong the watch, for ten seconds at most. The
    refusal stands when they have not stopped by then.
 3. Once nothing has moved for three seconds, Helmsman ends that one session with Mist's `stop_sessid`.
@@ -262,8 +262,8 @@ is a connector it admitted on this node (`control.AdmitPublisherContext`):
 The session is proven to be the admitted publisher's by the runtime name, which
 is bound to one publisher generation, or, in a runtime that publishers share, by
 the admitted PID among Mist's `sourcepids`. There must be exactly one publisher
-session on the runtime. Mist reports session counters as of five seconds ago and
-does not list a younger session, so a publisher admitted within the last five
+session on the runtime. Mist reports session counters as of two seconds ago and
+does not list a younger session, so a publisher admitted within the last two
 seconds stays. The admission is read from the persisted generation record and
 survives a Helmsman restart.
 
