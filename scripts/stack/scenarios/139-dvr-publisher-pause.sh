@@ -3,7 +3,7 @@
 # staging: safe
 # tenant: qa
 # concurrency: exclusive
-# services: bridge cli commodore edge foghorn livepeer
+# services: bridge chandler cli commodore edge foghorn livepeer
 # RTMP publishers stop sending audio and video while their connection stays
 # open and the buffer stays online without them. Mist erases the publisher's
 # audio and video after 50 s unfed, which ends the recording's writer. One
