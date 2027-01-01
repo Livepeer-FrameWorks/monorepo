@@ -53,6 +53,12 @@ expect "a sprite ending 25 s before the end fails" fails vtt 65 "$work/short.vtt
 vtt "$work/hole.vtt" 0 118 2 40 60
 expect "a sprite with a 20 s hole fails" fails vtt 120 "$work/hole.vtt"
 expect "  ...naming the hole" said 'hole between cues'
+# A known publisher pause must not hide a second loss in the same chapter.
+vtt "$work/tail.vtt" 132 150 2
+{ cat "$work/hole.vtt"; echo; tail -n +3 "$work/tail.vtt"; } >"$work/two-holes.vtt"
+expect "a sprite with two holes fails" fails vtt 152 "$work/two-holes.vtt"
+expect "  ...naming the first gap" said 'hole between cues at 38[.]0s and 60[.]0s'
+expect "  ...naming the later gap" said 'hole between cues at 118[.]0s and 132[.]0s'
 vtt "$work/long.vtt" 0 1472 28
 expect "a 1500 s chapter sprite with 28 s cues from 0 passes" passes vtt 1499.8 "$work/long.vtt"
 printf 'WEBVTT\n\n' >"$work/empty.vtt"

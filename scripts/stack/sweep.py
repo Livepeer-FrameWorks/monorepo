@@ -113,7 +113,6 @@ def vtt_violations(text, duration):
     for (a, _), (b, _) in zip(cues, cues[1:]):
         if b - a > 2 * interval + 0.5:
             out.append(f"{b - a:.1f}s hole between cues at {a:.1f}s and {b:.1f}s ({summary})")
-            break
     return out
 
 

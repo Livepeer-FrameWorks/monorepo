@@ -39,7 +39,7 @@
 # recording. Only FAILs that name "outcome:" judge the recording.
 . "$(dirname "$0")/../lib.sh"
 
-need ffmpeg jq psql python3 || finish
+need ffmpeg jq psql python3 seq || finish
 PUBS=()
 cleanup() { for p in "${PUBS[@]}"; do kill "$p" 2>/dev/null; done; }
 trap cleanup EXIT
@@ -149,4 +149,37 @@ for role in resume ends; do
   check "outcome: the $role stream still has one recording and none failed" bash -c \
     '[ "$(grep -c . <<<"$1")" = 1 ] && ! grep -q "|failed|" <<<"$1"' _ "$(dvrs "${INTERNAL[$role]}")"
 done
+
+# A pause leaves one gap in the segment ledger. Check both ends against the
+# publisher's clock before identifying the affected chapter to the sweep.
+paused_chapter() {
+  local row
+  row=$(pg "$FOGHORN_A_DB" "WITH spans AS (
+      SELECT lag(s.media_end_ms) OVER (ORDER BY s.media_start_ms) AS stopped, s.media_start_ms AS resumed
+      FROM foghorn.dvr_segments s JOIN foghorn.artifacts a ON a.artifact_hash=s.artifact_hash
+      WHERE a.tenant_id='$STACK_TENANT_ID' AND a.artifact_hash='$FIRST_RESUME'
+    ), gaps AS (SELECT * FROM spans WHERE resumed - stopped > 1000)
+    SELECT c.chapter_id, c.playback_artifact_hash, coalesce(c.actual_media_start_ms,c.start_ms)/1000
+    FROM foghorn.dvr_chapters c JOIN foghorn.artifacts a ON a.artifact_hash=c.artifact_hash
+    JOIN gaps g ON c.start_ms <= g.stopped AND c.end_ms > g.resumed
+    WHERE a.tenant_id='$STACK_TENANT_ID' AND c.artifact_hash='$FIRST_RESUME'
+      AND c.has_gaps AND c.state IN ('finalized','frozen','reclaimed')
+      AND (SELECT count(*) FROM gaps)=1
+      AND abs(g.stopped - $((PAUSED_AT * 1000))) <= 5000
+      AND abs(g.resumed - $((RESUMED_AT * 1000))) <= 5000") || return 1
+  [[ "$row" != *$'\n'* ]] || return 2
+  IFS='|' read -r CHAPTER PLAYBACK_HASH START <<<"$row"
+  [[ "$CHAPTER" =~ ^[[:xdigit:]-]{12,}$ && "$PLAYBACK_HASH" =~ ^[[:alnum:]]+$ && "$START" =~ ^[0-9]+$ ]]
+}
+
+# The publisher has a two-second GOP and thumbnail cues are two seconds apart.
+# Include one second for rounding. Other holes in this same chapter still fail.
+cue_time() {
+  printf '(%s)[.][0-9]s' "$(seq -s '|' "$(($1 - 5))" "$(($1 + 5))")"
+}
+eventually 300 "outcome: the chapter has exactly the publisher's pause in its ledger" paused_chapter || finish
+sweep_allow dvr "dvr $FIRST_RESUME" "^chapter ${CHAPTER:0:12} .* has gaps$" "the encoder stopped sending audio and video"
+sweep_allow artifacts "chapter $PLAYBACK_HASH" \
+  "^[0-9]+[.][0-9]s hole between cues at $(cue_time "$((PAUSED_AT - START))") and $(cue_time "$((RESUMED_AT - START))") " \
+  "the encoder sent no pictures during the measured pause"
 finish
