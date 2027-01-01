@@ -232,6 +232,29 @@ func TestPrometheusStackRoleVarsMapsVMAUTHEdgeJWTKey(t *testing.T) {
 	}
 }
 
+func TestPrometheusStackRoleVarsKeepsMetricsForTheManifestRetention(t *testing.T) {
+	for _, tt := range []struct {
+		declared string
+		want     any
+	}{{"14d", "14d"}, {" 90d ", "90d"}, {"", nil}} {
+		vars, err := prometheusStackRoleVars(context.Background(), inventory.Host{}, ServiceConfig{
+			EnvVars:  map[string]string{"VM_RETENTION_PERIOD": tt.declared, "VICTORIAMETRICS_AUTH_PASSWORD": "vm-secret"},
+			Metadata: map[string]any{"component": "victoriametrics", "platform_channel": "stable"},
+		}, RoleBuildHelpers{
+			DetectRemoteOS: func(context.Context, inventory.Host) (string, string, error) { return "linux", "amd64", nil },
+			ResolveArtifact: func(string, string, string, map[string]any) (ResolvedArtifact, error) {
+				return ResolvedArtifact{URL: "https://example.com/vm.tar.gz", Checksum: "sha256:abc", Version: "v1.138.0"}, nil
+			},
+		})
+		if err != nil {
+			t.Fatalf("prometheusStackRoleVars(%q): %v", tt.declared, err)
+		}
+		if got := vars["victoriametrics_retention_period"]; got != tt.want {
+			t.Errorf("retention %q reaches the role as %v, want %v", tt.declared, got, tt.want)
+		}
+	}
+}
+
 func TestPrometheusStackSystemdServiceNameIsComponentScoped(t *testing.T) {
 	tests := []struct {
 		name string

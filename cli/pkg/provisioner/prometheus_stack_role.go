@@ -109,6 +109,9 @@ func prometheusStackRoleVars(ctx context.Context, host inventory.Host, config Se
 		}
 		vars["victoriametrics_auth_username"] = credentials.VictoriaMetricsAuthUsername
 		vars["victoriametrics_auth_password"] = password
+		if retention := strings.TrimSpace(config.EnvVars["VM_RETENTION_PERIOD"]); retention != "" {
+			vars["victoriametrics_retention_period"] = retention
+		}
 	case "vmagent":
 		vars["node_exporter_port"] = NodeExporterPort
 		if targets, ok := config.Metadata["scrape_targets"]; ok {
