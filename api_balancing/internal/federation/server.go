@@ -674,6 +674,12 @@ func (s *FederationServer) prepareOriginPull(ctx context.Context, req *foghornfe
 			sourceStreamName = control.MistSourceNameFromObservedStream(ss.StreamName)
 		}
 	}
+	// The requester names the publisher's own runtime, which the request check
+	// derives from the publisher's generation and the lease check below proves
+	// current. This replica's registry may not have that name yet.
+	if req.GetSourceRuntimeName() != "" {
+		sourceStreamName = req.GetSourceRuntimeName()
+	}
 	dtscURL := control.BuildDTSCURI(sourceNodeID, sourceStreamName, s.logger)
 	if dtscURL == "" {
 		return &foghornfederationpb.OriginPullAck{

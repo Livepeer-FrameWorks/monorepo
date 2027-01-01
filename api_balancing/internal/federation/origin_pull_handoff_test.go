@@ -45,6 +45,40 @@ func TestIsolatedPublisherPullReusesPersistedRelayRuntime(t *testing.T) {
 	}
 }
 
+// A source that answers with the address of another stream name must not become
+// the recorded pull: the next viewer would be given the same address again, and
+// the record of a live attempt cannot change its address.
+func TestPublisherPullNeverRecordsAnotherStreamName(t *testing.T) {
+	registry := freshRegistry(t)
+	req := makeReq()
+	req.RemoteCluster = "eu-cell"
+	req.Remote.ClusterId = "eu-media"
+	req.Remote.SourceGeneration = "84ed1d31-13d2-468d-b7b5-ef132d4e3ee9"
+	req.Remote.SourceRevision = 42
+	req.Remote.SourceLeaseEpoch = 2
+	runtime, err := streamident.BoundRuntimeName(req.InternalName, streamident.RuntimePublisher, req.Remote.SourceGeneration)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Remote.SourceRuntimeName = runtime
+	req.DestinationFence = 7
+	req.BindPull = func(*PlacementPullBinding) error { return nil }
+	answered := "live+" + req.InternalName
+	fed := &fakeNotifyFedClient{mutateAck: func(ack *federationpb.OriginPullAck) { ack.DtscUrl = "dtsc://peer/" + answered }}
+	deps := makeDeps(t, fed, map[string]string{"eu-cell": "peer:18009"})
+	if got, arrangeErr := deps.ArrangeOriginPull(t.Context(), req); !errors.Is(arrangeErr, ErrOriginPullSourceBinding) {
+		t.Errorf("address of another stream name was accepted: %+v %v", got, arrangeErr)
+	}
+	if pull, found := registry.InboundPullForNode(req.InternalName, req.DestNodeID); found {
+		t.Errorf("address of another stream name was recorded: %s", pull.DTSCURL)
+	}
+	answered = runtime
+	got, err := deps.ArrangeOriginPull(t.Context(), req)
+	if err != nil || got == nil || got.PullDTSCURL != "dtsc://peer/"+runtime {
+		t.Fatalf("the next viewer did not get the corrected address: %+v %v", got, err)
+	}
+}
+
 func TestOriginHandoffRequiresExactOriginAcceptanceDespiteOldRelayHint(t *testing.T) {
 	for _, scenario := range []string{"accepted origin", "relay refused", "wrong generation", "source unavailable"} {
 		t.Run(scenario, func(t *testing.T) {

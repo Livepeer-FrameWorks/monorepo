@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 	"testing"
 	"time"
 )
@@ -143,5 +144,56 @@ func TestRecordOutboundPullCreatesMinimalEntry(t *testing.T) {
 	}
 	if loc.OutboundPullers[0].DestClusterID != "peer-B" {
 		t.Errorf("OutboundPull[0].DestClusterID = %q", loc.OutboundPullers[0].DestClusterID)
+	}
+}
+
+// The caller whose lookup refreshes an expired entry gets the publisher and the
+// pulls of this cell like every later caller; the refresh itself carries
+// identity only.
+func TestResolveThatRefreshesIdentityKeepsPublisherRuntime(t *testing.T) {
+	const internal, generation = "60546679b497415db2338cd5cae54992", "84ed1d31-13d2-468d-b7b5-ef132d4e3ee9"
+	runtime, err := streamident.BoundRuntimeName(internal, streamident.RuntimePublisher, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := nativeResp()
+	resp.IngestMode = "push"
+	resolvers := map[string]func(*StreamRegistry) (StreamEntry, error){
+		"internal name": func(r *StreamRegistry) (StreamEntry, error) {
+			return r.ResolveSourceByInternalName(t.Context(), internal)
+		},
+		"stream id": func(r *StreamRegistry) (StreamEntry, error) {
+			return r.ResolveSourceByStreamID(t.Context(), resp.StreamId)
+		},
+		"playback id": func(r *StreamRegistry) (StreamEntry, error) {
+			return r.ResolveSourceByPlaybackID(t.Context(), resp.PlaybackId)
+		},
+	}
+	for name, resolve := range resolvers {
+		t.Run(name, func(t *testing.T) {
+			client := &fakeCommodore{resp: resp}
+			r := NewStreamRegistry(client, "cell-a", time.Minute)
+			if _, resolveErr := r.ResolveSourceByInternalName(t.Context(), internal); resolveErr != nil {
+				t.Fatal(resolveErr)
+			}
+			r.mu.Lock()
+			cached := r.byInt[internal]
+			cached.entry.Locations = map[string]Location{"cell-a": {ClusterID: "cell-a", SourceActive: true, OwnerNodeID: "edge-1",
+				SourceGeneration: generation, SourceLeaseEpoch: 1, SourceRevision: 1, SourceRuntimeName: runtime}}
+			cached.cached = time.Now().Add(-2 * time.Minute)
+			r.mu.Unlock()
+			for _, lookup := range []string{"refreshing", "next"} {
+				entry, resolveErr := resolve(r)
+				if resolveErr != nil {
+					t.Fatal(resolveErr)
+				}
+				if got := RuntimeNameForEntryNode(entry, "cell-a", "edge-1"); got != runtime {
+					t.Errorf("%s lookup names the publisher %q, want %q", lookup, got, runtime)
+				}
+			}
+			if client.hits != 2 {
+				t.Errorf("identity was read %d times, want the first read and one refresh", client.hits)
+			}
+		})
 	}
 }

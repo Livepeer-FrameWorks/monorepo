@@ -539,6 +539,11 @@ func (d *ArrangeOriginPullDeps) ArrangeOriginPull(ctx context.Context, req Arran
 	if !originPullAckMatches(req, destClusterID, destNodeID, ack) {
 		return nil, ErrOriginPullSourceBinding
 	}
+	// The record of an attempt keeps its address, so an address of another
+	// stream name would be handed to every later viewer of this publisher.
+	if req.SourceRuntimeName != "" && !validPlacementDTSC(control.SourcePullBaseURL(ack.DtscUrl), req.SourceRuntimeName) {
+		return nil, fmt.Errorf("%w: the source answered with the address of another stream name", ErrOriginPullSourceBinding)
+	}
 
 	// Persist the exact destination before advertising a source URL or starting
 	// its pull. A durable-state failure cannot become an untracked success.

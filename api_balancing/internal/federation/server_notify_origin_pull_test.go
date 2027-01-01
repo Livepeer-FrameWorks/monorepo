@@ -1,6 +1,7 @@
 package federation
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -10,10 +11,14 @@ import (
 
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/ctxkeys"
 	"github.com/Livepeer-FrameWorks/monorepo/pkg/logging"
+	commodorepb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/commodore"
 	foghornfederationpb "github.com/Livepeer-FrameWorks/monorepo/pkg/proto/foghorn_federation"
+
+	"github.com/Livepeer-FrameWorks/monorepo/pkg/streamident"
 
 	"context"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/alicebob/miniredis/v2"
 	"github.com/google/uuid"
 	goredis "github.com/redis/go-redis/v9"
@@ -137,6 +142,63 @@ func TestNotifyOriginPullBindsAcknowledgementToConfirmedPublisher(t *testing.T) 
 	current, currentErr := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), req)
 	if currentErr != nil || !current.GetAccepted() || current.GetSourceRevision() != 8 || current.GetAttemptId() != req.AttemptId {
 		t.Fatalf("replacement publisher refused: %v %v", current, currentErr)
+	}
+}
+
+type currentLeaseClient struct{ epoch int64 }
+
+func (currentLeaseClient) ResolveStreamContext(context.Context, string, string, string, string) (*commodorepb.ResolveStreamContextResponse, error) {
+	return nil, errors.New("identity is unavailable")
+}
+
+func (c currentLeaseClient) GetPublisherLease(context.Context, *commodorepb.PublisherLeaseRequest) (*commodorepb.PublisherLeaseResponse, error) {
+	return &commodorepb.PublisherLeaseResponse{Outcome: commodorepb.PublisherLeaseOutcome_PUBLISHER_LEASE_OUTCOME_SAME_EXECUTION, LeaseEpoch: c.epoch}, nil
+}
+
+// This replica holds the stream without the publisher's ingest mode, so its own
+// view yields the plain stream name. The publisher runs under its bound name.
+func TestNotifyOriginPullAnswersWithTheVerifiedPublisherRuntime(t *testing.T) {
+	server, cache, _ := testFederationServerWithCache(t)
+	const stream, generation = "stream", "84ed1d31-13d2-468d-b7b5-ef132d4e3ee9"
+	runtime, err := streamident.BoundRuntimeName(stream, streamident.RuntimePublisher, generation)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setLiveStreamState(t, stream, "source-1", "tenant-a", "https://edge-a.example.com")
+	state.DefaultManager().SetNodeConnectionInfo(t.Context(), "source-1", "", "tenant-a", "virtual-source", nil)
+	conn, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	control.SetDB(conn)
+	t.Cleanup(func() { control.SetDB(nil); _ = conn.Close() })
+	control.SetLocalControlCellID("cluster-a")
+	t.Cleanup(func() { control.SetLocalControlCellID("") })
+	mock.ExpectQuery("FROM foghorn.ingest_sessions").WillReturnRows(sqlmock.NewRows([]string{"stream_id", "start_trigger_uuid", "ingest_cluster_id", "publisher_lease_epoch"}).
+		AddRow("stream-id", "execution", "virtual-source", int64(2)))
+	control.StreamRegistryInstance.SetCommodoreClient(currentLeaseClient{epoch: 2})
+	if applied, upsertErr := control.NewRedisRegistryStore(cache.client, "cluster-a").SetSourceRevisioned(t.Context(), control.StreamEntry{
+		InternalName: stream, TenantID: "tenant-a", Locations: map[string]control.Location{"cluster-a": {ClusterID: "cluster-a", SourceActive: true,
+			OwnerNodeID: "source-1", SourceClusterID: "virtual-source", SourceGeneration: generation, SourceRevision: 7, SourceLeaseEpoch: 2,
+			SourceRuntimeName: runtime, UpdatedAt: time.Now()}},
+	}, control.RegistryChange{Entity: control.RegistryEntitySource, Operation: control.RegistryOpUpsert, Key: stream, SourceRevision: 7}, 7); upsertErr != nil || !applied {
+		t.Fatalf("record publisher: applied=%v err=%v", applied, upsertErr)
+	}
+	attempt := uuid.NewString()
+	relay, err := streamident.BoundRuntimeName(stream, streamident.RuntimeRelay, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ack, err := server.NotifyOriginPull(federationFixtureIdentity(t, server, "cluster-b"), &foghornfederationpb.OriginPullNotification{
+		StreamName: stream, SourceNodeId: "source-1", DestClusterId: "cluster-b", DestNodeId: "dest-1", TenantId: "tenant-a",
+		SourceGeneration: generation, SourceRevision: 7, SourceLeaseEpoch: 2, SourceRuntimeName: runtime, DestRuntimeName: relay, AttemptId: attempt,
+		SourceCellId: "cluster-a", SourceClusterId: "virtual-source",
+	})
+	if err != nil || !ack.GetAccepted() {
+		t.Fatalf("verified publisher refused: %v %v", ack, err)
+	}
+	if got := control.SourcePullBaseURL(ack.GetDtscUrl()); !validPlacementDTSC(got, runtime) {
+		t.Errorf("answered with %s, want the publisher %s", got, runtime)
 	}
 }
 

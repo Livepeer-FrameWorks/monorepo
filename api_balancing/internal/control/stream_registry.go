@@ -888,6 +888,11 @@ func (r *StreamRegistry) resolveSource(ctx context.Context, m map[string]*cached
 	hydrated, err := r.hydrate(ctx, refKind, streamID, playbackID, internalName)
 	if err == nil {
 		r.observeResolve("source", "hydrated", key)
+		// The refresh carries identity only. The entry it was merged into also
+		// has the publisher and pulls of each cell, which callers route by.
+		if merged, ok := r.lookup(m, key); ok {
+			return merged, nil
+		}
 		return hydrated, nil
 	}
 	if errors.Is(err, ErrUnknownStream) {
