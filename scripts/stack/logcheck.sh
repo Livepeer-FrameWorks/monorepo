@@ -56,7 +56,10 @@ analytics_signatures='Unknown event type|Dropping analytics event|Dropping (malf
 # while loading shared libraries": a Mist process or a command it runs could
 # not start at all, such as a MistProcAV that cannot load its bundled
 # libraries, so every live rendition and thumbnail of the stream is missing.
-signatures="core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|\"exit_code\":127[,}]|error while loading shared libraries|$analytics_signatures"
+# "source preparation returned an invalid path" and "the address of another
+# stream name": a cell answered a pull of a publisher with another stream name
+# than the publisher's own, so viewers in the other cell were refused.
+signatures="source preparation returned an invalid path|the address of another stream name|core dumped|dumped core|SIGSEGV|SIGABRT|terminate called|^panic:|goroutine [0-9]+ \\[running\\]|SQLSTATE|exhausted retries|Could not map process-controlled|unrecoverable error|Address already in use|is not a remote cluster|placement authority is inconsistent|No gateway can authorize this cell's transcode job|\"exit_code\":127[,}]|error while loading shared libraries|$analytics_signatures"
 case "$scenario" in
   # Thumbs giving up on a processing feed's data ends its sprite early and pins the recording.
   # A refused freeze of a node's own processing output means a freeze was asked before Foghorn

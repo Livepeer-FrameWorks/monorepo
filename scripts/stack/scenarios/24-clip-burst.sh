@@ -5,7 +5,11 @@
 # concurrency: parallel heavy
 # services: bridge chandler commodore edge foghorn
 # Ten clips contend for the same live buffer and processing node. The source
-# stays live until each clip is ready and its thumbnail is published.
+# stays live until each clip is ready and its thumbnail is published. A clip
+# starts at the keyframe before its requested start and lasts at least until its
+# requested end. The publisher's keyframes are two seconds apart and the clips
+# ask for two starts one second apart, so at least one start is a second or more
+# past its keyframe.
 . "$(dirname "$0")/../lib.sh"
 
 need ffmpeg jq curl python3 || finish
@@ -24,7 +28,7 @@ for i in $(seq 1 10); do
   (
     gql 'mutation($i:CreateClipInput!){createClip(input:$i){__typename ... on Clip{id clipHash status} ... on ValidationError{message}}}' \
       "$(jq -cn --arg s "$SID" --argjson start "$start" --argjson n "$i" \
-        '{i:{streamId:$s,title:("stack burst " + ($n|tostring)),mode:"DURATION",startUnix:$start,duration:10}}')" \
+        '{i:{streamId:$s,title:("stack burst " + ($n|tostring)),mode:"DURATION",startUnix:($start + $n % 2),duration:10}}')" \
       >"$STACK_STATE_DIR/burst-$i.json"
   ) &
 done
@@ -59,6 +63,12 @@ all_ready() {
   [ "$pending" = 0 ]
 }
 [ "${#ids[@]}" = 10 ] && eventually 420 "all 10 clips reach READY" all_ready
+
+for hash in "${hashes[@]}"; do
+  length=$(pg "$FOGHORN_A_DB" "SELECT COALESCE(duration_ms,0) FROM foghorn.artifacts
+    WHERE tenant_id='$STACK_TENANT_ID' AND artifact_hash='$hash'")
+  check "clip $hash covers its requested 10 s (got ${length:-?} ms)" [ "${length:-0}" -ge 9900 ]
+done
 
 all_thumbnails() {
   local hash row

@@ -306,6 +306,11 @@ expect "a loader failure of a Mist binary fails the check" \
   fails '0 edge ./bin/MistProcAV: error while loading shared libraries: libSvtAv1Enc.so.1: cannot open shared object file: No such file or directory'
 expect "a process exit with another status than 127 is no start failure" passes "0 edge ${unloadable//\"exit_code\":127/\"exit_code\":1270}"
 
+expect "a pull prepared with another stream name than the publisher's fails the check" \
+  fails '0 foghorn {"level":"warning","msg":"Placement preparation failed; trying the next candidate","error":"rpc error: code = FailedPrecondition desc = source preparation returned an invalid path"}'
+expect "a source that answers with another stream name fails the check" \
+  fails '0 foghorn {"level":"warning","error":"origin-pull source binding is inconsistent: the source answered with the address of another stream name"}'
+
 if [ "$failures" -gt 0 ]; then
   echo "logcheck checks: $failures failed"
   exit 1
